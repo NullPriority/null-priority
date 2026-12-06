@@ -317,7 +317,10 @@ and enter an optional alternate title. The saved card's canonical name,
 mana cost, types, rules, and stats remain the basis for generation.
 **Template library** combines illustration, composition, frame, rules
 surface, lettering, overart effects, and palette directions. Start with a
-character, land, or spell recipe, then change its components. The palette
+character, land, or spell recipe, then change its components. Blend a second
+illustration style into the background, subject, or print texture. Add up to
+three effects and set each one behind, over, or through the frame, with its own
+placement and strength. The palette
 guides the art and frame accents. The rules panel retains its own contrast
 and mana symbols retain their standard colors. A card draft
 can use the current recipe without saving a deck theme. **Save recipe as
@@ -326,13 +329,20 @@ deck theme** makes that recipe the default when the studio reopens. Choose
 saved edition when available.
 
 Complete card generation creates a single finished image. The optional
-four-pass layered mode makes the illustration and transparent frame, then
-aligns the selected foreground effect to their actual boundaries before
-typesetting the composite. Borderless recipes can use the trim as the
+layered mode prepares the illustration, transparent frame, and a registered
+foreground reveal. It keeps the source pixels at frame crossings and uses a
+transparent ink plate for lettering, the same assembly used for Yu-Gi-Oh!
+overart. Borderless recipes can use the trim as the
 crossing boundary, and a card with no coherent crossing can omit the effect.
 **Image generation proofs** provides those intermediate images, including
 the composite before lettering. A failed lettering pass can retry on the
-same composite. Compare the new draft with the original printing and review
+same composite. Choose **Refine this draft** to change one part of a complete
+card, then compare with the preceding draft or official printing. The foreground
+layer adjustment starts from the exact illustration and frame of a layered
+draft. Use the placement controls to move, dim, or remove an existing
+effect without redrawing its shape. Each adjustment creates a separate draft.
+Use **Inspect seams and trim** to check crossings on either rail, title and
+mana clearance, and the rules and bottom edges at a larger scale. Review
 its printed fields before approval. Card art and proof images stay private
 until you explicitly share an artwork revision.
 **Manage artwork storage** lists unused candidates and their cleanup dates.

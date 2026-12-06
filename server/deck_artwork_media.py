@@ -374,10 +374,10 @@ def portrait_prompt(
         frame_layout = "with illustration reaching trim and no outer rails"
     else:
         frame_layout = "with a distinct frame and illustration"
+    design = ("Draw one complete portrait fantasy card at 63 × 88 mm print trim, " + frame_layout
+              + ", with a readable title and rules area and unobstructed room for stats. Keep the full card visible. ")
     return (
-        "Draw one complete portrait fantasy card at 63 × 88 mm print trim, " + frame_layout
-        + ", with a readable title and rules area "
-        "and unobstructed room for stats. Keep the full card visible, including the outer trim. Use the fields below exactly and in reading "
+        design + "Use the fields below exactly and in reading "
         "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"
         + theme_text + f"Title: {display_name or face.name}\nMana cost: {face.mana_cost}\n" + subtitle

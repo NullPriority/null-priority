@@ -7,6 +7,7 @@ const vivi = { oracle: "0452be2a-e97a-4269-a9e3-b616265ecb2e", name: "Vivi Ornit
 const deckId = "f".repeat(32);
 const revision = "a".repeat(64);
 const candidate = "e".repeat(32);
+const revised = "d".repeat(32);
 const deckPath = "/api/v1/me/decks/" + deckId;
 const artworkPath = deckPath + "/artwork";
 const subject = "Aster Vale, Gatewarden";
@@ -17,10 +18,14 @@ const deckSummary = { id: deckId, name: "Studio proof", commanders: [thalia.name
 
 test("@browser-lifecycle per-card artwork composes templates without changing the deck theme", async ({ page }, testInfo) => {
   const generationRequests: unknown[] = [];
+  const edits: unknown[] = [];
+  const lettered: unknown[] = [];
+  let blank = "";
   const visualDirectory = process.env.MTG_ARTWORK_STUDIO_VISUAL_DIR;
   const visual = (file: string) => visualDirectory ? readFileSync(join(visualDirectory, file)).toString("base64") : ink;
   const individualDraft = { id: candidate, oracle: thalia.oracle, face: 0, origin: "generation",
-    status: "ready", approved: false, attempt: 1, layered: true, kind: "full_card", display_name: subject };
+    status: "ready", approved: false, attempt: 1, layered: true, editable_layers: true, kind: "full_card", display_name: subject };
+  const revisedDraft = { ...individualDraft, id: revised, origin: "feedback", studio_focus: "foreground" };
   await page.route("**/api/v1/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -42,16 +47,33 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
       }, card_details: {}, primer: null } });
       case artworkPath: return route.fulfill({ json: {
         deck_revision: revision, theme: "", reference: "", generation_available: true, generation_provider: "codex",
-        full_card_generation_available: true, full_card_printing_reference_available: true, full_card_verification_available: true,
-        cards: [{ ...vivi, faces: [vivi.name] }, source], candidates: generationRequests.length ? [individualDraft] : [],
+        full_card_generation_available: true, full_card_editing_available: true, full_card_printing_reference_available: true, full_card_verification_available: true,
+        cards: [{ ...vivi, faces: [vivi.name] }, source], candidates: edits.length ? [revisedDraft, individualDraft] : generationRequests.length ? [individualDraft] : [],
         revisions: [], selected_revision: null, publication: { deck_public: false, shared_revision: null },
       } });
       case artworkPath + "/batch": return route.fulfill({ json: { batch: null, can_plan: false, estimate: null } });
       case artworkPath + "/candidates/generate":
         generationRequests.push(req.postDataJSON());
-        return route.fulfill({ status: 202, json: { candidate, status: "ready" } });
+        return route.fulfill({ status: 202, json: { candidate, status: "failed", failure: "lettering_required" } });
+      case artworkPath + "/candidates/" + candidate + "/lettering":
+      case artworkPath + "/candidates/" + revised + "/lettering":
+        if (req.method() === "PUT") {
+          lettered.push(req.postDataJSON());
+          return route.fulfill({ json: { status: "ready" } });
+        }
+        return route.fulfill({ json: { png: blank, image_sha256: revision, lettering_style: "humanist", card: {
+          index: 0, count: 1, name: thalia.name, display_name: subject, artwork_kind: "full_card",
+          mana_cost: "{1}{W}", type_line: "Legendary Creature — Human Soldier",
+          oracle_text: "First strike", power: "2", toughness: "1", colors: ["W"],
+        } } });
+      case artworkPath + "/candidates/feedback":
+        edits.push(req.postDataJSON());
+        return route.fulfill({ status: 202, json: { candidate: revised, status: "failed", failure: "lettering_required" } });
+      case artworkPath + "/candidates/" + revised + "/before":
+        return route.fulfill({ json: { png: visual("thalia-v2.png") } });
+      case artworkPath + "/candidates/" + revised + "/image":
       case artworkPath + "/candidates/" + candidate + "/image":
-        return route.fulfill({ json: { png: visual("thalia-v2.png"), card: {
+        return route.fulfill({ json: { png: visual("thalia-v2.png"), image_sha256: revision, card: {
           index: 0, count: 1, name: thalia.name, display_name: subject, artwork_kind: "full_card",
           mana_cost: "{1}{W}", type_line: "Legendary Creature — Human Soldier",
           oracle_text: "First strike", power: "2", toughness: "1", colors: ["W"],
@@ -65,6 +87,17 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   });
 
   await page.goto("/#/decks/" + deckId + "/artwork");
+  blank = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 504;
+    canvas.height = 704;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#101823";
+    context.fillRect(0, 0, 504, 704);
+    context.fillStyle = "#eeeadf";
+    context.fillRect(0, 520, 504, 184);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
   const studio = page.getByTestId("deck-artwork");
   const card = studio.getByLabel("Card", { exact: true });
   await expect(card).toHaveValue(thalia.oracle);
@@ -73,9 +106,15 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(studio.getByRole("list", { name: "Recipe templates" }).getByRole("listitem")).toHaveCount(7);
   await studio.getByRole("button", { name: "Clear recipe", exact: true }).click();
   await studio.getByRole("button", { name: /Ink and ember/ }).click();
+  await studio.getByLabel("Blend with a second style").selectOption("watercolor");
   const category = studio.getByLabel("Template category");
   await category.selectOption("overlap");
   await studio.getByRole("button", { name: /Sword through the frame/ }).click();
+  await studio.getByRole("button", { name: /Low fog/ }).click();
+  const sword = studio.getByRole("group", { name: "Sword through the frame", exact: true });
+  await sword.getByLabel("Depth").selectOption("front");
+  await sword.getByLabel("Strength").selectOption("bold");
+  await sword.getByLabel("Placement").selectOption("left");
   await studio.getByLabel("Alternate display name (optional)").fill(subject);
   await card.selectOption(vivi.oracle);
   await expect(studio.getByLabel("Alternate display name (optional)")).toHaveValue("");
@@ -90,9 +129,13 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const compare = studio.getByLabel("Original and alternate artwork");
   await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
   await expect(compare.getByRole("img", { name: /Complete card for Aster Vale, Gatewarden/ })).toBeVisible();
+  expect(lettered).toEqual([expect.objectContaining({ image_sha256: revision, png: expect.stringMatching(/^iVBOR/) })]);
+  await studio.getByText("Inspect seams and trim", { exact: true }).click();
+  await studio.getByLabel("Card section").selectOption("rightLower");
+  await expect(studio.getByRole("img", { name: "Right rail, lower detail" })).toBeVisible();
   expect(generationRequests).toEqual([expect.objectContaining({
     oracle: thalia.oracle, face: 0, deck_revision: revision, display_name: subject,
-    art_direction: expect.stringMatching(/Illustration \[ink-and-ember\][\s\S]*single-ended blade/), layered: true, use_original_printing: true,
+    art_direction: expect.stringMatching(/Illustration \[ink-and-ember\][\s\S]*Style blend \[watercolor\]: background[\s\S]*front\/bold\/left[\s\S]*behind\/balanced\/auto/), layered: true, use_original_printing: true,
   })]);
   await studio.getByText("Image generation proofs", { exact: true }).click();
   await expect(studio.getByRole("img", { name: "Composite before lettering" })).toBeVisible();
@@ -104,4 +147,20 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: testInfo.outputPath("studio-mobile.png"), fullPage: true });
   await compare.screenshot({ path: testInfo.outputPath("studio-comparison-mobile.png") });
+  const adjust = studio.getByRole("form", { name: "Refine this draft" });
+  await adjust.getByLabel("Adjustment focus").selectOption("foreground");
+  await adjust.getByRole("button", { name: "Bring one feature forward" }).click();
+  await adjust.getByRole("button", { name: "Create revised draft" }).click();
+  await expect(compare.getByRole("img", { name: /Previous draft for Thalia/ })).toBeVisible();
+  expect(lettered).toHaveLength(2);
+  expect(edits).toEqual([expect.objectContaining({
+    candidate, focus: "foreground", feedback: expect.stringContaining("reach farther"),
+    art_direction: expect.stringContaining("front/bold/left"),
+  })]);
+  await page.reload();
+  const previewButtons = studio.getByRole("region", { name: "Artwork candidates" }).getByRole("button", { name: "Preview", exact: true });
+  await previewButtons.first().click();
+  await expect(compare.getByRole("img", { name: /Previous draft for Thalia/ })).toBeVisible();
+  await studio.getByRole("button", { name: "Original printing", exact: true }).click();
+  await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
 });

@@ -25,8 +25,8 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.deck import DeckDefinition
 
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
-from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection
-from .artwork_studio_layers import LAYER_ROLES, letter_layered_card, render_layered_card
+from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection, StudioFocus, studio_edit_direction
+from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, render_layered_card, revise_studio_layers
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkConflict, ArtworkDeck, ArtworkImage,
     ArtworkNotFound, ArtworkPresentation, ArtworkStore, checked_theme_brief,
@@ -158,6 +158,11 @@ class ImportRequest(FaceRequest):
     lettering_rows: OverartProofRows | None = None
 
 
+class StudioLetteringRequest(RevisionCheck):
+    image_sha256: _DECK_REVISION
+    png: str = Field(min_length=1, max_length=_MAX_BASE64)
+
+
 class GenerateRequest(FaceRequest):
     art_direction: _THEME_BRIEF | None = None
     layered: bool = Field(default=False, strict=True)
@@ -172,7 +177,16 @@ class IllustrationSourceRequest(FaceRequest):
     image_sha256: _DECK_REVISION
 
 
+class ForegroundPlacement(StrictModel):
+    opacity: int = Field(strict=True, ge=0, le=100)
+    horizontal: int = Field(strict=True, ge=-10, le=10)
+    vertical: int = Field(strict=True, ge=-10, le=10)
+
+
 class FeedbackRequest(IllustrationSourceRequest):
+    focus: StudioFocus | None = None
+    foreground_placement: ForegroundPlacement | None = None
+    art_direction: _THEME_BRIEF | None = None
     kind: Literal["illustration", "full_card"] | None = None
     layout: Literal["overframe_title_band", "text_free_backing", "yugioh_overart_blank"] | None = None
     overart_source: Literal["printing", "cropped", "blank"] | None = None
@@ -561,22 +575,21 @@ def _generate_candidate(
                     authorize()
                     return edit_portrait(**kwargs)
 
-                lettering = portrait_prompt(
-                    printed, direction.for_pass("Lettering", include_base=False), name,
-                    borderless=direction.borderless,
-                )
                 if "composite" in layers:
                     composite = store.studio_layer_image(owned.key, candidate, "composite")
-                    rendered = letter_layered_card(edit=authorized_edit, composite=composite, lettering=lettering)
                 else:
-                    rendered = render_layered_card(
+                    composite = render_layered_card(
                         render=authorized_render, edit=authorized_edit, original=original,
                         subject=f"{printed.name} ({printed.type_line})" + (f", reimagined as {name}" if name else ""),
                         direction=direction,
                         notes="\n".join(value for value in (reference, subject) if value),
-                        lettering=lettering,
+
                         save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
                     )
+                authorize()
+                store.finish_generation(owned.key, candidate, attempt, None,
+                                        failure="lettering_required", draft_png=composite)
+                return _private({"candidate": candidate, "status": "failed", "failure": "lettering_required"})
             elif original is not None:
                 assert edit_portrait is not None
                 prompt += (
@@ -735,6 +748,56 @@ def _register_generation_routes(
     def generation_status(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         return _private(store.generation_status(owned.key, candidate))
 
+    @router.get("/candidates/{candidate}/lettering")
+    def studio_lettering(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        theme, expected = store.studio_lettering_context(owned.key, candidate)
+        image = store.image(owned.key, candidate)
+        if image.asset != expected:
+            raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
+        style = next((identifier for label, identifier, _ in ArtworkDirection.from_brief(theme).parts
+                      if label == "Lettering"), "")
+        return _private({**_artwork_image(owned.cards, image), "lettering_style": style})
+
+    @router.put("/candidates/{candidate}/lettering", dependencies=write)
+    async def finish_lettering(candidate: _ID, request: Request, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        incoming = bytearray()
+        async for chunk in request.stream():
+            if len(incoming) + len(chunk) > _MAX_IMPORT_REQUEST:
+                raise HTTPException(413, "The lettering layer is too large.")
+            incoming.extend(chunk)
+        try:
+            body = StudioLetteringRequest.model_validate_json(incoming)
+        except ValidationError as exc:
+            raise HTTPException(422, "Use the lettering PNG from this exact artwork proof.") from exc
+        owned.check_revision(body)
+
+        def apply() -> dict:
+            _, expected = store.studio_lettering_context(owned.key, candidate)
+            image = store.image(owned.key, candidate)
+            if image.asset != expected or body.image_sha256 != expected:
+                raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
+            owned.require_face(image.oracle, image.face)
+            printed = PrintedCardFace.from_view(_face_fields(owned.cards, image.oracle, image.face))
+            name = image.presentation.display_name if image.presentation is not None else None
+            try:
+                ink = base64.b64decode(body.png, validate=True)
+                result = apply_registered_lettering(image.png, ink)
+                portrait_size(result)
+                warning = read_portrait is None or not portrait_text_matches(result, printed, read_portrait, name)
+            except PortraitVerificationUnavailable:
+                warning = True
+            except (ValueError, binascii.Error) as exc:
+                raise HTTPException(422, str(exc)) from exc
+            store.finish_studio_lettering(owned.key, candidate, expected, result, text_warning=warning)
+            return {"candidate": candidate, "status": "ready", **({"text_check_warning": True} if warning else {})}
+
+        return _private(await run_in_threadpool(apply))
+
+    @router.get("/candidates/{candidate}/before")
+    def before_image(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        png = store.studio_before_image(owned.key, candidate)
+        return _private({"png": base64.b64encode(png).decode("ascii")})
+
     @router.get("/candidates/{candidate}/layers")
     def layer_index(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         proofs = store.studio_layers(owned.key, candidate) or ()
@@ -866,11 +929,33 @@ def _register_feedback_routes(
             if edit_illustration is None:
                 raise ArtworkConflict("The artwork provider cannot edit illustrations.")
             presentation = original
+        if body.focus is not None and (
+            body.layout is not None or original_kind != FULL_CARD_KIND or kind != FULL_CARD_KIND
+        ):
+            raise ArtworkConflict("Choose a complete-card draft for a studio adjustment.")
+        if body.focus is None and body.art_direction is not None:
+            raise ArtworkConflict("Choose an adjustment focus before applying a recipe.")
+        placement = body.foreground_placement
+        if placement is not None and body.focus != "foreground":
+            raise ArtworkConflict("Place an existing foreground layer before adjusting its visibility.")
+        adjustments = ArtworkDirection.from_brief(_theme_brief(body.art_direction or ""))
+        layer_sources = None
+        revision_theme = body.art_direction
+        if body.focus is not None and body.candidate is not None:
+            available = store.studio_layers(owned.key, body.candidate) or ()
+            if {"illustration", "frame", "foreground"}.issubset(available):
+                source_theme, layer_sources = store.studio_editable_layers(owned.key, body.candidate, source.asset)
+                if body.focus != "lettering" or revision_theme is None:
+                    revision_theme = source_theme
+        if body.focus == "foreground" and layer_sources is None:
+            raise ArtworkConflict("Open a draft with image layers to adjust its foreground.")
         extended = overart_blank and (body.overart_bleed or source.overart_bleed)
         candidate, attempt, theme, reference, _ = store.begin_generation(
             owned.key, body.oracle, body.face, feedback, presentation=presentation, feedback_face_digest=digest,
             crop=None if kind == FULL_CARD_KIND or backing_only else source.crop, overart_blank=overart_blank,
-            overart_bleed=extended,
+            overart_bleed=extended, layered=layer_sources is not None,
+            studio_adjustment=(body.focus, source.png) if body.focus is not None else None,
+            art_direction=revision_theme,
         )
 
         def generate_edit() -> None:
@@ -908,6 +993,10 @@ def _register_feedback_routes(
                     png = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
                 elif kind == FULL_CARD_KIND:
                     assert edit_full_card is not None and read_portrait is not None
+                    if body.focus is not None:
+                        edit_feedback = studio_edit_direction(body.focus, adjustments) + "\nSpecific edit: " + feedback
+                    else:
+                        edit_feedback = feedback
                     saved_direction = ArtworkDirection.from_brief(theme)
                     creating_card = original_kind != FULL_CARD_KIND
                     prompt = (
@@ -917,7 +1006,7 @@ def _register_feedback_routes(
                         "foreground overlap without obscuring the lettering. "
                         + PRINT_TRIM_PROMPT
                         + "Use clean edges and high title and rules contrast. Use artwork the owner "
-                        "has permission to adapt.\n\nRequested visual edit: " + feedback + "\n\n"
+                        "has permission to adapt.\n\nRequested visual edit: " + edit_feedback + "\n\n"
                         + portrait_prompt(
                             printed, saved_direction.for_pass() if creating_card else "", name,
                             allow_bracketed_type=bool(re.search(r"\bbracket(?:ed|s)?\b", feedback, re.I)),
@@ -926,7 +1015,25 @@ def _register_feedback_routes(
                             borderless=saved_direction.borderless, preserve_frame=not creating_card,
                         )
                     )
-                    draft = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
+                    if layer_sources is not None:
+                        def authorized_edit(**kwargs) -> bytes:
+                            authorize()
+                            return edit_full_card(**kwargs)
+
+                        failure = "layer_proof_failed"
+                        result = revise_studio_layers(
+                            edit=authorized_edit, layers=layer_sources, direction=adjustments, notes=feedback,
+                            focus=body.focus,
+
+                            placement=(placement.opacity, placement.horizontal, placement.vertical) if placement else None,
+                            save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
+                        )
+                        authorize()
+                        store.finish_generation(owned.key, candidate, attempt, None,
+                                                failure="lettering_required", draft_png=result)
+                        return
+                    result = edit_full_card(image=source.png, prompt=prompt)
+                    draft = clean_artwork_png(result)
                     authorize()
                     failure = "text_check_failed"
                     draft = fit_generated_portrait(draft)

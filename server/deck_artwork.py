@@ -35,6 +35,7 @@ _ORPHAN_PREDICATE = """
     AND NOT EXISTS(SELECT 1 FROM art_candidate_presentations WHERE reviewed_asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_candidate_printing_references WHERE asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_candidate_layer_proofs WHERE asset=art_assets.hash)
+    AND NOT EXISTS(SELECT 1 FROM art_studio_adjustments WHERE source_asset=art_assets.hash)
 """
 ARTWORK_THEME_LENGTH_LIMIT = 4000
 ARTWORK_REFERENCE_LIMIT = 120
@@ -201,6 +202,11 @@ CREATE TABLE IF NOT EXISTS art_candidate_layer_proofs (
   PRIMARY KEY (candidate, role)
 );
 CREATE INDEX IF NOT EXISTS art_candidate_layer_asset ON art_candidate_layer_proofs(asset);
+CREATE TABLE IF NOT EXISTS art_studio_adjustments (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
+  focus TEXT NOT NULL, source_asset TEXT NOT NULL REFERENCES art_assets(hash)
+);
+CREATE INDEX IF NOT EXISTS art_studio_source_asset ON art_studio_adjustments(source_asset);
 CREATE TABLE IF NOT EXISTS art_candidate_text_warnings (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE
 );
@@ -296,6 +302,7 @@ def erase_account_artwork(connection: sqlite3.Connection, owner: str) -> None:
             UNION ALL SELECT 1 FROM deck_artwork.art_candidate_presentations WHERE reviewed_asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_candidate_printing_references WHERE asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_candidate_layer_proofs WHERE asset = art_assets.hash
+            UNION ALL SELECT 1 FROM deck_artwork.art_studio_adjustments WHERE source_asset = art_assets.hash
         )
     """)
 
@@ -406,7 +413,9 @@ class ArtworkStore:
                           portrait.kind AS presentation_kind, portrait.display_name,
                           generation.expires_at, generation.failure, blank.candidate IS NOT NULL AS overart_blank,
                           text_warning.candidate IS NOT NULL AS text_check_warning,
-                          studio.candidate IS NOT NULL AS layered,
+                          studio.candidate IS NOT NULL AS layered, adjustment.focus AS studio_focus,
+                          (SELECT COUNT(*) FROM art_candidate_layer_proofs
+                           WHERE candidate=c.id AND role IN ('illustration','frame','foreground'))=3 AS editable_layers,
                           source.format AS overart_source, bleed.candidate IS NOT NULL AS overart_bleed,
                           (chosen.asset = c.asset AND chosen_print.kind IS portrait.kind
                            AND chosen_print.display_name IS portrait.display_name
@@ -418,6 +427,7 @@ class ArtworkStore:
                    LEFT JOIN art_overart_sources source ON source.candidate=c.id
                    LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
                    LEFT JOIN art_candidate_studio_layers studio ON studio.candidate=c.id
+                   LEFT JOIN art_studio_adjustments adjustment ON adjustment.candidate=c.id
                    LEFT JOIN art_candidate_crops candidate_crop ON candidate_crop.candidate=c.id
                    LEFT JOIN art_revision_faces chosen ON chosen.revision=? AND chosen.oracle=c.oracle AND chosen.face=c.face
                    LEFT JOIN art_revision_face_presentations chosen_print
@@ -433,6 +443,10 @@ class ArtworkStore:
                     value["is_selected"] = True
                 if row["presentation_kind"] is not None:
                     value.update(kind=row["presentation_kind"], display_name=row["display_name"])
+                if row["studio_focus"]:
+                    value["studio_focus"] = row["studio_focus"]
+                if row["editable_layers"]:
+                    value["editable_layers"] = True
                 if row["layered"]:
                     value["layered"] = True
                 if row["overart_blank"]:
@@ -554,7 +568,9 @@ class ArtworkStore:
     def _remove_candidate(self, db: sqlite3.Connection, candidate: str, primary_asset: str | None) -> None:
         proofs = db.execute(
             """SELECT asset FROM art_candidate_layer_proofs WHERE candidate=?
-               UNION SELECT asset FROM art_candidate_printing_references WHERE candidate=?""", (candidate, candidate),
+               UNION SELECT asset FROM art_candidate_printing_references WHERE candidate=?
+               UNION SELECT source_asset FROM art_studio_adjustments WHERE candidate=?""",
+            (candidate, candidate, candidate),
         ).fetchall()
         db.execute("DELETE FROM art_candidates WHERE id=?", (candidate,))
         for asset in {primary_asset, *(row["asset"] for row in proofs)}:
@@ -578,9 +594,11 @@ class ArtworkStore:
         with self.connection() as db, ZipFile(output, "w") as archive:
             db.execute("BEGIN")
             drafts = [dict(row) for row in db.execute("""
-                SELECT c.id, c.oracle, c.face, c.asset, c.approved, c.status, p.display_name, original.asset AS printing_reference
+                SELECT c.id, c.oracle, c.face, c.asset, c.approved, c.status, p.display_name,
+                       original.asset AS printing_reference, edit.focus AS studio_focus, edit.source_asset AS before_asset
                 FROM art_candidates c LEFT JOIN art_candidate_presentations p ON p.candidate=c.id
                 LEFT JOIN art_candidate_printing_references original ON original.candidate=c.id
+                LEFT JOIN art_studio_adjustments edit ON edit.candidate=c.id
                 WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND (c.asset IS NOT NULL OR original.asset IS NOT NULL
                     OR EXISTS(SELECT 1 FROM art_candidate_layer_proofs WHERE candidate=c.id))
                 ORDER BY c.oracle,c.face,c.id
@@ -599,6 +617,8 @@ class ArtworkStore:
             assets = {row["asset"] for row in (*drafts, *revisions) if row["asset"]}
             assets.update(row["printing_reference"] for row in drafts if row["printing_reference"])
             for draft in drafts:
+                if draft["before_asset"]:
+                    assets.add(draft["before_asset"])
                 proofs = {row["role"]: row["asset"] for row in db.execute(
                     "SELECT role,asset FROM art_candidate_layer_proofs WHERE candidate=?", (draft["id"],),
                 )}
@@ -657,6 +677,7 @@ class ArtworkStore:
         presentation: ArtworkPresentation | None = None, feedback_face_digest: str | None = None,
         crop: ArtworkCrop | None = None, overart_blank: bool = False, overart_bleed: bool = False,
         use_original_printing: bool = False, art_direction: str | None = None, layered: bool = False,
+        studio_adjustment: tuple[str, bytes] | None = None,
     ) -> tuple[str, int, str, str, str]:
         with self.connection(write=True) as db:
             if candidate is not None:
@@ -697,6 +718,10 @@ class ArtworkStore:
             self._write_candidate_reference(db, candidate, reference)
             if use_original_printing:
                 db.execute("INSERT INTO art_candidate_printing_references(candidate) VALUES(?)", (candidate,))
+            if studio_adjustment is not None:
+                focus, source_png = studio_adjustment
+                db.execute("INSERT INTO art_studio_adjustments VALUES (?,?,?)",
+                           (candidate, focus, self._asset(db, source_png)))
             if layered:
                 db.execute("INSERT INTO art_candidate_studio_layers VALUES (?)", (candidate,))
             if overart_blank:
@@ -707,6 +732,51 @@ class ArtworkStore:
                 db.execute("INSERT INTO art_candidate_face_pins VALUES(?,?)", (candidate, feedback_face_digest))
             self._start_generation_attempt(db, candidate)
         return candidate, 1, theme, reference, subject
+
+    def studio_lettering_context(self, deck: ArtworkDeck, candidate: str) -> tuple[str, str]:
+        with self.connection() as db:
+            row = self._candidate(db, deck, candidate)
+            if row["status"] != "failed" or row["failure"] != "lettering_required" or not row["asset"]:
+                raise ArtworkConflict("This draft is not waiting for lettering.")
+            return row["theme"], row["asset"]
+
+    def finish_studio_lettering(
+        self, deck: ArtworkDeck, candidate: str, expected_asset: str, png: bytes, *, text_warning: bool,
+    ) -> None:
+        with self.connection(write=True) as db:
+            row = self._candidate(db, deck, candidate)
+            if (row["status"], row["failure"], row["asset"]) != ("failed", "lettering_required", expected_asset):
+                raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
+            result = self._asset(db, png)
+            db.execute("UPDATE art_candidates SET status='ready', asset=? WHERE id=?", (result, candidate))
+            db.execute("UPDATE art_generation_progress SET failure=NULL WHERE candidate=?", (candidate,))
+            if text_warning:
+                db.execute("INSERT INTO art_candidate_text_warnings VALUES (?)", (candidate,))
+
+    def studio_before_image(self, deck: ArtworkDeck, candidate: str) -> bytes:
+        with self.connection() as db:
+            self._candidate(db, deck, candidate)
+            row = db.execute(
+                """SELECT a.png FROM art_studio_adjustments s JOIN art_assets a ON a.hash=s.source_asset
+                   WHERE s.candidate=?""", (candidate,),
+            ).fetchone()
+            if row is None:
+                raise ArtworkNotFound("This draft has no saved before image.")
+            return row["png"]
+
+    def studio_editable_layers(self, deck: ArtworkDeck, candidate: str, source_asset: str) -> tuple[str, dict[str, bytes]]:
+        with self.connection() as db:
+            db.execute("BEGIN")
+            candidate_row = self._candidate(db, deck, candidate)
+            if candidate_row["asset"] != source_asset:
+                raise ArtworkConflict("The source draft changed. Reopen its preview before editing it.")
+            rows = db.execute(
+                """SELECT p.role, a.png FROM art_candidate_layer_proofs p JOIN art_assets a ON a.hash=p.asset
+                   WHERE p.candidate=? AND p.role IN ('illustration','frame','foreground')""", (candidate,),
+            ).fetchall()
+            if len(rows) != 3:
+                raise ArtworkConflict("Open a source draft with completed image layers.")
+            return candidate_row["theme"], {row["role"]: row["png"] for row in rows}
 
     def studio_layers(self, deck: ArtworkDeck, candidate: str) -> tuple[str, ...] | None:
         with self.connection() as db:

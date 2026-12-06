@@ -12,7 +12,9 @@ import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type Artwor
 import { SubtitleUnderlayEditor } from "./SubtitleUnderlayEditor";
 import { LayeredCardEditor } from "./LayeredCardEditor";
 import { ArtworkLayerProofs } from "./ArtworkLayerProofs";
-import type { LetteringProofRows } from "./cardLettering";
+import { ArtworkEdgeInspector } from "./ArtworkEdgeInspector";
+import { ArtworkBeforeImage, ArtworkDraftAdjustments, studioFocusLabels, type StudioAdjustment } from "./ArtworkDraftAdjustments";
+import { studioLetteringPng, type LetteringProofRows } from "./cardLettering";
 import { ManaText } from "./ManaText";
 import { downloadPrintPortrait, fitPortraitToTrim } from "./printPortrait";
 import { artworkFrameFromBrief, DEFAULT_ARTWORK_CROP, type ArtworkCrop, type ArtworkFrameSpec } from "./artwork-frame";
@@ -209,10 +211,12 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const [overframeRow, setOverframeRow] = useState("12");
   const overframeRowPercent = Number(overframeRow);
   const validOverframeRow = Number.isInteger(overframeRowPercent) && overframeRowPercent >= 8 && overframeRowPercent <= 25;
-  const [comparison, setComparison] = useState<{ before: Preview; edited: string }>();
+  const [comparison, setComparison] = useState<{ before: Preview; edited: string; guided?: boolean }>();
+  const [comparisonChoice, setComparisonChoice] = useState<{ key: number; original: boolean }>();
   const [previewLoaded, setPreviewLoaded] = useState(false);
   const previewKey = useRef(0);
   const comparisonTarget = useRef<HTMLDivElement>(null);
+  const templateLab = useRef<HTMLDetailsElement>(null);
   const revealDraft = useRef(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -509,6 +513,17 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       if (current.layer_proofs !== undefined && !signal?.aborted) setLayerSteps(current.layer_proofs);
     }
     if (signal?.aborted) return false;
+    if (current.failure === "lettering_required") {
+      const endpoint = "/candidates/" + candidate + "/lettering";
+      const proof = await request<{ png: string; card: ArtworkFace; image_sha256: string; lettering_style: string }>(
+        path + endpoint, { signal, cache: "no-store" },
+      );
+      const ink = await studioLetteringPng("data:image/png;base64," + proof.png, proof.card, proof.lettering_style);
+      if (signal?.aborted) return false;
+      current = await write<GenerationState>(endpoint, "PUT", {
+        image_sha256: proof.image_sha256, png: ink.slice(ink.indexOf(",") + 1),
+      });
+    }
     if (current.status === "ready" || current.editable_draft) {
       await readPreview("/candidates/" + candidate + "/image", { ...expected, candidate });
       if (current.editable_draft && !signal?.aborted) {
@@ -574,41 +589,48 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     });
   }
 
-  function editArtwork(mode: ArtworkEdit, extendBeyondTrim = false) {
+  function editArtwork(mode: ArtworkEdit, extendBeyondTrim = false, adjustment?: StudioAdjustment) {
     const complete = mode === "full_card";
     const overart = mode === "yugioh_overart_blank";
     const prepareBacking = mode === "text_free_backing";
     const available = overart ? data?.overart_editing_available
       : mode === "illustration" ? data?.editing_available : data?.full_card_editing_available;
-    const direction = overart ? overartDirection.trim() || "Extend the source illustration into the overart frame."
+    const direction = adjustment?.note ?? (overart ? overartDirection.trim() || "Extend the source illustration into the overart frame."
       : prepareBacking ? "Prepare the supplied artwork as a text-free backing."
       : feedback.trim() || (complete && editOverframe
       ? "Apply the selected Overframe title-band layout and preserve the source artwork."
-      : "");
-    if (!preview?.hash || !direction || !available || (complete && editOverframe && !validOverframeRow)) return;
+      : ""));
+    if (!preview?.hash || !direction || !available || (!adjustment && complete && editOverframe && !validOverframeRow)) return;
     const before = preview;
     void run(async () => {
       const controller = new AbortController();
       generationPoll.current = controller;
       setGenerating(overart ? "overart_blank" : "feedback");
+      if (adjustment) revealDraft.current = true;
       try {
         const result = await write<GenerationState & { candidate: string }>("/candidates/feedback", "POST", {
           oracle: before.oracle, face: before.face, candidate: before.candidate ?? null, revision: before.selectedRevision ?? null,
           image_sha256: before.hash, feedback: direction,
-          ...(complete ? { kind: "full_card", display_name: editTitle.trim() || null } : {}),
+          ...(complete ? { kind: "full_card", ...(!adjustment ? { display_name: editTitle.trim() || null } : {}) } : {}),
+          ...(adjustment ? { focus: adjustment.focus,
+            ...(adjustment.useRecipe && cardDirection ? { art_direction: cardDirection } : {}),
+            ...(adjustment.placement ? { foreground_placement: adjustment.placement } : {}),
+          } : {}),
           ...(prepareBacking ? { kind: "illustration", layout: "text_free_backing" } : {}),
           ...(overart ? { kind: "illustration", layout: "yugioh_overart_blank",
             display_name: before.card.display_name ?? (displayName.trim() || null),
             overart_source: previewCandidate?.overart_blank ? "blank" : previewCandidate?.overart_source ?? overartSource,
             ...(extendBeyondTrim ? { overart_bleed: true } : {}) } : {}),
-          ...(complete && editOverframe ? {
+          ...(!adjustment && complete && editOverframe ? {
             layout: "overframe_title_band", overframe_row_percent: overframeRowPercent,
           } : {}),
         });
         if (await followCandidate(result.candidate, result,
           { oracle: before.oracle, face: before.face, name: before.card.name, signal: controller.signal }, true)) {
-          setComparison({ before, edited: result.candidate });
+          setComparison({ before, edited: result.candidate, guided: Boolean(adjustment) });
           if (overart) setOverartDirection("");
+        } else if (adjustment) {
+          revealDraft.current = false;
         }
       } catch (caught) {
         if (!controller.signal.aborted) throw caught;
@@ -772,21 +794,34 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     || !themeWithinLimit(sampleEdit.theme, sampleEdit.reference) || !batchWorkspace?.can_plan
     || (sameSampleTheme && (!batch?.commander.retryable || batch.started
       || (estimate?.requests_remaining ?? 0) < 1));
+  const guidedBefore = comparison?.guided && comparison.edited === preview?.candidate ? comparison.before : undefined;
+  const hasStudioBefore = Boolean(previewCandidate?.studio_focus || guidedBefore);
+  const compareToOriginal = !hasStudioBefore || (comparisonChoice?.key === preview?.key && comparisonChoice?.original);
   const previewCard = preview && (<figure className="deck-artwork-preview" aria-label={"Card preview for " + preview.card.name}>
       {overartBlank || overartSourcePreview ? <img key={preview.key} className="deck-overart-image" src={preview.src}
         alt={overartBlank ? "Text-free overart blank" : "Selected Yu-Gi-Oh! source image"}
         onLoad={() => setPreviewLoaded(true)} onError={() => setPreviewLoaded(false)} /> :
+        <>
+        {hasStudioBefore && <div className="deck-artwork-actions artwork-draft-compare-actions" aria-label="Compare revised draft">
+          <button type="button" className="secondary-button" aria-pressed={!compareToOriginal}
+            onClick={() => setComparisonChoice({ key: preview.key, original: false })}>Before this edit</button>
+          <button type="button" className="secondary-button" aria-pressed={Boolean(compareToOriginal)}
+            onClick={() => setComparisonChoice({ key: preview.key, original: true })}>Original printing</button>
+        </div>}
         <div className="artwork-studio-comparison" aria-label="Original and alternate artwork" ref={comparisonTarget} tabIndex={-1}>
+          {!compareToOriginal ? <ArtworkBeforeImage key={preview.key} name={preview.card.name} immediate={guidedBefore?.src}
+            path={preview.candidate ? path + "/candidates/" + preview.candidate + "/before" : undefined} /> :
           <OriginalCardPrinting key={preview.oracle + "/" + preview.face}
             name={preview.card.name} face={preview.face} oracle={preview.oracle}
-            printing={data?.cards.find((choice) => choice.oracle === preview.oracle)?.printing} />
+            printing={data?.cards.find((choice) => choice.oracle === preview.oracle)?.printing} />}
           <div>
             <strong>{preview.selectedRevision ? "Selected artwork" : "Draft artwork"}</strong>
             <ArtworkCardFace key={preview.key} face={previewFace ?? preview.card} src={preview.src}
               frameSpec={previewFrame} onLoad={() => setPreviewLoaded(true)}
               onError={() => { setPreviewLoaded(false); setError("Couldn’t load the artwork to preview."); }} />
           </div>
-        </div>}
+        </div></>}
+      {fullPreview && <ArtworkEdgeInspector key={"edge-" + preview.key} src={preview.src} />}
       {fullPreview && (preview.selectedRevision || previewCandidate?.status === "ready") &&
         <button type="button" className="secondary-button" disabled={busy || !previewLoaded}
           onClick={() => void run(() => downloadPrintPortrait(preview.src, preview.card.display_name ?? preview.card.name), false)}>
@@ -864,10 +899,20 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         <summary>Source image sent to Codex</summary>
         <img src={preview.src} alt={"Source image for " + preview.card.name} />
       </details>}
-      {comparison && comparison.edited === preview.candidate && <details className="deck-artwork-earlier">
+      {comparison && !comparison.guided && comparison.edited === preview.candidate && <details className="deck-artwork-earlier">
         <summary>{fullPreview ? "Earlier image" : "Earlier illustration"}</summary>
         <img src={comparison.before.src} alt={(fullPreview ? "Earlier image for " : "Earlier illustration for ") + comparison.before.card.name} />
       </details>}
+      {fullPreview && data?.full_card_editing_available && preview.hash && (preview.candidate || preview.selectedRevision) &&
+        <ArtworkDraftAdjustments key={"refine-" + preview.key} disabled={busy || !previewLoaded}
+          editableLayers={Boolean(previewCandidate?.editable_layers)} hasRecipe={Boolean(cardDirection && themeWithinLimit(cardDirection, reference))}
+          onApply={(adjustment) => editArtwork("full_card", false, adjustment)}
+          onEditRecipe={() => {
+            if (!templateLab.current) return;
+            templateLab.current.open = true;
+            templateLab.current.scrollIntoView({ block: "start" });
+            templateLab.current.querySelector("summary")?.focus({ preventScroll: true });
+          }} />}
       {!edit && !overartBlank && !overartSourcePreview && (fullPreview ? data?.full_card_editing_available : data?.editing_available || data?.full_card_editing_available)
         && preview.hash && (preview.candidate || preview.selectedRevision) &&
         <form className="deck-artwork-feedback" onSubmit={(event) => {
@@ -1001,7 +1046,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             setNameDrafts((current) => ({ ...current, [faceKey]: value })); setPrompt("");
           }} />
         </label>
-        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy}
+        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab}
           canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
           setRecipe(value);
           setPrompt("");
@@ -1019,7 +1064,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             <option value="yugioh_overart" disabled={!data.overart_editing_available}>Yu-Gi-Oh! overart</option>
           </select>
         </label>
-        {kind === "illustration" && !overartImport && (recipe.choices.frame || recipe.choices.panel || recipe.choices.lettering || recipe.choices.overlap) &&
+        {kind === "illustration" && !overartImport && (recipe.choices.frame || recipe.choices.panel || recipe.choices.lettering || recipe.choices.overlap || recipe.effects?.length) &&
           <p>Illustration mode uses the illustration, composition, and palette templates. Choose Complete card to use the frame, lettering, rules panel, and overart effects.</p>}
         {overartImport && <>
           <p>Choose the exact Yu-Gi-Oh! printing or cropped artwork. Review the extended blank, then add the printed fields for {card?.faces[face] ?? "the selected MTG face"}.</p>
@@ -1068,7 +1113,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         </label>}
         {canLayer && generationAvailable && <label className="deck-artwork-check">
           <input type="checkbox" checked={layered} disabled={busy} onChange={(event) => setLayered(event.target.checked)} />
-          Generate individual layers and a finished draft (four image passes)
+          Generate individual layers and a finished draft (three image passes, then lettering)
         </label>}
         {!overartImport && formatCanGenerate && generationAvailable && <label>Art direction
           <textarea value={subject} rows={2} maxLength={400} disabled={busy} onChange={(event) => setSubject(event.target.value)}
@@ -1113,12 +1158,14 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
                 row.overart_bleed ? "Extended overart blank" : row.overart_blank ? "Overart blank" : row.overart_source ? "Yu-Gi-Oh! source" : row.kind === "full_card"
                   ? row.text_check_warning ? (row.approved ? "Complete card · text warning overridden" : "Complete card · text check warning")
                     : row.status === "ready" ? "Complete card · text verified" : "Complete card" : row.origin === "import" ? "Imported"
-                  : row.origin === "feedback" ? "Edited illustration" : row.origin === "adjustment" ? "Adjusted placement" : "Generated"
+                  : row.origin === "feedback" ? (row.studio_focus ? studioFocusLabels[row.studio_focus] + " revision" : "Edited illustration") : row.origin === "adjustment" ? "Adjusted placement" : "Generated"
               } · {
-                row.editable_draft ? (row.failure === "text_check_unavailable" ? "Text check unavailable" : "Text needs correction") : row.status === "failed" ? "Generation failed" : row.status === "pending" ? "Generating…" :
+                row.failure === "lettering_required" ? "Ready for lettering" : row.editable_draft ? (row.failure === "text_check_unavailable" ? "Text check unavailable" : "Text needs correction") : row.status === "failed" ? "Generation failed" : row.status === "pending" ? "Generating…" :
                   row.approved ? "Approved" : "Ready for review"
               }</span>
               <div className="deck-artwork-actions">
+                {row.failure === "lettering_required" && <button type="button" className="secondary-button" disabled={busy}
+                  onClick={() => generate("", {}, row.id, row.origin === "feedback")}>Apply registered lettering</button>}
                 {(row.status === "ready" || row.editable_draft) &&
                   <button type="button" className="secondary-button" disabled={busy}
                     onClick={() => show("/candidates/" + row.id + "/image", row.id)}>Preview</button>}
@@ -1146,7 +1193,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
                 </>}
                 {row.layered && <button type="button" className="secondary-button"
                   onClick={() => setProofCandidate(row.id)}>Inspect layers</button>}
-                {row.origin === "generation" && row.status !== "pending" && generationAvailable &&
+                {row.origin === "generation" && row.status !== "pending" && row.failure !== "lettering_required" && generationAvailable &&
                   <button type="button" className="secondary-button" disabled={busy}
                     onClick={() => generate("/candidates/" + row.id + "/retry", {})}>
                     {codexProvider ? "Retry with Codex" : "Retry with API credits"}

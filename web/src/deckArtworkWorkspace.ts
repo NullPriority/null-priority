@@ -1,3 +1,4 @@
+import type { StudioFocus } from "./ArtworkDraftAdjustments";
 import { request, type ArtworkCarrySelection, type DeckPrinting } from "./api";
 
 export type Face = { oracle: string; face: number };
@@ -13,6 +14,8 @@ export type Candidate = Face & {
   editable_draft?: boolean;
   text_check_warning?: boolean;
   layered?: boolean;
+  editable_layers?: boolean;
+  studio_focus?: StudioFocus;
   overart_blank?: boolean;
   overart_source?: "printing" | "cropped";
   overart_bleed?: boolean;

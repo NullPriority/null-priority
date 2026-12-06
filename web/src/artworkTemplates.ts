@@ -69,16 +69,21 @@ const catalog = {
     ["outlined", "Light title with dark keyline", "Use clean white title and subtitle with a hairline charcoal keyline and no displaced drop shadow."],
   ],
   overlap: [
-    ["sword-weave", "Sword through the frame", "Interweave one continuous weapon through two frame crossings, one in front and one behind. Protect title, mana and rules.", "Use an existing single-ended blade with one hilt and one continuous edge. Put one short section in front of an available rail and another behind a separate visible frame element. With no visible blade or rail use an existing contour and the trim; never invent a weapon or a rail."],
+    ["sword-weave", "Sword through the frame", "Interweave one continuous weapon through two frame crossings, one in front and one behind. Protect title, mana and rules.", "Use an existing single-ended blade with one hilt and one continuous edge. With no visible blade or rail, use an existing contour and the trim. Follow the chosen depth and placement without inventing a weapon or rail."],
     ["ember-depth", "Embers with depth", "Keep the broad glow behind the subject. Let a few crisp embers cross a side rail and disappear behind the rules panel.", "Start embers at heat already present in the scene. Separate soft distant glow from a few sharply focused sparks near the border; fade stray sparks before lettering."],
-    ["luminous-beam", "Luminous beam", "Start one textured light beam at a visible source, widen it toward trim and carry its spill consistently across the border.", "Use one beam with a visible origin and an unbroken axis. Carry the same core, width progression and spill along the crossing. End or re-enter at the cut edge intentionally; omit detached lookalike rays."],
-    ["cloak", "Cloak over the edge", "Let the silhouette of a continuous cloth fold cross the side frame; preserve anatomy and make the seam invisible.", "Extend an existing fabric fold or analogous continuous form across a side boundary while keeping its attachment and taper visible. Preserve the silhouette and omit new cloth on a subject that has none."],
+    ["luminous-beam", "Luminous beam", "Start one textured light beam at a visible source, widen it toward trim and carry its spill consistently across the border.", "Use one beam with a visible origin and an unbroken axis. Carry the same core, width progression, and spill along its path. End the beam deliberately and omit detached lookalike rays."],
+    ["cloak", "Cloak over the edge", "Let the silhouette of a continuous cloth fold cross the side frame; preserve anatomy and make the seam invisible.", "Follow an existing fabric fold or analogous form. Keep its attachment and taper visible at the selected depth. Preserve the silhouette and omit new cloth on a subject that has none."],
     ["weather", "Weather across trim", "Use one consistent angle and depth for mist, rain or snow inside and outside the frame, with quiet text zones.", "Align precipitation or mist to one wind direction. Change sharpness and size with depth while preserving color at both sides of the rail. Keep art visible underneath and all lettering zones quiet."],
     ["suspended-debris", "Suspended fragments", "Stage sparse debris in foreground and distance; one fragment crosses a rail while the subject remains entirely readable."],
     ["botanical", "Botanical overgrowth", "Follow a single vine as it threads behind and in front of the frame, continuing each stem naturally across the seams."],
     ["glass-break", "Glass break", "Break one frame corner outward with a few matching transparent shards and a visible, continuous break origin.", "Break one eligible glass or brittle corner with shards sharing a visible point and matching material. With an intact metal or rail-free frame, allow a reflection to fracture along artwork trim instead."],
     ["wave", "Water across the margin", "Carry continuous curved water across two boundaries; use the same reflection color and scale on both sides."],
-    ["light-ribbons", "Interwoven light ribbons", "Use two coherent ribbons in distinct depth planes, with a visible point of origin and no overlaps on text.", "Follow one continuous ribbon from its visible source. Give it distinct foreground and background passes, with one explicit occlusion at an existing frame detail and no detached fragment or lettering overlap."],
+    ["light-ribbons", "Interwoven light ribbons", "Use two coherent ribbons in distinct depth planes, with a visible point of origin and no overlaps on text.", "Follow one continuous ribbon from its visible source, keeping the core and spill color consistent. Use the chosen depth for occlusion. Keep the trail away from lettering and omit detached fragments."],
+    ["rim-light", "Rim light", "Trace the silhouette with thin reflected light from a defined source. Keep the face and printed fields clear."],
+    ["prism-echo", "Prismatic refraction", "Bend one existing ray through glass, smoke, or metal. Keep the core continuous and split only the spill."],
+    ["paper-petals", "Drifting petals", "Scatter a few petals at three depths with matching wind direction and density."],
+    ["cast-shadow", "Cast shadow", "Let one well-defined object cast a directional shadow onto the nearest material. Follow the existing light angle."],
+    ["soft-fog", "Low fog", "Keep a low pocket of layered fog settled into the scene's real depth. Preserve a clear silhouette and uninterrupted type."],
   ],
   palette: [
     ["champagne-noir", "Champagne and charcoal", "Use charcoal, antique champagne and restrained warm silver, with strong luminance separation."],
@@ -96,23 +101,59 @@ export const artworkTemplates = artworkTemplateGroups.flatMap(([group]) =>
   catalog[group].map(([id, title, description, direction]) => ({ id, title, description, direction: direction ?? description, group })),
 );
 
+export const effectDepths = { behind: "Behind the frame", front: "Over the frame", weave: "Weave through the frame" } as const;
+export const effectStrengths = { subtle: "Subtle", balanced: "Balanced", bold: "Bold" } as const;
+export const effectEdges = { auto: "Automatic", left: "Left rail", right: "Right rail", top: "Top edge", bottom: "Bottom edge" } as const;
+export const blendTargets = { background: "Background", subject: "Focal subject", texture: "Print texture" } as const;
+export type ArtworkEffect = { id: string; depth: keyof typeof effectDepths; strength: keyof typeof effectStrengths; edge: keyof typeof effectEdges };
+export type ArtworkBlend = { id: string; target: keyof typeof blendTargets };
+export const maxArtworkEffects = 3;
+
 export type ArtworkRecipe = {
   choices: Partial<Record<ArtworkTemplateGroup, string>>;
   override: string;
+  blend?: ArtworkBlend;
+  effects?: ArtworkEffect[];
 };
 
 export const emptyArtworkRecipe: ArtworkRecipe = { choices: {}, override: "" };
+const backgroundEffects = new Set(["ember-depth", "weather", "rim-light", "cast-shadow", "soft-fog"]);
+export function defaultArtworkEffect(id: string): ArtworkEffect {
+  return { id, depth: backgroundEffects.has(id) ? "behind" : "weave", strength: "balanced", edge: "auto" };
+}
+
+export function artworkEffects(recipe: ArtworkRecipe): ArtworkEffect[] {
+  return recipe.effects ?? (recipe.choices.overlap ? [defaultArtworkEffect(recipe.choices.overlap)] : []);
+}
 
 const recipeHeading = /(?:^|\n\n)Template recipe:\n/;
 const overridePrefix = "Custom direction (takes precedence over template styling): ";
 
+function validOption<T extends string>(value: string | undefined, choices: Record<T, string>, fallback: T): T {
+  return value && Object.hasOwn(choices, value) ? value as T : fallback;
+}
+
 export function recipeDirections(recipe: ArtworkRecipe, persistIds = false) {
+  const heading = (label: string, id: string) => persistIds ? `${label} [${id}]` : label;
   const result = artworkTemplateGroups.flatMap(([group, label]) => {
+    if (group === "overlap") return [];
     const selected = artworkTemplates.find((template) => template.group === group && template.id === recipe.choices[group]);
-    if (!selected) return [];
-    const heading = persistIds ? `${label} [${selected.id}]` : label;
-    return [heading + ": " + selected.direction];
+    return selected ? [heading(label, selected.id) + ": " + selected.direction] : [];
   });
+  const blend = recipe.blend;
+  const secondary = artworkTemplates.find((item) => item.group === "medium" && item.id === blend?.id);
+  if (blend && secondary && secondary.id !== recipe.choices.medium) {
+    const label = heading("Style blend", secondary.id);
+    result.push(persistIds ? `${label}: ${blend.target}; ${secondary.direction}`
+      : `${label} for ${blendTargets[blend.target].toLowerCase()}: ${secondary.direction}`);
+  }
+  for (const effect of artworkEffects(recipe)) {
+    const template = artworkTemplates.find((item) => item.group === "overlap" && item.id === effect.id);
+    if (!template) continue;
+    const label = heading("Overart effects", effect.id);
+    result.push(persistIds ? `${label}: ${effect.depth}/${effect.strength}/${effect.edge}; ${template.direction}`
+      : `${template.title} · ${effectDepths[effect.depth]}, ${effectStrengths[effect.strength]}, ${effectEdges[effect.edge]}: ${template.direction}`);
+  }
   return recipe.override.trim() ? [...result, overridePrefix + recipe.override.trim()] : result;
 }
 
@@ -130,9 +171,22 @@ export function readArtworkRecipe(brief: string): ArtworkRecipe {
     ));
     if (entry) choices[group] = entry.id;
   }
+  const effects: ArtworkEffect[] = [];
+  for (const line of lines) {
+    const match = /^Overart effects \[([a-z0-9-]+)\]: ([a-z]+)\/([a-z]+)\/([a-z]+); /.exec(line);
+    if (!match || effects.length >= maxArtworkEffects || effects.some(({ id }) => id === match[1])
+      || !artworkTemplates.some((template) => template.group === "overlap" && template.id === match[1])) continue;
+    effects.push({ id: match[1], depth: validOption(match[2], effectDepths, "weave"),
+      strength: validOption(match[3], effectStrengths, "balanced"), edge: validOption(match[4], effectEdges, "auto") });
+  }
+  const blendLine = lines.find((line) => line.startsWith("Style blend ["));
+  const style = blendLine && /^Style blend \[([a-z0-9-]+)\]: ([a-z]+); /.exec(blendLine);
+  const blend = style && style[1] !== choices.medium && artworkTemplates.some((item) => item.group === "medium" && item.id === style[1])
+    ? { id: style[1], target: validOption(style[2], blendTargets, "texture") } : undefined;
   const override = overrideStart >= 0 ? recipe.slice(overrideStart + overridePrefix.length + 1).trim()
     : recipe.startsWith(overridePrefix) ? recipe.slice(overridePrefix.length).trim() : "";
-  return { choices, override };
+  if (effects.length) delete choices.overlap;
+  return { choices, override, ...(effects.length ? { effects } : {}), ...(blend ? { blend } : {}) };
 }
 
 export function artworkBriefBase(brief: string) {
@@ -144,7 +198,6 @@ export function combineArtworkBrief(brief: string, recipe: ArtworkRecipe) {
   const directions = recipeDirections(recipe, true);
   return directions.length ? [base, "Template recipe:\n" + directions.join("\n")].filter(Boolean).join("\n\n") : base;
 }
-
 export const artworkStartingRecipes = [
   { title: "Character overframe", choices: { medium: "ink-and-ember", composition: "duel", frame: "floating-frame",
     panel: "ivory", lettering: "engraved", overlap: "sword-weave", palette: "champagne-noir" } },

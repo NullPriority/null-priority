@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { artworkStartingRecipes, artworkTemplateGroups, artworkTemplates, emptyArtworkRecipe, recipeDirections,
-  type ArtworkRecipe, type ArtworkTemplateGroup } from "./artworkTemplates";
+import { useState, type Ref } from "react";
+import { artworkEffects, artworkStartingRecipes, artworkTemplateGroups, artworkTemplates, blendTargets,
+  defaultArtworkEffect, effectDepths, effectEdges, effectStrengths, emptyArtworkRecipe, maxArtworkEffects, recipeDirections,
+  type ArtworkBlend, type ArtworkEffect, type ArtworkRecipe, type ArtworkTemplateGroup } from "./artworkTemplates";
 
 const thaliaSource = "https://media.wizards.com/images/magic/tcg/products/dka/jum72rexlj_en.jpg";
 const samples = [
@@ -40,9 +41,9 @@ const conciseDescriptions: Record<string, string> = {
   "borderless": "Carry the illustration to trim without drawing outer rails.",
   "light-ribbons": "One connected trail passes in front of and behind the frame.",
 };
-export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSaveTheme }: {
+export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSaveTheme, sectionRef }: {
   recipe: ArtworkRecipe; disabled: boolean; canSave: boolean; onChange: (recipe: ArtworkRecipe) => void;
-  onSaveTheme: () => void;
+  onSaveTheme: () => void; sectionRef?: Ref<HTMLDetailsElement>;
 }) {
   const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
   const [query, setQuery] = useState("");
@@ -50,13 +51,30 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
   const visible = artworkTemplates.filter((template) => search
     ? (template.title + " " + template.description + " " + template.direction).toLocaleLowerCase().includes(search)
     : template.group === category);
-  const chosen = artworkTemplates.filter((template) => recipe.choices[template.group] === template.id);
+  const effects = artworkEffects(recipe);
+  const chosen = artworkTemplates.filter((template) => template.group === "overlap"
+    ? effects.some(({ id }) => id === template.id) : recipe.choices[template.group] === template.id);
   const directions = recipeDirections(recipe);
+  const hasEffect = (id: string) => effects.some((effect) => effect.id === id);
+
   function choose(group: ArtworkTemplateGroup, id?: string) {
-    onChange({ ...recipe, choices: { ...recipe.choices, [group]: id } });
+    onChange({
+      ...recipe, choices: { ...recipe.choices, [group]: id },
+      ...(group === "medium" && (!id || recipe.blend?.id === id) ? { blend: undefined } : {}),
+    });
   }
 
-  return <details className="artwork-template-lab">
+  function toggleEffect(id: string) {
+    const next = hasEffect(id) ? effects.filter((effect) => effect.id !== id)
+      : [...effects, defaultArtworkEffect(id)].slice(0, maxArtworkEffects);
+    onChange({ ...recipe, choices: { ...recipe.choices, overlap: undefined }, effects: next });
+  }
+
+  function setEffect(id: string, update: Partial<ArtworkEffect>) {
+    onChange({ ...recipe, effects: effects.map((effect) => effect.id === id ? { ...effect, ...update } : effect) });
+  }
+
+  return <details className="artwork-template-lab" ref={sectionRef}>
     <summary>Template library <span>{artworkTemplates.length} templates</span></summary>
     <p>Combine an illustration, layout, frame, text treatment, and effects. Keep the same recipe as you move between cards.</p>
     <fieldset disabled={disabled} className="artwork-prompt-combine">
@@ -75,9 +93,11 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
       </div>
       <div className="artwork-template-choices" aria-label="Matching templates">
         {visible.map((template) => {
-          const active = recipe.choices[template.group] === template.id;
+          const isEffect = template.group === "overlap";
+          const active = isEffect ? hasEffect(template.id) : recipe.choices[template.group] === template.id;
           return <button type="button" key={template.id} className="artwork-template-choice" aria-pressed={active}
-            onClick={() => choose(template.group, active ? undefined : template.id)}>
+            disabled={isEffect && !active && effects.length >= maxArtworkEffects}
+            onClick={() => isEffect ? toggleEffect(template.id) : choose(template.group, active ? undefined : template.id)}>
             <strong>{template.title}</strong><span>{conciseDescriptions[template.id] ?? template.description}</span>
           </button>;
         })}
@@ -86,9 +106,42 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
       {chosen.length > 0 && <ul className="artwork-template-selection" aria-label="Recipe templates">
         {chosen.map((item) => <li key={item.id}>
           <button type="button" className="quiet-button" aria-label={"Remove " + item.title}
-            onClick={() => choose(item.group)}>{item.title} <span aria-hidden="true">×</span></button>
+            onClick={() => item.group === "overlap" ? toggleEffect(item.id) : choose(item.group)}>{item.title} <span aria-hidden="true">×</span></button>
         </li>)}
       </ul>}
+      {recipe.choices.medium && <div className="artwork-style-blend">
+        <label>Blend with a second style
+          <select value={recipe.blend?.id ?? ""} onChange={(event) => onChange({ ...recipe,
+            blend: event.target.value ? { id: event.target.value, target: recipe.blend?.target ?? "background" } : undefined,
+          })}>
+            <option value="">Single style</option>
+            {artworkTemplates.filter((template) => template.group === "medium" && template.id !== recipe.choices.medium)
+              .map((template) => <option key={template.id} value={template.id}>{template.title}</option>)}
+          </select>
+        </label>
+        {recipe.blend && <label>Apply second style to
+          <select value={recipe.blend.target} onChange={(event) => onChange({ ...recipe,
+            blend: { ...recipe.blend!, target: event.target.value as ArtworkBlend["target"] },
+          })}>
+            {Object.entries(blendTargets).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>}
+      </div>}
+      {effects.length > 0 && <div className="artwork-effect-stack" aria-label="Effect stack">
+        <strong>Effect stack <small>{effects.length} / {maxArtworkEffects}</small></strong>
+        {effects.map((effect) => <fieldset key={effect.id} className="artwork-effect-controls">
+          <legend>{artworkTemplates.find(({ id }) => id === effect.id)?.title}</legend>
+          <label>Depth<select value={effect.depth} onChange={(event) => setEffect(effect.id, { depth: event.target.value as ArtworkEffect["depth"] })}>
+            {Object.entries(effectDepths).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+          <label>Strength<select value={effect.strength} onChange={(event) => setEffect(effect.id, { strength: event.target.value as ArtworkEffect["strength"] })}>
+            {Object.entries(effectStrengths).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+          <label>Placement<select value={effect.edge} onChange={(event) => setEffect(effect.id, { edge: event.target.value as ArtworkEffect["edge"] })}>
+            {Object.entries(effectEdges).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+        </fieldset>)}
+      </div>}
       <label>Override or add direction<textarea value={recipe.override} rows={2} maxLength={350}
         onChange={(event) => onChange({ ...recipe, override: event.target.value })}
         placeholder="Keep the sword guard sharp; use pale brass rails." /></label>

@@ -199,12 +199,13 @@ function layoutRules(ctx: CanvasRenderingContext2D, rules: string, frameWidth: n
 }
 
 function writeRules(ctx: CanvasRenderingContext2D, rules: string, h: number, glyphs: Map<string, Glyph>,
-  left: number, right: number, top: number, bottom: number, compact: boolean) {
+  left: number, right: number, top: number, bottom: number, compact: boolean,
+  treatment?: { family: string; color: string }) {
   const boxWidth = right - left;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = treatment?.color ?? ink;
   ctx.textBaseline = compact ? "alphabetic" : "top";
   for (let size = Math.round(h * (compact ? .020 : .024)); size >= Math.round(h * .014); size--) {
-    ctx.font = size + "px " + bodyFont;
+    ctx.font = size + "px " + (treatment?.family ?? bodyFont);
     const lines = layoutRules(ctx, rules, boxWidth, size, glyphs);
     const metrics = ctx.measureText("Hgjpqy");
     const inkHeight = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
@@ -476,4 +477,84 @@ export async function composeTransparentCard(backingFile: File, foregroundFile: 
   };
   const image = await printPngDataUrl(result.canvas, pixelsPerMillimetre);
   return { image, expandedImage: expanded?.canvas.toDataURL("image/png"), layers, proof };
+}
+
+const studioTypefaces: Record<string, string> = {
+  engraved: "Georgia, serif",
+  humanist: "Georgia, serif",
+  "blackletter-initial": '"Old English Text MT", Georgia, serif',
+  monoline: '"Segoe UI", sans-serif',
+  "foil-title": "Georgia, serif",
+  "wood-type": '"Rockwell", Georgia, serif',
+  museum: '"Segoe UI", sans-serif',
+  outlined: '"Segoe UI", sans-serif',
+};
+
+function studioInk(context: CanvasRenderingContext2D, top: number, bottom: number) {
+  const { width, height } = context.canvas;
+  const samples = context.getImageData(Math.floor(width * .064), Math.floor(height * top),
+    Math.floor(width * .8), Math.floor(height * (bottom - top))).data;
+  let light = 0, total = 0;
+  for (let i = 0; i < samples.length; i += 44) {
+    light += .21 * samples[i] + .72 * samples[i + 1] + .07 * samples[i + 2] > 148 ? 1 : 0;
+    total++;
+  }
+  return light * 2 > total ? { fill: "#171713", edge: "#fff7e8" } : { fill: "#fff7e8", edge: "#111416" };
+}
+
+function studioLine(ctx: CanvasRenderingContext2D, text: string, width: number, size: number, family: string,
+  x: number, center: number, color: ReturnType<typeof studioInk>, outline = false, fontWeight = 650) {
+  ctx.font = `${fontWeight} ${size}px ${family}`;
+  let metrics = ctx.measureText(text);
+  if (metrics.width > width) {
+    ctx.font = `${fontWeight} ${Math.max(12, Math.floor(size * width / metrics.width))}px ${family}`;
+    metrics = ctx.measureText(text);
+  }
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  const y = center + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+  if (outline) {
+    ctx.lineWidth = Math.max(1, size * .055);
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = color.edge;
+    ctx.strokeText(text, x, y, width);
+  }
+  ctx.fillStyle = color.fill;
+  ctx.fillText(text, x, y, width);
+}
+
+/** Same transparent-ink process as Overframe, using the studio's own layout and typography. */
+export async function studioLetteringPng(backing: string, face: ArtworkFace, style: string): Promise<string> {
+  const image = await decodeFile(new File([await (await fetch(backing)).blob()], "proof.png", { type: "image/png" }));
+  const { naturalWidth: w, naturalHeight: h } = image;
+  const substrate = drawing(w, h);
+  substrate.ctx.drawImage(image, 0, 0);
+  const { ctx, canvas } = drawing(w, h);
+  const title = face.display_name || face.name;
+  const rules = proxyRulesText(face.oracle_text, face.name, title);
+  const cost = face.mana_cost.match(/\{[^{}]+\}/gu) ?? [];
+  const glyphs = await loadGlyphs(face.mana_cost + rules);
+  const family = studioTypefaces[style] ?? "Georgia, serif";
+  const header = studioInk(substrate.ctx, .035, .125);
+  const body = studioInk(substrate.ctx, .79, .94);
+  const left = .06 * w;
+  const right = .94 * w;
+  const pitch = Math.min(.05 * w, .31 * w / Math.max(1, cost.length));
+  const costLeft = right - pitch * cost.length;
+  const titleWidth = costLeft - left - (cost.length ? pitch * .55 : 0);
+  const titleColor = style === "foil-title" ? { fill: "#f2ca74", edge: "#42280e" } : header;
+  studioLine(ctx, title, titleWidth, h * .045, family, left, h * (face.display_name ? .059 : .075), titleColor, true);
+  if (face.display_name) studioLine(ctx, face.name, right - left, h * .023, family, left, h * .112, header, true, 550);
+  cost.forEach((token, i) => {
+    const glyph = glyphs.get(token);
+    if (!glyph) throw new Error("A mana symbol does not have a printable glyph.");
+    drawGlyph(ctx, glyph, costLeft + pitch * i, h * .064, pitch * .86);
+  });
+  studioLine(ctx, face.type_line, right - left, h * .028, family, left, h * .775, body);
+  const stat = face.power != null && face.toughness != null ? face.power + "/" + face.toughness
+    : face.loyalty ?? face.defense;
+  if (rules) writeRules(ctx, rules, h, glyphs, left, right, h * .809, h * (stat == null ? .962 : .931),
+    true, { family, color: body.fill });
+  if (stat != null) studioLine(ctx, String(stat), w * .14, h * .035, family, w * .808, h * .957, body);
+  return canvas.toDataURL("image/png");
 }

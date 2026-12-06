@@ -223,3 +223,15 @@
   justify-self: start;
 }
 .artwork-studio-comparison { scroll-margin-block-start: 1.5rem; }
+.artwork-draft-adjustments { width: min(100%, 42rem); display: grid; gap: .65rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .8rem; background: var(--surface-raised); }
+.artwork-draft-adjustments .quiet-button { text-transform: none; letter-spacing: normal; padding: .4rem .55rem; }
+.artwork-draft-adjustments small { color: var(--muted); }
+.artwork-draft-compare-actions [aria-pressed="true"] { background: var(--surface-soft); color: var(--accent); border-color: var(--accent); }
+.artwork-foreground-placement { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .65rem; }
+.artwork-foreground-placement label { min-width: 0; }
+.artwork-foreground-placement output { text-transform: none; color: var(--muted); }
+.artwork-edge-inspector { width: 100%; max-width: 42rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .65rem; }
+.artwork-edge-inspector > summary { cursor: pointer; font-weight: 700; }
+.artwork-edge-inspector label { margin-block: .65rem; }
+.artwork-edge-image { position: relative; overflow: hidden; background: var(--surface-raised); border-radius: .3rem; width: 100%; }
+.artwork-edge-image img { position: absolute; max-width: none; display: block; object-fit: fill; }

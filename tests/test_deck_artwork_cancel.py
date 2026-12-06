@@ -23,7 +23,9 @@ from PIL import Image, ImageDraw
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.deck import DeckEntry
 from scripts.build_test_database import build_fixture_database
-from server.artwork_studio_layers import _image_layer, _respect_glass_panel
+from server.artwork_studio_layers import (
+    _composite, _image_layer, _reveal_source, _respect_glass_panel, _rigid_highlight, apply_registered_lettering,
+)
 from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkStore
 from server.deck_artwork_batch import BatchFace, DeckArtworkBatches, suggested_commander_title
 from server.deck_artwork_routes import register_deck_artwork_routes
@@ -146,6 +148,60 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         Image.new("RGBA", (120, 170), "#21152c").save(unbounded, format="PNG")
         self.assertEqual(unbounded.getvalue(), _respect_glass_panel(unbounded.getvalue(), 204))
 
+    def test_rigid_crossing_retains_the_source_bevel_without_exposing_the_sky(self):
+        art = Image.new("RGB", (1008, 1408), "#243950")
+        color = ImageDraw.Draw(art)
+        color.rectangle((0, 620, 190, 624), fill="#e1ecf4")
+        color.rectangle((0, 625, 190, 626), fill="#67717e")
+        mask = Image.new("L", art.size)
+        ImageDraw.Draw(mask).rectangle((0, 613, 190, 636), fill=255)
+        actual = _rigid_highlight(art, mask)
+        self.assertEqual(255, actual.getpixel((48, 622)))
+        self.assertEqual(255, actual.getpixel((48, 626)))
+        self.assertEqual(0, actual.getpixel((48, 630)))
+        def png(image):
+            data = io.BytesIO()
+            image.save(data, format="PNG")
+            return data.getvalue()
+
+        frame = Image.new("RGBA", art.size, "#a87337")
+        guide = Image.new("RGBA", art.size)
+        guide.putalpha(mask.point(lambda value: value * 249 // 255))
+        source = _reveal_source(png(art), png(frame), png(guide), expand=False, rigid=True)
+        with Image.open(io.BytesIO(_composite(png(frame), source))) as result:
+            self.assertEqual(art.getpixel((48, 622)), result.getpixel((48, 622)))
+            self.assertEqual(art.getpixel((48, 626)), result.getpixel((48, 626)))
+            self.assertEqual((168, 115, 55), result.getpixel((48, 630)))
+
+    def test_foreground_restores_the_source_edge_and_lettering_cannot_repaint_it(self):
+        def png(image):
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        base = Image.new("RGBA", (120, 168), "#243950")
+        rail = Image.new("RGBA", base.size)
+        guide = Image.new("RGBA", base.size)
+        ImageDraw.Draw(base).line((0, 62, 88, 62), fill="#e1ecf4", width=2)
+        for x in (0, 96):
+            ImageDraw.Draw(rail).rectangle((x, 33, x + 18, 112), fill="#926438")
+        ImageDraw.Draw(guide).line((0, 62, 13, 62), fill=(12, 5, 3, 255), width=2)
+        overlay = _reveal_source(png(base), png(rail), png(guide))
+        proof = _composite(_composite(png(base), png(rail)), overlay)
+        with Image.open(io.BytesIO(proof)) as result:
+            self.assertTrue(all(result.getpixel((x, 62)) == (225, 236, 244) for x in range(35)))
+            self.assertEqual((146, 100, 56), result.getpixel((105, 62)))
+        ink = Image.new("RGBA", base.size)
+        ImageDraw.Draw(ink).rectangle((5, 6, 38, 13), fill="#ffffff")
+        printed = apply_registered_lettering(proof, png(ink))
+        with Image.open(io.BytesIO(proof)) as before, Image.open(io.BytesIO(printed)) as after:
+            self.assertEqual(before.crop((0, 24, 120, 124)).tobytes(), after.crop((0, 24, 120, 124)).tobytes())
+        ink.putpixel((5, 62), (255, 0, 0, 255))
+        with self.assertRaisesRegex(ValueError, "title and rules"):
+            apply_registered_lettering(proof, png(ink))
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            apply_registered_lettering(proof, png(ink.resize((116, 168))))
+
     def test_layered_candidate_keeps_the_deck_theme_and_exposes_only_owned_proofs(self):
         catalog_path = self.root / "cards.sqlite3"
         build_fixture_database([_FIXTURE], catalog_path)
@@ -174,7 +230,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         foreground.paste("#d19937", (2, 8, 14, 82))
         provider = SimpleNamespace(
             generate_full_card=Mock(return_value=paper),
-            edit_full_card=Mock(side_effect=[render_png(frame), render_png(foreground), paper]),
+            edit_full_card=Mock(side_effect=[render_png(frame), render_png(foreground)]),
         )
         with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
             art = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
@@ -185,10 +241,12 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         recipe = (
             "Quiet brass\n\nTemplate recipe:\n"
             "Illustration [woodcut]: Use carved hatch marks.\n"
+            "Style blend [watercolor]: background; Soften the distant sky with an ink wash.\n"
             "Frame [borderless]: Keep the outside trim rail-free.\n"
             "Rules panel [smoked-glass]: Use an even dark rules surface.\n"
             "Lettering [engraved]: Add an engraved serif heading.\n"
-            "Overart effects [luminous-beam]: Keep one unbroken beam."
+            "Overart effects [luminous-beam]: weave/bold/left; Keep one unbroken beam.\n"
+            "Overart effects [soft-fog]: behind/subtle/right; Keep the blue fog at ground level."
         )
         with patch("server.deck_artwork_routes.portrait_text_matches", return_value=False):
             response = client.post(path + "/candidates/generate", headers=owner_headers, json={
@@ -201,22 +259,41 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual("Saved deck theme", workspace["theme"])
         self.assertTrue(workspace["cards"][0]["commander"])
         self.assertTrue(workspace["candidates"][0]["layered"])
-        self.assertTrue(workspace["candidates"][0]["text_check_warning"])
+        self.assertEqual("lettering_required", workspace["candidates"][0]["failure"])
+
+        def apply_ink(identifier, *, warning=False):
+            endpoint = path + f"/candidates/{identifier}/lettering"
+            ink_proof = client.get(endpoint, headers=owner_headers).json()
+            self.assertEqual(404, client.get(endpoint, headers={"Authorization": f"Bearer {foreign}"}).status_code)
+            with Image.open(io.BytesIO(base64.b64decode(ink_proof["png"]))) as backing:
+                letters = Image.new("RGBA", backing.size)
+            ImageDraw.Draw(letters).rectangle((20, 35, 140, 70), fill="#fff7e8")
+            with patch("server.deck_artwork_routes.portrait_text_matches", return_value=not warning):
+                result = client.put(endpoint, headers=owner_headers, json={
+                    "deck_revision": key.digest, "image_sha256": ink_proof["image_sha256"],
+                    "png": base64.b64encode(render_png(letters)).decode("ascii"),
+                })
+            self.assertEqual(200, result.status_code, result.text)
+            self.assertEqual(warning, result.json().get("text_check_warning", False))
+            return ink_proof
+
+        printed_proof = apply_ink(candidate, warning=True)
+        self.assertEqual("engraved", printed_proof["lettering_style"])
         art_prompt = provider.generate_full_card.call_args.kwargs["prompt"]
-        frame_call, foreground_call, lettering_call = [call.kwargs for call in provider.edit_full_card.call_args_list]
+        frame_call, foreground_call = [call.kwargs for call in provider.edit_full_card.call_args_list]
         self.assertIn("Quiet brass", art_prompt)
         self.assertIn("carved hatch marks", art_prompt)
+        self.assertIn("only for the background", art_prompt)
+        self.assertIn("blue fog at ground level", art_prompt)
         self.assertNotIn("even dark rules surface", art_prompt)
         self.assertIn("even dark rules surface", frame_call["prompt"])
-        self.assertIn("outside trim rail-free", frame_call["prompt"])
+        self.assertIn("trim rail-free", frame_call["prompt"])
         self.assertNotIn("carved hatch marks", frame_call["prompt"])
         self.assertIn("unbroken beam", foreground_call["prompt"])
+        self.assertIn("left edge", foreground_call["prompt"])
+        self.assertNotIn("blue fog at ground level", foreground_call["prompt"])
         self.assertNotEqual(frame_call["image"], foreground_call["image"])
         self.assertNotIn("even dark rules surface", foreground_call["prompt"])
-        self.assertIn("engraved serif heading", lettering_call["prompt"])
-        self.assertIn("Title: Whisperwood", lettering_call["prompt"])
-        self.assertIn("no outer rails", lettering_call["prompt"])
-        self.assertNotIn("carved hatch marks", lettering_call["prompt"])
         self.assertNotIn("[woodcut]", art_prompt)
         layers = path + f"/candidates/{candidate}/layers"
         index = client.get(layers, headers=owner_headers)
@@ -237,23 +314,53 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             self.assertTrue(any(name.endswith("/" + native_proofs["frame"] + ".png") for name in archive.namelist()))
         provider.generate_full_card.reset_mock()
         provider.edit_full_card.reset_mock()
-        provider.edit_full_card.side_effect = [render_png(frame), render_png(foreground), paper, paper]
-        with patch("server.deck_artwork_routes.fit_generated_portrait",
-                   side_effect=[ValueError("Invalid canvas"), paper]), \
-                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
-            response = client.post(path + "/candidates/generate", headers=owner_headers, json={
-                "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card", "layered": True,
-            })
-            self.assertEqual(202, response.status_code, response.text)
-            retry_id = response.json()["candidate"]
-            self.assertTrue(art.generation_status(key, retry_id)["editable_draft"])
-            self.assertEqual(4, art.generation_status(key, retry_id)["layer_proofs"])
-            retry = client.post(path + f"/candidates/{retry_id}/retry", headers=owner_headers,
-                                json={"deck_revision": key.digest})
-            self.assertEqual(202, retry.status_code, retry.text)
+        provider.edit_full_card.side_effect = [render_png(frame), render_png(foreground)]
+        response = client.post(path + "/candidates/generate", headers=owner_headers, json={
+            "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card", "layered": True,
+        })
+        self.assertEqual(202, response.status_code, response.text)
+        retry_id = response.json()["candidate"]
+        self.assertTrue(art.generation_status(key, retry_id)["editable_draft"])
+        self.assertEqual(4, art.generation_status(key, retry_id)["layer_proofs"])
+        retry = client.post(path + f"/candidates/{retry_id}/retry", headers=owner_headers,
+                            json={"deck_revision": key.digest})
+        self.assertEqual(202, retry.status_code, retry.text)
+        apply_ink(retry_id)
         self.assertEqual("ready", art.generation_status(key, retry_id)["status"])
         self.assertEqual(1, provider.generate_full_card.call_count)
-        self.assertEqual(4, provider.edit_full_card.call_count)
+        self.assertEqual(2, provider.edit_full_card.call_count)
+        starting = client.get(path + f"/candidates/{candidate}/image", headers=owner_headers).json()
+        original_illustration = art.studio_layer_image(key, candidate, "illustration")
+        original_frame = art.studio_layer_image(key, candidate, "frame")
+        provider.edit_full_card.reset_mock()
+        provider.edit_full_card.side_effect = [render_png(foreground)]
+        with patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            result = client.post(path + "/candidates/feedback", headers=owner_headers, json={
+                "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card",
+                "candidate": candidate, "image_sha256": starting["image_sha256"],
+                "focus": "foreground", "art_direction": recipe, "feedback": "Bring the existing tip forward.",
+            })
+        self.assertEqual(202, result.status_code, result.text)
+        revised = result.json()["candidate"]
+        apply_ink(revised)
+        self.assertEqual("ready", art.generation_status(key, revised)["status"])
+        self.assertEqual(1, provider.edit_full_card.call_count)
+        edit_prompt = provider.edit_full_card.call_args_list[0].kwargs["prompt"]
+        self.assertIn("Bring the existing tip forward", edit_prompt)
+        self.assertNotIn("blue fog at ground level", edit_prompt)
+        self.assertEqual(original_illustration, art.studio_layer_image(key, revised, "illustration"))
+        self.assertEqual(original_frame, art.studio_layer_image(key, revised, "frame"))
+        chart = client.get(path, headers=owner_headers).json()
+        edited_row = next(row for row in chart["candidates"] if row["id"] == revised)
+        self.assertTrue(edited_row["editable_layers"])
+        self.assertEqual("foreground", edited_row["studio_focus"])
+        self.assertEqual("Whisperwood", edited_row["display_name"])
+        before_path = path + f"/candidates/{revised}/before"
+        before = client.get(before_path, headers=owner_headers)
+        self.assertEqual(starting["png"], before.json()["png"])
+        self.assertEqual(404, client.get(before_path, headers={"Authorization": f"Bearer {foreign}"}).status_code)
+        art.remove(key, candidate)
+        self.assertEqual(starting["png"], client.get(before_path, headers=owner_headers).json()["png"])
 
     def test_storage_retention_preserves_revisions_holds_and_other_owners(self):
         catalog_path = self.root / "cards.sqlite3"

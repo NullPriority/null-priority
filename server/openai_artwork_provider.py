@@ -39,7 +39,7 @@ def illustration_prompt(*, theme: str, subject: str, reference: str = "", feedba
         brief = checked_theme_brief(theme)
     except ValueError as exc:
         raise ArtworkGenerationError(str(exc)) from None
-    art_notes = ArtworkDirection.from_brief(brief).for_pass("Illustration", "Composition", "Palette")
+    art_notes = ArtworkDirection.from_brief(brief).for_pass("Illustration", "Style blend", "Composition", "Palette")
     directions = {"theme": art_notes or "Keep a clear focal subject and quiet negative space.", "subject": subject.strip()}
     if reference.strip():
         directions["visual_reference"] = reference.strip()

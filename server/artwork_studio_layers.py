@@ -3,10 +3,10 @@
 from collections.abc import Callable
 from io import BytesIO
 
-from PIL import Image, ImageChops, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
-from .artwork_studio_direction import ArtworkDirection
-from .deck_artwork_media import PRINT_TRIM_PROMPT, clean_artwork_png
+from .artwork_studio_direction import ArtworkDirection, StudioFocus, studio_edit_direction
+from .deck_artwork_media import clean_artwork_png
 
 LAYER_ROLES = ("illustration", "frame", "foreground", "composite")
 _CANVAS = (1008, 1408)
@@ -22,7 +22,7 @@ _ALPHA = (
 )
 
 
-def _image_layer(raw: bytes, *, needs_alpha: bool, allow_empty: bool = False) -> bytes:
+def _image_layer(raw: bytes, *, needs_alpha: bool, allow_empty: bool = False, registered: bool = False) -> bytes:
     png = clean_artwork_png(raw)
     with Image.open(BytesIO(png)) as source:
         empty = False
@@ -40,7 +40,15 @@ def _image_layer(raw: bytes, *, needs_alpha: bool, allow_empty: bool = False) ->
         else:
             if not .63 <= source.width / source.height <= .80:
                 raise ValueError("The artwork proof has an incompatible canvas ratio.")
-            image = ImageOps.fit(source.convert("RGBA"), _CANVAS, method=Image.Resampling.LANCZOS)
+            image = source.convert("RGBA")
+            if registered:
+                image = image.resize(_CANVAS, Image.Resampling.LANCZOS)
+            else:
+                image = ImageOps.fit(image, _CANVAS, method=Image.Resampling.LANCZOS)
+    return _save_png(image)
+
+
+def _save_png(image: Image.Image) -> bytes:
     with BytesIO() as buffer:
         image.save(buffer, format="PNG", optimize=True)
         return clean_artwork_png(buffer.getvalue())
@@ -97,22 +105,17 @@ def _composite(backing: bytes, overlay: bytes) -> bytes:
 
 def render_layered_card(
     *, render: Callable[..., bytes], edit: Callable[..., bytes], original: bytes | None,
-    subject: str, direction: ArtworkDirection, notes: str, lettering: str,
+    subject: str, direction: ArtworkDirection, notes: str,
     save_proof: Callable[[str, bytes], None],
 ) -> bytes:
-    art_notes = direction.for_pass("Illustration", "Composition", "Overart effects", "Palette")
-    frame_notes = direction.for_pass("Frame", "Rules panel", "Palette", include_base=not direction.parts)
-    foreground_notes = direction.for_pass("Overart effects", include_base=not direction.parts)
+    art_notes = direction.for_pass("Illustration", "Style blend", "Composition", "Overart effects", "Palette")
     boundary = "the cut edge or an existing inset" if direction.borderless else "an existing side rail or inset"
-    frame_geometry = (
-        "Keep the outside trim rail-free. Supply only quiet surfaces or small details for the printed fields. "
-        "If the picture supplies every reading surface, leave this layer transparent. "
-        if direction.borderless else "Keep the side rails narrow. "
-    )
     art_prompt = (
         _LAYER_SETTINGS + "Paint only the full-bleed illustration, extending the real scene to trim. "
         "Make one legible focal subject. A place, object, or spell effect can be the entire subject. "
-        f"Plan a crossing of {boundary} using something already present in the scene. "
+        + (f"Plan a crossing of {boundary} using something already present in the scene. " if direction.needs_foreground
+           else "All requested effects stay within the illustrated scene behind the frame. ")
+        +
         "Continue subdued background material behind the reading zones. With an attached printing, use its visual "
         "cues without copying its frame or text. "
         f"Subject: {subject}\nIllustration direction: {art_notes}\nCard notes: {notes}"
@@ -121,41 +124,170 @@ def render_layered_card(
     illustration = _image_layer(art_raw, needs_alpha=False)
     save_proof("illustration", illustration)
 
-    frame = _image_layer(edit(image=illustration, prompt=(
-        _ALPHA + _LAYER_SETTINGS + "Generate the decorative frame and rules surface only. "
-        "The attached illustration is a registration guide, and must remain fully transparent in the art window. "
-        "Create a quiet, print-legible rules surface, honoring requested translucency in that panel only. "
-        "Leave the art area transparent and keep the printed zones clear. "
-        + frame_geometry + f"Frame and rules surface direction: {frame_notes}\nCard notes: {notes}"
-    )), needs_alpha=True, allow_empty=direction.borderless)
-    if (glass_opacity := direction.glass_opacity) is not None:
-        frame = _respect_glass_panel(frame, glass_opacity)
+    frame = render_studio_frame(edit=edit, illustration=illustration, direction=direction, notes=notes)
     save_proof("frame", frame)
 
     framed = _composite(illustration, frame)
-    foreground = _image_layer(edit(image=framed, prompt=(
-        _ALPHA + _LAYER_SETTINGS + "The attached proof shows actual frame boundaries over the illustration. "
-        f"Trace the existing object or effect to {boundary}. Isolate only its registered front-crossing segment. "
-        "Match its exact shape, angle, lighting and position. Leave behind-frame segments transparent. "
-        "Use one connected source; omit detached copies or fragments. Fade only at natural edges. "
-        "All printed zones and the rest of the image must be transparent. "
-        "If nothing genuinely crosses the boundary, return a fully transparent layer. "
-        f"Foreground direction: {foreground_notes}\nCard notes: {notes}"
-    )), needs_alpha=True, allow_empty=True)
+    guide = render_foreground(edit=edit, framed=framed, direction=direction, notes=notes)
+    foreground = _reveal_source(illustration, frame, guide, rigid=direction.rigid_foreground)
     save_proof("foreground", foreground)
 
     composite = _composite(framed, foreground)
     save_proof("composite", composite)
-    return letter_layered_card(edit=edit, composite=composite, lettering=lettering)
+    return composite
 
 
-def letter_layered_card(*, edit: Callable[..., bytes], composite: bytes, lettering: str) -> bytes:
-    return edit(image=composite, prompt=(
-        "Finish the attached composed proof. Keep its exact portrait orientation and framing. The entire card must "
-        "occupy one portrait PNG, 63:88 aspect ratio, flat to camera, with all four edges and every printed field visible. "
-        "Keep the illustration, registered foreground overlaps, panel material and crop. Add the exact high-contrast "
-        "printed fields below on the top plane. Honor the supplied rules surface and preserve only existing artwork "
-        "beneath translucent panels. Do not introduce a new effect, title backing, or decoration in the text area. "
-        "Do not redraw the character or the frame geometry. "
-        + PRINT_TRIM_PROMPT + "\n" + lettering
-    ))
+def render_studio_frame(
+    *, edit: Callable[..., bytes], illustration: bytes, direction: ArtworkDirection, notes: str,
+) -> bytes:
+    geometry = ("Keep trim rail-free and supply only quiet printed surfaces. Leave the layer transparent if the "
+                "illustration already supplies them. " if direction.borderless else "Keep the side rails narrow. ")
+    notes_for_frame = direction.for_pass("Frame", "Rules panel", "Palette", include_base=not direction.parts)
+    frame = _image_layer(edit(image=illustration, prompt=(
+        _ALPHA + _LAYER_SETTINGS + "Generate the decorative frame and rules surface only. The illustration is a "
+        "registration guide. Leave the entire art opening transparent and keep the printed zones clear. "
+        + geometry + f"Frame and rules surface direction: {notes_for_frame}\nCard notes: {notes}"
+    )), needs_alpha=True, allow_empty=direction.borderless, registered=True)
+    opacity = direction.glass_opacity
+    return _respect_glass_panel(frame, opacity) if opacity is not None else frame
+
+def render_foreground(
+    *, edit: Callable[..., bytes], framed: bytes, direction: ArtworkDirection, notes: str,
+) -> bytes:
+    if not direction.needs_foreground:
+        with BytesIO() as buffer:
+            Image.new("RGBA", _CANVAS).save(buffer, format="PNG", optimize=True)
+            return buffer.getvalue()
+    boundary = "the cut edge or an existing inset" if direction.borderless else "an existing rail or inset"
+    foreground_notes = direction.for_pass("Overart effects", include_base=not direction.parts, foreground_only=True)
+    return _image_layer(edit(image=framed, prompt=(
+        _ALPHA + _LAYER_SETTINGS + "The attached proof shows the real frame boundaries and existing light sources. "
+        f"Use {boundary} only where the requested effect can connect to the scene. "
+        "For each requested foreground effect, isolate its connected front part at the original coordinates. "
+        "Include a short continuation along the exact same contour on the inside of the rail so the join is continuous. "
+        "A sword must keep one taper, edge width, and angle across the entire crossing, with no gap at the rail. "
+        "Keep rear effects inside the original illustration, and leave behind-frame sections transparent. "
+        "The pixels will come from the original illustration. Return only a guide to the opaque parts of each source "
+        "contour, at the same coordinates. Do not copy the frame, redraw the object, or terminate at the edge of a rail. "
+        "For an explicit edit use the notes to add, reduce, or remove the affected foreground parts. "
+        "Keep the printed zones and the rest of the image transparent. A genuinely empty layer is allowed. "
+        f"Foreground direction: {foreground_notes}\nCard notes: {notes}"
+    )), needs_alpha=True, allow_empty=True, registered=True)
+
+def revise_studio_layers(
+    *, edit: Callable[..., bytes], layers: dict[str, bytes], direction: ArtworkDirection, notes: str,
+    focus: StudioFocus, save_proof: Callable[[str, bytes], None],
+    placement: tuple[int, int, int] | None = None,
+) -> bytes:
+    illustration, frame, foreground = (layers[role] for role in ("illustration", "frame", "foreground"))
+    instructions = studio_edit_direction(focus, direction) + "\nSpecific edit: " + notes
+    if focus in {"style", "lighting", "composition", "effects"}:
+        illustration = _image_layer(edit(image=illustration, prompt=(
+            _LAYER_SETTINGS + "Edit only the illustration. Fit the whole scene to the existing portrait trim; "
+            "leave out all frame elements and lettering. " + instructions
+        )), needs_alpha=False, registered=True)
+    elif focus == "frame":
+        frame = render_studio_frame(edit=edit, illustration=illustration, direction=direction, notes=notes)
+    save_proof("illustration", illustration)
+    save_proof("frame", frame)
+    framed = _composite(illustration, frame)
+    if placement is not None:
+        selected = _place_foreground(foreground, *placement)
+        foreground = _reveal_source(
+            illustration, frame, selected, expand=False, rigid=direction.rigid_foreground, solid_core=False,
+        )
+    elif focus != "lettering":
+        reference = _composite(framed, foreground) if focus == "foreground" else framed
+        guide = render_foreground(edit=edit, framed=reference, direction=direction,
+                                  notes=notes if focus in {"foreground", "effects"} else "Retain the existing crossings.")
+        foreground = _reveal_source(illustration, frame, guide, rigid=direction.rigid_foreground)
+    save_proof("foreground", foreground)
+    composite = _composite(framed, foreground)
+    save_proof("composite", composite)
+    return composite
+
+def _rigid_highlight(art: Image.Image, mask: Image.Image) -> Image.Image:
+    """Refine a bright, narrow source edge inside the guide when the contrast supports it."""
+    luminance = art.convert("L")
+    samples = luminance.histogram(mask.point(lambda value: 255 if value >= 64 else 0))
+    total = sum(samples)
+    if not total:
+        return mask
+    median, light = 0, 0
+    count = 0
+    for value, pixels in enumerate(samples):
+        count += pixels
+        if count * 2 < total:
+            median = value
+        if count * 10 >= total * 9:
+            light = value
+            break
+    contrast = light - median
+    if light < 160 or contrast < 65:
+        return mask
+    low = median + contrast * .30
+    high = median + contrast * .66
+    content = luminance.point(lambda value: round(max(0, min(1, (value - low) / (high - low))) * 255))
+    ridge = ImageChops.multiply(mask, content)
+    # Keep the real shadowed bevel adjacent to the highlight, inside the registered guide.
+    edge = max(1, round(art.width * .002))
+    return ImageChops.darker(mask, ridge.filter(ImageFilter.MaxFilter(2 * edge + 1)))
+
+
+def _reveal_source(
+    illustration: bytes, frame: bytes, guide: bytes, *, expand: bool = True, rigid: bool = False, solid_core: bool = True,
+) -> bytes:
+    """Lift registered illustration pixels through the frame, without a second painted edge."""
+    with Image.open(BytesIO(illustration)) as art, Image.open(BytesIO(frame)) as border, \
+            Image.open(BytesIO(guide)) as selection:
+        overlay = art.convert("RGBA")
+        # Carry the selection a few pixels beyond the AI mask's tip so the rail cannot leave a notch.
+        alpha = selection.getchannel("A")
+        expanded = alpha.filter(ImageFilter.MaxFilter(13)) if expand else alpha
+        rail = border.getchannel("A").point(lambda value: 255 if value >= 16 else 0)
+        mask = ImageChops.multiply(expanded, rail)
+        width, height = mask.size
+        mask.paste(0, (0, 0, width, round(height * .14)))
+        mask.paste(0, (0, round(height * .74), width, height))
+        if rigid:
+            mask = _rigid_highlight(overlay, mask)
+            if solid_core:
+                # Solid metal hides the rail entirely. Keep fractional alpha only at its antialiased edge.
+                mask = mask.point(lambda value: value if value <= 180 else min(255, round(180 + (value - 180) * 75 / 55)))
+        overlay.putalpha(ImageChops.multiply(overlay.getchannel("A"), mask))
+    return _save_png(overlay)
+
+
+def _place_foreground(png: bytes, opacity: int, horizontal: int, vertical: int) -> bytes:
+    with Image.open(BytesIO(png)) as source:
+        layer = source.convert("RGBA")
+    layer.putalpha(layer.getchannel("A").point(lambda alpha: (alpha * opacity + 50) // 100))
+    width, height = layer.size
+    left = round(width * horizontal / 100)
+    top = round(height * vertical / 100)
+    if bounds := layer.getchannel("A").getbbox():
+        x0, y0, x1, y1 = bounds
+        # Keep the actual reveal within the available artwork and print-safe region.
+        left = max(-x0, min(left, width - x1))
+        top = max(round(height * .14) - y0, min(top, round(height * .74) - y1))
+    placed = Image.new("RGBA", layer.size)
+    placed.paste(layer, (left, top))
+    with BytesIO() as output:
+        placed.save(output, format="PNG", optimize=True)
+        return clean_artwork_png(output.getvalue())
+
+
+def apply_registered_lettering(composite: bytes, ink: bytes) -> bytes:
+    """Apply a text-only plate with the same bounds, as in the Overframe editor."""
+    with Image.open(BytesIO(clean_artwork_png(ink))) as image, Image.open(BytesIO(composite)) as backing:
+        if image.mode != "RGBA" or image.size != backing.size:
+            raise ValueError("The lettering must be a transparent PNG at exactly the artwork proof's dimensions.")
+        alpha = image.getchannel("A")
+        width, height = alpha.size
+        middle = alpha.crop((0, round(height * .14), width, round(height * .74)))
+        if middle.getbbox() is not None:
+            raise ValueError("Lettering must stay in the title and rules areas.")
+        count = sum(alpha.histogram()[16:])
+        if not 0 < count <= width * height * .2:
+            raise ValueError("The lettering PNG must contain ink only, with no painted background.")
+    return _composite(composite, ink)
