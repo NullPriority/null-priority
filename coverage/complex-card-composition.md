@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "bac523046a9ca2c7e7a512e0b6420bbffc634684b43e8e78858bf0d0076010ba"
+verified: "ebb33c11022300220f98820b0a339b1562a21592f4d4ec712d20ae98060d0e02"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -23,7 +23,7 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Sheoldred // The True Scriptures | 213 | 49 | 5 | 6 | 0 | 4 | `exact` |
 | Urabrask // The Great Work | 213 | 37 | 6 | 6 | 8 | 4 | `blocked` |
 | Sorcerer Class | 208 | 41 | 4 | 9 | 0 | 10 | `exact` |
-| The Kami War // O-Kagachi Made Manifest | 207 | 44 | 6 | 6 | 0 | 6 | `blocked` |
+| The Kami War // O-Kagachi Made Manifest | 207 | 44 | 6 | 6 | 0 | 6 | `exact` |
 | Blacksmith's Talent | 206 | 35 | 5 | 10 | 1 | 8 | `blocked` |
 | Toggo, Goblin Weaponsmith | 205 | 36 | 6 | 5 | 0 | 11 | `exact` |
 | Gwen Stacy // Ghost-Spider | 203 | 38 | 5 | 5 | 5 | 13 | `blocked` |

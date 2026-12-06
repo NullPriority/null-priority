@@ -1138,6 +1138,17 @@
     },
     {
       "method": "PUT",
+      "operation_id": "select_face_artwork_api_v1_me_decks__deck_id__artwork_selection_face_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/selection/face",
+      "request_schema": "#/components/schemas/SelectFaceArtworkRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Select Face Artwork"
+    },
+    {
+      "method": "PUT",
       "operation_id": "save_theme_api_v1_me_decks__deck_id__artwork_theme_put",
       "path": "/api/v1/me/decks/{deck_id}/artwork/theme",
       "request_schema": "#/components/schemas/ThemeRequest",
@@ -2647,7 +2658,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "3b24cdae20f33bb26f9715d34ea15151f3dc8b634eb8d28210f4b9af0675d2f2",
+  "source_fingerprint": "03c52d80dbd4bead65b61c0eb49d7a59bc164e47c56444ea55ad9a646af049a4",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

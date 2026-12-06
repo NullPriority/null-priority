@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "6fc8a17527601172eaf3a11b537ee7f3749fd43fdd8333929f9be54cde70efb1"
+verified: "5d43cb803947a1da3b286456a767e3b945093518f9969c8b46eb6239867ee14b"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `3b24cdae20f33bb26f9715d34ea15151f3dc8b634eb8d28210f4b9af0675d2f2`
+Source fingerprint: `03c52d80dbd4bead65b61c0eb49d7a59bc164e47c56444ea55ad9a646af049a4`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `184`
+- HTTP operations: `185`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -133,6 +133,7 @@ Source fingerprint: `3b24cdae20f33bb26f9715d34ea15151f3dc8b634eb8d28210f4b9af067
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/revisions/{revision}/faces/{oracle}/{face}/image` | `revision_image_api_v1_me_decks__deck_id__artwork_revisions__revision__faces__oracle___face__image_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection` | `select_revision_api_v1_me_decks__deck_id__artwork_selection_put` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection/edited-face` | `replace_selected_face_api_v1_me_decks__deck_id__artwork_selection_edited_face_put` |
+| `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection/face` | `select_face_artwork_api_v1_me_decks__deck_id__artwork_selection_face_put` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/theme` | `save_theme_api_v1_me_decks__deck_id__artwork_theme_put` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/theme/direction` | `read_api_v1_me_decks__deck_id__artwork_theme_direction_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/theme/direction/guide` | `save_guide_api_v1_me_decks__deck_id__artwork_theme_direction_guide_put` |
