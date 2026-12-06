@@ -36,7 +36,7 @@
     "ordinary printed Exhaust now uses one typed per-ability, per-object once-only activation owner shared by advertised actions and accepted commands; control changes and phasing preserve the consumed use, while a zone change creates a new object and resets it. One closed source-threaded fixed counter-then-until-end-of-turn characteristic sequence is shared by activated and triggered contexts, preserves printed order, suspends for replacement choices, revalidates source identity, and commits atomically. Effects that grant another Exhaust use, copied, granted, removed, or face-down Exhaust abilities, reverse-order or broader source sequences, usage-limited mana auto-payment, and independently unsupported costs or results remain explicit blockers, so aggregate Exhaust is not trusted"
   ],
   "generated": {
-    "evaluated_input_fingerprint": "97367e375fa86ffc34f0463995d6dbf86dfaaa280cc70a8f8d46bb1ec2640355",
+    "evaluated_input_fingerprint": "c76c6a74f91c3e4680052bd92a7c18710f4acf51b2557b96ea90d698e5a730bf",
     "generator": "scripts/update_platform_status.py",
     "input_fingerprint_algorithm": "platform-readiness-derived-inputs-sha256-v1",
     "source": "platform/readiness-source.json",
@@ -687,10 +687,10 @@
   },
   "rules_coverage": {
     "commander_oracle": {
-      "material_residuals": 13518,
+      "material_residuals": 13517,
       "status_counts": {
-        "exact": 22333,
-        "partial": 5624,
+        "exact": 22334,
+        "partial": 5623,
         "unresolved": 4686
       },
       "total": 32643
@@ -709,10 +709,10 @@
       "trusted": 7
     },
     "oracle": {
-      "material_residuals": 19296,
+      "material_residuals": 19295,
       "status_counts": {
-        "exact": 25807,
-        "partial": 6754,
+        "exact": 25808,
+        "partial": 6753,
         "unresolved": 6851
       },
       "total": 39412
@@ -754,35 +754,35 @@
     "primary_test_shards": 13,
     "schema_files": 18,
     "server_files": 86,
-    "web_files": 283
+    "web_files": 291
   },
   "validation": {
     "card_program_census": {
       "commander": {
         "cards_considered": 32643,
-        "material_residuals": 13703,
+        "material_residuals": 13702,
         "status_counts": {
-          "residual": 10310,
-          "trusted": 22316,
+          "residual": 10309,
+          "trusted": 22317,
           "untrusted": 17
         },
         "trust_basis_counts": {
-          "capability_closed": 22316,
-          "unresolved": 10327
+          "capability_closed": 22317,
+          "unresolved": 10326
         }
       },
       "full": {
         "cards_considered": 39412,
-        "material_residuals": 19534,
+        "material_residuals": 19533,
         "status_counts": {
           "failed": 2416,
-          "residual": 13604,
-          "trusted": 23375,
+          "residual": 13603,
+          "trusted": 23376,
           "untrusted": 17
         },
         "trust_basis_counts": {
-          "capability_closed": 23375,
-          "unresolved": 13621
+          "capability_closed": 23376,
+          "unresolved": 13620
         }
       }
     },

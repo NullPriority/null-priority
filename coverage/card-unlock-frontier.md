@@ -2,7 +2,7 @@
 title: "Commander card-unlock frontier"
 status: "generated"
 authoritative_source: "coverage/card-unlock-frontier.json.gz"
-verified: "18355b8ffd978efdff7ea62b73f5168fd5a162104c16f757408dc6112614f930"
+verified: "622958cf3f0e8d2cf19cda901cf526c54fd9f49d4068e14c8e6f48080c3167d9"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -14,10 +14,10 @@ This generated report ranks minimum known compiler and rules blockers for the pi
 ## Snapshot
 
 - Cards considered: 32,643
-- Oracle states: `{"exact":22333,"partial":5624,"unresolved":4686}`
-- CardProgram states: `{"residual":10310,"trusted":22316,"untrusted":17}`
+- Oracle states: `{"exact":22334,"partial":5623,"unresolved":4686}`
+- CardProgram states: `{"residual":10309,"trusted":22317,"untrusted":17}`
 - Hard construction failures: 0
-- Frontier fingerprint: `18355b8ffd978efdff7ea62b73f5168fd5a162104c16f757408dc6112614f930`
+- Frontier fingerprint: `622958cf3f0e8d2cf19cda901cf526c54fd9f49d4068e14c8e6f48080c3167d9`
 
 ## Highest-leverage single families
 
@@ -39,7 +39,7 @@ This generated report ranks minimum known compiler and rules blockers for the pi
 | `effect_clause:life-change` | 443 | 437 | 3 | 16 | missing_lowering | high |
 | `activated_effect:exile` | 174 | 164 | 3 | 11 | missing_lowering | high |
 | `effect_clause:variable-nonmana-repeated-granted-instances-and-permanent-spells` | 5 | 5 | 3 | 5 | missing_lowering | high |
-| `activated_effect:return` | 133 | 133 | 3 | 4 | missing_lowering | high |
+| `activated_effect:return` | 132 | 132 | 3 | 4 | missing_lowering | high |
 | `effect_clause:add-mana` | 57 | 55 | 3 | 4 | missing_lowering | high |
 | `effect_clause:typed-spell-additional-cost-clause` | 56 | 56 | 3 | 3 | missing_lowering | high |
 | `activated_effect:gain-control` | 23 | 23 | 3 | 3 | missing_lowering | high |

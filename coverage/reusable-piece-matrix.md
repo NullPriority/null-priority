@@ -2,7 +2,7 @@
 title: "Reusable rules piece matrix"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-matrix.json.gz"
-verified: "ae3feb6ffbaab771f6a78df4998be91539391b6642055ba03ef53b7324091ebc"
+verified: "68bed072d0d97382fcec69062a3cf93cc7c17fe943afbb7e8c007655e8c09ab0"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -17,12 +17,12 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 
 - Profile: `commander_review`
 - Ontology: `reusable-pieces-v1`
-- Pieces: 8,465
+- Pieces: 8,466
 - Cards indexed: 32,643
 - Material abilities classified: 61,629
 - Unclassified material spans: 0
 - Mapped pinned rules: 2,088 / 3,309
-- Applicable piece pairs: 272,047
+- Applicable piece pairs: 272,133
 - Covered piece pairs: 1,956
 
 ## Ontology classes
@@ -33,7 +33,7 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 | `card_forms` — Card types and specialized forms | 22 |
 | `choices_continuations` — Modes, targets, choices, and continuations | 52 |
 | `combat` — Combat | 73 |
-| `compiler_cardprogram` — Compiler and CardProgram pieces | 4,158 |
+| `compiler_cardprogram` — Compiler and CardProgram pieces | 4,159 |
 | `continuous_effects` — Static abilities and continuous effects | 339 |
 | `costs_mana` — Costs and mana | 73 |
 | `events_mutations` — Typed events and mutations | 429 |
@@ -80,7 +80,7 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 | `residual.effect_clause.put-counter` | `one_shot_effects` | 575 | 3 | 3 | `absent` | `untested` |
 | `residual.effect_clause.life-change` | `one_shot_effects` | 443 | 3 | 3 | `absent` | `untested` |
 | `residual.activated_effect.exile` | `one_shot_effects` | 174 | 3 | 3 | `absent` | `untested` |
-| `residual.activated_effect.return` | `one_shot_effects` | 133 | 3 | 3 | `absent` | `untested` |
+| `residual.activated_effect.return` | `one_shot_effects` | 132 | 3 | 3 | `absent` | `untested` |
 | `residual.effect_clause.add-mana` | `one_shot_effects` | 57 | 3 | 3 | `absent` | `untested` |
 | `residual.effect_clause.typed-spell-additional-cost-clause` | `one_shot_effects` | 56 | 3 | 3 | `absent` | `untested` |
 | `residual.activated_effect.gain-control` | `one_shot_effects` | 23 | 3 | 3 | `absent` | `untested` |
