@@ -1,14 +1,18 @@
-import { request, type ArtworkCarrySelection } from "./api";
+import { request, type ArtworkCarrySelection, type DeckPrinting } from "./api";
 
 export type Face = { oracle: string; face: number };
 export type ArtworkKind = "illustration" | "full_card";
-export type ArtworkCard = { oracle: string; name: string; faces: string[]; entry_indices?: number[] };
+export type ArtworkCard = {
+  oracle: string; name: string; faces: string[]; entry_indices?: number[];
+  commander?: boolean; printing?: DeckPrinting;
+};
 export type Candidate = Face & {
   id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment"; status: "pending" | "ready" | "failed";
   attempt: number; approved: boolean | number; kind?: ArtworkKind; display_name?: string | null;
   failure?: string;
   editable_draft?: boolean;
   text_check_warning?: boolean;
+  layered?: boolean;
   overart_blank?: boolean;
   overart_source?: "printing" | "cropped";
   overart_bleed?: boolean;

@@ -18,6 +18,7 @@ from zipfile import ZipFile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.deck import DeckEntry
@@ -116,6 +117,93 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             self.assertEqual(2, provider.edit_full_card.call_count)
             self.assertEqual(1, cache.get.await_count)
             provider.generate_full_card.assert_not_called()
+
+    def test_layered_candidate_keeps_the_deck_theme_and_exposes_only_owned_proofs(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Studio owner")
+        _, foreign = store.create_guest("Another user")
+        deck = DeckDefinition("Studio", [DeckEntry("Forest", board="commander")], ["Forest"])
+        saved = store.save_library_deck(
+            owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None,
+        )
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+
+        def render_png(image):
+            data = io.BytesIO()
+            image.save(data, format="PNG")
+            return data.getvalue()
+
+        paper = render_png(Image.new("RGB", (72, 100), "#25415a"))
+        frame = Image.new("RGBA", (72, 100))
+        frame.paste("#bd9c71", (0, 0, 72, 8))
+        foreground = Image.new("RGBA", (72, 100))
+        foreground.paste("#d19937", (2, 8, 14, 82))
+        provider = SimpleNamespace(
+            generate_full_card=Mock(return_value=paper),
+            edit_full_card=Mock(side_effect=[render_png(frame), render_png(foreground), paper]),
+        )
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            art = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        art.theme(key, "Saved deck theme")
+        client = self.enterContext(TestClient(app))
+        owner_headers = {"Authorization": f"Bearer {token}"}
+        path = f"/api/v1/me/decks/{saved['id']}/artwork"
+        with patch("server.deck_artwork_routes.portrait_text_matches", return_value=False):
+            response = client.post(path + "/candidates/generate", headers=owner_headers, json={
+                "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card",
+                "display_name": "Whisperwood", "art_direction": "Quiet brass", "layered": True,
+            })
+        self.assertEqual(202, response.status_code, response.text)
+        candidate = response.json()["candidate"]
+        workspace = client.get(path, headers=owner_headers).json()
+        self.assertEqual("Saved deck theme", workspace["theme"])
+        self.assertTrue(workspace["cards"][0]["commander"])
+        self.assertTrue(workspace["candidates"][0]["layered"])
+        self.assertTrue(workspace["candidates"][0]["text_check_warning"])
+        self.assertIn("Quiet brass", provider.generate_full_card.call_args.kwargs["prompt"])
+        self.assertIn("Title: Whisperwood", provider.edit_full_card.call_args.kwargs["prompt"])
+        layers = path + f"/candidates/{candidate}/layers"
+        index = client.get(layers, headers=owner_headers)
+        self.assertEqual(["illustration", "frame", "foreground", "composite"], index.json()["roles"])
+        self.assertEqual(404, client.get(layers + "/frame", headers={"Authorization": f"Bearer {foreign}"}).status_code)
+        proof = client.get(layers + "/frame", headers=owner_headers)
+        self.assertIn("no-store", proof.headers["Cache-Control"])
+        with Image.open(io.BytesIO(base64.b64decode(proof.json()["png"]))) as alpha:
+            self.assertEqual((0, 255), alpha.getchannel("A").getextrema())
+        self.assertEqual("ready", art.generation_status(key, candidate)["status"])
+        archive_file = self.root / "studio.zip"
+        art.write_deck_archive(archive_file, key, "Studio", deck.name)
+        with ZipFile(archive_file) as archive:
+            manifest_name = next(name for name in archive.namelist() if name.endswith("/manifest.json"))
+            manifest = json.loads(archive.read(manifest_name))
+            native_proofs = manifest["candidates"][0]["layer_proofs"]
+            self.assertEqual({"illustration", "frame", "foreground", "composite"}, set(native_proofs))
+            self.assertTrue(any(name.endswith("/" + native_proofs["frame"] + ".png") for name in archive.namelist()))
+        provider.generate_full_card.reset_mock()
+        provider.edit_full_card.reset_mock()
+        provider.edit_full_card.side_effect = [render_png(frame), render_png(foreground), paper, paper]
+        with patch("server.deck_artwork_routes.fit_generated_portrait",
+                   side_effect=[ValueError("Invalid canvas"), paper]), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            response = client.post(path + "/candidates/generate", headers=owner_headers, json={
+                "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card", "layered": True,
+            })
+            self.assertEqual(202, response.status_code, response.text)
+            retry_id = response.json()["candidate"]
+            self.assertTrue(art.generation_status(key, retry_id)["editable_draft"])
+            self.assertEqual(4, art.generation_status(key, retry_id)["layer_proofs"])
+            retry = client.post(path + f"/candidates/{retry_id}/retry", headers=owner_headers,
+                                json={"deck_revision": key.digest})
+            self.assertEqual(202, retry.status_code, retry.text)
+        self.assertEqual("ready", art.generation_status(key, retry_id)["status"])
+        self.assertEqual(1, provider.generate_full_card.call_count)
+        self.assertEqual(4, provider.edit_full_card.call_count)
 
     def test_storage_retention_preserves_revisions_holds_and_other_owners(self):
         catalog_path = self.root / "cards.sqlite3"

@@ -1,88 +1,126 @@
 import { useState } from "react";
+import { artworkTemplateGroups, artworkTemplates, emptyArtworkRecipe, recipeDirections,
+  type ArtworkRecipe, type ArtworkTemplateGroup } from "./artworkTemplates";
 
-const sourceImage = "https://media.wizards.com/images/magic/tcg/products/dka/jum72rexlj_en.jpg";
-const illustration = {
-  "Cathedral oil": "Paint the character as a fantasy oil portrait with candlelit chiaroscuro, rich shadows, and restrained silver highlights.",
-  "Ink and ember": "Draw the character as a hand-inked graphic novel panel with indigo block shadows, vermilion accents and expressive lines.",
-  "Stained glass dawn": "Interpret the character in luminous Art Nouveau stained glass with turquoise, warm ivory and ruby leaded panes.",
-};
-const frames = {
-  "Carved antique metal": "Give the complete card an original carved-metal border with Gothic arch details and an opaque ivory rules panel.",
-  "Angular inked border": "Use thin angular indigo and vermilion rails, crisp cream labels, and a matte cream rules panel.",
-  "Leaded mosaic border": "Frame the card with narrow geometric bronze and glass inlays and a clean ivory rules cartouche.",
-};
+const thaliaSource = "https://media.wizards.com/images/magic/tcg/products/dka/jum72rexlj_en.jpg";
 const samples = [
-  { title: "Cathedral oil", frame: "Carved antique metal", image: new URL("./assets/thalia-cathedral-oil.webp", import.meta.url).href },
-  { title: "Ink and ember", frame: "Angular inked border", image: new URL("./assets/thalia-ink-and-ember.webp", import.meta.url).href },
-  { title: "Stained glass dawn", frame: "Leaded mosaic border", image: new URL("./assets/thalia-stained-glass-dawn.webp", import.meta.url).href },
-] satisfies { title: keyof typeof illustration; frame: keyof typeof frames; image: string }[];
-const start = "Complete card style:";
+  { title: "Cathedral oil", recipe: { medium: "cathedral-oil", frame: "carved-metal", panel: "ivory" },
+    image: new URL("./assets/thalia-cathedral-oil.webp", import.meta.url).href },
+  { title: "Ink and ember", recipe: { medium: "ink-and-ember", frame: "inked-rails", panel: "ivory" },
+    image: new URL("./assets/thalia-ink-and-ember.webp", import.meta.url).href },
+  { title: "Stained glass dawn", recipe: { medium: "stained-glass", frame: "mosaic", panel: "ivory" },
+    image: new URL("./assets/thalia-stained-glass-dawn.webp", import.meta.url).href },
+] satisfies { title: string; recipe: ArtworkRecipe["choices"]; image: string }[];
 
-function withCardPrompt(brief: string, direction: string) {
-  const directions = /^(?:Complete card style|Frame template|Rules treatment):/i;
-  const existing = brief.trim().split(/\r?\n/).filter((line) => !directions.test(line)).join("\n").trim();
-  return [existing, start + " " + direction].filter(Boolean).join("\n\n");
-}
-
-export function ArtworkTemplateLab({ brief, disabled, onApply }: {
-  brief: string; disabled: boolean; onApply: (brief: string) => void;
+const studioExamples = [
+  {
+    title: "Aster Vale, Gatewarden", source: "Thalia, Guardian of Thraben",
+    description: "An original science-fantasy duelist with a rapier crossing the brass rail.",
+    image: new URL("./assets/thalia-aster-vale.webp", import.meta.url).href,
+    choices: { medium: "ink-and-ember", composition: "duel", frame: "carved-metal", panel: "ivory", overlap: "sword-weave" },
+  },
+  {
+    title: "The Midnight Spark", source: "Vivi Ornitier",
+    description: "A gouache mage with a light arc in front of the side rail.",
+    image: new URL("./assets/vivi-midnight-spark.webp", import.meta.url).href,
+    proof: new URL("./assets/vivi-layered-composite.webp", import.meta.url).href,
+    choices: { medium: "gouache", frame: "archival", panel: "frosted-glass", overlap: "light-ribbons", palette: "sunset" },
+  },
+] satisfies { title: string; source: string; description: string; image: string; proof?: string;
+  choices: ArtworkRecipe["choices"] }[];
+export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSaveTheme }: {
+  recipe: ArtworkRecipe; disabled: boolean; canSave: boolean; onChange: (recipe: ArtworkRecipe) => void;
+  onSaveTheme: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [art, setArt] = useState<keyof typeof illustration>("Cathedral oil");
-  const [frame, setFrame] = useState<keyof typeof frames>("Carved antique metal");
-  const [override, setOverride] = useState("");
-  const [notice, setNotice] = useState("");
-  const direction = [illustration[art], frames[frame], override.trim()].filter(Boolean).join(" ");
-  const merged = withCardPrompt(brief, direction);
+  const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLocaleLowerCase();
+  const visible = artworkTemplates.filter((template) => search
+    ? (template.title + " " + template.direction).toLocaleLowerCase().includes(search)
+    : template.group === category);
+  const chosen = artworkTemplates.filter((template) => recipe.choices[template.group] === template.id);
+  const directions = recipeDirections(recipe);
+  function choose(group: ArtworkTemplateGroup, id?: string) {
+    onChange({ ...recipe, choices: { ...recipe.choices, [group]: id } });
+  }
 
-  return <details className="artwork-template-lab" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-    <summary>Complete card prompt templates</summary>
-    {expanded && <>
-      <p>Each example begins with the same Thalia printing. The image generator creates the illustration, frame, lettering and mana together.
-        The card name, cost, type, rules and 2/1 stats stay fixed.</p>
+  return <details className="artwork-template-lab">
+    <summary>Template library <span>{artworkTemplates.length} templates</span></summary>
+    <p>Combine an illustration, layout, frame, text treatment, and effects. Keep the same recipe as you move between cards.</p>
+    <fieldset disabled={disabled} className="artwork-prompt-combine">
+      <legend>Build a recipe</legend>
+      <div className="artwork-template-filters">
+        <label>Template category<select value={category}
+          onChange={(event) => { setCategory(event.target.value as ArtworkTemplateGroup); setQuery(""); }}>
+          {artworkTemplateGroups.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>
+        <label>Search all templates<input type="search" value={query} maxLength={100}
+          onChange={(event) => setQuery(event.target.value)} placeholder="Try glass, woodcut, or sword" /></label>
+      </div>
+      <div className="artwork-template-choices" aria-label="Matching templates">
+        {visible.map((template) => {
+          const active = recipe.choices[template.group] === template.id;
+          return <button type="button" key={template.id} className="artwork-template-choice" aria-pressed={active}
+            onClick={() => choose(template.group, active ? undefined : template.id)}>
+            <strong>{template.title}</strong><span>{template.direction}</span>
+          </button>;
+        })}
+        {visible.length === 0 && <p>No templates match this search.</p>}
+      </div>
+      {chosen.length > 0 && <ul className="artwork-template-selection" aria-label="Recipe templates">
+        {chosen.map((item) => <li key={item.id}>
+          <button type="button" className="quiet-button" aria-label={"Remove " + item.title}
+            onClick={() => choose(item.group)}>{item.title} <span aria-hidden="true">×</span></button>
+        </li>)}
+      </ul>}
+      <label>Override or add direction<textarea value={recipe.override} rows={2} maxLength={350}
+        onChange={(event) => onChange({ ...recipe, override: event.target.value })}
+        placeholder="Keep the sword guard sharp; use pale brass rails." /></label>
+      {directions.length > 0 && <details className="artwork-template-prompt">
+        <summary>View combined direction</summary>
+        <label>Combined image direction<textarea rows={5} value={directions.join("\n")} readOnly /></label>
+      </details>}
+      <div className="deck-artwork-actions">
+        <button type="button" className="secondary-button" disabled={!canSave} onClick={onSaveTheme}>Save recipe as deck theme</button>
+        <button type="button" className="quiet-button" disabled={!directions.length} onClick={() => onChange(emptyArtworkRecipe)}>Clear recipe</button>
+      </div>
+    </fieldset>
+    <details className="artwork-template-examples">
+      <summary>See the same card in three styles</summary>
       <div className="artwork-template-samples" aria-label="Thalia source and generated cards">
         <figure>
-          <a href={sourceImage} target="_blank" rel="noreferrer">
-            <img src={sourceImage} alt="Original Dark Ascension printing of Thalia, Guardian of Thraben" />
+          <a href={thaliaSource} target="_blank" rel="noreferrer">
+            <img src={thaliaSource} loading="lazy" alt="Dark Ascension printing of Thalia, Guardian of Thraben" />
           </a>
-          <figcaption><strong>Source printing</strong><small>Dark Ascension</small></figcaption>
+          <figcaption><strong>Thalia</strong><small>Dark Ascension printing</small></figcaption>
         </figure>
         {samples.map((sample) => <figure key={sample.title}>
           <a href={sample.image} target="_blank" rel="noreferrer">
-            <img src={sample.image} alt={"Complete generated Thalia card in " + sample.title + " style"} />
+            <img src={sample.image} loading="lazy" alt={"Thalia rendered in " + sample.title + " style"} />
           </a>
-          <figcaption>
-            <strong>{sample.title}</strong><small>{sample.frame}</small>
+          <figcaption><strong>{sample.title}</strong>
             <button type="button" className="secondary-button" disabled={disabled}
-              onClick={() => { setArt(sample.title); setFrame(sample.frame); setNotice(""); }}>Start with {sample.title}</button>
+              onClick={() => onChange({ choices: sample.recipe, override: "" })}>Use recipe</button>
           </figcaption>
         </figure>)}
       </div>
-      <fieldset disabled={disabled} className="artwork-prompt-combine">
-        <legend>Combine or override the prompt</legend>
-        <div className="artwork-template-fields">
-          <label>Illustration style<select value={art} onChange={(event) => { setArt(event.target.value as keyof typeof illustration); setNotice(""); }}>
-            {Object.keys(illustration).map((name) => <option key={name}>{name}</option>)}
-          </select></label>
-          <label>Frame direction<select value={frame} onChange={(event) => { setFrame(event.target.value as keyof typeof frames); setNotice(""); }}>
-            {Object.keys(frames).map((name) => <option key={name}>{name}</option>)}
-          </select></label>
-        </div>
-        <label>Custom direction<input value={override} maxLength={350}
-          onChange={(event) => { setOverride(event.target.value); setNotice(""); }}
-          placeholder="For example, use deep sapphire highlights and a thinner edge" /></label>
-        <label>Image prompt direction<textarea rows={3} readOnly value={direction} /></label>
-        <div className="deck-workspace-tools">
-          <button type="button" disabled={merged === brief.trim()} onClick={() => {
-            onApply(merged);
-            setNotice("Prompt added to the theme. Save the theme, then generate a complete card.");
-          }}>Use prompt for complete card</button>
-          <button type="button" className="link-button" onClick={() => {
-            setArt("Cathedral oil"); setFrame("Carved antique metal"); setOverride(""); setNotice("");
-          }}>Reset controls</button>
-        </div>
-        {notice && <p role="status">{notice}</p>}
-      </fieldset>
-    </>}
+    </details>
+    <details className="artwork-template-examples">
+      <summary>Finished studio examples</summary>
+      <div className="artwork-template-samples artwork-studio-examples" aria-label="Finished studio examples">
+        {studioExamples.map((example) => <figure key={example.title}>
+          <a href={example.image} target="_blank" rel="noreferrer">
+            <img src={example.image} loading="lazy" alt={example.title + " artwork for " + example.source} />
+          </a>
+          <figcaption>
+            <strong>{example.title}</strong>
+            <small>{example.source}. {example.description}</small>
+            {example.proof && <a href={example.proof} target="_blank" rel="noreferrer">View composite before lettering</a>}
+            <button type="button" className="secondary-button" disabled={disabled}
+              onClick={() => onChange({ choices: example.choices, override: "" })}>Use this recipe</button>
+          </figcaption>
+        </figure>)}
+      </div>
+    </details>
   </details>;
 }

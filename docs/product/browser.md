@@ -311,12 +311,25 @@ text. **Browse printings** shows editions of that specific token. To use custom
 artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
-In **Alternate artwork**, **Complete card prompt templates** compares three
-complete Thalia images created from the same source printing. Combine the
-illustration and frame directions, then add any overrides to the prompt.
-Apply it to the theme and save before generating. Choose **Use the original
-MTG printing as the image reference** when available. The generator produces
-the entire card image and the app checks the printed fields before review.
+In **Alternate artwork**, the **Card design studio** opens to the commander
+or the card you opened from the editor. Choose another saved card or face
+and enter an optional alternate title. The saved card's canonical name,
+mana cost, types, rules, and stats remain the basis for generation.
+**Template library** combines illustration, composition, frame, rules
+surface, lettering, overart effects, and palette directions. A card draft
+can use the current recipe without saving a deck theme. **Save recipe as
+deck theme** makes that recipe the default when the studio reopens. Choose
+**Use the original MTG printing as the image reference** to start from the
+saved edition when available.
+
+Complete card generation creates a single finished image. The optional
+four-pass layered mode makes the illustration, transparent frame, and
+registered foreground separately, then typesets over their composite.
+**Image generation proofs** provides those intermediate images, including
+the composite before lettering. A failed lettering pass can retry on the
+same composite. Compare the new draft with the original printing and review
+its printed fields before approval. Card art and proof images stay private
+until you explicitly share an artwork revision.
 **Manage artwork storage** lists unused candidates and their cleanup dates.
 Keep a candidate to protect it, or explicitly confirm removal of selected unused
 items. **Download this deck’s artwork folder** exports a private archive grouped

@@ -33,6 +33,7 @@ _ORPHAN_PREDICATE = """
     AND NOT EXISTS(SELECT 1 FROM art_theme_direction WHERE asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_candidate_presentations WHERE reviewed_asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_candidate_printing_references WHERE asset=art_assets.hash)
+    AND NOT EXISTS(SELECT 1 FROM art_candidate_layer_proofs WHERE asset=art_assets.hash)
 """
 ARTWORK_THEME_LENGTH_LIMIT = 4000
 ARTWORK_REFERENCE_LIMIT = 120
@@ -190,6 +191,15 @@ CREATE TABLE IF NOT EXISTS art_candidate_printing_references (
   asset TEXT REFERENCES art_assets(hash)
 );
 CREATE INDEX IF NOT EXISTS art_candidate_printing_asset ON art_candidate_printing_references(asset);
+CREATE TABLE IF NOT EXISTS art_candidate_studio_layers (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS art_candidate_layer_proofs (
+  candidate TEXT NOT NULL REFERENCES art_candidate_studio_layers(candidate) ON DELETE CASCADE,
+  role TEXT NOT NULL, asset TEXT NOT NULL REFERENCES art_assets(hash),
+  PRIMARY KEY (candidate, role)
+);
+CREATE INDEX IF NOT EXISTS art_candidate_layer_asset ON art_candidate_layer_proofs(asset);
 CREATE TABLE IF NOT EXISTS art_candidate_text_warnings (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE
 );
@@ -284,6 +294,7 @@ def erase_account_artwork(connection: sqlite3.Connection, owner: str) -> None:
             UNION ALL SELECT 1 FROM deck_artwork.art_theme_direction WHERE asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_candidate_presentations WHERE reviewed_asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_candidate_printing_references WHERE asset = art_assets.hash
+            UNION ALL SELECT 1 FROM deck_artwork.art_candidate_layer_proofs WHERE asset = art_assets.hash
         )
     """)
 
@@ -350,21 +361,28 @@ class ArtworkStore:
             result["text_check_warning"] = True
         if row["status"] == "failed" and row["failure"]:
             result["failure"] = row["failure"]
-            if row["origin"] == "feedback" and row["asset"] is not None:
+            if row["origin"] in {"feedback", "generation"} and row["asset"] is not None:
                 result["editable_draft"] = True
         return result
 
     @staticmethod
     def _start_generation_attempt(db: sqlite3.Connection, candidate: str) -> None:
+        layered = db.execute("SELECT 1 FROM art_candidate_studio_layers WHERE candidate=?", (candidate,)).fetchone()
+        expiry_seconds = _GENERATION_EXPIRY_SECONDS * (4 if layered else 1)
         db.execute(
             """INSERT INTO art_generation_progress(candidate, expires_at, failure) VALUES (?, ?, NULL)
                ON CONFLICT(candidate) DO UPDATE SET expires_at=excluded.expires_at, failure=NULL""",
-            (candidate, time() + _GENERATION_EXPIRY_SECONDS),
+            (candidate, time() + expiry_seconds),
         )
 
-    def generation_status(self, deck: ArtworkDeck, candidate: str) -> dict[str, str | bool]:
+    def generation_status(self, deck: ArtworkDeck, candidate: str) -> dict:
         with self.connection() as db:
-            return self._generation_state(self._candidate(db, deck, candidate))
+            status = self._generation_state(self._candidate(db, deck, candidate))
+            layers = db.execute("SELECT 1 FROM art_candidate_studio_layers WHERE candidate=?", (candidate,)).fetchone()
+            if layers:
+                proofs = db.execute("SELECT COUNT(*) FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,))
+                return {**status, "layer_proofs": proofs.fetchone()[0]}
+            return status
 
     @staticmethod
     def _revision(db: sqlite3.Connection, deck: ArtworkDeck, revision: str) -> None:
@@ -387,6 +405,7 @@ class ArtworkStore:
                           portrait.kind AS presentation_kind, portrait.display_name,
                           generation.expires_at, generation.failure, blank.candidate IS NOT NULL AS overart_blank,
                           text_warning.candidate IS NOT NULL AS text_check_warning,
+                          studio.candidate IS NOT NULL AS layered,
                           source.format AS overart_source, bleed.candidate IS NOT NULL AS overart_bleed,
                           (chosen.asset = c.asset AND chosen_print.kind IS portrait.kind
                            AND chosen_print.display_name IS portrait.display_name
@@ -397,6 +416,7 @@ class ArtworkStore:
                    LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
                    LEFT JOIN art_overart_sources source ON source.candidate=c.id
                    LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
+                   LEFT JOIN art_candidate_studio_layers studio ON studio.candidate=c.id
                    LEFT JOIN art_candidate_crops candidate_crop ON candidate_crop.candidate=c.id
                    LEFT JOIN art_revision_faces chosen ON chosen.revision=? AND chosen.oracle=c.oracle AND chosen.face=c.face
                    LEFT JOIN art_revision_face_presentations chosen_print
@@ -412,6 +432,8 @@ class ArtworkStore:
                     value["is_selected"] = True
                 if row["presentation_kind"] is not None:
                     value.update(kind=row["presentation_kind"], display_name=row["display_name"])
+                if row["layered"]:
+                    value["layered"] = True
                 if row["overart_blank"]:
                     value["overart_blank"] = True
                 if row["overart_bleed"]:
@@ -524,10 +546,18 @@ class ArtworkStore:
             return self._purge_unused(db, chosen)
 
     def _purge_unused(self, db: sqlite3.Connection, rows: list[dict]) -> int:
-        db.executemany("DELETE FROM art_candidates WHERE id=?", [(row["id"],) for row in rows])
-        for asset in {row["asset"] for row in rows}:
-            self._delete_orphan(db, asset)
+        for row in rows:
+            self._remove_candidate(db, row["id"], row["asset"])
         return len(rows)
+
+    def _remove_candidate(self, db: sqlite3.Connection, candidate: str, primary_asset: str | None) -> None:
+        proofs = db.execute(
+            """SELECT asset FROM art_candidate_layer_proofs WHERE candidate=?
+               UNION SELECT asset FROM art_candidate_printing_references WHERE candidate=?""", (candidate, candidate),
+        ).fetchall()
+        db.execute("DELETE FROM art_candidates WHERE id=?", (candidate,))
+        for asset in {primary_asset, *(row["asset"] for row in proofs)}:
+            self._delete_orphan(db, asset)
 
     def sweep_unused(self, now: int) -> int:
         cutoff = now - _ARTWORK_RETENTION_SECONDS
@@ -550,7 +580,8 @@ class ArtworkStore:
                 SELECT c.id, c.oracle, c.face, c.asset, c.approved, c.status, p.display_name, original.asset AS printing_reference
                 FROM art_candidates c LEFT JOIN art_candidate_presentations p ON p.candidate=c.id
                 LEFT JOIN art_candidate_printing_references original ON original.candidate=c.id
-                WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND (c.asset IS NOT NULL OR original.asset IS NOT NULL)
+                WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND (c.asset IS NOT NULL OR original.asset IS NOT NULL
+                    OR EXISTS(SELECT 1 FROM art_candidate_layer_proofs WHERE candidate=c.id))
                 ORDER BY c.oracle,c.face,c.id
             """, deck.key)]
             revisions = [dict(row) for row in db.execute("""
@@ -566,6 +597,13 @@ class ArtworkStore:
             profile = self._profile(db, deck)
             assets = {row["asset"] for row in (*drafts, *revisions) if row["asset"]}
             assets.update(row["printing_reference"] for row in drafts if row["printing_reference"])
+            for draft in drafts:
+                proofs = {row["role"]: row["asset"] for row in db.execute(
+                    "SELECT role,asset FROM art_candidate_layer_proofs WHERE candidate=?", (draft["id"],),
+                )}
+                if proofs:
+                    draft["layer_proofs"] = proofs
+                    assets.update(proofs.values())
             if reference and reference["asset"]:
                 assets.add(reference["asset"])
             for asset in sorted(assets):
@@ -617,7 +655,7 @@ class ArtworkStore:
         self, deck: ArtworkDeck, oracle: str, face: int, subject: str, *, candidate: str | None = None,
         presentation: ArtworkPresentation | None = None, feedback_face_digest: str | None = None,
         crop: ArtworkCrop | None = None, overart_blank: bool = False, overart_bleed: bool = False,
-        use_original_printing: bool = False,
+        use_original_printing: bool = False, art_direction: str | None = None, layered: bool = False,
     ) -> tuple[str, int, str, str, str]:
         with self.connection(write=True) as db:
             if candidate is not None:
@@ -631,11 +669,19 @@ class ArtworkStore:
                 )
                 db.execute("UPDATE art_candidate_presentations SET reviewed_asset=NULL WHERE candidate=?", (candidate,))
                 db.execute("DELETE FROM art_candidate_text_warnings WHERE candidate=?", (candidate,))
+                proofs = db.execute(
+                    "SELECT role,asset FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,),
+                ).fetchall()
+                # On a failed lettering pass, spend only one new request using the saved composite.
+                if row["status"] != "failed" or not any(proof["role"] == "composite" for proof in proofs):
+                    db.execute("DELETE FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,))
+                    for proof in proofs:
+                        self._delete_orphan(db, proof["asset"])
                 self._start_generation_attempt(db, candidate)
                 self._delete_orphan(db, row["asset"])
                 return candidate, attempt, row["theme"], row["reference"], row["subject"]
             profile = self._profile(db, deck)
-            theme = profile["theme"] if profile else ""
+            theme = art_direction if art_direction is not None else profile["theme"] if profile else ""
             reference = profile["reference"] if profile else ""
             if not theme and feedback_face_digest is None:
                 raise ArtworkConflict("Save a deck theme before generating artwork.")
@@ -650,6 +696,8 @@ class ArtworkStore:
             self._write_candidate_reference(db, candidate, reference)
             if use_original_printing:
                 db.execute("INSERT INTO art_candidate_printing_references(candidate) VALUES(?)", (candidate,))
+            if layered:
+                db.execute("INSERT INTO art_candidate_studio_layers VALUES (?)", (candidate,))
             if overart_blank:
                 db.execute("INSERT INTO art_overart_blanks VALUES (?)", (candidate,))
                 if overart_bleed:
@@ -658,6 +706,34 @@ class ArtworkStore:
                 db.execute("INSERT INTO art_candidate_face_pins VALUES(?,?)", (candidate, feedback_face_digest))
             self._start_generation_attempt(db, candidate)
         return candidate, 1, theme, reference, subject
+
+    def studio_layers(self, deck: ArtworkDeck, candidate: str) -> tuple[str, ...] | None:
+        with self.connection() as db:
+            self._candidate(db, deck, candidate)
+            if not db.execute("SELECT 1 FROM art_candidate_studio_layers WHERE candidate=?", (candidate,)).fetchone():
+                return None
+            return tuple(row["role"] for row in db.execute(
+                "SELECT role FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,),
+            ))
+
+    def studio_layer_image(self, deck: ArtworkDeck, candidate: str, role: str) -> bytes:
+        with self.connection() as db:
+            self._candidate(db, deck, candidate)
+            row = db.execute(
+                """SELECT a.png FROM art_candidate_layer_proofs p JOIN art_assets a ON a.hash=p.asset
+                   WHERE p.candidate=? AND p.role=?""", (candidate, role),
+            ).fetchone()
+            if row is None:
+                raise ArtworkNotFound("This proof is not available.")
+            return row["png"]
+
+    def add_studio_layer(self, deck: ArtworkDeck, candidate: str, attempt: int, role: str, png: bytes) -> None:
+        with self.connection(write=True) as db:
+            row = self._candidate(db, deck, candidate)
+            if row["attempt"] != attempt or self._generation_state(row)["status"] != "pending":
+                raise ArtworkConflict("This proof no longer belongs to the pending attempt.")
+            db.execute("INSERT INTO art_candidate_layer_proofs VALUES (?,?,?)",
+                       (candidate, role, self._asset(db, png)))
 
     def printing_reference(self, deck: ArtworkDeck, candidate: str) -> tuple[bool, bytes | None]:
         with self.connection() as db:
@@ -741,8 +817,7 @@ class ArtworkStore:
                 "SELECT 1 FROM art_deck_batch_faces WHERE candidate=?", (candidate,),
             ).fetchone():
                 raise ArtworkConflict("This candidate belongs to the current themed deck batch.")
-            db.execute("DELETE FROM art_candidates WHERE id=?", (candidate,))
-            self._delete_orphan(db, row["asset"])
+            self._remove_candidate(db, candidate, row["asset"])
 
     @classmethod
     def reviewed_edit(

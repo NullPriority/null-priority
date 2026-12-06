@@ -24,6 +24,7 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.deck import DeckDefinition
 
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
+from .artwork_studio_layers import LAYER_ROLES, letter_layered_card, render_layered_card
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkConflict, ArtworkDeck, ArtworkImage,
     ArtworkNotFound, ArtworkPresentation, ArtworkStore, checked_theme_brief,
@@ -156,6 +157,8 @@ class ImportRequest(FaceRequest):
 
 
 class GenerateRequest(FaceRequest):
+    art_direction: _THEME_BRIEF | None = None
+    layered: bool = Field(default=False, strict=True)
     subject: str = Field(default="", max_length=ARTWORK_TEXT_LIMIT)
     kind: Literal["illustration", "full_card"] = "illustration"
     use_original_printing: bool = Field(default=False, strict=True)
@@ -294,6 +297,18 @@ class OwnedArtworkDeck:
 
     def face_choices(self) -> list[dict]:
         return saved_deck_artwork_faces(self.cards, self.definition.entries)
+
+    def artwork_card_choices(self) -> list[dict]:
+        choices = self.face_choices()
+        commander_names = set(self.definition.commanders)
+        for card in choices:
+            indices = card.get("entry_indices") or []
+            entries = [self.definition.entries[index] for index in indices]
+            if entries and entries[0].printing:
+                card["printing"] = entries[0].printing.to_dict()
+            if card["name"] in commander_names or any(entry.board == "commander" for entry in entries):
+                card["commander"] = True
+        return choices
 
     def require_face(self, oracle: str, face: int) -> None:
         if not any(card["oracle"] == oracle and 0 <= face < len(card["faces"]) for card in self.face_choices()):
@@ -557,6 +572,7 @@ def _register_generation_routes(
         candidate, attempt, theme, reference, subject = generation
         assert provider is not None
         failure = "generation_failed"
+        draft = None
         text_check_warning = False
         try:
             authorize()
@@ -574,7 +590,31 @@ def _register_generation_routes(
                     prompt += "\nReference or franchise direction: " + reference
                 if subject:
                     prompt += "\nVisual direction: " + subject
-                if original is not None:
+                layers = store.studio_layers(owned.key, candidate)
+                if layers is not None:
+                    assert edit_portrait is not None
+                    failure = "layer_proof_failed"
+
+                    def authorized_render(**kwargs):
+                        authorize()
+                        return generate_portrait(**kwargs)
+
+                    def authorized_edit(**kwargs):
+                        authorize()
+                        return edit_portrait(**kwargs)
+
+                    if "composite" in layers:
+                        composite = store.studio_layer_image(owned.key, candidate, "composite")
+                        rendered = letter_layered_card(edit=authorized_edit, composite=composite, lettering=prompt)
+                    else:
+                        rendered = render_layered_card(
+                            render=authorized_render, edit=authorized_edit, original=original,
+                            subject=printed.name + (f", reimagined as {name}" if name else ""),
+                            direction="\n".join(value for value in (theme, reference, subject) if value),
+                            lettering=prompt,
+                            save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
+                        )
+                elif original is not None:
                     assert edit_portrait is not None
                     prompt += (
                         "\nUse the attached original Magic printing to identify the character and composition. "
@@ -587,8 +627,10 @@ def _register_generation_routes(
                     rendered = generate_portrait(prompt=prompt)
                 authorize()
                 failure = "text_check_failed"
-                png = fit_generated_portrait(rendered)
+                draft = clean_artwork_png(rendered)
+                png = fit_generated_portrait(draft)
                 text_check_warning = not portrait_text_matches(png, printed, read_portrait, name)
+                draft = None
             else:
                 kwargs = {"theme": theme, "subject": subject}
                 if reference:
@@ -596,10 +638,10 @@ def _register_generation_routes(
                 png = clean_artwork_png(provider.generate(**kwargs))
             authorize()
         except HTTPException:
-            png = None
+            png = draft = None
             failure = "generation_cancelled"
         except TimeoutError:
-            png = None
+            png = draft = None
             failure = "generation_timeout"
         except PortraitVerificationUnavailable:
             png = None
@@ -609,7 +651,7 @@ def _register_generation_routes(
             png = None
         store.finish_generation(
             owned.key, candidate, attempt, png, failure=failure if kind == FULL_CARD_KIND else None,
-            text_check_warning=text_check_warning,
+            draft_png=draft, text_check_warning=text_check_warning,
         )
         result = {"candidate": candidate, "status": "ready" if png else "failed"}
         if png and text_check_warning:
@@ -631,11 +673,16 @@ def _register_generation_routes(
         require_format(body.kind)
         if body.use_original_printing and (body.kind != FULL_CARD_KIND or edit_portrait is None):
             raise ArtworkConflict("Starting from a printing requires a complete-card image-edit provider.")
+        if body.layered and (body.kind != FULL_CARD_KIND or edit_portrait is None):
+            raise ArtworkConflict("Layered generation requires complete-card generation and editing.")
         fields = _face_fields(owned.cards, body.oracle, body.face)
         name = _display_name(body.display_name, fields)
         presentation = _presentation(body.oracle, fields, body.kind, name)
-        generation = store.begin_generation(owned.key, body.oracle, body.face, body.subject.strip(),
-                                            presentation=presentation, use_original_printing=body.use_original_printing)
+        direction = _theme_brief(body.art_direction) if body.art_direction is not None else None
+        generation = store.begin_generation(
+            owned.key, body.oracle, body.face, body.subject.strip(), presentation=presentation,
+            use_original_printing=body.use_original_printing, art_direction=direction, layered=body.layered,
+        )
         printed = PrintedCardFace.from_view(fields)
         if body.kind == FULL_CARD_KIND:
             background.add_task(_generate_complete_candidate, store, edit_portrait, generate, request, owned, generation, body.oracle, body.face, printed, name, authorize)
@@ -657,6 +704,8 @@ def _register_generation_routes(
         kind = presentation.kind if presentation else "illustration"
         name = presentation.display_name if presentation else None
         require_format(kind)
+        if store.studio_layers(owned.key, candidate) is not None and edit_portrait is None:
+            raise ArtworkConflict("Layered generation requires complete-card editing.")
         if presentation and presentation.face_digest != portrait_face_digest(oracle, printed):
             raise ArtworkConflict("The card face details changed. Generate a new candidate.")
         generation = store.begin_generation(owned.key, "", 0, "", candidate=candidate)
@@ -668,6 +717,17 @@ def _register_generation_routes(
     @router.get("/candidates/{candidate}/status")
     def generation_status(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         return _private(store.generation_status(owned.key, candidate))
+
+    @router.get("/candidates/{candidate}/layers")
+    def layer_index(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        proofs = store.studio_layers(owned.key, candidate) or ()
+        return _private({"roles": [role for role in LAYER_ROLES if role in proofs]})
+
+    @router.get("/candidates/{candidate}/layers/{role}")
+    def layer_image(candidate: _ID, role: Literal["illustration", "frame", "foreground", "composite"],
+                    owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        png = store.studio_layer_image(owned.key, candidate, role)
+        return _private({"png": base64.b64encode(png).decode("ascii")})
 
 
 def _artwork_edit_source(store: ArtworkStore, body: IllustrationSourceRequest, owned: OwnedArtworkDeck) -> tuple[ArtworkImage, dict, str]:
@@ -1040,7 +1100,7 @@ def register_deck_artwork_routes(
     ) -> JSONResponse:
         data = store.read(owned.key)
         workspace = {
-            **data, "cards": owned.face_choices(), "generation_available": provider is not None,
+            **data, "cards": owned.artwork_card_choices(), "generation_available": provider is not None,
             "full_card_verification_available": read_portrait is not None or (owned.key.deck_id, owned.key.digest) in reviewed_decks,
             "full_card_generation_available": read_portrait is not None and generate_portrait is not None,
             "publication": artwork_publication_status(runtime.store, owned.key),

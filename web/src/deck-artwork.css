@@ -203,3 +203,23 @@
 .artwork-storage-list li { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; padding: .3rem 0; border-top: 1px solid var(--line); }
 .artwork-storage-list label { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; flex: 1 1 12rem; }
 .artwork-storage-list label input { width: auto; }
+.deck-artwork-studio { margin-block-start: 1rem; }
+.deck-artwork-studio h3 { font-size: clamp(1.05rem, 2vw, 1.3rem); }
+.artwork-studio-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; width: 100%; max-width: 46rem; gap: clamp(.45rem, 2vw, 1.1rem); }
+.artwork-studio-comparison > div { min-width: 0; display: grid; gap: .45rem; }
+.artwork-studio-comparison > div > strong { color: var(--muted); font-size: .8rem; }
+.artwork-studio-original { display: block; width: 100%; aspect-ratio: 63 / 88; object-fit: contain; border-radius: .45rem; background: var(--surface); }
+.artwork-studio-original-unavailable { display: grid; place-items: center; padding: .5rem; text-align: center; color: var(--muted); border: 1px solid var(--line); }
+.artwork-layer-proofs { padding: .65rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.artwork-layer-proofs > summary { cursor: pointer; font-weight: 700; }
+.artwork-layer-proofs label { max-width: 24rem; margin-top: .65rem; }
+.artwork-layer-proofs figure { width: min(100%, 18rem); margin: .7rem 0 0; }
+.artwork-layer-proofs img { display: block; width: 100%; border-radius: .28rem; background: repeating-conic-gradient(#373e43 0% 25%, #20252a 0% 50%) 0 0 / 1.2rem 1.2rem; }
+.deck-artwork-review:has(.artwork-studio-comparison) { grid-template-columns: minmax(0, 1fr); }
+.deck-artwork-review .deck-artwork-preview:has(.artwork-studio-comparison) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 42rem);
+  justify-self: start;
+}
+.artwork-studio-comparison { scroll-margin-block-start: 1.5rem; }

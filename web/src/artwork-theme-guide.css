@@ -46,3 +46,20 @@
   .artwork-template-samples { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
   .artwork-template-samples button { padding-inline: .35rem; }
 }
+.artwork-template-lab > summary span { margin-inline-start: .4rem; color: var(--muted); font-size: .82rem; font-weight: 500; }
+.artwork-template-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.artwork-template-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .5rem; max-block-size: 17rem; overflow: auto; padding: .6rem .2rem .6rem 0; }
+.artwork-template-choice { display: grid; text-align: left; justify-items: start; gap: .25rem; text-transform: none; color: var(--ink); font-size: .86rem; letter-spacing: normal; background: var(--surface-raised); border-color: var(--line); transform: none; }
+.artwork-template-choice span { color: var(--muted); font-size: .8rem; font-weight: 450; line-height: 1.35; }
+.artwork-template-choice:hover:not(:disabled) { background: var(--surface-soft); transform: none; border-color: var(--line-strong); }
+.artwork-template-choice[aria-pressed="true"] { background: color-mix(in srgb, var(--surface-raised) 89%, var(--accent)); border-color: var(--accent); }
+.artwork-template-choice[aria-pressed="true"] strong { color: var(--accent); }
+.artwork-prompt-combine { min-width: 0; margin-inline: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.artwork-template-selection { display: flex; flex-wrap: wrap; gap: .35rem; padding: 0; margin: .3rem 0 .7rem; list-style: none; }
+.artwork-template-selection button { text-transform: none; }
+.artwork-template-prompt, .artwork-template-examples { margin-block: .6rem; }
+.artwork-template-examples .artwork-template-samples { margin-block-start: .65rem; }
+@media (max-width: 480px) {
+  .artwork-template-filters { grid-template-columns: 1fr; }
+}
+.artwork-template-samples.artwork-studio-examples { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 34rem; }

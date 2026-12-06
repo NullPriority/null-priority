@@ -24,21 +24,23 @@ test("saves and reloads editable deck direction and a private reference without 
     await artwork.getByText("Deck direction and private reference", { exact: true }).click();
   }
   await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await artwork.getByText("Complete card prompt templates", { exact: true }).click();
-  const samples = artwork.locator(".artwork-template-samples");
+  const templates = artwork.getByText("Template library", { exact: false });
+  await templates.click();
+  await artwork.getByText("See the same card in three styles", { exact: true }).click();
+  const samples = artwork.getByLabel("Thalia source and generated cards");
   await expect(samples.getByRole("img")).toHaveCount(4);
   await expect.poll(() => samples.locator("img").evaluateAll((images) =>
-    images.every((node) => node instanceof HTMLImageElement && node.naturalWidth > 0))).toBe(true);
+    images.slice(1).every((node) => node instanceof HTMLImageElement && node.naturalWidth > 0))).toBe(true);
   await expect(samples.getByTestId("artwork-card-face")).toHaveCount(0);
-  await samples.getByRole("button", { name: "Start with Stained glass dawn" }).click();
-  await artwork.getByRole("combobox", { name: "Frame direction", exact: true }).selectOption("Angular inked border");
-  await artwork.getByRole("textbox", { name: "Custom direction", exact: true }).fill("Use sapphire edge highlights.");
-  await artwork.getByRole("button", { name: "Use prompt for complete card" }).click();
+  await samples.locator("figure").filter({ hasText: "Stained glass dawn" }).getByRole("button", { name: "Use recipe" }).click();
+  await artwork.getByLabel("Template category").selectOption("frame");
+  await artwork.getByRole("button", { name: /Angular inked rails/ }).click();
+  await artwork.getByLabel("Override or add direction").fill("Use sapphire edge highlights.");
+  await artwork.getByRole("button", { name: "Save recipe as deck theme" }).click();
   const theme = artwork.getByRole("textbox", { name: "Theme brief", exact: true });
-  await expect(theme).toHaveValue(/Complete card style: Interpret the character[\s\S]*angular indigo[\s\S]*Use sapphire edge highlights/);
-  await expect(artwork.getByRole("combobox", { name: "Image format", exact: true })).toHaveValue("full_card");
+  await expect(theme).toHaveValue(/Art Nouveau stained glass[\s\S]*angular ink rails[\s\S]*Use sapphire edge highlights/);
   await artwork.locator(".artwork-template-lab").screenshot({ path: info.outputPath("thalia-prompt-templates.png") });
-  await artwork.getByText("Complete card prompt templates", { exact: true }).click();
+  await templates.click();
   await open();
   const direction = artwork.getByRole("group", { name: "Art direction guide" });
   await expect(direction.getByText(/Yargle and Multani/)).toBeVisible();
@@ -66,6 +68,8 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect(reference.getByRole("img", { name: "Saved private reference" })).toBeVisible();
 
   await page.reload();
+  await templates.click();
+  await expect(artwork.getByRole("list", { name: "Recipe templates" })).toContainText("Angular inked rails");
   await open();
   await expect(direction.getByRole("textbox", { name: "Palette", exact: true })).toHaveValue("Black stone and sea-green light");
   await expect(reference.getByLabel("Reference notes", { exact: true })).toHaveValue(note);
