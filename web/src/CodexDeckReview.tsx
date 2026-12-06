@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { CodexDeckReview, EditableDeckEntry, ReviewConfidence, ReviewDecision, ReviewEngine, ReviewFinding, ReviewPackage } from "./api";
 import { deckEditorText } from "./DeckEditor";
+import { CardReference, CardReferenceList, CardReferenceText } from "./DeckCardReference";
 import "./codex-deck-review.css";
 
 const confidenceLabels: Record<ReviewConfidence, string> = {
@@ -25,9 +26,9 @@ function Confidence({ value }: { value: ReviewConfidence }) {
 
 function Finding({ finding }: { finding: ReviewFinding }) {
   return <li className="deck-review-finding">
-    <div><strong>{finding.title}</strong> <Confidence value={finding.confidence} /></div>
-    <p>{finding.analysis}</p>
-    {finding.cards.length > 0 && <small>{finding.cards.join(" · ")}</small>}
+    <div><strong><CardReferenceText text={finding.title} /></strong> <Confidence value={finding.confidence} /></div>
+    <p><CardReferenceText text={finding.analysis} /></p>
+    {finding.cards.length > 0 && <small><CardReferenceList names={finding.cards} /></small>}
   </li>;
 }
 
@@ -35,7 +36,7 @@ function ChangeList({ heading, rows }: { heading: string; rows: EditableDeckEntr
   return <section className="deck-review-rows" aria-label={heading}>
     <h6>{heading}</h6>
     {rows.length ? <ul>
-      {rows.map((row, index) => <li key={index}>{row.quantity} × {row.name}
+      {rows.map((row, index) => <li key={index}>{row.quantity} × <CardReference name={row.name} printing={row.printing} />
         {row.printing?.set_code && row.printing.collector_number &&
           <small> {row.printing.set_code.toUpperCase()} #{row.printing.collector_number}</small>}
       </li>)}
@@ -47,17 +48,17 @@ function Package({ swap, decision, decide, locked }: {
   swap: ReviewPackage; decision?: ReviewDecision; locked: boolean; decide?: (choice: ReviewDecision | null) => void;
 }) {
   return <li className="deck-review-package">
-    <div className="deck-review-package-header"><h5>{swap.title}</h5><Confidence value={swap.confidence} /></div>
+    <div className="deck-review-package-header"><h5><CardReferenceText text={swap.title} /></h5><Confidence value={swap.confidence} /></div>
     <div className="deck-review-changes">
       <ChangeList heading="Cut" rows={swap.cuts} />
       <ChangeList heading="Add" rows={swap.adds} />
     </div>
     <dl className="deck-review-package-analysis">
-      <div><dt>Job</dt><dd>{swap.job}</dd></div>
-      <div><dt>Required state</dt><dd>{swap.required_state}</dd></div>
-      <div><dt>First return</dt><dd>{swap.first_return}</dd></div>
-      <div><dt>Alternative</dt><dd>{swap.alternative}</dd></div>
-      <div><dt>Tradeoff</dt><dd>{swap.tradeoff}</dd></div>
+      <div><dt>Job</dt><dd><CardReferenceText text={swap.job} /></dd></div>
+      <div><dt>Required state</dt><dd><CardReferenceText text={swap.required_state} /></dd></div>
+      <div><dt>First return</dt><dd><CardReferenceText text={swap.first_return} /></dd></div>
+      <div><dt>Alternative</dt><dd><CardReferenceText text={swap.alternative} /></dd></div>
+      <div><dt>Tradeoff</dt><dd><CardReferenceText text={swap.tradeoff} /></dd></div>
     </dl>
     {decide && <div className="deck-review-package-actions" role="group" aria-label={"Decision for " + swap.title}>
       <button type="button" className="secondary-button" aria-pressed={decision === "approved"} disabled={locked}
@@ -69,7 +70,7 @@ function Package({ swap, decision, decide, locked }: {
     {Object.keys(swap.oracle).length > 0 && <details className="deck-review-oracle">
       <summary>Pinned card text for additions</summary>
       {Object.values(swap.oracle).flatMap((card) => card.faces.map((face) => <div key={card.name + "/" + face.name}>
-        <strong>{face.name}</strong><small>{[face.mana_cost, face.type_line].filter(Boolean).join(" · ")}</small>
+        <strong><CardReference name={face.name} /></strong><small>{[face.mana_cost, face.type_line].filter(Boolean).join(" · ")}</small>
         <p>{face.oracle_text}</p>
       </div>))}
     </details>}
@@ -119,11 +120,11 @@ export function CodexDeckReviewView({ result, focus = false, decisions, decision
   return <section ref={panel} className="deck-codex-review" aria-labelledby={title}>
     <header>
       <h3 ref={heading} id={title} tabIndex={-1}>Codex deck review</h3>
-      <p className="deck-review-thesis">{result.thesis}</p>
+      <p className="deck-review-thesis"><CardReferenceText text={result.thesis} /></p>
       {Boolean(result.deck_tags?.length) && <ul className="deck-review-tags" aria-label="Deck archetypes">
         {result.deck_tags!.map((tag) => <li key={tag}>{tag.replace(/^archetype:/, "").replaceAll("-", " ")}</li>)}
       </ul>}
-      <p className="deck-review-brief"><strong>Working brief</strong> {result.brief}</p>
+      <p className="deck-review-brief"><strong>Working brief</strong> <CardReferenceText text={result.brief} /></p>
     </header>
     {bottlenecks.length > 0 && <section aria-label="Main bottlenecks">
       <h4>Main bottlenecks</h4>
@@ -138,7 +139,7 @@ export function CodexDeckReviewView({ result, focus = false, decisions, decision
         ? "No card changes passed the proposal checks." : "No card changes suggested."}</p>}
       {result.skipped_packages.length > 0 && <details className="deck-review-oracle">
         <summary>Omitted proposals ({result.skipped_packages.length})</summary>
-        <ul>{result.skipped_packages.map(({ title, reason }, index) => <li key={index}><strong>{title}</strong> {reason}</li>)}</ul>
+        <ul>{result.skipped_packages.map(({ title, reason }, index) => <li key={index}><strong><CardReferenceText text={title} /></strong> <CardReferenceText text={reason} /></li>)}</ul>
       </details>}
       {decklist && <div className="deck-review-export" aria-label="Copy proposal">
         <div className="deck-workspace-tools">
@@ -157,15 +158,15 @@ export function CodexDeckReviewView({ result, focus = false, decisions, decision
     {Boolean(result.win_lines?.length) && <section aria-label="Proposed win lines">
       <h4>Win lines to test</h4>
       <ul className="deck-review-findings">{result.win_lines!.map((line, index) => <li className="deck-review-finding" key={index}>
-        <strong>{line.title}</strong><small>{line.cards.join(" · ")}</small>
-        <p>Setup — {line.prerequisite}</p><p>Outcome — {line.outcome}</p><p>Where it can fail — {line.interruption}</p>
+        <strong><CardReferenceText text={line.title} /></strong><small><CardReferenceList names={line.cards} /></small>
+        <p>Setup — <CardReferenceText text={line.prerequisite} /></p><p>Outcome — <CardReferenceText text={line.outcome} /></p><p>Where it can fail — <CardReferenceText text={line.interruption} /></p>
       </li>)}</ul>
     </section>}
     <details className="deck-review-depth">
       <summary>Engine and stress analysis</summary>
       <dl className="deck-review-engine">
         {(Object.keys(engineLabels) as (keyof ReviewEngine)[]).map((key) =>
-          <div key={key}><dt>{engineLabels[key]}</dt><dd>{result.engine[key]}</dd></div>)}
+          <div key={key}><dt>{engineLabels[key]}</dt><dd><CardReferenceText text={result.engine[key]} /></dd></div>)}
       </dl>
       {findingGroups.map(({ topic, label }) => {
         const findings = result.findings.filter((finding) => finding.topic === topic);
@@ -180,7 +181,7 @@ export function CodexDeckReviewView({ result, focus = false, decisions, decision
       <p>{count} cards across the commander and mainboard. {catalogDay
         ? <>Oracle data as of <time dateTime={catalogDate ?? undefined}>{catalogDay}</time>.</>
         : "The catalog snapshot has no recorded update date."} The review uses static deck analysis.</p>
-      {issues.length ? <ul>{issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
+      {issues.length ? <ul>{issues.map((issue, index) => <li key={index}><CardReferenceText text={issue} /></li>)}</ul>
         : <p>The reported construction checks found no issues in this snapshot.</p>}
     </section>
   </section>;

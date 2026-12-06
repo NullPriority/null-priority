@@ -529,7 +529,7 @@ export function CardInspector({
   previewOnly = false,
 }: {
   value: JsonValue | null;
-  view: ProjectedView;
+  view: Pick<ProjectedView, "definitions" | "events" | "tokenArt">;
   onExpand?: () => void;
   expanded?: boolean;
   previewOnly?: boolean;
@@ -629,11 +629,12 @@ export function CardInspector({
 }
 
 export function FloatingTablePreview({
-  anchor, children, point,
+  anchor, children, point, className = "",
 }: {
   anchor: HTMLElement;
   children: ReactNode;
   point?: { x: number; y: number };
+  className?: string;
 }) {
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 0 });
   const previewRef = useRef<HTMLDivElement>(null);
@@ -672,7 +673,7 @@ export function FloatingTablePreview({
       window.removeEventListener("scroll", place, true);
     };
   }, [anchor, point]);
-  return createPortal(<div ref={previewRef} className="floating-card-preview" style={position} aria-hidden="true">
+  return createPortal(<div ref={previewRef} className={"floating-card-preview " + className} style={position} aria-hidden="true">
     {children}
   </div>, anchor.closest("dialog[open]") ?? anchor.closest(".game-shell") ?? anchor.ownerDocument.body);
 }

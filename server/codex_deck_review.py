@@ -159,6 +159,8 @@ reverse the choice. Make no filler changes. Use an empty package list when appro
 If replacement_row is set, only propose changes that replace that exact row. Explain
 what capability is gained and lost. Say so when no swap improves the deck.
 
+Use [[Exact Card Name]] when mentioning a specific card in prose fields. Keep
+structured card names and row identifiers unwrapped.
 Use compact JSON for the review object. Keep explanations short and specific to the
 deck. Keep the role coverage, and give each card additional roles only when they
 change how the author should use it. Prefer the strongest packages and win lines.
@@ -176,8 +178,9 @@ Keep Tutor targets short. Match each tutor's actual restrictions to useful targe
 for stabilization, rebuilding, or finishing. Say so if there are no tutors.
 Under Card roles, account for every distinct supplied card or token with a short
 explanation of its job. Group duplicates and label optional boards and tokens.
-Use only supplied cards and Oracle facts. Use double-bracket references if asked
-for Moxfield. Leave out revision commentary, HTML and a table of contents.
+Use only supplied cards and Oracle facts. Wrap exact card names in [[double brackets]]
+throughout the primer, including Card roles and Tutor targets. Leave out revision
+commentary, HTML and a table of contents.
 Return the complete primer as the nonempty Markdown string in the markdown field.
 Use short sections and concise card-role entries so it is easy to scan during play.
 """.strip()
@@ -315,7 +318,7 @@ def complete_deck_primer(markdown: str, loader: DeckLoader, deck: DeckDefinition
         for name, entry in names:
             label = re.sub(r"[\\\[\]_*<>]", lambda match: "\\" + match[0], name)
             board = "" if entry.board in STARTING_BOARDS else " (" + entry.board + ")"
-            rows.append(f"- **{label}**{board} — {_primer_role(entry, cards.get(name))}")
+            rows.append(f"- **[[{label}]]**{board} — {_primer_role(entry, cards.get(name))}")
         title = "## Card roles\n\n" if role_index is None else "**Additional card roles**\n\n"
         markdown = markdown[:role_end].rstrip() + "\n\n" + title + "\n".join(rows) + "\n\n" + markdown[role_end:].lstrip()
     if not any(heading.group(2).strip("# ").casefold() == "tutor targets" for heading in headings):

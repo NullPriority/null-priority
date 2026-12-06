@@ -143,6 +143,17 @@
     },
     {
       "method": "GET",
+      "operation_id": "card_reference_api_v1_cards_reference_get",
+      "path": "/api/v1/cards/reference",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Card Reference"
+    },
+    {
+      "method": "GET",
       "operation_id": "card_image_api_v1_cards__oracle_prefix__image_get",
       "path": "/api/v1/cards/{oracle_prefix}/image",
       "request_schema": null,
@@ -2800,7 +2811,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "4dc36d4c9d53a60a036da84539778d12d33a32184fe07fd96a9898498b12f684",
+  "source_fingerprint": "5a312e30311c1aa6afe3169b10aa6e6bfcb40839bd68db5ffebf18a35bdd7cf4",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

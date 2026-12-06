@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DeckPrimerVisibility, SavedDeckPrimer } from "./api";
+import { cardReferenceMarkdown, remarkCardReferences } from "./primerCardMarkdown";
 import "./deck-primer.css";
 
 export const blankPrimer: SavedDeckPrimer = { markdown: "", visibility: "public" };
@@ -67,7 +68,7 @@ function PrimerContent({ markdown }: { markdown: string }) {
       </li>)}</ul>
     </nav>}
     <div ref={scroll} className="deck-primer-scroll" tabIndex={0} role="region" aria-label="Primer text">
-      <div ref={content}><Markdown skipHtml disallowedElements={["img"]}>{markdown}</Markdown></div>
+      <div ref={content}><Markdown skipHtml disallowedElements={["img"]} remarkPlugins={[remarkCardReferences]} components={cardReferenceMarkdown}>{markdown}</Markdown></div>
     </div>
   </div>;
 }

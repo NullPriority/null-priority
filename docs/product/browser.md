@@ -274,7 +274,9 @@ start public. Set **Primer visibility** to **Private** for owner-only access or
 **Followers only** for the players who follow that deck. A private deck keeps
 its primer visible only to the owner. During a game, choose **Primer** next to
 the library. The same contents navigation opens the submitted deck's primer
-and any opponent primers you can read.
+and any opponent primers you can read. Wrap an exact card name as `[[Card Name]]`
+to preview its art and rules in a primer or review. Hover or focus
+a reference for a quick preview, or select it to open the card viewer.
 
 When granted access to **Codex deck tools**, give a brief for this draft and
 request a review or primer. The current brief takes precedence over the saved

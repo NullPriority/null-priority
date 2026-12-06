@@ -930,7 +930,9 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
 });
 
 test("@browser-lifecycle previews Codex advice and saves the generated Markdown primer", async ({ page, context }) => {
-  const markdown = "## Game plan\n\nPlay your lands.\n\n## Mulligans\n\n**Keep** two or three lands.";
+  const markdown = "## Game plan\n\nPlay your lands.\n\n## Mulligans\n\n**Keep** two or three lands."
+    + "\n\n## Card roles\n\nUse **[[Sol Ring]]** to ramp. [[Bala Ged Sanctuary]] is a land. [[Missing Research Card]] is unknown."
+    + "\n\nThe example `[[Mountain]]` remains code. [[[Mountain]]] is malformed.";
   const commander = { name: "Krenko, Tin Street Kingpin", quantity: 1, board: "commander",
     tags: ["#Commander-Tag"], printing: { set_code: "war", collector_number: "137", finish: "foil" } };
   const land = { name: "Mountain", quantity: 98, board: "mainboard",
@@ -962,7 +964,7 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
       title: "Accelerate the commander earlier",
       cuts: [arcane], adds: [ring], job: "Trade redundant red fixing for early acceleration.",
       required_state: "One mana plus a red source for Krenko on a later turn.",
-      first_return: "Sol Ring can tap for two colorless mana on the turn it enters.",
+      first_return: "[[Sol Ring]] can tap for two colorless mana on the turn it enters.",
       alternative: "Keep Arcane Signet if fixing the first red source is the problem.",
       tradeoff: "Lose access to red mana from the rock. This only helps if the commander has a safe attack window.",
       confidence: "strongly_supported",
@@ -984,7 +986,15 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   });
   await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => route.fulfill({ json: { markdown } }));
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  let ringLookups = 0;
+  page.on("request", (incoming) => {
+    const requested = new URL(incoming.url());
+    if (requested.pathname === "/api/v1/cards/reference" && requested.searchParams.get("name") === "Sol Ring") ringLookups++;
+  });
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.fulfill({
+    contentType: "image/png",
+    body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+bQ1sAAAAASUVORK5CYII=", "base64"),
+  }));
   await page.setViewportSize({ width: 1440, height: 970 });
   await page.goto("/#/decks/new");
   await page.getByTestId("display-name").fill("Primer playtester");
@@ -1006,6 +1016,18 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   await expect(review.getByRole("region", { name: "Cut" })).toContainText("1 × Arcane Signet");
   await expect(review.getByRole("region", { name: "Add" })).toContainText("1 × Sol Ring");
   await expect(review.getByText(result.packages[0].tradeoff)).toBeVisible();
+  const addition = review.getByRole("region", { name: "Add" }).getByRole("button", { name: "Sol Ring", exact: true });
+  await addition.hover();
+  const hoverCard = page.getByTestId("hover-card-preview");
+  await expect(hoverCard.getByText("Artifact", { exact: true })).toBeVisible();
+  await expect(hoverCard.locator(".inspector-art img")).toHaveAttribute("src", /\/api\/v1\/cards\/[a-f0-9-]{36}\/image\?size=large&face=0/);
+  await expect(hoverCard.locator(".inspector-text")).toContainText("Add");
+  await addition.focus();
+  await addition.press("Enter");
+  const cardDetails = page.getByRole("dialog", { name: "Sol Ring card details" });
+  await expect(cardDetails.getByTestId("card-inspector-expanded")).toContainText("Artifact");
+  await cardDetails.getByRole("button", { name: "Close" }).click();
+  await expect(cardDetails).toHaveCount(0);
   await expect(review.getByRole("region", { name: "Pinned catalog checks" })).toContainText("2026-11-26");
   await expect(workspace.getByRole("region", { name: "Visual deck editor" })).toContainText("Arcane Signet");
 
@@ -1071,7 +1093,32 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   await workspace.getByRole("navigation", { name: "Primer contents" }).getByRole("button", { name: "Mulligans" }).click();
   await expect(workspace.getByRole("heading", { name: "Mulligans" })).toBeFocused();
   await page.goto("/#/decks/" + id);
-  await expect(page.getByRole("region", { name: "Primer text" }).getByText("Keep", { exact: true })).toBeVisible();
+  const primer = workspace.getByRole("region", { name: "Deck primer", exact: true });
+  await expect(primer.getByRole("region", { name: "Primer text" }).getByText("Keep", { exact: true })).toBeVisible();
+  await primer.getByRole("button", { name: "Expand primer" }).click();
+  const reader = page.getByRole("dialog", { name: "Read primer" });
+  await reader.getByRole("navigation", { name: "Primer contents" }).getByRole("button", { name: "Card roles" }).click();
+  await expect(reader.getByRole("heading", { name: "Card roles" })).toBeFocused();
+  const primerRing = reader.getByRole("button", { name: "Sol Ring", exact: true });
+  await primerRing.focus();
+  await expect(reader.getByTestId("hover-card-preview")).toContainText("Add");
+  await primerRing.click();
+  await expect(cardDetails).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(cardDetails).toHaveCount(0);
+  await expect(reader).toBeVisible();
+  await reader.getByRole("button", { name: "Bala Ged Sanctuary", exact: true }).click();
+  const backFace = page.getByRole("dialog", { name: "Bala Ged Sanctuary card details" });
+  await expect(backFace.getByTestId("card-inspector-expanded")).toContainText("This land enters tapped.");
+  await expect(backFace.locator(".inspector-art img")).toHaveAttribute("src", /face=1/);
+  await backFace.getByRole("button", { name: "Bala Ged Recovery", exact: true }).click();
+  await expect(backFace.getByTestId("card-inspector-expanded")).toContainText("Return target card from your graveyard");
+  await backFace.getByRole("button", { name: "Close", exact: true }).click();
+  await reader.getByRole("button", { name: "Missing Research Card", exact: true }).focus();
+  await expect(reader.getByText("Card not found in the local catalog.")).toBeVisible();
+  await expect(reader.locator("code")).toHaveText("[[Mountain]]");
+  await expect(reader.getByRole("button", { name: "Mountain", exact: true })).toHaveCount(0);
+  expect(ringLookups).toBe(1);
 });
 
 test("@browser-lifecycle reviews a Commander proposal and stages only approved saved suggestions", async ({ page }) => {
