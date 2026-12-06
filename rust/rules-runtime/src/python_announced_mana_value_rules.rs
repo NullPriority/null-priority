@@ -153,7 +153,14 @@ fn identical_price(value: &Value<'_>, name: &str) -> PyResult<bool> {
         }
         let mana = PyDict::new(py);
         for symbol in ["GENERIC", "W", "U", "B", "R", "G", "C"] {
-            mana.set_item(symbol, if name == "saga" || symbol != "W" { 0 } else { 1 })?;
+            mana.set_item(
+                symbol,
+                if name == "saga" || symbol != "W" {
+                    0
+                } else {
+                    1
+                },
+            )?;
         }
         expected.set_item("mana", &mana)?;
         expected.set_item("announced_x_symbols", 1)?;
