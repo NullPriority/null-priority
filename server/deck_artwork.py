@@ -193,6 +193,13 @@ CREATE TABLE IF NOT EXISTS art_candidate_printing_references (
   asset TEXT REFERENCES art_assets(hash)
 );
 CREATE INDEX IF NOT EXISTS art_candidate_printing_asset ON art_candidate_printing_references(asset);
+CREATE TABLE IF NOT EXISTS art_candidate_flavor (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE, flavor TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS art_candidate_source_printings (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
+  specification TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS art_candidate_studio_layers (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE
 );
@@ -292,7 +299,8 @@ def erase_account_artwork(connection: sqlite3.Connection, owner: str) -> None:
         DELETE FROM deck_artwork.art_revision_faces
         WHERE revision IN (SELECT id FROM deck_artwork.art_revisions WHERE owner = ?)
     """, params)
-    for table in ("art_deck_batches", "art_candidates", "art_revisions", "art_profiles"):
+    for table in ("art_deck_batches", "art_candidates", "art_revisions", "art_profiles",
+                  "art_recipe_ingredients", "art_saved_recipes", "art_deck_recipe_assignments", "art_recipe_runs"):
         connection.execute(f"DELETE FROM deck_artwork.{table} WHERE owner = ?", params)
     connection.execute("""
         DELETE FROM deck_artwork.art_assets WHERE NOT EXISTS (
@@ -313,6 +321,8 @@ class ArtworkStore:
         self.path = path
         with self.connection() as db:
             db.executescript(_SCHEMA)
+            from .artwork_recipe_library import RECIPE_SCHEMA
+            db.executescript(RECIPE_SCHEMA)
 
     @contextmanager
     def connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -678,6 +688,7 @@ class ArtworkStore:
         crop: ArtworkCrop | None = None, overart_blank: bool = False, overart_bleed: bool = False,
         use_original_printing: bool = False, art_direction: str | None = None, layered: bool = False,
         studio_adjustment: tuple[str, bytes] | None = None,
+        source_png: bytes | None = None, source_printing: dict | None = None, flavor: str = "",
     ) -> tuple[str, int, str, str, str]:
         with self.connection(write=True) as db:
             if candidate is not None:
@@ -716,8 +727,14 @@ class ArtworkStore:
             )
             self._add_presentation(db, candidate, presentation, crop=crop)
             self._write_candidate_reference(db, candidate, reference)
-            if use_original_printing:
-                db.execute("INSERT INTO art_candidate_printing_references(candidate) VALUES(?)", (candidate,))
+            if use_original_printing or source_png is not None or source_printing:
+                db.execute("INSERT INTO art_candidate_printing_references(candidate,asset) VALUES(?,?)",
+                           (candidate, self._asset(db, source_png) if source_png is not None else None))
+            if flavor:
+                db.execute("INSERT INTO art_candidate_flavor VALUES (?,?)", (candidate, flavor))
+            if source_printing:
+                db.execute("INSERT INTO art_candidate_source_printings VALUES(?,?)",
+                           (candidate, json.dumps(source_printing)))
             if studio_adjustment is not None:
                 focus, source_png = studio_adjustment
                 db.execute("INSERT INTO art_studio_adjustments VALUES (?,?,?)",
@@ -733,6 +750,11 @@ class ArtworkStore:
             self._start_generation_attempt(db, candidate)
         return candidate, 1, theme, reference, subject
 
+    def studio_flavor(self, deck: ArtworkDeck, candidate: str) -> str:
+        with self.connection() as db:
+            self._candidate(db, deck, candidate)
+            row = db.execute("SELECT flavor FROM art_candidate_flavor WHERE candidate=?", (candidate,)).fetchone()
+            return row["flavor"] if row else ""
     def studio_lettering_context(self, deck: ArtworkDeck, candidate: str) -> tuple[str, str]:
         with self.connection() as db:
             row = self._candidate(db, deck, candidate)
@@ -814,6 +836,12 @@ class ArtworkStore:
                 WHERE r.candidate=?
             """, (candidate,)).fetchone()
             return source is not None, source["png"] if source else None
+
+    def source_printing(self, deck: ArtworkDeck, candidate: str) -> dict | None:
+        with self.connection() as db:
+            self._candidate(db, deck, candidate)
+            row = db.execute("SELECT specification FROM art_candidate_source_printings WHERE candidate=?", (candidate,)).fetchone()
+            return json.loads(row["specification"]) if row else None
 
     def pin_printing_reference(self, deck: ArtworkDeck, candidate: str, attempt: int, png: bytes) -> None:
         with self.connection(write=True) as db:

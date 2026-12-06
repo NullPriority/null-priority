@@ -7,7 +7,7 @@ import re
 
 _RECIPE_HEADING = re.compile(r"(?:^|\n\n)Template recipe:\n")
 _RECIPE_LINE = re.compile(
-    r"^(Illustration|Style blend|Composition|Frame|Rules panel|Lettering|Overart effects|Palette)(?: \[([a-z0-9-]+)\])?: (.+)$"
+    r"^(Illustration|Style blend|Composition|Frame|Rules panel|Lettering|Overart effects|Palette|Lighting|Surface)(?: \[([a-z0-9-]+)\])?: (.+)$"
 )
 _OVERRIDE = "Custom direction (takes precedence over template styling): "
 ARTWORK_DIRECTION_PRIORITY = (
@@ -95,6 +95,12 @@ class ArtworkDirection:
         ) for label, identifier, text in self.parts)
 
     @property
+    def art_led_panel(self) -> bool:
+        return any(label == "Rules panel" and identifier in {
+            "bare-inscription", "side-caption", "luminous-baseline", "negative-space",
+        } for label, identifier, _ in self.parts)
+
+    @property
     def glass_opacity(self) -> int | None:
         if re.search(r"\b(?:opaque|translucent|transparent|rules|panel|glass)\b", self.override, re.I):
             return None
@@ -135,9 +141,9 @@ StudioFocus = Literal["foreground", "effects", "style", "frame", "lighting", "co
 _STUDIO_EDIT = {
     "foreground": (("Overart effects",), "Change only the front effects or cutout. It must register against the supplied frame and existing subject."),
     "effects": (("Overart effects",), "Change only the specified effects and their depth. Keep the character, art composition, frame material, and typography."),
-    "style": (("Illustration", "Style blend"), "Change only illustration technique and texture. Retain subject, pose, lighting direction, framing, and all printed fields."),
+    "style": (("Illustration", "Style blend", "Surface"), "Change only illustration technique and texture. Retain subject, pose, lighting direction, framing, and all printed fields."),
     "frame": (("Frame", "Rules panel"), "Change the rails, corner details, or reading surface named in the notes. Keep the illustration and lettering positions."),
-    "lighting": (("Palette",), "Change only lighting and color within the art. Preserve standard mana colors, ink contrast, composition, and structural edges."),
+    "lighting": (("Palette", "Lighting"), "Change only lighting and color within the art. Preserve standard mana colors, ink contrast, composition, and structural edges."),
     "composition": (("Composition",), "Reposition or scale only the stated art elements within the trim. Keep the same subject anatomy, framing elements, and printed zones."),
     "lettering": (("Lettering",), "Change only spacing, type style, or text contrast. Preserve the entire painted image, frame, and printed card facts."),
 }

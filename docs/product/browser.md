@@ -311,40 +311,33 @@ text. **Browse printings** shows editions of that specific token. To use custom
 artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
-In **Alternate artwork**, the **Card design studio** opens to the commander
-or the card you opened from the editor. Choose another saved card or face
-and enter an optional alternate title. The saved card's canonical name,
-mana cost, types, rules, and stats remain the basis for generation.
-**Template library** combines illustration, composition, frame, rules
-surface, lettering, overart effects, and palette directions. Start with a
-character, land, or spell recipe, then change its components. Blend a second
-illustration style into the background, subject, or print texture. Add up to
-three effects and set each one behind, over, or through the frame, with its own
-placement and strength. The palette
-guides the art and frame accents. The rules panel retains its own contrast
-and mana symbols retain their standard colors. A card draft
-can use the current recipe without saving a deck theme. **Save recipe as
-deck theme** makes that recipe the default when the studio reopens. Choose
-**Use the original MTG printing as the image reference** to start from the
-saved edition when available.
+In **Alternate artwork**, choose a card face in **Card design studio**.
+The left preview starts with the card's current artwork. Browse printings or
+upload a different base for this draft. The right preview shows the draft for
+comparison and approval. Finished studio cards use 63 × 88 mm trim (63:88).
+The optional alternate title leaves the original name on the card. Flavor
+text is a separate, optional paragraph after the rules.
 
-Complete card generation creates a single finished image. The optional
-layered mode prepares the illustration, transparent frame, and a registered
-foreground reveal. It keeps the source pixels at frame crossings and uses a
-transparent ink plate for lettering, the same assembly used for Yu-Gi-Oh!
-overart. Borderless recipes can use the trim as the
-crossing boundary, and a card with no coherent crossing can omit the effect.
-**Image generation proofs** provides those intermediate images, including
-the composite before lettering. A failed lettering pass can retry on the
-same composite. Choose **Refine this draft** to change one part of a complete
-card, then compare with the preceding draft or official printing. The foreground
-layer adjustment starts from the exact illustration and frame of a layered
-draft. Use the placement controls to move, dim, or remove an existing
-effect without redrawing its shape. Each adjustment creates a separate draft.
-Use **Inspect seams and trim** to check crossings on either rail, title and
-mana clearance, and the rules and bottom edges at a larger scale. Review
-its printed fields before approval. Card art and proof images stay private
-until you explicitly share an artwork revision.
+The **Template library** shows finished variations of the same card. Try one
+of the 50 curated recipes, or remix the illustration, composition, lighting,
+surface, palette, frame, rules area, lettering, and effects. Pin any direction
+to keep it while remixing. Blend a secondary style into the background,
+subject, or print texture. Up to three effects can sit behind, over, or
+through the frame, each with its own strength and placement.
+
+**Make an ingredient** saves a visual instruction for reuse across decks.
+**Break down a reference image** proposes reusable ingredients from the
+current base or an uploaded image. Review the pieces before using or saving
+them. Store a named recipe or assign it to a group such as creatures or lands.
+**Generate drafts** makes a batch for that group. The batch can pause between
+cards. Each new image remains a candidate until you approve it and choose it
+for a card.
+
+Layered artwork uses a shared canvas for the art, frame, foreground, and
+transparent lettering. Art-led layouts can continue the illustration beneath
+the rules or set the rules in an offset caption. **Inspect seams and trim**
+enlarges the rails, header, and lower printed area. Refining a draft keeps an
+earlier version available alongside the original printing.
 **Manage artwork storage** lists unused candidates and their cleanup dates.
 Keep a candidate to protect it, or explicitly confirm removal of selected unused
 items. **Download this deck’s artwork folder** exports a private archive grouped

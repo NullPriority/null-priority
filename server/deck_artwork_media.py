@@ -221,7 +221,7 @@ def _matches_type(value: str, face: PrintedCardFace, allow_trimmed_brackets: boo
 
 
 def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: str | None, *,
-                        review_isolated_mana: bool = False) -> bool:
+                        review_isolated_mana: bool = False, flavor_text: str = "") -> bool:
     lines = tuple(_normal_text(line) for line in lines if _normal_text(line))
     if len(lines) < 2:
         return False
@@ -269,6 +269,14 @@ def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: st
         if not rest or _prose(rest[-1]) != _prose(stats):
             return False
         rest = rest[:-1]
+    if flavor_text:
+        # Flavor is an optional final paragraph. Only the approved literal quote may be separated from rules.
+        prose_flavor = _prose(flavor_text).strip("“”\"").casefold()
+        for amount in range(1, len(rest) + 1):
+            tail_flavor = _prose(" ".join(rest[-amount:])).strip("“”\"").casefold()
+            if tail_flavor == prose_flavor:
+                rest = rest[:-amount]
+                break
     rules = " ".join(rest)
     printed_rules = _proxy_rules_text(face, title)
     return _rules_match(rules, printed_rules) or (
@@ -318,13 +326,14 @@ def portrait_text_matches(png: bytes, face: PrintedCardFace, reader: PortraitRea
                           review_isolated_mana: bool = False, overart_rows: tuple[float, float] | None = None,
                           overart_subtitle: tuple[float, float] | None = None,
                           overart_title_columns: tuple[float, float] | None = None,
-                          overart_rules_top: float | None = None) -> bool:
+                          overart_rules_top: float | None = None, flavor_text: str = "") -> bool:
     """Compare the OCR transcript for these exact portrait pixels with the canonical face."""
     width, height = portrait_size(png)
     observed = reader(png)
     if observed.png_sha256 != sha256(png).hexdigest() or observed.dimensions != (width, height):
         raise PortraitVerificationUnavailable("The text check did not match these image bytes.")
-    matches = _transcript_matches(observed.lines, face, display_name, review_isolated_mana=review_isolated_mana)
+    matches = _transcript_matches(observed.lines, face, display_name, review_isolated_mana=review_isolated_mana,
+                                  flavor_text=flavor_text)
     if not matches and review_isolated_mana and overart_rows and isinstance(reader, _WindowsPortraitReader):
         matches = reader.read_overart(png, observed, face, display_name, overart_rows, overart_subtitle,
                                      overart_title_columns, overart_rules_top)
@@ -334,7 +343,7 @@ def portrait_text_matches(png: bytes, face: PrintedCardFace, reader: PortraitRea
 def portrait_prompt(
     face: PrintedCardFace, theme: str, display_name: str | None = None, *, allow_bracketed_type: bool = False,
     overframe_title_band: bool = False, overframe_row_percent: int = 12,
-    borderless: bool = False, preserve_frame: bool = False,
+    borderless: bool = False, preserve_frame: bool = False, flavor_text: str = "",
 ) -> str:
     type_format = (
         f"If the requested edit calls for a bracketed type label, print exactly {_bracketed_type(face.type_line)} "
@@ -381,7 +390,9 @@ def portrait_prompt(
         "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"
         + theme_text + f"Title: {display_name or face.name}\nMana cost: {face.mana_cost}\n" + subtitle
-        + f"Type: {type_label}\nRules text: {_proxy_rules_text(face, display_name)}\nPrinted stats: {_stats(face)}"
+        + f"Type: {type_label}\nRules text: {_proxy_rules_text(face, display_name)}\n"
+        + (f"Optional flavor, in a separate italic paragraph after the rules: {flavor_text}\n" if flavor_text else "")
+        + f"Printed stats: {_stats(face)}"
     )
 
 

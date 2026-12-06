@@ -24,11 +24,10 @@ test("saves and reloads editable deck direction and a private reference without 
     await artwork.getByText("Deck direction and private reference", { exact: true }).click();
   }
   await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  const templates = artwork.getByText("Template library", { exact: false });
-  await templates.click();
-  await artwork.getByText("See the same card in three styles", { exact: true }).click();
+  const templates = artwork.getByRole("region", { name: "Template library" });
+  await expect(templates.getByRole("heading", { name: "One card, ten directions" })).toBeVisible();
   const samples = artwork.getByLabel("Thalia source and generated cards");
-  await expect(samples.getByRole("img")).toHaveCount(4);
+  await expect(samples.getByRole("img")).toHaveCount(11);
   await expect.poll(() => samples.locator("img").evaluateAll((images) =>
     images.slice(1).every((node) => node instanceof HTMLImageElement && node.naturalWidth > 0))).toBe(true);
   await expect(samples.getByTestId("artwork-card-face")).toHaveCount(0);
@@ -39,8 +38,25 @@ test("saves and reloads editable deck direction and a private reference without 
   await artwork.getByRole("button", { name: "Save recipe as deck theme" }).click();
   const theme = artwork.getByRole("textbox", { name: "Theme brief", exact: true });
   await expect(theme).toHaveValue(/Illustration \[stained-glass\]: Build the illustration[\s\S]*angular ink rails[\s\S]*Use sapphire edge highlights/);
-  await artwork.locator(".artwork-template-lab").screenshot({ path: info.outputPath("thalia-prompt-templates.png") });
-  await templates.click();
+  const shelf = artwork.getByRole("region", { name: "Reusable recipes" });
+  await shelf.getByText("Make an ingredient", { exact: true }).click();
+  await shelf.getByLabel("Ingredient name").fill("Studio silver");
+  await shelf.getByLabel("Ingredient category", { exact: true }).selectOption("surface");
+  await shelf.getByLabel("Visual instruction").fill("Brush clean silver tooth over deep blue ink.");
+  await shelf.getByRole("button", { name: "Save ingredient", exact: true }).click();
+  await expect(shelf.getByRole("status")).toHaveText("Ingredient saved.");
+  await shelf.getByText("Saved ingredients", { exact: true }).click();
+  await shelf.getByRole("button", { name: "Studio silver", exact: true }).click();
+  await expect(templates.getByRole("list", { name: "Recipe templates" })).toContainText("Studio silver");
+  await shelf.getByLabel("Recipe name").fill("Sapphire folio");
+  await shelf.getByRole("button", { name: "Save recipe", exact: true }).click();
+  await expect(shelf.getByRole("status")).toHaveText("Recipe saved.");
+  await shelf.getByText("Apply a recipe to the deck", { exact: true }).click();
+  await shelf.getByLabel("Card group").selectOption("creatures");
+  await shelf.getByRole("button", { name: "Assign current recipe", exact: true }).click();
+  await expect(shelf.getByRole("status")).toHaveText("Recipe assigned to this deck group.");
+  await expect(shelf.getByText("Sapphire folio", { exact: true }).last()).toBeVisible();
+  await templates.screenshot({ path: info.outputPath("thalia-prompt-templates.png") });
   await open();
   const direction = artwork.getByRole("group", { name: "Art direction guide" });
   await expect(direction.getByText(/Yargle and Multani/)).toBeVisible();
@@ -68,7 +84,6 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect(reference.getByRole("img", { name: "Saved private reference" })).toBeVisible();
 
   await page.reload();
-  await templates.click();
   await expect(artwork.getByRole("list", { name: "Recipe templates" })).toContainText("Angular inked rails");
   await open();
   await expect(direction.getByRole("textbox", { name: "Palette", exact: true })).toHaveValue("Black stone and sea-green light");

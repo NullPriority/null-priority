@@ -108,8 +108,9 @@ def render_layered_card(
     subject: str, direction: ArtworkDirection, notes: str,
     save_proof: Callable[[str, bytes], None],
 ) -> bytes:
-    art_notes = direction.for_pass("Illustration", "Style blend", "Composition", "Overart effects", "Palette")
+    art_notes = direction.for_pass("Illustration", "Style blend", "Composition", "Overart effects", "Palette", "Lighting", "Surface")
     boundary = "the cut edge or an existing inset" if direction.borderless else "an existing side rail or inset"
+    reading_areas = direction.for_pass("Rules panel", include_base=False) if direction.art_led_panel else ""
     art_prompt = (
         _LAYER_SETTINGS + "Paint only the full-bleed illustration, extending the real scene to trim. "
         "Make one legible focal subject. A place, object, or spell effect can be the entire subject. "
@@ -118,7 +119,7 @@ def render_layered_card(
         +
         "Continue subdued background material behind the reading zones. With an attached printing, use its visual "
         "cues without copying its frame or text. "
-        f"Subject: {subject}\nIllustration direction: {art_notes}\nCard notes: {notes}"
+        f"Subject: {subject}\nIllustration direction: {art_notes}\nQuiet artwork for reading areas: {reading_areas}\nCard notes: {notes}"
     )
     art_raw = edit(image=original, prompt=art_prompt) if original is not None else render(prompt=art_prompt)
     illustration = _image_layer(art_raw, needs_alpha=False)
@@ -142,6 +143,11 @@ def render_studio_frame(
 ) -> bytes:
     geometry = ("Keep trim rail-free and supply only quiet printed surfaces. Leave the layer transparent if the "
                 "illustration already supplies them. " if direction.borderless else "Keep the side rails narrow. ")
+    art_led = direction.art_led_panel
+    if art_led and direction.borderless:
+        return _save_png(Image.new("RGBA", _CANVAS))
+    if art_led:
+        geometry += "Leave the lower artwork open through the rules area. Do not paint a separate paper text box. "
     notes_for_frame = direction.for_pass("Frame", "Rules panel", "Palette", include_base=not direction.parts)
     frame = _image_layer(edit(image=illustration, prompt=(
         _ALPHA + _LAYER_SETTINGS + "Generate the decorative frame and rules surface only. The illustration is a "

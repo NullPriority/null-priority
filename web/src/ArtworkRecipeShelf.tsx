@@ -1,0 +1,223 @@
+import { useEffect, useState } from "react";
+import { request } from "./api";
+import { artworkTemplateGroups, readArtworkRecipe, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeIngredient } from "./artworkTemplates";
+
+type IngredientBody = Omit<RecipeIngredient, "id">;
+type SavedRecipe = { id: string; name: string; brief: string };
+const scopes = { all: "All saved cards", creatures: "Creatures", lands: "Lands", spells: "Instants and sorceries",
+  artifacts: "Noncreature artifacts", enchantments: "Noncreature enchantments", tokens: "Tokens" } as const;
+type Scope = keyof typeof scopes;
+type Assignment = { scope: Scope; name: string; brief: string };
+type LibraryState = { ingredients: RecipeIngredient[]; recipes: SavedRecipe[]; assignments: Assignment[] };
+type Run = { id: string; scope: Scope; counts: Record<string, number>; active: boolean };
+const empty: LibraryState = { ingredients: [], recipes: [], assignments: [] };
+
+export function useArtworkRecipeLibrary(path: string, revision: string | undefined) {
+  const [data, setData] = useState<LibraryState>(empty);
+  const [run, setRun] = useState<Run | null>(null);
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!revision) return;
+    const controller = new AbortController();
+    void request<LibraryState>(path + "/recipes", { signal: controller.signal }).then((response) => {
+      if (!controller.signal.aborted) setData(response);
+    }).catch(() => undefined);
+    void request<{ run: Run | null }>(path + "/recipes/queue", { signal: controller.signal }).then((response) => {
+      if (!controller.signal.aborted) setRun(response.run);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [path, revision]);
+
+  useEffect(() => {
+    if (!run?.active) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void request<{ run: Run | null }>(path + "/recipes/queue", { signal: controller.signal, cache: "no-store" })
+        .then(({ run: next }) => { if (!controller.signal.aborted) setRun(next); }).catch(() => undefined);
+    }, 2600);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [path, run?.active]);
+
+  async function perform(operation: () => Promise<void>, message: string) {
+    if (pending) return;
+    setPending(true);
+    setProblem("");
+    setNotice("");
+    try { await operation(); setNotice(message); }
+    catch (error) { setProblem(error instanceof Error ? error.message : "Couldn’t update the recipe library."); }
+    finally { setPending(false); }
+  }
+
+  async function send<T>(suffix: string, method: string, body?: object) {
+    return request<T>(path + "/recipes" + suffix, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+  }
+
+  return { data, run, pending, problem, notice,
+    async saveIngredient(ingredient: IngredientBody) {
+      await perform(async () => setData(await send<LibraryState>("/ingredients", "POST", ingredient)), "Ingredient saved.");
+    },
+    async saveBreakdown(parts: IngredientBody[]) {
+      await perform(async () => {
+        let updated = data;
+        for (const piece of parts) {
+          if (updated.ingredients.some(row => row.category === piece.category && row.direction === piece.direction)) continue;
+          updated = await send<LibraryState>("/ingredients", "POST", piece);
+          setData(updated);
+        }
+      }, "Reference ingredients saved.");
+    },
+    async saveRecipe(name: string, brief: string) {
+      await perform(async () => setData(await send<LibraryState>("/saved", "POST", { name, brief })), "Recipe saved.");
+    },
+    async assign(scope: Scope, name: string, brief: string, sample?: string) {
+      await perform(async () => setData(await send<LibraryState>("/assignment", "PUT", {
+        deck_revision: revision, scope, name, brief, sample,
+      })), "Recipe assigned to this deck group.");
+    },
+    async analyze(png: string, onResults: (parts: IngredientBody[]) => void) {
+      await perform(async () => {
+        const { ingredients } = await send<{ ingredients: IngredientBody[] }>("/analyze", "POST", { deck_revision: revision, png });
+        onResults(ingredients);
+      }, "Reference analyzed.");
+    },
+    async queue(scope: Scope) {
+      await perform(async () => setRun((await send<{ run: Run | null }>("/queue", "POST", {
+        deck_revision: revision, scope,
+      })).run), "Draft batch started.");
+    },
+    async stop() {
+      await perform(async () => setRun((await send<{ run: Run | null }>("/queue/stop", "POST", {
+        deck_revision: revision,
+      })).run), "The batch will pause after the current card.");
+    },
+  };
+}
+
+type Library = ReturnType<typeof useArtworkRecipeLibrary>;
+
+export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPng, referencePng, allowAnalysis, allowQueue,
+  sample, counts, disabled }: {
+  library: Library; brief: string; onUse: (recipe: ArtworkRecipe) => void;
+  onIngredient: (ingredient: RecipeIngredient) => void; readPng: (file: File) => Promise<string>;
+  referencePng: () => Promise<string>; allowAnalysis: boolean; allowQueue: boolean; sample?: string;
+  counts: Partial<Record<Scope, number>>; disabled: boolean;
+}) {
+  const [name, setName] = useState("");
+  const [scope, setScope] = useState<Scope>("all");
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
+  const [direction, setDirection] = useState("");
+  const [file, setFile] = useState<File>();
+  const [parts, setParts] = useState<IngredientBody[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [reading, setReading] = useState(false);
+  const blocked = library.pending || disabled || reading;
+  const group = library.data.assignments.find(item => item.scope === scope);
+  const chosen = parts.filter(item => selected.includes(item.category));
+  const total = counts[scope] ?? 0;
+
+  async function analyze() {
+    setError("");
+    setReading(true);
+    try {
+      const png = file ? await readPng(file) : await referencePng();
+      await library.analyze(png, (result) => {
+        setParts(result);
+        setSelected(result.map(row => row.category));
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t read this reference image.");
+    } finally { setReading(false); }
+  }
+
+  return <section className="artwork-recipe-shelf" aria-label="Reusable recipes">
+    <div className="artwork-recipe-save">
+      <label>Recipe name<input value={name} maxLength={80} placeholder="e.g. Fired porcelain" disabled={blocked}
+        onChange={event => setName(event.currentTarget.value)} /></label>
+      <button type="button" className="secondary-button" disabled={blocked || !name.trim() || !brief}
+        onClick={() => void library.saveRecipe(name.trim(), brief)}>Save recipe</button>
+      {library.data.recipes.length > 0 && <label>Saved recipes<select value="" disabled={blocked} onChange={event => {
+        const recipe = library.data.recipes.find(item => item.id === event.currentTarget.value);
+        if (recipe) { setName(recipe.name); onUse(readArtworkRecipe(recipe.brief)); }
+      }}>
+        <option value="">Choose a recipe</option>
+        {library.data.recipes.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+      </select></label>}
+    </div>
+    <details>
+      <summary>Make an ingredient</summary>
+      <div className="artwork-recipe-fields">
+        <label>Ingredient name<input value={title} maxLength={80} disabled={blocked}
+          onChange={event => setTitle(event.currentTarget.value)} /></label>
+        <label>Category<select aria-label="Ingredient category" value={category} disabled={blocked}
+          onChange={event => setCategory(event.currentTarget.value as ArtworkTemplateGroup)}>
+          {artworkTemplateGroups.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>
+      </div>
+      <label>Visual instruction<textarea value={direction} rows={2} maxLength={300} disabled={blocked}
+        onChange={event => setDirection(event.currentTarget.value)} placeholder="A visible material, placement, or print treatment." /></label>
+      <button type="button" className="secondary-button" disabled={blocked || !title.trim() || !direction.trim()}
+        onClick={() => void library.saveIngredient({ name: title.trim(), category, direction: direction.trim() })}>Save ingredient</button>
+    </details>
+    {allowAnalysis && <details>
+      <summary>Break down a reference image</summary>
+      <label>Reference image<input type="file" accept="image/png,image/jpeg" disabled={blocked}
+        onChange={event => setFile(event.currentTarget.files?.[0])} /></label>
+      <div className="deck-artwork-actions">
+        <button type="button" className="secondary-button" disabled={blocked} onClick={() => void analyze()}>
+          {file ? "Analyze uploaded image" : "Analyze current source"}
+        </button>
+      </div>
+      {parts.length > 0 && <div className="artwork-breakdown-pieces" aria-label="Reference ingredients">
+        {parts.map((piece) => <label key={piece.category} className="deck-artwork-check">
+          <input type="checkbox" disabled={blocked} checked={selected.includes(piece.category)} onChange={event =>
+            setSelected(event.currentTarget.checked ? [...selected, piece.category] : selected.filter(id => id !== piece.category))} />
+          <span><strong>{piece.name}</strong> <small>{piece.category}</small><span>{piece.direction}</span></span>
+        </label>)}
+        <div className="deck-artwork-actions">
+          <button type="button" className="secondary-button" disabled={blocked || !chosen.length} onClick={() => {
+            const ingredients = chosen.map(piece => ({ ...piece, id: "user-" + crypto.randomUUID().replaceAll("-", "") }));
+            const choices = Object.fromEntries(ingredients.map(piece => [piece.category, piece.id]));
+            onUse({ choices, ingredients, override: "" });
+          }}>Use selected pieces as recipe</button>
+          <button type="button" className="secondary-button" disabled={blocked || !chosen.length}
+            onClick={() => void library.saveBreakdown(chosen)}>Save selected ingredients</button>
+        </div>
+      </div>}
+    </details>}
+    {library.data.ingredients.length > 0 && <details>
+      <summary>Saved ingredients</summary>
+      <div className="deck-artwork-actions">
+        {library.data.ingredients.map(piece => <button type="button" className="secondary-button" key={piece.id} disabled={blocked}
+          onClick={() => onIngredient({ ...piece, id: "user-" + piece.id })}>{piece.name}</button>)}
+      </div>
+    </details>}
+    <details>
+      <summary>Apply a recipe to the deck</summary>
+      <label>Card group<select aria-label="Card group" value={scope} disabled={blocked}
+        onChange={event => setScope(event.currentTarget.value as Scope)}>
+        {Object.entries(scopes).map(([key,label]) => <option key={key} value={key}>{label} ({counts[key as Scope] ?? 0})</option>)}
+      </select></label>
+      {group && <p>Assigned recipe <strong>{group.name}</strong></p>}
+      <div className="deck-artwork-actions">
+        <button type="button" className="secondary-button" disabled={blocked || !brief || !total}
+          onClick={() => void library.assign(scope, name.trim() || "Studio recipe", brief, sample)}>Assign current recipe</button>
+        {group && <button type="button" className="secondary-button" disabled={blocked}
+          onClick={() => onUse(readArtworkRecipe(group.brief))}>Load assigned recipe</button>}
+        {group && allowQueue && <button type="button" disabled={blocked || !total || Boolean(library.run?.active)}
+          onClick={() => void library.queue(scope)}>Generate drafts for {scopes[scope].toLowerCase()}</button>}
+        {library.run?.active && <button type="button" className="secondary-button" disabled={blocked}
+          onClick={() => void library.stop()}>Pause batch</button>}
+      </div>
+      {group && allowQueue && <small>New drafts are saved for review. Selected deck artwork changes when you approve and choose a draft.</small>}
+      {library.run && <p role="status">{scopes[library.run.scope]} · {library.run.counts.ready ?? 0} ready
+        · {(library.run.counts.waiting ?? 0) + (library.run.counts.working ?? 0)} remaining
+        · {library.run.counts.failed ?? 0} failed</p>}
+    </details>
+    {(error || library.problem) && <p role="alert">{error || library.problem}</p>}
+    {library.notice && <p role="status">{library.notice}</p>}
+  </section>;
+}

@@ -123,9 +123,8 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(studio.getByLabel("Alternate display name (optional)")).toHaveValue(subject);
   await studio.getByLabel("Use the original MTG printing as the image reference").check();
   await studio.getByLabel("Generate individual layers and a finished draft", { exact: false }).check();
-  const original = page.waitForRequest((request) => request.url().includes("edition=dka&collector=24"));
+  await expect(studio.getByLabel("Source and draft").getByRole("img")).toHaveAttribute("src", /edition=dka&collector=24/);
   await studio.getByRole("button", { name: "Generate with Codex", exact: true }).click();
-  await original;
   const compare = studio.getByLabel("Original and alternate artwork");
   await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
   await expect(compare.getByRole("img", { name: /Complete card for Aster Vale, Gatewarden/ })).toBeVisible();

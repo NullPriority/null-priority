@@ -75,6 +75,42 @@ class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
 
+    def test_recipe_library_reuses_private_ingredients_and_resumes_a_scoped_queue(self):
+        from server.artwork_recipe_library import (
+            ArtworkRecipeLibrary, IngredientRequest, RecipeAssignmentRequest, SavedRecipeRequest, recipe_matches,
+        )
+        store = ArtworkStore(self.root / "recipe-library.sqlite3")
+        library = ArtworkRecipeLibrary(store)
+        source = ArtworkDeck("owner", "deck", "a" * 64)
+        another = ArtworkDeck("owner", "other", "b" * 64)
+        foreign = ArtworkDeck("another-owner", "deck", "a" * 64)
+        ingredient = library.ingredient(source, IngredientRequest(
+            name="Dark silk", category="surface", direction="Show a narrow rim on the fabric.",
+        ))
+        brief = f"Template recipe:\nSurface [user-{ingredient}]: Show a narrow rim on the fabric."
+        library.recipe(source, SavedRecipeRequest(name="Nocturne", brief=brief))
+        library.assign(source, RecipeAssignmentRequest(name="Nocturne", brief=brief,
+                                                       deck_revision=source.digest, scope="creatures"))
+        self.assertEqual("Dark silk", library.read(another)["ingredients"][0]["name"])
+        self.assertEqual(brief, library.read(another)["recipes"][0]["brief"])
+        self.assertEqual([], library.read(another)["assignments"])
+        self.assertEqual({"ingredients": [], "recipes": [], "assignments": []}, library.read(foreign))
+        self.assertTrue(recipe_matches("creatures", "Legendary Creature — Human Soldier"))
+        self.assertFalse(recipe_matches("creatures", "Basic Land — Island"))
+        self.assertTrue(recipe_matches("lands", "Basic Land — Island"))
+        owners = [("card-a", 0), ("card-b", 0)]
+        run, lease = library.queue(source, "creatures", owners)
+        self.assertEqual((brief, "card-a", 0), library.next_face(source, run, lease))
+        library.settle_face(run, lease, "card-a", 0, "candidate-a", True)
+        library.stop(source)
+        self.assertIsNone(library.next_face(source, run, lease))
+        library.release(run, lease)
+        self.assertEqual({"ready": 1, "waiting": 1}, library.queue_status(source)["counts"])
+        resumed, next_lease = library.queue(source, "creatures", owners)
+        self.assertEqual(run, resumed)
+        self.assertEqual((brief, "card-b", 0), library.next_face(source, resumed, next_lease))
+        self.assertIsNone(library.queue_status(foreign))
+
     def test_complete_card_printing_reference_is_pinned_and_reused_on_retry(self):
         catalog_path = self.root / "cards.sqlite3"
         build_fixture_database([_FIXTURE], catalog_path)

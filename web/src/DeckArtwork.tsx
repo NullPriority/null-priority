@@ -4,7 +4,9 @@ import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkDirectionEditor } from "./ArtworkDirectionEditor";
 import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
-import { artworkBriefBase, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe } from "./artworkTemplates";
+import { ArtworkBaseControls, ArtworkSourceImage, studioPrintingSource, useStudioSource, type StudioBaseChoice } from "./ArtworkBaseSource";
+import { ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
+import { artworkBriefBase, combineArtworkBrief, defaultArtworkEffect, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
 import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
@@ -165,6 +167,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
 }) {
   const path = artworkPath(deckId);
   const [data, setData] = useState<ArtworkWorkspace>();
+  const library = useArtworkRecipeLibrary(path, data?.deck_revision);
+  const [baseChoices, setBaseChoices] = useState<Record<string, StudioBaseChoice>>({});
   const [unavailable, setUnavailable] = useState(false);
   const summary = useRef<HTMLHeadingElement>(null);
   const [theme, setTheme] = useState("");
@@ -176,7 +180,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const [file, setFile] = useState<File>();
   const [fitImportToTrim, setFitImportToTrim] = useState(true);
   const [chosenKind, setKind] = useState<ArtworkInput>();
-  const [useOriginalPrinting, setUseOriginalPrinting] = useState(false);
+  const [useOriginalPrinting, setUseOriginalPrinting] = useState(true);
   const [layered, setLayered] = useState(false);
   const [proofCandidate, setProofCandidate] = useState<string>();
   const input = chosenKind ?? (data?.full_card_generation_available ? "full_card" : "illustration");
@@ -189,6 +193,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const [overartDirection, setOverartDirection] = useState("");
   const [prompt, setPrompt] = useState("");
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
+  const [flavorDrafts, setFlavorDrafts] = useState<Record<string, string>>({});
   const [recipe, setRecipe] = useState<ArtworkRecipe>(emptyArtworkRecipe);
   const faceKey = oracle + "/" + face;
   const displayName = nameDrafts[faceKey] ?? "";
@@ -215,8 +220,17 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const [comparisonChoice, setComparisonChoice] = useState<{ key: number; original: boolean }>();
   const [previewLoaded, setPreviewLoaded] = useState(false);
   const previewKey = useRef(0);
+  const recipeDraftCount = library.run?.counts.ready;
+  useEffect(() => {
+    if (recipeDraftCount === undefined) return;
+    const controller = new AbortController();
+    void request<ArtworkWorkspace>(path, { cache: "no-store", signal: controller.signal }).then((workspace) => {
+      if (!controller.signal.aborted) setData(workspace);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [path, recipeDraftCount]);
   const comparisonTarget = useRef<HTMLDivElement>(null);
-  const templateLab = useRef<HTMLDetailsElement>(null);
+  const templateLab = useRef<HTMLElement>(null);
   const revealDraft = useRef(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -347,6 +361,27 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const layeredGeneration = canLayer && layered;
   const candidates = data?.candidates.filter((row) => row.oracle === oracle && row.face === face) ?? [];
   const selected = data?.revisions.find((row) => row.id === data.selected_revision);
+  const studioBase = baseChoices[faceKey];
+  const retained = selected?.faces.some((row) => row.oracle === oracle && row.face === face) ? selected?.id : undefined;
+  const originalPrinting = studioBase?.printing ?? card?.printing;
+  const retainedPath = retained && !studioBase?.upload && !studioBase?.usePrinting
+    ? path + selectedImage(retained, oracle, face) : undefined;
+  const retainedSource = useStudioSource(retainedPath);
+  const originalSource = card && studioPrintingSource(card.faces[face] || card.name, oracle, face, originalPrinting);
+  const sourceImage = studioBase?.upload ? "data:image/png;base64," + studioBase.upload : retainedPath ? retainedSource : originalSource;
+  const sourceLabel = studioBase?.upload ? "Uploaded base" : retainedPath ? "Current custom artwork"
+    : studioBase?.printing ? "Base printing" : "Original printing";
+  const recipeBrief = combineArtworkBrief("", recipe);
+  const faceTypes = (data?.cards ?? []).flatMap((row) => row.type_lines ?? []).map(value => value.split("—",1)[0].toLowerCase().split(/\s+/));
+  const counts = {
+    all: (data?.cards ?? []).reduce((total, item) => total + item.faces.length, 0),
+    creatures: faceTypes.filter(types => types.includes("creature") && !types.includes("token")).length,
+    lands: faceTypes.filter(types => types.includes("land")).length,
+    spells: faceTypes.filter(types => types.includes("instant") || types.includes("sorcery")).length,
+    artifacts: faceTypes.filter(types => types.includes("artifact") && !types.includes("creature") && !types.includes("token")).length,
+    enchantments: faceTypes.filter(types => types.includes("enchantment") && !types.includes("creature") && !types.includes("token")).length,
+    tokens: faceTypes.filter(types => types.includes("token")).length,
+  };
   const hasSelectedArt = selected?.faces.some((row) => row.oracle === oracle && row.face === face);
   const approved = data?.candidates.filter((row) => row.approved) ?? [];
   const fullPreview = preview?.card.artwork_kind === "full_card";
@@ -357,6 +392,37 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const presentationReviewed = Boolean(preview?.hash && legibilityConfirmed
     && (!fullPreview || (glyphsConfirmed && symbolsMatch))
     && (!previewCandidate?.text_check_warning || textWarningAccepted));
+
+  function useStudioRecipe(value: ArtworkRecipe) {
+    const saved = new Map(library.data.ingredients.map(item => ["user-" + item.id, item]));
+    setRecipe({ ...value, ingredients: value.ingredients?.map(item => ({
+      ...item, name: saved.get(item.id)?.name ?? item.name,
+    })) });
+    setPrompt("");
+  }
+
+  function useIngredient(ingredient: RecipeIngredient) {
+    setRecipe(current => {
+      const ingredients = [...(current.ingredients ?? []).filter(item => item.id !== ingredient.id), ingredient];
+      if (ingredient.category === "overlap") {
+        const existing = current.effects ?? (current.choices.overlap ? [defaultArtworkEffect(current.choices.overlap)] : []);
+        return { ...current, ingredients,
+          effects: [...existing.filter(item => item.id !== ingredient.id), defaultArtworkEffect(ingredient.id)].slice(-3) };
+      }
+      return { ...current, ingredients, choices: { ...current.choices, [ingredient.category]: ingredient.id } };
+    });
+    setPrompt("");
+  }
+
+  async function referenceArtworkPng() {
+    if (studioBase?.upload) return studioBase.upload;
+    const source = retainedSource || (card && studioPrintingSource(card.faces[face] || card.name, oracle, face, originalPrinting, "png"));
+    if (!source) throw new Error("Choose a source image first.");
+    const response = await fetch(source, { credentials: "same-origin" });
+    if (!response.ok) throw new Error("Couldn’t load this source.");
+    const blob = await response.blob();
+    return readIllustration(new File([blob], "artwork-reference.png", { type: blob.type || "image/png" }));
+  }
 
   function label(value: Face): string {
     const row = data?.cards.find((entry) => entry.oracle === value.oracle);
@@ -515,10 +581,11 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     if (signal?.aborted) return false;
     if (current.failure === "lettering_required") {
       const endpoint = "/candidates/" + candidate + "/lettering";
-      const proof = await request<{ png: string; card: ArtworkFace; image_sha256: string; lettering_style: string }>(
+      const proof = await request<{ png: string; card: ArtworkFace; image_sha256: string; lettering_style: string;lettering_layout?: string; flavor_text?: string }>(
         path + endpoint, { signal, cache: "no-store" },
       );
-      const ink = await studioLetteringPng("data:image/png;base64," + proof.png, proof.card, proof.lettering_style);
+      const ink = await studioLetteringPng("data:image/png;base64," + proof.png, proof.card, proof.lettering_style,
+        { layout: proof.lettering_layout, flavor: proof.flavor_text });
       if (signal?.aborted) return false;
       current = await write<GenerationState>(endpoint, "PUT", {
         image_sha256: proof.image_sha256, png: ink.slice(ink.indexOf(",") + 1),
@@ -811,6 +878,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         <div className="artwork-studio-comparison" aria-label="Original and alternate artwork" ref={comparisonTarget} tabIndex={-1}>
           {!compareToOriginal ? <ArtworkBeforeImage key={preview.key} name={preview.card.name} immediate={guidedBefore?.src}
             path={preview.candidate ? path + "/candidates/" + preview.candidate + "/before" : undefined} /> :
+          (studioBase || retainedPath) && preview.oracle === oracle && preview.face === face
+            ? <ArtworkSourceImage src={sourceImage} name={preview.card.name} label={sourceLabel} /> :
           <OriginalCardPrinting key={preview.oracle + "/" + preview.face}
             name={preview.card.name} face={preview.face} oracle={preview.oracle}
             printing={data?.cards.find((choice) => choice.oracle === preview.oracle)?.printing} />}
@@ -909,9 +978,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           onApply={(adjustment) => editArtwork("full_card", false, adjustment)}
           onEditRecipe={() => {
             if (!templateLab.current) return;
-            templateLab.current.open = true;
             templateLab.current.scrollIntoView({ block: "start" });
-            templateLab.current.querySelector("summary")?.focus({ preventScroll: true });
+            templateLab.current.focus({ preventScroll: true });
           }} />}
       {!edit && !overartBlank && !overartSourcePreview && (fullPreview ? data?.full_card_editing_available : data?.editing_available || data?.full_card_editing_available)
         && preview.hash && (preview.candidate || preview.selectedRevision) &&
@@ -1025,7 +1093,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           await readPreview("/candidates/" + row.id + "/image", { ...row, name: label(row), candidate: row.id });
         }, false); }} />}
       <section aria-labelledby="deck-artwork-face" className="deck-artwork-group deck-artwork-studio">
-        <h3 id="deck-artwork-face">Card design studio</h3>
+        <div className="artwork-studio-heading"><h3 id="deck-artwork-face">Card design studio</h3><span>63 × 88 mm · 63:88</span></div>
         <div className="deck-artwork-fields">
           <label>Card
             <select aria-label="Card" value={oracle} disabled={busy} onChange={(event) => {
@@ -1040,13 +1108,127 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             </select>
           </label>}
         </div>
+        {card && !overartImport && <ArtworkBaseControls key={"base/" + oracle} name={card.name} oracle={oracle}
+          printing={originalPrinting} allowUpload={Boolean(data.full_card_printing_reference_available)} busy={busy}
+          onChoose={(printing) => setBaseChoices(current => ({ ...current, [faceKey]: { printing, usePrinting: true } }))}
+          onUpload={(upload) => void run(async () => {
+            const png = await readIllustration(upload);
+            setBaseChoices(current => ({ ...current, [faceKey]: { upload: png } }));
+          }, false)}
+          onReset={studioBase ? () => setBaseChoices(current => {
+            const next = { ...current }; delete next[faceKey]; return next;
+          }) : undefined} />}
+        {!preview && card && !overartImport && <div className="artwork-studio-comparison artwork-empty-comparison"
+          aria-label="Source and draft">
+          <ArtworkSourceImage src={sourceImage} name={card.name} label={sourceLabel} />
+          <div><strong>Draft artwork</strong><div className="artwork-studio-original artwork-studio-original-unavailable">
+            {generating ? "Rendering the new draft…" : "Choose a recipe and generate a draft."}
+          </div></div>
+        </div>}
+      <section aria-label="Artwork candidates" className="deck-artwork-group">
+        <h3>Candidates for this face</h3>
+        <div className="deck-artwork-review" data-preview={preview ? "true" : undefined}
+          data-kind={preview?.card.artwork_kind ?? (preview?.card.display_name ? "named" : undefined)}>
+          {!showSelectedAbove && !showingSample && !showingBatchPreview && previewCard}
+          <div className="deck-artwork-candidates">
+            {candidates.length === 0 && <p>No candidates for this face.</p>}
+            {candidates.map((row) => <div key={row.id} className="deck-artwork-row">
+              <span>{row.display_name && row.display_name + " · "}{
+                row.overart_bleed ? "Extended overart blank" : row.overart_blank ? "Overart blank" : row.overart_source ? "Yu-Gi-Oh! source" : row.kind === "full_card"
+                  ? row.text_check_warning ? (row.approved ? "Complete card · text warning overridden" : "Complete card · text check warning")
+                    : row.status === "ready" ? "Complete card · text verified" : "Complete card" : row.origin === "import" ? "Imported"
+                  : row.origin === "feedback" ? (row.studio_focus ? studioFocusLabels[row.studio_focus] + " revision" : "Edited illustration") : row.origin === "adjustment" ? "Adjusted placement" : "Generated"
+              } · {
+                row.failure === "lettering_required" ? "Ready for lettering" : row.editable_draft ? (row.failure === "text_check_unavailable" ? "Text check unavailable" : "Text needs correction") : row.status === "failed" ? "Generation failed" : row.status === "pending" ? "Generating…" :
+                  row.approved ? "Approved" : "Ready for review"
+              }</span>
+              <div className="deck-artwork-actions">
+                {row.failure === "lettering_required" && <button type="button" className="secondary-button" disabled={busy}
+                  onClick={() => generate("", {}, row.id, row.origin === "feedback")}>Apply registered lettering</button>}
+                {(row.status === "ready" || row.editable_draft) &&
+                  <button type="button" className="secondary-button" disabled={busy}
+                    onClick={() => show("/candidates/" + row.id + "/image", row.id)}>Preview</button>}
+                {row.status === "ready" && !row.overart_blank && !row.overart_source && <>
+                  <button type="button" className="secondary-button" disabled={busy || Boolean(edit && preview?.candidate === row.id) || (!row.approved
+                    && (!previewLoaded || preview?.candidate !== row.id
+                      || (row.kind && !presentationReviewed)))}
+                    onClick={() => void run(async () => {
+                      await write("/candidates/" + row.id + "/review", "PUT", {
+                        approved: !row.approved,
+                        ...(row.kind && !row.approved
+                          ? { image_sha256: preview?.hash, display_name: preview?.card.display_name ?? null,
+                            glyphs_confirmed: glyphsConfirmed, legibility_confirmed: legibilityConfirmed,
+                            mana_symbols: manaSymbols, rules_symbols: rulesSymbols,
+                            ...(row.text_check_warning ? { accept_text_check_warning: textWarningAccepted } : {}) }
+                          : {}),
+                      });
+                    })}>
+                    {row.approved ? "Undo approval" : "Approve for face"}
+                  </button>
+                  {row.approved && <button type="button" className="secondary-button" disabled={busy}
+                    onClick={() => selectArtworkForFace({ oracle: row.oracle, face: row.face }, row.id)}>
+                    Use this artwork for this card
+                  </button>}
+                </>}
+                {row.layered && <button type="button" className="secondary-button"
+                  onClick={() => setProofCandidate(row.id)}>Inspect layers</button>}
+                {row.origin === "generation" && row.status !== "pending" && row.failure !== "lettering_required" && generationAvailable &&
+                  <button type="button" className="secondary-button" disabled={busy}
+                    onClick={() => generate("/candidates/" + row.id + "/retry", {})}>
+                    {codexProvider ? "Retry with Codex" : "Retry with API credits"}
+                  </button>}
+                {(row.origin === "generation" || row.origin === "feedback") && row.status === "pending" &&
+                  <button type="button" className="secondary-button" disabled={busy}
+                    onClick={() => generate("", {}, row.id, row.origin === "feedback")}>Check progress</button>}
+                {row.origin !== "batch" && !reviewableBatchFaces.some((face) => face.candidate === row.id) &&
+                  <button type="button" className="quiet-button" disabled={busy} onClick={() => void run(async () => {
+                  await request(path + "/candidates/" + row.id, { method: "DELETE" });
+                  if (preview?.candidate === row.id) setPreview(undefined);
+                })}>Remove</button>}
+              </div>
+            </div>)}
+          </div>
+        </div>
+        {(proofCandidate || previewCandidate?.layered) && <ArtworkLayerProofs
+          key={proofCandidate ? "inspect-" + proofCandidate : previewCandidate?.id} initiallyOpen={Boolean(proofCandidate)}
+          path={path + "/candidates/" + (proofCandidate ?? previewCandidate?.id) + "/layers"} />}
+      </section>
+
         <label>Alternate display name (optional)
           <input value={displayName} maxLength={80} disabled={busy} onChange={(event) => {
             const value = event.target.value;
             setNameDrafts((current) => ({ ...current, [faceKey]: value })); setPrompt("");
           }} />
         </label>
-        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab}
+        {kind === "full_card" && <label>Flavor text (optional)
+          <input value={flavorDrafts[faceKey] ?? ""} maxLength={160} disabled={busy}
+            onChange={event => {
+              const value = event.currentTarget.value;
+              setFlavorDrafts(current => ({ ...current, [faceKey]: value }));
+            }} placeholder="A line of lore, printed separately from the rules." />
+        </label>}
+        <div className="deck-artwork-actions studio-primary-actions">
+          {!overartImport && formatCanGenerate && generationAvailable && <button type="button"
+            disabled={busy || !card || !generationDirection || !themeWithinLimit(generationDirection, reference)}
+            onClick={() => generate("/candidates/generate", {
+              oracle, face, kind, subject: cardDirection ? subject : "", display_name: displayName.trim() || null,
+              ...(kind === "full_card" && flavorDrafts[faceKey]?.trim() ? { flavor_text: flavorDrafts[faceKey].trim() } : {}),
+              ...(generationDirection !== data.theme ? { art_direction: generationDirection } : {}),
+              ...(layeredGeneration ? { layered: true } : {}),
+              ...(kind === "full_card" && useOriginalPrinting && data.full_card_printing_reference_available
+                ? studioBase?.upload ? { source_png: studioBase.upload }
+                : studioBase?.printing ? { source_printing: {
+                    set_code: studioBase.printing.set_code, collector_number: studioBase.printing.collector_number,
+                    language: studioBase.printing.language, scryfall_id: studioBase.printing.scryfall_id,
+                  } }
+                : retainedPath ? { source_revision: retained }
+                : { use_original_printing: true } : {}),
+            })}>
+            {codexProvider ? "Generate with Codex" : "Generate with API credits"}
+          </button>}
+          {generating && <span role="status">Rendering draft…</span>}
+        </div>
+        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
           canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
           setRecipe(value);
           setPrompt("");
@@ -1055,6 +1237,11 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           setTheme(cardDirection);
           setPrompt("");
         })} />}
+        {!overartImport && <ArtworkRecipeShelf library={library} brief={recipeBrief} onUse={useStudioRecipe}
+          onIngredient={useIngredient} readPng={readIllustration} referencePng={referenceArtworkPng}
+          allowAnalysis={Boolean(data.style_analysis_available)}
+          allowQueue={Boolean(data.full_card_printing_reference_available && generationAvailable)}
+          sample={previewCandidate?.approved ? previewCandidate.id : undefined} counts={counts} disabled={busy} />}
         {cardDirection && !themeWithinLimit(cardDirection, reference) &&
           <p role="status">Keep the freeform brief to 200 words and the full direction, including templates, to 4,000 characters.</p>}
         <label>Image format
@@ -1130,90 +1317,11 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           <button type="button" disabled={busy || !card || !file} onClick={importFile}>
             {overartImport ? "Import Yu-Gi-Oh! source" : "Import candidate"}
           </button>
-          {!overartImport && formatCanGenerate && generationAvailable && <button type="button" className="secondary-button"
-            disabled={busy || !card || !generationDirection || !themeWithinLimit(generationDirection, reference)}
-            onClick={() => generate("/candidates/generate", {
-              oracle, face, kind, subject: cardDirection ? subject : "", display_name: displayName.trim() || null,
-              ...(generationDirection !== data.theme ? { art_direction: generationDirection } : {}),
-              ...(layeredGeneration ? { layered: true } : {}),
-              ...(kind === "full_card" && useOriginalPrinting && data.full_card_printing_reference_available ? { use_original_printing: true } : {}),
-            })}>
-            {codexProvider ? "Generate with Codex" : "Generate with API credits"}
-          </button>}
           {hasSelectedArt && selected && <button type="button" className="secondary-button" disabled={busy}
             onClick={() => show(selectedImage(selected.id, oracle, face), undefined, selected.id)}>
             Preview selected artwork
           </button>}
         </div>
-      </section>
-
-      <section aria-label="Artwork candidates" className="deck-artwork-group">
-        <h3>Candidates for this face</h3>
-        <div className="deck-artwork-review" data-preview={preview ? "true" : undefined}
-          data-kind={preview?.card.artwork_kind ?? (preview?.card.display_name ? "named" : undefined)}>
-          <div className="deck-artwork-candidates">
-            {candidates.length === 0 && <p>No candidates for this face.</p>}
-            {candidates.map((row) => <div key={row.id} className="deck-artwork-row">
-              <span>{row.display_name && row.display_name + " · "}{
-                row.overart_bleed ? "Extended overart blank" : row.overart_blank ? "Overart blank" : row.overart_source ? "Yu-Gi-Oh! source" : row.kind === "full_card"
-                  ? row.text_check_warning ? (row.approved ? "Complete card · text warning overridden" : "Complete card · text check warning")
-                    : row.status === "ready" ? "Complete card · text verified" : "Complete card" : row.origin === "import" ? "Imported"
-                  : row.origin === "feedback" ? (row.studio_focus ? studioFocusLabels[row.studio_focus] + " revision" : "Edited illustration") : row.origin === "adjustment" ? "Adjusted placement" : "Generated"
-              } · {
-                row.failure === "lettering_required" ? "Ready for lettering" : row.editable_draft ? (row.failure === "text_check_unavailable" ? "Text check unavailable" : "Text needs correction") : row.status === "failed" ? "Generation failed" : row.status === "pending" ? "Generating…" :
-                  row.approved ? "Approved" : "Ready for review"
-              }</span>
-              <div className="deck-artwork-actions">
-                {row.failure === "lettering_required" && <button type="button" className="secondary-button" disabled={busy}
-                  onClick={() => generate("", {}, row.id, row.origin === "feedback")}>Apply registered lettering</button>}
-                {(row.status === "ready" || row.editable_draft) &&
-                  <button type="button" className="secondary-button" disabled={busy}
-                    onClick={() => show("/candidates/" + row.id + "/image", row.id)}>Preview</button>}
-                {row.status === "ready" && !row.overart_blank && !row.overart_source && <>
-                  <button type="button" className="secondary-button" disabled={busy || Boolean(edit && preview?.candidate === row.id) || (!row.approved
-                    && (!previewLoaded || preview?.candidate !== row.id
-                      || (row.kind && !presentationReviewed)))}
-                    onClick={() => void run(async () => {
-                      await write("/candidates/" + row.id + "/review", "PUT", {
-                        approved: !row.approved,
-                        ...(row.kind && !row.approved
-                          ? { image_sha256: preview?.hash, display_name: preview?.card.display_name ?? null,
-                            glyphs_confirmed: glyphsConfirmed, legibility_confirmed: legibilityConfirmed,
-                            mana_symbols: manaSymbols, rules_symbols: rulesSymbols,
-                            ...(row.text_check_warning ? { accept_text_check_warning: textWarningAccepted } : {}) }
-                          : {}),
-                      });
-                    })}>
-                    {row.approved ? "Undo approval" : "Approve for face"}
-                  </button>
-                  {row.approved && <button type="button" className="secondary-button" disabled={busy}
-                    onClick={() => selectArtworkForFace({ oracle: row.oracle, face: row.face }, row.id)}>
-                    Use this artwork for this card
-                  </button>}
-                </>}
-                {row.layered && <button type="button" className="secondary-button"
-                  onClick={() => setProofCandidate(row.id)}>Inspect layers</button>}
-                {row.origin === "generation" && row.status !== "pending" && row.failure !== "lettering_required" && generationAvailable &&
-                  <button type="button" className="secondary-button" disabled={busy}
-                    onClick={() => generate("/candidates/" + row.id + "/retry", {})}>
-                    {codexProvider ? "Retry with Codex" : "Retry with API credits"}
-                  </button>}
-                {(row.origin === "generation" || row.origin === "feedback") && row.status === "pending" &&
-                  <button type="button" className="secondary-button" disabled={busy}
-                    onClick={() => generate("", {}, row.id, row.origin === "feedback")}>Check progress</button>}
-                {row.origin !== "batch" && !reviewableBatchFaces.some((face) => face.candidate === row.id) &&
-                  <button type="button" className="quiet-button" disabled={busy} onClick={() => void run(async () => {
-                  await request(path + "/candidates/" + row.id, { method: "DELETE" });
-                  if (preview?.candidate === row.id) setPreview(undefined);
-                })}>Remove</button>}
-              </div>
-            </div>)}
-          </div>
-          {!showSelectedAbove && !showingSample && !showingBatchPreview && previewCard}
-        </div>
-        {(proofCandidate || previewCandidate?.layered) && <ArtworkLayerProofs
-          key={proofCandidate ? "inspect-" + proofCandidate : previewCandidate?.id} initiallyOpen={Boolean(proofCandidate)}
-          path={path + "/candidates/" + (proofCandidate ?? previewCandidate?.id) + "/layers"} />}
       </section>
 
       <section aria-label="Deck artwork theme" className="deck-artwork-group">

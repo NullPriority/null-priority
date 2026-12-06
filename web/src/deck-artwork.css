@@ -235,3 +235,26 @@
 .artwork-edge-inspector label { margin-block: .65rem; }
 .artwork-edge-image { position: relative; overflow: hidden; background: var(--surface-raised); border-radius: .3rem; width: 100%; }
 .artwork-edge-image img { position: absolute; max-width: none; display: block; object-fit: fill; }
+.artwork-studio-heading, .artwork-library-heading, .artwork-gallery-heading {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .45rem .8rem;
+}
+.artwork-studio-heading span, .artwork-library-heading > span { color: var(--muted); font-size: .82rem; }
+.artwork-source-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+.artwork-upload-source { width: min(100%, 18rem); }
+.artwork-upload-source input { padding: .45rem; }
+.artwork-empty-comparison { margin-block: .2rem .75rem; }
+.artwork-empty-comparison .artwork-studio-original-unavailable { border-style: dashed; background: #0d1511; }
+.studio-primary-actions { padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.studio-primary-actions > span { color: var(--muted); }
+.artwork-recipe-shelf { display: grid; gap: .6rem; }
+.artwork-recipe-shelf details { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .6rem .7rem; }
+.artwork-recipe-shelf details > summary { cursor: pointer; font-weight: 700; margin-block: .15rem; }
+.artwork-recipe-shelf details[open] > summary { margin-block-end: .6rem; }
+.artwork-recipe-shelf details > label + .deck-artwork-actions,
+.artwork-recipe-shelf details > label + button { margin-top: .55rem; }
+.artwork-recipe-fields, .artwork-recipe-save { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
+.artwork-recipe-save > label, .artwork-recipe-fields > label { flex: 1 1 12rem; }
+.artwork-breakdown-pieces { display: grid; gap: .45rem; margin-block: .6rem; }
+.artwork-breakdown-pieces label { align-items: start; }
+.artwork-breakdown-pieces label span span { display: block; color: var(--muted); line-height: 1.32; }
+.artwork-breakdown-pieces small { color: var(--muted); font-size: .75rem; font-weight: normal; }

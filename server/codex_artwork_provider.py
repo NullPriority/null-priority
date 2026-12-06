@@ -387,6 +387,16 @@ class CodexArtworkProvider:
             template_png=clean_artwork_png(template),
         )
 
+    def analyze_artwork_style(self, *, image: bytes, prompt: str) -> str:
+        if not self.slots.acquire(blocking=False):
+            raise ArtworkGenerationError("The artwork provider is busy. Try again shortly.")
+        try:
+            result = self._generate_png(prompt, 90, False, clean_artwork_png(image), describe=True)
+            if not isinstance(result, str):
+                raise ArtworkGenerationError("The artwork provider returned no style description.")
+            return result
+        finally:
+            self.slots.release()
     def _generate(self, prompt: str, *, timeout: float, finish_with_image: bool, reference_png: bytes | None = None,
                   template_png: bytes | None = None) -> bytes:
         if not self.slots.acquire(blocking=False):
@@ -401,7 +411,7 @@ class CodexArtworkProvider:
             self.slots.release()
 
     def _generate_png(self, prompt: str, timeout: float, finish_with_image: bool,
-                      reference_png: bytes | None = None, template_png: bytes | None = None) -> bytes:
+                      reference_png: bytes | None = None, template_png: bytes | None = None, *, describe: bool = False) -> bytes | str:
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True)
         skill = home / "skills" / ".system" / "imagegen" / "SKILL.md"
         if skill.resolve(strict=True) != skill or not skill.is_file():
@@ -427,14 +437,14 @@ class CodexArtworkProvider:
             try:
                 app.start()
                 return self._request_png(app, project, home, skill, prompt, finish_with_image=finish_with_image,
-                                         reference=reference, template=template)
+                                         reference=reference, template=template, describe=describe)
             finally:
                 app.close()
 
     def _request_png(
         self, app: _AppServer, project: Path, home: Path, skill: Path, prompt: str, *, finish_with_image: bool,
-        reference: Path | None = None, template: Path | None = None,
-    ) -> bytes:
+        reference: Path | None = None, template: Path | None = None, describe: bool = False,
+    ) -> bytes | str:
         app.request("initialize", {
             "clientInfo": {"name": "null_priority_artwork", "version": "1.0.0"},
             "capabilities": {"experimentalApi": False},
@@ -470,6 +480,8 @@ class CodexArtworkProvider:
             {"type": "text", "text_elements": [], "text": "$imagegen\n\n" + prompt},
             {"type": "skill", "name": "imagegen", "path": str(skill)},
         ]
+        if describe:
+            inputs = [{"type": "text", "text_elements": [], "text": prompt}]
         if reference is not None:
             inputs.append({"type": "localImage", "path": str(reference)})
         if template is not None:
@@ -478,6 +490,7 @@ class CodexArtworkProvider:
         turn_id = _identifier(_object(turn.get("turn")).get("id"))
 
         image = None
+        description = None
         for event in _events(app, events):
             method = event.get("method")
             if method not in {"item/started", "item/completed", "turn/completed"}:
@@ -489,6 +502,8 @@ class CodexArtworkProvider:
                 completed = _object(params.get("turn"))
                 if completed.get("id") != turn_id:
                     continue
+                if describe and completed.get("status") == "completed" and description:
+                    return description
                 if completed.get("status") != "completed" or image is None:
                     raise ArtworkGenerationError("Codex did not complete the native PNG generation.")
                 return image
@@ -498,6 +513,14 @@ class CodexArtworkProvider:
             item_type = item.get("type")
             if item_type not in _ALLOWED_ITEMS:
                 raise ArtworkGenerationError("Codex used an item outside the artwork tool contract.")
+            if describe:
+                if item_type == "imageGeneration":
+                    raise ArtworkGenerationError("Style analysis must return text only.")
+                if method == "item/completed" and item_type == "agentMessage":
+                    candidate = item.get("text")
+                    if isinstance(candidate, str) and 0 < len(candidate) <= 12000:
+                        description = candidate
+                continue
             if method == "item/completed" and item_type == "imageGeneration":
                 if finish_with_image and item.get("status") != "completed":
                     continue

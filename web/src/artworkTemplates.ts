@@ -6,6 +6,8 @@ export const artworkTemplateGroups = [
   ["lettering", "Lettering"],
   ["overlap", "Overart effects"],
   ["palette", "Palette"],
+  ["lighting", "Lighting"],
+  ["surface", "Surface"],
 ] as const;
 
 export type ArtworkTemplateGroup = typeof artworkTemplateGroups[number][0];
@@ -13,6 +15,8 @@ type TemplateEntry = readonly [id: string, title: string, description: string, d
 
 const catalog = {
   medium: [
+    ["ceramic-relief", "Glazed porcelain relief", "Shape polished ivory relief over a deep cobalt ground. Keep glaze in the recesses and reserve simple clean areas for print."],
+    ["paper-silhouette", "Paper shadowbox", "Build the scene from nested cut-paper silhouettes, with shallow cast shadows and a visible fiber edge."],
     ["cathedral-oil", "Cathedral oil", "Hand-painted oil, broad opaque strokes, candlelit chiaroscuro and restrained silver highlights.", "Model faces, artifacts, and stone with a few opaque brush masses and selective impasto. Reserve candlelit edges for the focal subject. Let the palette choose pigments; keep precise highlights sparse."],
     ["ink-and-ember", "Ink and ember", "Brush-ink graphic novel, tapered black contours, indigo shadow blocks and dry vermilion ink.", "Use brush-ink graphic novel contours, broad solid shadow shapes and dry ink accents. Map any ink colors to the selected palette. Keep outlines sparse inside lit forms."],
     ["stained-glass", "Stained glass dawn", "Art Nouveau stained glass, articulated lead joints, broad colored panes and selective transmitted light.", "Build the illustration from coherent Art Nouveau panes and leading that follows the silhouette and composition. Limit tiny color fragments to one light source and keep leading out of the type areas."],
@@ -49,6 +53,9 @@ const catalog = {
     ["copper-inlay", "Copper circuit inlay", "Stamp intermittent copper inlay into slender graphite rails; keep wiring away from printed information."],
   ],
   panel: [
+    ["bare-inscription", "Ink on the scene", "Continue the art to trim through the printed region. Stage a quiet tonal area for legible rules, without a card box, plate, or paper overlay."],
+    ["side-caption", "Offset editorial caption", "Keep the lower left alive with the illustration and reserve the lower right for a compact caption in open artwork."],
+    ["luminous-baseline", "Luminous baseline", "Use quiet moonlit color under a lower edge caption. Let the image continue through the type with a restrained small separator rather than a traditional framed panel."],
     ["ivory", "Opaque ivory panel", "Use an opaque warm ivory rules panel with simple dark type and a short, quiet margin.", "Place rules on opaque even ivory paper with dark ink; no shapes should show through. Leave a comfortable trim margin and preserve the printed rules hierarchy."],
     ["smoked-glass", "Smoked glass", "Use a smoked translucent rules panel. Carry a faint silhouette through at steady opacity; keep the rules crisp.", "Use dark smoked glass with light rules ink. In a transparent frame PNG its panel interior should have uniform partial alpha, about 80% opacity. Keep a quiet trace of artwork visible all the way across; no individual text strips."],
     ["frosted-glass", "Frosted glass", "Use pale frosted glass across the entire rules area, with the artwork recognizable but evenly muted behind it.", "Use pale frosted glass with dark rules ink. In a transparent frame PNG use uniform partial alpha, about 85% opacity, within the panel. Keep a subdued trace of underlying artwork across it and frost only the perimeter."],
@@ -95,6 +102,22 @@ const catalog = {
     ["sunset", "Violet hour", "Use dusk violet and deep indigo beneath a narrow amber horizon, with restrained saturated accents."],
     ["lichen", "Lichen and pearl", "Use olive, slate, pearl and a touch of gold in the illustration without spilling color into rules text.", "Use olive, slate, pearl and a small gold accent for the picture and frame highlights. Keep standard mana colors independent and honor the chosen panel and ink treatment."],
   ],
+  lighting: [
+    ["raking-sun", "Raking sunlight", "Cast thin, long shadows across one plane. Keep a warm rim and cool ambient fill."],
+    ["candle-ring", "Candlelit stage", "Use one warm close light with a steep falloff and legible soft shadows."],
+    ["backlit-veil", "Backlit veil", "Hold the subject in a clear dark shape and skirt the edges with diffused light."],
+    ["paper-light", "Overcast paper", "Use a broad skylight, low contrast bounce and shallow matte shadows."],
+    ["lunar-blue", "Lunar edge", "Place one cool edge light opposite exceptionally quiet mids. Keep the dark shape legible."],
+    ["split-gel", "Split-color lighting", "Pick two directional lights with a distinct warm/cool boundary and a neutral middle."],
+  ],
+  surface: [
+    ["uncoated-stock", "Uncoated paper", "Keep the ink matte with gentle visible paper tooth on large shapes only."],
+    ["crackle-glaze", "Crackle glaze", "Use fine glazed crackle on colored surfaces with a subdued directional shine."],
+    ["pencil-tooth", "Pencil tooth", "Use broken pencil pressure and exposed grain along shadow edges."],
+    ["pressed-fiber", "Pressed fiber", "Show cleanly cut paper cross-sections and soft separation between stacked planes."],
+    ["enameled", "Fired enamel", "Hold simple reflective facets with concentrated highlights at the enamel edges."],
+    ["screen-grain", "Screened grain", "Use deliberate spot-ink dots and calm uniform fill across the major silhouettes."],
+  ],
 } satisfies Record<ArtworkTemplateGroup, readonly TemplateEntry[]>;
 
 export const artworkTemplates = artworkTemplateGroups.flatMap(([group]) =>
@@ -109,7 +132,9 @@ export type ArtworkEffect = { id: string; depth: keyof typeof effectDepths; stre
 export type ArtworkBlend = { id: string; target: keyof typeof blendTargets };
 export const maxArtworkEffects = 3;
 
+export type RecipeIngredient = { id: string; name: string; category: ArtworkTemplateGroup; direction: string };
 export type ArtworkRecipe = {
+  ingredients?: RecipeIngredient[];
   choices: Partial<Record<ArtworkTemplateGroup, string>>;
   override: string;
   blend?: ArtworkBlend;
@@ -135,20 +160,24 @@ function validOption<T extends string>(value: string | undefined, choices: Recor
 
 export function recipeDirections(recipe: ArtworkRecipe, persistIds = false) {
   const heading = (label: string, id: string) => persistIds ? `${label} [${id}]` : label;
+  const options = [...artworkTemplates, ...(recipe.ingredients ?? []).map((ingredient) => ({
+    id: ingredient.id, group: ingredient.category, direction: ingredient.direction, title: ingredient.name,
+    description: ingredient.direction,
+  }))];
   const result = artworkTemplateGroups.flatMap(([group, label]) => {
     if (group === "overlap") return [];
-    const selected = artworkTemplates.find((template) => template.group === group && template.id === recipe.choices[group]);
+    const selected = options.find((template) => template.group === group && template.id === recipe.choices[group]);
     return selected ? [heading(label, selected.id) + ": " + selected.direction] : [];
   });
   const blend = recipe.blend;
-  const secondary = artworkTemplates.find((item) => item.group === "medium" && item.id === blend?.id);
+  const secondary = options.find((item) => item.group === "medium" && item.id === blend?.id);
   if (blend && secondary && secondary.id !== recipe.choices.medium) {
     const label = heading("Style blend", secondary.id);
     result.push(persistIds ? `${label}: ${blend.target}; ${secondary.direction}`
       : `${label} for ${blendTargets[blend.target].toLowerCase()}: ${secondary.direction}`);
   }
   for (const effect of artworkEffects(recipe)) {
-    const template = artworkTemplates.find((item) => item.group === "overlap" && item.id === effect.id);
+    const template = options.find((item) => item.group === "overlap" && item.id === effect.id);
     if (!template) continue;
     const label = heading("Overart effects", effect.id);
     result.push(persistIds ? `${label}: ${effect.depth}/${effect.strength}/${effect.edge}; ${template.direction}`
@@ -163,6 +192,18 @@ export function readArtworkRecipe(brief: string): ArtworkRecipe {
   const overrideStart = recipe.indexOf("\n" + overridePrefix);
   const lines = (overrideStart >= 0 ? recipe.slice(0, overrideStart) : recipe).split("\n");
   const choices: ArtworkRecipe["choices"] = {};
+  const ingredients: RecipeIngredient[] = [];
+  for (const [group, label] of artworkTemplateGroups) {
+    const prefix = label + " [user-";
+    for (const line of lines.filter((entry) => entry.startsWith(prefix))) {
+      const tail = line.slice(prefix.length);
+      const match = /^([a-f0-9]{32})\]: (.+)$/.exec(tail);
+      if (!match) continue;
+      const direction = group === "overlap" ? match[2].replace(/^[a-z]+\/[a-z]+\/[a-z]+; /, "") : match[2];
+      ingredients.push({ id: "user-" + match[1], name: "Custom " + label.toLowerCase(), category: group, direction });
+      if (group !== "overlap") choices[group] = "user-" + match[1];
+    }
+  }
   for (const [group, label] of artworkTemplateGroups) {
     const entry = artworkTemplates.find((item) => item.group === group && lines.some((line) =>
       line.startsWith(`${label} [${item.id}]: `) ||
@@ -175,18 +216,23 @@ export function readArtworkRecipe(brief: string): ArtworkRecipe {
   for (const line of lines) {
     const match = /^Overart effects \[([a-z0-9-]+)\]: ([a-z]+)\/([a-z]+)\/([a-z]+); /.exec(line);
     if (!match || effects.length >= maxArtworkEffects || effects.some(({ id }) => id === match[1])
-      || !artworkTemplates.some((template) => template.group === "overlap" && template.id === match[1])) continue;
+      || ![...artworkTemplates, ...ingredients.map((item) => ({ group: item.category, id: item.id }))]
+        .some((template) => template.group === "overlap" && template.id === match[1])) continue;
     effects.push({ id: match[1], depth: validOption(match[2], effectDepths, "weave"),
       strength: validOption(match[3], effectStrengths, "balanced"), edge: validOption(match[4], effectEdges, "auto") });
   }
   const blendLine = lines.find((line) => line.startsWith("Style blend ["));
-  const style = blendLine && /^Style blend \[([a-z0-9-]+)\]: ([a-z]+); /.exec(blendLine);
-  const blend = style && style[1] !== choices.medium && artworkTemplates.some((item) => item.group === "medium" && item.id === style[1])
+  const style = blendLine && /^Style blend \[([a-z0-9-]+)\]: ([a-z]+); (.+)$/.exec(blendLine);
+  if (style && /^user-[a-f0-9]{32}$/.test(style[1]) && !ingredients.some(item => item.id === style[1])) {
+    ingredients.push({ id: style[1], name: "Custom secondary style", category: "medium", direction: style[3] });
+  }
+  const blend = style && style[1] !== choices.medium && (artworkTemplates.some((item) => item.group === "medium" && item.id === style[1])
+    || ingredients.some(item => item.category === "medium" && item.id === style[1]))
     ? { id: style[1], target: validOption(style[2], blendTargets, "texture") } : undefined;
   const override = overrideStart >= 0 ? recipe.slice(overrideStart + overridePrefix.length + 1).trim()
     : recipe.startsWith(overridePrefix) ? recipe.slice(overridePrefix.length).trim() : "";
   if (effects.length) delete choices.overlap;
-  return { choices, override, ...(effects.length ? { effects } : {}), ...(blend ? { blend } : {}) };
+  return { choices, override, ...(effects.length ? { effects } : {}), ...(blend ? { blend } : {}), ...(ingredients.length ? { ingredients } : {}) };
 }
 
 export function artworkBriefBase(brief: string) {
@@ -206,3 +252,43 @@ export const artworkStartingRecipes = [
   { title: "Spell in two inks", choices: { medium: "lithograph", composition: "print-vignette", frame: "inked-rails",
     panel: "smoked-glass", lettering: "monoline", overlap: "luminous-beam", palette: "plum-cyan" } },
 ] satisfies { title: string; choices: ArtworkRecipe["choices"] }[];
+
+export type RecipeFocus = "character" | "landscape" | "spell" | "artifact";
+const focusCompositions: Record<RecipeFocus, string[]> = {
+  character: ["duel", "quiet-portrait", "low-angle", "procession", "reflection", "diptych"],
+  landscape: ["panorama", "reflection", "print-vignette", "diptych", "procession", "low-angle"],
+  spell: ["duel", "print-vignette", "low-angle", "diptych", "reflection", "panorama"],
+  artifact: ["quiet-portrait", "print-vignette", "reflection", "low-angle", "diptych", "duel"],
+};
+const focusEffects: Record<RecipeFocus, string[]> = {
+  character: ["sword-weave", "cloak", "rim-light", "paper-petals", "cast-shadow", "ember-depth"],
+  landscape: ["soft-fog", "weather", "botanical", "wave", "paper-petals", "cast-shadow"],
+  spell: ["luminous-beam", "light-ribbons", "prism-echo", "glass-break", "suspended-debris", "ember-depth"],
+  artifact: ["rim-light", "prism-echo", "cast-shadow", "glass-break", "soft-fog", "suspended-debris"],
+};
+
+export function generateArtworkRecipe(
+  current: ArtworkRecipe, focus: RecipeFocus, pinned: ReadonlySet<ArtworkTemplateGroup>, random = Math.random,
+): ArtworkRecipe {
+  const possibilities = (group: ArtworkTemplateGroup) => artworkTemplates.filter((template) =>
+    template.group === group && (group !== "composition" || focusCompositions[focus].includes(template.id)));
+  const pick = <T,>(options: T[], old?: T) => {
+    const fresh = options.filter((value) => value !== old);
+    const eligible = fresh.length ? fresh : options;
+    return eligible[Math.min(eligible.length - 1, Math.floor(random() * eligible.length))];
+  };
+  const choices = { ...current.choices };
+  for (const [group] of artworkTemplateGroups) {
+    if (group === "overlap" || pinned.has(group)) continue;
+    const options = possibilities(group).map(({ id }) => id);
+    choices[group] = pick(options, choices[group]);
+  }
+  const first = pick(focusEffects[focus], artworkEffects(current)[0]?.id);
+  const next = pick(focusEffects[focus].filter(id => id !== first && backgroundEffects.has(id)));
+  const effects = pinned.has("overlap") ? artworkEffects(current) : [
+    { ...defaultArtworkEffect(first), strength: "balanced" as const },
+    ...(next ? [{ ...defaultArtworkEffect(next), depth: "behind" as const, strength: "subtle" as const }] : []),
+  ];
+  const blend = pinned.has("medium") ? current.blend : undefined;
+  return { ...current, choices, effects, blend };
+}

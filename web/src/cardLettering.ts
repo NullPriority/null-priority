@@ -200,11 +200,11 @@ function layoutRules(ctx: CanvasRenderingContext2D, rules: string, frameWidth: n
 
 function writeRules(ctx: CanvasRenderingContext2D, rules: string, h: number, glyphs: Map<string, Glyph>,
   left: number, right: number, top: number, bottom: number, compact: boolean,
-  treatment?: { family: string; color: string }) {
+  treatment?: { family: string; color: string; stroke?: string; preferred?: number }) {
   const boxWidth = right - left;
   ctx.fillStyle = treatment?.color ?? ink;
   ctx.textBaseline = compact ? "alphabetic" : "top";
-  for (let size = Math.round(h * (compact ? .020 : .024)); size >= Math.round(h * .014); size--) {
+  for (let size = Math.round(h * (treatment?.preferred ?? (compact ? .020 : .024))); size >= Math.round(h * .014); size--) {
     ctx.font = size + "px " + (treatment?.family ?? bodyFont);
     const lines = layoutRules(ctx, rules, boxWidth, size, glyphs);
     const metrics = ctx.measureText("Hgjpqy");
@@ -216,11 +216,20 @@ function writeRules(ctx: CanvasRenderingContext2D, rules: string, h: number, gly
       const y = top + index * pitch;
       for (const run of line) {
         if (run.glyph) drawGlyph(ctx, run.glyph, x, y + size * .52, size * .91);
-        else ctx.fillText(run.text, x, y + (compact ? metrics.actualBoundingBoxAscent : 0));
+        else {
+          const baseline = y + (compact ? metrics.actualBoundingBoxAscent : 0);
+          if (treatment?.stroke) {
+            ctx.strokeStyle = treatment.stroke;
+            ctx.lineWidth = Math.max(1, size * .10);
+            ctx.lineJoin = "round";
+            ctx.strokeText(run.text, x, baseline);
+          }
+          ctx.fillText(run.text, x, baseline);
+        }
         x += run.width;
       }
     });
-    return;
+    return top + lines.length * pitch;
   }
   throw new Error("The entire rules text will not fit the selected rules panel.");
 }
@@ -490,10 +499,10 @@ const studioTypefaces: Record<string, string> = {
   outlined: '"Segoe UI", sans-serif',
 };
 
-function studioInk(context: CanvasRenderingContext2D, top: number, bottom: number) {
+function studioInk(context: CanvasRenderingContext2D, top: number, bottom: number, left = .064, span = .8) {
   const { width, height } = context.canvas;
-  const samples = context.getImageData(Math.floor(width * .064), Math.floor(height * top),
-    Math.floor(width * .8), Math.floor(height * (bottom - top))).data;
+  const samples = context.getImageData(Math.floor(width * left), Math.floor(height * top),
+    Math.floor(width * span), Math.floor(height * (bottom - top))).data;
   let light = 0, total = 0;
   for (let i = 0; i < samples.length; i += 44) {
     light += .21 * samples[i] + .72 * samples[i + 1] + .07 * samples[i + 2] > 148 ? 1 : 0;
@@ -503,7 +512,7 @@ function studioInk(context: CanvasRenderingContext2D, top: number, bottom: numbe
 }
 
 function studioLine(ctx: CanvasRenderingContext2D, text: string, width: number, size: number, family: string,
-  x: number, center: number, color: ReturnType<typeof studioInk>, outline = false, fontWeight = 650) {
+  x: number, center: number, color: ReturnType<typeof studioInk>, outline = false, fontWeight: number | string = 650) {
   ctx.font = `${fontWeight} ${size}px ${family}`;
   let metrics = ctx.measureText(text);
   if (metrics.width > width) {
@@ -524,7 +533,8 @@ function studioLine(ctx: CanvasRenderingContext2D, text: string, width: number, 
 }
 
 /** Same transparent-ink process as Overframe, using the studio's own layout and typography. */
-export async function studioLetteringPng(backing: string, face: ArtworkFace, style: string): Promise<string> {
+export async function studioLetteringPng(backing: string, face: ArtworkFace, style: string,
+  options: { layout?: string; flavor?: string } = {}): Promise<string> {
   const image = await decodeFile(new File([await (await fetch(backing)).blob()], "proof.png", { type: "image/png" }));
   const { naturalWidth: w, naturalHeight: h } = image;
   const substrate = drawing(w, h);
@@ -536,25 +546,41 @@ export async function studioLetteringPng(backing: string, face: ArtworkFace, sty
   const glyphs = await loadGlyphs(face.mana_cost + rules);
   const family = studioTypefaces[style] ?? "Georgia, serif";
   const header = studioInk(substrate.ctx, .035, .125);
-  const body = studioInk(substrate.ctx, .79, .94);
-  const left = .06 * w;
-  const right = .94 * w;
-  const pitch = Math.min(.05 * w, .31 * w / Math.max(1, cost.length));
+  const offset = options.layout === "side-caption";
+  const artLed = offset || ["bare-inscription", "luminous-baseline", "negative-space"].includes(options.layout ?? "");
+  const left = .058 * w;
+  const bodyLeft = (offset ? .36 : .058) * w;
+  const right = .942 * w;
+  const body = studioInk(substrate.ctx, .77, .96, bodyLeft / w, (right - bodyLeft) / w);
+  const pitch = Math.min(.046 * w, .30 * w / Math.max(1, cost.length));
   const costLeft = right - pitch * cost.length;
-  const titleWidth = costLeft - left - (cost.length ? pitch * .55 : 0);
+  const titleWidth = costLeft - left - (cost.length ? pitch * .50 : 0);
   const titleColor = style === "foil-title" ? { fill: "#f2ca74", edge: "#42280e" } : header;
-  studioLine(ctx, title, titleWidth, h * .045, family, left, h * (face.display_name ? .059 : .075), titleColor, true);
-  if (face.display_name) studioLine(ctx, face.name, right - left, h * .023, family, left, h * .112, header, true, 550);
+  const titleSize = h * (style === "museum" ? .031 : .038);
+  studioLine(ctx, title, titleWidth, titleSize, family, left, h * (face.display_name ? .059 : .075), titleColor, true);
+  if (face.display_name) studioLine(ctx, face.name, right - left, h * .0205, family, left, h * .104, header, true, 550);
   cost.forEach((token, i) => {
     const glyph = glyphs.get(token);
     if (!glyph) throw new Error("A mana symbol does not have a printable glyph.");
-    drawGlyph(ctx, glyph, costLeft + pitch * i, h * .064, pitch * .86);
+    drawGlyph(ctx, glyph, costLeft + pitch * i, h * .064, pitch * .88);
   });
-  studioLine(ctx, face.type_line, right - left, h * .028, family, left, h * .775, body);
+  studioLine(ctx, face.type_line, right - bodyLeft, h * .0215, family, bodyLeft, h * .766, body, artLed);
   const stat = face.power != null && face.toughness != null ? face.power + "/" + face.toughness
     : face.loyalty ?? face.defense;
-  if (rules) writeRules(ctx, rules, h, glyphs, left, right, h * .809, h * (stat == null ? .962 : .931),
-    true, { family, color: body.fill });
-  if (stat != null) studioLine(ctx, String(stat), w * .14, h * .035, family, w * .808, h * .957, body);
+  const bottom = h * (stat == null ? .97 : .936);
+  const flavor = options.flavor?.trim();
+  const reserve = flavor ? h * (offset ? .071 : .058) : 0;
+  const rulesEnd = rules ? writeRules(ctx, rules, h, glyphs, bodyLeft, right, h * .794, bottom - reserve, true,
+    { family, color: body.fill, stroke: artLed ? body.edge : undefined, preferred: .028 }) : h * .794;
+  if (flavor) {
+    const size = h * .0175;
+    ctx.font = "italic " + size + "px " + family;
+    const lines = layoutRules(ctx, "“" + flavor + "”", right - bodyLeft, size, new Map());
+    const first = Math.max(rulesEnd + h * .007, h * .86);
+    if (!lines || first + lines.length * size * 1.1 > bottom) throw new Error("Shorten the flavor text to keep the complete rules readable.");
+    lines.forEach((line, index) => studioLine(ctx, line.map(run => run.text).join(""), right - bodyLeft,
+      size, family, bodyLeft, first + size * (.5 + index * 1.1), body, artLed, "italic 400"));
+  }
+  if (stat != null) studioLine(ctx, String(stat), w * .14, h * .029, family, w * .808, h * .957, body, artLed);
   return canvas.toDataURL("image/png");
 }

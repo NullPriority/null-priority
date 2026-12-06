@@ -5,7 +5,7 @@ export type Face = { oracle: string; face: number };
 export type ArtworkKind = "illustration" | "full_card";
 export type ArtworkCard = {
   oracle: string; name: string; faces: string[]; entry_indices?: number[];
-  commander?: boolean; printing?: DeckPrinting;
+  commander?: boolean; printing?: DeckPrinting; type_lines?: string[];
 };
 export type Candidate = Face & {
   id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment"; status: "pending" | "ready" | "failed";
@@ -25,7 +25,7 @@ type ArtworkRevision = { id: string; name: string; faces: (Face & { display_name
 type ArtworkPublication = { deck_public: boolean; shared_revision: string | null };
 export type ArtworkWorkspace = {
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;
-  editing_available?: boolean;
+  editing_available?: boolean; style_analysis_available?: boolean;
   full_card_editing_available?: boolean;
   overart_editing_available?: boolean;
   generation_provider?: "codex" | "openai";
