@@ -19,10 +19,13 @@ export function DeckCardSearch({ boards, onAdd }: {
   const [text, setText] = useState("");
   const [board, setBoard] = useState<DeckBoard>("mainboard");
   const [search, setSearch] = useState<Search>();
+  const [cursor, setCursor] = useState({ query: "", index: -1 });
   const input = useRef<HTMLInputElement>(null);
+  const choices = useRef<HTMLUListElement>(null);
   const query = text.trim().toLowerCase();
   const hit = query.length >= 2 ? queries.get(query) : undefined;
   const result = hit ? { query, cards: hit } : search?.query === query ? search : undefined;
+  const active = cursor.query === query ? cursor.index : -1;
   useArtworkPreload(result?.cards?.slice(0, 8).map(thumbnail) ?? [], "nearby");
 
   useEffect(() => {
@@ -34,7 +37,7 @@ export function DeckCardSearch({ boards, onAdd }: {
       }).catch((caught) => {
         if (current) setSearch({ query, error: caught instanceof Error ? caught.message : "Card search is unavailable." });
       });
-    }, 80);
+    }, 55);
     return () => { current = false; window.clearTimeout(timer); };
   }, [query]);
 
@@ -46,12 +49,24 @@ export function DeckCardSearch({ boards, onAdd }: {
 
   return <section className="deck-catalog-search" aria-label="Find and add cards">
     <div className="deck-catalog-fields">
-      <label>Find a card<input ref={input} type="search" value={text} onChange={(event) => setText(event.target.value)}
+      <label>Find a card<input ref={input} data-deck-catalog-search type="search" value={text} onChange={(event) => setText(event.target.value)}
         maxLength={200} autoComplete="off" placeholder="Card name or alternate face"
         onKeyDown={(event) => {
-          if (event.key === "Enter" && result?.cards?.[0]) {
+          const cards = result?.cards;
+          if (event.key === "Escape" && text) {
             event.preventDefault();
-            add(result.cards[0]);
+            setText("");
+          }
+          if (!cards?.length || event.nativeEvent.isComposing) return;
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const index = Math.max(0, Math.min(cards.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)));
+            setCursor({ query, index });
+            choices.current?.children[index]?.scrollIntoView({ block: "nearest" });
+          }
+          if (event.key === "Enter" && cards[Math.max(0, active)]) {
+            event.preventDefault();
+            add(cards[Math.max(0, active)]);
           }
         }} /></label>
       <label>Add to section<select value={board} onChange={(event) => setBoard(event.target.value as DeckBoard)}>
@@ -60,11 +75,12 @@ export function DeckCardSearch({ boards, onAdd }: {
     </div>
     {query.length >= 2 && !result && <small role="status">Searching catalog…</small>}
     {result?.error && <small role="alert">{result.error}</small>}
-    {result?.cards && (result.cards.length ? <ul className="deck-catalog-results" aria-label="Matching cards">
-      {result.cards.map((card) => {
+    {result?.cards && (result.cards.length ? <ul ref={choices} className="deck-catalog-results" aria-label="Matching cards">
+      {result.cards.map((card, index) => {
         const src = thumbnail(card);
         return <li key={card.cid}>
-        <button type="button" className="secondary-button" aria-label={`Add ${card.name} to ${boards[board]}`}
+        <button type="button" className="secondary-button" data-keyboard-current={active === index || undefined}
+          aria-label={`Add ${card.name} to ${boards[board]}`}
           onClick={() => add(card)}>
           <span className="deck-result-thumbnail" aria-hidden="true">{src && <img src={src}
             alt="" loading="lazy" decoding="async" onError={({ currentTarget }) => { currentTarget.hidden = true; }} />}</span>

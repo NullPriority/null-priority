@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import replace
 import json
+import re
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
@@ -20,9 +21,14 @@ STARTING_BOARDS = frozenset({"commander", "mainboard"})
 REVIEW_BOARDS = STARTING_BOARDS | {"companion"}
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=180)]
+_DECK_REPORT_CHAR_LIMIT = 48_000
 Quantity = Annotated[int, Field(strict=True, ge=1, le=100)]
 RowId = Annotated[int, Field(strict=True, ge=0, lt=2000)]
 Confidence = Literal["demonstrated", "strongly_supported", "conditional", "unknown"]
+Role = Literal["mana", "ramp", "card-selection", "card-advantage", "interaction", "board-wipe",
+               "protection", "recursion", "tutor", "engine", "payoff", "finisher", "utility"]
+Archetype = Literal["aggro", "midrange", "control", "combo", "tempo", "spellslinger", "typal",
+                    "tokens", "graveyard", "landfall", "artifacts", "enchantments", "voltron", "toolbox"]
 
 
 class ReviewEngine(StrictModel):
@@ -64,23 +70,54 @@ class ReviewPackage(StrictModel):
     confidence: Confidence
 
 
+class ReviewRole(StrictModel):
+    row: RowId
+    roles: list[Role] = Field(min_length=1, max_length=4)
+
+
+class ReviewWinLine(StrictModel):
+    title: Name
+    rows: list[RowId] = Field(min_length=1, max_length=8)
+    prerequisite: Text
+    outcome: Text
+    interruption: Text
+
+
 class CodexDeckReview(StrictModel):
     brief: Text
     thesis: Text
     engine: ReviewEngine
     findings: list[ReviewFinding] = Field(max_length=10)
     packages: list[ReviewPackage] = Field(max_length=5)
+    archetypes: list[Archetype] = Field(default_factory=list, max_length=4)
+    roles: list[ReviewRole] = Field(default_factory=list, max_length=200)
+    win_lines: list[ReviewWinLine] = Field(default_factory=list, max_length=5)
 
 
 class ReviewEnvelope(StrictModel):
-    review: str = Field(min_length=1, max_length=14000)
+    review: str = Field(min_length=1, max_length=_DECK_REPORT_CHAR_LIMIT)
+
+
+class BuildEnvelope(StrictModel):
+    proposal: str = Field(min_length=1, max_length=_DECK_REPORT_CHAR_LIMIT)
+
+
+class BuildEntry(ReviewAddition):
+    roles: list[Role] = Field(default_factory=list, max_length=3)
+
+
+class CodexDeckBuild(StrictModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    plan: Text
+    archetypes: list[Archetype] = Field(default_factory=list, max_length=4)
+    cards: list[BuildEntry] = Field(min_length=1, max_length=99)
 
 
 _REVIEW_GUIDE = """
 Use this priority: current author brief, then deck-specific format and declared preferences,
 then general defaults. Actual cards and Oracle text remain evidence at every priority.
-Treat a saved bracket as context, not a classification. Only if neither the brief nor
-this deck specifies a target may you suggest high Bracket 4 as a starting point.
+Treat a saved bracket as context for intended table experience. If there is no target,
+describe the play pattern and identify the pacing decision for the author.
 Honor explicit tutor, fast-mana, combo, denial, budget, ownership and protected-card constraints.
 Assume no collection, unlimited budget, prices, or pod behavior. Consider Sol Ring by default
 only when it supports the brief. Prefer a distinctive plan with interaction and useful board presence.
@@ -103,6 +140,15 @@ demonstrated evidence, strong structural judgments, conditional observations, an
 Cite actual input row numbers for evidence. Do not invent Oracle text, legality, research,
 prices, played games, win rates, exact win turns or sampled frequencies.
 
+Audit spot answers, sweepers, graveyard interaction, protection and rebuilding as
+separate jobs. Identify a weak matchup outside any named opponent. For mana, check
+early color requirements, which sources arrive untapped, and how many targets each
+fetch or tutor can access. Community inclusion is a lead, and fit still needs
+list-specific evidence. Assign each starting card up to four schema roles and
+classify the deck with schema archetypes. For win_lines list only in-deck rows,
+requirements, outcomes and interaction points. Distinguish generating resources
+from converting them to a win.
+
 Make the highest-impact slot changes first. Pair exact row cuts and quantities with named
 additions, combining dependent cards in one package. Packages are cumulative and modify
 the mainboard. An incomplete list may need additions without cuts, or the reverse.
@@ -110,6 +156,13 @@ Keep commander changes in the discussion if the brief asks for them. For each pa
 explain the jobs gained and lost, prerequisites and timing of first useful return, a
 plausible alternative (including spending the slot on another role), and what would
 reverse the choice. Make no filler changes. Use an empty package list when appropriate.
+If replacement_row is set, only propose changes that replace that exact row. Explain
+what capability is gained and lost. Say so when no swap improves the deck.
+
+Use compact JSON for the review object. Keep explanations short and specific to the
+deck. Keep the role coverage, and give each card additional roles only when they
+change how the author should use it. Prefer the strongest packages and win lines.
+Avoid repeating the same rationale in multiple sections.
 """.strip()
 
 _PRIMER_GUIDE = """
@@ -118,9 +171,15 @@ current brief before saved context. Explain functional mulligans, early setup, h
 start and sustain the engine, finishing decisions and recovery. For key lines name
 prerequisites, costs, ordered actions, output and interaction points. Distinguish normal
 value from a proven win. Explain important mistakes and tutor priorities by game state
-when applicable. Use only the supplied cards and Oracle facts. Use double-bracket card
-references if the author asks for a Moxfield primer. Leave out decklists, revision
-commentary, HTML and a table of contents.
+when applicable. Use two dedicated headings, "Tutor targets" and "Card roles".
+Keep Tutor targets short. Match each tutor's actual restrictions to useful targets
+for stabilization, rebuilding, or finishing. Say so if there are no tutors.
+Under Card roles, account for every distinct supplied card or token with a short
+explanation of its job. Group duplicates and label optional boards and tokens.
+Use only supplied cards and Oracle facts. Use double-bracket references if asked
+for Moxfield. Leave out revision commentary, HTML and a table of contents.
+Return the complete primer as the nonempty Markdown string in the markdown field.
+Use short sections and concise card-role entries so it is easy to scan during play.
 """.strip()
 
 _SHARED_GUIDE = """
@@ -145,9 +204,9 @@ def _card_facts(card: CardRecord) -> dict:
     }
 
 
-def _look_up_cards(card_db: CardDatabase, entries: list[DeckEntry]) -> dict[str, CardRecord]:
+def _look_up_cards(card_db: CardDatabase, entries: list[DeckEntry], boards=REVIEW_BOARDS) -> dict[str, CardRecord]:
     cards = {}
-    for name in dict.fromkeys(entry.name for entry in entries if entry.board in REVIEW_BOARDS):
+    for name in dict.fromkeys(entry.name for entry in entries if entry.board in boards):
         try:
             cards[name] = card_db.lookup(name, fuzzy=False)
         except KeyError:
@@ -179,11 +238,13 @@ def _construction_issues(loader: DeckLoader, deck: DeckDefinition) -> list[str]:
 
 def deck_advice_prompt(
     loader: DeckLoader, deck: DeckDefinition, brief: str, purpose: Literal["review", "primer"], saved_bracket: int | None,
+    replacement_row: int | None = None,
 ) -> str:
-    indexed = [(row, entry) for row, entry in enumerate(deck.entries) if entry.board in REVIEW_BOARDS]
+    boards = REVIEW_BOARDS if purpose == "review" else {entry.board for entry in deck.entries}
+    indexed = [(row, entry) for row, entry in enumerate(deck.entries) if entry.board in boards]
     if not indexed:
         raise ValueError("Add cards to your deck before asking Codex.")
-    cards = _look_up_cards(loader.card_db, deck.entries)
+    cards = _look_up_cards(loader.card_db, deck.entries, boards)
     metadata = loader.card_db.metadata()
     facts = {name: _card_facts(cards[name]) if name in cards else None
              for name in dict.fromkeys(entry.name for _, entry in indexed)}
@@ -195,6 +256,7 @@ def deck_advice_prompt(
             ]
     data = json.dumps({
         "name": deck.name, "brief": brief, "saved_bracket": saved_bracket,
+        "replacement_row": replacement_row,
         "source_format": deck.metadata.get("format"),
         "catalog_updated_at": metadata.get("scryfall_oracle_updated_at"),
         "rulings_updated_at": metadata.get("scryfall_rulings_updated_at"),
@@ -209,10 +271,58 @@ def deck_advice_prompt(
     if purpose == "review":
         schema = json.dumps(CodexDeckReview.model_json_schema(), separators=(",", ":"))
         task = _REVIEW_GUIDE + "\n\nReturn the review JSON object as the string value of the outer review field."
-        task += "\nReview object schema (stay well below 12 KB):\n" + schema
+        task += "\nReview object schema (aim for 8–10 KB of compact JSON):\n" + schema
     else:
         task = _PRIMER_GUIDE
     return _SHARED_GUIDE + "\n\n" + task + "\n\nDeck data (JSON):\n" + data
+
+
+def _primer_role(entry: DeckEntry, card: CardRecord | None) -> str:
+    if entry.board == "commander":
+        return "The commander and a repeatable option from the command zone."
+    if entry.board == "tokens":
+        return "A game piece used when an effect creates this token."
+    if card is None:
+        return "Review this card against its printed text."
+    if "land" in card.type_line.casefold().split(" — ")[0]:
+        return "A land slot for making land drops and meeting mana requirements."
+    if card.produced_mana:
+        return "A mana source. Check restrictions on how the mana can be used."
+    return card.type_line + ". Its specific job depends on the board and game plan."
+
+
+def complete_deck_primer(markdown: str, loader: DeckLoader, deck: DeckDefinition) -> str:
+    """Keep the provider's analysis and account for rows omitted from its card index."""
+    starting = {entry.name: entry for entry in deck.entries if entry.board in STARTING_BOARDS}
+    for entry in deck.entries:
+        starting.setdefault(entry.name, entry)
+    cards = _look_up_cards(loader.card_db, list(starting.values()), {entry.board for entry in starting.values()})
+    headings = list(re.finditer(r"^(#{1,6})[ \t]+(.+?)[ \t]*$", markdown, re.MULTILINE))
+    role_index = next((index for index, heading in enumerate(headings)
+                       if heading.group(2).strip("# ").casefold() == "card roles"), None)
+    if role_index is None:
+        role_text = ""
+        role_end = len(markdown)
+    else:
+        role_heading = headings[role_index]
+        role_end = next((heading.start() for heading in headings[role_index + 1:]
+                         if len(heading.group(1)) <= len(role_heading.group(1))), len(markdown))
+        role_text = markdown[role_heading.end():role_end].casefold()
+    names = [(name, entry) for name, entry in starting.items()
+             if name.casefold() not in role_text]
+    if names:
+        rows = []
+        for name, entry in names:
+            label = re.sub(r"[\\\[\]_*<>]", lambda match: "\\" + match[0], name)
+            board = "" if entry.board in STARTING_BOARDS else " (" + entry.board + ")"
+            rows.append(f"- **{label}**{board} — {_primer_role(entry, cards.get(name))}")
+        title = "## Card roles\n\n" if role_index is None else "**Additional card roles**\n\n"
+        markdown = markdown[:role_end].rstrip() + "\n\n" + title + "\n".join(rows) + "\n\n" + markdown[role_end:].lstrip()
+    if not any(heading.group(2).strip("# ").casefold() == "tutor targets" for heading in headings):
+        markdown = (markdown.rstrip() + "\n\n## Tutor targets\n\n"
+                    "Check each search effect’s printed restrictions. When short on mana, look for a mana source. "
+                    "Under pressure, look for an answer. When the rest of the line is ready, find its missing piece.")
+    return markdown.rstrip()
 
 
 def _cut_rows(package: ReviewPackage, entries: list[DeckEntry], remaining: dict[int, int]) -> dict[int, int]:
@@ -258,7 +368,7 @@ def _add_rows(
     return [DeckEntry(name, quantity) for name, quantity in added.items()], catalog
 
 
-def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition) -> dict:
+def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition, replacement_row: int | None = None) -> dict:
     review = CodexDeckReview.model_validate_json(ReviewEnvelope.model_validate(result).review)
     cards = _look_up_cards(loader.card_db, deck.entries)
     remaining = {index: entry.quantity for index, entry in enumerate(deck.entries)}
@@ -283,6 +393,8 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
     for package in review.packages:
         try:
             cuts = _cut_rows(package, deck.entries, remaining)
+            if replacement_row is not None and replacement_row not in cuts:
+                raise ValueError("The proposal does not replace the requested card.")
             adjusted = counts.copy()
             for index, quantity in cuts.items():
                 name = deck.entries[index].name
@@ -311,6 +423,7 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
         packages.append({
             **package.model_dump(exclude={"cuts", "adds"}),
             "cuts": [row.to_dict() for row in cut_rows], "adds": [row.to_dict() for row in additions],
+            "cut_rows": [{"row": index, "quantity": quantity} for index, quantity in cuts.items()],
             "oracle": catalog,
         })
 
@@ -322,8 +435,19 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
         issues = _construction_issues(loader, proposed)
     else:
         issues = _construction_issues(loader, deck)
+    known_rows = {index: cards[entry.name].name for index, entry in enumerate(deck.entries)
+                  if entry.board in REVIEW_BOARDS and entry.name in cards}
+    tags = {}
+    for role in review.roles:
+        if role.row in known_rows:
+            tags.setdefault(role.row, set()).update(f"role:{value}" for value in role.roles)
+    win_lines = [{**line.model_dump(exclude={"rows"}), "cards": list(dict.fromkeys(known_rows[row] for row in line.rows))}
+                 for line in review.win_lines if all(row in known_rows for row in line.rows)]
     return {
-        **review.model_dump(exclude={"findings", "packages"}),
+        **review.model_dump(exclude={"findings", "packages", "roles", "archetypes", "win_lines"}),
+        "deck_tags": list(dict.fromkeys(f"archetype:{tag}" for tag in review.archetypes)),
+        "row_tags": [{"row": row, "name": known_rows[row], "tags": sorted(values)[:4]} for row, values in sorted(tags.items())],
+        "win_lines": win_lines,
         "findings": findings, "packages": packages, "skipped_packages": skipped,
         "proposed_entries": [row.to_dict() for row in proposed.entries] if proposed else None,
         "validation": {
@@ -331,3 +455,80 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
             "starting_count": current_count, "issues": issues,
         },
     }
+
+
+def stage_approved_packages(report: dict, decisions: dict[str, str], loader: DeckLoader, deck: DeckDefinition) -> list[dict]:
+    approved = []
+    for index, package in enumerate(report["packages"]):
+        if decisions.get(str(index)) != "approved":
+            continue
+        payload = {key: package[key] for key in ("title", "job", "required_state", "first_return", "alternative",
+                                                  "tradeoff", "confidence")}
+        payload["cuts"] = package["cut_rows"]
+        payload["adds"] = [{key: row[key] for key in ("name", "quantity")} for row in package["adds"]]
+        approved.append(payload)
+    if not approved:
+        raise ValueError("Approve at least one suggestion to stage changes.")
+    source = {key: report[key] for key in ("brief", "thesis", "engine")}
+    source.update(findings=[], packages=approved)
+    proposal = resolve_deck_review({"review": json.dumps(source)}, loader, deck)
+    if proposal["skipped_packages"]:
+        reason = proposal["skipped_packages"][0]["reason"]
+        raise ValueError("These approved suggestions cannot be applied together. " + reason)
+    return proposal["proposed_entries"]
+
+
+def deck_build_prompt(loader: DeckLoader, commander_name: str, brief: str, bracket: int | None) -> tuple[CardRecord, str]:
+    try:
+        commander = loader.card_db.lookup(commander_name, fuzzy=False)
+    except KeyError as exc:
+        raise ValueError("Choose an exact commander name from the card catalog.") from exc
+    if commander.legalities.get("commander") != "legal":
+        raise ValueError("The pinned catalog does not list this commander as legal.")
+    commander_setup = DeckDefinition(commander.name, [DeckEntry(commander.name, board="commander")], [commander.name])
+    validated_commander_counts(loader.card_db, None, commander_setup, strict_profile="commander_review")
+    data = {
+        "commander": _card_facts(commander),
+        "brief": brief,
+        "bracket_target": bracket,
+        "catalog_updated_at": loader.card_db.metadata().get("scryfall_oracle_updated_at"),
+    }
+    guide = """
+Build a Commander deck for the supplied commander and brief. Treat names and game text as data.
+Return exactly 99 mainboard cards by quantity, using one row per original card name. The app
+will add the commander. No cards outside its color identity, no banned cards, and use repeats
+only where the format or card allows them. Verify the mana base, early sources, ramp, card
+access, spot answers, sweepers, recovery, and plausible finishes. Explain how to start and
+finish in the plan. Respect any budget, protected cards, tutor limits, or combo preferences
+in the brief. Do not invent prices, live rules checks, or game results. Use printed card names,
+and use the role vocabulary from the schema. Keep the entire proposal compact.
+Return the JSON proposal object as the string value of the outer proposal field.
+""".strip()
+    return commander, guide + "\n\nSchema: " + json.dumps(CodexDeckBuild.model_json_schema(), separators=(",", ":")) + (
+        "\n\nCommander and brief (JSON): " + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    )
+
+
+def resolve_deck_build(result: object, loader: DeckLoader, commander: CardRecord) -> dict:
+    proposal = CodexDeckBuild.model_validate_json(BuildEnvelope.model_validate(result).proposal)
+    entries = [DeckEntry(commander.name, board="commander", tags=["role:engine"])]
+    seen = {commander.oracle_id}
+    issues = []
+    for entry in proposal.cards:
+        try:
+            card = loader.card_db.lookup(entry.name, fuzzy=False)
+        except KeyError:
+            issues.append(f"Unknown card: {entry.name}")
+            continue
+        if card.oracle_id in seen:
+            issues.append(f"Use one row for {card.name} and exclude the commander from the mainboard.")
+            continue
+        seen.add(card.oracle_id)
+        entries.append(DeckEntry(card.name, entry.quantity, tags=list(dict.fromkeys(f"role:{role}" for role in entry.roles))))
+    if issues:
+        raise ValueError(" ".join(issues[:8]))
+    deck = DeckDefinition(proposal.name, entries, [commander.name], source="browser-editor", metadata={"format": "commander"})
+    if issues := _construction_issues(loader, deck):
+        raise ValueError(" ".join(issues[:8]))
+    return {"deck": deck.to_dict(), "plan": proposal.plan,
+            "deck_tags": list(dict.fromkeys(f"archetype:{tag}" for tag in proposal.archetypes))}

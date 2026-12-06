@@ -3,9 +3,11 @@
 import asyncio
 from datetime import date
 import json
+import logging
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError, model_validator
 
 from quorune import DeckLoader, deck_list_fingerprint, parse_deck_text
@@ -17,7 +19,10 @@ from quorune.deck import (
 from quorune.deck_imports import DeckImportError, fetch_public_deck, public_deck_source
 from quorune.record import database_fingerprint
 
-from .codex_deck_review import deck_advice_prompt, resolve_deck_review
+from .codex_deck_review import (
+    complete_deck_primer, deck_advice_prompt, deck_build_prompt, resolve_deck_build, resolve_deck_review,
+    stage_approved_packages,
+)
 from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkNotFound
 from .deck_discovery import (
     PORTABLE_DECK_MAX_BYTES, PUBLIC_DECK_MAX_PAGE, PUBLICATION_NOTE_LIMIT, DeckPublicationKind, add_commander_art,
@@ -30,6 +35,9 @@ from .permissions import has_permission, require_live_permission
 from .profile_metrics import DeckPerformance
 from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreForbidden, StoreNotFound
+
+_LOG = logging.getLogger(__name__)
+_MAX_PRIMER_CHARS = 64_000
 
 
 class WorkspaceEntry(StrictModel):
@@ -68,7 +76,7 @@ class WorkspacePublication(StrictModel):
 
 
 class WorkspacePrimerUpdate(StrictModel):
-    markdown: str = Field(max_length=24000)
+    markdown: str = Field(max_length=_MAX_PRIMER_CHARS)
     visibility: PrimerVisibility = "public"
 
 
@@ -87,11 +95,26 @@ class WorkspaceSave(WorkspaceDraft):
 
 
 class WorkspacePrimer(StrictModel):
-    markdown: str = Field(max_length=24000)
+    markdown: str = Field(max_length=_MAX_PRIMER_CHARS)
 
 
 class WorkspaceCodexRequest(WorkspaceDraft):
     brief: str = Field(default="", max_length=2000)
+    review_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    replacement_row: int | None = Field(default=None, ge=0, lt=2000, strict=True)
+    model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+    reasoning_effort: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+
+
+class WorkspaceReviewDecision(StrictModel):
+    package: int = Field(ge=0, lt=5, strict=True)
+    decision: Literal["approved", "rejected"] | None
+
+
+class WorkspaceCodexBuild(StrictModel):
+    commander: str = Field(min_length=1, max_length=200)
+    brief: str = Field(min_length=1, max_length=2000)
+    bracket: int | None = Field(default=None, ge=1, le=5, strict=True)
 
 
 class WorkspaceImport(StrictModel):
@@ -298,59 +321,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
 
-    @app.get("/api/v1/me/deck-editor/codex")
-    def codex_options(guest=Depends(_guest), runtime=Depends(_runtime)):
-        enabled = runtime.codex_lobby.provider is not None
-        guest_id = guest["guest_id"]
-        return {
-            "review": enabled and has_permission(runtime.store, guest_id, "deck.codex_review"),
-            "primer": enabled and has_permission(runtime.store, guest_id, "deck.codex_primer"),
-        }
-
-    @app.post("/api/v1/me/deck-editor/codex/{purpose}", dependencies=[Depends(_csrf)])
-    async def codex_advice(purpose: Literal["review", "primer"], body: WorkspaceCodexRequest, request: Request,
-                           guest=Depends(_guest), runtime=Depends(_runtime)):
-        owner = guest["guest_id"]
-        token = _bearer(request) or ""
-        permission = "deck.codex_review" if purpose == "review" else "deck.codex_primer"
-
-        def authorize():
-            require_live_permission(runtime.store, owner, token, permission)
-
-        def prompt_for_deck():
-            authorize()
-            saved_bracket = None
-            previous = None
-            if body.previous_id:
-                summary, previous, _primer = runtime.store.saved_deck_workspace(owner, body.previous_id)
-                if summary.get("archived"):
-                    raise StoreNotFound("Saved deck not found")
-                saved_bracket = summary.get("bracket")
-            deck, _ = _draft_definition(runtime, owner, body, prior=previous)
-            loader = _loader(runtime)
-            return deck, deck_advice_prompt(loader, deck, body.brief.strip(), purpose, saved_bracket)
-
-        try:
-            deck, prompt = await asyncio.to_thread(prompt_for_deck)
-        except StoreNotFound as exc:
-            raise _translate_store_error(exc) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        field = "review" if purpose == "review" else "markdown"
-        schema = {"type": "object", "properties": {field: {"type": "string"}},
-                  "required": [field], "additionalProperties": False}
-        result = await runtime.codex_lobby.deck_advice(prompt=prompt, schema=schema, authorize=authorize)
-        await asyncio.to_thread(authorize)
-        try:
-            if purpose == "review":
-                return await asyncio.to_thread(resolve_deck_review, result, _loader(runtime), deck)
-            primer = WorkspacePrimer.model_validate(result)
-            if not primer.markdown.strip():
-                raise ValueError("Empty primer")
-            return primer
-        except (ValidationError, ValueError) as exc:
-            raise HTTPException(502, "Codex returned an unusable deck result. Try again.") from exc
-
+    _register_deck_advice_routes(app, catalog_card_details)
     _register_public_deck_routes(app, catalog_card_details)
 
     @app.get("/api/v1/me/decks/{deck_id}/performance")
@@ -467,6 +438,199 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
             raise _translate_store_error(exc) from exc
         except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
+    @app.get("/api/v1/me/decks/{deck_id}/reviews")
+    def saved_deck_reviews(response: Response, deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+                           offset: int = Query(0, ge=0, le=10000),
+                           guest=Depends(_guest), runtime=Depends(_runtime)):
+        response.headers["Cache-Control"] = "private, no-store"
+        try:
+            return runtime.store.saved_deck_reviews(guest["guest_id"], deck_id, offset)
+        except StoreNotFound as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.get("/api/v1/me/deck-editor/codex")
+    def codex_options(guest=Depends(_guest), runtime=Depends(_runtime)):
+        enabled = runtime.codex_lobby.provider is not None
+        guest_id = guest["guest_id"]
+        return {
+            "review": enabled and has_permission(runtime.store, guest_id, "deck.codex_review"),
+            "primer": enabled and has_permission(runtime.store, guest_id, "deck.codex_primer"),
+        }
+
+    @app.put("/api/v1/me/decks/{deck_id}/reviews/{review_id}/decision", dependencies=[Depends(_csrf)])
+    def deck_review_decision(body: WorkspaceReviewDecision, deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+                             review_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+                             guest=Depends(_guest), runtime=Depends(_runtime)):
+        try:
+            return {"decisions": runtime.store.decide_deck_review(
+                guest["guest_id"], deck_id, review_id, body.package, body.decision,
+            )}
+        except StoreNotFound as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.post("/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal", dependencies=[Depends(_csrf)])
+    def staged_review_proposal(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+                               review_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+                               guest=Depends(_guest), runtime=Depends(_runtime)):
+        try:
+            deck, report, decisions = runtime.store.reviewed_deck_for_staging(guest["guest_id"], deck_id, review_id)
+            entries = stage_approved_packages(report, decisions, _loader(runtime), deck)
+            return {"entries": entries, "card_details": catalog_card_details(runtime.card_db, [entry["name"] for entry in entries])}
+        except StoreNotFound as exc:
+            raise _translate_store_error(exc) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/v1/me/deck-editor/codex/build", dependencies=[Depends(_csrf)])
+    async def codex_build(body: WorkspaceCodexBuild, request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
+        owner, token = guest["guest_id"], _bearer(request) or ""
+        loader = _loader(runtime)
+
+        def authorize():
+            require_live_permission(runtime.store, owner, token, "deck.codex_review")
+
+        await asyncio.to_thread(authorize)
+        try:
+            if not body.brief.strip():
+                raise ValueError("Describe the deck you want to build.")
+            commander, prompt = await asyncio.to_thread(deck_build_prompt, loader, body.commander.strip(),
+                                                        body.brief.strip(), body.bracket)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        schema = {"type": "object", "properties": {"proposal": {"type": "string"}},
+                  "required": ["proposal"], "additionalProperties": False}
+        result = await runtime.codex_lobby.deck_advice(prompt=prompt, schema=schema, authorize=authorize)
+        await asyncio.to_thread(authorize)
+        try:
+            proposal = await asyncio.to_thread(resolve_deck_build, result, loader, commander)
+        except (ValidationError, ValueError) as exc:
+            feedback = str(exc)[:1000] if not isinstance(exc, ValidationError) else "Follow the exact proposal schema."
+            result = await runtime.codex_lobby.deck_advice(
+                prompt=prompt + "\n\nRevise the previous attempt in data below. Correct this validation feedback: "
+                       + feedback + "\nPrevious attempt (JSON data): " + json.dumps(result, ensure_ascii=False)[:14000],
+                schema=schema, authorize=authorize,
+            )
+            await asyncio.to_thread(authorize)
+            try:
+                proposal = await asyncio.to_thread(resolve_deck_build, result, loader, commander)
+            except (ValidationError, ValueError):
+                raise HTTPException(502, "Codex did not produce a complete Commander list that passed the pinned catalog checks.") from None
+        names = [entry["name"] for entry in proposal["deck"]["entries"]]
+        return {**proposal, "card_details": await asyncio.to_thread(catalog_card_details, runtime.card_db, names)}
+
+    _register_deck_advice_job_routes(app)
+
+
+def _register_deck_advice_job_routes(app: FastAPI) -> None:
+    @app.get("/api/v1/me/deck-editor/codex/jobs/active")
+    async def active_codex_deck_job(response: Response, guest=Depends(_guest), runtime=Depends(_runtime)):
+        response.headers["Cache-Control"] = "private, no-store"
+        return runtime.codex_lobby.active_deck_advice(guest["guest_id"])
+
+    @app.get("/api/v1/me/deck-editor/codex/models")
+    async def codex_deck_models(response: Response, guest=Depends(_guest), runtime=Depends(_runtime)):
+        owner = guest["guest_id"]
+        if not any(has_permission(runtime.store, owner, permission)
+                   for permission in ("deck.codex_review", "deck.codex_primer")):
+            raise HTTPException(403, "Codex deck advice is unavailable for your account.")
+        response.headers["Cache-Control"] = "private, no-store"
+        return await runtime.codex_lobby.deck_advice_models()
+
+    @app.get("/api/v1/me/deck-editor/codex/jobs/{job_id}")
+    async def codex_deck_job_status(request: Request, response: Response, job_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+                                    guest=Depends(_guest), runtime=Depends(_runtime)):
+        owner = guest["guest_id"]
+        job = runtime.codex_lobby.deck_advice_job(owner, job_id)
+        permission = "deck.codex_review" if job.purpose == "review" else "deck.codex_primer"
+        await asyncio.to_thread(require_live_permission, runtime.store, owner, _bearer(request) or "", permission)
+        response.headers["Cache-Control"] = "private, no-store"
+        return runtime.codex_lobby.deck_advice_status(owner, job_id)
+
+    @app.post("/api/v1/me/deck-editor/codex/{purpose}", dependencies=[Depends(_csrf)])
+    async def codex_advice(purpose: Literal["review", "primer"], body: WorkspaceCodexRequest, request: Request,
+                           guest=Depends(_guest), runtime=Depends(_runtime)):
+        owner = guest["guest_id"]
+        token = _bearer(request) or ""
+        permission = "deck.codex_review" if purpose == "review" else "deck.codex_primer"
+        if purpose != "review" and (body.review_revision or body.replacement_row is not None):
+            raise HTTPException(422, "Only a deck review accepts a review target.")
+        if body.review_revision and (body.previous_id != body.review_revision or body.replacement_row is not None):
+            raise HTTPException(422, "A saved review must refer to its exact deck revision.")
+
+        def authorize():
+            require_live_permission(runtime.store, owner, token, permission)
+
+        def prompt_for_deck():
+            authorize()
+            saved_bracket = None
+            previous = None
+            if body.previous_id:
+                summary, previous, _primer = runtime.store.saved_deck_workspace(owner, body.previous_id)
+                if summary.get("archived"):
+                    raise StoreNotFound("Saved deck not found")
+                saved_bracket = summary.get("bracket")
+            deck, _ = _draft_definition(runtime, owner, body, prior=previous)
+            if body.review_revision and (previous is None or deck.name != previous.name or deck.entries != previous.entries
+                                         or deck.metadata.get("format") != previous.metadata.get("format")):
+                raise StoreConflict("Save your changes before attaching a review to this revision.")
+            if body.replacement_row is not None and (
+                body.replacement_row >= len(deck.entries) or deck.entries[body.replacement_row].board != "mainboard"
+            ):
+                raise ValueError("Select a mainboard card to get a replacement suggestion.")
+            loader = _loader(runtime)
+            return deck, deck_advice_prompt(loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row)
+
+        try:
+            deck, prompt = await asyncio.to_thread(prompt_for_deck)
+        except (StoreNotFound, StoreConflict) as exc:
+            raise _translate_store_error(exc) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        field = "review" if purpose == "review" else "markdown"
+        schema = {"type": "object", "properties": {field: {"type": "string"}},
+                  "required": [field], "additionalProperties": False}
+        preferences = request.headers.get("Prefer", "").casefold().split(",")
+        background = any(value.strip() == "respond-async" for value in preferences)
+
+        async def complete():
+            result = await runtime.codex_lobby.deck_advice(prompt=prompt, schema=schema, authorize=authorize,
+                                                          background=background, model_id=body.model,
+                                                          reasoning_effort=body.reasoning_effort)
+            await asyncio.to_thread(authorize)
+            try:
+                if purpose == "review":
+                    def complete_review():
+                        report = resolve_deck_review(result, _loader(runtime), deck, body.replacement_row)
+                        if body.review_revision:
+                            saved = runtime.store.save_deck_review(owner, body.review_revision, report)
+                            return {**report, "saved_review": saved}
+                        return report
+
+                    return await asyncio.to_thread(complete_review)
+                primer = WorkspacePrimer.model_validate(result)
+                if not primer.markdown.strip():
+                    raise ValueError("Empty primer")
+                markdown = await asyncio.to_thread(complete_deck_primer, primer.markdown, _loader(runtime), deck)
+                return WorkspacePrimer(markdown=markdown).model_dump()
+            except StoreNotFound as exc:
+                raise _translate_store_error(exc) from exc
+            except (ValidationError, ValueError) as exc:
+                content = result.get(field)
+                codes = [item["type"] for item in exc.errors(include_input=False)] if isinstance(exc, ValidationError) else []
+                _LOG.warning("Rejected Codex deck result purpose=%s input_chars=%s validation=%s",
+                             purpose, len(content) if isinstance(content, str) else None, codes)
+                raise HTTPException(502, "Codex returned an unusable deck result. Try again.") from exc
+
+        if background:
+            job_id = runtime.codex_lobby.start_deck_advice(owner, purpose, complete)
+            return JSONResponse({"job_id": job_id}, status_code=202, headers={
+                "Cache-Control": "private, no-store", "Preference-Applied": "respond-async",
+                "Location": "/api/v1/me/deck-editor/codex/jobs/" + job_id,
+            })
+        return await runtime.codex_lobby.run_deck_advice(owner, purpose, complete)
 
 
 def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:

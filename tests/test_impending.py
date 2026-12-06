@@ -67,7 +67,7 @@ class FixedManaImpendingTests(unittest.TestCase):
         self.assertEqual({PAID_IMPENDING_FIELD: spec.to_dict()}, context)
         with self.assertRaises(ValueError):
             impending_payment_context(dict(option, id="printed"))
-        spell = SimpleNamespace(context=context, ref="S1", label="Original")
+        spell = StackItem("stack1", "S1", "spell", "A", "Original", context=context)
         copied = stack_copy_context(spell, {}, {}, permanent_spell=True, characteristics={})
         self.assertEqual(spec.to_dict(), copied[PAID_IMPENDING_FIELD])
         self.assertIsNot(context[PAID_IMPENDING_FIELD], copied[PAID_IMPENDING_FIELD])

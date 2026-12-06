@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { CodexDeckReview, EditableDeckEntry, ReviewConfidence, ReviewEngine, ReviewFinding, ReviewPackage } from "./api";
+import type { CodexDeckReview, EditableDeckEntry, ReviewConfidence, ReviewDecision, ReviewEngine, ReviewFinding, ReviewPackage } from "./api";
 import { deckEditorText } from "./DeckEditor";
 import "./codex-deck-review.css";
 
@@ -43,7 +43,9 @@ function ChangeList({ heading, rows }: { heading: string; rows: EditableDeckEntr
   </section>;
 }
 
-function Package({ swap }: { swap: ReviewPackage }) {
+function Package({ swap, decision, decide, locked }: {
+  swap: ReviewPackage; decision?: ReviewDecision; locked: boolean; decide?: (choice: ReviewDecision | null) => void;
+}) {
   return <li className="deck-review-package">
     <div className="deck-review-package-header"><h5>{swap.title}</h5><Confidence value={swap.confidence} /></div>
     <div className="deck-review-changes">
@@ -57,6 +59,13 @@ function Package({ swap }: { swap: ReviewPackage }) {
       <div><dt>Alternative</dt><dd>{swap.alternative}</dd></div>
       <div><dt>Tradeoff</dt><dd>{swap.tradeoff}</dd></div>
     </dl>
+    {decide && <div className="deck-review-package-actions" role="group" aria-label={"Decision for " + swap.title}>
+      <button type="button" className="secondary-button" aria-pressed={decision === "approved"} disabled={locked}
+        onClick={() => decide(decision === "approved" ? null : "approved")}>Approve suggestion</button>
+      <button type="button" className="secondary-button" aria-pressed={decision === "rejected"} disabled={locked}
+        onClick={() => decide(decision === "rejected" ? null : "rejected")}>Reject suggestion</button>
+      <span>{decision === "approved" ? "Approved" : decision === "rejected" ? "Rejected" : "Undecided"}</span>
+    </div>}
     {Object.keys(swap.oracle).length > 0 && <details className="deck-review-oracle">
       <summary>Pinned card text for additions</summary>
       {Object.values(swap.oracle).flatMap((card) => card.faces.map((face) => <div key={card.name + "/" + face.name}>
@@ -74,7 +83,10 @@ function changeText(rows: EditableDeckEntry[]) {
     .map(([name, quantity]) => quantity + " " + name).join("\n");
 }
 
-export function CodexDeckReviewView({ result }: { result: CodexDeckReview }) {
+export function CodexDeckReviewView({ result, focus = false, decisions, decisionBusy = false, onDecision }: {
+  result: CodexDeckReview; focus?: boolean; decisions?: Record<string, ReviewDecision>; decisionBusy?: boolean;
+  onDecision?: (index: number, choice: ReviewDecision | null) => void;
+}) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -88,9 +100,10 @@ export function CodexDeckReviewView({ result }: { result: CodexDeckReview }) {
   const cuts = changeText(result.packages.flatMap((swap) => swap.cuts));
 
   useEffect(() => {
+    if (!focus) return;
     panel.current?.scrollIntoView({ block: "start", behavior: "instant" });
     heading.current?.focus({ preventScroll: true });
-  }, [result]);
+  }, [focus, result]);
 
   async function copy(text: string, success: string) {
     setStatus("");
@@ -107,6 +120,9 @@ export function CodexDeckReviewView({ result }: { result: CodexDeckReview }) {
     <header>
       <h3 ref={heading} id={title} tabIndex={-1}>Codex deck review</h3>
       <p className="deck-review-thesis">{result.thesis}</p>
+      {Boolean(result.deck_tags?.length) && <ul className="deck-review-tags" aria-label="Deck archetypes">
+        {result.deck_tags!.map((tag) => <li key={tag}>{tag.replace(/^archetype:/, "").replaceAll("-", " ")}</li>)}
+      </ul>}
       <p className="deck-review-brief"><strong>Working brief</strong> {result.brief}</p>
     </header>
     {bottlenecks.length > 0 && <section aria-label="Main bottlenecks">
@@ -116,7 +132,8 @@ export function CodexDeckReviewView({ result }: { result: CodexDeckReview }) {
     <section aria-label="Proposed changes">
       <h4>Proposed changes</h4>
       {result.packages.length ? <ul className="deck-review-packages">
-        {result.packages.map((swap, index) => <Package key={index} swap={swap} />)}
+        {result.packages.map((swap, index) => <Package key={index} swap={swap} decision={decisions?.[index]} locked={decisionBusy}
+          decide={onDecision && swap.cut_rows ? (choice) => onDecision(index, choice) : undefined} />)}
       </ul> : <p>{result.skipped_packages.length
         ? "No card changes passed the proposal checks." : "No card changes suggested."}</p>}
       {result.skipped_packages.length > 0 && <details className="deck-review-oracle">
@@ -137,6 +154,13 @@ export function CodexDeckReviewView({ result }: { result: CodexDeckReview }) {
         {status && <p role="status">{status}</p>}
       </div>}
     </section>
+    {Boolean(result.win_lines?.length) && <section aria-label="Proposed win lines">
+      <h4>Win lines to test</h4>
+      <ul className="deck-review-findings">{result.win_lines!.map((line, index) => <li className="deck-review-finding" key={index}>
+        <strong>{line.title}</strong><small>{line.cards.join(" · ")}</small>
+        <p>Setup — {line.prerequisite}</p><p>Outcome — {line.outcome}</p><p>Where it can fail — {line.interruption}</p>
+      </li>)}</ul>
+    </section>}
     <details className="deck-review-depth">
       <summary>Engine and stress analysis</summary>
       <dl className="deck-review-engine">

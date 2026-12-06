@@ -188,11 +188,18 @@ together. Sort by name, mana value, card type, quantity, board, or first tag.
 **Filter by tags** requires every selected tag. **Group by tags** shows a card
 in each matching group. To create tags, select a card and enter comma-separated
 labels in **Tags**, or use a quick-tag button.
-Choose **Browse printings** for art and exact printing details. The set menu
-filters printings by set code or name. Scroll the gallery or use **Previous**
-and **Next** to change pages. **Tokens** includes the catalog-linked tokens
+Choose **Browse printings** for the current artwork, approved custom
+alternatives, official printings, and available foil finishes. Custom artwork
+appears first. The current card has a dedicated preview beside the choices.
+The set menu filters by set code or name. Use the arrow keys to focus a choice,
+Enter to select it, Page Up and Page Down to change pages, and Escape to close.
+Use **Compare printings** to see both cards and choose a finish. **Tokens** includes the catalog-linked tokens
 created by deck cards. Selected token printings are saved as deck accessories
-outside the starting deck.
+outside the starting deck. Open **Keyboard controls** for the editor shortcuts.
+From a card row, use the arrow keys, Home, or End to select cards. Press `/`
+to filter the deck, **A** to search for a card to add, and **P** to browse printings.
+Use the arrow keys and Enter to choose a catalog search result. **Group by tags**
+organizes the view using authored tags and the latest review's role assignments.
 Search the current catalog
 by card name or alternate face, choose
 the destination section, and adjust quantities from the list. The overview
@@ -253,9 +260,10 @@ play the latest public revision or open an earlier published revision with
 the revision you’re viewing. Choose **Unfollow** on the deck or in your library.
 If the creator takes the deck private, the card lists become unavailable. The
 creator sees how many signed-in players opened the public deck.
-Set **Public deck type** to **Curated list** or **Challenge list** to add a
-creator note. **Export deck** offers decklist text and a portable file for the
-current public revision.
+**MTG format** sets the saved list's actual format label. Null Priority tables
+and Commander deck checks currently run Commander. **Discover label** is an
+optional Curated list or Challenge list label with a creator note.
+**Export deck** offers decklist text and a portable file for the current public revision.
 
 New drafts start with **List in Public decks** checked in the editor. Clear it
 to save privately. You can update the setting and save at any time.
@@ -264,9 +272,9 @@ The **Deck primer** opens as a reader with a table of contents built from its
 headings. Choose **Edit primer** to change and save Markdown. Primers on listed decks
 start public. Set **Primer visibility** to **Private** for owner-only access or
 **Followers only** for the players who follow that deck. A private deck keeps
-its primer visible only to the owner. During a game, open **Your library** to
-read the latest primer for your submitted deck and any opponents' primers you
-have access to. If the deck primer cannot load, reload the page to try again.
+its primer visible only to the owner. During a game, choose **Primer** next to
+the library. The same contents navigation opens the submitted deck's primer
+and any opponent primers you can read.
 
 When granted access to **Codex deck tools**, give a brief for this draft and
 request a review or primer. The current brief takes precedence over the saved
@@ -276,18 +284,34 @@ the setup, first return, alternative, and tradeoff. Open **Engine and stress
 analysis** for the commander, supply, conversion, replenishment, support,
 finish, and other findings.
 
-The review uses the pinned Oracle snapshot and separates static findings from
-conditional judgments. The catalog checks report what they could verify and
-whether the starting list is still incomplete. Copy additions and cuts as
-separate quantity-and-name lists. **Copy proposed decklist** includes the
-Commander section and supported set, collector, foil, and tag annotations.
-The review and copied lists leave your working draft intact. To use the
-proposal in Null Priority, paste it into **Text and import** and confirm the
-reviewed changes.
+Reviews of an unchanged saved list appear under **Deck reviews** for that
+revision. Open an older revision to read its reviews and decisions. Approve or
+reject each set of paired changes, then choose **Stage approved changes** to
+validate that subset together and load it into the editor. **Save draft**
+creates the next revision. Review tags use `archetype:<slug>` and `role:<slug>`.
+**Suggest replacement** limits the analysis to a selected mainboard slot.
+**Known combo matches** checks the starting list against a curated reference
+set and shows setup, output, and ways to finish.
 
-A generated primer is a standalone guide to piloting the submitted list.
-Open it in the primer editor, make any edits, and save it to your deck. Its
-visibility follows your deck and primer settings.
+A new Commander draft also offers **Build a Commander deck**. Provide an
+exact commander and a description of the game plan. Codex returns a complete
+proposal checked against the pinned catalog. Inspect the cards, omit any you
+want to revisit, and load the selected list into the editor.
+
+A generated primer covers piloting, card roles, and tutor targets. Review
+the draft in the primer editor and save the version you want to use at the table.
+Its visibility follows your deck and primer settings.
+
+In **Alternate artwork**, **Complete card prompt templates** compares three
+complete Thalia images created from the same source printing. Combine the
+illustration and frame directions, then add any overrides to the prompt.
+Apply it to the theme and save before generating. Choose **Use the original
+MTG printing as the image reference** when available. The generator produces
+the entire card image and the app checks the printed fields before review.
+**Manage artwork storage** lists unused candidates and their cleanup dates.
+Keep a candidate to protect it, or explicitly confirm removal of selected unused
+items. **Download this deck’s artwork folder** exports a private archive grouped
+by owner and deck with a JSON manifest.
 
 **Copy deck URL** copies the saved revision's address. The owner opens the editor
 at that address. Other visitors can open the read-only view while the deck is public.

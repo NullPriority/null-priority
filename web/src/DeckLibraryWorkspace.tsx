@@ -1,13 +1,13 @@
-import { type FormEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type FormEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError, api, type DeckBracket, type DeckDirectoryFilters, type DeckTileData, type FollowedDeck, type Guest,
   type PublicDeckSummary, type Room, type SavedDeck, type SavedDeckWorkspace,
 } from "./api";
 import { cardImageUrl } from "./CardSurface";
 import { queueArtwork } from "./cardArtworkPreload";
-import { DeckArtwork, type DeckArtworkRows } from "./DeckArtwork";
+import type { DeckArtworkRows } from "./deckArtworkWorkspace";
 import { PublicDeckDetail } from "./DeckDiscovery";
-import { bracketLabel, DeckWorkspace } from "./DeckWorkspace";
+import { bracketLabel, deckFormatLabel, DeckWorkspace } from "./DeckWorkspace";
 import { artworkPath, savedDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import "./deck-library-workspace.css";
@@ -16,6 +16,7 @@ const emptyFilters: DeckDirectoryFilters = { brackets: [], creators: [] };
 type Filters = { query: string; bracket: string; creator: string };
 const blankFilters: Filters = { query: "", bracket: "", creator: "" };
 type Pane = "discover" | "workspace" | "library";
+const DeckArtwork = lazy(() => import("./DeckArtwork").then(({ DeckArtwork }) => ({ default: DeckArtwork })));
 
 function narrowPane(route: DeckRoute): Pane {
   if (route.kind === "discover-decks") return "discover";
@@ -41,7 +42,8 @@ function DeckTile({ deck, path, selected, prepare, showWorkspace }: {
         src={cardImageUrl({ n: name, cid }, "art_crop")} onError={(event) => { event.currentTarget.hidden = true; }} />)}
     </div>
     <div className="deck-rail-tile-copy">
-      <span className="deck-rail-bracket">{deck.bracket ? bracketLabel(deck.bracket) : "Bracket unset"}</span>
+      <span className="deck-rail-bracket">{deckFormatLabel(deck.format)}{deck.bracket && (!deck.format || deck.format === "commander")
+        ? " · " + bracketLabel(deck.bracket) : ""}</span>
       <strong>{deck.name}</strong>
       {deck.commanders.length > 0 && <span className="deck-rail-commander">{deck.commanders.join(" · ")}</span>}
       {deck.creator && <span className="deck-rail-creator">{deck.creator}</span>}
@@ -428,9 +430,11 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
             <a className="deck-discovery-back" href={savedDeckPath(selected.summary.id)}>
               Back to {selected.summary.name}
             </a>
-            <DeckArtwork key={route.deckId + (route.oracle ?? "")} deckId={route.deckId}
-              savedPublic={Boolean(selected.summary.public)} focusedOracle={route.oracle}
-              onRows={setArtworkRows} onBackToRow={() => navigate(savedDeckPath(route.deckId))} />
+            <Suspense fallback={<p role="status">Opening alternate artwork…</p>}>
+              <DeckArtwork key={route.deckId + (route.oracle ?? "")} deckId={route.deckId}
+                savedPublic={Boolean(selected.summary.public)} focusedOracle={route.oracle}
+                onRows={setArtworkRows} onBackToRow={() => navigate(savedDeckPath(route.deckId))} />
+            </Suspense>
           </section>
           : <DeckWorkspace key={activeOwned ?? "new"} initial={selected} guestId={guest.guest_id} navigate={navigate} focused={focused}
             initialStatus={savedStatus?.id === activeOwned ? savedStatus?.message : undefined}

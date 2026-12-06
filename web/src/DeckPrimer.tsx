@@ -97,7 +97,7 @@ export function DeckPrimerEditor({ deckId, publicDraft, value, saved, editingOnM
       </div>
       {preview ? value.markdown.trim() ? <DeckPrimerReader markdown={value.markdown} /> : <p>No primer text yet.</p>
         : <label>Primer Markdown
-          <textarea ref={textarea} disabled={locked} rows={9} maxLength={24000} value={value.markdown}
+          <textarea ref={textarea} disabled={locked} rows={9} maxLength={64_000} value={value.markdown}
             onChange={(event) => onChange({ ...value, markdown: event.target.value })} />
         </label>}
     </div> : saved.markdown ? <DeckPrimerReader markdown={saved.markdown} />

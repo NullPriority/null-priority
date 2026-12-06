@@ -163,6 +163,16 @@ Revoke the relevant role or permission in **Administration** to stop further
 Codex use. The operator's Codex account supplies the service allowance. A
 provider request already sent cannot be recalled.
 
+Deck advice uses a separate bounded response stream for full reports and
+primers. Set the model and thought level separately in **Codex deck tools**.
+The default uses the first available model and Medium when it supports that
+level. The browser starts each job in a separate Codex session and polls for
+the owner-only result. An account can run one review and one primer concurrently.
+Results are retained temporarily, so a long response can finish after the initial
+HTTP request closes. If a provider request fails,
+the local server warning records the failure stage and category without
+logging the deck prompt or the provider reply.
+
 ### Enable alternate artwork generation
 
 PNG import works with the default provider setting. Generation uses the saved
@@ -185,6 +195,19 @@ receives the artwork prompt and fixed image settings. This mode allows two
 concurrent attempts per process with a 120-second timeout each. Manual retry
 starts a new provider request.
 [OpenAI Images API reference](https://developers.openai.com/api/reference/resources/images/methods/generate)
+
+Artwork retention runs once a day. Unapproved ready or failed candidates are
+eligible after 90 days without a generation, approval, or retention change.
+Existing candidates receive a full grace period when retention first starts.
+Kept candidates, batch entries, saved artwork revisions, and live references
+are protected. Artifact bytes released by cleanup are reusable SQLite space.
+Confirmed removal through the owner interface immediately removes eligible
+unused candidates. Unreferenced assets with no candidate are aged separately.
+
+The owner can download a self-contained ZIP. Its paths are
+`<username>--<owner-prefix>/<deck-name>--<deck-id>/images/<sha256>.png`
+with a manifest alongside the images. The app continues to address shared
+and match-pinned images through its transactional artwork store.
 
 ## Inspect and recover
 

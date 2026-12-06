@@ -5,6 +5,7 @@ import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type Share
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
+import { deckFormatLabel } from "./DeckWorkspace";
 import "./deck-discovery.css";
 
 const publicationLabels = { curated: "Curated list", challenge: "Challenge list" };
@@ -207,7 +208,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
       <div className="deck-workspace-heading">
         <div>
           <h2 id="public-deck-title">{selected?.name ?? deck?.name ?? "Public deck"}</h2>
-          {deck && <span className="deck-workspace-revision">Public deck · Read-only</span>}
+          {deck && <span className="deck-workspace-revision">{deckFormatLabel(selected?.format ?? deck.format)} · Public deck · Read-only</span>}
         </div>
         <a className="deck-workspace-library-link" href="#/decks/discover">Back to Discover</a>
       </div>
@@ -227,7 +228,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
         </button>}
         {(canSave || following) && <button type="button" className="secondary-button" disabled={busy !== undefined}
           onClick={() => void updateFollow()}>{following ? "Unfollow" : "Follow"}</button>}
-        {following && lineageId && deck && !historicalPath && <button type="button" className="secondary-button"
+        {following && lineageId && deck && (!deck.format || deck.format === "commander") && !historicalPath && <button type="button" className="secondary-button"
           disabled={busy !== undefined} onClick={() => void playFollowed()}>
           {busy === "play" ? "Opening table…" : "Play followed deck"}
         </button>}

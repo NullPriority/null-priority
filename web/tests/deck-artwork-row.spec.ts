@@ -250,11 +250,13 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await expect(selectedDeckCard.locator('[data-custom-ready="true"]')).toHaveCount(0);
   await selectedDeckCard.getByRole("button", { name: "Browse printings" }).click();
   const printings = page.getByRole("dialog", { name: "Printings for " + canonical });
-  await expect(printings.getByRole("region", { name: "Custom artwork" })).toContainText(alternate);
-  await printings.getByRole("button", { name: "Show custom artwork" }).click();
+  await expect(printings.getByRole("region", { name: "Current card artwork" })).toBeVisible();
+  const customTile = printings.getByRole("list", { name: "Available printings" }).getByRole("button").first();
+  await expect(customTile).toContainText(alternate);
+  await customTile.click();
   await expect(selectedDeckCard.locator('[data-custom-ready="true"]')).toBeVisible();
   await selectedDeckCard.getByRole("button", { name: "Browse printings" }).click();
-  await printings.getByRole("button", { name: "Browse custom artwork" }).click();
+  await printings.getByRole("button", { name: "Manage custom artwork" }).click();
   await expect(panel.getByRole("heading", { name: canonical, exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Back to card row" }).click();
 

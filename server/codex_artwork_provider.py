@@ -123,18 +123,20 @@ class _AppServer:
         self.reader = Thread(target=self._read, daemon=True)
         self.writer = Thread(target=self._write, daemon=True)
         self.events = 0
+        self.event_limit = _EVENT_LIMIT
         self.request_id = 0
 
     def start(self) -> None:
         self.reader.start()
         self.writer.start()
 
-    def begin_attempt(self, deadline: float) -> bool:
+    def begin_attempt(self, deadline: float, *, event_limit: int = _EVENT_LIMIT) -> bool:
         """Reset per-attempt limits only for the current exclusive lease."""
         if self.stopped.is_set() or self.process.poll() is not None:
             return False
         self.deadline = deadline
         self.events = 0
+        self.event_limit = event_limit
         return True
 
     def _post(self, message: dict[str, Any] | ArtworkGenerationError) -> None:
@@ -207,7 +209,7 @@ class _AppServer:
 
     def receive(self) -> dict[str, Any]:
         self.events += 1
-        if self.events > _EVENT_LIMIT:
+        if self.events > self.event_limit:
             raise ArtworkGenerationError("Codex artwork exceeded its event budget.")
         try:
             packet = self.incoming.get(timeout=self._remaining())

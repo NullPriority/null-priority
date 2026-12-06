@@ -94,7 +94,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     const detail = viewer.getByRole("region", { name: publicName, exact: true });
     const visual = detail.getByRole("region", { name: "Visual deck editor" });
     await expect(visual.getByRole("list", { name: "Deck entries" })).toContainText(commander);
-    await expect(detail.getByText("Public deck · Read-only", { exact: true })).toBeVisible();
+    await expect(detail.getByText("Commander · Public deck · Read-only", { exact: true })).toBeVisible();
     await expect(viewer).toHaveURL(owner.url());
     const unauthorizedStatus = await viewer.evaluate(async (id) => {
       const response = await fetch("/api/v1/me/decks/" + id + "?workspace=true", {
@@ -278,7 +278,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     const visibility = workspace.getByLabel("List in Public decks", { exact: true });
     await title.fill(firstTitle);
     await visibility.uncheck();
-    await workspace.getByRole("combobox", { name: "Public deck type", exact: true }).selectOption({ label: "Challenge list" });
+    await workspace.getByRole("combobox", { name: "Discover label", exact: true }).selectOption({ label: "Challenge list" });
     await workspace.getByLabel("Creator note").fill(note);
     await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
     await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
@@ -350,7 +350,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     await expect(imported.getByText("100 cards to import", { exact: true })).toBeVisible();
     await imported.getByRole("button", { name: "Replace draft contents", exact: true }).click();
     await expect(imported.getByLabel("Deck name", { exact: true })).toHaveValue(firstTitle);
-    await expect(imported.getByRole("combobox", { name: "Public deck type", exact: true })).toHaveValue("");
+    await expect(imported.getByRole("combobox", { name: "Discover label", exact: true })).toHaveValue("");
   } finally {
     await viewerContext.close();
   }

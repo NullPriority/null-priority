@@ -1,9 +1,11 @@
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 import unittest
 from unittest.mock import Mock, patch
 
+from server import codex_artwork_provider as transport
 from server import codex_pilot_provider as owner
 
 
@@ -23,6 +25,7 @@ class Transcript:
         self.text = text or '{"action_index": 0, "choices_json": "{}"}'
         self.extra_event = extra_event
         self.calls = []
+        self.begin_attempt = Mock(return_value=True)
 
     def request(self, method, params, *, events=None):
         self.calls.append((method, params))
@@ -116,6 +119,7 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertIn("Use no tools.", thread["baseInstructions"])
         self.assertEqual("read-only", thread["sandbox"])
         self.assertEqual(schema, app.calls[-1][1]["outputSchema"])
+        self.assertEqual(owner._DECK_EVENT_LIMIT, app.begin_attempt.call_args.kwargs["event_limit"])
         with self.assertRaises(owner.CodexPilotProviderError):
             self.choose(deck_task=True, schema=schema, thread_id=_THREAD)
         self.assertNotIn("thread/resume", [method for method, _ in app.calls])
@@ -123,6 +127,50 @@ class CodexPilotProviderTests(unittest.TestCase):
         pilot = self.use()
         self.choose()
         self.assertIn("Choose one game action", pilot.calls[-2][1]["baseInstructions"])
+        pilot.begin_attempt.assert_not_called()
+
+    def test_deck_advice_can_complete_after_more_events_than_a_pilot_turn_allows(self):
+        schema = {"type": "object", "additionalProperties": False, "required": ["review"],
+                  "properties": {"review": {"type": "string"}}}
+
+        def with_stream(text):
+            transcript = self.use(text=text)
+            process = Mock()
+            process.poll.return_value = None
+            app = transport._AppServer(process, monotonic() + 10)
+            app.incoming = Mock()
+            app.incoming.get.return_value = transcript.receive()
+
+            def receive_after_deltas():
+                app.events = transport._EVENT_LIMIT
+                return app.receive()
+
+            transcript.begin_attempt = app.begin_attempt
+            transcript.receive = receive_after_deltas
+            return app
+
+        report = "x" * (transport._EVENT_LIMIT + owner._FINAL_LIMIT)
+        deck_stream = with_stream('{"review":"' + report + '"}')
+        self.assertEqual(({"review": report}, _THREAD), self.choose(deck_task=True, schema=schema))
+        self.assertGreater(deck_stream.events, transport._EVENT_LIMIT)
+        deck_stream.events = owner._DECK_EVENT_LIMIT
+        with self.assertRaises(owner.ArtworkGenerationError):
+            deck_stream.receive()
+
+        pilot_stream = with_stream('{"action_index":0,"choices_json":"{}"}')
+        with self.assertRaises(owner.CodexPilotProviderError) as captured:
+            self.choose()
+        self.assertEqual("turn/completed", captured.exception.stage)
+        self.assertEqual(transport._EVENT_LIMIT, pilot_stream.event_limit)
+
+    def test_structured_response_retains_a_separate_exact_limit_for_pilot_text(self):
+        payload = '{"choices_json":"' + ("x" * owner._FINAL_LIMIT) + '"}'
+        with self.assertRaises(owner.CodexPilotProviderError) as captured:
+            owner._structured_response(payload, {"choices_json": str})
+        self.assertEqual("response_size", captured.exception.kind)
+        oversized = '{"review":"' + ("x" * owner._DECK_FINAL_LIMIT) + '"}'
+        with self.assertRaises(owner.CodexPilotProviderError):
+            owner._structured_response(oversized, {"review": str}, max_bytes=owner._DECK_FINAL_LIMIT)
 
     def test_seat_threads_share_one_project_while_provider_scratch_stays_private(self):
         project = self.work / "Null Priority Pilots"

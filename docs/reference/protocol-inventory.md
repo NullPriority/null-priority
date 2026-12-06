@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "5d43cb803947a1da3b286456a767e3b945093518f9969c8b46eb6239867ee14b"
+verified: "eba9cd2bedc894b4ae905b38730176f8db3d74967d82c3b3e940a365f3ab2739"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `03c52d80dbd4bead65b61c0eb49d7a59bc164e47c56444ea55ad9a646af049a4`
+Source fingerprint: `edc9792aeafc671dffa89cde3c6e882de8f92ef97f27788c0c2e6cda0941fb66`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `185`
+- HTTP operations: `196`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -94,6 +94,10 @@ Source fingerprint: `03c52d80dbd4bead65b61c0eb49d7a59bc164e47c56444ea55ad9a646af
 | `GET` | `/api/v1/me/decision-bookmarks` | `my_decision_bookmarks_api_v1_me_decision_bookmarks_get` |
 | `POST` | `/api/v1/me/deck-editor/check` | `check_list_api_v1_me_deck_editor_check_post` |
 | `GET` | `/api/v1/me/deck-editor/codex` | `codex_options_api_v1_me_deck_editor_codex_get` |
+| `POST` | `/api/v1/me/deck-editor/codex/build` | `codex_build_api_v1_me_deck_editor_codex_build_post` |
+| `GET` | `/api/v1/me/deck-editor/codex/jobs/active` | `active_codex_deck_job_api_v1_me_deck_editor_codex_jobs_active_get` |
+| `GET` | `/api/v1/me/deck-editor/codex/jobs/{job_id}` | `codex_deck_job_status_api_v1_me_deck_editor_codex_jobs__job_id__get` |
+| `GET` | `/api/v1/me/deck-editor/codex/models` | `codex_deck_models_api_v1_me_deck_editor_codex_models_get` |
 | `POST` | `/api/v1/me/deck-editor/codex/{purpose}` | `codex_advice_api_v1_me_deck_editor_codex__purpose__post` |
 | `POST` | `/api/v1/me/deck-editor/import` | `import_list_api_v1_me_deck_editor_import_post` |
 | `GET` | `/api/v1/me/deck-editor/printings` | `deck_editor_printings_api_v1_me_deck_editor_printings_get` |
@@ -134,6 +138,10 @@ Source fingerprint: `03c52d80dbd4bead65b61c0eb49d7a59bc164e47c56444ea55ad9a646af
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection` | `select_revision_api_v1_me_decks__deck_id__artwork_selection_put` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection/edited-face` | `replace_selected_face_api_v1_me_decks__deck_id__artwork_selection_edited_face_put` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection/face` | `select_face_artwork_api_v1_me_decks__deck_id__artwork_selection_face_put` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/storage` | `review_storage_api_v1_me_decks__deck_id__artwork_storage_get` |
+| `GET` | `/api/v1/me/decks/{deck_id}/artwork/storage/archive` | `download_artwork_archive_api_v1_me_decks__deck_id__artwork_storage_archive_get` |
+| `PUT` | `/api/v1/me/decks/{deck_id}/artwork/storage/candidates/{candidate}` | `keep_artwork_candidate_api_v1_me_decks__deck_id__artwork_storage_candidates__candidate__put` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/storage/remove-unused` | `remove_unused_api_v1_me_decks__deck_id__artwork_storage_remove_unused_post` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/theme` | `save_theme_api_v1_me_decks__deck_id__artwork_theme_put` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/theme/direction` | `read_api_v1_me_decks__deck_id__artwork_theme_direction_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/theme/direction/guide` | `save_guide_api_v1_me_decks__deck_id__artwork_theme_direction_guide_put` |
@@ -145,6 +153,9 @@ Source fingerprint: `03c52d80dbd4bead65b61c0eb49d7a59bc164e47c56444ea55ad9a646af
 | `GET` | `/api/v1/me/decks/{deck_id}/previous-revision/legality` | `previous_revision_legality_api_v1_me_decks__deck_id__previous_revision_legality_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/primer` | `saved_primer_api_v1_me_decks__deck_id__primer_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/primer` | `save_primer_api_v1_me_decks__deck_id__primer_put` |
+| `GET` | `/api/v1/me/decks/{deck_id}/reviews` | `saved_deck_reviews_api_v1_me_decks__deck_id__reviews_get` |
+| `PUT` | `/api/v1/me/decks/{deck_id}/reviews/{review_id}/decision` | `deck_review_decision_api_v1_me_decks__deck_id__reviews__review_id__decision_put` |
+| `POST` | `/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal` | `staged_review_proposal_api_v1_me_decks__deck_id__reviews__review_id__proposal_post` |
 | `GET` | `/api/v1/me/games` | `recent_games_api_v1_me_games_get` |
 | `DELETE` | `/api/v1/me/invites/{invite_id}` | `dismiss_invite_api_v1_me_invites__invite_id__delete` |
 | `POST` | `/api/v1/me/invites/{invite_id}/accept` | `accept_invite_api_v1_me_invites__invite_id__accept_post` |

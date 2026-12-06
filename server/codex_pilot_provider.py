@@ -25,6 +25,10 @@ from .openai_artwork_provider import ArtworkGenerationError
 
 
 _DEADLINE_SECONDS = 75.0
+_DECK_DEADLINE_SECONDS = 110.0
+_DECK_BACKGROUND_DEADLINE_SECONDS = 600.0
+_DECK_EVENT_LIMIT = 65_536
+_DECK_FINAL_LIMIT = 128 * 1024
 _MAX_IDLE_WORKERS = 4
 _MAX_WORKER_TURNS = 24
 _WORKER_IDLE_SECONDS = 300
@@ -255,9 +259,9 @@ def _nonfinite(_value):
     raise ValueError
 
 
-def _structured_response(text: str, fields: dict[str, type]) -> dict:
-    if type(text) is not str or len(text.encode("utf-8")) > _FINAL_LIMIT:
-        raise CodexPilotProviderError("Codex did not return bounded pilot text.")
+def _structured_response(text: str, fields: dict[str, type], *, max_bytes: int = _FINAL_LIMIT) -> dict:
+    if type(text) is not str or len(text.encode("utf-8")) > max_bytes:
+        raise CodexPilotProviderError("Codex exceeded the response size limit.", kind="response_size")
     try:
         value = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_nonfinite)
     except (ValueError, RecursionError):
@@ -510,10 +514,12 @@ class CodexPilotProvider:
 
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
                thread_id: str | None, conversation: PilotConversation | None = None,
-               deck_task: bool = False, warm_prompt: str | None = None) -> tuple[dict, str]:
+               deck_task: bool = False, background: bool = False, warm_prompt: str | None = None) -> tuple[dict, str]:
         fields = _response_fields(schema)
         if deck_task and (thread_id is not None or conversation is not None):
             raise CodexPilotProviderError("Deck advice requires a separate conversation.")
+        if background and not deck_task:
+            raise CodexPilotProviderError("Only deck advice supports a background response deadline.")
         if type(prompt) is not str or not prompt.strip():
             raise CodexPilotProviderError("The Codex pilot requires a nonempty text decision.", stage="input")
         try:
@@ -573,6 +579,11 @@ class CodexPilotProvider:
                 decision_text = warm_prompt if use_warm_prompt else prompt
                 early: list[dict] = []
                 with _at_stage("turn/start"):
+                    deck_seconds = _DECK_BACKGROUND_DEADLINE_SECONDS if background else _DECK_DEADLINE_SECONDS
+                    if deck_task and not app.begin_attempt(
+                        started_at + deck_seconds, event_limit=_DECK_EVENT_LIMIT,
+                    ):
+                        raise CodexPilotProviderError("The Codex deck connection closed before the turn.")
                     started = app.request("turn/start", {
                         "threadId": identity, "model": model, "effort": reasoning_effort, "serviceTier": tier,
                         "input": [{"type": "text", "text": decision_text, "text_elements": []}], "outputSchema": schema,
@@ -581,7 +592,7 @@ class CodexPilotProvider:
                 with _at_stage("turn/completed"):
                     text, compacted = _completed_text(app, early, identity, turn_id, require_frame=use_warm_prompt)
                 with _at_stage("response"):
-                    response = _structured_response(text, fields)
+                    response = _structured_response(text, fields, max_bytes=_DECK_FINAL_LIMIT if deck_task else _FINAL_LIMIT)
                 if conversation is not None and not compacted and turns + 1 < _MAX_WORKER_TURNS:
                     self._park_worker(conversation, lease, _PilotWorker(
                         scope.pop_all(), app, project, home, account, disabled_features,

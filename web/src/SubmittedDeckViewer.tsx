@@ -209,13 +209,17 @@ export function SubmittedDeckList({ result, library }: {
   </>;
 }
 
-function SubmittedDeckContents({ gameId, titleId, view, seat, onClose, onPopout }: {
-  gameId: string; titleId: string; view: ProjectedView; seat: string; onClose: () => void; onPopout?: () => void;
+function SubmittedDeckContents({ gameId, titleId, view, seat, initialTab, onClose, onPopout }: {
+  gameId: string; titleId: string; view: ProjectedView; seat: string; initialTab: "cards" | "primer";
+  onClose: () => void; onPopout?: () => void;
 }) {
   const [result, setResult] = useState<SubmittedDeck>();
   const [failed, setFailed] = useState(false);
   const [startingDeck, setStartingDeck] = useState(false);
   const [opposingPrimers, setOpposingPrimers] = useState<OpposingDeckPrimer[]>([]);
+  const [tab, setTab] = useState(initialTab);
+  const [primerSeat, setPrimerSeat] = useState("");
+  const selectedPrimer = primerSeat ? opposingPrimers.find(({ seat }) => seat === primerSeat)?.markdown : result?.primer;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -234,21 +238,25 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, onClose, onPopout 
 
   return <div className="submitted-deck-content">
     <header>
-      <h2 id={titleId}>Your library</h2>
+      <h2 id={titleId}>{tab === "primer" ? "Deck primer" : "Your library"}</h2>
       <div className="submitted-deck-actions">
         {onPopout && <button type="button" className="secondary-button" onClick={onPopout}>Open in window</button>}
         <button type="button" className="secondary-button" onClick={onClose}>Close</button>
       </div>
     </header>
-    {result?.primer && <details className="deck-primer-panel">
-      <summary>Your deck primer</summary>
-      <DeckPrimerReader markdown={result.primer} />
-    </details>}
-    {opposingPrimers.map(({ seat, deck_name, markdown }) => <details key={seat} className="deck-primer-panel">
-      <summary>{deck_name} primer · Seat {seat}</summary>
-      <DeckPrimerReader markdown={markdown} />
-    </details>)}
-    {result ? <>
+    <div className="submitted-deck-display" role="group" aria-label="Deck reference">
+      <button type="button" className="secondary-button" aria-pressed={tab === "cards"} onClick={() => setTab("cards")}>Cards</button>
+      <button type="button" className="secondary-button" aria-pressed={tab === "primer"} onClick={() => setTab("primer")}>Primers</button>
+    </div>
+    {tab === "primer" ? <section className="deck-primer-panel" aria-label="Match deck primers">
+      {opposingPrimers.length > 0 && <label>Deck<select value={primerSeat} onChange={(event) => setPrimerSeat(event.target.value)}>
+        <option value="">Your deck primer</option>
+        {opposingPrimers.map(({ seat, deck_name }) => <option key={seat} value={seat}>{deck_name} · Seat {seat}</option>)}
+      </select></label>}
+      {selectedPrimer ? <DeckPrimerReader key={primerSeat} markdown={selectedPrimer} />
+        : <p role="status">{failed ? "Your submitted primer is unavailable."
+          : result ? "No primer was saved for this submitted deck." : "Loading deck primer…"}</p>}
+    </section> : result ? <>
       <label className="submitted-deck-mode">
         <input type="checkbox" checked={startingDeck} onChange={(event) => setStartingDeck(event.target.checked)} />
         Show submitted deck
@@ -264,8 +272,10 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, onClose, onPopout 
 export function SubmittedDeckViewer({ gameId, view, seat }: { gameId: string; view: ProjectedView; seat: string }) {
   const titleId = useId();
   const opener = useRef<HTMLButtonElement>(null);
+  const primerOpener = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [inline, setInline] = useState(false);
+  const [inline, setInline] = useState<"cards" | "primer">();
+  const [popoutTab, setPopoutTab] = useState<"cards" | "primer">("cards");
   const { host, open } = useCompanionWindow("Null Priority — Your library", "width=860,height=740");
 
   useLayoutEffect(() => {
@@ -275,11 +285,13 @@ export function SubmittedDeckViewer({ gameId, view, seat }: { gameId: string; vi
   return <>
     <button ref={opener} type="button" className="submitted-deck-open"
       aria-label="Browse your library" aria-haspopup="dialog" title="Browse your library"
-      onClick={() => setInline(true)}>
+      onClick={() => setInline("cards")}>
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
         <path d="M10 4H4.5A1.5 1.5 0 0 0 3 5.5v10A1.5 1.5 0 0 0 4.5 17h10a1.5 1.5 0 0 0 1.5-1.5V10M11 3h6v6m0-6-8 8" />
       </svg>
     </button>
+    <button ref={primerOpener} type="button" className="submitted-deck-open submitted-primer-open"
+      aria-haspopup="dialog" title="Open your deck primer" onClick={() => setInline("primer")}>Primer</button>
     {inline && <dialog ref={dialog} className="submitted-deck-dialog" aria-labelledby={titleId}
       onKeyDown={(event) => {
         if (event.key === "Tab") event.stopPropagation();
@@ -289,15 +301,15 @@ export function SubmittedDeckViewer({ gameId, view, seat }: { gameId: string; vi
           event.currentTarget.close();
         }
       }} onClose={() => {
-        setInline(false);
-        opener.current?.focus({ preventScroll: true });
+        setInline(undefined);
+        (inline === "primer" ? primerOpener : opener).current?.focus({ preventScroll: true });
       }}>
-      <SubmittedDeckContents gameId={gameId} titleId={titleId} view={view} seat={seat}
+      <SubmittedDeckContents gameId={gameId} titleId={titleId} view={view} seat={seat} initialTab={inline}
         onClose={() => dialog.current?.close()}
-        onPopout={() => { if (open()) dialog.current?.close(); }} />
+        onPopout={() => { setPopoutTab(inline); if (open()) dialog.current?.close(); }} />
     </dialog>}
     {host && createPortal(<main className="submitted-deck-window" aria-labelledby={titleId}>
-      <SubmittedDeckContents gameId={gameId} titleId={titleId} view={view} seat={seat}
+      <SubmittedDeckContents gameId={gameId} titleId={titleId} view={view} seat={seat} initialTab={popoutTab}
         onClose={() => host.ownerDocument.defaultView?.close()} />
     </main>, host)}
   </>;

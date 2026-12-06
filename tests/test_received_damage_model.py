@@ -54,6 +54,7 @@ class ReceivedDamageModelTests(unittest.TestCase):
             calls = []
             host = SimpleNamespace(
                 state=SimpleNamespace(monarch=None, delayed_triggers=[]),
+                semantics=SimpleNamespace(programs_for_event=lambda _: ()),
                 _semantic_pause_annotation=lambda: None,
                 _dispatch_semantic_event=lambda event, context, **kw: calls.append((event, context)),
             )

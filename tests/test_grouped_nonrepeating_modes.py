@@ -87,16 +87,29 @@ class GroupedNonrepeatingCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):characteristic_set_runtime_dependencies(SimpleNamespace(effects=(),target_schema=altered,coverage=()))
 
     def test_indexed_copy_identity_ignores_a_cache_from_a_different_retargeted_copy(self):
-        from quorune.token_copy_references import _identity,COPY_REFERENCE_CONTEXT
-        card=SimpleNamespace(object_id='new',logical_object_id='new@0',zone_change_counter=0,ref='new-ref')
-        host=SimpleNamespace(state=SimpleNamespace(cards={'new':card}))
-        item=SimpleNamespace(targets=['first-ref','new-ref'],context={
-            'target_snapshots':{'new-ref':{'object_id':'new','zone_change_counter':0}},
-            COPY_REFERENCE_CONTEXT:{'target:1':{'ref':'old-ref','object_id':'old','logical_object_id':'old@0','zone':'battlefield'}}})
-        self.assertEqual(('new','new@0','battlefield'),_identity(host,item,'target',target_index=1))
-        for index in (True,-1,2,'1'):
-            with self.subTest(index=index),self.assertRaises(ValueError):_identity(host,item,'target',target_index=index)
-        with self.assertRaises(ValueError):_identity(host,item,'source',target_index=1)
+        from quorune import token_copy_references as copies
+        from quorune.token_copy_recipes import TokenCopyRecipeSpec
+        from unittest.mock import patch
+
+        card = SimpleNamespace(object_id='new', logical_object_id='new@0', zone_change_counter=0,
+                               ref='new-ref', zone='battlefield')
+        host = SimpleNamespace(state=SimpleNamespace(cards={'new': card}))
+        item = SimpleNamespace(targets=['first-ref', 'new-ref'], context={
+            'target_snapshots': {'new-ref': {'object_id': 'new', 'zone_change_counter': 0}},
+            copies.COPY_REFERENCE_CONTEXT: {'target:1': {
+                'ref': 'old-ref', 'object_id': 'old', 'logical_object_id': 'old@0', 'zone': 'battlefield'}},
+        })
+        target = TokenCopyRecipeSpec(origin='target')
+        current = {'ref': 'new-ref', 'object_id': 'new', 'logical_object_id': 'new@0',
+                   'zone': 'battlefield', 'snapshot': {'name': 'Current copy target'}}
+        with patch.object(copies, '_snapshot', return_value=current) as capture:
+            self.assertEqual(current, copies.copy_reference_snapshot(host, item, target, target_index=1))
+            capture.assert_called_once_with(host, card)
+        for index in (True, -1, 2, '1'):
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                copies.copy_reference_snapshot(host, item, target, target_index=index)
+        with self.assertRaises(ValueError):
+            copies.copy_reference_snapshot(host, item, TokenCopyRecipeSpec(origin='source'), target_index=1)
 
     def test_copy_slot_metadata_requires_the_explicit_new_scope_and_legacy_modes_keep_their_bytes(self):
         text="Choose two —\n• Create a token that's a copy of target creature you control.\n• Target creature you control gets +3/+3 until end of turn.\n• Target creature you control fights target creature an opponent controls."

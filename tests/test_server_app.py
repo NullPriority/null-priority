@@ -2819,6 +2819,10 @@ class ServerApplicationTests(unittest.TestCase):
         }
         answer = {
             "brief": "Bracket 2, low budget, no tutors.", "thesis": "Grow a board through Krenko and turn it into pressure.",
+            "archetypes": ["tokens", "aggro"],
+            "roles": [{"row": 0, "roles": ["engine"]}, {"row": 2, "roles": ["ramp"]}, {"row": 181, "roles": ["mana"]}],
+            "win_lines": [{"title": "Goblin pressure", "rows": [0], "prerequisite": "Krenko can attack.",
+                           "outcome": "A wider board", "interruption": "Remove Krenko before the attack."}],
             "engine": {role: role.title() + " for the requested plan." for role in
                        ("commander", "supply", "conversion", "replenishment", "support", "finish")},
             "findings": [
@@ -2869,11 +2873,15 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual("#Mana-Ramp", data["list"][1]["tags"][0])
             self.assertEqual("commander", data["list"][0]["board"])
             self.assertIn("Whenever Krenko", data["catalog"][rows[0]["name"]]["faces"][0]["oracle_text"])
-            self.assertIn("Only if neither the brief nor", prompt)
+            self.assertIn("intended table experience", prompt)
             self.assertIn("Separate finite", prompt)
             self.assertIn("current author brief, then deck-specific", prompt)
             self.assertNotIn("Unshared primer text", prompt)
             self.assertEqual(answer["thesis"], result["thesis"])
+            self.assertEqual(["archetype:tokens", "archetype:aggro"], result["deck_tags"])
+            self.assertEqual([0, 2], [row["row"] for row in result["row_tags"]])
+            self.assertEqual(["role:ramp"], result["row_tags"][1]["tags"])
+            self.assertEqual([rows[0]["name"]], result["win_lines"][0]["cards"])
             self.assertEqual("demonstrated", result["findings"][0]["confidence"])
             self.assertEqual("conditional", result["findings"][1]["confidence"])
             self.assertEqual(["Sol Ring"], [row["name"] for row in result["packages"][0]["adds"]])
@@ -2896,7 +2904,11 @@ class ServerApplicationTests(unittest.TestCase):
                                    ('["deck.codex_primer"]', "fixture-role"))
             self.assertEqual({"review": False, "primer": True}, self.client.get(options, headers=headers).json())
             primer = self.client.post(options + "/primer", headers=headers, json=body)
-            self.assertEqual({"markdown": "## Game plan\n\nPlay a land."}, primer.json())
+            primer_text = primer.json()["markdown"]
+            self.assertTrue(primer_text.startswith("## Game plan\n\nPlay a land."))
+            self.assertIn("## Card roles", primer_text)
+            self.assertIn("**Arcane Signet**", primer_text)
+            self.assertIn("## Tutor targets", primer_text)
             self.assertEqual(2, len(dispatched))
             self.assertIn("standalone Markdown piloting reference", dispatched[1][0])
             self.assertNotIn("Review object schema", dispatched[1][0])
@@ -2905,13 +2917,71 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual("Codex deck", unchanged.name)
             self.assertIn("Arcane Signet", [row.name for row in unchanged.entries])
 
+            history_path = f"/api/v1/me/decks/{saved['id']}/reviews"
+            self.assertEqual({"reviews": [], "next_offset": None}, self.client.get(history_path, headers=headers).json())
+            with store._connection(write=True) as connection:
+                connection.execute("UPDATE access_roles SET permissions_json = ? WHERE role_id = ?",
+                                   ('["deck.codex_review", "deck.codex_primer"]', "fixture-role"))
+            requested = {**body, "review_revision": saved["id"]}
+            disagreement = self.client.post(options + "/review", headers=headers, json=requested)
+            self.assertEqual(409, disagreement.status_code, disagreement.text)
+            archived_report = self.client.post(options + "/review", headers=headers,
+                                               json={**requested, "name": saved["name"]})
+            self.assertEqual(200, archived_report.status_code, archived_report.text)
+            record = self.client.get(history_path, headers=headers).json()["reviews"][0]
+            self.assertEqual(archived_report.json()["saved_review"]["id"], record["id"])
+            self.assertEqual(saved["id"], record["revision"])
+            decision_path = f"{history_path}/{record['id']}/decision"
+            proposal_path = f"{history_path}/{record['id']}/proposal"
+            self.assertEqual(409, self.client.post(proposal_path, headers=headers).status_code)
+            rejected = self.client.put(decision_path, headers=headers, json={"package": 0, "decision": "rejected"})
+            self.assertEqual({"0": "rejected"}, rejected.json()["decisions"])
+            self.assertEqual(409, self.client.post(proposal_path, headers=headers).status_code)
+            approved = self.client.put(decision_path, headers=headers, json={"package": 0, "decision": "approved"})
+            self.assertEqual({"0": "approved"}, approved.json()["decisions"])
+            staged = self.client.post(proposal_path, headers=headers)
+            self.assertEqual(200, staged.status_code, staged.text)
+            self.assertEqual(adjusted, staged.json()["entries"])
+            self.assertEqual(unchanged.entries, store.saved_deck(guest_id, saved["id"]).entries)
+            record["decisions"] = {"0": "approved"}
+            replacement = self.client.post(options + "/review", headers=headers, json={**body, "replacement_row": 2})
+            self.assertEqual(200, replacement.status_code, replacement.text)
+            self.assertEqual(1, len(replacement.json()["packages"]))
+            self.assertNotIn("saved_review", replacement.json())
+            stranger, _ = self.guest("Unrelated deck author")
+            self.assertEqual(404, self.client.get(history_path, headers=self.auth(stranger)).status_code)
+            self.assertEqual(404, self.client.put(decision_path, headers=self.auth(stranger),
+                                                 json={"package": 0, "decision": "rejected"}).status_code)
+            build_input = {"commander": rows[0]["name"], "brief": "A straightforward Goblin token deck", "bracket": 2}
+            proposal = {"name": "Goblin march", "plan": "Go wide with Krenko.", "archetypes": ["tokens"],
+                        "cards": [{"name": "Mountain", "quantity": 98, "roles": ["mana"]},
+                                  {"name": "Sol Ring", "quantity": 1, "roles": ["ramp"]}]}
+            off_color = {**proposal, "cards": [proposal["cards"][0], {"name": "Island", "quantity": 1}]}
+            with patch.object(runtime.codex_lobby.provider, "choose", side_effect=[
+                ({"proposal": json.dumps(off_color)}, "fixture"), ({"proposal": json.dumps(proposal)}, "fixture"),
+            ]) as builder:
+                built = self.client.post(options + "/build", headers=headers, json=build_input)
+            self.assertEqual(200, built.status_code, built.text)
+            self.assertEqual(2, builder.call_count)
+            self.assertEqual(["archetype:tokens"], built.json()["deck_tags"])
+            self.assertEqual(100, sum(row["quantity"] for row in built.json()["deck"]["entries"]))
+            self.assertEqual([saved["id"]], [row["id"] for row in store.saved_decks(guest_id)])
+            latest = self.client.post("/api/v1/me/decks/draft", headers=headers,
+                                      json={"name": "Saved next revision", "entries": rows, "previous_id": saved["id"]})
+            self.assertEqual(200, latest.status_code, latest.text)
+            latest_history = f"/api/v1/me/decks/{latest.json()['deck']['id']}/reviews"
+            self.assertEqual([], self.client.get(latest_history, headers=headers).json()["reviews"])
+            self.assertEqual(record, self.client.get(history_path, headers=headers).json()["reviews"][0])
+            self.assertEqual(404, self.client.post(proposal_path, headers=headers).status_code)
+
             def revoke_during_call(**_arguments):
                 with store._connection(write=True) as connection:
                     connection.execute("DELETE FROM access_grants WHERE guest_id = ?", (guest_id,))
                 return {"markdown": "## Revoked"}, "fixture"
 
             with patch.object(runtime.codex_lobby.provider, "choose", side_effect=revoke_during_call):
-                response = self.client.post(options + "/primer", headers=headers, json=body)
+                response = self.client.post(options + "/primer", headers=headers,
+                                            json={**body, "previous_id": latest.json()["deck"]["id"]})
             self.assertEqual(403, response.status_code, response.text)
             self.assertNotIn("## Revoked", response.text)
 

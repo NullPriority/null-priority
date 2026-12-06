@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Mapping
 
 from .continuous_effect_model import ContinuousEffect
 from .loop_combat_outcome import CombatCycleOutcome
+from .turn_history import record_begun_combat_phase
 from .loop_priority_interval import (
     PriorityInterval, at_projected_priority, open_projected_priority, settle_projected_window,
 )
@@ -46,6 +47,8 @@ def project_closed_combats(
     if not facts:
         return False
     state.turn_history.events.extend(facts * extra)
+    for _ in range(extra):
+        record_begun_combat_phase(state)
     state.continuous_effects.extend(replace(
         grant, effect_id=f"CE{counters['CE'] + index}:1", timestamp=grant.timestamp + index,
     ) for index in range(1, extra + 1))

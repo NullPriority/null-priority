@@ -28,7 +28,7 @@ class AttachmentDestructionModelTests(unittest.TestCase):
             self.assertIsInstance(spec,AffectedPermanentSetSpec)
             with self.assertRaises(FrozenInstanceError):spec.target_ref='foreign'
         old=AffectedPermanentSetSpec(ObjectQuerySpec(zones=('battlefield',)))
-        self.assertEqual({'query','controller_relation','target_controller','exclude_source','mana_value_filter'},set(asdict(old)))
+        self.assertEqual({'query','controller_relation','target_controller','exclude_source'},set(old.to_dict()))
         self.assertEqual(old,AffectedPermanentSetSpec.from_dict(old.to_dict()))
     def test_unknown_or_incomplete_new_fields_and_target_scope_mismatches_reject(self):
         raw=Spec(Scope.CREATURES_AND_ATTACHED).to_dict()

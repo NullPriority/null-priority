@@ -13,13 +13,13 @@
 .deck-workspace-library-link { color: var(--accent); font-size: .82rem; text-underline-offset: .2em; }
 .deck-workspace-name-settings {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(10rem, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: .45rem .7rem;
   min-width: 0;
 }
 .deck-workspace-name-settings > label:first-child { grid-column: 1; grid-row: 1; }
 .deck-workspace-name-settings > label:nth-child(2) { grid-column: 2; grid-row: 1; }
-.deck-workspace-listing { grid-column: 3; grid-row: 1; }
+.deck-workspace-listing { grid-column: 4; grid-row: 1; }
 .deck-workspace-visibility { grid-column: 1; }
 .deck-workspace-visibility-desc { grid-column: 2 / -1; align-self: center; font-size: .76rem; color: var(--muted); }
 .deck-workspace-creator-note, .deck-workspace-name-settings > small { grid-column: 1 / -1; }
@@ -76,13 +76,13 @@
 }
 
 .deck-workspace-editing { display: grid; gap: .7rem; min-width: 0; border: 0; padding: 0; margin: 0; }
-.deck-workspace-content { display: grid; grid-template-columns: minmax(0, 3.3fr) minmax(13rem, 1fr); gap: .8rem; }
+.deck-workspace-content { display: grid; grid-template-columns: minmax(0, 1fr) clamp(12rem, 18vw, 16.5rem); gap: .8rem; align-items: start; }
 .deck-workspace-content[data-overview="false"] { grid-template-columns: minmax(0, 1fr); }
 .deck-workspace-content > * { min-width: 0; }
 .deck-workspace-view button[aria-pressed="true"],
 .deck-workspace-transfer button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .deck-workspace .deck-editor-body { min-width: 0; }
-.deck-workspace .deck-editor-list { max-block-size: 42rem; }
+.deck-workspace .deck-editor-list { max-block-size: min(42rem, 60vh); }
 .workspace-deck-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; align-items: center; gap: .25rem; }
 .workspace-row-actions { display: flex; align-items: center; gap: .25rem; }
 .workspace-row-artwork { min-block-size: 2.1rem; padding: .18rem .4rem; font-size: .68rem; }

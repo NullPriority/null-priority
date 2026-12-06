@@ -1,6 +1,6 @@
 .deck-printing-controls .deck-gallery-open { min-width: 0; width: fit-content; max-width: 100%; text-align: start; white-space: normal; }
 .deck-gallery {
-  width: min(58rem, calc(100% - 2rem));
+  width: min(76rem, calc(100% - 2rem));
   max-width: none;
   block-size: min(94dvh, 60rem);
   padding: 0;
@@ -11,9 +11,8 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-.deck-gallery[data-compact] { width: min(36rem, calc(100% - 2rem)); block-size: min(90dvh, 38rem); }
+.deck-gallery[data-compact] { width: min(58rem, calc(100% - 2rem)); block-size: min(90dvh, 38rem); }
 .deck-gallery[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
-.deck-gallery[open][data-comparing] { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
 .deck-gallery::backdrop { background: rgb(8 16 12 / 72%); }
 .deck-gallery-header, .deck-gallery-toolbar, .deck-gallery-footer {
   display: flex;
@@ -42,14 +41,37 @@
 .deck-gallery-header p { margin: .32rem 0 0; color: var(--muted); }
 .deck-gallery-toolbar { flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .deck-gallery-toolbar .deck-printing-language { margin: 0; }
-.deck-gallery-body {
+.deck-gallery-stage {
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(9rem, 15rem) minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
+}
+.deck-gallery[data-comparing] .deck-gallery-stage {
+  grid-template-columns: minmax(15rem, 23rem) minmax(0, 1fr);
+}
+.deck-gallery[data-comparing] .deck-gallery-tiles { --printing-columns: 3; }
+.deck-gallery-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
   overscroll-behavior: contain;
   padding: .65rem 1rem;
 }
+.deck-gallery-current {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: .85rem;
+  border-inline-end: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+.deck-gallery-current figure { min-width: 0; margin: 0; display: grid; gap: .4rem; }
+.deck-gallery-current figcaption { display: grid; gap: .2rem; overflow-wrap: anywhere; }
+.deck-gallery-current figcaption span { color: var(--muted); font-size: .8rem; }
+.deck-gallery-current-art { min-width: 0; aspect-ratio: 63 / 88; }
+.deck-gallery-current-art .deck-gallery-art { height: 100%; }
+.deck-gallery[data-comparing] .deck-gallery-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-items: start; }
 .deck-gallery-status { display: grid; gap: .5rem; justify-items: start; }
 .deck-gallery-tiles {
   --printing-columns: 4;
@@ -58,15 +80,16 @@
   padding: 0;
   display: grid;
   grid-template-columns: repeat(var(--printing-columns), minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-rows: auto;
   gap: .55rem;
 }
 .deck-gallery[data-compact] .deck-gallery-tiles { --printing-columns: 2; }
 .deck-gallery-tiles > li { min-width: 0; min-height: 0; }
-.deck-gallery-choice .deck-gallery-art { min-width: 0; min-height: 0; aspect-ratio: auto; }
+.deck-gallery-choice .deck-gallery-art { min-width: 0; min-height: 0; }
+.deck-gallery-art > .deck-custom-art, .deck-gallery-current-art > .deck-custom-art { width: 100%; height: 100%; }
 .deck-gallery .deck-gallery-choice {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
   gap: .4rem;
   align-content: start;
   width: 100%;
@@ -93,13 +116,8 @@
 .deck-gallery-choice-details > span, .deck-gallery-footer > span { color: var(--muted); font: .72rem/1.3 var(--mono); }
 .deck-gallery-footer { min-height: 3.2rem; padding-block: .48rem; border-top: 1px solid var(--line); }
 .deck-gallery-footer > span { text-align: center; }
-.deck-gallery-comparison { display: grid; gap: .55rem; padding: .55rem 1rem; border-bottom: 1px solid var(--line); }
-.deck-gallery-comparison-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
-.deck-gallery-comparison figure {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: .5rem;
+.deck-gallery-comparison { display: grid; gap: .55rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
+.deck-gallery-pair > figure {
   min-width: 0;
   padding: .4rem;
   margin: 0;
@@ -107,15 +125,18 @@
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
 }
-.deck-gallery-comparison figure > .deck-gallery-art { inline-size: clamp(3rem, 8vw, 5.25rem); }
-.deck-gallery-comparison figcaption { display: grid; flex: 1 1 5rem; gap: .22rem; min-width: 0; overflow-wrap: anywhere; }
-.deck-gallery-comparison figcaption span { color: var(--muted); font-size: .76rem; }
 .deck-gallery-comparison > button { justify-self: end; }
 @media (max-width: 620px) {
   .deck-gallery, .deck-gallery[data-compact] { width: calc(100% - 1rem); }
   .deck-gallery-header, .deck-gallery-toolbar, .deck-gallery-footer, .deck-gallery-body,
   .deck-gallery-comparison { padding-inline: .6rem; }
   .deck-gallery-tiles { --printing-columns: 2; gap: .35rem; }
+  .deck-gallery-stage, .deck-gallery[data-comparing] .deck-gallery-stage { grid-template-columns: minmax(0, 1fr); overflow: auto; align-content: start; }
+  .deck-gallery-body, .deck-gallery-current { overflow: visible; }
+  .deck-gallery-current { border-inline-end: 0; border-bottom: 1px solid var(--line); padding: .55rem; }
+  .deck-gallery-pair > figure { display: flex; align-items: center; gap: .65rem; }
+  .deck-gallery-pair :is(.deck-gallery-current-art, .deck-gallery-art) { inline-size: 3.8rem; flex: none; }
+  .deck-gallery[data-comparing] .deck-gallery-tiles { --printing-columns: 2; }
   .deck-gallery .deck-gallery-choice { gap: .2rem; padding: .25rem; }
   .deck-gallery-choice-details > strong { font-size: .75rem; }
   .deck-gallery-choice-details > span { font-size: .64rem; }
@@ -166,19 +187,4 @@
 .deck-gallery-set-options p { margin: .2rem 0; color: var(--muted); font-size: .76rem; }
 @media (max-width: 620px) {
   .deck-gallery-set-options { inset-inline-start: auto; inset-inline-end: 0; }
-}
-.deck-gallery-custom {
-  display: flex;
-  align-items: center;
-  padding: .6rem .8rem;
-  gap: .8rem;
-}
-.deck-gallery-custom-art {
-  flex: 0 0 4rem;
-}
-.deck-gallery-custom > div:last-child {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .55rem;
 }

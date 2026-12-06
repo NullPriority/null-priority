@@ -83,7 +83,10 @@ from .lobby_lifecycle import APPROVAL_REQUIRED
 from .room_deck_routes import register_room_deck_routes
 from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
-from .deck_artwork_routes import CodexArtworkPairing, load_reviewed_portrait_proofs, register_deck_artwork_routes
+from .deck_artwork import ArtworkStore
+from .deck_artwork_routes import (
+    CodexArtworkPairing, load_reviewed_portrait_proofs, maintain_unused_artwork, register_deck_artwork_routes,
+)
 from .match_artwork_routes import register_match_artwork_routes
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
 from .practice import practice_game_view
@@ -235,7 +238,7 @@ class ServerSettings:
         )
 
 
-def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> None:
+def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> ArtworkStore:
     storage = settings.database.with_name("deck-artwork.sqlite3")
     provider = None
     pairing = None
@@ -245,9 +248,10 @@ def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> None:
     elif settings.artwork_openai is not None:
         provider = OpenAIArtworkProvider(settings.artwork_openai)
     reviewed = load_reviewed_portrait_proofs(settings.artwork_reviewed_portraits) if settings.artwork_reviewed_portraits else frozenset()
-    register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
-                                 batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed)
+    store = register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
+                                         batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed)
     register_match_artwork_routes(app, storage)
+    return store
 
 
 def _source_build_id() -> str:
@@ -1231,6 +1235,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                     app.state.runtime = runtime
                     runtime.profile_metrics.start()
                     runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
+                    runtime.spawn(maintain_unused_artwork(artwork_store), name="artwork-retention")
                     runtime.spawn(runtime.recover_shortcut_reviews(), name="shortcut-review-recovery")
                     runtime.spawn(asyncio.to_thread(warm_game_list_availability, runtime.store),
                                   name="game-list-availability")
@@ -1295,7 +1300,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     register_game_deck_routes(app, editor_card_summary)
     register_game_response_time_routes(app)
     register_spectator_share_routes(app, editor_card_summary)
-    _register_artwork_routes(app, resolved)
+    artwork_store = _register_artwork_routes(app, resolved)
     register_account_routes(app, resolved)
     register_user_admin_routes(app)
     register_community_routes(app, resolved.game_root)

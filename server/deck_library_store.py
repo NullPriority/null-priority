@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager
+from datetime import datetime, timezone
 import json
 import sqlite3
 from typing import Any, TYPE_CHECKING
@@ -21,6 +22,52 @@ from .deck_follows import (
 from .deck_primers import DeckPrimer, active_revision_id, read_primer, visible_primer
 from .deck_tokens import project_saved_token_oracles
 from .store_errors import StoreForbidden, StoreNotFound
+
+
+def initialize_saved_deck_reviews(connection: sqlite3.Connection) -> None:
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS saved_deck_reviews (
+            review_id TEXT PRIMARY KEY,
+            deck_id TEXT NOT NULL REFERENCES decks(deck_id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL,
+            report_json TEXT NOT NULL
+        )
+    """)
+    connection.execute("""
+        CREATE INDEX IF NOT EXISTS saved_deck_reviews_by_revision
+        ON saved_deck_reviews(deck_id, created_at DESC, review_id DESC)
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS saved_deck_review_decisions (
+            review_id TEXT NOT NULL REFERENCES saved_deck_reviews(review_id) ON DELETE CASCADE,
+            package_no INTEGER NOT NULL,
+            decision TEXT NOT NULL CHECK(decision IN ('approved', 'rejected')),
+            PRIMARY KEY(review_id, package_no)
+        )
+    """)
+
+
+def _owned_review_revision(connection: sqlite3.Connection, guest_id: str, deck_id: str) -> None:
+    row = connection.execute(
+        "SELECT library_removed_at FROM decks WHERE owner_guest_id = ? AND deck_id = ?",
+        (guest_id, deck_id),
+    ).fetchone()
+    if row is None or (row["library_removed_at"] is not None and not active_revision_id(connection, deck_id)):
+        raise StoreNotFound("Saved deck not found")
+
+
+def _review_decisions(connection: sqlite3.Connection, review_id: str) -> dict[str, str]:
+    return {str(row["package_no"]): row["decision"] for row in connection.execute(
+        "SELECT package_no, decision FROM saved_deck_review_decisions WHERE review_id = ?", (review_id,),
+    )}
+
+
+def _saved_review(connection: sqlite3.Connection, review_id: str, deck_id: str) -> dict[str, Any]:
+    row = connection.execute("SELECT report_json FROM saved_deck_reviews WHERE review_id = ? AND deck_id = ?",
+                             (review_id, deck_id)).fetchone()
+    if row is None:
+        raise StoreNotFound("Saved review not found")
+    return json.loads(row["report_json"])
 
 
 class DeckLibraryStore:
@@ -155,3 +202,58 @@ class DeckLibraryStore:
                 ).fetchone()
                 primer = dict(saved) if saved else None
         return summary, DeckDefinition.from_dict(json.loads(row["definition_json"])), primer
+
+    def saved_deck_reviews(self, guest_id: str, deck_id: str, offset: int = 0) -> dict[str, Any]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            _owned_review_revision(connection, guest_id, deck_id)
+            rows = connection.execute(
+                """
+                SELECT review_id, created_at, report_json FROM saved_deck_reviews WHERE deck_id = ?
+                ORDER BY created_at DESC, review_id DESC LIMIT 6 OFFSET ?
+                """, (deck_id, offset),
+            ).fetchall()
+            reports = [{"id": row["review_id"], "revision": deck_id, "created_at": row["created_at"],
+                        "report": json.loads(row["report_json"]),
+                        "decisions": _review_decisions(connection, row["review_id"])} for row in rows[:5]]
+        return {"reviews": reports,
+                "next_offset": offset + 5 if len(rows) > 5 else None}
+
+    def save_deck_review(self, guest_id: str, deck_id: str, report: dict[str, Any]) -> dict[str, Any]:
+        review_id = uuid.uuid4().hex
+        created = datetime.now(timezone.utc).isoformat()
+        with self._connection(write=True) as connection:
+            _owned_review_revision(connection, guest_id, deck_id)
+            connection.execute(
+                "INSERT INTO saved_deck_reviews(review_id, deck_id, created_at, report_json) VALUES (?, ?, ?, ?)",
+                (review_id, deck_id, created, json.dumps(report, ensure_ascii=False, separators=(",", ":"))),
+            )
+        return {"id": review_id, "revision": deck_id, "created_at": created}
+
+    def decide_deck_review(self, guest_id: str, deck_id: str, review_id: str,
+                           package_no: int, decision: str | None) -> dict[str, str]:
+        with self._connection(write=True) as connection:
+            _owned_review_revision(connection, guest_id, deck_id)
+            report = _saved_review(connection, review_id, deck_id)
+            if package_no >= len(report["packages"]) or "cut_rows" not in report["packages"][package_no]:
+                raise StoreNotFound("This review suggestion is unavailable")
+            if decision is None:
+                connection.execute("DELETE FROM saved_deck_review_decisions WHERE review_id = ? AND package_no = ?",
+                                   (review_id, package_no))
+            else:
+                connection.execute("""
+                    INSERT INTO saved_deck_review_decisions(review_id, package_no, decision) VALUES (?, ?, ?)
+                    ON CONFLICT(review_id, package_no) DO UPDATE SET decision = excluded.decision
+                """, (review_id, package_no, decision))
+            return _review_decisions(connection, review_id)
+
+    def reviewed_deck_for_staging(self, guest_id: str, deck_id: str, review_id: str) -> tuple[DeckDefinition, dict, dict]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            row = connection.execute("""
+                SELECT definition_json FROM decks WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL
+            """, (deck_id, guest_id)).fetchone()
+            if row is None:
+                raise StoreNotFound("The reviewed revision is no longer the active saved deck")
+            return (DeckDefinition.from_dict(json.loads(row["definition_json"])), _saved_review(connection, review_id, deck_id),
+                    _review_decisions(connection, review_id))

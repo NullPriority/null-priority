@@ -89,6 +89,82 @@ class CodexLobbyTests(TestCase):
         self.assertEqual(pairing.parent, configured.project_parent)
         self.assertIsNone(CodexLobbySettings(configured.binary, configured.pairing_key).project_parent)
 
+    def test_deck_review_and_primer_jobs_run_independently_with_selected_settings(self):
+        runtime = self.app.state.runtime
+        with runtime.store._connection(write=True) as database:
+            owner = database.execute("SELECT guest_id FROM guest_sessions WHERE display_name=?", ("Host",)).fetchone()["guest_id"]
+            database.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
+                "test-deck-advice", "Deck advice", '["deck.codex_review", "deck.codex_primer"]',
+            ))
+            database.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)", (owner, "test-deck-advice"))
+        release = Event()
+        calls = []
+        primer = ("## Piloting\n\n" + "Play a land first. " * 1500 + "\n\n"
+                  "## Tutor targets\n\nNo tutors.\n\n"
+                  "## Card roles\n\n### Commander\n\n- Yargle and Multani wins with combat damage.\n\n"
+                  "### Lands\n\n- Swamp pays for early plays.")
+
+        def choose(**request):
+            calls.append(request)
+            assert release.wait(5)
+            if "review" in request["schema"]["properties"]:
+                result = {"brief": "Fixture review", "thesis": "Develop a board.", "findings": [], "packages": [],
+                          "engine": dict.fromkeys(("commander", "supply", "conversion", "replenishment", "support", "finish"),
+                                                  "Use the cards in the deck.")}
+                return {"review": json.dumps(result)}, str(uuid4())
+            return {"markdown": primer}, str(uuid4())
+
+        base = "/api/v1/me/deck-editor/codex/"
+        queue = {**self.host, "Prefer": "respond-async"}
+        body = {"name": "Deck advice fixture", "entries": [
+            {"name": "Yargle and Multani", "board": "commander", "quantity": 1},
+            {"name": "Swamp", "board": "mainboard", "quantity": 99},
+        ]}
+        settings = {"review": {"model": "gpt-6.2-sol", "reasoning_effort": "high"},
+                    "primer": {"model": "fixture-primer", "reasoning_effort": "medium"}}
+        models = self.provider.catalog() + [
+            {"id": "fixture-primer", "label": "Primer model", "reasoning_efforts": ["medium"], "ultrafast": False},
+        ]
+        with patch.object(self.provider, "choose", side_effect=choose), patch.object(self.provider, "catalog", return_value=models):
+            config = self.client.get(base + "models", headers=self.host).json()
+            self.assertEqual({"model": "gpt-6.2-sol", "reasoning_effort": "low"}, config["defaults"])
+            invalid = self.client.post(base + "primer", headers=self.host,
+                                       json={**body, "model": "fixture-primer", "reasoning_effort": "high"})
+            self.assertEqual(422, invalid.status_code, invalid.text)
+            jobs = []
+            try:
+                for purpose, choice in settings.items():
+                    response = self.client.post(base + purpose, headers=queue, json={**body, **choice})
+                    self.assertEqual(202, response.status_code, response.text)
+                    job = response.json()["job_id"]
+                    jobs.append({"job_id": job, "purpose": purpose})
+                    self.assertEqual(404, self.client.get(base + "jobs/" + job, headers=self.friend).status_code)
+                    self.assertEqual({"status": "pending"}, self.client.get(base + "jobs/" + job, headers=self.host).json())
+                    self.assertEqual(409, self.client.post(base + purpose, headers=queue, json=body).status_code)
+                    self.assertEqual(409, self.client.post(base + purpose, headers=self.host, json=body).status_code)
+                self.assertEqual({"jobs": jobs}, self.client.get(base + "jobs/active", headers=self.host).json())
+                self.assertEqual({"jobs": []}, self.client.get(base + "jobs/active", headers=self.friend).json())
+            finally:
+                release.set()
+            for item in jobs:
+                job, purpose = item["job_id"], item["purpose"]
+                deadline = monotonic() + 5
+                while (status := self.client.get(base + "jobs/" + job, headers=self.host).json())["status"] == "pending":
+                    self.assertLess(monotonic(), deadline)
+                    sleep(.02)
+                self.assertEqual("complete", status["status"])
+                self.assertIn("thesis" if purpose == "review" else "markdown", status["result"])
+                if purpose == "primer":
+                    self.assertEqual(primer, status["result"]["markdown"])
+            self.assertEqual({"jobs": []}, self.client.get(base + "jobs/active", headers=self.host).json())
+        self.assertNotEqual(jobs[0]["job_id"], jobs[1]["job_id"])
+        self.assertEqual(2, len(calls))
+        self.assertTrue(all(request["deck_task"] and request["background"] and request["thread_id"] is None for request in calls))
+        for request in calls:
+            purpose = "review" if "review" in request["schema"]["properties"] else "primer"
+            self.assertEqual(settings[purpose]["model"], request["model"])
+            self.assertEqual(settings[purpose]["reasoning_effort"], request["reasoning_effort"])
+
     def guest(self, name, tab):
         headers = {"X-Commander-Tab": tab}
         response = self.client.post("/api/v1/guests", headers=headers, json={"display_name": name})

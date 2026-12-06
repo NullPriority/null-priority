@@ -208,14 +208,15 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         self.replay(game, load=True)
 
     def test_omitting_the_other_equipment_subject_restores_the_material_static_residual(self):
-        existing = templates._modifier_subject
+        from quorune.compiler import runtime_templates
+        compile_modifier = runtime_templates.activation_cost_modifier_handler
 
-        def omit_other(head):
-            if head.casefold() == "equip abilities you activate of other equipment":
+        def omit_other(text, *, source_name):
+            if text.casefold().startswith("equip abilities you activate of other equipment"):
                 return None
-            return existing(head)
+            return compile_modifier(text, source_name=source_name)
 
-        with patch.object(templates, "_modifier_subject", side_effect=omit_other):
+        with patch.object(runtime_templates, "activation_cost_modifier_handler", side_effect=omit_other):
             card = self.db.lookup(WHIP, fuzzy=False)
             ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
             residual, = ir.material_residuals

@@ -996,7 +996,7 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   );
   await workspace.getByRole("button", { name: "Review import" }).click();
   await workspace.getByRole("button", { name: "Replace draft contents" }).click();
-  await workspace.getByText("Codex deck tools", { exact: true }).click();
+  await expect(workspace.getByRole("region", { name: "Codex deck tools", exact: true })).toBeVisible();
   const brief = workspace.getByLabel("Deck brief (optional)");
   await brief.fill("Keep the deck affordable and tutorless.");
   await workspace.getByRole("button", { name: "Review deck with Codex", exact: true }).click();
@@ -1072,4 +1072,139 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   await expect(workspace.getByRole("heading", { name: "Mulligans" })).toBeFocused();
   await page.goto("/#/decks/" + id);
   await expect(page.getByRole("region", { name: "Primer text" }).getByText("Keep", { exact: true })).toBeVisible();
+});
+
+test("@browser-lifecycle reviews a Commander proposal and stages only approved saved suggestions", async ({ page }) => {
+  const commander = { name: "Krenko, Tin Street Kingpin", quantity: 1, board: "commander", tags: ["role:engine"] };
+  const land = { name: "Mountain", quantity: 98, board: "mainboard", tags: ["role:mana"] };
+  const signet = { name: "Arcane Signet", quantity: 1, board: "mainboard", tags: ["role:ramp"] };
+  const ring = { name: "Sol Ring", quantity: 1, board: "mainboard", tags: [] };
+  const report = {
+    thesis: "Turn Krenko's attacks into a Goblin board.", brief: "Straightforward Goblins",
+    engine: { commander: "Krenko", supply: "Land", conversion: "Attack", replenishment: "Untap",
+      support: "Mana", finish: "Combat" },
+    findings: [], packages: [{ title: "Accelerate Krenko", adds: [ring], cuts: [signet], cut_rows: [{ row: 2, quantity: 1 }],
+      job: "Ramp", required_state: "A red source", first_return: "Two colorless mana", alternative: "Keep the Signet",
+      tradeoff: "Lose fixing", confidence: "conditional", oracle: {} }], skipped_packages: [], proposed_entries: [commander, land, ring],
+    validation: { oracle_updated_at: null, starting_count: 100, issues: [] },
+    deck_tags: ["archetype:tokens"], row_tags: [{ row: 2, name: signet.name, tags: ["role:ramp"] }],
+  };
+  await page.route("**/api/v1/me/deck-editor/codex", (route) => route.fulfill({ json: { review: true, primer: true } }));
+  await page.route("**/api/v1/me/deck-editor/codex/build", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ commander: commander.name, brief: "Straightforward Goblins" });
+    return route.fulfill({ json: {
+      deck: { name: "Goblin march", commanders: [commander.name], entries: [commander, land, signet], metadata: { format: "commander" } },
+      plan: "Develop mana and attack with Krenko.", deck_tags: ["archetype:tokens"], card_details: {},
+    } });
+  });
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  let review: { id: string; revision: string; created_at: string; report: typeof report } | undefined;
+  let decision: "approved" | "rejected" | null = null;
+  let releaseReview = false;
+  let releasePrimer = false;
+  const reviewJob = "4".repeat(32);
+  const primerJob = "5".repeat(32);
+  await page.route("**/api/v1/me/deck-editor/codex/models", (route) => route.fulfill({ json: {
+    models: [
+      { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["medium", "high"] },
+      { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", reasoning_efforts: ["medium", "xhigh"] },
+    ],
+    defaults: { model: "gpt-6.2-sol", reasoning_effort: "medium" },
+  } }));
+  await page.route("**/api/v1/me/deck-editor/codex/jobs/active", (route) => route.fulfill({ json:
+    { jobs: review && !releaseReview ? [{ job_id: reviewJob, purpose: "review" }] : [] },
+  }));
+  await page.route("**/api/v1/me/decks/*/reviews?*", (route) => route.fulfill({ json: {
+    reviews: review && releaseReview ? [{ ...review, decisions: decision ? { "0": decision } : {} }] : [], next_offset: null,
+  } }));
+  await page.route("**/api/v1/me/deck-editor/codex/review", (route) => {
+    const request = route.request().postDataJSON();
+    expect(request.review_revision).toBe(request.previous_id);
+    expect(request).toMatchObject({ model: "gpt-6.2-astra", reasoning_effort: "xhigh" });
+    expect(route.request().headers()["prefer"]).toBe("respond-async");
+    review = { id: "8".repeat(32), revision: request.review_revision, created_at: "2026-12-05T12:00:00Z", report };
+    return route.fulfill({ status: 202, json: { job_id: reviewJob } });
+  });
+  await page.route("**/api/v1/me/deck-editor/codex/jobs/" + reviewJob, (route) => {
+    if (!releaseReview || !review) return route.fulfill({ json: { status: "pending" } });
+    const { report: _, ...identity } = review;
+    return route.fulfill({ json: { status: "complete", result: { ...report, saved_review: identity } } });
+  });
+  await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => {
+    expect(route.request().headers()["prefer"]).toBe("respond-async");
+    expect(route.request().postDataJSON()).toMatchObject({ model: "gpt-6.2-sol", reasoning_effort: "high" });
+    return route.fulfill({ status: 202, json: { job_id: primerJob } });
+  });
+  await page.route("**/api/v1/me/deck-editor/codex/jobs/" + primerJob, (route) => {
+    return route.fulfill({ json: releasePrimer
+      ? { status: "complete", result: { markdown: "## Mulligans\n\nKeep an early play." } }
+      : { status: "pending" } });
+  });
+  await page.route("**/api/v1/me/decks/*/reviews/*/decision", (route) => {
+    expect(route.request().postDataJSON().package).toBe(0);
+    decision = route.request().postDataJSON().decision;
+    return route.fulfill({ json: { decisions: decision ? { "0": decision } : {} } });
+  });
+  await page.route("**/api/v1/me/decks/*/reviews/*/proposal", (route) => {
+    expect(decision).toBe("approved");
+    return route.fulfill({ json: { entries: [commander, land, ring], card_details: {} } });
+  });
+  await page.goto("/#/decks/new");
+  await page.getByTestId("display-name").fill("Revision proposal reviewer");
+  await page.getByTestId("create-guest").click();
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  const builder = workspace.getByRole("region", { name: "Build a Commander deck" });
+  await builder.getByRole("textbox", { name: "Commander", exact: true }).fill(commander.name);
+  await builder.getByLabel("What should the deck do?").fill("Straightforward Goblins");
+  await builder.getByRole("button", { name: "Generate deck proposal" }).click();
+  const proposal = workspace.getByRole("region", { name: "Proposed Commander deck" });
+  await expect(proposal.getByText("100 / 100 cards selected")).toBeVisible();
+  await expect(workspace.getByLabel("Deck name", { exact: true })).not.toHaveValue("Goblin march");
+  await proposal.getByRole("button", { name: "Use selected cards in draft" }).click();
+  await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue("Goblin march");
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
+  const reviewModel = workspace.getByRole("combobox", { name: "Review model" });
+  const reviewThought = workspace.getByRole("combobox", { name: "Review thought level" });
+  const primerThought = workspace.getByRole("combobox", { name: "Primer thought level" });
+  await expect(reviewModel).toHaveValue("gpt-6.2-sol");
+  await expect(reviewThought).toHaveValue("medium");
+  await reviewModel.selectOption("gpt-6.2-astra");
+  await reviewThought.selectOption("xhigh");
+  await primerThought.selectOption("high");
+  if (process.env.QUORUNE_REVIEW_VISUAL_DIR) {
+    await mkdir(process.env.QUORUNE_REVIEW_VISUAL_DIR, { recursive: true });
+    await workspace.getByRole("region", { name: "Codex deck tools" }).screenshot({
+      path: path.join(process.env.QUORUNE_REVIEW_VISUAL_DIR, "Codex review and primer settings.png"),
+    });
+  }
+  const queued = page.waitForResponse((response) => response.url().endsWith("/codex/review") && response.status() === 202);
+  await workspace.getByRole("button", { name: "Review deck with Codex" }).click();
+  await queued;
+  await expect(workspace.getByRole("button", { name: "Generate primer draft" })).toBeEnabled();
+  await page.reload();
+  await expect(workspace.getByRole("button", { name: "Reviewing deck…" })).toBeDisabled();
+  await expect(reviewModel).toHaveValue("gpt-6.2-astra");
+  await expect(primerThought).toHaveValue("high");
+  await workspace.getByRole("button", { name: "Generate primer draft" }).click();
+  await expect(workspace.getByRole("button", { name: "Generating primer…" })).toBeDisabled();
+  releaseReview = true;
+  const reviews = workspace.getByRole("region", { name: "Deck reviews · Revision 1" });
+  await expect(reviews.getByRole("button", { name: "Stage approved changes" })).toBeDisabled();
+  await expect(workspace.getByRole("button", { name: "Review deck with Codex" })).toBeEnabled();
+  await expect(workspace.getByRole("button", { name: "Generating primer…" })).toBeDisabled();
+  releasePrimer = true;
+  await expect(workspace.getByRole("button", { name: "Open generated primer in editor" })).toBeVisible();
+  await reviews.getByRole("button", { name: "Reject suggestion" }).click();
+  await expect(reviews.getByRole("button", { name: "Reject suggestion" })).toHaveAttribute("aria-pressed", "true");
+  await reviews.getByRole("button", { name: "Approve suggestion" }).click();
+  await expect(reviews.getByRole("button", { name: "Approve suggestion" })).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(reviews.getByRole("button", { name: "Approve suggestion" })).toHaveAttribute("aria-pressed", "true");
+  await reviews.getByRole("button", { name: "Stage approved changes (1)" }).click();
+  const editor = workspace.getByRole("region", { name: "Visual deck editor" });
+  await expect(editor.getByRole("button", { name: /copies Sol Ring Mainboard/ })).toBeVisible();
+  await expect(editor.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toHaveCount(0);
+  await expect(workspace.getByText(/Unsaved changes/, { exact: false }).first()).toBeVisible();
 });

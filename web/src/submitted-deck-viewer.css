@@ -4,7 +4,7 @@
 }
 .library-pile-group {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 1.75rem;
+  grid-template-columns: minmax(0, 1fr) 1.75rem auto;
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -25,6 +25,8 @@
   color: var(--accent);
 }
 .submitted-deck-open svg { inline-size: 1.1rem; }
+.submitted-deck-open.submitted-primer-open { padding-inline: .35rem; font-size: .68rem; }
+.submitted-deck-content > .submitted-deck-display { margin-block: .55rem; }
 .submitted-deck-open:is(:hover, :focus-visible) { background: var(--surface-raised); }
 .submitted-deck-actions, .submitted-deck-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
 .submitted-deck-filters { align-items: start; margin-bottom: .75rem; }

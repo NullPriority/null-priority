@@ -99,6 +99,49 @@ function requestJson<T>(
   return request<T>(path, { method, body: JSON.stringify(payload), ...init });
 }
 
+async function waitForDeckAdvice<T>(jobId: string, signal?: AbortSignal): Promise<T> {
+  const path = "/api/v1/me/deck-editor/codex/jobs/" + encodeURIComponent(jobId);
+  while (true) {
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => {
+        window.clearTimeout(timer);
+        reject(signal?.reason);
+      };
+      const timer = window.setTimeout(() => {
+        signal?.removeEventListener("abort", abort);
+        resolve();
+      }, 1500);
+      signal?.addEventListener("abort", abort, { once: true });
+    });
+    const result = await request<{ status: "pending" } | { status: "complete"; result: T }>(
+      path, { signal, cache: "no-store" },
+    );
+    if (result.status === "complete") return result.result;
+  }
+}
+
+async function requestDeckAdvice<T>(purpose: "review" | "primer", draft: CodexDeckInput, signal?: AbortSignal): Promise<T> {
+  const response = await requestJson<T | { job_id: string }>(
+    "/api/v1/me/deck-editor/codex/" + purpose, "POST", draft, { signal, headers: { Prefer: "respond-async" } },
+  );
+  return typeof response === "object" && response !== null && "job_id" in response && typeof response.job_id === "string"
+    ? waitForDeckAdvice<T>(response.job_id, signal)
+    : response as T;
+}
+
+export async function downloadDeckArtworkArchive(path: string) {
+  const response = await fetch(path, { credentials: "include", cache: "no-store", headers: { "X-Commander-Tab": browserTabId() } });
+  if (!response.ok) throw new ApiError("Could not download this deck’s artwork.", response.status, null);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = /filename="?(deck-artwork-[0-9a-f]{32}\.zip)/i.exec(response.headers.get("content-disposition") ?? "")?.[1]
+    ?? "deck-artwork.zip";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 export type ClipAudience = "self" | "table" | "public_preview";
 export type ReplayChapter = {
   id: string; label: string; kind: "turn" | "stack" | "bookmark";
@@ -213,6 +256,7 @@ export type DeckPublication = { kind: "curated" | "challenge"; note: string };
 export type DeckBracket = 1 | 2 | 3 | 4 | 5;
 export type DeckTileData = {
   id: string; name: string; commanders: string[]; bracket?: DeckBracket | null;
+  format?: string;
   commander_art?: { name: string; cid: string }[]; creator?: string;
 };
 
@@ -314,14 +358,33 @@ export type ReviewPackage = {
   title: string; cuts: EditableDeckEntry[]; adds: EditableDeckEntry[];
   job: string; required_state: string; first_return: string; alternative: string; tradeoff: string;
   confidence: ReviewConfidence; oracle: Record<string, ReviewOracle>;
+  cut_rows?: { row: number; quantity: number }[];
 };
 export type CodexDeckReview = {
   brief: string; thesis: string; engine: ReviewEngine; findings: ReviewFinding[];
   packages: ReviewPackage[]; skipped_packages: { title: string; reason: string }[];
   proposed_entries: EditableDeckEntry[] | null;
   validation: { oracle_updated_at: string | null; starting_count: number; issues: string[] };
+  deck_tags?: string[];
+  row_tags?: ReviewRowTags[];
+  win_lines?: { title: string; cards: string[]; prerequisite: string; outcome: string; interruption: string }[];
+  saved_review?: DeckReviewIdentity;
 };
-type CodexDeckInput = WorkspaceDeckInput & { brief?: string };
+export type ReviewRowTags = { row: number; name: string; tags: string[] };
+type DeckReviewIdentity = { id: string; revision: string; created_at: string };
+export type ReviewDecision = "approved" | "rejected";
+export type SavedDeckReview = DeckReviewIdentity & { report: CodexDeckReview; decisions?: Record<string, ReviewDecision> };
+export type DeckBuildProposal = { deck: WorkspaceDeck; plan: string; deck_tags: string[]; card_details: Record<string, DeckCardSummary> };
+export type StagedDeckReview = { entries: EditableDeckEntry[]; card_details: Record<string, DeckCardSummary> };
+export type DeckAdvicePurpose = "review" | "primer";
+export type DeckAdviceSettings = { model: string; reasoning_effort: string };
+export type DeckAdviceModels = {
+  models: { id: string; label: string; reasoning_efforts: string[] }[];
+  defaults: DeckAdviceSettings | null;
+};
+type CodexDeckInput = WorkspaceDeckInput & Partial<DeckAdviceSettings> & {
+  brief?: string; review_revision?: string; replacement_row?: number;
+};
 export type WorkspaceDeckCheck = {
   issues: string[];
   legality_issues: { message: string; confirmable: boolean }[];
@@ -758,10 +821,29 @@ export const api = {
     request<{ primers: OpposingDeckPrimer[] }>(`/api/v1/games/${encodeURIComponent(gameId)}/deck-primers`, { signal, cache: "no-store" }),
   deckCodexAccess: (signal?: AbortSignal) =>
     request<{ review: boolean; primer: boolean }>("/api/v1/me/deck-editor/codex", { signal, cache: "no-store" }),
+  savedDeckReviews: (deckId: string, offset: number, signal?: AbortSignal) =>
+    request<{ reviews: SavedDeckReview[]; next_offset: number | null }>(
+      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews?offset=${offset}`, { signal, cache: "no-store" }),
+  decideDeckReview: (deckId: string, reviewId: string, index: number, decision: ReviewDecision | null) =>
+    requestJson<{ decisions: Record<string, ReviewDecision> }>(
+      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/decision`,
+      "PUT", { package: index, decision }),
+  stageDeckReview: (deckId: string, reviewId: string) =>
+    requestJson<StagedDeckReview>(
+      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/proposal`, "POST", {}),
+  buildCommanderDeck: (input: { commander: string; brief: string; bracket: DeckBracket | null }, signal?: AbortSignal) =>
+    requestJson<DeckBuildProposal>("/api/v1/me/deck-editor/codex/build", "POST", input, { signal }),
+  activeDeckAdvice: (signal?: AbortSignal) =>
+    request<{ jobs: { job_id: string; purpose: DeckAdvicePurpose }[] }>(
+      "/api/v1/me/deck-editor/codex/jobs/active", { signal, cache: "no-store" },
+    ),
+  deckAdviceModels: (signal?: AbortSignal) =>
+    request<DeckAdviceModels>("/api/v1/me/deck-editor/codex/models", { signal, cache: "no-store" }),
+  waitForDeckAdvice,
   requestDeckReview: (draft: CodexDeckInput, signal?: AbortSignal) =>
-    requestJson<CodexDeckReview>("/api/v1/me/deck-editor/codex/review", "POST", draft, { signal }),
+    requestDeckAdvice<CodexDeckReview>("review", draft, signal),
   generateDeckPrimer: (draft: CodexDeckInput, signal?: AbortSignal) =>
-    requestJson<{ markdown: string }>("/api/v1/me/deck-editor/codex/primer", "POST", draft, { signal }),
+    requestDeckAdvice<{ markdown: string }>("primer", draft, signal),
   previewDeckImport: (body: { name: string; text?: string; source_url?: string;
     entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => requestJson<{
     deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>;

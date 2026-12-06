@@ -22,3 +22,27 @@
   max-inline-size: 75ch;
   white-space: pre-wrap;
 }
+
+.artwork-template-lab {
+  padding: .85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.artwork-template-lab > summary { cursor: pointer; font-weight: 700; }
+.artwork-template-lab > p { color: var(--muted); }
+.artwork-template-samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
+.artwork-template-samples figure { min-width: 0; margin: 0; display: grid; align-content: start; gap: .45rem; }
+.artwork-template-samples figcaption { display: grid; gap: .3rem; }
+.artwork-template-samples figcaption small { color: var(--muted); font-size: .76rem; }
+.artwork-template-samples img { display: block; inline-size: 100%; aspect-ratio: 63 / 88; object-fit: contain; }
+.artwork-template-samples button { justify-self: start; }
+.artwork-prompt-combine {
+  min-width: 0;
+  margin-top: 1rem;
+}
+.artwork-template-fields { display: flex; flex-wrap: wrap; gap: .55rem; margin-bottom: .6rem; }
+.artwork-template-fields label { flex: 1 1 9rem; }
+@media (max-width: 36rem) {
+  .artwork-template-samples { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+  .artwork-template-samples button { padding-inline: .35rem; }
+}

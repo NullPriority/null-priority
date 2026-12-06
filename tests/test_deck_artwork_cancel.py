@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import base64
+import io
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import socket
 import struct
 from tempfile import TemporaryDirectory
 from threading import Event
+from time import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 import zlib
+from zipfile import ZipFile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -66,6 +70,110 @@ class _CooperativeImages:
 class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_complete_card_printing_reference_is_pinned_and_reused_on_retry(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Original printing artist")
+        deck = DeckDefinition("Printing reference", [DeckEntry.from_dict({
+            "name": "Forest", "printing": {"set_code": "m21", "collector_number": "274"},
+        })], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        original = self.root / "original.png"
+        original.write_bytes(_RETAINED)
+        cache = SimpleNamespace(get=AsyncMock(return_value=(original, "image/png")))
+        provider = SimpleNamespace(generate_full_card=Mock(), edit_full_card=Mock(return_value=_GENERATED))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = cache
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            art = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        art.theme(key, "Complete card style: Ink and geometric frame.")
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        route = f"/api/v1/me/decks/{saved['id']}/artwork"
+        oracle = catalog.lookup("Forest", fuzzy=False).oracle_id
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            response = client.post(route + "/candidates/generate", headers=auth, json={
+                "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card", "use_original_printing": True,
+            })
+            self.assertEqual(202, response.status_code, response.text)
+            candidate = response.json()["candidate"]
+            self.assertEqual((True, _RETAINED), art.printing_reference(key, candidate))
+            self.assertEqual(_GENERATED, art.image(key, candidate).png)
+            self.assertEqual(_RETAINED, provider.edit_full_card.call_args.kwargs["image"])
+            self.assertIn("Title: Forest", provider.edit_full_card.call_args.kwargs["prompt"])
+            self.assertIn("Ink and geometric frame", provider.edit_full_card.call_args.kwargs["prompt"])
+            cache.get.assert_awaited_once_with(oracle, face=0, size="png", printing=deck.entries[0].printing)
+            original.write_bytes(_GENERATED)
+            retry = client.post(route + f"/candidates/{candidate}/retry", headers=auth, json={"deck_revision": key.digest})
+            self.assertEqual(202, retry.status_code, retry.text)
+            self.assertEqual(_RETAINED, provider.edit_full_card.call_args.kwargs["image"])
+            self.assertEqual(2, provider.edit_full_card.call_count)
+            self.assertEqual(1, cache.get.await_count)
+            provider.generate_full_card.assert_not_called()
+
+    def test_storage_retention_preserves_revisions_holds_and_other_owners(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artwork Owner")
+        _, other_token = store.create_guest("Other Player")
+        deck = DeckDefinition("Brass / Observatory", [DeckEntry("Forest")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3")
+        client = self.enterContext(TestClient(app))
+        path = f"/api/v1/me/decks/{saved['id']}/artwork"
+        auth = {"Authorization": f"Bearer {token}"}
+        outsider = {"Authorization": f"Bearer {other_token}"}
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        retained = artwork.add_upload(key, forest, 0, _RETAINED)
+        artwork.review(key, retained, True)
+        revision = artwork.create_revision(key, "Approved set", [retained])
+        artwork.select_revision(key, revision)
+        shared_bytes = artwork.add_upload(key, forest, 0, _RETAINED)
+        expired = artwork.add_upload(key, forest, 0, _GENERATED)
+        kept = artwork.add_upload(key, forest, 0, _png(b"\x11\x22\x33"))
+        removable = artwork.add_upload(key, forest, 0, _png(b"\x12\x24\x36"))
+        now = int(time())
+        cutoff = now - 91 * 24 * 60 * 60
+        with artwork.connection(write=True) as connection:
+            connection.execute("UPDATE art_candidate_activity SET touched=? WHERE candidate<>?", (cutoff, removable))
+        self.assertEqual(404, client.get(path + "/storage", headers=outsider).status_code)
+        hold = client.put(path + f"/storage/candidates/{kept}", headers=auth,
+                          json={"deck_revision": key.digest, "keep": True})
+        self.assertEqual(200, hold.status_code, hold.text)
+        archive = client.get(path + "/storage/archive", headers=auth)
+        self.assertEqual(200, archive.status_code, archive.text[:250] if archive.status_code != 200 else "")
+        with ZipFile(io.BytesIO(archive.content)) as bundle:
+            root = f"artwork-owner--{owner['guest_id'][:8]}/brass-observatory--{saved['id']}"
+            manifest = json.loads(bundle.read(root + "/manifest.json"))
+            self.assertEqual(revision, manifest["selected_revision"])
+            self.assertEqual(4, len([name for name in bundle.namelist() if name.endswith(".png")]))
+        self.assertEqual(404, client.get(path + "/storage/archive", headers=outsider).status_code)
+        self.assertEqual(1, artwork.sweep_unused(now))
+        with artwork.connection() as connection:
+            self.assertIsNone(connection.execute("SELECT 1 FROM art_candidates WHERE id=?", (expired,)).fetchone())
+        self.assertEqual(_RETAINED, artwork.image(key, revision, face=(forest, 0)).png)
+        self.assertEqual(_RETAINED, artwork.image(key, shared_bytes).png)
+        rows = {row["id"]: row for row in client.get(path + "/storage", headers=auth).json()["unused"]}
+        self.assertIsNone(rows[kept]["expires_at"])
+        self.assertNotIn(retained, rows)
+        refused = client.post(path + "/storage/remove-unused", headers=auth,
+                              json={"deck_revision": key.digest, "candidates": [kept, removable]})
+        self.assertEqual(409, refused.status_code, refused.text)
+        removed = client.post(path + "/storage/remove-unused", headers=auth,
+                              json={"deck_revision": key.digest, "candidates": [removable]})
+        self.assertEqual({"removed": 1}, removed.json())
 
     def test_owner_cancels_active_face_and_resumes_with_sample_and_completed_images(self):
         provider = _CooperativeImages()

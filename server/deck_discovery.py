@@ -37,11 +37,13 @@ def library_publication(preflight: dict[str, Any]) -> DeckPublicationEdit | None
 
 def library_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
     preflight = json.loads(row["preflight_json"])
+    definition = json.loads(row["definition_json"])
     draft = preflight.get("library_draft")
     publication = library_publication(preflight) if draft is not None else None
     return {
         "id": row["deck_id"], "name": row["name"],
-        "commanders": json.loads(row["definition_json"]).get("commanders", []),
+        "commanders": definition.get("commanders", []),
+        **({"format": value} if isinstance(value := (definition.get("metadata") or {}).get("format"), str) else {}),
         "public": bool(row["library_public"]),
         **({"bracket": preflight["library_bracket"]} if "library_bracket" in preflight else {}),
         **({"draft": draft} if draft is not None else {}),
@@ -133,6 +135,7 @@ def list_public_decks(
     rows = connection.execute(
         f"""
         SELECT deck_id, name, json_extract(definition_json, '$.commanders') AS commanders,
+               json_extract(definition_json, '$.metadata.format') AS format,
                json_extract(preflight_json, '$.library_publication.kind') AS publication_kind,
                json_extract(preflight_json, '$.library_bracket') AS bracket,
                g.display_name AS creator
@@ -155,6 +158,7 @@ def list_public_decks(
             {
                 "id": row["deck_id"], "name": row["name"], "commanders": json.loads(row["commanders"])[:4],
                 "creator": row["creator"], "bracket": row["bracket"],
+                **({"format": row["format"]} if isinstance(row["format"], str) else {}),
                 **({"publication_kind": row["publication_kind"]}
                    if row["publication_kind"] in ("curated", "challenge") else {}),
             }
@@ -214,7 +218,9 @@ def public_deck_definition(row: sqlite3.Row) -> DeckDefinition:
                   token_oracle_id=entry.token_oracle_id)
         for entry in original.entries
     ]
-    return DeckDefinition(original.name, entries, list(original.commanders))
+    format_name = original.metadata.get("format")
+    return DeckDefinition(original.name, entries, list(original.commanders),
+                          metadata={"format": format_name} if isinstance(format_name, str) else {})
 
 
 def public_deck_details(row: sqlite3.Row) -> dict[str, Any]:
@@ -224,6 +230,7 @@ def public_deck_details(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["deck_id"],
         "name": deck.name,
         "commanders": deck.commanders,
+        **deck.metadata,
         "saved_at": row["created_at"],
         **({"publication": publication} if publication is not None else {}),
         "entries": [
@@ -250,6 +257,7 @@ def export_public_deck(connection: sqlite3.Connection, deck_id: str) -> bytes | 
             "name": deck.name,
             "commanders": deck.commanders,
             "entries": [entry.to_dict() for entry in deck.entries],
+            **({"metadata": deck.metadata} if deck.metadata else {}),
         },
     }
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "backslashreplace") + b"\n"

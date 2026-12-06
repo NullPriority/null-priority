@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS art_deck_batch_faces (
   state TEXT NOT NULL DEFAULT 'waiting', attempts INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (batch, position), UNIQUE(batch, oracle, face)
 );
+CREATE INDEX IF NOT EXISTS art_deck_batch_faces_candidate ON art_deck_batch_faces(candidate);
 CREATE TABLE IF NOT EXISTS art_deck_batch_cancellations (
   batch TEXT PRIMARY KEY REFERENCES art_deck_batches(id) ON DELETE CASCADE
 );

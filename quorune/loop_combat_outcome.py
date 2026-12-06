@@ -92,10 +92,14 @@ def public_combat_cycle_outcome(
     history, latest = before.turn_history, after.turn_history
     if history is None or latest is None:
         return None
+    expected_phases = None if history.combat_phase_history_version is None else history.combat_phases_begun + 1
+    if latest.combat_phases_begun != expected_phases:
+        return None
     appended = latest.events[len(history.events):]
     if (not appended or any(fact.kind not in _REPEATABLE_FACTS for fact in appended)
             or history.events[-len(appended):] != appended
-            or replace(latest, events=latest.events[:len(history.events)]) != history):
+            or replace(latest, events=latest.events[:len(history.events)],
+                       combat_phases_begun=history.combat_phases_begun) != history):
         return None
 
     public = public_effect_events(after.events[len(before.events):], COMBAT_CYCLE_EVENTS)

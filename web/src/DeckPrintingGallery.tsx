@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, type DeckPrinting, type DeckPrintingPage, type DeckPrintingSet } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
@@ -90,7 +90,7 @@ function PrintingSetMenu({ name, tokenOracleId, otherLanguages, selected, choice
 
 export function DeckPrintingGallery({
   name, cid, current, options, pending, error, page, otherLanguages, setCode, tokenOracleId, onSet, onLanguages, onPage, onRetry, onSelect,
-  custom, customName, onManageArtwork, onPreviewArtwork,
+  custom, customName, customActive, alternates = [], onIntent, onManageArtwork, onPreviewArtwork, onUseOriginal,
 }: {
   name: string;
   cid?: string;
@@ -109,17 +109,25 @@ export function DeckPrintingGallery({
   onSelect: (printing: DeckPrinting | undefined) => void;
   custom?: ReactNode;
   customName?: string;
+  customActive?: boolean;
+  alternates?: { id: string; name: string; artwork: ReactNode; onChoose: () => Promise<void> }[];
+  onIntent?: () => void;
   onManageArtwork?: () => void;
   onPreviewArtwork?: () => void;
+  onUseOriginal?: () => Promise<void>;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const scrollRegion = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [comparison, setComparison] = useState<PrintingChoice>();
+  const [finish, setFinish] = useState<string>();
+  const [customChoice, setCustomChoice] = useState<typeof alternates[number]>();
+  const [applying, setApplying] = useState(false);
+  const [applyProblem, setApplyProblem] = useState("");
   // A previous catalog page opens at its final group once its size is known.
   const [group, setGroup] = useState(0);
   const printings = options?.printings ?? [];
@@ -133,7 +141,8 @@ export function DeckPrintingGallery({
   const currentLabel = printingLabel({ printing: current ?? {} }) || (current ? "Manual printing" : "Default printing");
   const canPrevious = !pending && (currentGroup > 0 || page > 1);
   const canNext = Boolean(options && (currentGroup < groups - 1 || options.has_more));
-  const comparedPrinting = comparison ? printingWithFinish(current, comparison) : undefined;
+  const comparedPrinting = comparison ? printingWithFinish(finish ? { ...current, finish } : current, comparison) : undefined;
+  const currentArtwork = customActive && custom ? custom : <PrintingArt name={name} cid={cid} printing={current ?? {}} />;
 
   function go(direction: -1 | 1) {
     const next = currentGroup + direction;
@@ -143,74 +152,92 @@ export function DeckPrintingGallery({
       setGroup(direction < 0 ? -1 : 0);
       onPage(page + direction);
     }
+    results.current?.scrollTo({ top: 0 });
     heading.current?.focus({ preventScroll: true });
   }
 
-  const pageFromWheel = useEffectEvent((direction: -1 | 1) => {
-    if ((direction < 0 && canPrevious) || (direction > 0 && canNext)) go(direction);
-  });
-
-  useEffect(() => {
-    const region = scrollRegion.current;
-    if (!open || !region) return;
-    let lastEvent = -Infinity;
-    let travelled = 0;
-    let turnedPage = false;
-    function wheel(event: WheelEvent) {
-      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+  function galleryKeys(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.altKey || event.metaKey || event.ctrlKey || !(event.target instanceof HTMLElement)
+      || event.target.closest("input, select, textarea, summary")) return;
+    if (event.key === "PageUp" || event.key === "PageDown") {
       event.preventDefault();
-      if (event.timeStamp - lastEvent > 180) {
-        travelled = 0;
-        turnedPage = false;
-      }
-      lastEvent = event.timeStamp;
-      if (turnedPage) return;
-      travelled += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 60 : 1);
-      if (Math.abs(travelled) < 28) return;
-      turnedPage = true;
-      pageFromWheel(travelled < 0 ? -1 : 1);
+      if (event.key === "PageUp" && canPrevious) go(-1);
+      if (event.key === "PageDown" && canNext) go(1);
+      return;
     }
-    region.addEventListener("wheel", wheel, { passive: false });
-    return () => region.removeEventListener("wheel", wheel);
-  }, [open]);
+    const buttons = Array.from(results.current?.querySelectorAll<HTMLButtonElement>(".deck-gallery-choice") ?? []);
+    const focused = event.target.closest<HTMLButtonElement>(".deck-gallery-choice");
+    const pos = focused ? buttons.indexOf(focused) : -1;
+    const grid = results.current?.querySelector<HTMLElement>(".deck-gallery-tiles");
+    const columns = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length : 1;
+    const offsets: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns };
+    const delta = offsets[event.key];
+    if (delta === undefined || !buttons.length) return;
+    if (!focused && event.target !== heading.current) return;
+    event.preventDefault();
+    buttons[pos < 0 ? 0 : Math.max(0, Math.min(buttons.length - 1, pos + delta))]?.focus();
+  }
 
   function choose(choice?: PrintingChoice) {
     if (!choice) {
       onSelect(undefined);
-    } else if (!samePrinting(current, choice.printing)) {
-      onSelect(printingWithFinish(current, choice));
+    } else {
+      onSelect(printingWithFinish(finish ? { ...current, finish } : current, choice));
     }
     dialog.current?.close();
   }
 
   function openGallery() {
+    onIntent?.();
     setGroup(0);
     setComparing(false);
     setComparison(undefined);
+    setFinish(undefined);
+    setCustomChoice(undefined);
+    setApplyProblem("");
     onPage(1);
     setOpen(true);
     dialog.current?.showModal();
     heading.current?.focus({ preventScroll: true });
   }
 
+  async function applyArtwork(operation: () => Promise<void>) {
+    setApplying(true);
+    setApplyProblem("");
+    try { await operation(); dialog.current?.close(); }
+    catch (error) { setApplyProblem(error instanceof Error ? error.message : "Could not select artwork."); }
+    finally { setApplying(false); }
+  }
+
   let body: ReactNode;
-  if (pending) {
-    body = <p className="deck-gallery-status" role="status">Loading printings…</p>;
-  } else if (error) {
-    body = <div className="deck-gallery-status">
-      <p role="status">{error}</p>
-      <button type="button" className="quiet-button" onClick={onRetry}>Retry</button>
-    </div>;
-  } else if (visible.length) {
+  if (visible.length || (page === 1 && currentGroup === 0 && (custom || alternates.length))) {
     body = <ul className="deck-gallery-tiles" aria-label="Available printings">
+      {page === 1 && currentGroup === 0 && <>
+        {custom && <li>
+          <button type="button" className="deck-gallery-choice" aria-current={customActive || undefined} onClick={() => {
+            dialog.current?.close(); onPreviewArtwork?.();
+          }}>
+            <div className="deck-gallery-art">{custom}</div>
+            <span className="deck-gallery-choice-details"><strong>{customName ?? "Custom artwork"}</strong><span>Custom artwork</span></span>
+          </button>
+        </li>}
+        {alternates.map((alternate) => <li key={alternate.id}>
+          <button type="button" className="deck-gallery-choice" onClick={() => {
+            setCustomChoice(alternate); setComparison(undefined); setComparing(true); setApplyProblem("");
+          }}>
+            <div className="deck-gallery-art">{alternate.artwork}</div>
+            <span className="deck-gallery-choice-details"><strong>{alternate.name}</strong><span>Custom artwork · Preview</span></span>
+          </button>
+        </li>)}
+      </>}
       {visible.map((choice) => {
         const id = choice.printing.scryfall_id || [choice.printing.set_code, choice.printing.collector_number, choice.printing.language].join(":");
         const label = printingLabel({ printing: choice.printing });
-        const isCurrent = samePrinting(current, choice.printing);
+        const isCurrent = !customActive && samePrinting(current, choice.printing);
         return <li key={id}>
           <button type="button" className="deck-gallery-choice" aria-current={isCurrent ? "true" : undefined}
             aria-pressed={comparing ? Boolean(comparison && samePrinting(comparison.printing, choice.printing)) : undefined}
-            onClick={() => comparing ? setComparison(choice) : choose(choice)}>
+            onClick={() => { setFinish(undefined); setCustomChoice(undefined); if (comparing) setComparison(choice); else choose(choice); }}>
             <PrintingArt name={name} cid={cid} printing={choice.printing} />
             <span className="deck-gallery-choice-details">
               <strong>{choice.set_name}</strong>
@@ -220,23 +247,22 @@ export function DeckPrintingGallery({
         </li>;
       })}
     </ul>;
-  } else {
+  } else if (!pending && !error) {
     body = <p className="deck-gallery-status" role="status">No printings are available on this page.</p>;
   }
 
   return <>
     <button ref={opener} type="button" className="secondary-button deck-gallery-open" disabled={!name}
-      aria-haspopup="dialog" onClick={openGallery}>Browse printings</button>
+      aria-haspopup="dialog" onFocus={onIntent} onPointerEnter={onIntent} onClick={openGallery}>Browse printings</button>
     {createPortal(<dialog ref={dialog} className="deck-gallery" data-compact={options && page === 1 && printings.length <= 2 && !options.has_more ? "" : undefined}
       data-comparing={comparing ? "" : undefined}
-      aria-labelledby={titleId} onClose={() => {
+      aria-labelledby={titleId} onKeyDown={galleryKeys} onClose={() => {
       setOpen(false);
       opener.current?.focus();
     }}>
       <header className="deck-gallery-header">
         <div>
           <h4 id={titleId} ref={heading} tabIndex={-1}>Printings for {name}</h4>
-          <p>Current · {currentLabel}</p>
         </div>
         <button type="button" className="quiet-button" onClick={() => dialog.current?.close()}>Close</button>
       </header>
@@ -253,45 +279,56 @@ export function DeckPrintingGallery({
         <button type="button" className="secondary-button" aria-pressed={comparing} onClick={() => {
           setComparing(!comparing);
           setComparison(undefined);
+          setCustomChoice(undefined);
+          setFinish(undefined);
         }}>Compare printings</button>
+        {onManageArtwork && <button type="button" className="link-button" onClick={() => {
+          dialog.current?.close(); onManageArtwork();
+        }}>Manage custom artwork</button>}
         {current && !comparing && <button type="button" className="link-button" onClick={() => choose()}>
           Use default printing
         </button>}
       </div>
-      {open && (custom || onManageArtwork) && <section className="deck-gallery-custom" aria-label="Custom artwork">
-        {custom && <div className="deck-gallery-custom-art">{custom}</div>}
-        <div>
-          <strong>{customName ?? "Custom artwork"}</strong>
-          {onPreviewArtwork && <button type="button" className="quiet-button" onClick={() => {
-            dialog.current?.close();
-            onPreviewArtwork();
-          }}>Show custom artwork</button>}
-          {onManageArtwork && <button type="button" className="secondary-button" onClick={() => {
-            dialog.current?.close();
-            onManageArtwork();
-          }}>Browse custom artwork</button>}
-        </div>
-      </section>}
-      {comparing && <section className="deck-gallery-comparison" aria-label="Printing comparison">
-        <div className="deck-gallery-comparison-pair" aria-live="polite">
-          <figure aria-label="Current printing">
-            <PrintingArt name={name} cid={cid} printing={current ?? {}} />
-            <figcaption><strong>Current printing</strong><span>{currentLabel}</span></figcaption>
-          </figure>
-          <figure aria-label="Comparison printing">
-            {comparedPrinting && <PrintingArt key={comparison?.printing.scryfall_id} name={name} cid={cid} printing={comparedPrinting} />}
+      <div className="deck-gallery-stage">
+      {open && <section className="deck-gallery-current" aria-label={comparing ? "Printing comparison" : "Current card artwork"}>
+        <div className="deck-gallery-pair">
+        <figure aria-label="Current printing">
+          <div className="deck-gallery-current-art">{currentArtwork}</div>
+          <figcaption><strong>Current artwork</strong><span>{customActive ? customName ?? "Custom artwork" : currentLabel}</span></figcaption>
+        </figure>
+        {comparing && <figure aria-label="Comparison printing" aria-live="polite">
+            {customChoice ? <div className="deck-gallery-art">{customChoice.artwork}</div> : comparedPrinting &&
+              <PrintingArt key={comparison?.printing.scryfall_id} name={name} cid={cid} printing={comparedPrinting} />}
             <figcaption>
-              <strong>Comparison printing</strong>
-              {comparison && comparedPrinting ? <><span>{comparison.set_name}</span>
+              <strong>{customChoice ? customChoice.name : "Comparison printing"}</strong>
+              {customChoice ? <span>Custom artwork</span> : comparison && comparedPrinting ? <><span>{comparison.set_name}</span>
                 <span>{printingLabel({ printing: comparedPrinting })}</span></> : <span>Choose an alternative to compare.</span>}
             </figcaption>
-          </figure>
+          </figure>}
         </div>
-        <button type="button" className="secondary-button"
-          disabled={!comparison || samePrinting(current, comparison.printing)}
-          onClick={() => { if (comparison) choose(comparison); }}>Use this printing</button>
+        {onUseOriginal && !comparing && <button type="button" className="link-button deck-gallery-original" disabled={applying}
+          onClick={() => void applyArtwork(onUseOriginal)}>Use original artwork for this card</button>}
+        {applyProblem && <p role="alert">{applyProblem}</p>}
+        {comparing && <div className="deck-gallery-comparison">
+          {comparison && comparison.finishes.length > 1 && <label>Finish<select value={comparedPrinting?.finish ?? ""}
+            onChange={(event) => setFinish(event.target.value)}>
+            {comparison.finishes.map((value) => <option key={value} value={value}>{value}</option>)}
+          </select></label>}
+          <button type="button" className="secondary-button" disabled={applying || !(comparison || customChoice)}
+            onClick={() => {
+              if (!customChoice) { if (comparison) choose(comparison); return; }
+              void applyArtwork(customChoice.onChoose);
+            }}>{customChoice ? "Use this artwork" : "Use this printing"}</button>
+        </div>}
       </section>}
-      <div className="deck-gallery-body" ref={scrollRegion}>{open && body}</div>
+      <div className="deck-gallery-body" ref={results}>{open && <>
+        {body}
+        {pending && <p className="deck-gallery-status" role="status">Loading printings…</p>}
+        {error && <div className="deck-gallery-status"><p role="status">{error}</p>
+          <button type="button" className="quiet-button" onClick={onRetry}>Retry</button>
+        </div>}
+      </>}</div>
+      </div>
       <footer className="deck-gallery-footer">
         <button type="button" className="quiet-button" disabled={!canPrevious}
           onClick={() => go(-1)}>Previous</button>

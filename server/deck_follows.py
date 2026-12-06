@@ -109,10 +109,12 @@ def followed_deck_rows(
 def followed_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
     deck = None
     if row["deck_id"] is not None:
+        definition = json.loads(row["definition_json"])
         deck = {
             "id": row["deck_id"],
             "name": row["name"], "bracket": row["bracket"], "creator": row["creator"],
-            "commanders": json.loads(row["definition_json"]).get("commanders", [])[:4],
+            "commanders": definition.get("commanders", [])[:4],
+            **({"format": value} if isinstance(value := (definition.get("metadata") or {}).get("format"), str) else {}),
         }
     return {"id": row["lineage_id"], "deck": deck}
 

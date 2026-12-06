@@ -1,17 +1,23 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 from dataclasses import dataclass, field
 from hashlib import sha256
+import logging
 from pathlib import Path
 import re
 import struct
+import sqlite3
+from tempfile import NamedTemporaryFile
+from time import time
 from typing import Annotated, Callable, Literal, Protocol
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from quorune.carddb import CardDatabase, PrintedCardFace
@@ -85,6 +91,14 @@ class RevisionCheck(StrictModel):
     deck_revision: _DECK_REVISION
 
 
+class RemoveUnusedArtwork(RevisionCheck):
+    candidates: list[_ID] = Field(min_length=1, max_length=200)
+
+
+class KeepArtworkCandidate(RevisionCheck):
+    keep: bool = Field(strict=True)
+
+
 class ThemeRequest(RevisionCheck):
     theme: _THEME_BRIEF
     reference: _THEME_REFERENCE | None = None
@@ -144,6 +158,7 @@ class ImportRequest(FaceRequest):
 class GenerateRequest(FaceRequest):
     subject: str = Field(default="", max_length=ARTWORK_TEXT_LIMIT)
     kind: Literal["illustration", "full_card"] = "illustration"
+    use_original_printing: bool = Field(default=False, strict=True)
 
 
 class IllustrationSourceRequest(FaceRequest):
@@ -485,11 +500,48 @@ def _register_batch_routes(
         return _private({"revision": revision, **workspace(owned)})
 
 
+async def _generate_complete_candidate(
+    store: ArtworkStore, edit_portrait: Callable[..., bytes] | None, generate,
+    request: Request, owned: OwnedArtworkDeck, generation: tuple[str, int, str, str, str],
+    oracle: str, face: int, printed: PrintedCardFace, name: str | None, authorize: Callable[[], None],
+) -> None:
+    candidate, attempt = generation[:2]
+    try:
+        requested, original = await run_in_threadpool(store.printing_reference, owned.key, candidate)
+        if requested and original is None:
+            await run_in_threadpool(authorize)
+            sources = await run_in_threadpool(owned.face_choices)
+            source = next((card for card in sources if card["oracle"] == oracle), None)
+            if source is None:
+                raise ValueError("The printing no longer belongs to this deck")
+            indices = source.get("entry_indices") or []
+            printing = owned.definition.entries[indices[0]].printing if indices else None
+            path, _media_type = await request.app.state.images.get(oracle, face=face, size="png", printing=printing)
+
+            def read_reference():
+                with path.open("rb") as stream:
+                    return clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1))
+
+            original = await run_in_threadpool(read_reference)
+            await run_in_threadpool(store.pin_printing_reference, owned.key, candidate, attempt, original)
+        if requested and edit_portrait is None:
+            raise ValueError("Creating from a printing requires an image-edit provider")
+    except HTTPException:
+        await run_in_threadpool(store.finish_generation, owned.key, candidate, attempt, None, failure="generation_cancelled")
+        return
+    except (KeyError, OSError, RuntimeError, ValueError):
+        await run_in_threadpool(store.finish_generation, owned.key, candidate, attempt, None,
+                                failure="original_printing_unavailable")
+        return
+    await run_in_threadpool(generate, owned, generation, printed=printed, kind=FULL_CARD_KIND,
+                            name=name, authorize=authorize, original=original)
+
+
 def _register_generation_routes(
     router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
     *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
     read_portrait: PortraitReader | None,
-    generate_portrait: Callable[..., bytes] | None,
+    generate_portrait: Callable[..., bytes] | None, edit_portrait: Callable[..., bytes] | None,
 ) -> None:
     write = [Depends(_csrf)]
 
@@ -500,6 +552,7 @@ def _register_generation_routes(
     def generate(
         owned: OwnedArtworkDeck, generation: tuple[str, int, str, str, str],
         *, printed: PrintedCardFace, kind: str, name: str | None, authorize: Callable[[], None],
+        original: bytes | None = None,
     ) -> JSONResponse:
         candidate, attempt, theme, reference, subject = generation
         assert provider is not None
@@ -520,8 +573,18 @@ def _register_generation_routes(
                 if reference:
                     prompt += "\nReference or franchise direction: " + reference
                 if subject:
-                    prompt += "\nArt subject only: " + subject
-                rendered = generate_portrait(prompt=prompt)
+                    prompt += "\nVisual direction: " + subject
+                if original is not None:
+                    assert edit_portrait is not None
+                    prompt += (
+                        "\nUse the attached original Magic printing to identify the character and composition. "
+                        "Reimagine the illustration, frame, and lettering together as one complete new card face. "
+                        "Use only the pinned game fields above. The source may include flavor text, a set mark, "
+                        "or credits outside those fields."
+                    )
+                    rendered = edit_portrait(image=original, prompt=prompt)
+                else:
+                    rendered = generate_portrait(prompt=prompt)
                 authorize()
                 failure = "text_check_failed"
                 png = fit_generated_portrait(rendered)
@@ -566,14 +629,16 @@ def _register_generation_routes(
         if provider is None:
             raise ArtworkConflict("Generation is unavailable. You can import original artwork.")
         require_format(body.kind)
+        if body.use_original_printing and (body.kind != FULL_CARD_KIND or edit_portrait is None):
+            raise ArtworkConflict("Starting from a printing requires a complete-card image-edit provider.")
         fields = _face_fields(owned.cards, body.oracle, body.face)
         name = _display_name(body.display_name, fields)
         presentation = _presentation(body.oracle, fields, body.kind, name)
         generation = store.begin_generation(owned.key, body.oracle, body.face, body.subject.strip(),
-                                            presentation=presentation)
+                                            presentation=presentation, use_original_printing=body.use_original_printing)
         printed = PrintedCardFace.from_view(fields)
         if body.kind == FULL_CARD_KIND:
-            background.add_task(generate, owned, generation, printed=printed, kind=body.kind, name=name, authorize=authorize)
+            background.add_task(_generate_complete_candidate, store, edit_portrait, generate, request, owned, generation, body.oracle, body.face, printed, name, authorize)
             return _private({"candidate": generation[0], "status": "pending"}, status=202)
         return generate(owned, generation, printed=printed, kind=body.kind, name=name, authorize=authorize)
 
@@ -596,7 +661,7 @@ def _register_generation_routes(
             raise ArtworkConflict("The card face details changed. Generate a new candidate.")
         generation = store.begin_generation(owned.key, "", 0, "", candidate=candidate)
         if kind == FULL_CARD_KIND:
-            background.add_task(generate, owned, generation, printed=printed, kind=kind, name=name, authorize=authorize)
+            background.add_task(_generate_complete_candidate, store, edit_portrait, generate, request, owned, generation, oracle, face, printed, name, authorize)
             return _private({"candidate": candidate, "status": "pending"}, status=202)
         return generate(owned, generation, printed=printed, kind=kind, name=name, authorize=authorize)
 
@@ -939,7 +1004,7 @@ def register_deck_artwork_routes(
     codex_pairing: CodexArtworkPairing | None = None,
     batch_request_limit: int = DEFAULT_BATCH_REQUEST_LIMIT,
     reviewed_portraits: frozenset[ReviewedPortraitKey] = frozenset(),
-) -> None:
+) -> ArtworkStore:
     store = ArtworkStore(storage)
     batches = DeckArtworkBatches(store, request_limit=batch_request_limit)
     read_portrait = windows_portrait_reader()
@@ -989,16 +1054,21 @@ def register_deck_artwork_routes(
         workspace["editing_available"] = workspace["generation_available"] and callable(getattr(provider, "edit_illustration", None))
         workspace["overart_editing_available"] = workspace["generation_available"] and callable(edit_portrait)
         workspace["full_card_editing_available"] = workspace["overart_editing_available"] and read_portrait is not None
+        workspace["full_card_printing_reference_available"] = (
+            workspace["full_card_editing_available"] and workspace["full_card_generation_available"]
+        )
         return _private(workspace)
 
     @router.get("/faces/{oracle}/{face}")
     def read_face(
         oracle: _ORACLE, face: int, display_name: Annotated[str | None, Query(max_length=DISPLAY_NAME_LIMIT)] = None,
+        art_direction: Annotated[str | None, Query(max_length=ARTWORK_THEME_LENGTH_LIMIT)] = None,
         owned: OwnedArtworkDeck = Depends(owned_deck),
     ) -> JSONResponse:
         owned.require_face(oracle, face)
         fields = _face_fields(owned.cards, oracle, face)
-        prompt = portrait_prompt(PrintedCardFace.from_view(fields), store.read(owned.key)["theme"], _display_name(display_name, fields))
+        theme = store.read(owned.key)["theme"] if art_direction is None else _theme_brief(art_direction)
+        prompt = portrait_prompt(PrintedCardFace.from_view(fields), theme, _display_name(display_name, fields))
         return _private({"card": fields, "prompt": prompt})
 
     @router.put("/theme", dependencies=write)
@@ -1010,7 +1080,7 @@ def register_deck_artwork_routes(
     _register_candidate_routes(router, store, owned_deck, read_portrait=read_portrait, reviewed_portraits=reviewed_portraits)
     _register_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
-        read_portrait=read_portrait, generate_portrait=generate_portrait,
+        read_portrait=read_portrait, generate_portrait=generate_portrait, edit_portrait=edit_portrait if callable(edit_portrait) else None,
     )
     _register_batch_routes(router, batches, owned_deck, provider=provider, codex_pairing=codex_pairing)
     register_artwork_direction_routes(router, store, owned_deck)
@@ -1035,6 +1105,35 @@ def register_deck_artwork_routes(
         image = store.image(owned.key, revision, face=(oracle, face))
         return _private(_artwork_image(owned.cards, image))
 
+    @router.get("/storage")
+    def review_storage(owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        return _private(store.storage_review(owned.key))
+
+    @router.post("/storage/remove-unused", dependencies=write)
+    def remove_unused(body: RemoveUnusedArtwork, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        return _private({"removed": store.remove_unused_candidates(owned.key, body.candidates)})
+
+    @router.put("/storage/candidates/{candidate}", dependencies=write)
+    def keep_artwork_candidate(candidate: _ID, body: KeepArtworkCandidate,
+                               owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        store.set_candidate_keep(owned.key, candidate, body.keep)
+        return _private({"ok": True})
+
+    @router.get("/storage/archive")
+    def download_artwork_archive(guest: dict = Depends(_guest), owned: OwnedArtworkDeck = Depends(owned_deck)) -> FileResponse:
+        with NamedTemporaryFile(suffix=".zip", prefix="null-priority-artwork-", delete=False) as stream:
+            path = Path(stream.name)
+        try:
+            store.write_deck_archive(path, owned.key, guest["display_name"], owned.definition.name)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        return FileResponse(path, media_type="application/zip", filename=f"deck-artwork-{owned.key.deck_id}.zip",
+                            headers={"Cache-Control": "private, no-store"},
+                            background=BackgroundTask(path.unlink, missing_ok=True))
+
     editor = getattr(provider, "edit_illustration", None)
     template_editor = getattr(provider, "edit_overart_with_template", None)
     _register_feedback_routes(router, store, owned_deck, edit_illustration=editor if callable(editor) else None,
@@ -1044,3 +1143,13 @@ def register_deck_artwork_routes(
     _register_adjustment_routes(router, store, owned_deck)
     _register_publication_routes(app, router, owned_deck)
     app.include_router(router)
+    return store
+
+
+async def maintain_unused_artwork(store: ArtworkStore) -> None:
+    while True:
+        try:
+            await asyncio.to_thread(store.sweep_unused, int(time()))
+        except sqlite3.Error:
+            logging.getLogger(__name__).exception("Artwork retention sweep failed")
+        await asyncio.sleep(24 * 60 * 60)

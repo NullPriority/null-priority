@@ -86,7 +86,7 @@ class SquadCompilerTests(unittest.TestCase):
         priced = expand_paid_entry_copy_costs(independent_x, {'paid_entry_copy': spec.to_dict()},
             response={'cost_option': 'normal+squad:front:n1', 'squad_count': 3, 'x': 11}, hint=False)
         self.assertEqual(11, next(row for row in priced if '+squad:' in row['id'])['x_value'])
-        source = SimpleNamespace(context={'paid_entry_copy': spec.payment_fact(6)}, ref='squad-spell', label='Squad spell')
+        source = SimpleNamespace(context={'paid_entry_copy': spec.payment_fact(6)}, ref='squad-spell', label='Squad spell', kind='spell')
         copied = stack_copy_context(source, {}, {}, permanent_spell=True, characteristics={'name': 'Squad spell'})
         self.assertEqual(6, copied['paid_entry_copy']['count'])
         copied['paid_entry_copy']['count'] = 1

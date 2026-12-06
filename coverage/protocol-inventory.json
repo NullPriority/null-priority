@@ -711,6 +711,48 @@
     },
     {
       "method": "POST",
+      "operation_id": "codex_build_api_v1_me_deck_editor_codex_build_post",
+      "path": "/api/v1/me/deck-editor/codex/build",
+      "request_schema": "#/components/schemas/WorkspaceCodexBuild",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Codex Build"
+    },
+    {
+      "method": "GET",
+      "operation_id": "active_codex_deck_job_api_v1_me_deck_editor_codex_jobs_active_get",
+      "path": "/api/v1/me/deck-editor/codex/jobs/active",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Active Codex Deck Job"
+    },
+    {
+      "method": "GET",
+      "operation_id": "codex_deck_job_status_api_v1_me_deck_editor_codex_jobs__job_id__get",
+      "path": "/api/v1/me/deck-editor/codex/jobs/{job_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Codex Deck Job Status"
+    },
+    {
+      "method": "GET",
+      "operation_id": "codex_deck_models_api_v1_me_deck_editor_codex_models_get",
+      "path": "/api/v1/me/deck-editor/codex/models",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Codex Deck Models"
+    },
+    {
+      "method": "POST",
       "operation_id": "codex_advice_api_v1_me_deck_editor_codex__purpose__post",
       "path": "/api/v1/me/deck-editor/codex/{purpose}",
       "request_schema": "#/components/schemas/WorkspaceCodexRequest",
@@ -1148,6 +1190,50 @@
       "summary": "Select Face Artwork"
     },
     {
+      "method": "GET",
+      "operation_id": "review_storage_api_v1_me_decks__deck_id__artwork_storage_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Review Storage"
+    },
+    {
+      "method": "GET",
+      "operation_id": "download_artwork_archive_api_v1_me_decks__deck_id__artwork_storage_archive_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage/archive",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Download Artwork Archive"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "keep_artwork_candidate_api_v1_me_decks__deck_id__artwork_storage_candidates__candidate__put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage/candidates/{candidate}",
+      "request_schema": "#/components/schemas/KeepArtworkCandidate",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Keep Artwork Candidate"
+    },
+    {
+      "method": "POST",
+      "operation_id": "remove_unused_api_v1_me_decks__deck_id__artwork_storage_remove_unused_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage/remove-unused",
+      "request_schema": "#/components/schemas/RemoveUnusedArtwork",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Unused"
+    },
+    {
       "method": "PUT",
       "operation_id": "save_theme_api_v1_me_decks__deck_id__artwork_theme_put",
       "path": "/api/v1/me/decks/{deck_id}/artwork/theme",
@@ -1267,6 +1353,39 @@
         "422"
       ],
       "summary": "Save Primer"
+    },
+    {
+      "method": "GET",
+      "operation_id": "saved_deck_reviews_api_v1_me_decks__deck_id__reviews_get",
+      "path": "/api/v1/me/decks/{deck_id}/reviews",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Saved Deck Reviews"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "deck_review_decision_api_v1_me_decks__deck_id__reviews__review_id__decision_put",
+      "path": "/api/v1/me/decks/{deck_id}/reviews/{review_id}/decision",
+      "request_schema": "#/components/schemas/WorkspaceReviewDecision",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Deck Review Decision"
+    },
+    {
+      "method": "POST",
+      "operation_id": "staged_review_proposal_api_v1_me_decks__deck_id__reviews__review_id__proposal_post",
+      "path": "/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Staged Review Proposal"
     },
     {
       "method": "GET",
@@ -2658,7 +2777,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "03c52d80dbd4bead65b61c0eb49d7a59bc164e47c56444ea55ad9a646af049a4",
+  "source_fingerprint": "edc9792aeafc671dffa89cde3c6e882de8f92ef97f27788c0c2e6cda0941fb66",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

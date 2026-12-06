@@ -641,6 +641,30 @@ The game's opponent primer response is restricted to seated readers and
 resolves each eligible submitted source through its current public revision.
 The response exposes the seat, deck name, and visible primer text.
 
+Owner-only deck reviews use the exact saved revision ID. The Codex review
+request can attach a report only when the submitted deck matches that revision.
+Draft and single-card replacement requests return analysis without attaching it.
+The Codex review and primer endpoints accept `Prefer: respond-async` and
+return a job ID with HTTP 202. The authenticated owner polls the job endpoint
+for the result. Review and primer jobs run in separate Codex sessions and each
+has one active request slot per account. Requests can select a model and
+thought level advertised by the Codex deck model endpoint.
+The saved review endpoints page through one revision's reports and record
+approve or reject decisions for its suggestions. Staging revalidates the chosen
+subset against the active saved revision and returns entries for the editor.
+Saving those entries uses the ordinary deck save contract. Codex Commander
+proposals are also detached until loaded and saved by the owner.
+
+Artwork storage endpoints are owner-only. The archive contains one entry per
+distinct image in a deck revision's workspace and a manifest keyed by owner,
+deck, artwork revision, and candidate. Cleanup checks references in the
+artwork transaction before removing candidates or media. Public callers
+cannot read the storage inventory, archive, or decisions.
+Complete-card generation can use an original printing fetched through the
+card-image cache. The candidate pins the first successful source image for its
+retries. The generator receives the reference, the visual brief, and the
+canonical fields, and returns one complete card image for text verification.
+
 The profile community response lists the caller's friends and pending
 requests. Public profile detail includes a relationship only for its viewer.
 An invite candidate can carry a `friend` marker for an accepted friendship.

@@ -181,7 +181,7 @@ class ProjectionCollectionTests(unittest.TestCase):
                      f"{departing.ref} {departing.printed_name}: battlefield \u2192 graveyard.")
         attack = event(6, "combat.attack", {"attackers": {source.ref: "B", other_source.ref: "B"}})
         state = SimpleNamespace(
-            players={"A": None, "B": None}, events=[hits, death, zone, private, move, attack], event_sequence=6,
+            players={seat: SimpleNamespace(stats={}) for seat in "AB"}, events=[hits, death, zone, private, move, attack], event_sequence=6,
             pending_decision=None, capabilities={}, stack=[],
             cards={card.ref: card for card in (source, other_source, victim, departing)},
         )

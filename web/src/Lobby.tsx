@@ -1,10 +1,9 @@
-import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
 import { AiMatchHistory } from "./AiMatchHistory";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
 import { DiscordSignIn } from "./DiscordSignIn";
-import { DeckLibraryWorkspace } from "./DeckLibraryWorkspace";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
@@ -17,6 +16,10 @@ import { PostgameRecapPage } from "./PostgameRecap";
 import { SoloPractice } from "./SoloPractice";
 import { AdministrationPage, hasAdministrationAccess, useAdministrationAccess } from "./UserAdministration";
 import "./lobby.css";
+
+const loadDeckLibrary = () => import("./DeckLibraryWorkspace").then(({ DeckLibraryWorkspace }) => ({ default: DeckLibraryWorkspace }));
+const DeckLibraryWorkspace = lazy(loadDeckLibrary);
+const warmDeckLibrary = () => { void loadDeckLibrary().catch(() => {}); };
 
 export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
   guest: Guest; system: SystemStatus | null;
@@ -216,14 +219,17 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
       </header>
       <nav aria-label="Lobby" className="lobby-tabs">
         <a href="#/public" aria-current={games ? "page" : undefined}>Games</a>
-        <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}>Decks</a>
+        <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
+          onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
         {hasAdministrationAccess(access) && <a href="#/admin">Administration</a>}
       </nav>
-      {browsingDecks && <DeckLibraryWorkspace key={guest.guest_id} guest={guest} route={route} tableSize={playerCount}
-        onRoom={onRoom} navigate={(fragment, replace) => navigate.current(fragment, replace)} navigationGuard={deckGuard} />}
+      {browsingDecks && <Suspense fallback={<p role="status">Opening decks…</p>}>
+        <DeckLibraryWorkspace key={guest.guest_id} guest={guest} route={route} tableSize={playerCount}
+          onRoom={onRoom} navigate={(fragment, replace) => navigate.current(fragment, replace)} navigationGuard={deckGuard} />
+      </Suspense>}
       {route.kind === "practice" && <SoloPractice onGame={onGame} />}
       {route.kind === "profile" && <PlayerProfileView onGame={onGame} />}
       {route.kind === "profiles" && <ProfileDirectory />}

@@ -24,7 +24,7 @@ from .deck_discovery import (
     DeckPublicationEdit, library_draft_metadata, list_library_decks, public_deck_row, update_library_publication,
 )
 from .deck_follows import FollowedDeckSource, draft_lineage_id, followed_deck_rows
-from .deck_library_store import DeckLibraryStore
+from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
     active_revision_id, snapshot_primer, submitted_primer_rows, write_primer,
@@ -181,6 +181,7 @@ class ServerStore(DeckLibraryStore):
             initialize_spectator_delay(connection)
             initialize_deck_artwork_publications(connection)
             initialize_deck_primers(connection)
+            initialize_saved_deck_reviews(connection)
             initialize_practice(connection)
             initialize_permissions(connection)
 
@@ -914,6 +915,7 @@ class ServerStore(DeckLibraryStore):
             snapshot_primer(connection, deck_id, read_primer(connection, deck_id))
         return {"id": deck_id, "name": deck.name, "commanders": list(deck.commanders),
                 "draft": draft, "public": visible,
+                **({"format": deck.metadata["format"]} if isinstance(deck.metadata.get("format"), str) else {}),
                 **({"bracket": bracket} if bracket is not None else {}),
                 **({"publication": listing} if listing is not None else {}),
                 **({"artwork_carry": outcome} if outcome is not None else {})}
