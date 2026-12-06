@@ -1,9 +1,16 @@
-import { useState, type Ref } from "react";
-import { artworkEffects, artworkStartingRecipes, artworkTemplateGroups, artworkTemplates, blendTargets,
+import { useEffect, useRef, useState, type Ref } from "react";
+import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
   defaultArtworkEffect, effectDepths, effectEdges, effectStrengths, emptyArtworkRecipe, generateArtworkRecipe, maxArtworkEffects, recipeDirections,
   type ArtworkBlend, type ArtworkEffect, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeFocus, type RecipeIngredient } from "./artworkTemplates";
 
-import { curatedArtworkRecipes, recipeFamilies, type RecipeFamily } from "./artworkCuratedRecipes";
+import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
+
+import { artworkDesignCollections, artworkDesignRecipes, artworkPreviewCollections } from "./artworkPreviewRecipes";
+
+const previewImages = import.meta.glob<string>("./assets/artwork-recipe-previews/*.webp", {
+  eager: true, query: "?url", import: "default",
+});
+const galleryCollections = [...artworkDesignCollections, "Thalia studies"] as const;
 
 const thaliaSource = "/api/v1/cards/9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee/image?size=normal&edition=dka&collector=24&language=en";
 const examples = [
@@ -30,13 +37,18 @@ const conciseDescriptions: Record<string, string> = {
   "borderless": "Carry the illustration to trim without drawing outer rails.",
   "light-ribbons": "One connected trail passes in front of and behind the frame.",
 };
-export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSaveTheme, sectionRef, savedIngredients = [] }: {
+export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSelectPreset, onSaveTheme, sectionRef, savedIngredients = [] }: {
   recipe: ArtworkRecipe; disabled: boolean; canSave: boolean; onChange: (recipe: ArtworkRecipe) => void;
-  onSaveTheme: () => void; sectionRef?: Ref<HTMLElement>; savedIngredients?: RecipeIngredient[];
+  onSelectPreset: (recipe: ArtworkRecipe) => void; onSaveTheme: () => void; sectionRef?: Ref<HTMLElement>; savedIngredients?: RecipeIngredient[];
 }) {
   const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
   const [query, setQuery] = useState("");
-  const [family, setFamily] = useState<RecipeFamily>("Painted scenes");
+  const [family, setFamily] = useState<RecipeFamily | "all">("all");
+  const [recipeQuery, setRecipeQuery] = useState("");
+  const [loadedRecipe, setLoadedRecipe] = useState("");
+  const [gallery, setGallery] = useState<typeof galleryCollections[number]>(galleryCollections[0]);
+  const builder = useRef<HTMLFieldSetElement>(null);
+  const previewShelf = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<RecipeFocus>("character");
   const [pinned, setPinned] = useState<Set<ArtworkTemplateGroup>>(new Set());
   const extras = new Map((recipe.ingredients ?? []).map(item => [item.id, item]));
@@ -53,6 +65,43 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
     ? effects.some(({ id }) => id === template.id) : recipe.choices[template.group] === template.id);
   const directions = recipeDirections(recipe);
   const hasEffect = (id: string) => effects.some((effect) => effect.id === id);
+  const recipeSearch = normalizeRecipeSearch(recipeQuery.trim());
+  const recipeTerms = recipeSearch ? recipeSearch.split(/\s+/) : [];
+  const matchingPresets = selectableArtworkRecipes.filter(preset => (family === "all" || preset.family === family)
+    && recipeTerms.every(term => preset.searchText.includes(term)));
+  const legacyGallery = gallery === "Thalia studies";
+  const hasGalleryImages = legacyGallery || artworkPreviewCollections.some(collection => collection === gallery);
+  const galleryExamples = legacyGallery ? examples.map(example => ({ ...example, card: "Thalia, Guardian of Thraben" }))
+    : artworkDesignRecipes.filter(preset => preset.family === gallery).map(preset => ({
+      title: preset.name, caption: preset.caption, card: preset.card,
+      image: previewImages["./assets/artwork-recipe-previews/" + preset.id + ".webp"],
+    }));
+
+  useEffect(() => {
+    const shelf = previewShelf.current;
+    if (!shelf) return;
+    shelf.scrollLeft = 0;
+
+    const scrollShelf = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? shelf.clientWidth : 1;
+      const previous = shelf.scrollLeft;
+      shelf.scrollLeft += event.deltaY * unit;
+      if (shelf.scrollLeft !== previous) event.preventDefault();
+    };
+
+    shelf.addEventListener("wheel", scrollShelf, { passive: false });
+    return () => shelf.removeEventListener("wheel", scrollShelf);
+  }, [gallery]);
+
+  function loadPreset(name: string, focusBuilder = false) {
+    const preset = selectableArtworkRecipes.find(row => row.name === name);
+    if (!preset) return;
+    setLoadedRecipe(preset.name);
+    onSelectPreset(preset.recipe);
+    if (focusBuilder) builder.current?.focus();
+  }
 
   function choose(group: ArtworkTemplateGroup, id?: string) {
     const ingredient = id ? extras.get(id) : undefined;
@@ -77,70 +126,117 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
 
   return <section className="artwork-template-lab" aria-label="Template library" tabIndex={-1} ref={sectionRef}>
     <div className="artwork-library-heading">
-      <h3>Template library</h3><span>{curatedArtworkRecipes.length} recipes · 50,000+ combinations</span>
+      <h3>Template library</h3><span>{selectableArtworkRecipes.length} presets · 50,000+ combinations</span>
+    </div>
+    <fieldset className="artwork-recipe-finder" disabled={disabled}>
+      <legend>Find a starting template</legend>
+      <div className="artwork-template-finder-fields">
+        <label>Search recipes<input type="search" value={recipeQuery} maxLength={100}
+          placeholder="Try woven, Veyran, or glass" onChange={event => setRecipeQuery(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key === "Enter" && matchingPresets.length === 1) {
+              event.preventDefault();
+              loadPreset(matchingPresets[0].name, true);
+            }
+          }} /></label>
+        <label>Recipe collection<select value={family} onChange={event => setFamily(event.currentTarget.value as RecipeFamily | "all")}>
+          <option value="all">All collections</option>
+          {recipeFamilies.map(item => <option key={item}>{item}</option>)}
+        </select></label>
+        <label>Recipe preset<select value={matchingPresets.some(item => item.name === loadedRecipe) ? loadedRecipe : ""}
+          disabled={!matchingPresets.length} onChange={event => loadPreset(event.currentTarget.value)}>
+          <option value="">{matchingPresets.length ? "Choose a recipe" : "No matching recipes"}</option>
+          {recipeFamilies.map(collection => {
+            const matches = matchingPresets.filter(item => item.family === collection);
+            return matches.length ? <optgroup key={collection} label={collection}>
+              {matches.map(item => <option key={item.name}>{item.name}</option>)}
+            </optgroup> : null;
+          })}
+        </select></label>
+      </div>
+      {recipeSearch && <p role="status">{matchingPresets.length} matching {matchingPresets.length === 1 ? "recipe" : "recipes"}</p>}
+    </fieldset>
+    <div className="deck-artwork-actions artwork-gallery-collections" aria-label="Preview collection">
+      {galleryCollections.map(collection => <button key={collection} type="button" className="secondary-button"
+        aria-pressed={gallery === collection} onClick={() => setGallery(collection)}>{collection}</button>)}
     </div>
     <div className="artwork-gallery-heading">
-      <div><h4>One card, ten directions</h4><p>Start from a rendered Thalia recipe, or build your own below.</p></div>
+      <h4>{legacyGallery ? "One card, ten directions" : gallery}</h4>
+      <p>Use a recipe to load its ingredients, then adjust them before generating a draft.</p>
     </div>
-    <div className="artwork-recipe-gallery" aria-label="Thalia source and generated cards" tabIndex={0}>
-      <figure>
+    <div ref={previewShelf} className={"artwork-recipe-gallery" + (hasGalleryImages ? "" : " artwork-recipe-gallery--concepts")}
+      aria-label={legacyGallery ? "Thalia source and generated cards" : gallery + (hasGalleryImages ? " card previews" : " recipes")}
+      tabIndex={0}>
+      {legacyGallery && <figure>
         <a href={thaliaSource} target="_blank" rel="noreferrer"><img src={thaliaSource} loading="lazy"
           alt="Dark Ascension printing of Thalia, Guardian of Thraben" /></a>
         <figcaption><strong>Source printing</strong><small>Dark Ascension</small></figcaption>
-      </figure>
-      {examples.map(example => <figure key={example.title}>
-        <a href={example.image} target="_blank" rel="noreferrer"><img src={example.image} loading="lazy"
-          alt={"Thalia rendered as " + example.title} /></a>
-        <figcaption><strong>{example.title}</strong><small>{example.caption}</small>
-          <button type="button" className="secondary-button" disabled={disabled} onClick={() => {
-            const selected = curatedArtworkRecipes.find(row => row.name === example.title);
-            if (selected) onChange(selected.recipe);
-          }}>Use recipe</button>
+      </figure>}
+      {galleryExamples.map(example => <figure key={example.title}>
+        {example.image && <a href={example.image} target="_blank" rel="noreferrer"><img src={example.image} loading="lazy"
+          alt={example.card + " rendered as " + example.title} /></a>}
+        <figcaption><strong>{example.title}</strong><small>{example.caption}
+          {!example.image && <span>Try on {example.card}</span>}</small>
+          <button type="button" className="secondary-button" disabled={disabled}
+            onClick={() => loadPreset(example.title, true)}>Use recipe</button>
         </figcaption>
       </figure>)}
     </div>
-    <fieldset disabled={disabled} className="artwork-prompt-combine">
+    <fieldset disabled={disabled} className="artwork-prompt-combine" ref={builder} tabIndex={-1}>
       <legend>Build a recipe</legend>
+      {loadedRecipe && <p className="artwork-recipe-loaded" role="status">Started from {loadedRecipe}</p>}
       <div className="artwork-remix-controls">
         <label>Recipe focus<select value={focus} onChange={event => setFocus(event.currentTarget.value as RecipeFocus)}>
           <option value="character">Character</option><option value="landscape">Landscape</option>
           <option value="spell">Spell</option><option value="artifact">Artifact</option>
         </select></label>
-        <button type="button" onClick={() => onChange(generateArtworkRecipe(recipe, focus, pinned))}>Remix recipe</button>
-        <label>Recipe collection<select value={family} onChange={event => setFamily(event.currentTarget.value as RecipeFamily)}>
-          {recipeFamilies.map(item => <option key={item}>{item}</option>)}
-        </select></label>
-        <label>Curated recipe<select value="" onChange={event => {
-          const choice = curatedArtworkRecipes.find(item => item.name === event.currentTarget.value);
-          if (choice) onChange(choice.recipe);
-        }}><option value="">Choose one of this collection’s recipes</option>
-          {curatedArtworkRecipes.filter(item => item.family === family).map(item => <option key={item.name}>{item.name}</option>)}
-        </select></label>
+        <button type="button" className="secondary-button" onClick={() => {
+          onChange(generateArtworkRecipe(recipe, focus, pinned));
+          setLoadedRecipe("");
+        }}>Remix recipe</button>
       </div>
-      <div className="deck-artwork-actions artwork-template-starters" aria-label="Starting recipes">
-        {artworkStartingRecipes.map((preset) => <button type="button" className="secondary-button" key={preset.title}
-          onClick={() => onChange({ choices: preset.choices, override: "" })}>{preset.title}</button>)}
+      <div className="artwork-ingredient-pickers">
+        {artworkTemplateGroups.filter(([group]) => group !== "overlap").map(([group, label]) =>
+          <label key={group}>{label}
+            <select aria-label={label + " ingredient"} value={recipe.choices[group] ?? ""}
+              onChange={event => choose(group, event.currentTarget.value || undefined)}>
+              <option value="">Default</option>
+              {options.filter(item => item.group === group).map(item =>
+                <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+          </label>)}
+        <label>Overart effects
+          <select aria-label="Add overart effect" value="" disabled={effects.length >= maxArtworkEffects}
+            onChange={event => { if (event.currentTarget.value) toggleEffect(event.currentTarget.value); }}>
+            <option value="">{effects.length >= maxArtworkEffects ? "Effect stack full" : "Add an effect"}</option>
+            {options.filter(item => item.group === "overlap" && !hasEffect(item.id)).map(item =>
+              <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>
       </div>
-      <div className="artwork-template-filters">
-        <label>Template category<select value={category}
-          onChange={(event) => { setCategory(event.target.value as ArtworkTemplateGroup); setQuery(""); }}>
-          {artworkTemplateGroups.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select></label>
-        <label>Search all templates<input type="search" value={query} maxLength={100}
-          onChange={(event) => setQuery(event.target.value)} placeholder="Try glass, woodcut, or sword" /></label>
-      </div>
-      <div className="artwork-template-choices" aria-label="Matching templates">
-        {visible.map((template) => {
-          const isEffect = template.group === "overlap";
-          const active = isEffect ? hasEffect(template.id) : recipe.choices[template.group] === template.id;
-          return <button type="button" key={template.id} className="artwork-template-choice" aria-pressed={active}
-            disabled={isEffect && !active && effects.length >= maxArtworkEffects}
-            onClick={() => isEffect ? toggleEffect(template.id) : choose(template.group, active ? undefined : template.id)}>
-            <strong>{template.title}</strong><span>{conciseDescriptions[template.id] ?? template.description}</span>
-          </button>;
-        })}
-        {visible.length === 0 && <p>No templates match this search.</p>}
-      </div>
+      <details className="artwork-ingredient-browser">
+        <summary>Browse ingredient descriptions</summary>
+        <div className="artwork-template-filters">
+          <label>Template category<select value={category}
+            onChange={(event) => { setCategory(event.target.value as ArtworkTemplateGroup); setQuery(""); }}>
+            {artworkTemplateGroups.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+          <label>Search ingredients<input type="search" value={query} maxLength={100}
+            onChange={(event) => setQuery(event.target.value)} placeholder="Try glass, woodcut, or sword" /></label>
+        </div>
+        <div className="artwork-template-choices" aria-label="Matching templates">
+          {visible.map((template) => {
+            const isEffect = template.group === "overlap";
+            const active = isEffect ? hasEffect(template.id) : recipe.choices[template.group] === template.id;
+            return <button type="button" key={template.id} className="artwork-template-choice" aria-pressed={active}
+              disabled={isEffect && !active && effects.length >= maxArtworkEffects}
+              onClick={() => isEffect ? toggleEffect(template.id) : choose(template.group, active ? undefined : template.id)}>
+              <strong>{template.title}</strong><span>{conciseDescriptions[template.id] ?? template.description}</span>
+            </button>;
+          })}
+          {visible.length === 0 && <p>No ingredients match this search.</p>}
+        </div>
+      </details>
       {chosen.length > 0 && <div><p className="artwork-pin-intro">Pin ingredients to keep them when you remix.</p>
         <ul className="artwork-template-selection" aria-label="Recipe templates">
         {chosen.map((item) => <li key={item.id}>
@@ -201,7 +297,10 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSave
       </details>}
       <div className="deck-artwork-actions">
         <button type="button" className="secondary-button" disabled={!canSave} onClick={onSaveTheme}>Save recipe as deck theme</button>
-        <button type="button" className="quiet-button" disabled={!directions.length} onClick={() => onChange(emptyArtworkRecipe)}>Clear recipe</button>
+        <button type="button" className="quiet-button" disabled={!directions.length} onClick={() => {
+          setLoadedRecipe("");
+          onChange(emptyArtworkRecipe);
+        }}>Clear recipe</button>
       </div>
     </fieldset>
   </section>;

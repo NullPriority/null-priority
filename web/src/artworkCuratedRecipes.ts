@@ -1,13 +1,16 @@
-import { defaultArtworkEffect, type ArtworkRecipe } from "./artworkTemplates.ts";
+import { artworkEffects, artworkStartingRecipes, artworkTemplates, defaultArtworkEffect, type ArtworkRecipe } from "./artworkTemplates.ts";
 
-export const recipeFamilies = ["Painted scenes", "Printmaking", "Crafted objects", "Graphic editions", "Overframe"] as const;
+import { artworkDesignCollections, artworkDesignRecipes } from "./artworkPreviewRecipes.ts";
+
+const originalRecipeFamilies = ["Painted scenes", "Printmaking", "Crafted objects", "Graphic editions", "Overframe"] as const;
+export const recipeFamilies = [...artworkDesignCollections, ...originalRecipeFamilies] as const;
 export type RecipeFamily = typeof recipeFamilies[number];
 
 type Entry = readonly [
   title: string, medium: string, composition: string, frame: string, panel: string,
   lettering: string, lighting: string, surface: string, palette: string, effect?: string,
 ];
-const designs: Record<RecipeFamily, readonly Entry[]> = {
+const designs: Record<typeof originalRecipeFamilies[number], readonly Entry[]> = {
   "Painted scenes": [
     ["Cathedral oil", "cathedral-oil", "low-angle", "carved-metal", "ivory", "engraved", "candle-ring", "uncoated-stock", "champagne-noir"],
     ["Meadow field journal", "watercolor", "panorama", "borderless", "negative-space", "museum", "paper-light", "uncoated-stock", "lichen", "weather"],
@@ -70,7 +73,7 @@ const designs: Record<RecipeFamily, readonly Entry[]> = {
   ],
 };
 
-export const curatedArtworkRecipes = recipeFamilies.flatMap(family => designs[family].map(([name, medium, composition, frame, panel,
+const originalRecipes = originalRecipeFamilies.flatMap(family => designs[family].map(([name, medium, composition, frame, panel,
   lettering, lighting, surface, palette, effect]) => {
   const recipe: ArtworkRecipe = {
     choices: { medium, composition, frame, panel, lettering, lighting, surface, palette }, override: "",
@@ -79,3 +82,20 @@ export const curatedArtworkRecipes = recipeFamilies.flatMap(family => designs[fa
   };
   return { name, family, recipe };
 }));
+
+export const normalizeRecipeSearch = (text: string) =>
+  text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLocaleLowerCase();
+
+const ingredientTitles = new Map(artworkTemplates.map(ingredient => [ingredient.id, ingredient.title]));
+export const selectableArtworkRecipes = [
+  ...artworkDesignRecipes,
+  ...originalRecipes,
+  ...artworkStartingRecipes.map(({ title, family, choices }) => ({
+    name: title, family, recipe: { choices, override: "" } satisfies ArtworkRecipe,
+  })),
+].map(preset => {
+  const ingredientIds = [...Object.values(preset.recipe.choices), ...artworkEffects(preset.recipe).map(effect => effect.id)];
+  const searchText = normalizeRecipeSearch([preset.name, preset.family, "card" in preset ? preset.card : "",
+    ...ingredientIds.map(id => ingredientTitles.get(id))].join(" "));
+  return { ...preset, searchText };
+});

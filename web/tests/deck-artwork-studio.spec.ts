@@ -102,15 +102,78 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const card = studio.getByLabel("Card", { exact: true });
   await expect(card).toHaveValue(thalia.oracle);
   await studio.getByText("Template library", { exact: false }).click();
-  await studio.getByRole("button", { name: "Spell in two inks", exact: true }).click();
-  await expect(studio.getByRole("list", { name: "Recipe templates" }).getByRole("listitem")).toHaveCount(7);
+  const preset = studio.getByRole("combobox", { name: "Recipe preset", exact: true });
+  await expect(preset.locator("option")).toHaveCount(101);
+  const search = studio.getByLabel("Search recipes", { exact: true });
+  await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption({ label: "Graphic spaces" });
+  await expect(preset.locator("option")).toHaveCount(10);
+  await search.fill("doppelganger");
+  await expect(preset.locator("option")).toHaveCount(2);
+  await preset.selectOption({ label: "Negative-Space Doppelgänger" });
+  await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("negative-space-doppelganger-medium");
+  await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("bare-inscription");
+  await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption("all");
+
+  await studio.getByRole("button", { name: "Print and optics", exact: true }).click();
+  const conceptShelf = studio.getByLabel("Print and optics recipes");
+  await expect(conceptShelf.locator("figure")).toHaveCount(9);
+  await conceptShelf.hover();
+  await page.mouse.wheel(0, 325);
+  await expect.poll(() => conceptShelf.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  await page.mouse.wheel(0, -500);
+  await expect.poll(() => conceptShelf.evaluate(element => element.scrollLeft)).toBe(0);
+  expect(await conceptShelf.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
+    deltaY: -100, bubbles: true, cancelable: true,
+  })))).toBe(true);
+  await conceptShelf.locator("figure").filter({ hasText: "Schlieren Current" })
+    .getByRole("button", { name: "Use recipe" }).click();
+  await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("schlieren-current-medium");
+  await expect(studio.getByLabel("Frame ingredient")).toHaveValue("borderless");
+
+  await search.fill("vivi thermal");
+  await expect(preset.locator("option")).toHaveCount(2);
+  await preset.selectOption({ label: "Infrared Familiar" });
+  await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("infrared-familiar-medium");
+  await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("negative-space");
+  await expect(studio.getByRole("group", { name: "A rising heat plume clears the top visual boundary" })
+    .getByLabel("Depth")).toHaveValue("behind");
+  await studio.getByLabel("Rules panel ingredient").selectOption("smoked-glass");
+  await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("smoked-glass");
+  await expect(card).toHaveValue(thalia.oracle);
+  await expect(studio.getByLabel("Image format", { exact: true })).toHaveValue("full_card");
+  expect(generationRequests).toHaveLength(0);
+
+  await search.clear();
+  await studio.getByRole("button", { name: "Material studies", exact: true }).click();
+  const previewShelf = studio.getByLabel("Material studies card previews");
+  await previewShelf.hover();
+  await page.mouse.wheel(0, 250);
+  await expect.poll(() => previewShelf.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await previewShelf.evaluate(element => {
+    element.scrollLeft = element.scrollWidth;
+    return element.dispatchEvent(new WheelEvent("wheel", {
+      deltaY: 100, bubbles: true, cancelable: true,
+    }));
+  })).toBe(true);
+  await previewShelf.evaluate(element => { element.scrollLeft = 0; });
+  const wovenPreview = previewShelf.locator("figure").filter({ hasText: "Woven Battle Standard" });
+  await expect(wovenPreview.getByRole("img")).toBeVisible();
+  await wovenPreview.getByRole("button", { name: "Use recipe", exact: true }).click();
+  await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("woven-battle-standard-medium");
+  await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("woven-battle-standard-panel");
+  expect(generationRequests).toHaveLength(0);
+  await studio.getByRole("region", { name: "Template library" }).screenshot({
+    path: testInfo.outputPath("template-selector-and-pickers.png"),
+  });
+
+  await preset.selectOption({ label: "Spell in two inks" });
+  await expect(studio.getByRole("list", { name: "Recipe templates" }).getByRole("listitem")).toHaveCount(9);
   await studio.getByRole("button", { name: "Clear recipe", exact: true }).click();
-  await studio.getByRole("button", { name: /Ink and ember/ }).click();
+  await studio.getByLabel("Illustration ingredient").selectOption("ink-and-ember");
   await studio.getByLabel("Blend with a second style").selectOption("watercolor");
-  const category = studio.getByLabel("Template category");
-  await category.selectOption("overlap");
-  await studio.getByRole("button", { name: /Sword through the frame/ }).click();
-  await studio.getByRole("button", { name: /Low fog/ }).click();
+  const addEffect = studio.getByLabel("Add overart effect");
+  await addEffect.selectOption("sword-weave");
+  await addEffect.selectOption("soft-fog");
   const sword = studio.getByRole("group", { name: "Sword through the frame", exact: true });
   await sword.getByLabel("Depth").selectOption("front");
   await sword.getByLabel("Strength").selectOption("bold");

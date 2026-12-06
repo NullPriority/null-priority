@@ -322,9 +322,11 @@ comparison and approval. Finished studio cards use 63 × 88 mm trim (63:88).
 The optional alternate title leaves the original name on the card. Flavor
 text is a separate, optional paragraph after the rules.
 
-The **Template library** shows finished variations of the same card. Try one
-of the 50 curated recipes, or remix the illustration, composition, lighting,
-surface, palette, frame, rules area, lettering, and effects. Pin any direction
+In **Template library**, search the starting templates by name, example card,
+or ingredient, or browse the collections. Hover over a collection shelf and
+scroll to move sideways through its cards. Select a template or click
+**Use recipe** on a collection card to fill the recipe form for the current card. Tweak
+the ingredient pickers and effect settings before generating. Pin any direction
 to keep it while remixing. Blend a secondary style into the background,
 subject, or print texture. Up to three effects can sit behind, over, or
 through the frame, each with its own strength and placement.

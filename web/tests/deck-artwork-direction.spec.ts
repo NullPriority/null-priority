@@ -33,6 +33,7 @@ test("saves and reloads editable deck direction and a private reference without 
   }
   await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   const templates = artwork.getByRole("region", { name: "Template library" });
+  await templates.getByRole("button", { name: "Thalia studies", exact: true }).click();
   await expect(templates.getByRole("heading", { name: "One card, ten directions" })).toBeVisible();
   const samples = artwork.getByLabel("Thalia source and generated cards");
   await expect(samples.getByRole("img")).toHaveCount(11);
@@ -45,8 +46,7 @@ test("saves and reloads editable deck direction and a private reference without 
   }));
   expect(layout.current).toBeLessThanOrEqual(layout.parent + 1);
   await samples.locator("figure").filter({ hasText: "Stained glass dawn" }).getByRole("button", { name: "Use recipe" }).click();
-  await artwork.getByLabel("Template category").selectOption("frame");
-  await artwork.getByRole("button", { name: /Angular inked rails/ }).click();
+  await artwork.getByLabel("Frame ingredient").selectOption("inked-rails");
   await artwork.getByLabel("Override or add direction").fill("Use sapphire edge highlights.");
   await artwork.getByRole("button", { name: "Save recipe as deck theme" }).click();
   const theme = artwork.getByRole("textbox", { name: "Theme brief", exact: true });

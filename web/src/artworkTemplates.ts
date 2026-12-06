@@ -1,3 +1,5 @@
+import { artworkDesignIngredients } from "./artworkPreviewRecipes.ts";
+
 export const artworkTemplateGroups = [
   ["medium", "Illustration"],
   ["composition", "Composition"],
@@ -120,9 +122,11 @@ const catalog = {
   ],
 } satisfies Record<ArtworkTemplateGroup, readonly TemplateEntry[]>;
 
-export const artworkTemplates = artworkTemplateGroups.flatMap(([group]) =>
-  catalog[group].map(([id, title, description, direction]) => ({ id, title, description, direction: direction ?? description, group })),
-);
+export const artworkTemplates = [
+  ...artworkTemplateGroups.flatMap(([group]) => catalog[group].map(([id, title, description, direction]) =>
+    ({ id, title, description, direction: direction ?? description, group }))),
+  ...artworkDesignIngredients,
+];
 
 export const effectDepths = { behind: "Behind the frame", front: "Over the frame", weave: "Weave through the frame" } as const;
 export const effectStrengths = { subtle: "Subtle", balanced: "Balanced", bold: "Bold" } as const;
@@ -245,13 +249,13 @@ export function combineArtworkBrief(brief: string, recipe: ArtworkRecipe) {
   return directions.length ? [base, "Template recipe:\n" + directions.join("\n")].filter(Boolean).join("\n\n") : base;
 }
 export const artworkStartingRecipes = [
-  { title: "Character overframe", choices: { medium: "ink-and-ember", composition: "duel", frame: "floating-frame",
-    panel: "ivory", lettering: "engraved", overlap: "sword-weave", palette: "champagne-noir" } },
-  { title: "Borderless landscape", choices: { medium: "watercolor", composition: "panorama", frame: "borderless",
-    panel: "negative-space", lettering: "museum", overlap: "weather", palette: "lichen" } },
-  { title: "Spell in two inks", choices: { medium: "lithograph", composition: "print-vignette", frame: "inked-rails",
-    panel: "smoked-glass", lettering: "monoline", overlap: "luminous-beam", palette: "plum-cyan" } },
-] satisfies { title: string; choices: ArtworkRecipe["choices"] }[];
+  { title: "Character overframe", family: "Overframe", choices: { medium: "ink-and-ember", composition: "duel", frame: "floating-frame",
+    panel: "ivory", lettering: "engraved", overlap: "sword-weave", palette: "champagne-noir", lighting: "backlit-veil", surface: "uncoated-stock" } },
+  { title: "Borderless landscape", family: "Painted scenes", choices: { medium: "watercolor", composition: "panorama", frame: "borderless",
+    panel: "negative-space", lettering: "museum", overlap: "weather", palette: "lichen", lighting: "paper-light", surface: "uncoated-stock" } },
+  { title: "Spell in two inks", family: "Printmaking", choices: { medium: "lithograph", composition: "print-vignette", frame: "inked-rails",
+    panel: "smoked-glass", lettering: "monoline", overlap: "luminous-beam", palette: "plum-cyan", lighting: "split-gel", surface: "screen-grain" } },
+] as const satisfies readonly { title: string; family: string; choices: ArtworkRecipe["choices"] }[];
 
 export type RecipeFocus = "character" | "landscape" | "spell" | "artifact";
 const focusCompositions: Record<RecipeFocus, string[]> = {

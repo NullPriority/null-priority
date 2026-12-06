@@ -63,8 +63,6 @@
   .artwork-template-filters { grid-template-columns: 1fr; }
 }
 .artwork-template-samples.artwork-studio-examples { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 34rem; }
-.artwork-template-starters { margin-block: .15rem .75rem; }
-.artwork-template-starters button { text-transform: none; font-size: .81rem; letter-spacing: normal; padding: .48rem .65rem; }
 .artwork-style-blend, .artwork-effect-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin-block: .75rem; }
 .artwork-effect-stack > strong { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .artwork-effect-stack small { color: var(--muted); font-weight: 500; }
@@ -75,15 +73,26 @@
 }
 .artwork-template-lab:focus { outline: none; }
 .artwork-library-heading { margin-bottom: .7rem; }
+.artwork-recipe-finder { min-width: 0; margin: 0 0 .8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.artwork-template-finder-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .65rem; }
+.artwork-template-finder-fields label, .artwork-template-finder-fields select { min-width: 0; width: 100%; }
+.artwork-recipe-finder p, .artwork-recipe-loaded { margin: .4rem 0; color: var(--muted); font-size: .82rem; }
+.artwork-gallery-collections { flex-wrap: wrap; margin-bottom: .7rem; }
+.artwork-gallery-collections button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.artwork-ingredient-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .65rem; margin-block: .65rem 1rem; }
+.artwork-ingredient-browser { margin-block: .4rem .8rem; }
+.artwork-ingredient-browser summary { cursor: pointer; }
+.artwork-ingredient-browser[open] summary { margin-bottom: .6rem; }
+.artwork-ingredient-pickers label, .artwork-ingredient-pickers select { min-width: 0; width: 100%; }
 .artwork-gallery-heading h4 { margin: .1rem 0; }
 .artwork-gallery-heading p { margin: .35rem 0 .7rem; color: var(--muted); font-size: .87rem; }
 .artwork-recipe-gallery {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(116px, 20%);
   gap: .65rem; overflow-x: auto; padding: .15rem .15rem .85rem;
-  scroll-snap-type: x proximity; overscroll-behavior-inline: contain;
+  overscroll-behavior-inline: contain;
 }
 .artwork-recipe-gallery figure { margin: 0; min-width: 0; display: grid; grid-template-rows: auto 1fr;
-  align-items: start; scroll-snap-align: start; }
+  align-items: start; }
 .artwork-recipe-gallery a { display: block; }
 .artwork-recipe-gallery img { display: block; width: 100%; aspect-ratio: 63 / 88;
   object-fit: contain; border-radius: .3rem; background: #0b1110; }
@@ -91,6 +100,11 @@
   align-content: start; gap: .25rem; padding-top: .35rem; font-size: .82rem; }
 .artwork-recipe-gallery figcaption small { color: var(--muted); font-size: .75rem; line-height: 1.25; }
 .artwork-recipe-gallery figcaption button { justify-self: start; padding: .4rem .55rem; font-size: .72rem; }
+.artwork-recipe-gallery--concepts { grid-auto-columns: minmax(11.5rem, 30%); }
+.artwork-recipe-gallery--concepts figure { grid-template-rows: 1fr; background: var(--surface-raised);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .7rem; }
+.artwork-recipe-gallery--concepts figcaption { padding: 0; gap: .55rem; }
+.artwork-recipe-gallery--concepts figcaption small span { display: block; margin-top: .4rem; }
 .artwork-remix-controls { display: grid; align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; margin-block: .55rem; }
 .artwork-pin-intro { margin: .2rem 0; color: var(--muted); font-size: .78rem; }
 .artwork-template-selection li { display: flex; align-items: center; gap: .15rem; }
@@ -98,6 +112,7 @@
 .artwork-pin[aria-pressed="true"] { color: var(--accent); }
 @media (max-width: 540px) {
   .artwork-recipe-gallery { grid-auto-columns: minmax(112px, 37%); }
+  .artwork-recipe-gallery--concepts { grid-auto-columns: minmax(11.5rem, 60%); }
   .artwork-gallery-heading p { font-size: .82rem; }
 }
 .deck-artwork-studio { min-width: 0; grid-template-columns: minmax(0, 1fr); }

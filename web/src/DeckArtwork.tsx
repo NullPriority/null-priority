@@ -1207,6 +1207,18 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
               setFlavorDrafts(current => ({ ...current, [faceKey]: value }));
             }} placeholder="A line of lore, printed separately from the rules." />
         </label>}
+        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
+          canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
+          setRecipe(value);
+          setPrompt("");
+        }} onSelectPreset={(value) => {
+          useStudioRecipe(value);
+          if (kind === "illustration" && data.full_card_verification_available) setKind("full_card");
+        }} onSaveTheme={() => void run(async () => {
+          await write("/theme", "PUT", { theme: cardDirection, reference });
+          setTheme(cardDirection);
+          setPrompt("");
+        })} />}
         <div className="deck-artwork-actions studio-primary-actions">
           {!overartImport && formatCanGenerate && generationAvailable && <button type="button"
             disabled={busy || !card || !generationDirection || !themeWithinLimit(generationDirection, reference)}
@@ -1228,15 +1240,6 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           </button>}
           {generating && <span role="status">Rendering draft…</span>}
         </div>
-        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
-          canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
-          setRecipe(value);
-          setPrompt("");
-        }} onSaveTheme={() => void run(async () => {
-          await write("/theme", "PUT", { theme: cardDirection, reference });
-          setTheme(cardDirection);
-          setPrompt("");
-        })} />}
         {!overartImport && <ArtworkRecipeShelf library={library} brief={recipeBrief} onUse={useStudioRecipe}
           onIngredient={useIngredient} readPng={readIllustration} referencePng={referenceArtworkPng}
           allowAnalysis={Boolean(data.style_analysis_available)}
