@@ -150,6 +150,7 @@ class ServerSettings:
     card_snapshot_dir: Path = Path("data/card-snapshots")
     image_cache: Path = Path("data/images")
     static_dir: Path = Path("web/dist")
+    proxy_showcase_dir: Path | None = None
     auto_update_cards: bool = False
     card_update_interval_seconds: int = 24 * 60 * 60
     allowed_origins: tuple[str, ...] = (
@@ -193,6 +194,7 @@ class ServerSettings:
         managed_data_root = Path(os.environ.get("MTG_DATA_ROOT", "data"))
         explicit_card_db = "MTG_CARD_DB" in os.environ
         card_image_db = os.environ.get("MTG_CARD_IMAGE_DB")
+        proxy_showcases = os.environ.get("MTG_PROXY_SHOWCASE_DIR")
         return cls(
             card_db=Path(os.environ.get("MTG_CARD_DB", managed_data_root / "scryfall-current.sqlite3")),
             database=data_root / "server.sqlite3",
@@ -203,6 +205,7 @@ class ServerSettings:
             ),
             image_cache=Path(os.environ.get("MTG_IMAGE_CACHE", managed_data_root / "images")),
             static_dir=Path(os.environ.get("MTG_WEB_DIST", "web/dist")),
+            proxy_showcase_dir=Path(proxy_showcases) if proxy_showcases else None,
             auto_update_cards=os.environ.get(
                 "MTG_AUTO_UPDATE_CARDS", "0" if explicit_card_db else "1"
             ) == "1",
@@ -1719,6 +1722,9 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         return {"receipt": receipt.to_dict()}
 
     register_game_stream_routes(app, allowed_origins=resolved.allowed_origins)
+
+    if resolved.proxy_showcase_dir is not None:
+        app.mount("/proxies", StaticFiles(directory=resolved.proxy_showcase_dir, html=True), name="proxy-showcases")
 
     index_path = resolved.static_dir / "index.html"
     assets_path = resolved.static_dir / "assets"

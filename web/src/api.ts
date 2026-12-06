@@ -27,6 +27,19 @@ function browserTabId(): string {
   return created;
 }
 
+let currentDeckEditorInstance: string | undefined;
+function deckEditorHeaders() {
+  if (!currentDeckEditorInstance) {
+    const storageKey = "quorune:deck-editor-instance";
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    // A reload resumes jobs. A newly opened or duplicated tab starts independently.
+    const previous = navigation?.type === "reload" ? sessionStorage.getItem(storageKey) : null;
+    currentDeckEditorInstance = previous && /^[0-9a-f]{32}$/.test(previous) ? previous : newTabId();
+    sessionStorage.setItem(storageKey, currentDeckEditorInstance);
+  }
+  return { "X-Deck-Editor-Instance": currentDeckEditorInstance };
+}
+
 export function beginGuestSession(): void {
   // A duplicated/incognito tab may inherit sessionStorage. Rotating before an
   // explicit login guarantees that this page selects its own HttpOnly cookie.
@@ -123,7 +136,7 @@ async function waitForDeckAdvice<T>(jobId: string, signal?: AbortSignal): Promis
 
 async function requestDeckAdvice<T>(purpose: "review" | "primer", draft: CodexDeckInput, signal?: AbortSignal): Promise<T> {
   const response = await requestJson<T | { job_id: string }>(
-    "/api/v1/me/deck-editor/codex/" + purpose, "POST", draft, { signal, headers: { Prefer: "respond-async" } },
+    "/api/v1/me/deck-editor/codex/" + purpose, "POST", draft, { signal, headers: { ...deckEditorHeaders(), Prefer: "respond-async" } },
   );
   return typeof response === "object" && response !== null && "job_id" in response && typeof response.job_id === "string"
     ? waitForDeckAdvice<T>(response.job_id, signal)
@@ -306,7 +319,12 @@ export type DeckCardSummary = {
 };
 
 export type CatalogDeckCard = DeckCardSummary & { name: string };
-export type DeckToken = { oracle_id: string; name: string; card: DeckCardSummary; sources: string[] };
+export type DeckTokenFace = {
+  name: string; type_line: string; colors: string[]; oracle_text: string; power: string | null; toughness: string | null;
+};
+export type DeckToken = {
+  oracle_id: string; name: string; card: DeckCardSummary; sources: string[]; faces?: DeckTokenFace[];
+};
 export type DeckTokenResult = { tokens: DeckToken[]; unresolved: string[] };
 export type WorkspaceDeck = {
   name: string; commanders: string[]; entries: EditableDeckEntry[];
@@ -377,6 +395,7 @@ export type SavedDeckReview = DeckReviewIdentity & { report: CodexDeckReview; de
 export type DeckBuildProposal = { deck: WorkspaceDeck; plan: string; deck_tags: string[]; card_details: Record<string, DeckCardSummary> };
 export type StagedDeckReview = { entries: EditableDeckEntry[]; card_details: Record<string, DeckCardSummary> };
 export type DeckAdvicePurpose = "review" | "primer";
+export type GeneratedDeckPrimer = { markdown: string; saved_primer?: SavedDeckPrimer };
 export type DeckAdviceSettings = { model: string; reasoning_effort: string };
 export type DeckAdviceModels = {
   models: { id: string; label: string; reasoning_efforts: string[] }[];
@@ -384,6 +403,7 @@ export type DeckAdviceModels = {
 };
 type CodexDeckInput = WorkspaceDeckInput & Partial<DeckAdviceSettings> & {
   brief?: string; review_revision?: string; replacement_row?: number;
+  primer_draft_key?: string; keep_primer_as_draft?: boolean;
 };
 export type WorkspaceDeckCheck = {
   issues: string[];
@@ -833,9 +853,10 @@ export const api = {
       `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/proposal`, "POST", {}),
   buildCommanderDeck: (input: { commander: string; brief: string; bracket: DeckBracket | null }, signal?: AbortSignal) =>
     requestJson<DeckBuildProposal>("/api/v1/me/deck-editor/codex/build", "POST", input, { signal }),
-  activeDeckAdvice: (signal?: AbortSignal) =>
-    request<{ jobs: { job_id: string; purpose: DeckAdvicePurpose }[] }>(
-      "/api/v1/me/deck-editor/codex/jobs/active", { signal, cache: "no-store" },
+  activeDeckAdvice: (deckId: string | undefined, signal?: AbortSignal) =>
+    request<{ jobs: { job_id: string; purpose: DeckAdvicePurpose; primer_draft_key?: string }[] }>(
+      "/api/v1/me/deck-editor/codex/jobs/active" + (deckId ? "?deck_id=" + encodeURIComponent(deckId) : ""),
+      { signal, cache: "no-store", headers: deckEditorHeaders() },
     ),
   deckAdviceModels: (signal?: AbortSignal) =>
     request<DeckAdviceModels>("/api/v1/me/deck-editor/codex/models", { signal, cache: "no-store" }),
@@ -843,7 +864,7 @@ export const api = {
   requestDeckReview: (draft: CodexDeckInput, signal?: AbortSignal) =>
     requestDeckAdvice<CodexDeckReview>("review", draft, signal),
   generateDeckPrimer: (draft: CodexDeckInput, signal?: AbortSignal) =>
-    requestDeckAdvice<{ markdown: string }>("primer", draft, signal),
+    requestDeckAdvice<GeneratedDeckPrimer>("primer", draft, signal),
   previewDeckImport: (body: { name: string; text?: string; source_url?: string;
     entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => requestJson<{
     deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>;

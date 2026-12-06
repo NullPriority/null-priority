@@ -1103,6 +1103,10 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   let decision: "approved" | "rejected" | null = null;
   let releaseReview = false;
   let releasePrimer = false;
+  let primerRequest: { deckId: string; key: string; instance: string } | undefined;
+  let editorInstance: string | undefined;
+  const generatedMarkdown = "## Mulligans\n\nKeep an early play.\n\n## Finish\n\nAttack with the Goblins.";
+  const savedPrimerResult = { markdown: generatedMarkdown, visibility: "public" };
   const reviewJob = "4".repeat(32);
   const primerJob = "5".repeat(32);
   await page.route("**/api/v1/me/deck-editor/codex/models", (route) => route.fulfill({ json: {
@@ -1112,9 +1116,20 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
     ],
     defaults: { model: "gpt-6.2-sol", reasoning_effort: "medium" },
   } }));
-  await page.route("**/api/v1/me/deck-editor/codex/jobs/active", (route) => route.fulfill({ json:
-    { jobs: review && !releaseReview ? [{ job_id: reviewJob, purpose: "review" }] : [] },
-  }));
+  await page.route("**/api/v1/me/deck-editor/codex/jobs/active**", (route) => {
+    const deckId = new URL(route.request().url()).searchParams.get("deck_id");
+    const instance = route.request().headers()["x-deck-editor-instance"];
+    const jobs = [];
+    if (deckId && review?.revision === deckId && !releaseReview && instance === editorInstance) {
+      jobs.push({ job_id: reviewJob, purpose: "review" });
+    }
+    if (primerRequest && primerRequest.deckId === deckId && primerRequest.instance === instance) {
+      jobs.push({ job_id: primerJob, purpose: "primer", primer_draft_key: primerRequest.key });
+    }
+    return route.fulfill({ json: { jobs } });
+  });
+  await page.route("**/api/v1/me/decks/*/primer", (route) =>
+    releasePrimer ? route.fulfill({ json: savedPrimerResult }) : route.continue());
   await page.route("**/api/v1/me/decks/*/reviews?*", (route) => route.fulfill({ json: {
     reviews: review && releaseReview ? [{ ...review, decisions: decision ? { "0": decision } : {} }] : [], next_offset: null,
   } }));
@@ -1123,6 +1138,8 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
     expect(request.review_revision).toBe(request.previous_id);
     expect(request).toMatchObject({ model: "gpt-6.2-astra", reasoning_effort: "xhigh" });
     expect(route.request().headers()["prefer"]).toBe("respond-async");
+    editorInstance = route.request().headers()["x-deck-editor-instance"];
+    expect(editorInstance).toMatch(/^[a-f0-9]{32}$/);
     review = { id: "8".repeat(32), revision: request.review_revision, created_at: "2026-12-05T12:00:00Z", report };
     return route.fulfill({ status: 202, json: { job_id: reviewJob } });
   });
@@ -1133,12 +1150,17 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   });
   await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => {
     expect(route.request().headers()["prefer"]).toBe("respond-async");
-    expect(route.request().postDataJSON()).toMatchObject({ model: "gpt-6.2-sol", reasoning_effort: "high" });
+    const request = route.request().postDataJSON();
+    expect(request).toMatchObject({ model: "gpt-6.2-sol", reasoning_effort: "high", keep_primer_as_draft: false });
+    expect(request.primer_draft_key).toMatch(/^[a-f0-9]{64}$/);
+    const instance = route.request().headers()["x-deck-editor-instance"];
+    expect(instance).toBe(editorInstance);
+    primerRequest = { deckId: request.previous_id, key: request.primer_draft_key, instance };
     return route.fulfill({ status: 202, json: { job_id: primerJob } });
   });
   await page.route("**/api/v1/me/deck-editor/codex/jobs/" + primerJob, (route) => {
     return route.fulfill({ json: releasePrimer
-      ? { status: "complete", result: { markdown: "## Mulligans\n\nKeep an early play." } }
+      ? { status: "complete", result: { markdown: generatedMarkdown, saved_primer: savedPrimerResult } }
       : { status: "pending" } });
   });
   await page.route("**/api/v1/me/decks/*/reviews/*/decision", (route) => {
@@ -1182,20 +1204,40 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   const queued = page.waitForResponse((response) => response.url().endsWith("/codex/review") && response.status() === 202);
   await workspace.getByRole("button", { name: "Review deck with Codex" }).click();
   await queued;
-  await expect(workspace.getByRole("button", { name: "Generate primer draft" })).toBeEnabled();
+  await expect(workspace.getByRole("button", { name: "Generate primer", exact: true })).toBeEnabled();
   await page.reload();
   await expect(workspace.getByRole("button", { name: "Reviewing deck…" })).toBeDisabled();
   await expect(reviewModel).toHaveValue("gpt-6.2-astra");
   await expect(primerThought).toHaveValue("high");
-  await workspace.getByRole("button", { name: "Generate primer draft" }).click();
+  await workspace.getByRole("button", { name: "Generate primer", exact: true }).click();
   await expect(workspace.getByRole("button", { name: "Generating primer…" })).toBeDisabled();
   releaseReview = true;
   const reviews = workspace.getByRole("region", { name: "Deck reviews · Revision 1" });
   await expect(reviews.getByRole("button", { name: "Stage approved changes" })).toBeDisabled();
   await expect(workspace.getByRole("button", { name: "Review deck with Codex" })).toBeEnabled();
   await expect(workspace.getByRole("button", { name: "Generating primer…" })).toBeDisabled();
+  const deckUrl = page.url();
+  await page.goto("/#/decks/owned");
+  await expect(workspace.getByRole("button", { name: "Generating primer…" })).toHaveCount(0);
   releasePrimer = true;
-  await expect(workspace.getByRole("button", { name: "Open generated primer in editor" })).toBeVisible();
+  await page.goto(deckUrl);
+  const primer = workspace.getByRole("region", { name: "Deck primer", exact: true });
+  await expect(primer.getByText("Keep an early play.")).toBeVisible();
+  await primer.getByRole("button", { name: "Expand primer" }).click();
+  const reader = page.getByRole("dialog", { name: "Read primer" });
+  await expect(reader).toBeVisible();
+  await expect(reader.getByText("Keep an early play.")).toHaveCSS("color", "rgb(241, 245, 248)");
+  await expect(reader.getByRole("button", { name: "Finish", exact: true })).toHaveCSS("font-size", "15px");
+  if (process.env.QUORUNE_REVIEW_VISUAL_DIR) {
+    await reader.screenshot({ path: path.join(process.env.QUORUNE_REVIEW_VISUAL_DIR, "Expanded primer desktop.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await reader.screenshot({ path: path.join(process.env.QUORUNE_REVIEW_VISUAL_DIR, "Expanded primer mobile.png") });
+    await page.setViewportSize({ width: 1440, height: 970 });
+  }
+  await reader.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(reader.getByRole("heading", { name: "Finish", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(reader).toHaveCount(0);
   await reviews.getByRole("button", { name: "Reject suggestion" }).click();
   await expect(reviews.getByRole("button", { name: "Reject suggestion" })).toHaveAttribute("aria-pressed", "true");
   await reviews.getByRole("button", { name: "Approve suggestion" }).click();
@@ -1207,4 +1249,53 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(editor.getByRole("button", { name: /copies Sol Ring Mainboard/ })).toBeVisible();
   await expect(editor.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toHaveCount(0);
   await expect(workspace.getByText(/Unsaved changes/, { exact: false }).first()).toBeVisible();
+});
+
+test("@browser-lifecycle discovers exact token variants and saves a chosen printing", async ({ page }) => {
+  const birdId = "ee6f463c-5dd3-4a1d-8543-7f7cf7f27f48";
+  const printingId = "2a3d4bf9-2107-4686-8df5-cd7c934d0691";
+  const alternate = { name: "Bird", type_line: "Token Creature — Bird", mana_cost: "", mana_value: 0, cid: birdId };
+  await page.route("**/api/v1/me/deck-editor/tokens", (route) => route.fulfill({ json: {
+    unresolved: [], tokens: [{
+      oracle_id: birdId, name: "Bird", card: alternate, sources: ["Swan Song"],
+      faces: [{ name: "Bird", type_line: alternate.type_line, colors: ["U"], power: "2", toughness: "2", oracle_text: "Flying" }],
+    }],
+  } }));
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get("token_oracle_id") !== birdId) return route.abort();
+    if (query.get("sets_only") === "true") return route.fulfill({ json: { sets: [{ code: "teoc", name: "Fixture printing" }] } });
+    return route.fulfill({ json: { ...alternate, has_more: false, printings: [
+      { set_name: "Fixture printing", finishes: ["nonfoil"],
+        printing: { set_code: "teoc", collector_number: "3", scryfall_id: printingId, language: "en" } },
+    ] } });
+  });
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/#/decks/new");
+  await page.getByTestId("display-name").fill("Token printing reviewer");
+  await page.getByTestId("create-guest").click();
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  await workspace.getByRole("button", { name: "Deck text or JSON" }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill(
+    "1 Krenko, Tin Street Kingpin *CMDR*\n99 Mountain",
+  );
+  await workspace.getByRole("button", { name: "Review import" }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents" }).click();
+  const bird = workspace.getByRole("button", { name: /Bird.*Blue 2\/2.*Swan Song/ });
+  await bird.click();
+  const selected = workspace.getByRole("region", { name: "Selected card" });
+  await expect(selected.getByText("Flying", { exact: true })).toBeVisible();
+  await selected.getByRole("button", { name: "Add token to deck" }).click();
+  await selected.getByRole("button", { name: "Browse printings" }).click();
+  const gallery = page.getByRole("dialog", { name: "Printings for Bird" });
+  await gallery.getByRole("button", { name: /Fixture printing/ }).click();
+  const saved = page.waitForRequest((request) => request.url().endsWith("/api/v1/me/decks/draft") && request.method() === "POST");
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  expect((await saved).postDataJSON().entries).toContainEqual(expect.objectContaining({
+    name: "Bird", board: "tokens", token_oracle_id: birdId,
+    printing: expect.objectContaining({ scryfall_id: printingId }),
+  }));
+  await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
+  await bird.click();
+  await expect(selected.getByRole("button", { name: "Manage token artwork" })).toBeVisible();
 });

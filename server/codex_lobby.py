@@ -32,15 +32,17 @@ _PAIRING_FORMAT = r"[A-Za-z0-9_-]{32,128}"
 _DISABLED = "Codex seats are unavailable on this server."
 _LOG = logging.getLogger(__name__)
 _Body = TypeVar("_Body", bound=StrictModel)
-_DECK_ADVICE_JOB_LIMIT = 16
+_DECK_ADVICE_JOB_LIMIT = 64
 _DECK_ADVICE_JOB_TTL = 15 * 60
 DeckAdvicePurpose = Literal["review", "primer"]
+DeckAdviceScope = tuple[str, str | None, str | None]
 
 
 @dataclass(slots=True)
 class _DeckAdviceJob:
-    owner: str
+    scope: DeckAdviceScope
     purpose: DeckAdvicePurpose
+    primer_draft_key: str | None = None
     task: asyncio.Task[None] | None = None
     finished_at: float | None = None
     result: dict | None = None
@@ -98,7 +100,7 @@ class CodexLobby:
         self._closed = False
         self._retirements: set[asyncio.Task[None]] = set()
         self._deck_advice_jobs: dict[str, _DeckAdviceJob] = {}
-        self._deck_advice_running: set[tuple[str, DeckAdvicePurpose]] = set()
+        self._deck_advice_running: set[tuple[DeckAdviceScope, DeckAdvicePurpose]] = set()
 
     def require_provider(self) -> None:
         if self.provider is None:
@@ -171,21 +173,26 @@ class CodexLobby:
             if job.finished_at is not None and job.finished_at <= cutoff:
                 del self._deck_advice_jobs[identity]
 
-    def _claim_deck_advice(self, owner: str, purpose: DeckAdvicePurpose) -> None:
+    def _claim_deck_advice(self, scope: DeckAdviceScope, purpose: DeckAdvicePurpose) -> None:
         if self._closed:
             raise HTTPException(503, "Codex deck advice is temporarily unavailable.")
-        if (owner, purpose) in self._deck_advice_running:
-            raise HTTPException(409, f"A Codex deck {purpose} is already running for your account.")
-        self._deck_advice_running.add((owner, purpose))
+        if (scope, purpose) in self._deck_advice_running:
+            raise HTTPException(409, f"A Codex deck {purpose} is already running in this deck editor.")
+        self._deck_advice_running.add((scope, purpose))
 
-    async def run_deck_advice(self, owner: str, purpose: DeckAdvicePurpose, operation: Callable[[], Awaitable[dict]]) -> dict:
-        self._claim_deck_advice(owner, purpose)
+    async def run_deck_advice(
+        self, scope: DeckAdviceScope, purpose: DeckAdvicePurpose, operation: Callable[[], Awaitable[dict]],
+    ) -> dict:
+        self._claim_deck_advice(scope, purpose)
         try:
             return await operation()
         finally:
-            self._deck_advice_running.discard((owner, purpose))
+            self._deck_advice_running.discard((scope, purpose))
 
-    def start_deck_advice(self, owner: str, purpose: DeckAdvicePurpose, operation: Callable[[], Awaitable[dict]]) -> str:
+    def start_deck_advice(
+        self, scope: DeckAdviceScope, purpose: DeckAdvicePurpose, operation: Callable[[], Awaitable[dict]],
+        *, primer_draft_key: str | None = None,
+    ) -> str:
         self._prune_deck_advice_jobs()
         if len(self._deck_advice_jobs) >= _DECK_ADVICE_JOB_LIMIT:
             oldest = min(
@@ -196,10 +203,10 @@ class CodexLobby:
             if oldest is None:
                 raise HTTPException(503, "The deck advice queue is busy. Try again shortly.")
             del self._deck_advice_jobs[oldest]
-        self._claim_deck_advice(owner, purpose)
+        self._claim_deck_advice(scope, purpose)
 
         identity = uuid4().hex
-        job = _DeckAdviceJob(owner, purpose)
+        job = _DeckAdviceJob(scope, purpose, primer_draft_key)
         self._deck_advice_jobs[identity] = job
 
         async def run() -> None:
@@ -212,21 +219,35 @@ class CodexLobby:
                 job.error = (500, "Codex could not complete this deck request.")
             finally:
                 job.finished_at = monotonic()
-                self._deck_advice_running.discard((owner, purpose))
+                self._deck_advice_running.discard((scope, purpose))
 
         job.task = asyncio.create_task(run(), name="codex-deck-" + purpose + "-" + identity)
         return identity
 
-    def active_deck_advice(self, owner: str) -> dict:
-        return {"jobs": [
-            {"job_id": identity, "purpose": job.purpose}
-            for identity, job in self._deck_advice_jobs.items() if job.owner == owner and job.finished_at is None
-        ]}
+    def active_deck_advice(self, scope: DeckAdviceScope) -> dict:
+        self._prune_deck_advice_jobs()
+        jobs = []
+        latest_primer = None
+        for identity, job in self._deck_advice_jobs.items():
+            if job.scope != scope:
+                continue
+            reference = {"job_id": identity, "purpose": job.purpose}
+            if job.primer_draft_key is not None:
+                reference["primer_draft_key"] = job.primer_draft_key
+            if job.finished_at is None:
+                jobs.append(reference)
+            if job.purpose == "primer":
+                latest_primer = (reference, job)
+        if latest_primer:
+            reference, job = latest_primer
+            if job.primer_draft_key and job.result is not None:
+                jobs.append(reference)
+        return {"jobs": jobs}
 
     def deck_advice_job(self, owner: str, identity: str) -> _DeckAdviceJob:
         self._prune_deck_advice_jobs()
         job = self._deck_advice_jobs.get(identity)
-        if job is None or job.owner != owner:
+        if job is None or job.scope[0] != owner:
             raise HTTPException(404, "Codex deck request not found.")
         return job
 

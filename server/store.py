@@ -950,6 +950,17 @@ class ServerStore(DeckLibraryStore):
             _share_revision_definition(connection, guest_id, deck_id)
             return read_primer(connection, deck_id) if update is None else write_primer(connection, deck_id, update)
 
+    def save_first_generated_primer(self, guest_id: str, deck_id: str, markdown: str) -> DeckPrimer | None:
+        with self._connection(write=True) as connection:
+            try:
+                _share_revision_definition(connection, guest_id, deck_id)
+            except StoreNotFound:
+                return None
+            primer = read_primer(connection, deck_id)
+            if primer["markdown"].strip():
+                return None
+            return write_primer(connection, deck_id, {**primer, "markdown": markdown})
+
     def submitted_deck_primer(self, game_id: str, guest_id: str, deck_id: str) -> str:
         with self._connection() as connection:
             connection.execute("BEGIN")

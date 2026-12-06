@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "eba9cd2bedc894b4ae905b38730176f8db3d74967d82c3b3e940a365f3ab2739"
+verified: "8ee92601e94181ddf93ec816899dc4150cf5119e8dfa7eedbaa892f38d14d543"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,7 +11,7 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `edc9792aeafc671dffa89cde3c6e882de8f92ef97f27788c0c2e6cda0941fb66`
+Source fingerprint: `77e1604fb16d1bed3a9d13578a963b3f0770bae43f8dbbdd6429bf35ae391e71`
 
 ## Current top-level state
 

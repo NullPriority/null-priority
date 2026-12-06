@@ -726,7 +726,8 @@
       "path": "/api/v1/me/deck-editor/codex/jobs/active",
       "request_schema": null,
       "response_statuses": [
-        "200"
+        "200",
+        "422"
       ],
       "summary": "Active Codex Deck Job"
     },
@@ -2777,7 +2778,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "edc9792aeafc671dffa89cde3c6e882de8f92ef97f27788c0c2e6cda0941fb66",
+  "source_fingerprint": "77e1604fb16d1bed3a9d13578a963b3f0770bae43f8dbbdd6429bf35ae391e71",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

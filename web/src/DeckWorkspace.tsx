@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api, type ArtworkCarryOutcome, type DeckBracket, type DeckCardSummary, type EditableDeckEntry, type SavedDeck,
   type ReviewRowTags, type SavedDeckPrimer, type SavedDeckWorkspace,
@@ -119,6 +119,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
   const leaveTitle = useId();
   const [primer, setPrimer] = useState(restored?.primer ?? initial?.primer ?? blankPrimer);
   const [savedPrimer, setSavedPrimer] = useState(initial?.primer ?? blankPrimer);
+  const primerFetch = useRef(0);
   const [primerVersion, setPrimerVersion] = useState(0);
   const [primerSaving, setPrimerSaving] = useState(false);
   const [generatedPrimer, setGeneratedPrimer] = useState(0);
@@ -338,8 +339,26 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     }
   }
 
+  async function refreshPrimer(deckId: string, signal: AbortSignal) {
+    const request = ++primerFetch.current;
+    const next = await api.deckPrimer(deckId, signal);
+    if (signal.aborted || request !== primerFetch.current || running.current) return;
+    setPrimer((value) => value.markdown === savedPrimer.markdown && value.visibility === savedPrimer.visibility ? next : value);
+    setSavedPrimer(next);
+    onPrimerSaved(deckId, next);
+  }
+
+  const reloadPrimer = useEffectEvent(refreshPrimer);
+  useEffect(() => {
+    if (!revision?.id || archived) return;
+    const controller = new AbortController();
+    void reloadPrimer(revision.id, controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [revision?.id, archived]);
+
   async function savePrimer() {
     if (!revision || locked || running.current || !primerDirty) return;
+    primerFetch.current++;
     running.current = true;
     setPrimerSaving(true);
     setProblem("");
@@ -617,7 +636,10 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
         return true;
       }}
       disabled={locked || !valid || !entries.length}
-      primerDirty={primerDirty} onPrimer={(markdown) => {
+      primerDirty={primerDirty} primerMarkdown={primer.markdown}
+      onRefreshPrimer={async (signal) => {
+        if (revision) await refreshPrimer(revision.id, signal);
+      }} onPrimer={(markdown) => {
         setPrimer((current) => ({ ...current, markdown }));
         setGeneratedPrimer((value) => value + 1);
       }} />

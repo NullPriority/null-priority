@@ -1,12 +1,13 @@
 """Owner-only library editing against the active, pinned card catalog."""
 
 import asyncio
+from dataclasses import replace
 from datetime import date
 import json
 import logging
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError, model_validator
 
@@ -29,15 +30,16 @@ from .deck_discovery import (
 )
 from .deck_primers import PrimerVisibility
 from .deck_readiness import assess_deck, compact_deck_preflight
-from .deck_tokens import deck_tokens
+from .deck_tokens import deck_tokens, resolve_saved_deck_card
 from .deck_share import register_deck_share_routes
 from .permissions import has_permission, require_live_permission
 from .profile_metrics import DeckPerformance
-from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import StrictModel, _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
 _LOG = logging.getLogger(__name__)
 _MAX_PRIMER_CHARS = 64_000
+DeckEditorInstance = Annotated[str | None, Header(alias="X-Deck-Editor-Instance", pattern=r"^[0-9a-f]{32}$")]
 
 
 class WorkspaceEntry(StrictModel):
@@ -101,6 +103,8 @@ class WorkspacePrimer(StrictModel):
 class WorkspaceCodexRequest(WorkspaceDraft):
     brief: str = Field(default="", max_length=2000)
     review_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    primer_draft_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    keep_primer_as_draft: bool = Field(default=False, strict=True)
     replacement_row: int | None = Field(default=None, ge=0, lt=2000, strict=True)
     model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
     reasoning_effort: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -416,7 +420,10 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
 
     @app.post("/api/v1/me/deck-editor/tokens", dependencies=[Depends(_csrf)])
     async def related_tokens(body: WorkspaceTokenList, request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
-        return await deck_tokens(runtime.card_db, request.app.state.images, body.names, card_summary)
+        return await deck_tokens(
+            runtime.card_db, request.app.state.images, body.names, card_summary,
+            bulk_dir=request.app.state.data.download_dir,
+        )
 
     @app.post("/api/v1/me/deck-editor/import", dependencies=[Depends(_csrf)])
     async def import_list(body: WorkspaceImport, _guest_session=Depends(_guest), runtime=Depends(_runtime)):
@@ -526,9 +533,13 @@ def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
 
 def _register_deck_advice_job_routes(app: FastAPI) -> None:
     @app.get("/api/v1/me/deck-editor/codex/jobs/active")
-    async def active_codex_deck_job(response: Response, guest=Depends(_guest), runtime=Depends(_runtime)):
+    async def active_codex_deck_job(
+        request: Request, response: Response, instance: DeckEditorInstance = None,
+        deck_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+        guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
         response.headers["Cache-Control"] = "private, no-store"
-        return runtime.codex_lobby.active_deck_advice(guest["guest_id"])
+        return runtime.codex_lobby.active_deck_advice((guest["guest_id"], instance or _request_tab_id(request), deck_id))
 
     @app.get("/api/v1/me/deck-editor/codex/models")
     async def codex_deck_models(response: Response, guest=Depends(_guest), runtime=Depends(_runtime)):
@@ -551,10 +562,13 @@ def _register_deck_advice_job_routes(app: FastAPI) -> None:
 
     @app.post("/api/v1/me/deck-editor/codex/{purpose}", dependencies=[Depends(_csrf)])
     async def codex_advice(purpose: Literal["review", "primer"], body: WorkspaceCodexRequest, request: Request,
-                           guest=Depends(_guest), runtime=Depends(_runtime)):
+                           instance: DeckEditorInstance = None, guest=Depends(_guest), runtime=Depends(_runtime)):
         owner = guest["guest_id"]
+        scope = (owner, instance or _request_tab_id(request), body.previous_id)
         token = _bearer(request) or ""
         permission = "deck.codex_review" if purpose == "review" else "deck.codex_primer"
+        if purpose != "primer" and (body.primer_draft_key or body.keep_primer_as_draft):
+            raise HTTPException(422, "Only primer generation accepts primer options.")
         if purpose != "review" and (body.review_revision or body.replacement_row is not None):
             raise HTTPException(422, "Only a deck review accepts a review target.")
         if body.review_revision and (body.previous_id != body.review_revision or body.replacement_row is not None):
@@ -573,18 +587,32 @@ def _register_deck_advice_job_routes(app: FastAPI) -> None:
                     raise StoreNotFound("Saved deck not found")
                 saved_bracket = summary.get("bracket")
             deck, _ = _draft_definition(runtime, owner, body, prior=previous)
-            if body.review_revision and (previous is None or deck.name != previous.name or deck.entries != previous.entries
-                                         or deck.metadata.get("format") != previous.metadata.get("format")):
+            matches_saved = previous is not None and deck.name == previous.name and (
+                deck.metadata.get("format") == previous.metadata.get("format")
+            )
+            if matches_saved:
+                prior_entries = previous.entries
+                if deck.entries != prior_entries:
+                    # Older saved token rows receive a verified Oracle ID on read.
+                    prior_entries = [
+                        replace(entry, token_oracle_id=token.oracle_id)
+                        if entry.board == "tokens" and not entry.token_oracle_id
+                        and (token := resolve_saved_deck_card(runtime.card_db, entry)) is not None else entry
+                        for entry in prior_entries
+                    ]
+                matches_saved = deck.entries == prior_entries
+            if body.review_revision and not matches_saved:
                 raise StoreConflict("Save your changes before attaching a review to this revision.")
             if body.replacement_row is not None and (
                 body.replacement_row >= len(deck.entries) or deck.entries[body.replacement_row].board != "mainboard"
             ):
                 raise ValueError("Select a mainboard card to get a replacement suggestion.")
             loader = _loader(runtime)
-            return deck, deck_advice_prompt(loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row)
+            prompt = deck_advice_prompt(loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row)
+            return deck, prompt, matches_saved
 
         try:
-            deck, prompt = await asyncio.to_thread(prompt_for_deck)
+            deck, prompt, matches_saved = await asyncio.to_thread(prompt_for_deck)
         except (StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
         except ValueError as exc:
@@ -614,7 +642,13 @@ def _register_deck_advice_job_routes(app: FastAPI) -> None:
                 if not primer.markdown.strip():
                     raise ValueError("Empty primer")
                 markdown = await asyncio.to_thread(complete_deck_primer, primer.markdown, _loader(runtime), deck)
-                return WorkspacePrimer(markdown=markdown).model_dump()
+                payload = WorkspacePrimer(markdown=markdown.rstrip()).model_dump()
+                if matches_saved and body.previous_id and not body.keep_primer_as_draft:
+                    saved = await asyncio.to_thread(runtime.store.save_first_generated_primer, owner, body.previous_id,
+                                                    payload["markdown"])
+                    if saved is not None:
+                        return {**payload, "saved_primer": saved}
+                return payload
             except StoreNotFound as exc:
                 raise _translate_store_error(exc) from exc
             except (ValidationError, ValueError) as exc:
@@ -625,12 +659,12 @@ def _register_deck_advice_job_routes(app: FastAPI) -> None:
                 raise HTTPException(502, "Codex returned an unusable deck result. Try again.") from exc
 
         if background:
-            job_id = runtime.codex_lobby.start_deck_advice(owner, purpose, complete)
+            job_id = runtime.codex_lobby.start_deck_advice(scope, purpose, complete, primer_draft_key=body.primer_draft_key)
             return JSONResponse({"job_id": job_id}, status_code=202, headers={
                 "Cache-Control": "private, no-store", "Preference-Applied": "respond-async",
                 "Location": "/api/v1/me/deck-editor/codex/jobs/" + job_id,
             })
-        return await runtime.codex_lobby.run_deck_advice(owner, purpose, complete)
+        return await runtime.codex_lobby.run_deck_advice(scope, purpose, complete)
 
 
 def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:

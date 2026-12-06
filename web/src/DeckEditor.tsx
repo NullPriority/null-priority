@@ -17,7 +17,7 @@ export const deckBoardLabels: Record<DeckBoard, string> = {
 };
 const boards = deckBoardLabels;
 const boardOrder = Object.keys(boards) as DeckBoard[];
-const defaultVisibleBoards: readonly DeckBoard[] = ["commander", "mainboard"];
+const defaultVisibleBoards: readonly DeckBoard[] = ["commander", "mainboard", "tokens"];
 const tagPresets = ["Ramp", "Interaction", "Draw"] as const;
 type SortOrder = "list" | "name" | "name-desc" | "board" | "mana" | "mana-desc" | "type" | "quantity" | "tag";
 type PrintingResult = { key: string; data?: DeckPrintingPage; error?: string };
@@ -106,6 +106,12 @@ function restoreSelectedRow(key: string | undefined, rows: EditableDeckEntry[]):
   return undefined;
 }
 
+const tokenColors: Record<string, string> = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
+function tokenFaceLabel(face: { colors: string[]; power: string | null; toughness: string | null }) {
+  const color = face.colors.map((symbol) => tokenColors[symbol] ?? symbol).join(", ") || "Colorless";
+  return face.power !== null && face.toughness !== null ? color + " " + face.power + "/" + face.toughness : color;
+}
+
 function tokenOracle(entry: EditableDeckEntry, artwork?: DeckArtworkRow): string | undefined {
   return entry.board === "tokens" ? artwork?.oracle ?? entry.token_oracle_id : undefined;
 }
@@ -139,12 +145,12 @@ export function DeckEditor({
   const [selectedToken, setSelectedToken] = useState<string>();
   const related = useRelatedDeckTokens(savedEntries, browseControls);
   const tokenDetails = useMemo(() => new Map(related.data.tokens.map((token) => [token.oracle_id, token])), [related.data]);
-  const entries = useMemo(() => {
+  const automaticTokens = useMemo(() => {
     const represented = new Set(savedEntries.map((entry, index) => tokenOracle(entry, rowArtwork?.get(index))));
-    const automatic = related.data.tokens.filter(({ oracle_id }) => !represented.has(oracle_id))
+    return related.data.tokens.filter(({ oracle_id }) => !represented.has(oracle_id))
       .map(({ oracle_id, name }): EditableDeckEntry => ({ name, quantity: 1, board: "tokens", tags: [], token_oracle_id: oracle_id }));
-    return [...savedEntries, ...automatic];
   }, [savedEntries, related.data, rowArtwork]);
+  const entries = useMemo(() => [...savedEntries, ...automaticTokens], [savedEntries, automaticTokens]);
   const selected = selectedToken
     ? entries.findIndex((row, index) => tokenOracle(row, rowArtwork?.get(index)) === selectedToken) : selectedIndex;
   const [sort, setSort] = useState<SortOrder>("list");
@@ -222,7 +228,8 @@ export function DeckEditor({
   const matchesFilters = (value: EditableDeckEntry, index: number) =>
     visibleBoards.includes(value.board) &&
     activeTags.every((active) => tagsFor(value, reviewTags?.get(index)).some((tag) => tagGroupKey(tag) === active)) &&
-    [value.name, details[value.name]?.type_line ?? "", ...tagsFor(value, reviewTags?.get(index)).map(tagGroupLabel)]
+    [value.name, tokenDetails.get(tokenOracle(value, rowArtwork?.get(index)) ?? "")?.card.type_line
+      ?? details[value.name]?.type_line ?? "", ...tagsFor(value, reviewTags?.get(index)).map(tagGroupLabel)]
       .some((text) => text.toLocaleLowerCase().includes(search));
   const preferred = entries[selected];
   const entry = preferred && matchesFilters(preferred, selected) ? preferred : undefined;
@@ -387,7 +394,7 @@ export function DeckEditor({
   }
 
   function commitEntries(rows: EditableDeckEntry[]) {
-    onChange?.(rows.filter((row) => !row.token_oracle_id || Boolean(row.printing)));
+    onChange?.(rows.filter((row) => !automaticTokens.includes(row)));
   }
 
   function change(part: Partial<EditableDeckEntry>) {
@@ -612,7 +619,7 @@ export function DeckEditor({
               <span className="deck-editor-card-label">
                 <strong>{value.name || "New card"}</strong>
                 <small>{[boards[value.board], token?.card.type_line ?? details[value.name]?.type_line].filter(Boolean).join(" · ")}</small>
-                {token && <small>From {token.sources.join(", ")}</small>}
+                {token && <small>{[token.faces?.map(tokenFaceLabel).join(" // "), "From " + token.sources.join(", ")].filter(Boolean).join(" · ")}</small>}
                 {rulesReviewRows?.has(index) && <small className="deck-rules-status">Rules review needed</small>}
                 {artwork?.selectedImagePath
                   ? artwork.selectedDisplayName && <small className="workspace-row-artwork-status">{artwork.selectedDisplayName}</small>
@@ -660,7 +667,23 @@ export function DeckEditor({
           </div>
           <div className="deck-printing-controls">
             {(!onChange || tokenOracleId) && <h4 className="deck-public-card-name">{entry.name}</h4>}
-            {relatedToken && <small>From {relatedToken.sources.join(", ")}</small>}
+            {relatedToken && <div className="deck-token-details">
+              <small>From {relatedToken.sources.join(", ")}</small>
+              {relatedToken.faces?.map((face, index) => <div key={index}>
+                {relatedToken.faces!.length > 1 && <strong>{face.name}</strong>}
+                <span>{[face.type_line, tokenFaceLabel(face)].filter(Boolean).join(" · ")}</span>
+                {face.oracle_text && <ManaText text={face.oracle_text} />}
+              </div>)}
+            </div>}
+            {onChange && tokenOracleId && automaticTokens.includes(entry) &&
+              <button type="button" className="secondary-button" onClick={() => change({})}>Add token to deck</button>}
+            {onChange && tokenOracleId && !automaticTokens.includes(entry) && !activeArtworkRow &&
+              <small>Save this token with the deck to manage custom artwork.</small>}
+            {onArtwork && tokenOracleId && activeArtworkRow && <button type="button" className="secondary-button"
+              data-deck-artwork-oracle={activeArtworkRow.oracle} aria-controls={DECK_ARTWORK_PANEL}
+              onClick={() => onArtwork(activeArtworkRow.oracle)}>Manage token artwork</button>}
+            {onChange && entry.board === "tokens" && !automaticTokens.includes(entry) && tokenOracleId &&
+              <button type="button" className="link-button" onClick={() => removeAt(selected)}>Remove saved token</button>}
             <strong>{activeCustomArt && !originalPreview
               ? activeArtworkRow?.selectedDisplayName ?? ("card" in activeCustomArt ? activeCustomArt.card?.display_name : undefined) ?? "Custom artwork"
               : currentPrinting || "Default printing"}</strong>

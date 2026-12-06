@@ -1,12 +1,17 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { CodexDeckReviewView } from "./CodexDeckReview";
 import { CodexDeckBuilder } from "./CodexDeckBuilder";
 import { api, type CodexDeckReview, type DeckAdviceModels, type DeckAdvicePurpose, type DeckAdviceSettings,
-  type DeckBracket, type DeckBuildProposal, type ReviewDecision, type ReviewRowTags,
+  type DeckBracket, type DeckBuildProposal, type GeneratedDeckPrimer, type ReviewDecision, type ReviewRowTags,
   type SavedDeckReview, type StagedDeckReview, type WorkspaceDeckInput } from "./api";
 
 const emptyRoles: ReviewRowTags[] = [];
 type AdviceChoices = Partial<Record<DeckAdvicePurpose, DeckAdviceSettings>>;
+
+async function primerDraftKey(snapshot: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function readAdviceChoices(key: string): AdviceChoices {
   try {
@@ -45,8 +50,8 @@ const research = [
 ];
 
 export function CodexDeckTools({
-  guestId, draft, snapshot, savedRevision, revisionNumber, archived, eligible, disabled, primerDirty, replacement,
-  onClearReplacement, onReviewRoles, onPrimer, onBuild, onStage, buildLocked, bracket,
+  guestId, draft, snapshot, savedRevision, revisionNumber, archived, eligible, disabled, primerDirty, primerMarkdown, replacement,
+  onClearReplacement, onReviewRoles, onPrimer, onRefreshPrimer, onBuild, onStage, buildLocked, bracket,
 }: {
   guestId: string;
   draft: WorkspaceDeckInput;
@@ -57,10 +62,12 @@ export function CodexDeckTools({
   eligible: boolean;
   disabled: boolean;
   primerDirty: boolean;
+  primerMarkdown: string;
   replacement?: { row: number; name: string };
   onClearReplacement: () => void;
   onReviewRoles: (roles: ReviewRowTags[]) => void;
   onPrimer: (markdown: string) => void;
+  onRefreshPrimer: (signal: AbortSignal) => Promise<void>;
   onBuild: (proposal: DeckBuildProposal) => void;
   onStage: (proposal: StagedDeckReview, snapshot: string) => boolean;
   buildLocked: boolean;
@@ -89,7 +96,14 @@ export function CodexDeckTools({
   const toolsTitle = useId();
   const historyTitle = useId();
   const requestSnapshot = JSON.stringify([snapshot, brief.trim(), replacement?.row]);
-  const primerSnapshot = JSON.stringify([snapshot, brief.trim()]);
+  const primerCanAutoSave = Boolean(savedRevision && !primerDirty && !primerMarkdown.trim());
+  const restorePrimer = useEffectEvent(async (result: GeneratedDeckPrimer, key: string | undefined, signal: AbortSignal) => {
+    if (result.saved_primer) {
+      await onRefreshPrimer(signal);
+    } else if (key && key === await primerDraftKey(snapshot) && !signal.aborted) {
+      setGenerated({ snapshot, markdown: result.markdown });
+    }
+  });
 
   useEffect(() => {
     if (archived) return;
@@ -97,7 +111,7 @@ export function CodexDeckTools({
     void (async () => {
       const [available, active] = await Promise.all([
         api.deckCodexAccess(controller.signal),
-        api.activeDeckAdvice(controller.signal).catch(() => ({ jobs: [] })),
+        api.activeDeckAdvice(draft.previous_id, controller.signal).catch(() => ({ jobs: [] })),
       ]);
       if (controller.signal.aborted) return;
       setAccess(available);
@@ -107,12 +121,15 @@ export function CodexDeckTools({
         }).catch(() => {});
       }
       for (const job of active.jobs) {
-        if (running.current[job.purpose]) continue;
+        if (running.current[job.purpose] || !available[job.purpose]) continue;
+        running.current[job.purpose] = controller;
         setBusy((previous) => ({ ...previous, [job.purpose]: true }));
         void (async () => {
           try {
-            const result = await api.waitForDeckAdvice<CodexDeckReview | { markdown: string }>(job.job_id, controller.signal);
-            if (!controller.signal.aborted && "saved_review" in result && result.saved_review
+            const result = await api.waitForDeckAdvice<CodexDeckReview | GeneratedDeckPrimer>(job.job_id, controller.signal);
+            if (controller.signal.aborted) return;
+            if ("markdown" in result) await restorePrimer(result, job.primer_draft_key, controller.signal);
+            else if (result.saved_review
               && result.saved_review.revision === draft.previous_id) {
               const saved = { ...result.saved_review, report: result };
               setHistory((items) => [saved, ...items.filter(({ id }) => id !== saved.id)]);
@@ -122,6 +139,7 @@ export function CodexDeckTools({
             if (!controller.signal.aborted) setProblems((previous) => ({ ...previous, [job.purpose]:
               caught instanceof Error ? caught.message : "Codex could not complete the request." }));
           } finally {
+            if (running.current[job.purpose] === controller) delete running.current[job.purpose];
             if (!controller.signal.aborted) setBusy((previous) => ({ ...previous, [job.purpose]: false }));
           }
         })();
@@ -197,8 +215,13 @@ export function CodexDeckTools({
           setReview({ snapshot: requestSnapshot, result });
         }
       } else {
-        const { markdown } = await api.generateDeckPrimer(input, controller.signal);
-        if (!controller.signal.aborted) setGenerated({ snapshot: primerSnapshot, markdown });
+        const key = await primerDraftKey(snapshot);
+        const result = await api.generateDeckPrimer({
+          ...input, primer_draft_key: key, keep_primer_as_draft: !primerCanAutoSave,
+        }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (result.saved_primer) await onRefreshPrimer(controller.signal);
+        else setGenerated({ snapshot, markdown: result.markdown });
       }
     } catch (caught) {
       if (!controller.signal.aborted) setProblems((previous) => ({ ...previous, [purpose]:
@@ -216,8 +239,8 @@ export function CodexDeckTools({
   }
 
   const result = review?.snapshot === requestSnapshot ? review.result : undefined;
-  const primer = generated?.snapshot === primerSnapshot ? generated.markdown : undefined;
-  const outdated = (review && review.snapshot !== requestSnapshot) || (generated && generated.snapshot !== primerSnapshot);
+  const primer = generated?.snapshot === snapshot && generated.markdown !== primerMarkdown ? generated.markdown : undefined;
+  const outdated = (review && review.snapshot !== requestSnapshot) || (generated && generated.snapshot !== snapshot);
   const selected = history.find(({ id }) => id === viewing) ?? history[0];
   const canGenerate = access?.review || access?.primer;
   const approvals = Object.values(selected?.decisions ?? {}).filter((choice) => choice === "approved").length;
@@ -310,7 +333,7 @@ export function CodexDeckTools({
               <legend>Primer</legend>
               {renderSettings("primer")}
               <button type="button" className="secondary-button" onClick={() => void run("primer")}>
-                {busy.primer ? "Generating primer…" : "Generate primer draft"}
+                {busy.primer ? "Generating primer…" : primerCanAutoSave ? "Generate primer" : "Generate primer draft"}
               </button>
               {busy.primer && <p role="status">Codex is writing a primer.</p>}
               {problems.primer && <p role="alert" className="deck-workspace-error">{problems.primer}</p>}

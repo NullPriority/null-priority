@@ -646,9 +646,18 @@ request can attach a report only when the submitted deck matches that revision.
 Draft and single-card replacement requests return analysis without attaching it.
 The Codex review and primer endpoints accept `Prefer: respond-async` and
 return a job ID with HTTP 202. The authenticated owner polls the job endpoint
-for the result. Review and primer jobs run in separate Codex sessions and each
-has one active request slot per account. Requests can select a model and
-thought level advertised by the Codex deck model endpoint.
+for the result. Review and primer jobs run in separate Codex sessions. Each
+saved deck editor has one active slot per job type, scoped by the authenticated
+owner, the editor instance, and the exact deck ID. Browser clients send
+`X-Deck-Editor-Instance` on submission and job discovery, and pass the saved
+deck ID as `deck_id` on discovery. Requests can select a model and thought
+level advertised by the Codex deck model endpoint.
+A primer generated from the exact active saved list is saved when its existing
+primer is empty, using its existing visibility. Superseded or changed revisions,
+existing primers, and requests with `keep_primer_as_draft` return a draft.
+`primer_draft_key` lets the editor match a recovered result to the input draft.
+Token discovery returns the producing cards and catalog face fields for each
+resolved token Oracle ID. Printing lookup can be constrained to that identity.
 The saved review endpoints page through one revision's reports and record
 approve or reject decisions for its suggestions. Staging revalidates the chosen
 subset against the active saved revision and returns entries for the editor.

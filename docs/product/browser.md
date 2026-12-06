@@ -298,9 +298,18 @@ exact commander and a description of the game plan. Codex returns a complete
 proposal checked against the pinned catalog. Inspect the cards, omit any you
 want to revisit, and load the selected list into the editor.
 
-A generated primer covers piloting, card roles, and tutor targets. Review
-the draft in the primer editor and save the version you want to use at the table.
-Its visibility follows your deck and primer settings.
+A generated primer covers piloting, card roles, and tutor targets. If the saved
+deck has an empty primer, the first result saves automatically and keeps the
+existing visibility. A replacement opens as a draft for you to review and save.
+Generation continues while you navigate, and each editor can run a review and a
+primer independently. Choose **Expand primer** for a larger reader with the same
+table of contents in the editor, Discover, and during a game.
+
+The **Tokens** section lists token variants from cards in the deck and names the
+cards that produce them. Select a token to check its color, type, stats, and rules
+text. **Browse printings** shows editions of that specific token. To use custom
+artwork, add the token to the deck and save the revision, then open its artwork
+manager.
 
 In **Alternate artwork**, **Complete card prompt templates** compares three
 complete Thalia images created from the same source printing. Combine the

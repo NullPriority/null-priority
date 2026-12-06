@@ -131,21 +131,34 @@ class CodexLobbyTests(TestCase):
             invalid = self.client.post(base + "primer", headers=self.host,
                                        json={**body, "model": "fixture-primer", "reasoning_effort": "high"})
             self.assertEqual(422, invalid.status_code, invalid.text)
+            saved = self.client.post("/api/v1/me/decks/draft", headers=self.host, json=body)
+            self.assertEqual(200, saved.status_code, saved.text)
+            deck_id = saved.json()["deck"]["id"]
+            active = base + "jobs/active?deck_id=" + deck_id
+            primer_path = f"/api/v1/me/decks/{deck_id}/primer"
+            empty_private = {"markdown": "", "visibility": "private"}
+            self.assertEqual(200, self.client.put(primer_path, headers=self.host, json=empty_private).status_code)
+            draft = {**body, "previous_id": deck_id}
             jobs = []
             try:
-                for purpose, choice in settings.items():
-                    response = self.client.post(base + purpose, headers=queue, json={**body, **choice})
-                    self.assertEqual(202, response.status_code, response.text)
-                    job = response.json()["job_id"]
-                    jobs.append({"job_id": job, "purpose": purpose})
-                    self.assertEqual(404, self.client.get(base + "jobs/" + job, headers=self.friend).status_code)
-                    self.assertEqual({"status": "pending"}, self.client.get(base + "jobs/" + job, headers=self.host).json())
-                    self.assertEqual(409, self.client.post(base + purpose, headers=queue, json=body).status_code)
-                    self.assertEqual(409, self.client.post(base + purpose, headers=self.host, json=body).status_code)
-                self.assertEqual({"jobs": jobs}, self.client.get(base + "jobs/active", headers=self.host).json())
-                self.assertEqual({"jobs": []}, self.client.get(base + "jobs/active", headers=self.friend).json())
+                for instance in ("a" * 32, "b" * 32):
+                    editor = {**queue, "X-Deck-Editor-Instance": instance}
+                    started = []
+                    for purpose, choice in settings.items():
+                        response = self.client.post(base + purpose, headers=editor, json={**draft, **choice})
+                        self.assertEqual(202, response.status_code, response.text)
+                        job = response.json()["job_id"]
+                        started.append({"job_id": job, "purpose": purpose})
+                        self.assertEqual(404, self.client.get(base + "jobs/" + job, headers=self.friend).status_code)
+                        self.assertEqual({"status": "pending"}, self.client.get(base + "jobs/" + job, headers=self.host).json())
+                        self.assertEqual(409, self.client.post(base + purpose, headers=editor, json=draft).status_code)
+                    self.assertEqual({"jobs": started}, self.client.get(active, headers=editor).json())
+                    jobs.extend(started)
+                self.assertEqual({"jobs": []}, self.client.get(active, headers=self.host).json())
+                self.assertEqual({"jobs": []}, self.client.get(active, headers=self.friend).json())
             finally:
                 release.set()
+            saved_primers = []
             for item in jobs:
                 job, purpose = item["job_id"], item["purpose"]
                 deadline = monotonic() + 5
@@ -156,10 +169,22 @@ class CodexLobbyTests(TestCase):
                 self.assertIn("thesis" if purpose == "review" else "markdown", status["result"])
                 if purpose == "primer":
                     self.assertEqual(primer, status["result"]["markdown"])
-            self.assertEqual({"jobs": []}, self.client.get(base + "jobs/active", headers=self.host).json())
-        self.assertNotEqual(jobs[0]["job_id"], jobs[1]["job_id"])
-        self.assertEqual(2, len(calls))
-        self.assertTrue(all(request["deck_task"] and request["background"] and request["thread_id"] is None for request in calls))
+                    if committed := status["result"].get("saved_primer"):
+                        saved_primers.append(committed)
+            expected = {"markdown": primer, "visibility": "private"}
+            self.assertEqual([expected], saved_primers)
+            self.assertEqual(expected, self.client.get(primer_path, headers=self.host).json())
+            self.assertEqual({"jobs": []}, self.client.get(active, headers=self.host).json())
+            changed = self.client.post(base + "primer", headers=self.host, json={
+                **draft, **settings["primer"], "name": "Unsaved changed deck",
+            })
+            self.assertEqual(200, changed.status_code, changed.text)
+            self.assertNotIn("saved_primer", changed.json())
+            self.assertEqual(expected, self.client.get(primer_path, headers=self.host).json())
+        self.assertEqual(4, len({item["job_id"] for item in jobs}))
+        self.assertEqual(5, len(calls))
+        self.assertTrue(all(request["deck_task"] and request["thread_id"] is None for request in calls))
+        self.assertEqual(4, sum(request["background"] for request in calls))
         for request in calls:
             purpose = "review" if "review" in request["schema"]["properties"] else "primer"
             self.assertEqual(settings[purpose]["model"], request["model"])

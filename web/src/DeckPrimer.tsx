@@ -14,9 +14,31 @@ const Markdown = lazy(() => import("react-markdown").then(
 ));
 
 export function DeckPrimerReader({ markdown }: { markdown: string }) {
-  return <Suspense fallback={<p role="status">Loading deck primer…</p>}>
-    <PrimerContent markdown={markdown} />
-  </Suspense>;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [expanded, setExpanded] = useState(false);
+
+  return <>
+    <div className="deck-primer-reader-actions">
+      <button type="button" className="secondary-button" onClick={() => {
+        dialog.current?.showModal();
+        setExpanded(true);
+      }}>Expand primer</button>
+    </div>
+    <Suspense fallback={<p role="status">Loading deck primer…</p>}>
+      <PrimerContent markdown={markdown} />
+    </Suspense>
+    <dialog ref={dialog} className="deck-primer-dialog" aria-labelledby={title} onClose={() => setExpanded(false)}>
+      {expanded && <>
+        <header><h2 id={title}>Read primer</h2>
+          <button type="button" className="secondary-button" autoFocus onClick={() => dialog.current?.close()}>Close</button>
+        </header>
+        <Suspense fallback={<p role="status">Loading deck primer…</p>}>
+          <PrimerContent markdown={markdown} />
+        </Suspense>
+      </>}
+    </dialog>
+  </>;
 }
 
 function PrimerContent({ markdown }: { markdown: string }) {

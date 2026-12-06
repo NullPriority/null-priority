@@ -236,13 +236,10 @@
   .deck-library-workspace[data-focus="true"] .deck-editor-list {
     max-block-size: max(42rem, min(60dvh, 56rem));
   }
-  .deck-library-workspace[data-focus="true"] .deck-primer-reader {
+  .deck-library-workspace[data-focus="true"] .deck-primer-reader:has(.deck-primer-contents) {
     grid-template-columns: clamp(9rem, 16%, 16rem) minmax(0, 1fr);
   }
-  .deck-library-workspace[data-focus="true"] :is(.deck-primer-contents, .deck-primer-scroll) {
-    max-block-size: min(62dvh, 46rem);
-  }
-  .deck-library-workspace[data-focus="true"] .deck-primer-scroll > * {
-    max-inline-size: 78ch;
-  }
 }
+
+.deck-token-details, .deck-token-details > div { display: grid; gap: .25rem; }
+.deck-token-details > div { font-size: .86rem; white-space: pre-line; }

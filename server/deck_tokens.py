@@ -85,9 +85,16 @@ def project_saved_token_oracles(
     project_tokens_native(database, entries, published, normalize_card_name)
 
 
-def _deck_token_links(database: CardDatabase, names: list[str]):
+def _deck_token_links(database: CardDatabase, names: list[str], bulk_dir: Path | None):
     metadata = database.metadata()
-    parts, exact, by_type = _token_index(metadata.get("oracle_source", ""), metadata.get("oracle_source_sha256", ""))
+    source = metadata.get("oracle_source", "")
+    digest = metadata.get("oracle_source_sha256", "")
+    parts, exact, by_type = _token_index(source, digest)
+    if not parts and bulk_dir is not None and source and digest:
+        # A sealed catalog may have been built on a different host. Use only
+        # the hash-matched copy in the configured bulk directory.
+        relocated = bulk_dir / Path(source.replace("\\", "/")).name
+        parts, exact, by_type = _token_index(str(relocated), digest)
     links: dict[TokenLink, set[str]] = {}
     for name in dict.fromkeys(names):
         try:
@@ -99,8 +106,8 @@ def _deck_token_links(database: CardDatabase, names: list[str]):
     return links, exact, by_type
 
 
-async def deck_tokens(database: CardDatabase, images: CardImageCache, names: list[str], card_summary):
-    links, exact, by_type = await asyncio.to_thread(_deck_token_links, database, names)
+async def deck_tokens(database: CardDatabase, images: CardImageCache, names: list[str], card_summary, *, bulk_dir: Path | None = None):
+    links, exact, by_type = await asyncio.to_thread(_deck_token_links, database, names, bulk_dir)
     candidates = {}
     unresolved = set()
     slots = asyncio.Semaphore(4)
@@ -123,11 +130,15 @@ async def deck_tokens(database: CardDatabase, images: CardImageCache, names: lis
         except KeyError:
             unresolved.add(link.name)
             return
-        if token.layout not in _TOKEN_LAYOUTS:
+        faces = [token.presentation_face(index) for index in range(len(token.faces) or 1)]
+        if token.layout not in _TOKEN_LAYOUTS or not any(
+            face["name"] == link.name and face["type_line"] == link.type_line for face in faces
+        ):
+            unresolved.add(link.name)
             return
         entry = candidates.setdefault(token.oracle_id, {
             "oracle_id": token.oracle_id, "name": token.name,
-            "card": card_summary(token), "sources": set(),
+            "card": card_summary(token), "sources": set(), "faces": faces,
         })
         entry["sources"].update(sources)
 

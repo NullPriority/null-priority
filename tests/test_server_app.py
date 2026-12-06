@@ -4086,6 +4086,69 @@ class ServerApplicationTests(unittest.TestCase):
         )
         self.assertEqual(404, stale.status_code, stale.text)
 
+    def test_relocated_pinned_catalog_preserves_exact_bird_variant(self):
+        from hashlib import sha256
+        from unittest.mock import AsyncMock
+
+        from server.deck_tokens import deck_tokens
+
+        tmp_path = self.settings.static_dir.parent
+        printing = "38bdfde4-80b7-452e-97dd-691b46d46714"
+        wrong_printing = "7f9f2728-b8fc-4f26-a9cf-bd93213c5650"
+        bird_oracle = "ee6f463c-5dd3-4a1d-8543-7f7cf7f27f48"
+        producer_oracle = "1c9834c6-1f60-48ba-8e2f-f5188b862934"
+        token_type = "Token Creature — Bird"
+        bulk = tmp_path / "oracle-cards.jsonl"
+        bulk.write_text("\n".join(json.dumps(row) for row in [
+            {"id": printing, "oracle_id": bird_oracle, "name": "Bird", "layout": "token", "type_line": token_type},
+            {"id": wrong_printing, "oracle_id": wrong_printing, "name": "Bird", "layout": "token", "type_line": token_type},
+            {"oracle_id": producer_oracle, "layout": "normal", "all_parts": [
+                {"id": printing, "component": "token", "name": "Bird", "type_line": token_type},
+            ]},
+        ]), encoding="utf-8")
+        digest = sha256(bulk.read_bytes()).hexdigest()
+        faces = {oracle: {
+            "name": "Bird", "type_line": token_type, "power": stats, "toughness": stats,
+            "colors": color, "oracle_text": text,
+        } for oracle, stats, color, text in [(bird_oracle, "2", ["U"], "Flying"), (wrong_printing, "1", ["W"], "Flying")]}
+        source = SimpleNamespace(oracle_id=producer_oracle, name="Swan Song", raw={})
+        metadata = {"oracle_source": "F:\\\\elsewhere\\\\oracle-cards.jsonl", "oracle_source_sha256": digest}
+        database = SimpleNamespace(
+            metadata=lambda: metadata,
+            lookup=lambda _name, **_options: source,
+            by_oracle_id=lambda oracle: SimpleNamespace(
+                oracle_id=oracle, layout="token", name="Bird", faces=(), presentation_face=lambda _index: faces[oracle],
+            ),
+        )
+        images = SimpleNamespace(printing_oracle_id=AsyncMock(side_effect=AssertionError("Exact local relationship should win")))
+        result = asyncio.run(deck_tokens(database, images, ["Swan Song"], lambda card: card.name, bulk_dir=tmp_path))
+        assert result == {"tokens": [{
+            "oracle_id": bird_oracle, "name": "Bird", "card": "Bird", "sources": ["Swan Song"], "faces": [faces[bird_oracle]],
+        }], "unresolved": []}
+
+        metadata["oracle_source_sha256"] = "0" * 64
+        restored = asyncio.run(deck_tokens(database, images, ["Swan Song"], lambda card: card.name, bulk_dir=tmp_path))
+        assert restored == {"tokens": [], "unresolved": []}
+        images.printing_oracle_id.assert_not_awaited()
+
+    def test_proxy_showcases_use_the_configured_public_directory(self):
+        from dataclasses import replace
+
+        root = self.settings.static_dir.parent / "proxy-showcases"
+        sliver = root / "the-first-sliver" / "showcase"
+        veyran = root / "dark-magicians-veyran"
+        sliver.mkdir(parents=True)
+        veyran.mkdir(parents=True)
+        (sliver / "index.html").write_text("<title>The First Sliver</title>", encoding="utf-8")
+        (veyran / "showcase.html").write_text("<title>The Dark Magicians</title>", encoding="utf-8")
+        (veyran / "showcase.css").write_text("body { color: white }", encoding="utf-8")
+        with TestClient(create_app(replace(self.settings, proxy_showcase_dir=root))) as client:
+            self.assertEqual("<title>The First Sliver</title>", client.get("/proxies/the-first-sliver/showcase/").text)
+            self.assertEqual("<title>The Dark Magicians</title>", client.get("/proxies/dark-magicians-veyran/showcase.html").text)
+            self.assertEqual("body { color: white }", client.get("/proxies/dark-magicians-veyran/showcase.css").text)
+            self.assertEqual(404, client.get("/proxies/dark-magicians-veyran/missing.png").status_code)
+            self.assertEqual(200, client.get("/").status_code)
+
     def test_private_http_payloads_use_no_store_and_preserve_public_assets(self):
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
