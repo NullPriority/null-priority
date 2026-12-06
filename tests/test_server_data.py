@@ -512,7 +512,7 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         draft = self.save(owner_auth, {**body, "public": True})
         before = self.row(draft["id"])
         path = self.public_url(draft["id"])
-        summary = {"id": draft["id"], "name": body["name"], "commanders": ["Éowyn, Shieldmaiden"]}
+        summary = {"id": draft["id"], "name": body["name"], "commanders": ["Éowyn, Shieldmaiden"], "format": "commander"}
         for query in (" CAFÉ ", "ÉOWYN", "shieldmaiden"):
             response = self.client.get(self.discovery, params={"query": query})
             self.assertEqual({"decks": [{**summary, "creator": "Public deck owner", "bracket": None}],
