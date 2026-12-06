@@ -21,6 +21,42 @@ from quorune.review_artifacts import write_review_artifacts
 
 
 class SemanticSnapshotInputsTests(unittest.TestCase):
+    def test_native_save_identity_preserves_order_and_checks_nested_live_edits(self):
+        from copy import deepcopy
+        from quorune.native_rules import native
+
+        current = {"z": [1], "a": [2]}
+        rows = (current,)
+        proof = native.SemanticSnapshotProof.capture(rows)
+        self.assertIs(proof, deepcopy(proof))
+        self.assertTrue(proof.matches(rows))
+        current["z"][0] = True
+        self.assertFalse(proof.matches(rows))
+        current["z"][0] = 1
+        self.assertTrue(proof.matches(rows))
+        current["z"] = current.pop("z")
+        self.assertFalse(proof.matches(rows))
+
+    def test_saved_semantics_reuses_stock_proof_and_rechecks_file_bytes(self):
+        from quorune.native_rules import native
+        from quorune.semantics import SemanticRegistry
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "semantics.json"
+            registry = SemanticRegistry(include_builtin_packs=False)
+            registry.path = path
+            ability, _ = self.shared_program()
+            registry.put(ability)
+            registry.save(reuse_unchanged=True)
+            before = path.read_bytes()
+            proof, _ = registry._record_snapshot
+            self.assertIsInstance(proof, native.SemanticSnapshotProof)
+            registry.save(reuse_unchanged=True)
+            self.assertIs(proof, registry._record_snapshot[0])
+            path.write_bytes(b"{}")
+            registry.save(reuse_unchanged=True)
+            self.assertEqual(before, path.read_bytes())
+
     def test_native_record_encoders_match_replay_formats(self):
         import json
         from quorune.native_rules import native

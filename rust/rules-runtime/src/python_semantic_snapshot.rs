@@ -2,7 +2,9 @@
 
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyString, PyTuple, PyType};
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple, PyType};
+
+use crate::python_read_copy::is_exact_wire_scalar;
 
 struct RowLayout<'py> {
     model: Bound<'py, PyType>,
@@ -122,4 +124,99 @@ pub fn prepare_semantic_snapshot_rows<'py>(
         ],
     )
     .map(Some)
+}
+
+enum SnapshotCell {
+    Scalar(Py<PyAny>),
+    Tuple(Vec<Self>),
+    List(Vec<Self>),
+    Dict(Vec<(Py<PyString>, Self)>),
+}
+
+impl SnapshotCell {
+    fn capture(value: &Bound<'_, PyAny>, budget: &mut usize, depth: u8) -> Option<Self> {
+        *budget = budget.checked_sub(1)?;
+        if depth == 64 {
+            return None;
+        }
+        if is_exact_wire_scalar(value) || value.is_exact_instance_of::<PyBytes>() {
+            return Some(Self::Scalar(value.clone().unbind()));
+        }
+        if let Ok(tuple) = value.cast_exact::<PyTuple>() {
+            return tuple
+                .iter()
+                .map(|v| Self::capture(&v, budget, depth + 1))
+                .collect::<Option<_>>()
+                .map(Self::Tuple);
+        }
+        if let Ok(list) = value.cast_exact::<PyList>() {
+            return list
+                .iter()
+                .map(|v| Self::capture(&v, budget, depth + 1))
+                .collect::<Option<_>>()
+                .map(Self::List);
+        }
+        value
+            .cast_exact::<PyDict>()
+            .ok()?
+            .iter()
+            .map(|(key, v)| {
+                Some((
+                    key.cast_into_exact::<PyString>().ok()?.unbind(),
+                    Self::capture(&v, budget, depth + 1)?,
+                ))
+            })
+            .collect::<Option<_>>()
+            .map(Self::Dict)
+    }
+
+    fn matches(&self, value: &Bound<'_, PyAny>) -> bool {
+        match self {
+            Self::Scalar(previous) => previous.as_ptr() == value.as_ptr(),
+            Self::Tuple(rows) => value.cast_exact::<PyTuple>().is_ok_and(|tuple| {
+                rows.len() == tuple.len()
+                    && rows
+                        .iter()
+                        .zip(tuple.iter())
+                        .all(|(old, new)| old.matches(&new))
+            }),
+            Self::List(rows) => value.cast_exact::<PyList>().is_ok_and(|list| {
+                rows.len() == list.len()
+                    && rows
+                        .iter()
+                        .zip(list.iter())
+                        .all(|(old, new)| old.matches(&new))
+            }),
+            Self::Dict(rows) => value.cast_exact::<PyDict>().is_ok_and(|dict| {
+                rows.len() == dict.len()
+                    && rows
+                        .iter()
+                        .zip(dict.iter())
+                        .all(|((old_key, old), (key, new))| {
+                            old_key.as_ptr() == key.as_ptr() && old.matches(&new)
+                        })
+            }),
+        }
+    }
+}
+
+/// Detached evidence for reuse of one saved rules document. Mutable
+/// containers are revisited on every check; only immutable leaves are held.
+#[pyclass(frozen)]
+pub struct SemanticSnapshotProof(SnapshotCell);
+
+#[pymethods]
+impl SemanticSnapshotProof {
+    #[staticmethod]
+    fn capture(rows: &Bound<'_, PyTuple>) -> Option<Self> {
+        SnapshotCell::capture(rows.as_any(), &mut 131072, 0).map(Self)
+    }
+
+    fn matches(&self, rows: &Bound<'_, PyTuple>) -> bool {
+        self.0.matches(rows.as_any())
+    }
+
+    fn __deepcopy__<'py>(slf: Bound<'py, Self>, _memo: &Bound<'py, PyAny>) -> Bound<'py, Self> {
+        slf
+    }
 }

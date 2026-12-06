@@ -568,6 +568,7 @@ class _CatalogProgramSource:
     name: str
     layout: str
     oracle_text: str
+    oracle_hash: str
 
 
 @dataclass(slots=True)
@@ -819,8 +820,10 @@ class CardDatabase:
             # Decode all columns once as for a full record. Narrow reads must
             # still see a malformed row without exposing its nested containers.
             fields = self._catalog_row_fields(row)
+            oracle_text = fields["oracle_text"]
             row.program_source = _CatalogProgramSource(
-                fields["oracle_id"], fields["name"], fields["layout"], fields["oracle_text"],
+                fields["oracle_id"], fields["name"], fields["layout"], oracle_text,
+                hashlib.sha256(oracle_text.encode("utf-8")).hexdigest(),
             )
         return row.program_source
 

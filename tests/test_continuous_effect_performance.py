@@ -86,6 +86,40 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_static_presence_reuses_board_resolution_reads_within_a_frame(self):
+        from quorune import static_component_participation as owner
+        from quorune.continuous_effects import ContinuousEffectDuration
+
+        first = SimpleNamespace(effect_id="one", layer=Layer.ABILITY, source_present=True,
+                                duration=ContinuousEffectDuration.WHILE_SOURCE_PRESENT)
+        second = SimpleNamespace(effect_id="two", layer=Layer.ABILITY, source_present=True,
+                                 duration=ContinuousEffectDuration.WHILE_SOURCE_PRESENT)
+        candidates = (first, second)
+        cards = {key: SimpleNamespace(zone="battlefield", object_id=key) for key in ("A", "B")}
+        plan = mock.Mock(return_value=(candidates, {"one": ("A", "p1"), "two": ("B", "p2")}))
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards=cards), card_record=lambda *_: None,
+            _static_component_candidate_plan=plan,
+            _static_component_presence_at_ability_start=lambda *_: True,
+            _compiled_base_characteristics=lambda *a, **k: {},
+            _apply_layered_characteristic_annotations=lambda *a, **k: {},
+        )
+        with (
+            mock.patch.object(owner, "active_resolution_effects", return_value=()) as reads,
+            mock.patch.object(owner, "ordered_static_source_candidates", return_value=candidates),
+            mock.patch.object(owner, "current_source_designations", return_value={}),
+            mock.patch.object(owner, "static_component_keys", return_value=("p1", "p2")),
+        ):
+            with characteristic_read_frame(host):
+                self.assertTrue(owner.static_component_presence_at_ability_start(host, cards["A"], "p1"))
+                self.assertTrue(owner.static_component_presence_at_ability_start(host, cards["B"], "p2"))
+                self.assertEqual(2, reads.call_count)
+                plan.assert_called_once_with()
+            first.source_present = False
+            with characteristic_read_frame(host):
+                self.assertFalse(owner.static_component_presence_at_ability_start(host, cards["A"], "p1"))
+                self.assertEqual(4, reads.call_count)
+
     def test_native_static_selection_observes_replaced_board_and_exact_false(self):
         from quorune.native_rules import native
 

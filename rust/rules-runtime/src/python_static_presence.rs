@@ -2,6 +2,32 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple, PyType};
 
+/// Group the already collected plan by physical source and program.
+#[pyfunction]
+pub fn index_static_effect_sources<'py>(
+    effects: &Bound<'py, PyAny>,
+    participants: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let py = effects.py();
+    let index = PyDict::new(py);
+    for effect in effects.try_iter()? {
+        let effect = effect?;
+        let id = effect.getattr(intern!(py, "effect_id"))?;
+        let producer = participants.call_method1(intern!(py, "get"), (&id,))?;
+        if producer.is_none() {
+            continue;
+        }
+        let layer = effect.getattr(intern!(py, "layer"))?;
+        let fields = PyTuple::new(py, [id, layer])?;
+        if let Some(group) = index.get_item(&producer)? {
+            group.cast_into_exact::<PyList>()?.append(fields)?;
+        } else {
+            index.set_item(producer, PyList::new(py, [fields])?)?;
+        }
+    }
+    Ok(index)
+}
+
 /// Filter the already collected effect plan with the existing live ability-start read.
 #[pyfunction]
 pub fn select_eligible_static_effects<'py>(

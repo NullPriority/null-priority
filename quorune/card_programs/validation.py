@@ -66,7 +66,7 @@ def program_source_is_current(
     card_db: "CardDatabase",
     program: "SemanticProgram",
 ) -> bool:
-    from ..carddb import CardDatabase
+    from ..carddb import CardDatabase, _CatalogProgramSource
     from .admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD, program_has_declared_complete_source_admission
     if (program.provenance.get(REQUIRES_COMPLETE_CARD_PROGRAM_FIELD) is True
             and not program_has_declared_complete_source_admission(program)):
@@ -79,9 +79,10 @@ def program_source_is_current(
             record = card_db.by_oracle_id(program.oracle_id)
     except KeyError:
         return False
-    oracle_hash = hashlib.sha256(
-        record.oracle_text.encode("utf-8")
-    ).hexdigest()
+    oracle_hash = (
+        record.oracle_hash if type(record) is _CatalogProgramSource
+        else hashlib.sha256(record.oracle_text.encode("utf-8")).hexdigest()
+    )
     rulings_hash = _source_rulings_hash(card_db, record)
     return (
         program.provenance.get("source_rulings_hash") == rulings_hash

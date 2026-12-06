@@ -111,6 +111,21 @@ class AbilityFragmentHostMixin:
             record=record,
         )
 
+    def _compiled_fragment_fields(self, card, record, error_type):
+        """Read compiled fragments and the keyword-scope hint from one owner."""
+        read_fragments = self._compiled_ability_fragment_dicts
+        if (type(read_fragments) is MethodType and read_fragments.__self__ is self
+                and read_fragments.__func__ is _STOCK_HOST_FRAGMENT_READ
+                and _STOCK_HOST_FRAGMENT_READ.__code__ is _STOCK_HOST_FRAGMENT_CODE
+                and compiled_ability_fragment_dicts is _STOCK_COMPILED_FRAGMENT_READ
+                and compiled_ability_fragment_dicts.__code__ is _STOCK_COMPILED_FRAGMENT_CODE
+                and static_keyword_scope_keywords is _STOCK_KEYWORD_SCOPE_READ
+                and static_keyword_scope_keywords.__code__ is _STOCK_KEYWORD_SCOPE_CODE):
+            return compiled_ability_fragment_dicts(
+                self, card, error_type=error_type, record=record, _keyword_hint=True,
+            )
+        return read_fragments(card, error_type=error_type, record=record), False
+
     def _compiled_base_characteristics(
         self,
         card: Any,
@@ -147,20 +162,7 @@ class AbilityFragmentHostMixin:
         base.update(fuse_characteristic_values(card))
         from .rules.current_face_keywords import current_printed_face_keywords
         base['keywords']=current_printed_face_keywords(self,card,record,base)
-        read_fragments = self._compiled_ability_fragment_dicts
-        if (type(read_fragments) is MethodType and read_fragments.__self__ is self
-                and read_fragments.__func__ is _STOCK_HOST_FRAGMENT_READ
-                and _STOCK_HOST_FRAGMENT_READ.__code__ is _STOCK_HOST_FRAGMENT_CODE
-                and compiled_ability_fragment_dicts is _STOCK_COMPILED_FRAGMENT_READ
-                and compiled_ability_fragment_dicts.__code__ is _STOCK_COMPILED_FRAGMENT_CODE
-                and static_keyword_scope_keywords is _STOCK_KEYWORD_SCOPE_READ
-                and static_keyword_scope_keywords.__code__ is _STOCK_KEYWORD_SCOPE_CODE):
-            base["ability_fragments"], no_scope = compiled_ability_fragment_dicts(
-                self, card, error_type=error_type, record=record, _keyword_hint=True,
-            )
-        else:
-            base["ability_fragments"] = read_fragments(card, error_type=error_type, record=record)
-            no_scope = False
+        base["ability_fragments"], no_scope = self._compiled_fragment_fields(card, record, error_type)
         scoped_keywords = () if no_scope else {
             keyword.casefold()
             for keyword in static_keyword_scope_keywords(

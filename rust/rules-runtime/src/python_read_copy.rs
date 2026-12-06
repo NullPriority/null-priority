@@ -29,7 +29,7 @@ struct ReadCopy<'py, 'config, const MEMOIZE: bool = true, const JOURNAL: bool = 
     use_python_recursion_limit: bool,
     copy_atomic_tuples: bool,
     frozen_slots: Option<&'config Bound<'py, PyTuple>>,
-    frozen_layouts: HashMap<usize, Option<Bound<'py, PyTuple>>>,
+    frozen_layouts: HashMap<usize, Bound<'py, PyAny>>,
     frozen_sources: Vec<Bound<'py, PyAny>>,
     delegations: usize,
 }
@@ -107,15 +107,21 @@ impl<'py, 'config, const MEMOIZE: bool, const JOURNAL: bool>
         }
         let kind = value.get_type();
         let address = kind.as_ptr() as usize;
-        let fields = if let Some(fields) = self.frozen_layouts.get(&address) {
-            fields.clone()
+        let layout = if let Some(layout) = self.frozen_layouts.get(&address) {
+            layout.clone()
         } else {
-            let names = protocol.get_item(0)?.call1((&kind,))?;
-            let fields = names.cast_into_exact::<PyTuple>().ok();
-            self.frozen_layouts.insert(address, fields.clone());
-            fields
+            let layout = protocol.get_item(0)?.call1((&kind,))?;
+            self.frozen_layouts.insert(address, layout.clone());
+            layout
         };
-        let Some(fields) = fields else {
+        if layout.is_exact_instance_of::<PyBool>() {
+            let attributes = value.getattr(intern!(value.py(), "__dict__"))?;
+            let has_hook = attributes
+                .cast_exact::<PyDict>()?
+                .contains(intern!(value.py(), "__deepcopy__"))?;
+            return Ok((!has_hook).then(|| value.clone()));
+        }
+        let Ok(fields) = layout.cast_into_exact::<PyTuple>() else {
             return Ok(None);
         };
         // Dataclass's generated getstate collects all field references before

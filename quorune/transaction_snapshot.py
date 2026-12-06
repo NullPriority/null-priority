@@ -5,7 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from copyreg import dispatch_table
 from dataclasses import _dataclass_getstate, _dataclass_setstate, fields
-from types import MemberDescriptorType
+from types import GetSetDescriptorType, MemberDescriptorType
+from enum import Enum, EnumType
 from itertools import chain
 from typing import Any, TypeVar
 
@@ -34,17 +35,40 @@ _FROZEN_STATE_HOOKS = (
 )
 
 
+_ENUM_DEEPCOPY = Enum.__deepcopy__
+_ENUM_DEEPCOPY_CODE = _ENUM_DEEPCOPY.__code__
+
+
 def _stock_frozen_copy_fields(model):
-    if type(model) is not type or model.__bases__ != (object,):
+    kind = type(model)
+    if kind is not type and kind is not EnumType:
         return None
-    namespace = vars(model)
-    if (any(name in namespace for name in (
-                "__getattribute__", "__getattr__", "__new__", "__reduce__", "__reduce_ex__",
-                "__deepcopy__", "__getnewargs__", "__getnewargs_ex__", "__dict__",
-            ))
-            or _STANDARD_DEEPCOPY.__globals__.get("_deepcopy_dispatch") is not _DISPATCH
+    if (_STANDARD_DEEPCOPY.__globals__.get("_deepcopy_dispatch") is not _DISPATCH
             or _STANDARD_DEEPCOPY.__globals__.get("dispatch_table") is not dispatch_table
             or model in _DISPATCH or model in dispatch_table):
+        return None
+    if kind is EnumType:
+        def inherited(name):
+            return next((vars(base)[name] for base in model.__mro__ if name in vars(base)), None)
+
+        attributes = inherited("__dict__")
+        # Stock Enum deepcopy returns the member itself. The native copier
+        # checks the member's dictionary for an instance-level override.
+        if (inherited("__deepcopy__") is _ENUM_DEEPCOPY
+                and _ENUM_DEEPCOPY.__code__ is _ENUM_DEEPCOPY_CODE
+                and type(attributes) is GetSetDescriptorType and attributes.__name__ == "__dict__"
+                and attributes.__objclass__ in model.__mro__
+                and inherited("__getattribute__") in (object.__getattribute__, int.__getattribute__)
+                and inherited("__getattr__") is None):
+            return True
+        return None
+    if model.__bases__ != (object,):
+        return None
+    namespace = vars(model)
+    if any(name in namespace for name in (
+        "__getattribute__", "__getattr__", "__new__", "__reduce__", "__reduce_ex__",
+        "__deepcopy__", "__getnewargs__", "__getnewargs_ex__", "__dict__",
+    )):
         return None
     for name, (hook, code) in zip(("__getstate__", "__setstate__"), _FROZEN_STATE_HOOKS):
         if namespace.get(name) is not hook or hook.__code__ is not code:

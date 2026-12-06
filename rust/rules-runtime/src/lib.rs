@@ -704,6 +704,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_static_presence::index_static_effect_sources,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_static_presence::select_eligible_static_effects,
         module
     )?)?;
@@ -1037,6 +1041,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_canonical_wire::canonical_semantic_program_map,
         module
     )?)?;
+    module.add_class::<python_semantic_snapshot::SemanticSnapshotProof>()?;
     module.add_function(wrap_pyfunction!(
         python_semantic_snapshot::prepare_semantic_snapshot_rows,
         module

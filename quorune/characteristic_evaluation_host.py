@@ -905,7 +905,21 @@ class CharacteristicEvaluationHostMixin:
 
     def _read_compiled_base_selection(self, card, selection, default):
         read = self._read_compiled_base
-        if getattr(read, "__func__", None) is _STANDARD_READ_COMPILED_BASE:
+        if _stock_bound_read(read, _STANDARD_COMPILED_BASE_READER):
+            if (type(selection) is str and selection == "ability_fragments"
+                    and type(card) is CardInstance
+                    and has_stock_slots(CardInstance, vars(CardInstance), ("permanent_composition",))
+                    and card.permanent_composition is None
+                    and _stock_bound_read(self._compiled_base_characteristics, _STANDARD_COMPILED_CHARACTERISTICS)):
+                key = ("compiled-base", id(card), False)
+                cached = cached_characteristic_selection(self, key, selection, default)
+                if cached is not CHARACTERISTIC_SELECTION_MISS:
+                    return cached
+                return memoized_characteristic_read(
+                    self, ("compiled-fragments", id(card)),
+                    lambda: self._compiled_fragment_fields(card, self.card_record(card), GameRuleError)[0],
+                    identity=card,
+                )
             return read(card, _selection=(selection, default))
         result = read(card)
         return result if type(selection) is tuple else result.get(selection, default)

@@ -7,26 +7,47 @@ from .characteristic_read_frames import memoized_characteristic_read
 from .continuous_effects import ContinuousEffectDuration, Layer
 from .continuous_effect_state import active_resolution_effects
 from .errors import GameRuleError
+from .native_rules import native as _native
 from .rules.source_speed_designations import current_source_designations
+
+
+def _present_static_effects(host, candidates):
+    resolved = {
+        effect.effect_id: effect
+        for card in host.state.cards.values() if card.zone == "battlefield"
+        for effect in active_resolution_effects(host.state, card)
+    }
+    return tuple(
+        effect for effect in (*resolved.values(), *candidates)
+        if effect.duration is not ContinuousEffectDuration.WHILE_SOURCE_PRESENT or effect.source_present
+    )
 
 
 def static_component_presence_at_ability_start(host,source,program_key):
     """Apply the canonical effect prefix before a printed layer-6 source starts."""
-    candidates,participants=host._static_component_candidate_plan()
-    own={effect.effect_id for effect in candidates if participants.get(effect.effect_id)==(source.object_id,program_key)}
-    if not own or min(effect.layer for effect in candidates if effect.effect_id in own)!=Layer.ABILITY:
+    candidates, participants = memoized_characteristic_read(
+        host, ("static-source-candidate-inputs",), host._static_component_candidate_plan,
+        immutable=True,
+    )
+    index = memoized_characteristic_read(
+        host, ("static-source-members",),
+        lambda: _native.index_static_effect_sources(candidates, participants), immutable=True,
+    )
+    own = index.get((source.object_id, program_key), ())
+    if not own or min(layer for _, layer in own) != Layer.ABILITY:
         return None
     if source.zone!='battlefield':return True
-    resolved={effect.effect_id:effect for card in host.state.cards.values() if card.zone=='battlefield'
-        for effect in active_resolution_effects(host.state,card)}
-    present=tuple(effect for effect in (*resolved.values(),*candidates)
-        if effect.duration is not ContinuousEffectDuration.WHILE_SOURCE_PRESENT or effect.source_present)
-    if not any(effect.effect_id in own for effect in present):return False
+    present = memoized_characteristic_read(
+        host, ("static-source-present-effects",), lambda: _present_static_effects(host, candidates),
+        immutable=True,
+    )
+    identifiers = {effect_id for effect_id, _ in own}
+    if not any(effect.effect_id in identifiers for effect in present):return False
     ordered=memoized_characteristic_read(host,('static-source-order',),
         lambda:ordered_static_source_candidates(host,present,participants))
     prefix=[]
     for effect in ordered:
-        if effect.effect_id in own:break
+        if effect.effect_id in identifiers:break
         producer=participants.get(effect.effect_id)
         if effect.layer==Layer.ABILITY and producer is not None:
             other=host.state.cards.get(producer[0])

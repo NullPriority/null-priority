@@ -249,6 +249,28 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         with patch.object(catalog, "by_oracle_id", wraps=catalog.by_oracle_id):
             self.assertEqual(([source.object_id], []), discover("permanent.untap"))
 
+    def test_native_snapshot_reuses_stock_enum_leaves_and_honors_instance_copy_hooks(self):
+        from enum import IntEnum
+        from quorune.native_rules import native
+        from quorune.transaction_snapshot import _FROZEN_COPY_PROTOCOL
+
+        class PrintedLayer(IntEnum):
+            TYPE = 1
+            ABILITY = 2
+
+        def unexpected_copy(*args):
+            self.fail("Stock enum leaves should stay inside the native snapshot")
+
+        def copy_rows(copier):
+            return native.copy_characteristic_snapshot(
+                [PrintedLayer.TYPE, PrintedLayer.ABILITY], copier, frozen_slots=_FROZEN_COPY_PROTOCOL,
+            )
+
+        self.assertIs(PrintedLayer.TYPE, copy_rows(unexpected_copy)[0])
+        from copy import deepcopy
+        with patch.object(PrintedLayer.TYPE, "__deepcopy__", lambda _: PrintedLayer.ABILITY, create=True):
+            self.assertIs(PrintedLayer.ABILITY, copy_rows(deepcopy)[0])
+
     def test_frozen_slot_snapshot_copies_cycles_and_honors_replaced_copy_hooks(self):
         from copy import deepcopy
         from dataclasses import dataclass
@@ -1507,6 +1529,29 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         ):
             self.assertEqual(["override"], frames.read_compiled_characteristics(host, card, "ability_fragments"))
             override.assert_called_once_with(card)
+
+    def test_cold_stock_fragment_read_skips_unrequested_base_characteristics(self):
+        from quorune.ability_fragment_host import AbilityFragmentHostMixin
+        from quorune.characteristic_read_frames import read_compiled_characteristics
+        from quorune.characteristic_evaluation_host import CharacteristicEvaluationHostMixin
+        from quorune.model import CardInstance
+
+        class Host(AbilityFragmentHostMixin, CharacteristicEvaluationHostMixin):
+            pass
+
+        host = Host()
+        card = CardInstance(object_id="fixture", ref="C1", oracle_id="fixture", printed_name="Fixture",
+                            controller="A", owner="A", zone="battlefield")
+        with (
+            characteristic_read_frame(host),
+            patch.object(host, "card_record", return_value=None, create=True) as record,
+            patch.object(host, "_compiled_fragment_fields", return_value=([{"kind": "witness"}], False)) as fragments,
+        ):
+            first = read_compiled_characteristics(host, card, "ability_fragments")
+            first[0]["kind"] = "changed"
+            self.assertEqual([{"kind": "witness"}], read_compiled_characteristics(host, card, "ability_fragments"))
+            record.assert_called_once_with(card)
+            fragments.assert_called_once()
 
     def test_typed_activation_within_compiled_base_keeps_wire_outputs_detached(self):
         from quorune.abilities import ActivatedAbility

@@ -515,6 +515,7 @@ class SemanticProgram:
 
 _NATIVE_SEMANTIC_SNAPSHOT_ROWS = getattr(_native, "prepare_semantic_snapshot_rows", None)
 _NATIVE_ORDERED_RECORD_JSON = getattr(_native, "ordered_record_json_bytes", None)
+_NATIVE_SEMANTIC_SNAPSHOT_PROOF = getattr(_native, "SemanticSnapshotProof", None)
 _STOCK_RECORD_JSON = json.dumps
 _STOCK_RECORD_JSON_CODE = json.dumps.__code__
 
@@ -537,9 +538,9 @@ def _stock_snapshot_slots(model: type, names: tuple[str, ...]) -> bool:
     return has_stock_slots(model, namespace, names)
 
 
-def _record_snapshot_inputs(
+def _record_snapshot_rows(
     programs: list[tuple[str, SemanticProgram]], card_programs: list[Any],
-) -> bytes | None:
+):
     from .card_programs.model import CardProgram, CardProgramFace
 
     ability_fields = tuple(item.name for item in fields(SemanticProgram))
@@ -554,13 +555,27 @@ def _record_snapshot_inputs(
                 and _stock_snapshot_slots(CardProgram, (*card_fields, "faces", "abilities"))
                 and _stock_snapshot_slots(CardProgramFace, face_fields)):
             rows = _NATIVE_SEMANTIC_SNAPSHOT_ROWS(programs, card_programs, layouts)
-        if rows is None:
-            rows = _ordered_snapshot_rows(programs, card_programs, layouts)
-        # The key preserves container types, nested values and printed mode
-        # order. It never enters the Game Record.
+        if rows is not None:
+            return rows, True
+        return _ordered_snapshot_rows(programs, card_programs, layouts), False
+    except (TypeError, ValueError):
+        return None, False
+
+
+def _marshal_snapshot_key(rows) -> bytes | None:
+    if rows is None:
+        return None
+    try:
         return hashlib.sha256(marshal.dumps(rows, 2)).digest()
     except (TypeError, ValueError):
         return None
+
+
+def _record_snapshot_inputs(
+    programs: list[tuple[str, SemanticProgram]], card_programs: list[Any],
+) -> bytes | None:
+    rows, _stock = _record_snapshot_rows(programs, card_programs)
+    return _marshal_snapshot_key(rows)
 
 
 def _ordered_snapshot_rows(programs, card_programs, layouts):
@@ -615,7 +630,7 @@ class SemanticRegistry:
         self._event_program_cache: dict[str, tuple[SemanticProgram, ...]] | None = None
         self._oracle_lookup_identity = object()
         self._card_program_cache: dict[str, Any] | None = None
-        self._record_snapshot: tuple[bytes, bytes] | None = None
+        self._record_snapshot: tuple[Any, bytes] | None = None
         self._empty_card_programs: dict[str, Any] = {}
         self._runtime_handler_compatibility: dict[
             tuple[str, str, str], tuple[SemanticProgram, ...]
@@ -778,8 +793,18 @@ class SemanticRegistry:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         card_programs = self.card_programs()
         programs = sorted(self._programs.items())
-        inputs = _record_snapshot_inputs(programs, card_programs) if reuse_unchanged else None
         prior = self._record_snapshot
+        inputs = None
+        if reuse_unchanged:
+            rows, stock = _record_snapshot_rows(programs, card_programs)
+            proof = _NATIVE_SEMANTIC_SNAPSHOT_PROOF
+            if stock and proof is not None:
+                if prior is not None and type(prior[0]) is proof and prior[0].matches(rows):
+                    inputs = prior[0]
+                else:
+                    inputs = proof.capture(rows)
+            if inputs is None:
+                inputs = _marshal_snapshot_key(rows)
         if inputs is not None and prior is not None and inputs == prior[0]:
             try:
                 existing = self.path.read_bytes()
