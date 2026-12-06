@@ -699,22 +699,13 @@ async def _generate_complete_candidate(
                             name=name, authorize=authorize, original=original)
 
 
-def _register_generation_routes(
+def _register_recipe_generation_routes(
     router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
     *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
-    read_portrait: PortraitReader | None,
-    generate_portrait: Callable[..., bytes] | None, edit_portrait: Callable[..., bytes] | None,
+    require_format: Callable[[str], None], generate: Callable[..., JSONResponse],
+    edit_portrait: Callable[..., bytes] | None,
 ) -> None:
     write = [Depends(_csrf)]
-
-    def require_format(kind: str) -> None:
-        if kind == FULL_CARD_KIND and (generate_portrait is None or read_portrait is None):
-            raise ArtworkConflict("Complete card generation requires the Codex provider and local text check.")
-
-    generate = partial(
-        _generate_candidate, store, provider=provider, read_portrait=read_portrait,
-        generate_portrait=generate_portrait, edit_portrait=edit_portrait,
-    )
 
     library = ArtworkRecipeLibrary(store)
 
@@ -818,6 +809,102 @@ def _register_generation_routes(
             raise ArtworkConflict("The provider could not break down this reference. Try another image.") from exc
         return _private({"ingredients": [piece.model_dump() for piece in pieces]})
 
+
+def _register_studio_proof_routes(
+    router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
+    *, read_portrait: PortraitReader | None,
+) -> None:
+    write = [Depends(_csrf)]
+
+    @router.get("/candidates/{candidate}/lettering")
+    def studio_lettering(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        theme, expected = store.studio_lettering_context(owned.key, candidate)
+        image = store.image(owned.key, candidate)
+        if image.asset != expected:
+            raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
+        style = next((identifier for label, identifier, _ in ArtworkDirection.from_brief(theme).parts
+                      if label == "Lettering"), "")
+        layout = next((identifier for label, identifier, _ in ArtworkDirection.from_brief(theme).parts
+                       if label == "Rules panel"), "")
+        return _private({**_artwork_image(owned.cards, image), "lettering_style": style, "lettering_layout": layout,
+                         "flavor_text": store.studio_flavor(owned.key, candidate)})
+
+    @router.put("/candidates/{candidate}/lettering", dependencies=write)
+    async def finish_lettering(candidate: _ID, request: Request, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        incoming = bytearray()
+        async for chunk in request.stream():
+            if len(incoming) + len(chunk) > _MAX_IMPORT_REQUEST:
+                raise HTTPException(413, "The lettering layer is too large.")
+            incoming.extend(chunk)
+        try:
+            body = StudioLetteringRequest.model_validate_json(incoming)
+        except ValidationError as exc:
+            raise HTTPException(422, "Use the lettering PNG from this exact artwork proof.") from exc
+        owned.check_revision(body)
+
+        def apply() -> dict:
+            _, expected = store.studio_lettering_context(owned.key, candidate)
+            image = store.image(owned.key, candidate)
+            if image.asset != expected or body.image_sha256 != expected:
+                raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
+            owned.require_face(image.oracle, image.face)
+            printed = PrintedCardFace.from_view(_face_fields(owned.cards, image.oracle, image.face))
+            name = image.presentation.display_name if image.presentation is not None else None
+            try:
+                ink = base64.b64decode(body.png, validate=True)
+                result = apply_registered_lettering(image.png, ink)
+                portrait_size(result)
+                flavor = store.studio_flavor(owned.key, candidate)
+                warning = read_portrait is None or not (portrait_text_matches(result, printed, read_portrait, name, flavor_text=flavor)
+                    if flavor else portrait_text_matches(result, printed, read_portrait, name))
+            except PortraitVerificationUnavailable:
+                warning = True
+            except (ValueError, binascii.Error) as exc:
+                raise HTTPException(422, str(exc)) from exc
+            store.finish_studio_lettering(owned.key, candidate, expected, result, text_warning=warning)
+            return {"candidate": candidate, "status": "ready", **({"text_check_warning": True} if warning else {})}
+
+        return _private(await run_in_threadpool(apply))
+
+    @router.get("/candidates/{candidate}/before")
+    def before_image(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        png = store.studio_before_image(owned.key, candidate)
+        return _private({"png": base64.b64encode(png).decode("ascii")})
+
+    @router.get("/candidates/{candidate}/layers")
+    def layer_index(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        proofs = store.studio_layers(owned.key, candidate) or ()
+        return _private({"roles": [role for role in LAYER_ROLES if role in proofs]})
+
+    @router.get("/candidates/{candidate}/layers/{role}")
+    def layer_image(candidate: _ID, role: Literal["illustration", "frame", "foreground", "composite"],
+                    owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        png = store.studio_layer_image(owned.key, candidate, role)
+        return _private({"png": base64.b64encode(png).decode("ascii")})
+
+
+def _register_generation_routes(
+    router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
+    *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
+    read_portrait: PortraitReader | None,
+    generate_portrait: Callable[..., bytes] | None, edit_portrait: Callable[..., bytes] | None,
+) -> None:
+    write = [Depends(_csrf)]
+
+    def require_format(kind: str) -> None:
+        if kind == FULL_CARD_KIND and (generate_portrait is None or read_portrait is None):
+            raise ArtworkConflict("Complete card generation requires the Codex provider and local text check.")
+
+    generate = partial(
+        _generate_candidate, store, provider=provider, read_portrait=read_portrait,
+        generate_portrait=generate_portrait, edit_portrait=edit_portrait,
+    )
+
+    _register_recipe_generation_routes(
+        router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
+        require_format=require_format, generate=generate, edit_portrait=edit_portrait,
+    )
+
     @router.post("/candidates/generate", dependencies=write)
     async def generate_candidate(
         request: Request, background: BackgroundTasks,
@@ -902,71 +989,7 @@ def _register_generation_routes(
     def generation_status(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         return _private(store.generation_status(owned.key, candidate))
 
-    @router.get("/candidates/{candidate}/lettering")
-    def studio_lettering(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        theme, expected = store.studio_lettering_context(owned.key, candidate)
-        image = store.image(owned.key, candidate)
-        if image.asset != expected:
-            raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
-        style = next((identifier for label, identifier, _ in ArtworkDirection.from_brief(theme).parts
-                      if label == "Lettering"), "")
-        layout = next((identifier for label, identifier, _ in ArtworkDirection.from_brief(theme).parts
-                       if label == "Rules panel"), "")
-        return _private({**_artwork_image(owned.cards, image), "lettering_style": style, "lettering_layout": layout,
-                         "flavor_text": store.studio_flavor(owned.key, candidate)})
-
-    @router.put("/candidates/{candidate}/lettering", dependencies=write)
-    async def finish_lettering(candidate: _ID, request: Request, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        incoming = bytearray()
-        async for chunk in request.stream():
-            if len(incoming) + len(chunk) > _MAX_IMPORT_REQUEST:
-                raise HTTPException(413, "The lettering layer is too large.")
-            incoming.extend(chunk)
-        try:
-            body = StudioLetteringRequest.model_validate_json(incoming)
-        except ValidationError as exc:
-            raise HTTPException(422, "Use the lettering PNG from this exact artwork proof.") from exc
-        owned.check_revision(body)
-
-        def apply() -> dict:
-            _, expected = store.studio_lettering_context(owned.key, candidate)
-            image = store.image(owned.key, candidate)
-            if image.asset != expected or body.image_sha256 != expected:
-                raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
-            owned.require_face(image.oracle, image.face)
-            printed = PrintedCardFace.from_view(_face_fields(owned.cards, image.oracle, image.face))
-            name = image.presentation.display_name if image.presentation is not None else None
-            try:
-                ink = base64.b64decode(body.png, validate=True)
-                result = apply_registered_lettering(image.png, ink)
-                portrait_size(result)
-                flavor = store.studio_flavor(owned.key, candidate)
-                warning = read_portrait is None or not (portrait_text_matches(result, printed, read_portrait, name, flavor_text=flavor)
-                    if flavor else portrait_text_matches(result, printed, read_portrait, name))
-            except PortraitVerificationUnavailable:
-                warning = True
-            except (ValueError, binascii.Error) as exc:
-                raise HTTPException(422, str(exc)) from exc
-            store.finish_studio_lettering(owned.key, candidate, expected, result, text_warning=warning)
-            return {"candidate": candidate, "status": "ready", **({"text_check_warning": True} if warning else {})}
-
-        return _private(await run_in_threadpool(apply))
-
-    @router.get("/candidates/{candidate}/before")
-    def before_image(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        png = store.studio_before_image(owned.key, candidate)
-        return _private({"png": base64.b64encode(png).decode("ascii")})
-
-    @router.get("/candidates/{candidate}/layers")
-    def layer_index(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        proofs = store.studio_layers(owned.key, candidate) or ()
-        return _private({"roles": [role for role in LAYER_ROLES if role in proofs]})
-
-    @router.get("/candidates/{candidate}/layers/{role}")
-    def layer_image(candidate: _ID, role: Literal["illustration", "frame", "foreground", "composite"],
-                    owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        png = store.studio_layer_image(owned.key, candidate, role)
-        return _private({"png": base64.b64encode(png).decode("ascii")})
+    _register_studio_proof_routes(router, store, owned_deck, read_portrait=read_portrait)
 
 
 def _artwork_edit_source(store: ArtworkStore, body: IllustrationSourceRequest, owned: OwnedArtworkDeck) -> tuple[ArtworkImage, dict, str]:
@@ -1036,6 +1059,55 @@ def _register_adjustment_routes(
         return _private({"revision": revision})
 
 
+def _feedback_format(
+    body: FeedbackRequest, source: ArtworkImage, fields: dict, digest: str,
+    *, edit_illustration: Callable[..., bytes] | None, edit_full_card: Callable[..., bytes] | None,
+    read_portrait: PortraitReader | None,
+) -> tuple[str, str, bool, bool, ArtworkPresentation | None, PrintedCardFace | None]:
+    original = source.presentation
+    printed = None
+    original_kind = original.kind if original is not None else "illustration"
+    overart_blank = body.layout == "yugioh_overart_blank"
+    backing_only = overart_blank or body.layout == "text_free_backing"
+    kind = "illustration" if backing_only else body.kind or original_kind
+    if overart_blank != (body.overart_source is not None):
+        raise ArtworkConflict("Choose the input format for the Yu-Gi-Oh! overart blank.")
+    if body.overart_bleed and body.overart_source != "blank":
+        raise ArtworkConflict("Review the overart blank before extending it beyond trim.")
+    expected_source = "blank" if source.overart_blank else source.overart_source
+    if expected_source is not None and body.overart_source != expected_source:
+        raise ArtworkConflict("Open the matching overart source or blank before requesting the edit.")
+    if body.overframe_row_percent is not None and body.layout != "overframe_title_band":
+        raise ArtworkConflict("Row position is available with the Overframe title band.")
+    if body.layout == "overframe_title_band" and kind != FULL_CARD_KIND:
+        raise ArtworkConflict("The selected layout applies to complete cards.")
+    if original_kind == FULL_CARD_KIND and kind != FULL_CARD_KIND and not backing_only:
+        raise ArtworkConflict("A complete card edit must remain a complete card.")
+    if backing_only:
+        if edit_full_card is None:
+            raise ArtworkConflict("Preparing a text-free backing requires Codex.")
+        presentation = (ArtworkPresentation("illustration", digest, _display_name(body.display_name, fields))
+                        if overart_blank else None)
+    elif kind == FULL_CARD_KIND:
+        if edit_full_card is None or read_portrait is None:
+            raise ArtworkConflict("Complete card edits require Codex and local text verification.")
+        name = (_display_name(body.display_name, fields) if "display_name" in body.model_fields_set
+                else original.display_name if original is not None else None)
+        printed = PrintedCardFace.from_view(fields)
+        presentation = ArtworkPresentation(FULL_CARD_KIND, digest, name)
+    else:
+        if edit_illustration is None:
+            raise ArtworkConflict("The artwork provider cannot edit illustrations.")
+        presentation = original
+    if body.focus is not None and (
+        body.layout is not None or original_kind != FULL_CARD_KIND or kind != FULL_CARD_KIND
+    ):
+        raise ArtworkConflict("Choose a complete-card draft for a studio adjustment.")
+    if body.focus is None and body.art_direction is not None:
+        raise ArtworkConflict("Choose an adjustment focus before applying a recipe.")
+    return original_kind, kind, overart_blank, backing_only, presentation, printed
+
+
 def _register_feedback_routes(
     router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
     *, edit_illustration: Callable[..., bytes] | None, edit_full_card: Callable[..., bytes] | None,
@@ -1054,46 +1126,11 @@ def _register_feedback_routes(
         if not feedback:
             raise ArtworkConflict("Describe the change you want in the image.")
         source, fields, digest = _artwork_edit_source(store, body, owned)
-        original = source.presentation
-        original_kind = original.kind if original is not None else "illustration"
-        overart_blank = body.layout == "yugioh_overart_blank"
-        backing_only = overart_blank or body.layout == "text_free_backing"
-        kind = "illustration" if backing_only else body.kind or original_kind
-        if overart_blank != (body.overart_source is not None):
-            raise ArtworkConflict("Choose the input format for the Yu-Gi-Oh! overart blank.")
-        if body.overart_bleed and body.overart_source != "blank":
-            raise ArtworkConflict("Review the overart blank before extending it beyond trim.")
-        expected_source = "blank" if source.overart_blank else source.overart_source
-        if expected_source is not None and body.overart_source != expected_source:
-            raise ArtworkConflict("Open the matching overart source or blank before requesting the edit.")
-        if body.overframe_row_percent is not None and body.layout != "overframe_title_band":
-            raise ArtworkConflict("Row position is available with the Overframe title band.")
-        if body.layout == "overframe_title_band" and kind != FULL_CARD_KIND:
-            raise ArtworkConflict("The selected layout applies to complete cards.")
-        if original_kind == FULL_CARD_KIND and kind != FULL_CARD_KIND and not backing_only:
-            raise ArtworkConflict("A complete card edit must remain a complete card.")
-        if backing_only:
-            if edit_full_card is None:
-                raise ArtworkConflict("Preparing a text-free backing requires Codex.")
-            presentation = (ArtworkPresentation("illustration", digest, _display_name(body.display_name, fields))
-                            if overart_blank else None)
-        elif kind == FULL_CARD_KIND:
-            if edit_full_card is None or read_portrait is None:
-                raise ArtworkConflict("Complete card edits require Codex and local text verification.")
-            name = (_display_name(body.display_name, fields) if "display_name" in body.model_fields_set
-                    else original.display_name if original is not None else None)
-            printed = PrintedCardFace.from_view(fields)
-            presentation = ArtworkPresentation(FULL_CARD_KIND, digest, name)
-        else:
-            if edit_illustration is None:
-                raise ArtworkConflict("The artwork provider cannot edit illustrations.")
-            presentation = original
-        if body.focus is not None and (
-            body.layout is not None or original_kind != FULL_CARD_KIND or kind != FULL_CARD_KIND
-        ):
-            raise ArtworkConflict("Choose a complete-card draft for a studio adjustment.")
-        if body.focus is None and body.art_direction is not None:
-            raise ArtworkConflict("Choose an adjustment focus before applying a recipe.")
+        original_kind, kind, overart_blank, backing_only, presentation, printed = _feedback_format(
+            body, source, fields, digest, edit_illustration=edit_illustration,
+            edit_full_card=edit_full_card, read_portrait=read_portrait,
+        )
+        name = presentation.display_name if presentation is not None else None
         placement = body.foreground_placement
         if placement is not None and body.focus != "foreground":
             raise ArtworkConflict("Place an existing foreground layer before adjusting its visibility.")
@@ -1152,7 +1189,7 @@ def _register_feedback_routes(
                     )
                     png = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
                 elif kind == FULL_CARD_KIND:
-                    assert edit_full_card is not None and read_portrait is not None
+                    assert edit_full_card is not None and read_portrait is not None and printed is not None
                     if body.focus is not None:
                         edit_feedback = studio_edit_direction(body.focus, adjustments) + "\nSpecific edit: " + feedback
                     else:

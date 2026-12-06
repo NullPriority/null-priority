@@ -1094,20 +1094,20 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         }, false); }} />}
       <section aria-labelledby="deck-artwork-face" className="deck-artwork-group deck-artwork-studio">
         <div className="artwork-studio-heading"><h3 id="deck-artwork-face">Card design studio</h3><span>63 × 88 mm · 63:88</span></div>
-        <div className="deck-artwork-fields">
-          <label>Card
+        {(!focusedOracle || (card?.faces.length ?? 0) > 1) && <div className="deck-artwork-fields">
+          {!focusedOracle && <label>Card
             <select aria-label="Card" value={oracle} disabled={busy} onChange={(event) => {
               setOracle(event.target.value); setFace(0); setPreview(undefined); setProofCandidate(undefined); setPrompt("");
             }}>
               {data.cards.map((row) => <option key={row.oracle} value={row.oracle}>{row.name}{row.commander ? " · Commander" : ""}</option>)}
             </select>
-          </label>
+          </label>}
           {(card?.faces.length ?? 0) > 1 && <label>Face
             <select aria-label="Face" value={face} disabled={busy} onChange={(event) => { setFace(Number(event.target.value)); setPreview(undefined); setProofCandidate(undefined); setPrompt(""); }}>
               {card?.faces.map((name, index) => <option key={index} value={index}>{name}</option>)}
             </select>
           </label>}
-        </div>
+        </div>}
         {card && !overartImport && <ArtworkBaseControls key={"base/" + oracle} name={card.name} oracle={oracle}
           printing={originalPrinting} allowUpload={Boolean(data.full_card_printing_reference_available)} busy={busy}
           onChoose={(printing) => setBaseChoices(current => ({ ...current, [faceKey]: { printing, usePrinting: true } }))}

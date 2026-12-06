@@ -314,6 +314,8 @@ artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
 In **Alternate artwork**, choose a card face in **Card design studio**.
+Opening the studio from a saved card row keeps it focused on that card.
+Open the deck-wide studio to switch cards.
 The left preview starts with the card's current artwork. Browse printings or
 upload a different base for this draft. The right preview shows the draft for
 comparison and approval. Finished studio cards use 63 × 88 mm trim (63:88).
