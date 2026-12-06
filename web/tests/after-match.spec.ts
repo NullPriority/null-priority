@@ -58,7 +58,8 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   await expect(editor).toContainText("CMR #350 · Japanese");
   await opener.click();
   await gallery.getByRole("checkbox", { name: "Show alternate languages" }).uncheck();
-  await expect(gallery.getByText(/Current · CMR #350 · Japanese/)).toBeVisible();
+  await expect(gallery.getByRole("figure", { name: "Current printing" })
+    .getByText(/^CMR #350 · Japanese\b/)).toBeVisible();
   await expect(gallery.getByRole("button", { name: /Japanese/ })).toHaveCount(0);
   await gallery.getByRole("button", { name: "Next", exact: true }).click();
   await expect(gallery.getByText("1–1 of 1 · Page 2")).toBeVisible();
