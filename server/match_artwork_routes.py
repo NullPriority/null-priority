@@ -10,6 +10,7 @@ from pydantic import model_validator
 from quorune.runtime import GameActor
 
 from .deck_artwork import ArtworkDeck
+from .deck_artwork_publication import public_artwork_version, published_match_revision
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
 from .match_artwork import MatchArtworkStore
 from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
@@ -61,6 +62,8 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
 
     def artwork_status(runtime: MatchArtworkRuntime, game: str, guest: str, membership: dict) -> dict:
         result = store.status(game)
+        if version := public_artwork_version(runtime.store):
+            result.update(active=True, public_version=version)
         if not membership["spectator"] and (deck := owner_deck(runtime, game, guest)):
             preference = store.own_preference(game, membership["seat"], deck)
             if not preference["original"] and (revision := preference["default_revision"]):
@@ -120,8 +123,6 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             return _private({"png": None})
         seat = membership["seat"] if not membership["spectator"] else None
         own_deck = owner_deck(runtime, game_id, owner) if seat is not None else None
-        if not store.status(game_id)["active"] and own_deck is None:
-            return _private({"png": None})
         try:
             actor = await runtime.actor(game_id)
             subject = await actor.artwork_subject(reference, face, seat)
@@ -131,13 +132,18 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             raise HTTPException(403, "Game membership changed during the artwork request.")
         if subject is None:
             return _private({"png": None})
+        cards = actor.service.session.card_db
         image = store.public_image(game_id, subject, known, own_deck=own_deck if seat == subject.seat else None)
+        if image is None and subject.public:
+            shared = published_match_revision(runtime.store, cards, game_id, subject.seat, subject.oracle, subject.face)
+            if shared:
+                image = store.public_image(game_id, subject, known, shared_revision=shared)
         if image is None:
             return _private({"png": None})
         if image.png is None and image.presentation is None:
             return _private({"asset": image.cache_key, "png": None})
         try:
-            card = actor.service.session.card_db.by_oracle_id(subject.oracle).presentation_face(subject.face)
+            card = cards.by_oracle_id(subject.oracle).presentation_face(subject.face)
         except (KeyError, IndexError):
             return _private({"png": None})
         if image.presentation and not apply_artwork_presentation(subject.oracle, card, image.presentation):

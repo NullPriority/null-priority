@@ -167,6 +167,66 @@ def set_artwork_publication(
         return {"deck_public": True, "shared_revision": revision}
 
 
+def public_artwork_version(store: ServerStore) -> str | None:
+    """Report a site-wide cache version without disclosing a match's submitted decks."""
+    with _publication_connection(store) as connection:
+        grants = connection.execute("""
+            SELECT consent.token, profile.selected
+            FROM deck_artwork_publications publication
+            JOIN decks deck ON deck.deck_id=publication.deck_id
+            JOIN deck_artwork.art_profiles profile
+              ON (profile.owner, profile.deck, profile.digest)=(deck.owner_guest_id, deck.deck_id, publication.deck_digest)
+            JOIN deck_artwork.art_publication_tokens consent
+              ON (consent.owner, consent.deck, consent.digest)=(profile.owner, profile.deck, profile.digest)
+              AND consent.token=publication.token
+            WHERE deck.library_public=1 AND deck.library_removed_at IS NULL AND profile.selected IS NOT NULL
+            ORDER BY consent.token
+        """).fetchall()
+        if not grants:
+            return None
+        return sha256(json.dumps([tuple(row) for row in grants]).encode("ascii")).hexdigest()
+
+
+def published_match_revision(
+    store: ServerStore, cards: CardDatabase, game: str, seat: str, oracle: str, face: int,
+) -> str | None:
+    """Resolve a live public grant for the exact frozen deck, including identical copies."""
+    with _publication_connection(store) as connection:
+        submitted = connection.execute("""
+            SELECT d.deck_id, d.owner_guest_id, d.definition_json
+            FROM games g JOIN room_seats s USING(room_id)
+            JOIN decks d ON d.deck_id=s.deck_id AND d.owner_guest_id=s.guest_id
+            WHERE g.game_id=? AND s.seat=?
+        """, (game, seat)).fetchone()
+        if submitted is None:
+            return None
+        deck = ArtworkDeck.from_deck(
+            submitted["owner_guest_id"], submitted["deck_id"],
+            DeckDefinition.from_dict(json.loads(submitted["definition_json"])),
+        )
+        choices = []
+        direct = None
+        for row in connection.execute(
+            "SELECT deck_id FROM deck_artwork_publications WHERE deck_digest=?", (deck.digest,),
+        ):
+            source = _public_deck(connection, row["deck_id"])
+            if source is None or source.digest != deck.digest:
+                continue
+            grant = _grant(connection, source)
+            if grant is None:
+                continue
+            granted = (source, grant["artwork_revision"])
+            if source.deck_id == deck.deck_id:
+                direct = granted
+                break
+            choices.append(granted)
+        if direct is None and len(choices) != 1:
+            return None
+        source, revision = direct or choices[0]
+        rows = _revision_faces(connection, source, revision, (oracle, face))
+        return revision if rows and _current_face_name(cards, rows[0]) else None
+
+
 def public_artwork_faces(store: ServerStore, cards: CardDatabase, deck_id: str) -> list[PublicArtworkFace]:
     with _publication_connection(store) as connection:
         deck = _public_deck(connection, deck_id)

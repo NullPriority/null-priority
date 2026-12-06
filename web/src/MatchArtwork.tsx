@@ -5,7 +5,7 @@ import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 
-type Status = { active: boolean; epoch: number; owner_revision?: string };
+type Status = { active: boolean; epoch: number; owner_revision?: string; public_version?: string };
 type Choice = { deck: string; id: string; name: string };
 type OwnChoices = { choices: Choice[]; selected: string | null; default_revision?: string | null; original?: boolean };
 const SAVED_ARTWORK = "saved";
@@ -17,6 +17,7 @@ type ReadScope = {
   revision: number;
   visibleFaces: ReadonlyMap<string, { face: number; signature: string }>;
   ownerRevision?: string;
+  publicVersion?: string;
   load: (reference: string, face: number, identity: string, version: string) => Promise<Asset | null>;
   update: (status: Status) => void;
 };
@@ -104,7 +105,7 @@ export function MatchArtworkProvider({ gameId, view, children }: {
   }
 
   return <ArtworkContext.Provider value={{
-    path, active: status.active, epoch: status.epoch, ownerRevision: status.owner_revision,
+    path, active: status.active, epoch: status.epoch, ownerRevision: status.owner_revision, publicVersion: status.public_version,
     revision: view.viewRevision, visibleFaces, load, update,
   }}>{children}</ArtworkContext.Provider>;
 }
@@ -116,7 +117,7 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number): Ass
   const projected = scope?.visibleFaces.get(id);
   const identity = scope?.active && projected?.face === face
     && card.cid && !card.fd && !card.tok && card.n !== "?" && projected.signature === JSON.stringify(card)
-    ? JSON.stringify([scope.path, scope.epoch, scope.ownerRevision, id, projected.signature]) : "";
+    ? JSON.stringify([scope.path, scope.epoch, scope.ownerRevision, scope.publicVersion, id, projected.signature]) : "";
   const version = scope?.revision ?? -1;
   const [resolved, setResolved] = useState<{ identity: string; revision: number; image: Asset }>();
 

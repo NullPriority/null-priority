@@ -16,6 +16,7 @@ class MatchArtworkSubject:
     seat: str
     oracle: str
     face: int
+    public: bool = True
 
 
 def public_token_art_keys(session: Any) -> dict[str, str]:
@@ -81,4 +82,4 @@ def visible_match_artwork_subject(
         current = 0
     if type(current) is not int or current != face:
         return None
-    return MatchArtworkSubject(card.owner, card.oracle_id, face)
+    return MatchArtworkSubject(card.owner, card.oracle_id, face, public=not own_hand)

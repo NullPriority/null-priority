@@ -336,6 +336,13 @@ revision in `source` (or null for an empty selection). A null candidate removes
 the custom face. The response identifies the new selected artwork revision.
 The owner-only endpoint validates the exact reviewed card face.
 
+A deck with a current public artwork grant can supply the art for face-up
+opponent cards. The server matches the exact submitted deck definition to the
+published revision. An identical copy inherits that public artwork only when
+the published match is unique. The original deck's grant takes precedence
+when a deck has an exact public source. The grant applies to public faces,
+and the seated owner's explicit match preference takes precedence.
+
 The owner of a submitted saved deck sees its selected approved artwork in the
 match by default. This private preference also applies to original cards in
 that player's own hand. A seated player can explicitly share a matching

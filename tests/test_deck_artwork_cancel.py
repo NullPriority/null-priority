@@ -388,6 +388,30 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(_RETAINED, store.public_image("match", card, own_deck=deck).png)
         self.assertIsNone(store.public_image("match", card))
 
+    def test_shared_deck_fallback_is_public_only_and_respects_the_seats_choice(self):
+        from quorune.match_artwork_subject import MatchArtworkSubject
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.root / "opponent-match-art.sqlite3")
+        source = ArtworkDeck("publisher", "public-deck", "1" * 64)
+        opponent = ArtworkDeck("opponent", "copy", "1" * 64)
+        subject = MatchArtworkSubject("C", "0b92ff5b-94cf-44e1-9528-f8119ac8cf48", 0)
+        public_candidate = store.add_upload(source, subject.oracle, subject.face, _RETAINED)
+        store.review(source, public_candidate, True)
+        shared = store.create_revision(source, "Published proxy", [public_candidate])
+        self.assertEqual(_RETAINED, store.public_image("match", subject, shared_revision=shared).png)
+        hidden = MatchArtworkSubject("C", subject.oracle, subject.face, public=False)
+        self.assertIsNone(store.public_image("match", hidden, shared_revision=shared))
+        store.select("match", "C", opponent, None)
+        self.assertIsNone(store.public_image("match", subject, shared_revision=shared))
+        store.select("match", "C", opponent, None, use_default=True)
+        self.assertEqual(_RETAINED, store.public_image("match", subject, shared_revision=shared).png)
+        private_candidate = store.add_upload(opponent, subject.oracle, subject.face, _GENERATED)
+        store.review(opponent, private_candidate, True)
+        chosen = store.create_revision(opponent, "Explicit match proxy", [private_candidate])
+        store.select("match", "C", opponent, chosen)
+        self.assertEqual(_GENERATED, store.public_image("match", subject, shared_revision=shared).png)
+
     def test_approved_frame_is_immutable_and_part_of_the_match_cache_key(self):
         from quorune.match_artwork_subject import MatchArtworkSubject
         from server.match_artwork import MatchArtworkStore

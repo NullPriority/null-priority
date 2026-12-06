@@ -100,7 +100,7 @@ class MatchArtworkStore(ArtworkStore):
 
     def public_image(
         self, game: str, subject: MatchArtworkSubject, known: str | None = None, *,
-        own_deck: ArtworkDeck | None = None,
+        own_deck: ArtworkDeck | None = None, shared_revision: str | None = None,
     ) -> PublicArtwork | None:
         with self.connection() as db:
             # The caller passes own_deck only for the authenticated subject's seat.
@@ -116,10 +116,12 @@ class MatchArtworkStore(ArtworkStore):
                    ON portrait.revision=f.revision AND portrait.oracle=f.oracle AND portrait.face=f.face
                    WHERE f.revision=COALESCE(
                        (SELECT revision FROM match_artwork_choices WHERE game=? AND seat=?),
-                       (SELECT selected FROM art_profiles WHERE (owner,deck,digest)=(?,?,?)
-                        AND NOT EXISTS(SELECT 1 FROM match_artwork_original_choices WHERE game=? AND seat=?))
+                       (SELECT COALESCE(
+                           (SELECT selected FROM art_profiles WHERE (owner,deck,digest)=(?,?,?)), ?
+                        ) WHERE NOT EXISTS(SELECT 1 FROM match_artwork_original_choices WHERE game=? AND seat=?))
                    ) AND f.oracle=? AND f.face=?""",
-                (game, subject.seat, *owner_scope, game, subject.seat, subject.oracle, subject.face),
+                (game, subject.seat, *owner_scope, shared_revision if subject.public else None,
+                 game, subject.seat, subject.oracle, subject.face),
             ).fetchone()
             if row is None:
                 return None
