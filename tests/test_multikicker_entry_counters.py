@@ -78,7 +78,7 @@ class MultikickerValueTests(unittest.TestCase):
 
     def test_spell_copy_retains_payment_but_new_permanent_incarnation_does_not(self):
         spec = self.spec()
-        source = SimpleNamespace(context={MULTIKICKER_FIELD: spec.payment_fact(3)}, ref='source-spell', label='Source')
+        source = SimpleNamespace(context={MULTIKICKER_FIELD: spec.payment_fact(3)}, ref='source-spell', label='Source', kind='spell')
         copied = stack_copy_context(source, {}, {}, permanent_spell=True, characteristics={'name': 'Source'})
         card = CardInstance(object_id='copy', ref='copy-ref', oracle_id='fixture:copy',
             printed_name='Copy', owner='B', controller='B', zone='stack', object_kind='spell_copy')

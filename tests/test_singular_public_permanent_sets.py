@@ -93,7 +93,20 @@ class SingularPublicSetCompilerTests(unittest.TestCase):
                 capability_profile='commander_review').status)
 
     def test_missing_singular_contribution_cannot_satisfy_the_positive_contract(self):
-        with mock.patch('quorune.compiler.destruction_templates._singular_set_subject',return_value=None):
+        from quorune.compiler import destruction_templates as owner
+
+        native = owner._compiler
+        mutant = mock.Mock(wraps=native)
+
+        def omit_singular(text):
+            if text == 'Destroy each creature.':
+                return None
+            return native.mass_template(text)
+
+        mutant.mass_template.side_effect = omit_singular
+        self.assertIsNotNone(mass_destruction_effect_template('Destroy each creature.'))
+        with mock.patch.object(owner, '_compiler', mutant):
+            self.assertIsNotNone(mass_destruction_effect_template('Destroy all creatures.'))
             with self.assertRaises(AssertionError):
                 self.assertIsNotNone(mass_destruction_effect_template('Destroy each creature.'))
 
