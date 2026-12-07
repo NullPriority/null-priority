@@ -112,6 +112,7 @@ staging and rerun the check before deployment.
 | `QUORUNE_ARTWORK_PROVIDER` | Alternate-art generation provider. Defaults to `off`. Select either `codex` or `openai`. |
 | `QUORUNE_ARTWORK_OPENAI_API_KEY` | Server process secret used when the artwork provider is set to `openai`. |
 | `QUORUNE_ARTWORK_CODEX_BINARY` | Absolute local path to the Codex executable used in `codex` mode. |
+| `QUORUNE_ARTWORK_CODEX_WORKERS` | Simultaneous Codex artwork renders, including deck-wide recipe runs. Default is 2. Valid values are 1–16. |
 | `QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE` | Absolute path to the server's private Codex artwork pairing file. |
 | `QUORUNE_CODEX_PILOT_EXECUTABLE` | Absolute local path to the Codex executable for seats, deck reviews, and primers. |
 | `QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE` | Absolute path to the server's private Codex pilot pairing file. |

@@ -169,10 +169,6 @@ class ArtworkStyleRequest(RevisionCheck):
     png: str = Field(min_length=1, max_length=_MAX_BASE64)
 
 
-class QueueRecipeRequest(RevisionCheck):
-    scope: RecipeScope
-
-
 class StudioLetteringRequest(RevisionCheck):
     image_sha256: _DECK_REVISION
     png: str = Field(min_length=1, max_length=_MAX_BASE64)
@@ -183,6 +179,18 @@ class SourcePrinting(StrictModel):
     collector_number: str | None = Field(default=None, max_length=25)
     language: str | None = Field(default=None, max_length=12)
     scryfall_id: str | None = Field(default=None, max_length=36)
+
+
+class RecipeSourcePrinting(StrictModel):
+    oracle: _ORACLE
+    face: int = Field(ge=0, le=15, strict=True)
+    source_printing: SourcePrinting
+
+
+class QueueRecipeRequest(RevisionCheck):
+    scope: RecipeScope
+    selected_recipe: _THEME_BRIEF | None = None
+    source_printings: list[RecipeSourcePrinting] = Field(default_factory=list, max_length=512)
 
 
 class GenerateRequest(FaceRequest):
@@ -351,6 +359,8 @@ class OwnedArtworkDeck:
                 card["printing"] = entries[0].printing.to_dict()
             faces = [_face_fields(self.cards, card["oracle"], index) for index in range(len(card["faces"]))]
             card["type_lines"] = [face["type_line"] for face in faces]
+            card["boards"] = list(dict.fromkeys(entry.board for entry in entries))
+            card["mana_value"] = self.cards.by_oracle_id(card["oracle"]).mana_value
             card["layout_names"] = [face["layout_name"] for face in faces]
             if card["name"] in commander_names or any(entry.board == "commander" for entry in entries):
                 card["commander"] = True
@@ -740,6 +750,13 @@ async def _generate_complete_candidate(
                             name=name, authorize=authorize, original=original)
 
 
+def _source_printing(value: SourcePrinting) -> CardPrinting:
+    printing = CardPrinting.from_dict(value.model_dump(exclude_none=True))
+    if printing is None or not (printing.scryfall_id or (printing.set_code and printing.collector_number)):
+        raise ArtworkConflict("Choose a recognized base printing.")
+    return printing
+
+
 def _artwork_queue_limit(runtime: ArtworkRuntime, owner: str) -> int | None:
     return None if has_permission(runtime.store, owner, "deck.artwork_unlimited") else 5
 
@@ -748,6 +765,7 @@ def _register_recipe_generation_routes(
     router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
     *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
     require_format: Callable[[str, bool], None], edit_portrait: Callable[..., bytes] | None, dispatch: Callable,
+    render_workers: int,
 ) -> None:
     write = [Depends(_csrf)]
 
@@ -774,13 +792,25 @@ def _register_recipe_generation_routes(
         require_format(FULL_CARD_KIND, True)
         assignment = next((row for row in library.assignments(owned.key) if row["scope"] == body.scope), None)
         approved = set()
-        if assignment and assignment["sample"]:
+        if body.selected_recipe is None and assignment and assignment["sample"]:
             oracle, face, _ = store.candidate_presentation(owned.key, assignment["sample"])
             approved.add((oracle, face))
         faces = [(choice["oracle"], index) for choice in owned.face_choices() for index in range(len(choice["faces"]))
                  if (choice["oracle"], index) not in approved
                  and recipe_matches(body.scope, _face_fields(owned.cards, choice["oracle"], index)["type_line"])]
-        run, lease = library.queue(owned.key, body.scope, faces)
+        brief = _theme_brief(body.selected_recipe) if body.selected_recipe is not None else None
+        if brief == "":
+            raise ArtworkConflict("Choose a recipe before generating drafts.")
+        included = set(faces)
+        sources = {}
+        for source in body.source_printings:
+            key = (source.oracle, source.face)
+            if key not in included or key in sources:
+                raise ArtworkConflict("Choose one base printing for each face in this run.")
+            sources[key] = _source_printing(source.source_printing)
+        run, lease = library.queue(owned.key, body.scope, faces, selected_recipe=brief, source_printings=sources)
+        if lease is None:
+            return _private({"run": library.queue_status(owned.key)}, status=202)
 
         async def renew_lease() -> None:
             while True:
@@ -788,43 +818,52 @@ def _register_recipe_generation_routes(
                 if not await run_in_threadpool(library.renew, run, lease):
                     return
 
+        async def render_faces() -> None:
+            while item := await run_in_threadpool(library.next_face, owned.key, run, lease):
+                brief, oracle, face = item
+                candidate = None
+                ok = False
+                try:
+                    await run_in_threadpool(authorize)
+                    fields = _face_fields(owned.cards, oracle, face)
+                    printed = PrintedCardFace.from_view(fields)
+                    require_format(FULL_CARD_KIND, _manual_text_review(printed, ArtworkDirection.from_brief(brief)))
+                    # A deck recipe transfers styling. Each card retains its own name and game fields.
+                    presentation = _presentation(oracle, fields, FULL_CARD_KIND, None)
+                    override = await run_in_threadpool(library.source_printing, run, oracle, face)
+                    while True:
+                        try:
+                            generation = await run_in_threadpool(
+                                store.begin_generation, owned.key, oracle, face, "", presentation=presentation,
+                                use_original_printing=override is None, art_direction=brief,
+                                source_printing=override.to_dict() if override else None,
+                                pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
+                            )
+                        except ArtworkQueueFull:
+                            status = await run_in_threadpool(library.queue_status, owned.key)
+                            if not status or status["id"] != run or not status["active"]:
+                                break
+                            await asyncio.sleep(2)
+                            continue
+                        candidate = generation[0]
+                        await dispatch(request, owned, generation, oracle, face, printed, FULL_CARD_KIND, None, authorize)
+                        state = await run_in_threadpool(store.generation_status, owned.key, candidate)
+                        ok = state["status"] == "ready"
+                        break
+                except HTTPException:
+                    await run_in_threadpool(library.stop, owned.key)
+                except (KeyError, RuntimeError, ValueError):
+                    pass
+                await run_in_threadpool(library.settle_face, run, lease, oracle, face, candidate, ok)
+
         async def run_batch() -> None:
+            pending_limit = _artwork_queue_limit(runtime, owned.key.owner)
+            workers = render_workers if pending_limit is None else min(render_workers, pending_limit)
             heartbeat = asyncio.create_task(renew_lease())
             try:
-                while item := await run_in_threadpool(library.next_face, owned.key, run, lease):
-                    brief, oracle, face = item
-                    candidate = None
-                    ok = False
-                    try:
-                        await run_in_threadpool(authorize)
-                        fields = _face_fields(owned.cards, oracle, face)
-                        printed = PrintedCardFace.from_view(fields)
-                        require_format(FULL_CARD_KIND, _manual_text_review(printed, ArtworkDirection.from_brief(brief)))
-                        # A deck recipe transfers styling. Each card retains its own name and game fields.
-                        presentation = _presentation(oracle, fields, FULL_CARD_KIND, None)
-                        while True:
-                            try:
-                                generation = await run_in_threadpool(
-                                    store.begin_generation, owned.key, oracle, face, "", presentation=presentation,
-                                    use_original_printing=True, art_direction=brief,
-                                    pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
-                                )
-                            except ArtworkQueueFull:
-                                status = await run_in_threadpool(library.queue_status, owned.key)
-                                if not status or status["id"] != run or not status["active"]:
-                                    break
-                                await asyncio.sleep(2)
-                                continue
-                            candidate = generation[0]
-                            await dispatch(request, owned, generation, oracle, face, printed, FULL_CARD_KIND, None, authorize)
-                            state = await run_in_threadpool(store.generation_status, owned.key, candidate)
-                            ok = state["status"] == "ready"
-                            break
-                    except HTTPException:
-                        await run_in_threadpool(library.stop, owned.key)
-                    except (KeyError, RuntimeError, ValueError):
-                        pass
-                    await run_in_threadpool(library.settle_face, run, lease, oracle, face, candidate, ok)
+                async with asyncio.TaskGroup() as tasks:
+                    for _ in range(workers):
+                        tasks.create_task(render_faces())
             finally:
                 heartbeat.cancel()
                 try:
@@ -983,7 +1022,7 @@ def _register_generation_routes(
 
     _register_recipe_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
-        require_format=require_format, edit_portrait=edit_portrait, dispatch=dispatch,
+        require_format=require_format, edit_portrait=edit_portrait, dispatch=dispatch, render_workers=render_queue.workers,
     )
 
     @router.post("/candidates/generate", dependencies=write)
@@ -1033,10 +1072,7 @@ def _register_generation_routes(
                 raise HTTPException(422, "Choose a supported PNG for the draft source.") from exc
         elif body.source_revision:
             source_png = store.image(owned.key, body.source_revision, face=(body.oracle, body.face)).png
-        override = CardPrinting.from_dict(body.source_printing.model_dump(exclude_none=True)) if body.source_printing else None
-        if body.source_printing is not None and (override is None or
-                not (override.scryfall_id or (override.set_code and override.collector_number))):
-            raise ArtworkConflict("Choose a recognized base printing.")
+        override = _source_printing(body.source_printing) if body.source_printing is not None else None
         limit = _artwork_queue_limit(runtime, owned.key.owner)
         try:
             generation = store.begin_generation(
@@ -1507,6 +1543,7 @@ def register_deck_artwork_routes(
     codex_pairing: CodexArtworkPairing | None = None,
     batch_request_limit: int = DEFAULT_BATCH_REQUEST_LIMIT,
     reviewed_portraits: frozenset[ReviewedPortraitKey] = frozenset(),
+    render_workers: int = 2,
 ) -> ArtworkStore:
     store = ArtworkStore(storage)
     batches = DeckArtworkBatches(store, request_limit=batch_request_limit)
@@ -1590,7 +1627,7 @@ def register_deck_artwork_routes(
         return _private({"ok": True})
 
     _register_candidate_routes(router, store, owned_deck, read_portrait=read_portrait, reviewed_portraits=reviewed_portraits)
-    render_queue = ArtworkRenderQueue(store)
+    render_queue = ArtworkRenderQueue(store, workers=render_workers)
     _register_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing, render_queue=render_queue,
         read_portrait=read_portrait, generate_portrait=generate_portrait, edit_portrait=edit_portrait if callable(edit_portrait) else None,

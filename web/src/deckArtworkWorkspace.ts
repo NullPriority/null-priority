@@ -1,12 +1,13 @@
 import type { StudioFocus } from "./ArtworkDraftAdjustments";
 import type { ArtworkGenerationStatus } from "./artworkGeneration";
-import { request, type ArtworkCarrySelection, type DeckPrinting } from "./api";
+import { request, type ArtworkCarrySelection, type DeckBoard, type DeckPrinting } from "./api";
 
 export type Face = { oracle: string; face: number };
 export type ArtworkKind = "illustration" | "full_card";
 export type ArtworkCard = {
   oracle: string; name: string; faces: string[]; entry_indices?: number[];
   commander?: boolean; printing?: DeckPrinting; type_lines?: string[]; layout_names?: string[];
+  boards?: DeckBoard[]; mana_value?: number;
 };
 export type Candidate = Face & ArtworkGenerationStatus & {
   id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment";

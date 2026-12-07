@@ -4,6 +4,14 @@ import { DeckPrintingGallery } from "./DeckPrintingGallery";
 import { cardImageUrl } from "./CardSurface";
 
 export type StudioBaseChoice = { printing?: DeckPrinting; upload?: string; usePrinting?: boolean };
+export type ArtworkInputPrinting = Pick<DeckPrinting, "scryfall_id" | "set_code" | "collector_number" | "language">;
+
+export function artworkInputPrinting(printing?: DeckPrinting): ArtworkInputPrinting | undefined {
+  if (printing) {
+    const { scryfall_id, set_code, collector_number, language } = printing;
+    return { scryfall_id, set_code, collector_number, language };
+  }
+}
 
 export function studioPrintingSource(name: string, oracle: string, face: number, printing?: DeckPrinting, size = "normal") {
   return cardImageUrl({ n: name, cid: oracle, printing: printing ? { ...printing } : {} }, size, face,

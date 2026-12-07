@@ -9,7 +9,7 @@ from pathlib import Path
 import socket
 import struct
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Barrier, Event
 from time import time
 from types import SimpleNamespace
 import unittest
@@ -28,7 +28,7 @@ from scripts.build_test_database import build_fixture_database
 from server.artwork_studio_layers import (
     _composite, _image_layer, _reveal_source, _respect_glass_panel, _rigid_highlight, apply_registered_lettering,
 )
-from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkStore
+from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkPresentation, ArtworkStore
 from server.deck_artwork_batch import BatchFace, DeckArtworkBatches, suggested_commander_title
 from server.deck_artwork_routes import register_deck_artwork_routes
 from server.deck_artwork_queue import ArtworkRenderQueue
@@ -77,6 +77,92 @@ class _CooperativeImages:
 class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_generate_all_skips_matching_applied_art_and_reuses_a_pending_review(self):
+        from server.artwork_recipe_library import ArtworkRecipeLibrary, RecipeAssignmentRequest
+
+        store = ArtworkStore(self.root / "recipes.sqlite3")
+        library = ArtworkRecipeLibrary(store)
+        deck = ArtworkDeck("owner", "deck", "d" * 64)
+        recipe = "Template recipe:\nEngraved brass"
+        digest = "a" * 64
+        presentation = ArtworkPresentation("full_card", digest, None)
+
+        def generate(oracle, brief, png, reference=None):
+            candidate, attempt, *_ = store.begin_generation(deck, oracle, 0, "", art_direction=brief,
+                                                            presentation=presentation, source_printing=reference)
+            store.finish_generation(deck, candidate, attempt, png)
+            return candidate
+
+        current = generate("commander", recipe, _GENERATED)
+        other = generate("different", "Other recipe", _RETAINED)
+        ready = generate("new-draft", recipe, _RETAINED)
+        for candidate in (current, other):
+            asset = store.image(deck, candidate).asset
+            store.review(deck, candidate, True, presentation_review=(asset, digest, None))
+        store.select_revision(deck, store.create_revision(deck, "Installed art", [current, other]))
+        # The selected asset retains its provenance even after its original draft is removed.
+        store.remove(deck, current)
+        faces = [("commander", 0), ("different", 0), ("new-draft", 0), ("different-printing", 0), ("pinned", 0)]
+        reference = {"set_code": "m20", "collector_number": "280"}
+        printing = CardPrinting.from_dict(reference)
+        pinned = generate("pinned", recipe, _RETAINED, reference)
+        generate("different-printing", recipe, _RETAINED)
+        run, lease = library.queue(deck, "all", faces, selected_recipe=recipe, source_printings={
+            ("different", 0): printing, ("different-printing", 0): printing, ("pinned", 0): printing,
+        })
+        self.assertEqual({"skipped": 1, "ready": 2, "waiting": 2}, library.queue_status(deck)["counts"])
+        projected = library.queue_status(deck)["faces"]
+        self.assertEqual(ready, projected[2]["candidate"])
+        self.assertIsNone(projected[3]["candidate"])
+        self.assertEqual(pinned, projected[4]["candidate"])
+        self.assertEqual((recipe, "different", 0), library.next_face(deck, run, lease))
+        library.release(run, lease)
+        library.assign(deck, RecipeAssignmentRequest(deck_revision=deck.digest, scope="all", name="Brass", brief=recipe))
+        resumed, second_lease = library.queue(deck, "all", faces)
+        self.assertEqual(run, resumed)
+        self.assertEqual(printing, library.source_printing(resumed, "different", 0))
+        library.release(resumed, second_lease)
+        _, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe)
+        self.assertIsNone(needed)
+        self.assertFalse(library.queue_status(deck)["active"])
+
+    def test_deck_recipe_uses_all_configured_render_workers(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Recipe concurrency fixture")
+        deck = DeckDefinition("Concurrent recipe", [DeckEntry(name) for name in ("Forest", "Mountain", "Swamp")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        original = self.root / "original.png"
+        original.write_bytes(_RETAINED)
+        simultaneous = Barrier(3, timeout=10)
+
+        def edit_full_card(**_):
+            simultaneous.wait()
+            return _GENERATED
+
+        provider = SimpleNamespace(generate_full_card=Mock(), edit_full_card=Mock(side_effect=edit_full_card))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = SimpleNamespace(get=AsyncMock(return_value=(original, "image/png")))
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider, render_workers=3)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        route = f"/api/v1/me/decks/{saved['id']}/artwork/recipes/queue"
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            created = client.post(route, headers=auth, json={
+                "deck_revision": key.digest, "scope": "all", "selected_recipe": "Blue geometric test fixture",
+            })
+        self.assertEqual(202, created.status_code, created.text)
+        self.assertEqual(3, provider.edit_full_card.call_count)
+        run = client.get(route, headers=auth).json()["run"]
+        self.assertEqual({"ready": 3}, run["counts"])
+        self.assertFalse(run["active"])
 
     def test_six_renders_keep_fifo_order_across_queue_heartbeats(self):
         store = ArtworkStore(self.root / "queue.sqlite3")

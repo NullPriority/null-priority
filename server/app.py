@@ -131,7 +131,11 @@ def _codex_artwork_environment(environment: Mapping[str, str]) -> tuple[CodexArt
         return None
     binary = _local_file_setting(environment, "QUORUNE_ARTWORK_CODEX_BINARY")
     pairing_file = _local_file_setting(environment, "QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE")
-    return CodexArtworkSettings(binary, project_parent=pairing_file.parent), CodexArtworkPairing.from_file(pairing_file)
+    try:
+        workers = int(environment.get("QUORUNE_ARTWORK_CODEX_WORKERS", "2"))
+    except ValueError as exc:
+        raise ValueError("QUORUNE_ARTWORK_CODEX_WORKERS must be an integer.") from exc
+    return CodexArtworkSettings(binary, project_parent=pairing_file.parent, render_workers=workers), CodexArtworkPairing.from_file(pairing_file)
 
 
 def _local_file_setting(environment: Mapping[str, str], name: str) -> Path:
@@ -245,14 +249,17 @@ def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> ArtworkS
     storage = settings.database.with_name("deck-artwork.sqlite3")
     provider = None
     pairing = None
+    render_workers = 2
     if settings.artwork_codex is not None:
         codex_settings, pairing = settings.artwork_codex
         provider = CodexArtworkProvider(codex_settings)
+        render_workers = codex_settings.render_workers
     elif settings.artwork_openai is not None:
         provider = OpenAIArtworkProvider(settings.artwork_openai)
     reviewed = load_reviewed_portrait_proofs(settings.artwork_reviewed_portraits) if settings.artwork_reviewed_portraits else frozenset()
     store = register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
-                                         batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed)
+                                         batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed,
+                                         render_workers=render_workers)
     register_match_artwork_routes(app, storage)
     return store
 

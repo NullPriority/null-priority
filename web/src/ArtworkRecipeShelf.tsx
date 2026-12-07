@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { request } from "./api";
 import type { ArtworkCard } from "./deckArtworkWorkspace";
+import type { ArtworkInputPrinting } from "./ArtworkBaseSource";
 import { artworkTemplateGroups, readArtworkRecipe, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeIngredient } from "./artworkTemplates";
 
 type IngredientBody = Omit<RecipeIngredient, "id">;
@@ -8,9 +9,10 @@ type SavedRecipe = { id: string; name: string; brief: string };
 const scopes = { all: "All saved cards", creatures: "Creatures", lands: "Lands", spells: "Instants and sorceries",
   artifacts: "Noncreature artifacts", enchantments: "Noncreature enchantments", tokens: "Tokens" } as const;
 type Scope = keyof typeof scopes;
+export type RecipeSourcePrinting = { oracle: string; face: number; source_printing: ArtworkInputPrinting };
 type Assignment = { scope: Scope; name: string; brief: string };
 type LibraryState = { ingredients: RecipeIngredient[]; recipes: SavedRecipe[]; assignments: Assignment[] };
-type RunFace = { oracle: string; face: number; state: "waiting" | "working" | "ready" | "failed"; candidate?: string };
+type RunFace = { oracle: string; face: number; state: "waiting" | "working" | "ready" | "failed" | "skipped"; candidate?: string };
 type Run = { id: string; scope: Scope; counts: Record<string, number>; active: boolean; stopping?: boolean; faces?: RunFace[] };
 const empty: LibraryState = { ingredients: [], recipes: [], assignments: [] };
 
@@ -43,13 +45,15 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
   }, [path, run?.active, run?.stopping]);
 
   async function perform(operation: () => Promise<void>, message: string) {
-    if (pending) return;
+    if (pending) return false;
     setPending(true);
     setProblem("");
     setNotice("");
-    try { await operation(); setNotice(message); }
-    catch (error) { setProblem(error instanceof Error ? error.message : "Couldn’t update the recipe library."); }
-    finally { setPending(false); }
+    try { await operation(); setNotice(message); return true; }
+    catch (error) {
+      setProblem(error instanceof Error ? error.message : "Couldn’t update the recipe library.");
+      return false;
+    } finally { setPending(false); }
   }
 
   async function send<T>(suffix: string, method: string, body?: object) {
@@ -88,6 +92,11 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
       await perform(async () => setRun((await send<{ run: Run | null }>("/queue", "POST", {
         deck_revision: revision, scope,
       })).run), "Draft batch started.");
+    },
+    queueMissing(brief: string, sourcePrintings: RecipeSourcePrinting[]) {
+      return perform(async () => setRun((await send<{ run: Run | null }>("/queue", "POST", {
+        deck_revision: revision, scope: "all", selected_recipe: brief, source_printings: sourcePrintings,
+      })).run), "Deck draft queue updated.");
     },
     async startDeckRun(scope: Scope, name: string, brief: string) {
       await perform(async () => {
@@ -237,7 +246,8 @@ export function ArtworkDeckRun({ library, cards, recipe, name, onDraft }: {
   const [scope, setScope] = useState<Scope>("all");
   const [useSaved, setUseSaved] = useState(false);
   const { run, pending } = library;
-  const total = Object.values(run?.counts ?? {}).reduce((sum, count) => sum + count, 0);
+  const skipped = run?.counts.skipped ?? 0;
+  const total = Object.values(run?.counts ?? {}).reduce((sum, count) => sum + count, 0) - skipped;
   const ready = run?.counts.ready ?? 0;
   const failed = run?.counts.failed ?? 0;
   const assignment = library.data.assignments.find(item => item.scope === scope);
@@ -261,14 +271,15 @@ export function ArtworkDeckRun({ library, cards, recipe, name, onDraft }: {
     {title ? <p>Recipe · {title}</p> : <p>Choose a template in the card workspace to start a run.</p>}
     {library.problem && <p className="error-banner" role="alert">{library.problem}</p>}
     {run && <>
-      <label>{ready} of {total} ready{failed ? " · " + failed + " failed" : ""}<progress value={ready} max={Math.max(1,total)} /></label>
+      {total > 0 && <label>{ready} of {total} ready{failed ? " · " + failed + " failed" : ""}<progress value={ready} max={total} /></label>}
+      {skipped > 0 && <p role="status">{skipped} {skipped === 1 ? "face already uses" : "faces already use"} this recipe.</p>}
       {run.stopping && <p role="status">Finishing the current render. Remaining cards will stay queued.</p>}
       <ul className="workbench-render-list">
         {run.faces?.map(row => {
           const card = cards.find(item => item.oracle === row.oracle);
           return <li key={row.oracle + "/" + row.face}>
             <strong>{card?.faces[row.face] ?? "Card face"}</strong>
-            <span>{row.state === "working" ? "Rendering" : row.state === "ready" ? "Ready" : row.state === "failed" ? "Needs attention" : "Waiting"}</span>
+            <span>{row.state === "working" ? "Rendering" : row.state === "ready" ? "Ready" : row.state === "failed" ? "Needs attention" : row.state === "skipped" ? "Already applied" : "Waiting"}</span>
             {row.candidate && row.state === "ready" && <button type="button" className="quiet-button"
               onClick={() => onDraft(row.oracle, row.face, row.candidate!)}>Review draft</button>}
           </li>;

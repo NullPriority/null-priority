@@ -1113,6 +1113,11 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}
           refresh={async () => updateWorkspace(await request<ArtworkWorkspace>(path, { cache: "no-store" }))}
           onRecipe={(brief, name) => setRunRecipe({ brief, name })}
+          onGenerateAll={async (brief, name, sources) => {
+            setRunRecipe({ brief, name });
+            if (await library.queueMissing(brief, sources)) setStudioPage("runs");
+          }}
+          deckRunUnavailable={library.pending || Boolean(library.run?.active || library.run?.stopping)} deckRunProblem={library.problem}
           onAdvanced={(nextOracle, nextFace, candidate, nextRecipe) => {
             setOracle(nextOracle);
             setFace(nextFace);

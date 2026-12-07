@@ -17,6 +17,7 @@ class ArtworkRenderQueue:
 
     def __init__(self, store: ArtworkStore, workers: int = 2):
         self.store = store
+        self.workers = workers
         self.slots = asyncio.Semaphore(workers)
 
     async def run(self, deck: ArtworkDeck, candidate: str, attempt: int,

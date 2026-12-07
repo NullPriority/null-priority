@@ -16,6 +16,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from quorune.carddb import CardDatabase, PrintedCardFace
+from quorune.card_printing import CardPrinting
 from quorune.deck import DeckDefinition
 
 from .artwork_frames import ArtworkCrop, ArtworkFrame
@@ -226,6 +227,12 @@ CREATE TABLE IF NOT EXISTS art_generation_progress (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
   expires_at REAL NOT NULL, failure TEXT
 );
+CREATE TABLE IF NOT EXISTS art_asset_recipes (
+  owner TEXT NOT NULL, oracle TEXT NOT NULL, face INTEGER NOT NULL,
+  asset TEXT NOT NULL REFERENCES art_assets(hash) ON DELETE CASCADE, recipe TEXT NOT NULL,
+  PRIMARY KEY(owner, oracle, face, asset, recipe)
+);
+CREATE INDEX IF NOT EXISTS art_asset_recipes_asset ON art_asset_recipes(asset);
 CREATE TABLE IF NOT EXISTS art_render_queue (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
   queued_at REAL NOT NULL, started_at REAL
@@ -308,7 +315,7 @@ def erase_account_artwork(connection: sqlite3.Connection, owner: str) -> None:
         DELETE FROM deck_artwork.art_revision_faces
         WHERE revision IN (SELECT id FROM deck_artwork.art_revisions WHERE owner = ?)
     """, params)
-    for table in ("art_deck_batches", "art_candidates", "art_revisions", "art_profiles",
+    for table in ("art_deck_batches", "art_candidates", "art_revisions", "art_profiles", "art_asset_recipes",
                   "art_recipe_ingredients", "art_saved_recipes", "art_deck_recipe_assignments", "art_recipe_runs"):
         connection.execute(f"DELETE FROM deck_artwork.{table} WHERE owner = ?", params)
     connection.execute("""
@@ -345,6 +352,46 @@ class ArtworkStore:
                 yield db
         finally:
             db.close()
+
+    @staticmethod
+    def matching_recipe_faces(db: sqlite3.Connection, deck: ArtworkDeck, brief: str) -> set[tuple[str, int]]:
+        """Match the active artwork by recipe, including renders from before recipe provenance was stored."""
+        return {
+            (row["oracle"], row["face"]) for row in db.execute(
+                """SELECT f.oracle, f.face FROM art_profiles p JOIN art_revision_faces f ON f.revision=p.selected
+                   WHERE (p.owner,p.deck,p.digest)=(?,?,?) AND (
+                     EXISTS(SELECT 1 FROM art_asset_recipes r
+                            WHERE (r.owner,r.oracle,r.face,r.asset,r.recipe)=(p.owner,f.oracle,f.face,f.asset,?))
+                     OR EXISTS(SELECT 1 FROM art_candidates c JOIN art_candidate_presentations placement ON placement.candidate=c.id
+                               WHERE (c.owner,c.oracle,c.face,c.asset,c.theme)=(p.owner,f.oracle,f.face,f.asset,?)
+                               AND c.origin IN ('generation','feedback') AND c.status='ready' AND placement.kind='full_card')
+                   )""",
+                (*deck.key, sha256(brief.encode()).hexdigest(), brief),
+            )
+        }
+
+    @staticmethod
+    def ready_recipe_drafts(
+        db: sqlite3.Connection, deck: ArtworkDeck, brief: str, source_printings: Mapping[tuple[str, int], CardPrinting],
+    ) -> dict[tuple[str, int], str]:
+        drafts = {}
+        for row in db.execute(
+            """SELECT c.oracle, c.face, c.id, source.specification FROM art_candidates c
+               JOIN art_candidate_presentations p ON p.candidate=c.id AND p.kind='full_card'
+               LEFT JOIN art_candidate_source_printings source ON source.candidate=c.id
+               LEFT JOIN art_overart_blanks b ON b.candidate=c.id
+               WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.status='ready' AND c.asset IS NOT NULL
+               AND c.theme=? AND c.origin IN ('generation','feedback') AND b.candidate IS NULL ORDER BY c.rowid""",
+            (*deck.key, brief),
+        ):
+            key = (row["oracle"], row["face"])
+            printing = source_printings.get(key)
+            if printing is not None and (
+                not row["specification"] or CardPrinting.from_dict(json.loads(row["specification"])) != printing
+            ):
+                continue
+            drafts[key] = row["id"]
+        return drafts
 
     @staticmethod
     def _profile(db: sqlite3.Connection, deck: ArtworkDeck) -> sqlite3.Row | None:
@@ -928,15 +975,18 @@ class ArtworkStore:
     ) -> None:
         with self.connection(write=True) as db:
             row = db.execute(
-                """SELECT 1 FROM art_candidates
-                   WHERE owner=? AND deck=? AND digest=? AND id=? AND attempt=? AND status='pending'""",
+                """SELECT c.oracle, c.face, c.theme, c.origin, p.kind FROM art_candidates c
+                   LEFT JOIN art_candidate_presentations p ON p.candidate=c.id
+                   WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.id=? AND c.attempt=? AND c.status='pending'""",
                 (*deck.key, candidate, attempt),
             ).fetchone()
             if row is not None:
-                db.execute(
-                    "UPDATE art_candidates SET status=?, asset=? WHERE id=?",
-                    ("ready" if png else "failed", self._asset(db, png or draft_png) if png or draft_png else None, candidate),
-                )
+                asset = self._asset(db, png or draft_png) if png or draft_png else None
+                db.execute("UPDATE art_candidates SET status=?, asset=? WHERE id=?",
+                           ("ready" if png else "failed", asset, candidate))
+                if png and row["origin"] in {"generation", "feedback"} and row["kind"] == "full_card" and row["theme"]:
+                    db.execute("INSERT OR IGNORE INTO art_asset_recipes VALUES (?,?,?,?,?)",
+                               (deck.owner, row["oracle"], row["face"], asset, sha256(row["theme"].encode()).hexdigest()))
                 db.execute("UPDATE art_generation_progress SET failure=? WHERE candidate=?",
                            (None if png else failure, candidate))
                 if png and text_check_warning:

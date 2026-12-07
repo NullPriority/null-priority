@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from time import time
 from typing import Annotated, Callable, Literal
 from uuid import uuid4
@@ -10,6 +11,8 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
+
+from quorune.card_printing import CardPrinting
 
 from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief
 from .request_auth import StrictModel, _csrf
@@ -36,6 +39,11 @@ CREATE INDEX IF NOT EXISTS art_recipe_run_deck ON art_recipe_runs(owner,deck,dig
 CREATE TABLE IF NOT EXISTS art_recipe_run_faces (
   run TEXT NOT NULL REFERENCES art_recipe_runs(id) ON DELETE CASCADE, oracle TEXT NOT NULL, face INTEGER NOT NULL,
   candidate TEXT, state TEXT NOT NULL DEFAULT 'waiting',
+  PRIMARY KEY(run, oracle, face)
+);
+CREATE TABLE IF NOT EXISTS art_recipe_run_printings (
+  run TEXT NOT NULL REFERENCES art_recipe_runs(id) ON DELETE CASCADE,
+  oracle TEXT NOT NULL, face INTEGER NOT NULL, specification TEXT NOT NULL,
   PRIMARY KEY(run, oracle, face)
 );
 """
@@ -147,7 +155,9 @@ class ArtworkRecipeLibrary:
             return {"id": run["id"], "scope": run["scope"], "counts": counts, "faces": faces,
                     "active": leased and not bool(run["stopped"]), "stopping": leased and bool(run["stopped"])}
 
-    def queue(self, deck: ArtworkDeck, scope: RecipeScope, faces: list[tuple[str, int]]) -> tuple[str, str]:
+    def queue(self, deck: ArtworkDeck, scope: RecipeScope, faces: list[tuple[str, int]], *,
+              selected_recipe: str | None = None,
+              source_printings: dict[tuple[str, int], CardPrinting] | None = None) -> tuple[str, str | None]:
         self.expire_if_needed(deck)
         with self.store.connection(write=True) as db:
             existing = self._run(db, deck)
@@ -157,10 +167,11 @@ class ArtworkRecipeLibrary:
                 "SELECT brief FROM art_deck_recipe_assignments WHERE (owner,deck,digest,scope)=(?,?,?,?)",
                 (*deck.key, scope),
             ).fetchone()
-            if assignment is None:
+            if assignment is None and selected_recipe is None:
                 raise ArtworkConflict("Save a recipe for this deck group first.")
+            brief = selected_recipe if selected_recipe is not None else assignment["brief"]
             lease = uuid4().hex
-            if existing and existing["scope"] == scope and existing["brief"] == assignment["brief"]:
+            if selected_recipe is None and existing and existing["scope"] == scope and existing["brief"] == brief:
                 prior = db.execute(
                     "SELECT 1 FROM art_recipe_run_faces WHERE run=? AND state IN ('waiting','failed','working')",
                     (existing["id"],),
@@ -168,18 +179,37 @@ class ArtworkRecipeLibrary:
                 if prior is None:
                     raise ArtworkConflict("This recipe is already finished for the group.")
                 run = existing["id"]
-                db.execute("UPDATE art_recipe_run_faces SET state='waiting' WHERE run=? AND state!='ready'", (run,))
+                db.execute("UPDATE art_recipe_run_faces SET state='waiting' WHERE run=? AND state IN ('working','failed')", (run,))
                 db.execute("UPDATE art_recipe_runs SET lease=?,lease_until=?,stopped=0 WHERE id=?",
                            (lease, time() + 600, run))
                 return run, lease
             if not faces or len(faces) > 512:
                 raise ArtworkConflict("Choose a group with 1 to 512 available card faces.")
             run = uuid4().hex
+            matching = self.store.matching_recipe_faces(db, deck, brief) if selected_recipe is not None else set()
+            drafts = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {}) if selected_recipe is not None else {}
+            planned = []
+            for oracle, face in faces:
+                key = (oracle, face)
+                candidate = drafts.get(key)
+                state = "skipped" if key in matching else "ready" if candidate else "waiting"
+                planned.append((run, oracle, face, candidate if state == "ready" else None, state))
+            if all(row[-1] != "waiting" for row in planned):
+                lease = None
             db.execute("INSERT INTO art_recipe_runs VALUES(?,?,?,?,?,?,?,?,0)",
-                       (run, *deck.key, scope, assignment["brief"], lease, time() + 600))
-            db.executemany("INSERT INTO art_recipe_run_faces(run,oracle,face) VALUES (?,?,?)",
-                           [(run, oracle, face) for oracle, face in faces])
+                       (run, *deck.key, scope, brief, lease, time() + 600 if lease else None))
+            db.executemany("INSERT INTO art_recipe_run_faces(run,oracle,face,candidate,state) VALUES (?,?,?,?,?)", planned)
+            if source_printings:
+                db.executemany("INSERT INTO art_recipe_run_printings VALUES (?,?,?,?)", [
+                    (run, oracle, face, json.dumps(printing.to_dict())) for (oracle, face), printing in source_printings.items()
+                ])
             return run, lease
+
+    def source_printing(self, run: str, oracle: str, face: int) -> CardPrinting | None:
+        with self.store.connection() as db:
+            row = db.execute("SELECT specification FROM art_recipe_run_printings WHERE (run,oracle,face)=(?,?,?)",
+                             (run, oracle, face)).fetchone()
+        return CardPrinting.from_dict(json.loads(row["specification"])) if row else None
 
     def expire_if_needed(self, deck: ArtworkDeck) -> None:
         with self.store.connection(write=True) as db:

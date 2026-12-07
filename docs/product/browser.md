@@ -314,9 +314,10 @@ artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
 In **Alternate artwork**, the **Card workspace** shows the saved deck on an adjustable card rail.
-Opening it from a saved card row selects that card. Choose a template and adjust the recipe for the selected card.
+Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and mana value. Use the board and type filters to narrow the list.
+Choose a template and adjust the recipe for the selected card. An unconfigured card without artwork inherits the recipe when selected.
 Click a card image to choose the printing used as input for future renders.
-Use **Generate** on the card to queue its draft. **Review & apply** shows the
+**Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork, and reuses matching drafts already available for review. **Review & apply** shows the
 deck’s current artwork beside the new draft before you confirm the replacement.
 Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
 A draft with a text warning or a manual-review layout asks for confirmation before you apply it.

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
-import { ArtworkBaseControls, studioPrintingSource } from "./ArtworkBaseSource";
+import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
+import type { RecipeSourcePrinting } from "./ArtworkRecipeShelf";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { ManaText } from "./ManaText";
-import { request, type DeckPrinting } from "./api";
+import { request, type DeckBoard, type DeckPrinting } from "./api";
+import { deckBoardLabels } from "./DeckEditor";
 import { printingLabel } from "./CardSurface";
 import { artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { selectedImage, type ArtworkCard, type ArtworkRevision, type ArtworkWorkspace } from "./deckArtworkWorkspace";
@@ -11,7 +13,28 @@ import { artworkGenerationErrors, artworkSubmissionId, submitArtworkGeneration, 
 import { type ArtworkFrameSpec, type ArtworkCrop } from "./artwork-frame";
 import "./artwork-rail-workbench.css";
 
-type WorkFace = { key: string; oracle: string; index: number; name: string; card: ArtworkCard };
+const boardOrder = Object.keys(deckBoardLabels) as DeckBoard[];
+const deckCardTypes = ["Artifact", "Battle", "Creature", "Enchantment", "Instant", "Land", "Planeswalker", "Sorcery", "Token"];
+type CardOrder = "default" | "board" | "type" | "list" | "mana" | "mana-desc" | "name" | "name-desc";
+type WorkFace = { key: string; oracle: string; index: number; name: string; card: ArtworkCard; types: string[]; boards: DeckBoard[] };
+
+function orderFaces(left: WorkFace, right: WorkFace, order: CardOrder): number {
+  const name = left.name.localeCompare(right.name);
+  const mana = (left.card.mana_value ?? Infinity) - (right.card.mana_value ?? Infinity);
+  const type = (left.types[0] ?? "").localeCompare(right.types[0] ?? "");
+  if (order === "list") return 0;
+  if (order === "name" || order === "name-desc") return order === "name" ? name : -name;
+  if (order === "mana" || order === "mana-desc") {
+    if (left.card.mana_value === undefined || right.card.mana_value === undefined) return mana || name;
+    return (order === "mana" ? mana : -mana) || name;
+  }
+  if (order === "board") {
+    const rank = (face: WorkFace) => face.boards.length ? boardOrder.indexOf(face.boards[0]) : boardOrder.length;
+    return rank(left) - rank(right) || type || mana || name;
+  }
+  if (order === "type") return type || mana || name;
+  return Number(right.boards.includes("commander")) - Number(left.boards.includes("commander")) || type || mana || name;
+}
 type State = ArtworkGenerationStatus["status"] | "submitting";
 type Job = {
   id: string; started: number; status: State; failure?: string; warning?: boolean; applied?: boolean;
@@ -25,6 +48,9 @@ type Props = {
   path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string) => void;
   onAdvanced: (oracle: string, face: number, candidate?: string, recipe?: ArtworkRecipe) => void;
+  onGenerateAll: (brief: string, name: string, sourcePrintings: RecipeSourcePrinting[]) => Promise<void>;
+  deckRunUnavailable?: boolean;
+  deckRunProblem?: string;
   deckRunDraft?: { oracle: string; face: number; candidate: string };
   onDeckRunDraftOpened: () => void;
 };
@@ -131,15 +157,26 @@ function RenderList({ jobs, review }: { jobs: { face: WorkFace; job: Job }[]; re
   </section>;
 }
 
-export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredients, refresh, onUnsaved, onRecipe, onAdvanced, deckRunDraft, onDeckRunDraftOpened }: Props) {
-  const faces = workspace.cards.flatMap(card => card.faces.map((name, index) => ({
-    key: card.oracle + "/" + index, oracle: card.oracle, index, name, card,
-  })));
+export function ArtworkRailWorkbench({
+  path, workspace, focusedOracle, ingredients, refresh, onUnsaved, onRecipe, onAdvanced, onGenerateAll,
+  deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
+}: Props) {
+  const faces: WorkFace[] = workspace.cards.flatMap(card => {
+    const boards = boardOrder.filter(board => card.boards?.includes(board) || board === "commander" && card.commander);
+    return card.faces.map((name, index) => {
+      const words = card.type_lines?.[index]?.split("—")[0].split(/\s+/) ?? [];
+      const types = deckCardTypes.filter(type => words.includes(type) || type === "Token" && boards.includes("tokens"));
+      return { key: card.oracle + "/" + index, oracle: card.oracle, index, name, card, boards, types };
+    });
+  });
   const storageKey = "null-priority:artwork-workbench:" + path + ":" + workspace.deck_revision;
   const initial = focusedOracle ? focusedOracle + "/0" : "";
   const [work, setWork] = useState<LocalWork>(() => loadWork(storageKey, initial) ?? { selected: initial, height: 218, cards: {} });
   const cache = useRef(work);
   const [search, setSearch] = useState("");
+  const [boardFilter, setBoardFilter] = useState<DeckBoard | "">("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [cardOrder, setCardOrder] = useState<CardOrder>("default");
   const [saving, setSaving] = useState("");
   const [appliedPreview, setAppliedPreview] = useState<AppliedPreview>();
   const [reviewKey, setReviewKey] = useState("");
@@ -150,9 +187,10 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
   const [problem, setProblem] = useState("");
   const rail = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const focused = faces.find(face => face.key === work.selected) ?? faces[0];
+  const focused = faces.find(face => face.key === work.selected) ?? [...faces].sort((a, b) => orderFaces(a, b, "default"))[0];
   const settings = focused ? work.cards[focused.key] : undefined;
   const selectedRecipe = settings?.recipe ?? emptyArtworkRecipe;
+  const selectedBrief = settings?.recipe ? combineArtworkBrief(workspace.theme, settings.recipe) : "";
   const savedDrafts = new Map<string, Job>();
   const pendingByFace = new Map<string, Job>();
   const rendersById = new Map<string, { face: WorkFace; job: Job }>();
@@ -217,8 +255,8 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
   }, [work, candidateRows]);
 
   useEffect(() => {
-    onRecipe(settings?.recipe ? combineArtworkBrief(workspace.theme, settings.recipe) : "", settings?.preset ?? "Studio recipe");
-  }, [settings?.recipe, settings?.preset]);
+    onRecipe(selectedBrief, settings?.preset ?? "Studio recipe");
+  }, [selectedBrief, settings?.preset]);
 
   useEffect(() => {
     if (!deckRunDraft) return;
@@ -289,7 +327,13 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
   }, [path, activeJobs]);
 
   function choose(key: string) {
-    update(old => ({ ...old, selected: key }));
+    update(old => {
+      const target = old.cards[key] ?? {};
+      const pastArtwork = cardJob(key)?.status === "ready" || currentArtworkPath(path, revisions, facesByKey.get(key));
+      const carry = settings?.recipe && !target.recipe && !pastArtwork && !cardJob(key)
+        ? { ...target, recipe: settings.recipe, preset: settings.preset } : undefined;
+      return { ...old, selected: key, cards: carry ? { ...old.cards, [key]: carry } : old.cards };
+    });
   }
 
   function openPrinting(face: WorkFace, opener: HTMLButtonElement) {
@@ -300,7 +344,7 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
 
   function generate(target: WorkFace) {
     const prior = cache.current.cards[target.key];
-    const recipe = prior?.recipe ?? settings?.recipe;
+    const recipe = settings?.recipe;
     if (!recipe || isPending(prior?.job) || pendingByFace.has(target.key) || (limit !== null && activeJobs >= limit)) return;
     const manual = !!target.card.layout_names?.[target.index] || artworkUsesIntegratedLettering(recipe);
     if (!workspace.full_card_generation_available && !manual) {
@@ -309,14 +353,10 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
     }
     setProblem("");
     const identifier = artworkSubmissionId();
-    const basePrinting = prior?.basePrinting;
-    const sourcePrinting = basePrinting && {
-      scryfall_id: basePrinting.scryfall_id, set_code: basePrinting.set_code,
-      collector_number: basePrinting.collector_number, language: basePrinting.language,
-    };
+    const sourcePrinting = artworkInputPrinting(prior?.basePrinting);
     const source = !canChooseInput ? {} : sourcePrinting ? { source_printing: sourcePrinting }
       : currentArtworkPath(path, revisions, target) ? { source_revision: revisions?.id } : { use_original_printing: true };
-    updateFace(target.key, old => ({ ...old, recipe, preset: prior?.preset ?? settings?.preset,
+    updateFace(target.key, old => ({ ...old, recipe, preset: settings?.preset,
       job: { id: identifier, started: Date.now(), status: "submitting" } }));
     void submitArtworkGeneration(path, identifier, {
       deck_revision: workspace.deck_revision, oracle: target.oracle, face: target.index,
@@ -330,6 +370,14 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
       updateFace(target.key, old => old.job?.id !== identifier ? old : { ...old,
         job: { ...old.job, status: "failed", failure: error instanceof Error ? error.message : "The render could not start." } });
     });
+  }
+
+  function generateAll() {
+    const input = faces.flatMap(face => {
+      const source = artworkInputPrinting(cache.current.cards[face.key]?.basePrinting);
+      return source ? [{ oracle: face.oracle, face: face.index, source_printing: source }] : [];
+    });
+    void onGenerateAll(selectedBrief, settings?.preset ?? "Studio recipe", input);
   }
 
   function review(key: string) {
@@ -395,15 +443,35 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
     } finally { setSaving(""); }
   }
 
-  const shown = faces.filter(face => face.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const query = search.trim().toLocaleLowerCase();
+  const shown = faces.filter(face => (!boardFilter || face.boards.includes(boardFilter))
+    && (!typeFilter || face.types.includes(typeFilter))
+    && (face.name + " " + (face.card.type_lines?.[face.index] ?? "")).toLocaleLowerCase().includes(query))
+    .sort((a, b) => orderFaces(a, b, cardOrder));
+  const availableTypes = deckCardTypes.filter(type => faces.some(face => face.types.includes(type)));
   return <div className="artwork-rail-workbench">
     <section className="workbench-box" aria-label="Deck cards">
       <div className="workbench-toolbar">
         <h3>Deck cards</h3>
         <label>Find a card<input type="search" value={search} onChange={event => setSearch(event.currentTarget.value)} /></label>
+        <label>Show board<select value={boardFilter} onChange={event => setBoardFilter(event.currentTarget.value as DeckBoard | "")}>
+          <option value="">All boards</option>
+          {boardOrder.filter(board => faces.some(face => face.boards.includes(board))).map(board => <option key={board} value={board}>{deckBoardLabels[board]}</option>)}
+        </select></label>
+        <label>Filter by type<select value={typeFilter} onChange={event => setTypeFilter(event.currentTarget.value)}>
+          <option value="">All types</option>
+          {availableTypes.map(type => <option key={type}>{type}</option>)}
+        </select></label>
+        <label>Order cards<select value={cardOrder} onChange={event => setCardOrder(event.currentTarget.value as CardOrder)}>
+          <option value="default">Commander, type, then mana value</option>
+          <option value="list">List order</option><option value="board">Board</option><option value="type">Card type</option>
+          <option value="mana">Mana value low to high</option><option value="mana-desc">Mana value high to low</option>
+          <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>
+        </select></label>
         <label>Card size<input type="range" min="145" max="310" value={work.height}
           onChange={event => { const height = Number(event.currentTarget.value); update(old => ({ ...old, height })); }} /></label>
       </div>
+      {!shown.length && <p role="status">No cards match the filters.</p>}
       {limit !== null && activeJobs >= limit && <p role="status">All {limit} pending render slots are in use.</p>}
       <div className="workbench-card-rail" ref={rail} tabIndex={0} style={{ "--workbench-art-height": work.height + "px" } as CSSProperties}>
         {shown.map(face => {
@@ -414,7 +482,7 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
           const confirmed = appliedPreview?.key === face.key
             && (appliedPreview.refreshing || appliedPreview.revision === revisions?.id) ? appliedPreview : undefined;
           const source = draft ?? confirmed?.url ?? appliedSource;
-          const canGenerate = readyToRender && !!(work.cards[face.key]?.recipe ?? settings?.recipe)
+          const canGenerate = readyToRender && Boolean(settings?.recipe)
             && !isPending(job) && (limit === null || activeJobs < limit);
           return <article key={face.key} className="workbench-card-tile" data-selected={focused?.key === face.key}>
             <button type="button" className="workbench-card-select workbench-printing-trigger"
@@ -447,6 +515,15 @@ export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredien
         savedIngredients={ingredients}
         onChange={value => updateFace(focused.key, card => ({ ...card, recipe: value }))}
         onSelectPreset={(value, preset) => updateFace(focused.key, card => ({ ...card, recipe: value, preset }))} />
+      <div className="workbench-card-actions">
+        <button type="button" className="secondary-button"
+          disabled={!canChooseInput || !readyToRender || !selectedBrief || deckRunUnavailable}
+          onClick={generateAll}>
+          Generate all
+        </button>
+        <span>Queue the selected recipe for deck faces that don’t already use it.</span>
+      </div>
+      {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
     </section>}
     <RenderList jobs={jobs} review={review} />
     <dialog ref={dialog} className="workbench-approval" aria-labelledby="workbench-approval-title"

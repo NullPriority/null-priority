@@ -266,7 +266,14 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const extra = ["Counterspell", "Forest", "Swamp", "Sol Ring"].map((name, index) => ({
     name, oracle: String(index + 1).repeat(8) + "-0000-0000-0000-000000000000",
   }));
-  const cards = [thalia, vivi, ...extra].map(card => ({ ...card, faces: [card.name] }));
+  const cards = [
+    { ...vivi, type_lines: ["Legendary Creature — Wizard"], boards: ["mainboard"], mana_value: 3 },
+    { ...extra[0], type_lines: ["Instant"], boards: ["mainboard"], mana_value: 2 },
+    { ...extra[1], type_lines: ["Basic Land — Forest"], boards: ["mainboard"], mana_value: 0 },
+    { ...extra[2], type_lines: ["Basic Land — Swamp"], boards: ["mainboard"], mana_value: 0 },
+    { ...extra[3], type_lines: ["Artifact"], boards: ["sideboard"], mana_value: 1 },
+    { ...thalia, type_lines: ["Legendary Creature — Human"], boards: ["commander"], mana_value: 2, commander: true },
+  ].map(card => ({ ...card, faces: [card.name] }));
   const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string }>();
   const printingId = "a".repeat(8) + "-0000-0000-0000-000000000000";
   const printing = { scryfall_id: printingId, set_code: "proof", collector_number: "4", language: "en" };
@@ -283,6 +290,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const earlierDraft = { id: "d".repeat(32), oracle: extra[3].oracle, face: 0, status: "ready", approved: false, kind: "full_card" };
   let batch: object | null = null;
   let assigned = false;
+  let bulkRecipe: { scope: string; selected_recipe: string; source_printings: object[] } | undefined;
   const approval: unknown[] = [];
   const artwork = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -342,9 +350,12 @@ test("deck rail keeps independent renders across navigation and applies the revi
         return reply({ recipes: [], ingredients: [], assignments: [{ scope: "all", name: "Card recipe", brief: "a recipe" }] });
       case artworkPath + "/recipes/queue":
         if (req.method() === "POST") {
-          expect(assigned).toBeTruthy();
-          batch = { id: "a", scope: "all", active: true, counts: { working: 1, waiting: 1 }, faces: [
+          const body = req.postDataJSON();
+          if (body.selected_recipe) bulkRecipe = body;
+          else expect(assigned).toBeTruthy();
+          batch = { id: "a", scope: "all", active: true, counts: { working: 1, waiting: 1, skipped: 1 }, faces: [
             { oracle: vivi.oracle, face: 0, state: "working" }, { oracle: thalia.oracle, face: 0, state: "waiting" },
+            { oracle: extra[3].oracle, face: 0, state: "skipped" },
           ] };
         }
         return reply({ run: batch });
@@ -382,14 +393,27 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const studio = page.getByTestId("deck-artwork");
   const rail = studio.getByRole("region", { name: "Deck cards" });
   const pick = studio.getByRole("combobox", { name: "Recipe preset" });
-  await expect(rail.getByRole("button", { name: "Select " + thalia.name })).toBeVisible();
+  const names = rail.locator(".workbench-card-tile").getByRole("button", { name: /^Select / });
+  await expect(names).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
+  await rail.getByLabel("Show board").selectOption("sideboard");
+  await expect(names).toHaveText(["Sol Ring"]);
+  await rail.getByLabel("Show board").selectOption("");
+  await rail.getByLabel("Filter by type").selectOption("Land");
+  await expect(names).toHaveText(["Forest", "Swamp"]);
+  await rail.getByLabel("Filter by type").selectOption("");
+  await rail.getByLabel("Order cards").selectOption("mana");
+  await expect(names).toHaveText(["Forest", "Swamp", "Sol Ring", "Counterspell", thalia.name, vivi.name]);
+  await rail.getByLabel("Order cards").selectOption("default");
   await expect(rail.getByRole("button", { name: "Review and apply Sol Ring" })).toBeVisible();
   const cardSize = rail.getByRole("slider", { name: "Card size" });
   await cardSize.fill("275");
   await expect(rail.locator(".workbench-card-image").first()).toHaveCSS("height", "275px");
   await pick.selectOption({ label: "Woven Battle Standard" });
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
+  await rail.getByRole("button", { name: "Select Counterspell" }).click();
+  await expect(pick).toHaveValue("Woven Battle Standard");
   await rail.getByRole("button", { name: "Choose base printing for " + vivi.name }).click();
+  await expect(pick).toHaveValue("Woven Battle Standard");
   const printingDialog = page.getByRole("dialog", { name: "Base printing for " + vivi.name });
   await printingDialog.getByRole("button", { name: /Fixture alternate printing/ }).click();
   await expect(printingDialog).not.toBeVisible();
@@ -405,6 +429,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.source_revision).toBeUndefined();
   expect([...submissions.values()].find(task => task.oracle === thalia.oracle)?.art_direction).toContain("woven-battle-standard");
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.art_direction).toContain("infrared-familiar");
+  expect([...submissions.values()].find(task => task.oracle === extra[0].oracle)?.art_direction).toContain("infrared-familiar");
   await studio.getByRole("button", { name: "Return to Studio proof" }).click();
   await expect(page).toHaveURL(new RegExp(deckId + "$"));
   await page.goto(url);
@@ -475,10 +500,15 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await warned.getByRole("checkbox").check();
   await expect(approveWarned).toBeEnabled();
   await warned.getByRole("button", { name: "Keep as draft" }).click();
-  await studio.getByRole("button", { name: "Deck runs", exact: true }).click();
-  await studio.getByRole("button", { name: "Generate deck drafts" }).click();
+  await studio.getByRole("button", { name: "Generate all", exact: true }).click();
   const run = studio.getByRole("region", { name: "Deck-wide artwork run" });
   await expect(run.getByText(vivi.name)).toBeVisible();
+  expect(bulkRecipe).toMatchObject({ scope: "all", selected_recipe: expect.stringContaining("infrared-familiar"),
+    source_printings: expect.arrayContaining([
+      { oracle: vivi.oracle, face: 0, source_printing: printing },
+      { oracle: thalia.oracle, face: 0, source_printing: printing },
+    ]) });
+  await expect(run.getByText("Already applied", { exact: true })).toBeVisible();
   await run.getByRole("button", { name: "Stop after current card" }).click();
   await expect(run.getByText("Finishing the current render.", { exact: false })).toBeVisible();
   await studio.getByRole("button", { name: "Card workspace", exact: true }).click();

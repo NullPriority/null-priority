@@ -48,6 +48,7 @@ _ATTEMPT_TIMEOUT = 155.0
 _PORTRAIT_TIMEOUT = 320.0
 _EXIT_TIMEOUT = 2.0
 _PROJECT_NAME = "Null Priority Artwork"
+MAX_CODEX_ARTWORK_RENDER_WORKERS = 16
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,8 +56,11 @@ class CodexArtworkSettings:
     binary: Path
     model: str | None = None
     project_parent: Path | None = None
+    render_workers: int = 2
 
     def __post_init__(self) -> None:
+        if type(self.render_workers) is not int or not 1 <= self.render_workers <= MAX_CODEX_ARTWORK_RENDER_WORKERS:
+            raise ValueError(f"QUORUNE_ARTWORK_CODEX_WORKERS must be between 1 and {MAX_CODEX_ARTWORK_RENDER_WORKERS}.")
         if not self.binary.is_absolute() or self.binary.name.casefold() != "codex.exe":
             raise ValueError("Configure the absolute path to the Codex Desktop executable.")
         if self.model is not None and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}", self.model) is None:
@@ -330,7 +334,7 @@ class CodexArtworkProvider:
     def __init__(self, settings: CodexArtworkSettings):
         self.settings = settings
         self.project_dir = (settings.project_parent or Path.home()) / _PROJECT_NAME
-        self.slots = BoundedSemaphore(2)
+        self.slots = BoundedSemaphore(settings.render_workers)
 
     def generate(self, *, theme: str, subject: str, reference: str = "") -> bytes:
         prompt = (
