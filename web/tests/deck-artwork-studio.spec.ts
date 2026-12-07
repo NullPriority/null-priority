@@ -275,6 +275,11 @@ test("deck rail keeps independent renders across navigation and applies the revi
   let ready = false;
   let selected: string | null = originalRevision;
   let appliedOracle = thalia.oracle;
+  let holdNextWorkspaceRead = false;
+  let signalRefresh = () => {};
+  let releaseRefresh = () => {};
+  const refreshingAfterApply = new Promise<void>(resolve => { signalRefresh = resolve; });
+  const releaseAfterApply = new Promise<void>(resolve => { releaseRefresh = resolve; });
   const earlierDraft = { id: "d".repeat(32), oracle: extra[3].oracle, face: 0, status: "ready", approved: false, kind: "full_card" };
   let batch: object | null = null;
   let assigned = false;
@@ -311,12 +316,19 @@ test("deck rail keeps independent renders across navigation and applies the revi
         entries: cards.map(card => ({ name: card.name, board: "mainboard", quantity: 1, tags: [] })) }, card_details: {}, primer: null });
       case "/api/v1/me/deck-editor/printings": return reply({ printings: [{ printing, set_name: "Fixture alternate printing",
         finishes: ["foil"] }], has_more: false, page: 1 });
-      case artworkPath: return reply({
+      case artworkPath:
+        if (holdNextWorkspaceRead) {
+          holdNextWorkspaceRead = false;
+          signalRefresh();
+          await releaseAfterApply;
+        }
+        return reply({
         deck_revision: revision, theme: "", reference: "", generation_available: true, generation_provider: "codex",
         full_card_generation_available: true, full_card_verification_available: true, parallel_artwork_limit: 5,
         full_card_printing_reference_available: true,
         cards, candidates: [earlierDraft, ...[...submissions].map(([id, work], index) => ({
           id, oracle: work.oracle, face: 0, status: ready ? "ready" : "pending", approved: false,
+          text_check_warning: ready && work.oracle === vivi.oracle,
           ...(!ready && { queue_state: index < 2 ? "rendering" : "queued", queued_at: 1700000000 + index,
             started_at: index < 2 ? 1700000100 + index : undefined }),
         } as object))],
@@ -349,6 +361,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
       case artworkPath + "/selection/face":
         appliedOracle = req.postDataJSON().oracle;
         selected = "f".repeat(32);
+        holdNextWorkspaceRead = true;
         return reply({ revision: selected });
     }
     const candidateMatch = endpoint.match(/\/candidates\/([a-f0-9]{32})\/(status|image|review)$/);
@@ -415,12 +428,53 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(dialog).toBeVisible();
   await expect(comparison.locator("figure").last().locator("img")).toHaveAttribute("src", "data:image/png;base64," + artwork.draft);
   expect(submissions.size).toBe(5);
-  await expect(dialog.getByRole("button", { name: "Approve & apply to deck" })).toBeDisabled();
-  await dialog.getByRole("checkbox").check();
+  const canonical = dialog.locator("details").filter({ hasText: "Check the printed text against the card" });
+  await expect(canonical.locator("summary")).toBeVisible();
+  await canonical.locator("summary").click();
+  await expect(canonical.getByText("First strike", { exact: true })).toBeVisible();
+  await expect(canonical.getByText("Creature — Human", { exact: true })).toBeVisible();
+  await expect(canonical.getByText("2/1", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  const tile = rail.getByRole("button", { name: "Choose base printing for " + thalia.name });
+  const tileImage = tile.locator("img");
+  const draftSource = "data:image/png;base64," + artwork.draft;
+  await expect(tileImage).toHaveAttribute("src", draftSource);
+  const tracker = await tile.evaluateHandle(element => {
+    const source = () => element.querySelector("img")?.getAttribute("src") ?? null;
+    const seen = [source()];
+    const observer = new MutationObserver(() => seen.push(source()));
+    observer.observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+    return { seen, observer };
+  });
+  const refreshed = page.waitForResponse(response =>
+    response.request().method() === "GET" && new URL(response.url()).pathname === artworkPath
+      && response.status() === 200 && selected !== originalRevision
+  );
   await dialog.getByRole("button", { name: "Approve & apply to deck" }).click();
-  await expect(dialog).not.toBeVisible();
-  expect(approval).toEqual([expect.objectContaining({ image_sha256: revision, mana_symbols: "{1}{W}", glyphs_confirmed: true })]);
+  try {
+    await refreshingAfterApply;
+    await expect(dialog).not.toBeVisible();
+    await expect(tileImage).toHaveAttribute("src", draftSource);
+  } finally {
+    releaseRefresh();
+  }
+  await refreshed;
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const seen = await tracker.evaluate(track => { track.observer.disconnect(); return track.seen; });
+  await tracker.dispose();
+  expect([...new Set(seen)]).toEqual([draftSource]);
+  await expect(tileImage).toHaveAttribute("src", draftSource);
+  expect(approval).toEqual([expect.objectContaining({ image_sha256: revision, mana_symbols: "{1}{W}", glyphs_confirmed: true,
+    accept_text_check_warning: false })]);
   expect(appliedOracle).toBe(thalia.oracle);
+  await rail.getByRole("button", { name: "Review and apply " + vivi.name }).click();
+  const warned = page.getByRole("dialog", { name: "Apply artwork to " + vivi.name });
+  const approveWarned = warned.getByRole("button", { name: "Approve & apply to deck" });
+  await expect(warned.getByRole("checkbox")).toBeVisible();
+  await expect(approveWarned).toBeDisabled();
+  await warned.getByRole("checkbox").check();
+  await expect(approveWarned).toBeEnabled();
+  await warned.getByRole("button", { name: "Keep as draft" }).click();
   await studio.getByRole("button", { name: "Deck runs", exact: true }).click();
   await studio.getByRole("button", { name: "Generate deck drafts" }).click();
   const run = studio.getByRole("region", { name: "Deck-wide artwork run" });

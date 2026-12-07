@@ -318,6 +318,8 @@ Opening it from a saved card row selects that card. Choose a template and adjust
 Click a card image to choose the printing used as input for future renders.
 Use **Generate** on the card to queue its draft. **Review & apply** shows the
 deck’s current artwork beside the new draft before you confirm the replacement.
+Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
+A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 The render list distinguishes queued requests from renders that have started.
 The default pending limit is five. The **Queue artwork without the pending-render limit**
