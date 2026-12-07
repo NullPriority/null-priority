@@ -33,9 +33,11 @@ export function ArtworkSourceImage({ src, name, label = "Source artwork" }: { sr
   </div>;
 }
 
-export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy, onChoose, onUpload, onReset }: {
-  name: string; oracle: string; printing?: DeckPrinting; allowUpload: boolean; busy: boolean;
-  onChoose: (printing: DeckPrinting | undefined) => void; onUpload: (file: File) => void; onReset?: () => void;
+export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy = false, onChoose, onUpload, onReset,
+  baseInput, face, tokenOracleId, onDismiss }: {
+  name: string; oracle: string; printing?: DeckPrinting; allowUpload?: boolean; busy?: boolean;
+  onChoose: (printing: DeckPrinting | undefined) => void; onUpload?: (file: File) => void; onReset?: () => void;
+  baseInput?: boolean; face?: number; tokenOracleId?: string; onDismiss?: () => void;
 }) {
   const [started, setStarted] = useState(false);
   const [page, setPage] = useState(1);
@@ -50,23 +52,24 @@ export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy,
     const controller = new AbortController();
     setPending(true);
     setError("");
-    void api.deckPrintings(name, page, languages, controller.signal, set).then((result) => {
+    void api.deckPrintings(name, page, languages, controller.signal, set, tokenOracleId).then((result) => {
       if (!controller.signal.aborted) setOptions(result);
     }).catch(() => { if (!controller.signal.aborted) setError("Couldn’t load printings."); })
       .finally(() => { if (!controller.signal.aborted) setPending(false); });
     return () => controller.abort();
-  }, [name, started, page, languages, set, refresh]);
+  }, [name, started, page, languages, set, refresh, tokenOracleId]);
 
   return <div className="artwork-source-controls">
     <DeckPrintingGallery name={name} cid={oracle} current={printing} options={options} pending={pending}
       error={error} page={page} otherLanguages={languages} setCode={set}
+      face={face} baseInput={baseInput} tokenOracleId={tokenOracleId} onDismiss={onDismiss}
       onIntent={() => { if (!busy) setStarted(true); }} onSet={(value) => { setPage(1); setSet(value); }}
       onLanguages={(value) => { setPage(1); setLanguages(value); }} onPage={setPage}
       onRetry={() => setRefresh((value) => value + 1)} onSelect={onChoose} />
     {allowUpload && <label className="artwork-upload-source">
       Upload base image<input type="file" disabled={busy} accept="image/png,image/jpeg" onChange={(event) => {
         const file = event.currentTarget.files?.[0];
-        if (file) onUpload(file);
+        if (file) onUpload?.(file);
         event.currentTarget.value = "";
       }} />
     </label>}

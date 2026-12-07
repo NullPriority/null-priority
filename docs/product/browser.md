@@ -315,10 +315,12 @@ manager.
 
 In **Alternate artwork**, the **Card workspace** shows the saved deck on an adjustable card rail.
 Opening it from a saved card row selects that card. Choose a template and adjust the recipe for the selected card.
-Use **Generate** on the card to render its draft. The card switches from its current printing to the completed draft.
-**Review & apply** checks the exact draft and applies it to the deck. It keeps the printing until that confirmation.
-Returning to the deck keeps unapplied drafts and recipes in this browser.
-The render list shows the cards in progress. The default pending limit is five. The **Queue artwork without the pending-render limit**
+Click a card image to choose the printing used as input for future renders.
+Use **Generate** on the card to queue its draft. **Review & apply** shows the
+deck’s current artwork beside the new draft before you confirm the replacement.
+Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
+The render list distinguishes queued requests from renders that have started.
+The default pending limit is five. The **Queue artwork without the pending-render limit**
 permission lifts that account limit while the renderer continues to queue work against provider capacity.
 
 **Advanced tools** keeps source printing selection, uploads, frame inspectors, and image repair tools together.

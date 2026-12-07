@@ -2,6 +2,9 @@ import { ApiError, request } from "./api";
 
 export type ArtworkGenerationStatus = {
   status: "pending" | "ready" | "failed";
+  queue_state?: "queued" | "rendering";
+  queued_at?: number;
+  started_at?: number;
   failure?: string;
   layer_proofs?: number;
   editable_draft?: boolean;

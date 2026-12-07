@@ -267,16 +267,29 @@ test("deck rail keeps independent renders across navigation and applies the revi
     name, oracle: String(index + 1).repeat(8) + "-0000-0000-0000-000000000000",
   }));
   const cards = [thalia, vivi, ...extra].map(card => ({ ...card, faces: [card.name] }));
-  const submissions = new Map<string, { oracle: string; art_direction: string }>();
+  const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string }>();
+  const printingId = "a".repeat(8) + "-0000-0000-0000-000000000000";
+  const printing = { scryfall_id: printingId, set_code: "proof", collector_number: "4", language: "en" };
+  const originalRevision = "b".repeat(32);
+  const oldImageHash = "a".repeat(64);
   let ready = false;
-  let selected: string | null = null;
-  let appliedOracle = "";
+  let selected: string | null = originalRevision;
+  let appliedOracle = thalia.oracle;
   const earlierDraft = { id: "d".repeat(32), oracle: extra[3].oracle, face: 0, status: "ready", approved: false, kind: "full_card" };
   let batch: object | null = null;
   let assigned = false;
   const approval: unknown[] = [];
-  const image = (oracle: string) => ({
-    png: ink, image_sha256: revision, card: {
+  const artwork = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 126; canvas.height = 176;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#123d44"; context.fillRect(0, 0, 126, 176);
+    const original = canvas.toDataURL().split(",")[1];
+    context.fillStyle = "#7c2c44"; context.fillRect(0, 0, 126, 176);
+    return { original, draft: canvas.toDataURL().split(",")[1] };
+  });
+  const image = (oracle: string, old = false) => ({
+    png: old ? artwork.original : artwork.draft, image_sha256: old ? oldImageHash : revision, card: {
       name: cards.find(card => card.oracle === oracle)?.name, index: 0, count: 1, artwork_kind: "full_card",
       mana_cost: "{1}{W}", oracle_text: "First strike", type_line: "Creature — Human",
       colors: ["W"], power: "2", toughness: "1",
@@ -296,10 +309,17 @@ test("deck rail keeps independent renders across navigation and applies the revi
       case "/api/v1/public/decks": return reply({ decks: [], has_more: false });
       case deckPath: return reply({ summary: deckSummary, deck: { name: deckSummary.name, commanders: [thalia.name],
         entries: cards.map(card => ({ name: card.name, board: "mainboard", quantity: 1, tags: [] })) }, card_details: {}, primer: null });
+      case "/api/v1/me/deck-editor/printings": return reply({ printings: [{ printing, set_name: "Fixture alternate printing",
+        finishes: ["foil"] }], has_more: false, page: 1 });
       case artworkPath: return reply({
         deck_revision: revision, theme: "", reference: "", generation_available: true, generation_provider: "codex",
         full_card_generation_available: true, full_card_verification_available: true, parallel_artwork_limit: 5,
-        cards, candidates: [earlierDraft, ...[...submissions].map(([id, work]) => ({ id, oracle: work.oracle, face: 0, status: ready ? "ready" : "pending", approved: false }))],
+        full_card_printing_reference_available: true,
+        cards, candidates: [earlierDraft, ...[...submissions].map(([id, work], index) => ({
+          id, oracle: work.oracle, face: 0, status: ready ? "ready" : "pending", approved: false,
+          ...(!ready && { queue_state: index < 2 ? "rendering" : "queued", queued_at: 1700000000 + index,
+            started_at: index < 2 ? 1700000100 + index : undefined }),
+        } as object))],
         selected_revision: selected, revisions: selected ? [{ id: selected, name: "Applied", faces: [{ oracle: appliedOracle, face: 0 }] }] : [],
         publication: { deck_public: false, shared_revision: null },
       });
@@ -324,7 +344,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
         expect(submissions.has(payload.submission_id)).toBeFalsy();
         submissions.set(payload.submission_id, payload);
         if (submissions.size === 1) return reply({ detail: "Bad gateway" }, 502);
-        return reply({ candidate: payload.submission_id, status: "pending" }, 202);
+        return reply({ candidate: payload.submission_id, status: "pending", queue_state: "queued" }, 202);
       }
       case artworkPath + "/selection/face":
         appliedOracle = req.postDataJSON().oracle;
@@ -341,7 +361,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
       approval.push(req.postDataJSON());
       return reply({ ok: true });
     }
-    if (endpoint.includes("/revisions/") && appliedOracle) return reply(image(appliedOracle));
+    if (endpoint.includes("/revisions/") && appliedOracle) return reply(image(appliedOracle, endpoint.includes(originalRevision)));
     return reply({},404);
   });
   const url = "/#/decks/" + deckId + "/artwork";
@@ -356,12 +376,20 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(rail.locator(".workbench-card-image").first()).toHaveCSS("height", "275px");
   await pick.selectOption({ label: "Woven Battle Standard" });
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
-  await rail.getByRole("button", { name: "Select " + vivi.name }).click();
+  await rail.getByRole("button", { name: "Choose base printing for " + vivi.name }).click();
+  const printingDialog = page.getByRole("dialog", { name: "Base printing for " + vivi.name });
+  await printingDialog.getByRole("button", { name: /Fixture alternate printing/ }).click();
+  await expect(printingDialog).not.toBeVisible();
+  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
   await pick.selectOption({ label: "Infrared Familiar" });
   await rail.getByRole("button", { name: "Generate " + vivi.name }).click();
   for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name }).click();
   await expect.poll(() => submissions.size).toBe(5);
   await expect(rail.getByRole("button", { name: "Generate Sol Ring" })).toBeDisabled();
+  await expect(studio.getByRole("region", { name: "Renders" }).getByText("2 rendering · 3 queued")).toBeVisible();
+  expect([...submissions.values()].find(task => task.oracle === thalia.oracle)).toMatchObject({ source_revision: originalRevision });
+  expect([...submissions.values()].find(task => task.oracle === vivi.oracle)).toMatchObject({ source_printing: printing });
+  expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.source_revision).toBeUndefined();
   expect([...submissions.values()].find(task => task.oracle === thalia.oracle)?.art_direction).toContain("woven-battle-standard");
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.art_direction).toContain("infrared-familiar");
   await studio.getByRole("button", { name: "Return to Studio proof" }).click();
@@ -369,11 +397,24 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await page.goto(url);
   await expect(pick).toHaveValue("Infrared Familiar");
   await expect(cardSize).toHaveValue("275");
+  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
   ready = true;
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name })).toBeVisible();
   await expect(studio.getByText("6 unapplied drafts.", { exact: false })).toBeVisible();
   await rail.getByRole("button", { name: "Review and apply " + thalia.name }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Apply artwork to " + thalia.name });
+  const comparison = dialog.locator(".workbench-artwork-comparison");
+  await expect(comparison.locator("figcaption").first()).toHaveText("Current artwork");
+  await expect(comparison.locator("figcaption").last()).toHaveText("New draft");
+  await expect(comparison.locator("figure").first().locator("img")).toHaveAttribute("src", "data:image/png;base64," + artwork.original);
+  await expect(comparison.locator("figure").last().locator("img")).toHaveAttribute("src", "data:image/png;base64," + artwork.draft);
+  await dialog.screenshot({ path: info.outputPath("review-comparison-desktop.png") });
+  await comparison.getByRole("button", { name: "Choose base printing for " + thalia.name }).click();
+  await page.getByRole("dialog", { name: "Base printing for " + thalia.name })
+    .getByRole("button", { name: /Fixture alternate printing/ }).click();
+  await expect(dialog).toBeVisible();
+  await expect(comparison.locator("figure").last().locator("img")).toHaveAttribute("src", "data:image/png;base64," + artwork.draft);
+  expect(submissions.size).toBe(5);
   await expect(dialog.getByRole("button", { name: "Approve & apply to deck" })).toBeDisabled();
   await dialog.getByRole("checkbox").check();
   await dialog.getByRole("button", { name: "Approve & apply to deck" }).click();

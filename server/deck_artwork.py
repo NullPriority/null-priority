@@ -40,6 +40,7 @@ _ORPHAN_PREDICATE = """
 ARTWORK_THEME_LENGTH_LIMIT = 4000
 ARTWORK_REFERENCE_LIMIT = 120
 _GENERATION_EXPIRY_SECONDS = 370
+_QUEUED_RENDER_EXPIRY_SECONDS = 90
 
 
 class ArtworkNotFound(ValueError):
@@ -225,6 +226,10 @@ CREATE TABLE IF NOT EXISTS art_generation_progress (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
   expires_at REAL NOT NULL, failure TEXT
 );
+CREATE TABLE IF NOT EXISTS art_render_queue (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
+  queued_at REAL NOT NULL, started_at REAL
+);
 CREATE TABLE IF NOT EXISTS art_revisions (
   id TEXT PRIMARY KEY, owner TEXT NOT NULL, deck TEXT NOT NULL, digest TEXT NOT NULL, name TEXT NOT NULL
 );
@@ -355,6 +360,7 @@ class ArtworkStore:
             """SELECT c.*, portrait.kind AS presentation_kind, portrait.face_digest AS presentation_digest,
                       portrait.display_name, portrait.reviewed_asset, pin.face_digest AS plain_face_digest,
                       crop.specification AS crop_specification, generation.expires_at, generation.failure,
+                      queue.queued_at, queue.started_at,
                       text_warning.candidate IS NOT NULL AS text_check_warning,
                       blank.candidate IS NOT NULL AS overart_blank, source.format AS overart_source,
                       bleed.candidate IS NOT NULL AS overart_bleed,
@@ -363,6 +369,7 @@ class ArtworkStore:
                LEFT JOIN art_candidate_face_pins pin ON pin.candidate=c.id
                LEFT JOIN art_candidate_crops crop ON crop.candidate=c.id
                LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
+               LEFT JOIN art_render_queue queue ON queue.candidate=c.id
                LEFT JOIN art_overart_blanks blank ON blank.candidate=c.id
                LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
                LEFT JOIN art_overart_sources source ON source.candidate=c.id
@@ -375,10 +382,15 @@ class ArtworkStore:
         return row
 
     @staticmethod
-    def _generation_state(row: sqlite3.Row) -> dict[str, str | bool]:
+    def _generation_state(row: sqlite3.Row) -> dict[str, str | bool | float]:
         if row["status"] == "pending" and (row["expires_at"] is None or row["expires_at"] <= time()):
             return {"status": "failed", "failure": "generation_interrupted"}
-        result: dict[str, str | bool] = {"status": row["status"]}
+        result: dict[str, str | bool | float] = {"status": row["status"]}
+        if row["status"] == "pending" and row["queued_at"] is not None:
+            result["queued_at"] = row["queued_at"]
+            result["queue_state"] = "queued" if row["started_at"] is None else "rendering"
+            if row["started_at"] is not None:
+                result["started_at"] = row["started_at"]
         if row["text_check_warning"]:
             result["text_check_warning"] = True
         if row["status"] == "failed" and row["failure"]:
@@ -388,24 +400,44 @@ class ArtworkStore:
         return result
 
     @staticmethod
-    def _start_generation_attempt(db: sqlite3.Connection, candidate: str) -> None:
+    def _render_expiry_seconds(db: sqlite3.Connection, candidate: str) -> int:
         layered = db.execute("SELECT 1 FROM art_candidate_studio_layers WHERE candidate=?", (candidate,)).fetchone()
-        expiry_seconds = _GENERATION_EXPIRY_SECONDS * (4 if layered else 2)
+        return _GENERATION_EXPIRY_SECONDS * (4 if layered else 2)
+
+    @classmethod
+    def _start_generation_attempt(cls, db: sqlite3.Connection, candidate: str, queued: bool = False) -> None:
+        now = time()
+        expiry_seconds = _QUEUED_RENDER_EXPIRY_SECONDS if queued else cls._render_expiry_seconds(db, candidate)
         db.execute(
             """INSERT INTO art_generation_progress(candidate, expires_at, failure) VALUES (?, ?, NULL)
                ON CONFLICT(candidate) DO UPDATE SET expires_at=excluded.expires_at, failure=NULL""",
-            (candidate, time() + expiry_seconds),
+            (candidate, now + expiry_seconds),
         )
+        if queued:
+            db.execute(
+                """INSERT INTO art_render_queue(candidate, queued_at) VALUES (?, ?)
+                   ON CONFLICT(candidate) DO UPDATE SET queued_at=excluded.queued_at, started_at=NULL""",
+                (candidate, now),
+            )
+        else:
+            db.execute("DELETE FROM art_render_queue WHERE candidate=?", (candidate,))
 
-    def keep_generation_pending(self, deck: ArtworkDeck, candidate: str, attempt: int) -> bool:
+    def claim_render(self, deck: ArtworkDeck, candidate: str, attempt: int, *, start: bool) -> bool:
         with self.connection(write=True) as db:
-            if db.execute(
-                "SELECT 1 FROM art_candidates WHERE id=? AND (owner,deck,digest)=(?,?,?) AND attempt=? AND status='pending'",
-                (candidate, *deck.key, attempt),
-            ).fetchone() is None:
-                return False
-            self._start_generation_attempt(db, candidate)
-            return True
+            now = time()
+            claimed = db.execute(
+                """UPDATE art_generation_progress SET expires_at=?
+                   WHERE candidate=? AND expires_at>?
+                   AND EXISTS (SELECT 1 FROM art_candidates WHERE id=? AND (owner,deck,digest)=(?,?,?)
+                               AND attempt=? AND status='pending')
+                   AND EXISTS (SELECT 1 FROM art_render_queue WHERE candidate=? AND started_at IS NULL)""",
+                (now + _QUEUED_RENDER_EXPIRY_SECONDS, candidate, now, candidate, *deck.key, attempt, candidate),
+            ).rowcount
+            if claimed and start:
+                db.execute("UPDATE art_render_queue SET started_at=? WHERE candidate=?", (now, candidate))
+                db.execute("UPDATE art_generation_progress SET expires_at=? WHERE candidate=?",
+                           (now + self._render_expiry_seconds(db, candidate), candidate))
+            return bool(claimed)
 
     def generation_status(self, deck: ArtworkDeck, candidate: str) -> dict:
         with self.connection() as db:
@@ -435,7 +467,8 @@ class ArtworkStore:
             for row in db.execute(
                 """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
                           portrait.kind AS presentation_kind, portrait.display_name,
-                          generation.expires_at, generation.failure, blank.candidate IS NOT NULL AS overart_blank,
+                          generation.expires_at, generation.failure, queue.queued_at, queue.started_at,
+                          blank.candidate IS NOT NULL AS overart_blank,
                           text_warning.candidate IS NOT NULL AS text_check_warning,
                           studio.candidate IS NOT NULL AS layered, adjustment.focus AS studio_focus,
                           (SELECT COUNT(*) FROM art_candidate_layer_proofs
@@ -446,6 +479,7 @@ class ArtworkStore:
                            AND chosen_crop.specification IS candidate_crop.specification) AS is_selected
                    FROM art_candidates c LEFT JOIN art_candidate_presentations portrait ON portrait.candidate=c.id
                    LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
+                   LEFT JOIN art_render_queue queue ON queue.candidate=c.id
                    LEFT JOIN art_overart_blanks blank ON blank.candidate=c.id
                    LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
                    LEFT JOIN art_overart_sources source ON source.candidate=c.id
@@ -713,7 +747,7 @@ class ArtworkStore:
         use_original_printing: bool = False, art_direction: str | None = None, layered: bool = False,
         studio_adjustment: tuple[str, bytes] | None = None,
         source_png: bytes | None = None, source_printing: dict | None = None, flavor: str = "",
-        submission_id: str | None = None, pending_limit: int | None = None,
+        submission_id: str | None = None, pending_limit: int | None = None, queued: bool = False,
     ) -> tuple[str, int, str, str, str]:
         with self.connection(write=True) as db:
             if pending_limit is not None:
@@ -743,7 +777,7 @@ class ArtworkStore:
                     db.execute("DELETE FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,))
                     for proof in proofs:
                         self._delete_orphan(db, proof["asset"])
-                self._start_generation_attempt(db, candidate)
+                self._start_generation_attempt(db, candidate, queued)
                 self._delete_orphan(db, row["asset"])
                 return candidate, attempt, row["theme"], row["reference"], row["subject"]
             profile = self._profile(db, deck)
@@ -782,7 +816,7 @@ class ArtworkStore:
                     db.execute("INSERT INTO art_overart_bleed VALUES (?)", (candidate,))
             if feedback_face_digest is not None:
                 db.execute("INSERT INTO art_candidate_face_pins VALUES(?,?)", (candidate, feedback_face_digest))
-            self._start_generation_attempt(db, candidate)
+            self._start_generation_attempt(db, candidate, queued)
         return candidate, 1, theme, reference, subject
 
     def studio_flavor(self, deck: ArtworkDeck, candidate: str) -> str:

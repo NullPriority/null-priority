@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -22,6 +23,7 @@ from PIL import Image, ImageDraw
 
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.deck import DeckEntry
+from quorune.card_printing import CardPrinting
 from scripts.build_test_database import build_fixture_database
 from server.artwork_studio_layers import (
     _composite, _image_layer, _reveal_source, _respect_glass_panel, _rigid_highlight, apply_registered_lettering,
@@ -29,6 +31,7 @@ from server.artwork_studio_layers import (
 from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkStore
 from server.deck_artwork_batch import BatchFace, DeckArtworkBatches, suggested_commander_title
 from server.deck_artwork_routes import register_deck_artwork_routes
+from server.deck_artwork_queue import ArtworkRenderQueue
 from server.openai_artwork_provider import _https_image_transport
 from server.store import ServerStore
 
@@ -74,6 +77,57 @@ class _CooperativeImages:
 class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_six_renders_keep_fifo_order_across_queue_heartbeats(self):
+        store = ArtworkStore(self.root / "queue.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "digest")
+        attempts = [store.begin_generation(deck, "card", 0, "", art_direction="ink", queued=True)[:2]
+                    for _ in range(6)]
+
+        async def exercise():
+            queue = ArtworkRenderQueue(store)
+            starts = [asyncio.Event() for _ in attempts]
+            releases = [asyncio.Event() for _ in attempts]
+            order = []
+
+            async def render(index):
+                order.append(index)
+                self.assertEqual("rendering", store.generation_status(deck, attempts[index][0])["queue_state"])
+                starts[index].set()
+                await releases[index].wait()
+                store.finish_generation(deck, *attempts[index], _GENERATED)
+
+            async def run(index):
+                await queue.run(deck, *attempts[index], lambda: render(index))
+
+            tasks = [asyncio.create_task(run(index)) for index in range(5)]
+            try:
+                await asyncio.wait_for(asyncio.gather(starts[0].wait(), starts[1].wait()), 5)
+                await asyncio.sleep(0.08)
+                tasks.append(asyncio.create_task(run(5)))
+                await asyncio.sleep(0.025)
+                self.assertEqual({0, 1}, set(order))
+                for candidate, _ in attempts[2:]:
+                    status = store.generation_status(deck, candidate)
+                    self.assertEqual("queued", status["queue_state"])
+                    self.assertIn("queued_at", status)
+                    self.assertNotIn("started_at", status)
+                for first in range(4):
+                    releases[first].set()
+                    await asyncio.wait_for(starts[first + 2].wait(), 5)
+                    self.assertEqual(list(range(2, first + 3)), order[2:])
+            finally:
+                for signal in releases:
+                    signal.set()
+                await asyncio.wait_for(asyncio.gather(*tasks), 5)
+
+        with patch("server.deck_artwork_queue._HEARTBEAT_SECONDS", 0.015):
+            asyncio.run(exercise())
+        self.assertTrue(all(store.generation_status(deck, candidate)["status"] == "ready" for candidate, _ in attempts))
+        interrupted, attempt, *_ = store.begin_generation(deck, "card", 0, "", art_direction="ink", queued=True)
+        with patch("server.deck_artwork.time", return_value=time() + 100):
+            self.assertFalse(store.claim_render(deck, interrupted, attempt, start=False))
+            self.assertEqual("generation_interrupted", store.generation_status(deck, interrupted)["failure"])
 
     def test_recipe_library_reuses_private_ingredients_and_resumes_a_scoped_queue(self):
         from server.artwork_recipe_library import (
@@ -268,6 +322,15 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             self.assertEqual(2, provider.edit_full_card.call_count)
             self.assertEqual(1, cache.get.await_count)
             provider.generate_full_card.assert_not_called()
+
+            base = {"set_code": "m20", "collector_number": "280", "language": "en"}
+            response = client.post(route + "/candidates/generate", headers=auth, json={
+                "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card", "source_printing": base,
+            })
+            self.assertEqual(202, response.status_code, response.text)
+            self.assertEqual("queued", response.json()["queue_state"])
+            cache.get.assert_awaited_with(oracle, face=0, size="png", printing=CardPrinting.from_dict(base))
+            self.assertEqual((True, _GENERATED), art.printing_reference(key, response.json()["candidate"]))
 
     def test_omitted_foreground_keeps_registration_without_accepting_an_opaque_png(self):
         transparent = io.BytesIO()

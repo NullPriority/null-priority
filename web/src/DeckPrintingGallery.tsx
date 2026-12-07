@@ -28,12 +28,12 @@ function printingWithFinish(current: DeckPrinting | undefined, choice: PrintingC
   };
 }
 
-function printingArtUrl(name: string, cid: string | undefined, printing: DeckPrinting) {
-  return cid ? cardImageUrl({ n: name, cid, printing }, "normal", 0, { allowDefault: false }) : undefined;
+function printingArtUrl(name: string, cid: string | undefined, printing: DeckPrinting, face: number) {
+  return cid ? cardImageUrl({ n: name, cid, printing }, "normal", face, { allowDefault: false }) : undefined;
 }
 
-function PrintingArt({ name, cid, printing }: { name: string; cid?: string; printing: DeckPrinting }) {
-  const src = printingArtUrl(name, cid, printing);
+function PrintingArt({ name, cid, printing, face }: { name: string; cid?: string; printing: DeckPrinting; face: number }) {
+  const src = printingArtUrl(name, cid, printing, face);
   const [failed, setFailed] = useState<string>();
   return <span className="deck-gallery-art" aria-hidden="true">
     {src && src !== failed ? <img src={src} alt="" loading="eager" decoding="async" onError={() => setFailed(src)} />
@@ -91,6 +91,7 @@ function PrintingSetMenu({ name, tokenOracleId, otherLanguages, selected, choice
 export function DeckPrintingGallery({
   name, cid, current, options, pending, error, page, otherLanguages, setCode, tokenOracleId, onSet, onLanguages, onPage, onRetry, onSelect,
   custom, customName, customActive, alternates = [], onIntent, onManageArtwork, onPreviewArtwork, onUseOriginal,
+  face = 0, baseInput = false, onDismiss,
 }: {
   name: string;
   cid?: string;
@@ -115,6 +116,9 @@ export function DeckPrintingGallery({
   onManageArtwork?: () => void;
   onPreviewArtwork?: () => void;
   onUseOriginal?: () => Promise<void>;
+  face?: number;
+  baseInput?: boolean;
+  onDismiss?: () => void;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -135,14 +139,14 @@ export function DeckPrintingGallery({
   const currentGroup = group < 0 ? groups - 1 : Math.min(group, groups - 1);
   const first = currentGroup * gallerySize;
   const visible = printings.slice(first, first + gallerySize);
-  useArtworkPreload(visible.map(({ printing }) => printingArtUrl(name, cid, printing)), open ? "intent" : "nearby");
+  useArtworkPreload(visible.map(({ printing }) => printingArtUrl(name, cid, printing, face)), open ? "intent" : "nearby");
   useArtworkPreload(open ? printings.slice(Math.max(0, first - gallerySize), first + 2 * gallerySize)
-    .map(({ printing }) => printingArtUrl(name, cid, printing)) : []);
+    .map(({ printing }) => printingArtUrl(name, cid, printing, face)) : []);
   const currentLabel = printingLabel({ printing: current ?? {} }) || (current ? "Manual printing" : "Default printing");
   const canPrevious = !pending && (currentGroup > 0 || page > 1);
   const canNext = Boolean(options && (currentGroup < groups - 1 || options.has_more));
   const comparedPrinting = comparison ? printingWithFinish(finish ? { ...current, finish } : current, comparison) : undefined;
-  const currentArtwork = customActive && custom ? custom : <PrintingArt name={name} cid={cid} printing={current ?? {}} />;
+  const currentArtwork = customActive && custom ? custom : <PrintingArt name={name} cid={cid} printing={current ?? {}} face={face} />;
 
   function go(direction: -1 | 1) {
     const next = currentGroup + direction;
@@ -201,6 +205,8 @@ export function DeckPrintingGallery({
     heading.current?.focus({ preventScroll: true });
   }
 
+  useEffect(() => { if (baseInput && !dialog.current?.open) openGallery(); }, [baseInput]);
+
   async function applyArtwork(operation: () => Promise<void>) {
     setApplying(true);
     setApplyProblem("");
@@ -238,7 +244,7 @@ export function DeckPrintingGallery({
           <button type="button" className="deck-gallery-choice" aria-current={isCurrent ? "true" : undefined}
             aria-pressed={comparing ? Boolean(comparison && samePrinting(comparison.printing, choice.printing)) : undefined}
             onClick={() => { setFinish(undefined); setCustomChoice(undefined); if (comparing) setComparison(choice); else choose(choice); }}>
-            <PrintingArt name={name} cid={cid} printing={choice.printing} />
+            <PrintingArt name={name} cid={cid} printing={choice.printing} face={face} />
             <span className="deck-gallery-choice-details">
               <strong>{choice.set_name}</strong>
               <span>{label}</span>
@@ -252,17 +258,19 @@ export function DeckPrintingGallery({
   }
 
   return <>
-    <button ref={opener} type="button" className="secondary-button deck-gallery-open" disabled={!name}
-      aria-haspopup="dialog" onFocus={onIntent} onPointerEnter={onIntent} onClick={openGallery}>Browse printings</button>
+    {!baseInput && <button ref={opener} type="button" className="secondary-button deck-gallery-open" disabled={!name}
+      aria-haspopup="dialog" onFocus={onIntent} onPointerEnter={onIntent} onClick={openGallery}>Browse printings</button>}
     {createPortal(<dialog ref={dialog} className="deck-gallery" data-compact={options && page === 1 && printings.length <= 2 && !options.has_more ? "" : undefined}
       data-comparing={comparing ? "" : undefined}
       aria-labelledby={titleId} onKeyDown={galleryKeys} onClose={() => {
       setOpen(false);
       opener.current?.focus();
+      onDismiss?.();
     }}>
       <header className="deck-gallery-header">
         <div>
-          <h4 id={titleId} ref={heading} tabIndex={-1}>Printings for {name}</h4>
+          <h4 id={titleId} ref={heading} tabIndex={-1}>{baseInput ? "Base printing for" : "Printings for"} {name}</h4>
+          {baseInput && <p>The printing you choose is used for future renders.</p>}
         </div>
         <button type="button" className="quiet-button" onClick={() => dialog.current?.close()}>Close</button>
       </header>
@@ -285,8 +293,8 @@ export function DeckPrintingGallery({
         {onManageArtwork && <button type="button" className="link-button" onClick={() => {
           dialog.current?.close(); onManageArtwork();
         }}>Manage custom artwork</button>}
-        {current && !comparing && <button type="button" className="link-button" onClick={() => choose()}>
-          Use default printing
+        {(current || baseInput) && !comparing && <button type="button" className="link-button" onClick={() => choose()}>
+          {baseInput ? "Use deck’s current artwork" : "Use default printing"}
         </button>}
       </div>
       <div className="deck-gallery-stage">
@@ -298,7 +306,7 @@ export function DeckPrintingGallery({
         </figure>
         {comparing && <figure aria-label="Comparison printing" aria-live="polite">
             {customChoice ? <div className="deck-gallery-art">{customChoice.artwork}</div> : comparedPrinting &&
-              <PrintingArt key={comparison?.printing.scryfall_id} name={name} cid={cid} printing={comparedPrinting} />}
+              <PrintingArt key={comparison?.printing.scryfall_id} name={name} cid={cid} printing={comparedPrinting} face={face} />}
             <figcaption>
               <strong>{customChoice ? customChoice.name : "Comparison printing"}</strong>
               {customChoice ? <span>Custom artwork</span> : comparison && comparedPrinting ? <><span>{comparison.set_name}</span>

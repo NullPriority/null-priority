@@ -44,6 +44,7 @@ from .deck_artwork_media import (
     portrait_shared_rules, portrait_size, portrait_text_matches, printed_layout,
     windows_portrait_reader,
 )
+from .deck_artwork_queue import ArtworkRenderQueue
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
@@ -806,7 +807,7 @@ def _register_recipe_generation_routes(
                                 generation = await run_in_threadpool(
                                     store.begin_generation, owned.key, oracle, face, "", presentation=presentation,
                                     use_original_printing=True, art_direction=brief,
-                                    pending_limit=_artwork_queue_limit(runtime, owned.key.owner),
+                                    pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
                                 )
                             except ArtworkQueueFull:
                                 status = await run_in_threadpool(library.queue_status, owned.key)
@@ -956,6 +957,7 @@ def _register_generation_routes(
     *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
     read_portrait: PortraitReader | None,
     generate_portrait: Callable[..., bytes] | None, edit_portrait: Callable[..., bytes] | None,
+    render_queue: ArtworkRenderQueue,
 ) -> None:
     write = [Depends(_csrf)]
 
@@ -968,27 +970,16 @@ def _register_generation_routes(
         generate_portrait=generate_portrait, edit_portrait=edit_portrait,
     )
 
-    render_slots = asyncio.Semaphore(2)
-
     async def dispatch(request, owned, generation, oracle, face, printed, kind, name, authorize):
-        while True:
-            try:
-                await asyncio.wait_for(render_slots.acquire(), timeout=30)
-                break
-            except TimeoutError:
-                if not await run_in_threadpool(store.keep_generation_pending, owned.key, *generation[:2]):
-                    return
-        try:
-            if not await run_in_threadpool(store.keep_generation_pending, owned.key, *generation[:2]):
-                return
+        async def render():
             if kind == FULL_CARD_KIND:
                 await _generate_complete_candidate(store, edit_portrait, generate, request, owned, generation,
                                                    oracle, face, printed, name, authorize)
-            else:
-                await run_in_threadpool(generate, owned, generation, printed=printed, kind=kind,
-                                        name=name, authorize=authorize)
-        finally:
-            render_slots.release()
+                return None
+            return await run_in_threadpool(generate, owned, generation, printed=printed, kind=kind,
+                                           name=name, authorize=authorize)
+
+        return await render_queue.run(owned.key, *generation[:2], render)
 
     _register_recipe_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
@@ -1052,7 +1043,7 @@ def _register_generation_routes(
                 owned.key, body.oracle, body.face, body.subject.strip(), presentation=presentation,
                 use_original_printing=body.use_original_printing, art_direction=direction, layered=body.layered,
                 source_png=source_png, source_printing=override.to_dict() if override else None,
-                flavor=" ".join(body.flavor_text.split()), submission_id=body.submission_id, pending_limit=limit,
+                flavor=" ".join(body.flavor_text.split()), submission_id=body.submission_id, pending_limit=limit, queued=True,
             )
         except ArtworkConflict:
             if body.submission_id:
@@ -1062,11 +1053,12 @@ def _register_generation_routes(
             raise
         if body.kind == FULL_CARD_KIND or body.submission_id:
             background.add_task(dispatch, request, owned, generation, body.oracle, body.face, printed, body.kind, name, authorize)
-            return _private({"candidate": generation[0], "status": "pending"}, status=202)
-        return await run_in_threadpool(generate, owned, generation, printed=printed, kind=body.kind, name=name, authorize=authorize)
+            return _private({"candidate": generation[0], "status": "pending", "queue_state": "queued"}, status=202)
+        result = await dispatch(request, owned, generation, body.oracle, body.face, printed, body.kind, name, authorize)
+        return result or _private({"candidate": generation[0], **store.generation_status(owned.key, generation[0])})
 
     @router.post("/candidates/{candidate}/retry", dependencies=write)
-    def retry(
+    async def retry(
         candidate: _ID, body: RevisionCheck, request: Request, background: BackgroundTasks,
         owned: OwnedArtworkDeck = Depends(owned_deck), runtime: ArtworkRuntime = Depends(_runtime),
     ) -> JSONResponse:
@@ -1086,11 +1078,12 @@ def _register_generation_routes(
         if presentation and presentation.face_digest != portrait_face_digest(oracle, printed):
             raise ArtworkConflict("The card face details changed. Generate a new candidate.")
         generation = store.begin_generation(owned.key, "", 0, "", candidate=candidate,
-                                            pending_limit=_artwork_queue_limit(runtime, owned.key.owner))
+                                            pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True)
         if kind == FULL_CARD_KIND:
             background.add_task(dispatch, request, owned, generation, oracle, face, printed, kind, name, authorize)
-            return _private({"candidate": candidate, "status": "pending"}, status=202)
-        return generate(owned, generation, printed=printed, kind=kind, name=name, authorize=authorize)
+            return _private({"candidate": candidate, "status": "pending", "queue_state": "queued"}, status=202)
+        result = await dispatch(request, owned, generation, oracle, face, printed, kind, name, authorize)
+        return result or _private({"candidate": candidate, **store.generation_status(owned.key, candidate)})
 
     @router.get("/candidates/{candidate}/status")
     def generation_status(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
@@ -1219,7 +1212,7 @@ def _register_feedback_routes(
     router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
     *, edit_illustration: Callable[..., bytes] | None, edit_full_card: Callable[..., bytes] | None,
     read_portrait: PortraitReader | None, codex_pairing: CodexArtworkPairing | None,
-    edit_with_template: Callable[..., bytes] | None,
+    edit_with_template: Callable[..., bytes] | None, render_queue: ArtworkRenderQueue,
 ) -> None:
     @router.post("/candidates/feedback", dependencies=[Depends(_csrf)])
     def feedback_candidate(
@@ -1260,7 +1253,7 @@ def _register_feedback_routes(
             crop=None if kind == FULL_CARD_KIND or backing_only else source.crop, overart_blank=overart_blank,
             overart_bleed=extended, layered=layer_sources is not None,
             studio_adjustment=(body.focus, source.png) if body.focus is not None else None,
-            art_direction=revision_theme, pending_limit=_artwork_queue_limit(runtime, owned.key.owner),
+            art_direction=revision_theme, pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
             flavor=store.studio_flavor(owned.key, body.candidate) if body.candidate else "",
         )
 
@@ -1366,8 +1359,8 @@ def _register_feedback_routes(
             store.finish_generation(owned.key, candidate, attempt, png, failure=failure, draft_png=draft,
                                     text_check_warning=text_check_warning)
 
-        background.add_task(generate_edit)
-        return _private({"candidate": candidate, "status": "pending"}, status=202)
+        background.add_task(render_queue.run, owned.key, candidate, attempt, partial(run_in_threadpool, generate_edit))
+        return _private({"candidate": candidate, "status": "pending", "queue_state": "queued"}, status=202)
 
 
 def _register_publication_routes(
@@ -1597,8 +1590,9 @@ def register_deck_artwork_routes(
         return _private({"ok": True})
 
     _register_candidate_routes(router, store, owned_deck, read_portrait=read_portrait, reviewed_portraits=reviewed_portraits)
+    render_queue = ArtworkRenderQueue(store)
     _register_generation_routes(
-        router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
+        router, store, owned_deck, provider=provider, codex_pairing=codex_pairing, render_queue=render_queue,
         read_portrait=read_portrait, generate_portrait=generate_portrait, edit_portrait=edit_portrait if callable(edit_portrait) else None,
     )
     _register_batch_routes(router, batches, owned_deck, provider=provider, codex_pairing=codex_pairing)
@@ -1659,7 +1653,7 @@ def register_deck_artwork_routes(
     _register_feedback_routes(router, store, owned_deck, edit_illustration=editor if callable(editor) else None,
                               edit_full_card=edit_portrait if callable(edit_portrait) else None,
                               read_portrait=read_portrait, codex_pairing=codex_pairing,
-                              edit_with_template=template_editor if callable(template_editor) else None)
+                              edit_with_template=template_editor if callable(template_editor) else None, render_queue=render_queue)
     _register_adjustment_routes(router, store, owned_deck)
     _register_publication_routes(app, router, owned_deck)
     app.include_router(router)

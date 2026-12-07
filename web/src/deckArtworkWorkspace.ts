@@ -1,4 +1,5 @@
 import type { StudioFocus } from "./ArtworkDraftAdjustments";
+import type { ArtworkGenerationStatus } from "./artworkGeneration";
 import { request, type ArtworkCarrySelection, type DeckPrinting } from "./api";
 
 export type Face = { oracle: string; face: number };
@@ -7,12 +8,9 @@ export type ArtworkCard = {
   oracle: string; name: string; faces: string[]; entry_indices?: number[];
   commander?: boolean; printing?: DeckPrinting; type_lines?: string[]; layout_names?: string[];
 };
-export type Candidate = Face & {
-  id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment"; status: "pending" | "ready" | "failed";
+export type Candidate = Face & ArtworkGenerationStatus & {
+  id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment";
   attempt: number; approved: boolean | number; kind?: ArtworkKind; display_name?: string | null;
-  failure?: string;
-  editable_draft?: boolean;
-  text_check_warning?: boolean;
   layered?: boolean;
   editable_layers?: boolean;
   studio_focus?: StudioFocus;
@@ -21,7 +19,7 @@ export type Candidate = Face & {
   overart_bleed?: boolean;
   is_selected?: boolean;
 };
-type ArtworkRevision = { id: string; name: string; faces: (Face & { display_name?: string })[] };
+export type ArtworkRevision = { id: string; name: string; faces: (Face & { display_name?: string })[] };
 type ArtworkPublication = { deck_public: boolean; shared_revision: string | null };
 export type ArtworkWorkspace = {
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;
