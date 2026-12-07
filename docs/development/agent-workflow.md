@@ -359,9 +359,9 @@ certification, and incident recovery retain two slots. Do not add or widen a
 matrix without updating and passing the corresponding checked concurrency
 budget. Ordinary pull requests partition only the impact-selected module set
 by its existing primary owners and add the compact `merge-core` overlay;
-high-risk changes retain every primary module. Functional Ubuntu and Windows
-shards use
-four-process pytest-xdist execution with `loadfile` scheduling and exact
+high-risk changes retain every primary module. The PR runs Ubuntu functional
+shards and focused Windows compatibility. Nightly runs the full Windows
+functional matrix. Functional shards use four-process pytest-xdist execution with `loadfile` scheduling and exact
 unittest collection parity; generated-governance remains on the sequential
 unittest runner. The manifest owns one explicit observed-duration launch order.
 Do not use automatic CPU counts, test-level distribution, unordered matrices,

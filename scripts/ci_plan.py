@@ -25,7 +25,6 @@ from scripts.test_shards import (
     GENERATED_VALIDATION_SHARD,
     functional_shards,
     load_manifest,
-    primary_matrix,
     suite_modules,
     validate_partition,
 )
@@ -34,11 +33,6 @@ from scripts.test_shards import (
 PUBLIC_JOB_CONCURRENCY_LIMIT = 20
 PUBLIC_JOB_RECOVERY_HEADROOM = 2
 FIXED_PARALLEL_JOBS = 3  # generated, package, and Windows package
-# Full Windows shards are consistently slower than their Ubuntu counterparts.
-# Weight the two matrices from observed exact-head duration artifacts instead of
-# giving every remaining slot to Ubuntu before considering the Windows tail.
-UBUNTU_FUNCTIONAL_WEIGHT = 4
-WINDOWS_FULL_WEIGHT = 5
 EXPECTED_PR_JOB_IDS = frozenset(
     {
         "plan",
@@ -46,7 +40,6 @@ EXPECTED_PR_JOB_IDS = frozenset(
         "generated",
         "package",
         "windows_compatibility",
-        "windows_full",
         "windows_package",
         "windows_certification",
         "browser",
@@ -209,9 +202,7 @@ def recovery_impact_plan(
 def ci_concurrency_budget(
     *,
     browser_full: bool,
-    windows_full: bool,
     python_job_count: int | None = None,
-    windows_job_count: int | None = None,
     browser_required: bool = True,
     windows_required: bool = True,
 ) -> dict[str, int]:
@@ -230,33 +221,8 @@ def ci_concurrency_budget(
     )
     if python_job_count is None:
         python_job_count = len(functional_shards(manifest))
-    if windows_full:
-        if windows_job_count is None:
-            windows_job_count = len(primary_matrix(manifest)["include"])
-        weighted_python_demand = python_job_count * UBUNTU_FUNCTIONAL_WEIGHT
-        weighted_windows_demand = windows_job_count * WINDOWS_FULL_WEIGHT
-        weighted_total = weighted_python_demand + weighted_windows_demand
-        windows_jobs = (
-            available_shard_jobs * weighted_windows_demand + weighted_total // 2
-        ) // weighted_total
-        windows_jobs = min(
-            windows_job_count,
-            max(1, min(available_shard_jobs - 1, windows_jobs)),
-        )
-        python_jobs = min(
-            python_job_count,
-            available_shard_jobs - windows_jobs,
-        )
-        windows_jobs = min(
-            windows_job_count,
-            available_shard_jobs - python_jobs,
-        )
-    else:
-        windows_jobs = 1 if windows_required else 0
-        python_jobs = min(
-            python_job_count,
-            available_shard_jobs - windows_jobs,
-        )
+    windows_jobs = 1 if windows_required else 0
+    python_jobs = min(python_job_count, available_shard_jobs - windows_jobs)
     if python_jobs <= 0 and python_job_count:
         raise ValueError("PR CI leaves no runner capacity for Python shards")
     peak = (
@@ -328,7 +294,6 @@ def _write_github_output(path: Path, plan: dict) -> None:
     browser_required = broad_source_required or recovery_browser_required
     budget = ci_concurrency_budget(
         browser_full=bool(plan["browser_full"]),
-        windows_full=bool(plan["windows_full"]),
         python_job_count=python_jobs,
         browser_required=browser_required,
         windows_required=broad_source_required,
@@ -351,7 +316,6 @@ def _write_github_output(path: Path, plan: dict) -> None:
         "browser_full": str(plan["browser_full"]).lower(),
         "browser_required": str(browser_required).lower(),
         "browser_focus_grep": "|".join(plan["browser_focus_patterns"]),
-        "windows_full": str(plan["windows_full"]).lower(),
         "windows_required": str(broad_source_required).lower(),
         "package_full": str(plan["package_full"]).lower(),
         "package_required": str(broad_source_required).lower(),
@@ -382,15 +346,11 @@ def _write_github_output(path: Path, plan: dict) -> None:
         "browser_matrix": json.dumps(
             browser_matrix(bool(plan["browser_full"])), separators=(",", ":")
         ),
-        "windows_matrix": json.dumps(
-            primary_matrix(load_manifest()), separators=(",", ":")
-        ),
         "python_matrix": json.dumps(
             plan["python_matrix"], separators=(",", ":")
         ),
         "generated_test_modules": " ".join(plan["generated_test_modules"]),
         "python_max_parallel": str(budget["python_max_parallel"]),
-        "windows_max_parallel": str(budget["windows_max_parallel"]),
         "ci_peak_jobs": str(budget["peak_jobs"]),
         "ci_job_headroom": str(budget["headroom"]),
     }
@@ -441,10 +401,11 @@ def main() -> int:
     if recovery_plan is not None:
         plan_value = recovery_impact_plan(plan_value, recovery_plan)
     plan = plan_value.to_dict()
+    plan["windows_nightly_reasons"] = plan.pop("windows_full_reasons")
+    plan.pop("windows_full")
     plan.update(selected_test_plan(plan_value))
     plan["ci_concurrency_budget"] = ci_concurrency_budget(
         browser_full=bool(plan["browser_full"]),
-        windows_full=bool(plan["windows_full"]),
         python_job_count=len(plan["python_matrix"]["include"]),
         browser_required=(
             plan["risk_class"] not in {"governance_only", "recovery_source"}

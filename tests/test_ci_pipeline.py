@@ -301,16 +301,11 @@ runpy.run_path(path, run_name='__main__')
 
     def test_pr_matrix_preserves_two_jobs_of_public_recovery_headroom(self):
         expected = {
-            (False, False): (12, 1, 1, 17, 3),
-            (True, False): (11, 1, 3, 18, 2),
-            (False, True): (6, 8, 1, 18, 2),
-            (True, True): (5, 7, 3, 18, 2),
+            False: (12, 1, 1, 17, 3),
+            True: (11, 1, 3, 18, 2),
         }
-        for (browser_full, windows_full), values in expected.items():
-            budget = ci_concurrency_budget(
-                browser_full=browser_full,
-                windows_full=windows_full,
-            )
+        for browser_full, values in expected.items():
+            budget = ci_concurrency_budget(browser_full=browser_full)
             observed = (
                 budget["python_max_parallel"],
                 budget["windows_max_parallel"],
@@ -626,7 +621,7 @@ runpy.run_path(path, run_name='__main__')
                 "GITHUB_REPOSITORY": "example/repo", "GITHUB_RUN_ID": "456", "GITHUB_RUN_ATTEMPT": "2",
                 "CI_CERTIFICATION_HEAD_SHA": "a" * 40, "GITHUB_STEP_SUMMARY": str(summary_path),
             }
-            with patch.dict(os.environ, env, clear=True), patch.object(
+            with patch.object(verify_ci_needs.os, "environ", env), patch.object(
                 verify_ci_needs, "_attempt_jobs", side_effect=OSError("lookup unavailable"),
             ) as fetch, redirect_stdout(StringIO()) as output:
                 self.assertEqual(1, verify_ci_needs.main())
@@ -639,7 +634,7 @@ runpy.run_path(path, run_name='__main__')
             self.assertIn("/actions/runs/456/attempts/2", summary)
 
             env["CI_NEEDS_JSON"] = '{"plan":{"result":"success"},"python":{"result":"success"}}'
-            with patch.dict(os.environ, env, clear=True), patch.object(
+            with patch.object(verify_ci_needs.os, "environ", env), patch.object(
                 verify_ci_needs, "_attempt_jobs",
             ) as fetch, redirect_stdout(StringIO()):
                 self.assertEqual(0, verify_ci_needs.main())
@@ -656,7 +651,7 @@ runpy.run_path(path, run_name='__main__')
                 "CI_CERTIFICATION_HEAD_SHA": "a" * 40, "GITHUB_STEP_SUMMARY": str(summary_path),
             }
             job = self._ci_job(5, "PR / Plan", {"name": "Require current compiler corpus", "conclusion": "failure"})
-            with patch.dict(os.environ, env, clear=True), patch.object(
+            with patch.object(verify_ci_needs.os, "environ", env), patch.object(
                 verify_ci_needs, "_attempt_jobs", return_value=[job],
             ), redirect_stdout(StringIO()):
                 self.assertEqual(1, verify_ci_needs.main())
@@ -698,6 +693,14 @@ runpy.run_path(path, run_name='__main__')
         self.assertEqual(verify_ci_needs.KNOWN_DEPENDENCIES, results)
 
     def test_windows_certification_requires_exact_mode_dependencies(self):
+        focused = {
+            "plan": {"result": "success"},
+            "windows_compatibility": {"result": "success"},
+            "windows_package": {"result": "success"},
+        }
+        validate_dependencies(focused, full=False, package_required=True)
+        with self.assertRaises(WindowsCertificationError):
+            validate_dependencies(focused, full=False, package_required=False)
         validate_dependencies(
             {
                 "plan": {"result": "success"},
@@ -1202,7 +1205,9 @@ runpy.run_path(path, run_name='__main__')
             pr.index("\n  python:"),
         )
         self.assertIn("fromJSON(needs.plan.outputs.browser_matrix)", pr)
-        self.assertIn("fromJSON(needs.plan.outputs.windows_matrix)", pr)
+        self.assertNotIn("outputs.windows_matrix", pr)
+        self.assertNotIn("\n  windows_full:", pr)
+        self.assertIn("--package-required", pr)
         self.assertIn("needs.plan.outputs.browser_focus_grep", pr)
         self.assertIn("Run focused browser journeys for affected rules", pr)
         self.assertIn('npx playwright test --grep "$MTG_BROWSER_GROUP_GREP"', pr)
@@ -1221,7 +1226,7 @@ runpy.run_path(path, run_name='__main__')
         )
         generated = pr.split("\n  generated:", 1)[1].split("\n  package:", 1)[0]
         package = pr.split("\n  package:", 1)[1].split("\n  windows_compatibility:", 1)[0]
-        windows_full = pr.split("\n  windows_full:", 1)[1].split("\n  windows_package:", 1)[0]
+        windows_compat = pr.split("\n  windows_compatibility:", 1)[1].split("\n  windows_package:", 1)[0]
         self.assertIn("MTG_CARD_DB: data/test-ci.sqlite3", generated)
         self.assertIn("scripts/build_test_database.py build-ci", generated)
         self.assertIn("scripts/build_test_database.py validate-ci", generated)
@@ -1231,12 +1236,11 @@ runpy.run_path(path, run_name='__main__')
         )
         self.assertIn("python -m pip install -e .", package)
         self.assertIn("needs.plan.outputs.package_full", package)
-        self.assertIn("needs.plan.outputs.windows_max_parallel", windows_full)
-        self.assertIn("validate-ci-dependencies", windows_full)
-        self.assertIn('python scripts/test_shards.py run "${{ matrix.shard }}"', windows_full)
-        self.assertIn("--backend pytest-xdist", windows_full)
-        self.assertIn("--platform windows", windows_full)
-        self.assertNotIn("unittest discover", windows_full)
+        self.assertIn("validate-ci-dependencies", windows_compat)
+        self.assertIn("python scripts/test_shards.py run windows-compat", windows_compat)
+        self.assertIn("--platform windows", windows_compat)
+        self.assertNotIn("matrix:", windows_compat)
+        self.assertIn('python scripts/test_shards.py run "${{ matrix.shard }}"', nightly)
         self.assertIn("PR / Windows Certification", pr)
         self.assertIn("windows_certification", pr)
         self.assertIn("branches: [\"main\"]", main)
@@ -1289,7 +1293,7 @@ runpy.run_path(path, run_name='__main__')
         browser_upload = pr.split("- name: Upload browser journey report", 1)[
             1
         ].split("\n\n", 1)[0]
-        windows_upload = pr.split("- name: Upload Windows shard result", 1)[1].split(
+        windows_upload = pr.split("- name: Upload Windows compatibility result", 1)[1].split(
             "\n\n", 1
         )[0]
         receipt_upload = pr.split(
@@ -1310,39 +1314,18 @@ runpy.run_path(path, run_name='__main__')
         self.assertNotIn("continue-on-error", broad_python)
         self.assertIn("continue-on-error: true", broad_browser)
 
-    def test_full_windows_compact_reuse_is_bound_to_the_current_pr_plan(self):
+    def test_pr_windows_keeps_compact_compatibility_and_full_nightly_coverage(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        nightly = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
         plan = workflow.split("\n  plan:\n", 1)[1].split("\n  python:\n", 1)[0]
-        windows = workflow.split("\n  windows_full:\n", 1)[1].split("\n  windows_package:\n", 1)[0]
-
-        self.assertIn("compact_dependency_artifact_id: ${{ steps.compact_artifact.outputs.artifact-id }}", plan)
-        self.assertIn("--emit-artifact local/pr-compact-dependencies", plan)
-        self.assertIn("pr-compact-dependencies-${{ github.run_id }}-${{ github.run_attempt }}", plan)
-        self.assertIn("if-no-files-found: error", plan)
-        download = windows.split(
-            "      - name: Download the PR Plan compact dependency artifact\n", 1,
-        )[1].split("      - ", 1)[0]
-        self.assertIn("artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}", download)
-        self.assertIn("merge-multiple: true", download)
-        self.assertIn("path: local/pr-compact-dependencies", download)
-        self.assertIn("PR Plan did not publish a compact dependency artifact", windows)
-
-        def step(name):
-            return windows.split(f"      - name: {name}\n", 1)[1].split("      - ", 1)[0]
-
-        reuse = step("Verify the compact dependency artifact against this checkout")
-        self.assertIn("if: matrix.shard != 'generated-validation'", reuse)
-        self.assertIn("validate-ci-dependencies --verify-artifact local/pr-compact-dependencies", reuse)
-        full = step("Compare the independently computed Windows dependency report")
-        self.assertIn("if: matrix.shard == 'generated-validation'", full)
-        self.assertIn(
-            "scripts/build_test_database.py validate-ci-dependencies "
-            "--emit-artifact local/windows-compact-dependencies", full,
-        )
-        build = "Validate manifest, runtime, and build isolated card database"
-        self.assertIn("scripts/build_test_database.py build-ci", step(build))
-        self.assertLess(windows.index(reuse), windows.index(f"name: {build}"))
-        self.assertLess(windows.index(full), windows.index(f"name: {build}"))
+        windows = workflow.split("\n  windows_compatibility:\n", 1)[1].split("\n  windows_package:\n", 1)[0]
+        self.assertNotIn("compact_dependency_artifact_id", plan)
+        self.assertNotIn("\n  windows_full:", workflow)
+        self.assertLess(windows.index("validate-ci-dependencies"), windows.index("build-ci"))
+        self.assertIn("scripts/test_shards.py run windows-compat", windows)
+        self.assertIn("17 7 * * *", nightly)
+        actual = {row["shard"] for row in nightly_python_matrix()["include"] if row["platform"] == "windows"}
+        self.assertEqual(set(load_manifest()["execution_order"]), actual)
 
     def test_main_broad_certifier_installs_collection_dependencies(self):
         workflow = (ROOT / ".github/workflows/main-broad.yml").read_text(

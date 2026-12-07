@@ -22,9 +22,7 @@ jobs:
       browser_required: ${{ steps.impact.outputs.browser_required }}
       browser_focus_grep: ${{ steps.impact.outputs.browser_focus_grep }}
       browser_matrix: ${{ steps.impact.outputs.browser_matrix }}
-      windows_full: ${{ steps.impact.outputs.windows_full }}
       windows_required: ${{ steps.impact.outputs.windows_required }}
-      windows_matrix: ${{ steps.impact.outputs.windows_matrix }}
       python_matrix: ${{ steps.impact.outputs.python_matrix }}
       python_max_parallel: ${{ steps.impact.outputs.python_max_parallel }}
       python_required: ${{ steps.impact.outputs.python_required }}
@@ -34,10 +32,8 @@ jobs:
       required_jobs: ${{ steps.impact.outputs.required_jobs }}
       risk_class: ${{ steps.impact.outputs.risk_class }}
       certification_profile: ${{ steps.impact.outputs.certification_profile }}
-      windows_max_parallel: ${{ steps.impact.outputs.windows_max_parallel }}
       ci_peak_jobs: ${{ steps.impact.outputs.ci_peak_jobs }}
       ci_job_headroom: ${{ steps.impact.outputs.ci_job_headroom }}
-      compact_dependency_artifact_id: ${{ steps.compact_artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -108,18 +104,7 @@ jobs:
           --head "${{ github.event.pull_request.head.sha }}"
           --format markdown >> "${GITHUB_STEP_SUMMARY}"
       - name: Validate compact card and deck dependency closure
-        run: >-
-          python scripts/build_test_database.py validate-ci-dependencies
-          ${{ steps.impact.outputs.windows_full == 'true' && '--emit-artifact local/pr-compact-dependencies' || '' }}
-      - id: compact_artifact
-        if: steps.impact.outputs.windows_full == 'true'
-        name: Publish exact-source compact dependency artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: pr-compact-dependencies-${{ github.run_id }}-${{ github.run_attempt }}
-          path: local/pr-compact-dependencies
-          if-no-files-found: error
-          retention-days: 14
+        run: python scripts/build_test_database.py validate-ci-dependencies
 
   python:
     name: PR / Python / ${{ matrix.suite }}
@@ -282,9 +267,7 @@ jobs:
   windows_compatibility:
     name: PR / Windows / compatibility
     needs: plan
-    if: >-
-      needs.plan.outputs.windows_required == 'true' &&
-      needs.plan.outputs.windows_full != 'true'
+    if: needs.plan.outputs.windows_required == 'true'
     runs-on: windows-latest
     env:
       MTG_CARD_DB: data/test-ci-windows-compat.sqlite3
@@ -321,92 +304,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  windows_full:
-    name: PR / Windows / ${{ matrix.shard }}
-    needs: plan
-    if: >-
-      needs.plan.outputs.windows_required == 'true' &&
-      needs.plan.outputs.windows_full == 'true'
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      max-parallel: ${{ fromJSON(needs.plan.outputs.windows_max_parallel) }}
-      matrix: ${{ fromJSON(needs.plan.outputs.windows_matrix) }}
-    env:
-      MTG_CARD_DB: data/test-ci-windows-${{ matrix.shard }}.sqlite3
-      MTG_SERVER_DATA: local/windows-runtime-${{ matrix.shard }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # Full history remains available to provenance tests in every shard.
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          architecture: x64
-          cache: pip
-      - name: Install package and test dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
-      - name: Require the PR Plan compact dependency artifact
-        if: matrix.shard != 'generated-validation'
-        env:
-          COMPACT_DEPENDENCY_ARTIFACT_ID: ${{ needs.plan.outputs.compact_dependency_artifact_id }}
-        run: |
-          if ($env:COMPACT_DEPENDENCY_ARTIFACT_ID -notmatch '\A[1-9][0-9]*\z') {
-            throw 'PR Plan did not publish a compact dependency artifact'
-          }
-      - name: Download the PR Plan compact dependency artifact
-        if: matrix.shard != 'generated-validation'
-        uses: actions/download-artifact@v4
-        with:
-          artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}
-          merge-multiple: true
-          path: local/pr-compact-dependencies
-      - name: Verify the compact dependency artifact against this checkout
-        if: matrix.shard != 'generated-validation'
-        run: python scripts/build_test_database.py validate-ci-dependencies --verify-artifact local/pr-compact-dependencies
-      - name: Compare the independently computed Windows dependency report
-        if: matrix.shard == 'generated-validation'
-        run: python scripts/build_test_database.py validate-ci-dependencies --emit-artifact local/windows-compact-dependencies
-      - name: Validate manifest, runtime, and build isolated card database
-        shell: pwsh
-        run: |
-          python scripts/test_shards.py validate
-          python scripts/validate_python_runtime.py
-          python scripts/build_test_database.py build-ci `
-            --output "data/test-ci-windows-${{ matrix.shard }}.sqlite3"
-      - id: validator_runtime
-        name: Detect TypeScript validator integration
-        run: >-
-          python -c "import json, os, sys; from pathlib import Path; modules = json.loads(Path('platform/test-shards.json').read_text(encoding='utf-8'))['primary_shards'][sys.argv[1]]; Path(os.environ['GITHUB_OUTPUT']).write_text('node_required=' + str('test_public_quantity_mana' in modules).lower() + chr(10), encoding='utf-8')"
-          "${{ matrix.shard }}"
-      - uses: actions/setup-node@v4
-        if: steps.validator_runtime.outputs.node_required == 'true'
-        with:
-          node-version: "24"
-      - name: Run functional Windows shard
-        if: matrix.shard != 'generated-validation'
-        run: >-
-          python scripts/test_shards.py run "${{ matrix.shard }}"
-          --backend pytest-xdist
-          --workers 4
-          --platform windows
-          --result-json "local/windows-results/${{ matrix.shard }}.json"
-      - name: Run sequential generated and governance shard
-        if: matrix.shard == 'generated-validation'
-        run: >-
-          python scripts/test_shards.py run "${{ matrix.shard }}"
-          --platform windows
-          --result-json "local/windows-results/${{ matrix.shard }}.json"
-      - name: Upload Windows shard result
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-results-${{ matrix.shard }}-${{ github.run_id }}
-          path: local/windows-results/${{ matrix.shard }}.json
-          if-no-files-found: error
-          retention-days: 14
-
   windows_package:
     name: PR / Windows / package
     needs: plan
@@ -433,7 +330,7 @@ jobs:
     if: >-
       always() &&
       needs.plan.outputs.windows_required == 'true'
-    needs: [plan, windows_compatibility, windows_full, windows_package]
+    needs: [plan, windows_compatibility, windows_package]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -456,7 +353,8 @@ jobs:
         run: >-
           python scripts/verify_windows_ci.py
           --results-dir local/windows-results
-          --full "${{ needs.plan.outputs.windows_full }}"
+          --full false
+          --package-required "${{ needs.plan.outputs.package_full }}"
 
   browser:
     name: PR / Browser / ${{ matrix.group }}

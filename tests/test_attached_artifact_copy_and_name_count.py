@@ -104,7 +104,9 @@ class AttachedArtifactCopyAndNameCountTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual(1, self.trigger_count(game, aura))
         self.assertFalse(game.state.game_over)
         for seat in "ABC":
-            self.assertNotIn(private, json.dumps(game.packet("pilot:" + seat, full=True)))
+            view = game.packet("pilot:" + seat, full=True)
+            self.assertNotIn("hand", view["state"]["players"]["D"])
+            self.assertNotIn(json.dumps(private), json.dumps(view))
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([], self.artifacts(game, "Sol Ring"))
