@@ -826,7 +826,12 @@ def _register_recipe_generation_routes(
         background.add_task(run_batch)
         return _private({"run": library.queue_status(owned.key)}, status=202)
 
-    @router.post("/recipes/analyze", dependencies=write)
+
+def _register_recipe_style_analysis(
+    router: APIRouter, owned_deck: Callable[..., OwnedArtworkDeck],
+    *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
+) -> None:
+    @router.post("/recipes/analyze", dependencies=[Depends(_csrf)])
     async def analyze_style(request: Request, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
         analyze = getattr(provider, "analyze_artwork_style", None)
@@ -975,6 +980,7 @@ def _register_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing,
         require_format=require_format, edit_portrait=edit_portrait, dispatch=dispatch, render_workers=render_queue.workers,
     )
+    _register_recipe_style_analysis(router, owned_deck, provider=provider, codex_pairing=codex_pairing)
 
     @router.post("/candidates/generate", dependencies=write)
     async def generate_candidate(
