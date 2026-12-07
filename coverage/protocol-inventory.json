@@ -35,6 +35,60 @@
       "summary": "Administer Account"
     },
     {
+      "method": "GET",
+      "operation_id": "list_managed_templates_api_v1_admin_artwork_templates_get",
+      "path": "/api/v1/admin/artwork/templates",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "List Managed Templates"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "save_template_api_v1_admin_artwork_templates__template__put",
+      "path": "/api/v1/admin/artwork/templates/{template}",
+      "request_schema": "#/components/schemas/TemplateEdit",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Template"
+    },
+    {
+      "method": "POST",
+      "operation_id": "approve_template_api_v1_admin_artwork_templates__template__approve_post",
+      "path": "/api/v1/admin/artwork/templates/{template}/approve",
+      "request_schema": "#/components/schemas/Approval",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Approve Template"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "replace_draft_api_v1_admin_artwork_templates__template__draft_put",
+      "path": "/api/v1/admin/artwork/templates/{template}/draft",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Replace Draft"
+    },
+    {
+      "method": "GET",
+      "operation_id": "draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get",
+      "path": "/api/v1/admin/artwork/templates/{template}/draft/{digest}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Draft Preview"
+    },
+    {
       "method": "PUT",
       "operation_id": "edit_grant_api_v1_admin_grants_put",
       "path": "/api/v1/admin/grants",
@@ -98,6 +152,27 @@
         "422"
       ],
       "summary": "Ai Games"
+    },
+    {
+      "method": "GET",
+      "operation_id": "list_public_templates_api_v1_artwork_templates_get",
+      "path": "/api/v1/artwork/templates",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "List Public Templates"
+    },
+    {
+      "method": "GET",
+      "operation_id": "public_preview_api_v1_artwork_templates__template___digest__png_get",
+      "path": "/api/v1/artwork/templates/{template}/{digest}.png",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Public Preview"
     },
     {
       "method": "GET",
@@ -2975,7 +3050,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b574f8",
+  "source_fingerprint": "867f4f4e4b094459f22200fb2f67858a95590f2ef859fc968b4b05dfa9f6f1ed",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

@@ -1370,7 +1370,7 @@ test("uses the published Oracle identity for two same-named Bird artwork rows", 
   }));
   await page.goto("/#/decks/" + deck);
   const editor = page.getByRole("region", {name: "Visual deck editor"});
-  await editor.getByRole("button", {name: "Tokens 2", exact: true}).click();
+  await expect(editor.getByRole("button", {name: "Tokens 2", exact: true})).toHaveAttribute("aria-pressed", "true");
   const preview = editor.getByRole("region", {name: "Selected card"});
   for (const [index, variant] of variants.entries()) {
     await editor.locator('[data-deck-entry="' + index + '"]').click();

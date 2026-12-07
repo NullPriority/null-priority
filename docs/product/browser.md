@@ -362,7 +362,14 @@ or ingredient. Choose **All templates** under **Preview collection** to browse
 the complete image gallery in collection groups. Hover a tile to enlarge it and click the tile to select its recipe. **Artwork gallery** in the main navigation opens
 the public gallery. Visitors can also open it from the sign-in page or directly
 at `/artwork/templates/`. Null Priority Local also serves the public
-showcase at `/proxies/artwork-templates/`. **Inscribed legends** combines
+showcase at `/proxies/artwork-templates/`.
+Under **Administration → Artwork templates**, a template manager can edit the recipe,
+download the catalog JSON with source printing references, or upload a replacement
+preview for one template. Review the draft beside its public preview and approve the
+exact image to publish it. The public gallery uses the most recently approved image
+for each template and falls back to its bundled example before the first approval.
+
+**Inscribed legends** combines
 lettering with surfaces such as tapestry, carved stone, or printed banners.
 **Special layouts** shows treatments for forms such as Aftermath, Prototype,
 Spacecraft, and transforming Sagas. **Poster editions** uses hand-cut type,
@@ -371,13 +378,30 @@ Complete cards with integrated lettering or a structured layout use manual
 review of the printed text and symbols instead of OCR. The comparison shows
 the exact fields, including both parts of a split, Adventure, Room, or flip
 card, or the selected side of a double-faced card. Select a template or click
-**Use recipe** on a collection card to fill the recipe form for the current card. Tweak
-the ingredient pickers and effect settings before generating. Pin any direction
+**Use recipe** on a collection card to fill the recipe form for the current card.
+The preview illustrates the treatment on its example subject. Template names
+describe the visual style. The selected template summarizes the art, palette,
+framing, and text treatment. A recipe carries
+the art technique, palette, frame, and lettering across cards while each card
+has its own subject. Use **Creative distance** to restyle the source, recompose
+around it, start a new scene, or interpret the subject more freely. New template
+selections start at **New scene**. Fresh complete-card drafts use the deck’s
+saved printing unless you choose another base. Use the printing picker to choose
+an alternate. In the detailed studio, you can explicitly choose applied artwork,
+upload a reference, or turn the reference off for the selected face. Creative distance controls how
+closely the renderer follows the reference. A correction with written feedback
+starts from the exact draft or applied image you opened.
+Under **Adjust recipe**, **Browse ingredient descriptions** offers reusable
+ingredients first. Search or show specialty ingredients to find directions
+loaded by other recipes. Changing a preset’s ingredients uses your selected
+directions in place of the starting preset’s combined style notes. Pin any direction
 to keep it while remixing. Blend a secondary style into the background,
 subject, or print texture. Up to three effects can sit behind, over, or
 through the frame, each with its own strength and placement.
 
-**Make an ingredient** saves a visual instruction for reuse across decks.
+**Add custom ingredient** in the recipe editor saves and immediately applies
+your visual instruction. You can select it in other recipes or decks.
+**Make an ingredient** saves one to the library for later use.
 **Break down a reference image** proposes reusable ingredients from the
 current base or an uploaded image. Review the pieces before using or saving
 them. Store a named recipe or assign it to a group such as creatures or lands.

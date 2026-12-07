@@ -509,6 +509,7 @@ def _generate_candidate(
                 "Keep all the text inside the card trim, with the type, punctuation, numbers, and mana symbols readable. "
                 "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
                 + (ARTWORK_DIRECTION_PRIORITY + "\n\n" if direction.parts else "")
+                + (direction.composition_guidance + "\n\n" if direction.composition_guidance else "")
                 + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless,
                                   flavor_text=flavor, integrated_lettering=direction.integrated_lettering)
             )
@@ -546,10 +547,13 @@ def _generate_candidate(
                 return _private({"candidate": candidate, "status": "failed", "failure": "lettering_required"})
             elif original is not None:
                 assert edit_portrait is not None
+                if direction.creative_distance is None:
+                    prompt += (
+                        "\nUse the attached original Magic printing to identify the character and composition. "
+                        "Reimagine the illustration, frame, and lettering together as one complete new card face."
+                    )
                 prompt += (
-                    "\nUse the attached original Magic printing to identify the character and composition. "
-                    "Reimagine the illustration, frame, and lettering together as one complete new card face. "
-                    "Use only the pinned game fields above. The source may include flavor text, a set mark, "
+                    "\nUse only the pinned game fields above. The source may include flavor text, a set mark, "
                     "or credits outside those fields."
                 )
                 rendered = edit_portrait(image=original, prompt=prompt)
@@ -740,7 +744,8 @@ def _register_recipe_generation_routes(
                     await run_in_threadpool(authorize)
                     fields = _face_fields(owned.cards, oracle, face)
                     printed = PrintedCardFace.from_view(fields)
-                    require_format(FULL_CARD_KIND, _manual_text_review(printed, ArtworkDirection.from_brief(brief)))
+                    direction = ArtworkDirection.from_brief(brief)
+                    require_format(FULL_CARD_KIND, _manual_text_review(printed, direction))
                     # A deck recipe transfers styling. Each card retains its own name and game fields.
                     presentation = _presentation(oracle, fields, FULL_CARD_KIND, None)
                     override = await run_in_threadpool(library.source_printing, run, oracle, face)
@@ -1553,9 +1558,8 @@ def register_deck_artwork_routes(
             PrintedCardFace.from_view(fields), direction.for_pass(), _display_name(display_name, fields),
             borderless=direction.borderless, integrated_lettering=direction.integrated_lettering,
         )
-        if direction.parts:
-            prompt = ARTWORK_DIRECTION_PRIORITY + "\n\n" + prompt
-        return _private({"card": fields, "prompt": prompt})
+        guidance = (ARTWORK_DIRECTION_PRIORITY if direction.parts else "", direction.composition_guidance)
+        return _private({"card": fields, "prompt": "\n\n".join(filter(None, (*guidance, prompt)))})
 
     @router.put("/theme", dependencies=write)
     def save_theme(body: ThemeRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:

@@ -33,9 +33,9 @@ const catalog = {
     ["print-comic", "Three-color pulp", "Screen-printed pulp cover with oversized halftone shadows and rich overlaps of three spot inks.", "Separate the scene into three spot-ink plates and paper, borrowing pigments from the chosen palette. Offset only broad background shapes; keep the focal silhouette solid."],
   ],
   composition: [
-    ["procession", "Street-level procession", "Low eye level, an advancing foreground figure, receding spectators and a ceremonial skyline.", "Use street-level perspective and a clear route into the scene. Follow existing figures where present, or use roads, columns, or receding shapes on location and object cards."],
-    ["duel", "Diagonal duel", "A clear dominant diagonal through the pose with a quiet counter-diagonal and room around the head.", "Build one dominant diagonal through the existing subject, motion, or terrain. Use a quieter counter-diagonal and avoid adding a second fighter or weapon."],
-    ["quiet-portrait", "Quiet portrait", "Waist-up portrait, relaxed hands, dark negative space and a single well-defined silhouette.", "Isolate one focal subject with a clean silhouette and calm negative space. Use a close figure portrait, an object study, or an intimate detail of a place according to the card."],
+    ["procession", "Street-level perspective", "Low eye level and a clear route from the foreground into the scene.", "Use street-level perspective and a clear route into the scene. Follow existing figures where present, or use roads, columns, or receding shapes on location and object cards."],
+    ["duel", "Dominant diagonal", "One strong diagonal with a quieter counter-diagonal and room around the focal point.", "Build one dominant diagonal through the existing subject, motion, or terrain. Use a quieter counter-diagonal and avoid adding a second fighter or weapon."],
+    ["quiet-portrait", "Isolated focal subject", "One well-defined silhouette with dark negative space around it.", "Isolate one focal subject with a clean silhouette and calm negative space. Use a close figure portrait, an object study, or an intimate detail of a place according to the card."],
     ["panorama", "Panoramic full art", "Full-bleed vista with readable foreground, middle distance and far landscape; keep the focal point above rules.", "Suggest a broad vista within the portrait card through three depth planes and lateral lines. Keep the focal point above the rules and arrange the selected framing separately."],
     ["low-angle", "Low-angle silhouette", "View upward from the ground; use one strong foreshortened form and a wide field of sky behind it.", "Set a low viewpoint with one strongly foreshortened subject or structure and readable open space above. Preserve limb or object proportions and avoid stretching to fill the card."],
     ["diptych", "Illustrated diptych", "Two sides of one continuous scene, with a narrow visual hinge and a focal gesture connecting the halves.", "Use two distinct views or moments of the same subject, split by an art-only hinge. Connect them with a repeating form or gesture. Keep one card title, one cost, and one rules block."],
@@ -78,7 +78,7 @@ const catalog = {
     ["outlined", "Light title with dark keyline", "Use clean white title and subtitle with a hairline charcoal keyline and no displaced drop shadow."],
   ],
   overlap: [
-    ["sword-weave", "Sword through the frame", "Interweave one continuous weapon through two frame crossings, one in front and one behind. Protect title, mana and rules.", "Use an existing single-ended blade with one hilt and one continuous edge. Keep the lit face and shaded bevel continuous across rails and edges within the background. Blend reflections along the metal without picking up an abrupt change in the surface behind it. With no visible blade or rail, use an existing contour and the trim. Follow the chosen depth and placement without inventing a weapon or rail."],
+    ["sword-weave", "Continuous edge across the frame", "Weave a continuous rigid edge in front of and behind the frame. Keep the printed fields clear.", "Use an existing single-ended blade with one hilt and one continuous edge. Keep the lit face and shaded bevel continuous across rails and edges within the background. Blend reflections along the metal without picking up an abrupt change in the surface behind it. With no visible blade or rail, use an existing contour and the trim. Follow the chosen depth and placement without inventing a weapon or rail."],
     ["ember-depth", "Embers with depth", "Keep the broad glow behind the subject. Let a few crisp embers cross a side rail and disappear behind the rules panel.", "Start embers at heat already present in the scene. Separate soft distant glow from a few sharply focused sparks near the border; fade stray sparks before lettering."],
     ["luminous-beam", "Luminous beam", "Start one textured light beam at a visible source, widen it toward trim and carry its spill consistently across the border.", "Use one beam with a visible origin and an unbroken axis. Carry the same core, width progression, and spill along its path. End the beam deliberately and omit detached lookalike rays."],
     ["cloak", "Cloak over the edge", "Let the silhouette of a continuous cloth fold cross the side frame; preserve anatomy and make the seam invisible.", "Follow an existing fabric fold or analogous form. Keep its attachment and taper visible at the selected depth. Preserve the silhouette and omit new cloth on a subject that has none."],
@@ -122,6 +122,7 @@ const catalog = {
   ],
 } satisfies Record<ArtworkTemplateGroup, readonly TemplateEntry[]>;
 
+export const specialtyArtworkIngredients = new Set(artworkDesignIngredients.map(ingredient => ingredient.id));
 export const artworkTemplates = [
   ...artworkTemplateGroups.flatMap(([group]) => catalog[group].map(([id, title, description, direction]) =>
     ({ id, title, description, direction: direction ?? description, group }))),
@@ -136,11 +137,21 @@ export type ArtworkEffect = { id: string; depth: keyof typeof effectDepths; stre
 export type ArtworkBlend = { id: string; target: keyof typeof blendTargets };
 export const maxArtworkEffects = 3;
 
+export const artworkCreativeDistances = [
+  { id: "restyle", label: "Restyle", detail: "Keep the source scene and repaint it in the recipe’s style." },
+  { id: "recompose", label: "Recompose", detail: "Use the source for identity and change the angle, pose, and staging." },
+  { id: "new-scene", label: "New scene", detail: "Invent a different scene. A chosen reference supplies subject cues only." },
+  { id: "interpretive", label: "Interpretive", detail: "Use a visual metaphor while retaining a connection to the card." },
+] as const;
+export type ArtworkCreativeDistance = typeof artworkCreativeDistances[number]["id"];
+
 export type RecipeIngredient = { id: string; name: string; category: ArtworkTemplateGroup; direction: string };
 export type ArtworkRecipe = {
   ingredients?: RecipeIngredient[];
   choices: Partial<Record<ArtworkTemplateGroup, string>>;
   override: string;
+  creativeDistance?: ArtworkCreativeDistance;
+  deckStyle?: string;
   blend?: ArtworkBlend;
   effects?: ArtworkEffect[];
 };
@@ -158,6 +169,26 @@ export function defaultArtworkEffect(id: string): ArtworkEffect {
 
 export function artworkEffects(recipe: ArtworkRecipe): ArtworkEffect[] {
   return recipe.effects ?? (recipe.choices.overlap ? [defaultArtworkEffect(recipe.choices.overlap)] : []);
+}
+
+export function selectArtworkIngredient(recipe: ArtworkRecipe, group: ArtworkTemplateGroup, id?: string): ArtworkRecipe {
+  if (recipe.choices[group] === id) return recipe;
+  return {
+    ...recipe,
+    deckStyle: undefined,
+    choices: { ...recipe.choices, [group]: id },
+    ...(group === "medium" && (!id || recipe.blend?.id === id) ? { blend: undefined } : {}),
+  };
+}
+
+export function applyArtworkIngredient(recipe: ArtworkRecipe, ingredient: RecipeIngredient): ArtworkRecipe {
+  const ingredients = [...(recipe.ingredients ?? []).filter(item => item.id !== ingredient.id), ingredient];
+  if (ingredient.category === "overlap") {
+    const effects = artworkEffects(recipe).filter(effect => effect.id !== ingredient.id);
+    return { ...recipe, deckStyle: undefined, ingredients,
+      effects: [...effects, defaultArtworkEffect(ingredient.id)].slice(-maxArtworkEffects) };
+  }
+  return { ...selectArtworkIngredient(recipe, ingredient.category, ingredient.id), ingredients };
 }
 
 const recipeHeading = /(?:^|\n\n)Template recipe:\n/;
@@ -191,6 +222,11 @@ export function recipeDirections(recipe: ArtworkRecipe, persistIds = false) {
     const label = heading("Overart effects", effect.id);
     result.push(persistIds ? `${label}: ${effect.depth}/${effect.strength}/${effect.edge}; ${template.direction}`
       : `${template.title} · ${effectDepths[effect.depth]}, ${effectStrengths[effect.strength]}, ${effectEdges[effect.edge]}: ${template.direction}`);
+  }
+  if (recipe.deckStyle) result.unshift("Deck style: " + recipe.deckStyle);
+  if (recipe.creativeDistance) {
+    const distance = artworkCreativeDistances.find(option => option.id === recipe.creativeDistance);
+    if (distance) result.push("Creative distance: " + (persistIds ? distance.id : distance.label));
   }
   return recipe.override.trim() ? [...result, overridePrefix + recipe.override.trim()] : result;
 }
@@ -241,7 +277,10 @@ export function readArtworkRecipe(brief: string): ArtworkRecipe {
   const override = overrideStart >= 0 ? recipe.slice(overrideStart + overridePrefix.length + 1).trim()
     : recipe.startsWith(overridePrefix) ? recipe.slice(overridePrefix.length).trim() : "";
   if (effects.length) delete choices.overlap;
-  return { choices, override, ...(effects.length ? { effects } : {}), ...(blend ? { blend } : {}), ...(ingredients.length ? { ingredients } : {}) };
+  const distance = artworkCreativeDistances.find(option => lines.includes("Creative distance: " + option.id));
+  const deckStyle = lines.find(line => line.startsWith("Deck style: "))?.slice("Deck style: ".length).trim();
+  return { choices, override, ...(distance ? { creativeDistance: distance.id } : {}), ...(deckStyle ? { deckStyle } : {}),
+    ...(effects.length ? { effects } : {}), ...(blend ? { blend } : {}), ...(ingredients.length ? { ingredients } : {}) };
 }
 
 export function artworkBriefBase(brief: string) {
@@ -280,7 +319,8 @@ export function generateArtworkRecipe(
   current: ArtworkRecipe, focus: RecipeFocus, pinned: ReadonlySet<ArtworkTemplateGroup>, random = Math.random,
 ): ArtworkRecipe {
   const possibilities = (group: ArtworkTemplateGroup) => artworkTemplates.filter((template) =>
-    template.group === group && (group !== "composition" || focusCompositions[focus].includes(template.id)));
+    !specialtyArtworkIngredients.has(template.id) && template.group === group
+      && (group !== "composition" || focusCompositions[focus].includes(template.id)));
   const pick = <T,>(options: T[], old?: T) => {
     const fresh = options.filter((value) => value !== old);
     const eligible = fresh.length ? fresh : options;
@@ -299,5 +339,7 @@ export function generateArtworkRecipe(
     ...(next ? [{ ...defaultArtworkEffect(next), depth: "behind" as const, strength: "subtle" as const }] : []),
   ];
   const blend = pinned.has("medium") ? current.blend : undefined;
-  return { ...current, choices, effects, blend };
+  const revised = artworkTemplateGroups.some(([group]) => choices[group] !== current.choices[group])
+    || !pinned.has("overlap");
+  return { ...current, ...(revised ? { deckStyle: undefined } : {}), choices, effects, blend };
 }

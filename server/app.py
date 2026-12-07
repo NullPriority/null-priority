@@ -90,6 +90,7 @@ from .deck_artwork import ArtworkStore
 from .deck_artwork_routes import (
     CodexArtworkPairing, load_reviewed_portrait_proofs, maintain_unused_artwork, register_deck_artwork_routes,
 )
+from .artwork_template_management import register_artwork_template_management
 from .match_artwork_routes import register_match_artwork_routes
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
 from .practice import practice_game_view
@@ -263,6 +264,7 @@ def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> ArtworkS
     store = register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
                                          batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed,
                                          render_workers=render_workers)
+    register_artwork_template_management(app, store)
     register_match_artwork_routes(app, storage)
     return store
 

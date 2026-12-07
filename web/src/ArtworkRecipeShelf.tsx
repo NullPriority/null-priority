@@ -5,6 +5,7 @@ import type { ArtworkInputPrinting } from "./ArtworkBaseSource";
 import { artworkTemplateGroups, readArtworkRecipe, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeIngredient } from "./artworkTemplates";
 
 type IngredientBody = Omit<RecipeIngredient, "id">;
+export type SaveArtworkIngredient = (ingredient: IngredientBody) => Promise<RecipeIngredient | undefined>;
 type SavedRecipe = { id: string; name: string; brief: string };
 const scopes = { all: "All saved cards", creatures: "Creatures", lands: "Lands", spells: "Instants and sorceries",
   artifacts: "Noncreature artifacts", enchantments: "Noncreature enchantments", tokens: "Tokens" } as const;
@@ -62,7 +63,15 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
 
   return { data, run, pending, problem, notice,
     async saveIngredient(ingredient: IngredientBody) {
-      await perform(async () => setData(await send<LibraryState>("/ingredients", "POST", ingredient)), "Ingredient saved.");
+      let created: RecipeIngredient | undefined;
+      await perform(async () => {
+        const { created_ingredient, ...next } = await send<LibraryState & { created_ingredient: string }>(
+          "/ingredients", "POST", ingredient,
+        );
+        created = next.ingredients.find(item => item.id === created_ingredient);
+        setData(next);
+      }, "Ingredient saved.");
+      return created;
     },
     async saveBreakdown(parts: IngredientBody[]) {
       await perform(async () => {
@@ -114,6 +123,51 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
 
 type Library = ReturnType<typeof useArtworkRecipeLibrary>;
 
+export function ArtworkIngredientEditor({ saveIngredient, disabled, onApply }: {
+  saveIngredient: SaveArtworkIngredient; disabled: boolean; onApply?: (ingredient: RecipeIngredient) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
+  const [direction, setDirection] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const blocked = disabled || saving;
+
+  async function submit() {
+    setSaving(true);
+    setError("");
+    try {
+      const created = await saveIngredient({ name: title.trim(), category, direction: direction.trim() });
+      if (!created) {
+        setError("Couldn’t save this ingredient. Your entry is still here.");
+        return;
+      }
+      onApply?.({ ...created, id: "user-" + created.id });
+      setTitle("");
+      setDirection("");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <details>
+    <summary>{onApply ? "Add custom ingredient" : "Make an ingredient"}</summary>
+    <div className="artwork-recipe-fields">
+      <label>Ingredient name<input value={title} maxLength={80} disabled={blocked}
+        onChange={event => setTitle(event.currentTarget.value)} /></label>
+      <label>Category<select aria-label="Ingredient category" value={category} disabled={blocked}
+        onChange={event => setCategory(event.currentTarget.value as ArtworkTemplateGroup)}>
+        {artworkTemplateGroups.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+    </div>
+    <label>Visual instruction<textarea value={direction} rows={2} maxLength={300} disabled={blocked}
+      onChange={event => setDirection(event.currentTarget.value)} placeholder="E.g. Add a fine silver grain to the illustration." /></label>
+    <button type="button" className="secondary-button" disabled={blocked || !title.trim() || !direction.trim()}
+      onClick={() => void submit()}>{onApply ? "Save and apply ingredient" : "Save ingredient"}</button>
+    {error && <p role="alert">{error}</p>}
+  </details>;
+}
+
 export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPng, referencePng, allowAnalysis, allowQueue,
   sample, counts, disabled }: {
   library: Library; brief: string; onUse: (recipe: ArtworkRecipe) => void;
@@ -123,9 +177,6 @@ export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPn
 }) {
   const [name, setName] = useState("");
   const [scope, setScope] = useState<Scope>("all");
-  const [title, setTitle] = useState("");
-  const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
-  const [direction, setDirection] = useState("");
   const [file, setFile] = useState<File>();
   const [parts, setParts] = useState<IngredientBody[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -164,21 +215,7 @@ export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPn
         {library.data.recipes.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
       </select></label>}
     </div>
-    <details>
-      <summary>Make an ingredient</summary>
-      <div className="artwork-recipe-fields">
-        <label>Ingredient name<input value={title} maxLength={80} disabled={blocked}
-          onChange={event => setTitle(event.currentTarget.value)} /></label>
-        <label>Category<select aria-label="Ingredient category" value={category} disabled={blocked}
-          onChange={event => setCategory(event.currentTarget.value as ArtworkTemplateGroup)}>
-          {artworkTemplateGroups.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
-        </select></label>
-      </div>
-      <label>Visual instruction<textarea value={direction} rows={2} maxLength={300} disabled={blocked}
-        onChange={event => setDirection(event.currentTarget.value)} placeholder="A visible material, placement, or print treatment." /></label>
-      <button type="button" className="secondary-button" disabled={blocked || !title.trim() || !direction.trim()}
-        onClick={() => void library.saveIngredient({ name: title.trim(), category, direction: direction.trim() })}>Save ingredient</button>
-    </details>
+    <ArtworkIngredientEditor saveIngredient={library.saveIngredient} disabled={blocked} />
     {allowAnalysis && <details>
       <summary>Break down a reference image</summary>
       <label>Reference image<input type="file" accept="image/png,image/jpeg" disabled={blocked}

@@ -1,13 +1,14 @@
 import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
-import type { RecipeSourcePrinting } from "./ArtworkRecipeShelf";
+import type { RecipeSourcePrinting, SaveArtworkIngredient } from "./ArtworkRecipeShelf";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
+import { findArtworkPreset } from "./artworkCuratedRecipes";
 import { ManaText } from "./ManaText";
 import { request, type DeckBoard, type DeckPrinting } from "./api";
 import { deckBoardLabels } from "./DeckEditor";
 import { printingLabel } from "./CardSurface";
-import { artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { selectedImage, type ArtworkCard, type ArtworkRevision, type ArtworkWorkspace } from "./deckArtworkWorkspace";
 import { artworkGenerationErrors, artworkSubmissionId, submitArtworkGeneration, transientArtworkError, type ArtworkGenerationStatus } from "./artworkGeneration";
 import { type ArtworkFrameSpec, type ArtworkCrop } from "./artwork-frame";
@@ -50,6 +51,7 @@ type AppliedDraft = { candidate: string; oracle: string; face: number };
 type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; manual_review: number; overridden_review: number };
 type Props = {
   path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
+  saveIngredient: SaveArtworkIngredient;
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string) => void;
   onAdvanced: (oracle: string, face: number, candidate?: string, recipe?: ArtworkRecipe) => void;
   onGenerateAll: (brief: string, name: string, sourcePrintings: RecipeSourcePrinting[]) => Promise<void>;
@@ -171,7 +173,7 @@ function RenderList({ jobs, review }: { jobs: { face: WorkFace; job: Job }[]; re
 }
 
 export function ArtworkRailWorkbench({
-  path, workspace, focusedOracle, ingredients, refresh, onUnsaved, onRecipe, onAdvanced, onGenerateAll,
+  path, workspace, focusedOracle, ingredients, saveIngredient, refresh, onUnsaved, onRecipe, onAdvanced, onGenerateAll,
   deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
 }: Props) {
   const faces: WorkFace[] = workspace.cards.flatMap(card => {
@@ -303,7 +305,7 @@ export function ArtworkRailWorkbench({
   }, [work, candidateRows]);
 
   useEffect(() => {
-    onRecipe(selectedBrief, settings?.preset ?? "Studio recipe");
+    onRecipe(selectedBrief, findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Studio recipe");
   }, [selectedBrief, settings?.preset]);
 
   useEffect(() => {
@@ -405,8 +407,9 @@ export function ArtworkRailWorkbench({
     setProblem("");
     const identifier = artworkSubmissionId();
     const sourcePrinting = artworkInputPrinting(prior?.basePrinting);
-    const source = !canChooseInput ? {} : sourcePrinting ? { source_printing: sourcePrinting }
-      : currentArtworkPath(path, revisions, target) ? { source_revision: revisions?.id } : { use_original_printing: true };
+    const source = canChooseInput
+      ? sourcePrinting ? { source_printing: sourcePrinting } : { use_original_printing: true }
+      : {};
     updateFace(printKey, old => ({ ...old, recipe, preset: settings?.preset,
       job: { id: identifier, started: Date.now(), status: "submitting" } }));
     void submitArtworkGeneration(path, identifier, {
@@ -494,7 +497,7 @@ export function ArtworkRailWorkbench({
       const source = artworkInputPrinting(cache.current.cards[face.key]?.basePrinting);
       return source ? [{ oracle: face.oracle, face: face.card.shared_print ? 0 : face.index, source_printing: source }] : [];
     });
-    void onGenerateAll(selectedBrief, settings?.preset ?? "Studio recipe", input);
+    void onGenerateAll(selectedBrief, findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Studio recipe", input);
   }
 
   function review(key: string) {
@@ -693,7 +696,8 @@ export function ArtworkRailWorkbench({
               {(!canCorrect || !draft) && <button type="button" className="secondary-button" disabled={!canGenerate} onClick={() => generate(face)}
                   aria-label={"Generate " + title}>{isPending(job) ? job?.phase === "rendering" ? "Rendering…" : "Queued…" :
                     job?.status === "failed" ? "Try again" : "Generate"}</button>}
-              <span>{draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied" : work.cards[face.key]?.preset ?? ""}</span>
+              <span>{draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied"
+                : findArtworkPreset(work.cards[face.key]?.preset)?.name ?? work.cards[face.key]?.preset ?? ""}</span>
             </div>
             {draft && job && discarding === job.id && <div role="group" aria-label={"Confirm discard for " + title}>
               <p>Delete this unapplied draft?</p>
@@ -736,7 +740,10 @@ export function ArtworkRailWorkbench({
         <button type="button" className="quiet-button" onClick={() => onAdvanced(focused.oracle, focused.index, focusedJob?.status === "ready" ? focusedJob.id : undefined, settings?.recipe)}>Advanced card tools</button>
       </div>
       <ArtworkTemplateLab compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
-        savedIngredients={ingredients}
+        savedIngredients={ingredients} saveIngredient={saveIngredient}
+        onApplyIngredient={ingredient => updateFace(focused.key, card => ({
+          ...card, recipe: applyArtworkIngredient(card.recipe ?? emptyArtworkRecipe, ingredient),
+        }))}
         onChange={value => updateFace(focused.key, card => ({ ...card, recipe: value }))}
         onSelectPreset={(value, preset) => updateFace(focused.key, card => ({ ...card, recipe: value, preset }))} />
     </section>}

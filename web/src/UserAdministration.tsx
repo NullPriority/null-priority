@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { request, type Guest } from "./api";
 import { type AdministrationSection } from "./lobbyRoutes";
 import "./userAdministration.css";
@@ -14,13 +14,15 @@ type MatchDetail = { game: Match; permissions: string[] };
 type Notice = { kind: "success" | "error"; text: string };
 type AccountAction = "revoke-sessions" | "delete";
 
+const ArtworkTemplateManagement = lazy(() => import("./ArtworkTemplateManagement"));
+const artworkControl = "artwork.manage_templates";
 const admin = "/api/v1/admin";
 const accessPath = "/api/v1/me/permissions";
 const blankRole: Role = { role_id: "new", name: "", permissions: [] };
 const matchControls = ["match.pause", "match.resume", "match.abandon"];
 const accountControls = ["account.read", "account.credentials", "account.delete", "admin.manage_roles"];
 const sectionLabels: Record<AdministrationSection, string> = {
-  accounts: "Accounts", roles: "Roles", permissions: "Permissions", matches: "Matches",
+  accounts: "Accounts", roles: "Roles", permissions: "Permissions", matches: "Matches", artwork: "Artwork templates",
 };
 
 function send<T>(path: string, method: string, body?: unknown) {
@@ -32,7 +34,7 @@ function errorText(error: unknown) {
 }
 
 export function hasAdministrationAccess(value: Access | null | undefined): value is Access {
-  return !!value && (value.has_match_roles || [...accountControls, ...matchControls]
+  return !!value && (value.has_match_roles || [...accountControls, ...matchControls, artworkControl]
     .some(key => value.permissions.includes(key)));
 }
 
@@ -72,6 +74,7 @@ export function AdministrationPage({ guest, access, section, refreshAccess }: {
     if (accountControls.some(can)) sections.push("accounts");
     if (can("admin.manage_roles")) sections.push("roles", "permissions");
     if (access.has_match_roles || matchControls.some(can)) sections.push("matches");
+    if (can(artworkControl)) sections.push("artwork");
   }
   const selected = section ?? sections[0];
   const heading = useRef<HTMLHeadingElement>(null);
@@ -115,7 +118,10 @@ export function AdministrationPage({ guest, access, section, refreshAccess }: {
         </p> : selected === "roles" ? <RolesPanel access={access} refreshAccess={refreshAccess}
           onRoleChange={() => setRoleRevision(revision => revision + 1)} />
           : selected === "permissions" ? <PermissionsPanel />
-          : selected === "matches" ? <MatchesPanel /> : null}
+          : selected === "matches" ? <MatchesPanel />
+          : selected === "artwork" ? <Suspense fallback={<p role="status">Loading template management…</p>}>
+            <ArtworkTemplateManagement />
+          </Suspense> : null}
       </>}
   </main>;
 }

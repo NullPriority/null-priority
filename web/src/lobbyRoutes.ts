@@ -1,6 +1,6 @@
 export const ARTWORK_GALLERY_PATH = "/artwork/templates/";
 
-export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches";
+export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork";
 
 export type LobbyRoute =
   | { kind: "lobby" }
@@ -49,7 +49,7 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (hash === "#/games/ai") return { kind: "ai-games" };
   if (hash === "#/practice") return { kind: "practice" };
   if (hash === "#/admin") return { kind: "administration" };
-  const administration = /^#\/admin\/(accounts|roles|permissions|matches)$/.exec(hash);
+  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork)$/.exec(hash);
   if (administration) return { kind: "administration", section: administration[1] as AdministrationSection };
   const replay = /^#\/replay\/([0-9a-f]{32})\/((?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32}))$/.exec(hash);
   if (replay) return { kind: "replay-chapter", gameId: replay[1], chapterId: replay[2] };

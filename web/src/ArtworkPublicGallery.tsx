@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { artworkEffects, artworkTemplateGroups, artworkTemplates } from "./artworkTemplates";
-import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
-import { artworkGalleryImage } from "./artworkGalleryImages";
+import { normalizeRecipeSearch, recipeFamilies, type RecipeFamily } from "./artworkCuratedRecipes";
+import { templateImage, useArtworkGalleryCatalog } from "./artworkGalleryManagement";
 import "./artwork-public-gallery.css";
 
 const ingredientTitles = new Map(artworkTemplates.map(ingredient => [ingredient.id, ingredient.title]));
@@ -14,8 +14,9 @@ export default function ArtworkPublicGallery() {
   });
   const [activeId, setActiveId] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const { presets, rows } = useArtworkGalleryCatalog();
   const terms = normalizeRecipeSearch(query.trim()).split(/\s+/);
-  const matches = selectableArtworkRecipes.filter(preset => (!family || preset.family === family)
+  const matches = presets.filter(preset => (!family || preset.family === family)
     && terms.every(term => preset.searchText.includes(term)));
   const position = matches.findIndex(preset => preset.id === activeId);
   const active = matches[position];
@@ -37,7 +38,7 @@ export default function ArtworkPublicGallery() {
     <header>
       <a href="/">Null Priority</a>
       <h1>Artwork template gallery</h1>
-      <p>Browse {selectableArtworkRecipes.length} card treatments. Open a card to see the artwork and its recipe.</p>
+      <p>Browse {presets.length} card treatments. Open a card to see the artwork and its recipe.</p>
       <div className="public-artwork-filters">
         <label>Search templates<input type="search" value={query} placeholder="Name, card, or ingredient"
           onChange={event => setQuery(event.currentTarget.value)} /></label>
@@ -45,7 +46,7 @@ export default function ArtworkPublicGallery() {
           <option value="">All collections</option>
           {recipeFamilies.map(collection => <option key={collection}>{collection}</option>)}
         </select></label>
-        <span role="status">{matches.length} of {selectableArtworkRecipes.length} templates</span>
+        <span role="status">{matches.length} of {presets.length} templates</span>
       </div>
     </header>
     {matches.length === 0 && <p>No templates match this search.</p>}
@@ -56,7 +57,7 @@ export default function ArtworkPublicGallery() {
         <div className="public-artwork-grid">
           {group.map(preset => <figure key={preset.id}>
             <button type="button" aria-label={"View " + preset.name} onClick={() => setActiveId(preset.id)}>
-              <img src={artworkGalleryImage(preset.id)} loading="lazy" width={441} height={616}
+              <img src={templateImage(preset.id, rows.get(preset.id)?.published)} loading="lazy" width={441} height={616}
                 alt={preset.card + " rendered as " + preset.name} />
             </button>
             <figcaption><strong>{preset.name}</strong><small>{preset.card}</small></figcaption>
@@ -76,10 +77,15 @@ export default function ArtworkPublicGallery() {
           <button type="button" onClick={() => dialog.current?.close()} autoFocus>Close</button>
         </div>
         <div className="public-artwork-detail">
-          <img src={artworkGalleryImage(active.id)} alt={active.card + " rendered as " + active.name} />
+          <img src={templateImage(active.id, rows.get(active.id)?.published)} alt={active.card + " rendered as " + active.name} />
           <div>
             <h2 id="public-artwork-active">{active.name}</h2>
-            <p>{active.card}</p>
+            <p>Card example · {active.card}</p>
+            <dl className="artwork-gallery-style-summary">
+              <div><dt>Art and palette</dt><dd>{active.art}</dd></div>
+              <div><dt>Frame and text</dt><dd>{active.layout}</dd></div>
+            </dl>
+            {active.recipe.deckStyle && <p>{active.recipe.deckStyle}</p>}
             {active.caption && <p>{active.caption}</p>}
             <dl>
               {artworkTemplateGroups.map(([group, label]) => {

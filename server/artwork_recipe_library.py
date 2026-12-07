@@ -284,8 +284,8 @@ def register_recipe_library(router: APIRouter, store: ArtworkStore, owned_deck: 
 
     @router.post("/recipes/ingredients", dependencies=write)
     def add_ingredient(body: IngredientRequest, owned=Depends(owned_deck)):
-        library.ingredient(owned.key, body)
-        return response(library.read(owned.key), 201)
+        identifier = library.ingredient(owned.key, body)
+        return response({**library.read(owned.key), "created_ingredient": identifier}, 201)
 
     @router.post("/recipes/saved", dependencies=write)
     def save_recipe(body: SavedRecipeRequest, owned=Depends(owned_deck)):

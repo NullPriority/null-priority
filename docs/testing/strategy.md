@@ -28,6 +28,11 @@ proportion to risk.
 7. Generated CR/Oracle coverage records source linkage, review state, and
    residuals; it is not executable evidence by itself.
 
+Artwork tests use pinned card facts and fixture images or a recording
+renderer. Managed browser and Python test runs disable inherited image
+generation settings. Live-provider artwork proofs run separately from the
+test suite.
+
 Capability evidence is an explicit generated relationship, not an inferred
 test-name match. A migrated semantic family supplies positive and negative
 behavior, malformed-input rollback, exact replay, and implementation-mutation

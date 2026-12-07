@@ -254,6 +254,10 @@ The ordinary deck definition and match commands keep their original card and
 printing data. When a generation adapter is configured, a generation or retry
 sends the saved theme and the illustration direction to that adapter.
 
+Creating a private ingredient with `POST /artwork/recipes/ingredients`
+returns the refreshed library and `created_ingredient`, the ID of the
+saved ingredient. The editor can apply that exact ingredient to its open recipe.
+
 The owner-only `/artwork/theme/direction` route proposes a guide from the
 saved deck’s distinct commander, resource, creature and spell faces.
 `PUT /theme/direction/guide` saves the edited fields. The
@@ -279,6 +283,10 @@ approved faces. All write routes require the current saved deck digest and
 normal request authorization. Generation sends the theme and original art
 direction based on the printed card name, type, and role to the configured
 provider. Codex generation also checks the caller's live artwork permission.
+Complete-card recipe runs use each card's saved printing, including at New
+scene and Interpretive distances. Explicit per-face printings override the
+saved printings. At higher distances the reference supplies subject cues and
+the recipe controls the composition.
 
 The owner can set `overart_source` to `printing` or `cropped` when importing
 the source illustration. Feedback with `layout: yugioh_overart_blank` uses
@@ -695,6 +703,11 @@ an exact image and presentation match with a unique saved recipe.
 Cleanup checks references in the
 artwork transaction before removing candidates or media. Public callers
 cannot read the storage inventory, archive, or decisions.
+The public template gallery reads `GET /api/v1/artwork/templates` for recipe edits and
+approved preview hashes. The administration routes require `artwork.manage_templates`.
+They store a per-template draft separately. Approval requires the exact current image
+hash and recipe revision before the gallery switches its image URL.
+
 Complete-card generation can use an original printing fetched through the
 card-image cache. The candidate pins the first successful source image for its
 retries. The generator receives the reference, the visual brief, and the

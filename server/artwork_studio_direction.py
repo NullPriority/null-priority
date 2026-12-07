@@ -12,12 +12,38 @@ _RECIPE_LINE = re.compile(
 _OVERRIDE = "Custom direction (takes precedence over template styling): "
 ARTWORK_DIRECTION_PRIORITY = (
     "Preserve the identified subject and the exact game fields. Apply any custom override to the styling it names. "
-    "Composition controls the placement of existing forms; illustration controls rendering technique. "
-    "Frame controls edge structure and the rules-panel choice controls the reading surface. "
-    "Palettes color the illustration and ornaments without changing ink contrast, the rules panel, or mana symbols. "
-    "Use only effects that connect to the actual subject, setting, or cut edge."
+    "Use the illustration medium and the palette across the whole image, including the main subject. "
+    "A template supplies a visual treatment. Adapt example props, poses or scenery to the actual subject, "
+    "or omit them when they do not fit. Keep this recipe's rendering technique, palette, frame geometry, "
+    "rules treatment and lettering hierarchy consistent across the deck. Composition and motifs may vary by card. "
+    "Follow the selected frame and rules treatment, even if the reference printing uses different ones. "
+    "Fit the treatment to this face's actual printed structure. Use layout examples such as chapters, loyalty rows, "
+    "or split panels only if the canonical fields call for them. Use the canonical fields for which symbols to draw, "
+    "their count, and their field placement. Keep functional symbols and ink contrast independent of the art palette."
 )
 
+
+_DISTANCES = {
+    "restyle": (
+        "Retain the source scene and broad composition if an image is supplied. Repaint the subject and "
+        "setting in the recipe's medium, palette and lighting across the entire illustration."
+    ),
+    "recompose": (
+        "Use a supplied image only to identify recognizable subject features. Change the viewpoint, arrangement "
+        "and staging. Build the scene anew in the recipe's medium. Discard the source card's layout."
+    ),
+    "new-scene": (
+        "Design a new illustration from the subject, type, and creative brief. Choose a different viewpoint, "
+        "setting and arrangement. If a reference image is supplied, use it for identifying features only. "
+        "Avoid reconstructing any familiar printing's composition. Make the recipe's medium and visual motif "
+        "part of the subject and scene, from the start."
+    ),
+    "interpretive": (
+        "Interpret the card in a new visual metaphor. You can change the viewpoint, setting, narrative moment, "
+        "and literal depiction. Keep cues that tie the image to the named subject or its role. Use any supplied "
+        "image for those cues alone. Use the recipe's medium and visual motif throughout the illustration."
+    ),
+}
 
 _BLEND = {
     "background": "use the secondary style only for the background, keeping the focal subject in the primary style",
@@ -64,6 +90,12 @@ class ArtworkDirection:
     base: str
     parts: tuple[tuple[str, str, str], ...] = ()
     override: str = ""
+    creative_distance: str | None = None
+    deck_style: str = ""
+
+    @property
+    def composition_guidance(self) -> str:
+        return _DISTANCES.get(self.creative_distance, "")
 
     @classmethod
     def from_brief(cls, brief: str) -> "ArtworkDirection":
@@ -77,7 +109,17 @@ class ArtworkDirection:
             recipe = recipe[:match.start()]
         general = [base.strip()] if base.strip() else []
         parts = {}
+        distance = None
+        deck_style = ""
         for line in recipe.splitlines():
+            if line.startswith("Deck style: "):
+                deck_style = line.removeprefix("Deck style: ").strip()
+                continue
+            if line.startswith("Creative distance: "):
+                setting = line.removeprefix("Creative distance: ")
+                if setting in _DISTANCES:
+                    distance = setting
+                    continue
             match = _RECIPE_LINE.fullmatch(line)
             if match:
                 label, identifier, text = match.groups()
@@ -86,7 +128,7 @@ class ArtworkDirection:
                     parts[key] = (label, identifier or "", text)
             elif line.strip():
                 general.append(line.strip())
-        return cls("\n".join(general), tuple(parts.values()), override)
+        return cls("\n".join(general), tuple(parts.values()), override, distance, deck_style)
 
     @property
     def borderless(self) -> bool:
@@ -132,6 +174,8 @@ class ArtworkDirection:
         notes = []
         if include_base and self.base:
             notes.append(self.base)
+        if include_base and self.deck_style and (not groups or "Illustration" in groups):
+            notes.append("Deck style: " + self.deck_style)
         for label, _, text in self.parts:
             if groups and label not in groups:
                 continue

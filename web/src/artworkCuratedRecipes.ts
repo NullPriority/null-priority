@@ -1,6 +1,7 @@
 import { artworkEffects, artworkStartingRecipes, artworkTemplates, defaultArtworkEffect, type ArtworkRecipe } from "./artworkTemplates.ts";
 
 import { artworkDesignCollections, artworkDesignRecipes } from "./artworkPreviewRecipes.ts";
+import { artworkRecipeDeckStyles, artworkRecipeTitles } from "./artworkRecipeEditorial.ts";
 
 const originalRecipeFamilies = ["Painted scenes", "Printmaking", "Crafted objects", "Graphic editions", "Overframe"] as const;
 export const recipeFamilies = [...artworkDesignCollections, ...originalRecipeFamilies] as const;
@@ -122,8 +123,23 @@ export const selectableArtworkRecipes = [
 ].map(preset => {
   const id = "id" in preset ? preset.id : normalizeRecipeSearch(preset.name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const card = "card" in preset ? preset.card : exampleCards[id] ?? "Thalia, Guardian of Thraben";
+  const legacyName = preset.name;
+  const name = artworkRecipeTitles[id] ?? legacyName;
+  const { medium, palette, frame, panel } = preset.recipe.choices;
+  const describe = (...ids: (string | undefined)[]) => ids.flatMap(id => id ? ingredientTitles.get(id) ?? [] : []).join(" · ");
+  const art = describe(medium, palette);
+  const layout = describe(frame, panel);
+  const deckStyle = artworkRecipeDeckStyles[id];
   const ingredientIds = [...Object.values(preset.recipe.choices), ...artworkEffects(preset.recipe).map(effect => effect.id)];
-  const searchText = normalizeRecipeSearch([preset.name, preset.family, card,
+  const searchText = normalizeRecipeSearch([name, legacyName, preset.family, card,
     ...ingredientIds.map(ingredientId => ingredientTitles.get(ingredientId))].join(" "));
-  return { ...preset, id, card, caption: "caption" in preset ? preset.caption : undefined, searchText };
+  const recipe: ArtworkRecipe = { ...preset.recipe, creativeDistance: "new-scene", ...(deckStyle ? { deckStyle } : {}) };
+  return { ...preset, name, legacyName, recipe, id, card, art, layout,
+    caption: "caption" in preset ? preset.caption : undefined, searchText };
 });
+
+export function findArtworkPreset(value?: string) {
+  if (!value) return undefined;
+  return selectableArtworkRecipes.find(preset =>
+    preset.id === value || preset.legacyName === value || preset.name === value);
+}

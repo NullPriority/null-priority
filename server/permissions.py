@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 PERMISSIONS = {
     "admin.manage_roles": ("Manage roles and grants", False),
+    "artwork.manage_templates": ("Manage and publish artwork template previews", False),
     "account.read": ("Find user accounts", False),
     "account.credentials": ("Rotate account credentials and revoke sessions", False),
     "account.delete": ("Delete user accounts", False),

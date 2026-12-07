@@ -119,7 +119,8 @@ def render_layered_card(
         +
         "Continue subdued background material behind the reading zones. With an attached printing, use its visual "
         "cues without copying its frame or text. "
-        f"Subject: {subject}\nIllustration direction: {art_notes}\nQuiet artwork for reading areas: {reading_areas}\nCard notes: {notes}"
+        f"{direction.composition_guidance}\nSubject: {subject}\nIllustration direction: {art_notes}"
+        f"\nQuiet artwork for reading areas: {reading_areas}\nCard notes: {notes}"
     )
     art_raw = edit(image=original, prompt=art_prompt) if original is not None else render(prompt=art_prompt)
     illustration = _image_layer(art_raw, needs_alpha=False)

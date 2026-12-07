@@ -2,8 +2,14 @@ import { useEffect, useState } from "react";
 import { api, request, type DeckPrinting, type DeckPrintingPage } from "./api";
 import { DeckPrintingGallery } from "./DeckPrintingGallery";
 import { cardImageUrl } from "./CardSurface";
+import { selectedImage, type ArtworkCard, type ArtworkRevision } from "./deckArtworkWorkspace";
 
-export type StudioBaseChoice = { printing?: DeckPrinting; upload?: string; usePrinting?: boolean };
+type StudioBaseChoice = {
+  printing?: DeckPrinting;
+  upload?: string;
+  useAppliedArtwork?: boolean;
+  omitReference?: boolean;
+};
 export type ArtworkInputPrinting = Pick<DeckPrinting, "scryfall_id" | "set_code" | "collector_number" | "language">;
 
 export function artworkInputPrinting(printing?: DeckPrinting): ArtworkInputPrinting | undefined {
@@ -18,7 +24,7 @@ export function studioPrintingSource(name: string, oracle: string, face: number,
     { allowDefault: false });
 }
 
-export function useStudioSource(existing?: string) {
+function useStudioSource(existing?: string) {
   const [source, setSource] = useState<{ path: string; src: string }>();
   useEffect(() => {
     if (!existing) return;
@@ -31,6 +37,59 @@ export function useStudioSource(existing?: string) {
   return source?.path === existing ? source?.src : undefined;
 }
 
+export function useStudioBaseSource({ path, oracle, face, card, selected, readPng }: {
+  path: string; oracle: string; face: number; card?: ArtworkCard; selected?: ArtworkRevision;
+  readPng: (file: File) => Promise<string>;
+}) {
+  const [choices, setChoices] = useState<Record<string, StudioBaseChoice>>({});
+  const key = oracle + "/" + face;
+  const choice = choices[key];
+  const name = card?.faces[face] || card?.name;
+  const printing = choice?.printing ?? card?.printing;
+  const revision = selected?.faces.some(row => row.oracle === oracle && row.face === face) ? selected.id : undefined;
+  const appliedPath = revision && choice?.useAppliedArtwork ? path + selectedImage(revision, oracle, face) : undefined;
+  const appliedSource = useStudioSource(appliedPath);
+  const printingSource = name && studioPrintingSource(name, oracle, face, printing);
+  const hasExplicitBase = Boolean(choice?.upload || choice?.printing || appliedPath);
+  const useReference = !choice?.omitReference;
+
+  function setChoice(next?: StudioBaseChoice) {
+    setChoices(current => {
+      if (next) return { ...current, [key]: next };
+      const remaining = { ...current };
+      delete remaining[key];
+      return remaining;
+    });
+  }
+
+  async function readReference() {
+    if (choice?.upload) return choice.upload;
+    if (appliedPath) return (await request<{ png: string }>(appliedPath)).png;
+    const url = name && studioPrintingSource(name, oracle, face, printing, "png");
+    if (!url) throw new Error("Choose a source image first.");
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (!response.ok) throw new Error("Couldn’t load this source.");
+    const blob = await response.blob();
+    return readPng(new File([blob], "artwork-reference.png", { type: blob.type || "image/png" }));
+  }
+
+  const explicitPrinting = artworkInputPrinting(choice?.printing);
+  const generationInput = !useReference ? {} : choice?.upload ? { source_png: choice.upload }
+    : explicitPrinting ? { source_printing: explicitPrinting }
+    : appliedPath ? { source_revision: revision } : { use_original_printing: true };
+  return {
+    printing, hasExplicitBase, useReference, generationInput, readReference,
+    image: choice?.upload ? "data:image/png;base64," + choice.upload : appliedPath ? appliedSource : printingSource,
+    label: choice?.upload ? "Uploaded base" : appliedPath ? "Current custom artwork"
+      : choice?.printing ? "Base printing" : "Original printing",
+    choosePrinting: (value?: DeckPrinting) => setChoice(value ? { printing: value } : undefined),
+    chooseUpload: async (file: File) => setChoice({ upload: await readPng(file) }),
+    useApplied: revision && !appliedPath ? () => setChoice({ useAppliedArtwork: true }) : undefined,
+    reset: hasExplicitBase ? () => setChoice() : undefined,
+    setUseReference: (enabled: boolean) => setChoice({ ...choice, omitReference: !enabled }),
+  };
+}
+
 export function ArtworkSourceImage({ src, name, label = "Source artwork" }: { src?: string; name: string; label?: string }) {
   const [failed, setFailed] = useState<string>();
   return <div>
@@ -41,10 +100,10 @@ export function ArtworkSourceImage({ src, name, label = "Source artwork" }: { sr
   </div>;
 }
 
-export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy = false, onChoose, onUpload, onReset,
+export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy = false, onChoose, onUpload, onUseApplied, onReset,
   baseInput, face, tokenOracleId, onDismiss }: {
   name: string; oracle: string; printing?: DeckPrinting; allowUpload?: boolean; busy?: boolean;
-  onChoose: (printing: DeckPrinting | undefined) => void; onUpload?: (file: File) => void; onReset?: () => void;
+  onChoose: (printing: DeckPrinting | undefined) => void; onUpload?: (file: File) => void; onUseApplied?: () => void; onReset?: () => void;
   baseInput?: boolean; face?: number; tokenOracleId?: string; onDismiss?: () => void;
 }) {
   const [started, setStarted] = useState(false);
@@ -81,6 +140,7 @@ export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy 
         event.currentTarget.value = "";
       }} />
     </label>}
-    {onReset && <button type="button" className="quiet-button" disabled={busy} onClick={onReset}>Use card’s current artwork</button>}
+    {onUseApplied && <button type="button" className="quiet-button" disabled={busy} onClick={onUseApplied}>Use applied artwork</button>}
+    {onReset && <button type="button" className="quiet-button" disabled={busy} onClick={onReset}>Use saved printing</button>}
   </div>;
 }

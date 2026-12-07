@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
 import unittest
+from unittest.mock import patch
 from typing import Any, Iterable, Mapping, Sequence
 
 
@@ -634,6 +635,7 @@ def describe(manifest: Mapping) -> dict:
     return dict(sorted(result.items()))
 
 
+@patch.dict(os.environ, {"QUORUNE_ARTWORK_PROVIDER": "off"})
 def run_modules(
     modules: Sequence[str],
     *,

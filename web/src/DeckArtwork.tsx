@@ -4,11 +4,11 @@ import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkDirectionEditor, ThemeBriefFields, themeWithinLimit } from "./ArtworkDirectionEditor";
 import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
-import { ArtworkBaseControls, ArtworkSourceImage, studioPrintingSource, useStudioSource, type StudioBaseChoice } from "./ArtworkBaseSource";
+import { ArtworkBaseControls, ArtworkSourceImage, useStudioBaseSource } from "./ArtworkBaseSource";
 import { ArtworkRailWorkbench } from "./ArtworkRailWorkbench";
 import { artworkSubmissionId, submitArtworkGeneration, transientArtworkError } from "./artworkGeneration";
 import { ArtworkDeckRun, ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
-import { artworkUsesIntegratedLettering, combineArtworkBrief, defaultArtworkEffect, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
 import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
@@ -165,7 +165,6 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const [unapplied, setUnapplied] = useState(0);
   const [runRecipe, setRunRecipe] = useState({ brief: "", name: "Studio recipe" });
   const [deckRunDraft, setDeckRunDraft] = useState<{ oracle: string; face: number; candidate: string }>();
-  const [baseChoices, setBaseChoices] = useState<Record<string, StudioBaseChoice>>({});
   const [unavailable, setUnavailable] = useState(false);
   const summary = useRef<HTMLHeadingElement>(null);
   const [theme, setTheme] = useState("");
@@ -177,7 +176,6 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const [file, setFile] = useState<File>();
   const [fitImportToTrim, setFitImportToTrim] = useState(true);
   const [chosenKind, setKind] = useState<ArtworkInput>();
-  const [useOriginalPrinting, setUseOriginalPrinting] = useState(true);
   const [layered, setLayered] = useState(false);
   const [proofCandidate, setProofCandidate] = useState<string>();
   const input = chosenKind ?? (data?.full_card_generation_available ? "full_card" : "illustration");
@@ -365,16 +363,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const layeredGeneration = canLayer && layered;
   const candidates = data?.candidates.filter((row) => row.oracle === oracle && row.face === face) ?? [];
   const selected = data?.revisions.find((row) => row.id === data.selected_revision);
-  const studioBase = baseChoices[faceKey];
-  const retained = selected?.faces.some((row) => row.oracle === oracle && row.face === face) ? selected?.id : undefined;
-  const originalPrinting = studioBase?.printing ?? card?.printing;
-  const retainedPath = retained && !studioBase?.upload && !studioBase?.usePrinting
-    ? path + selectedImage(retained, oracle, face) : undefined;
-  const retainedSource = useStudioSource(retainedPath);
-  const originalSource = card && studioPrintingSource(card.faces[face] || card.name, oracle, face, originalPrinting);
-  const sourceImage = studioBase?.upload ? "data:image/png;base64," + studioBase.upload : retainedPath ? retainedSource : originalSource;
-  const sourceLabel = studioBase?.upload ? "Uploaded base" : retainedPath ? "Current custom artwork"
-    : studioBase?.printing ? "Base printing" : "Original printing";
+  const base = useStudioBaseSource({ path, oracle, face, card, selected, readPng: readIllustration });
   const recipeBrief = combineArtworkBrief("", recipe);
   const faceTypes = (data?.cards ?? []).flatMap((row) => row.type_lines ?? []).map(value => value.split("—",1)[0].toLowerCase().split(/\s+/));
   const counts = {
@@ -412,26 +401,8 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   }
 
   function useIngredient(ingredient: RecipeIngredient) {
-    setRecipe(current => {
-      const ingredients = [...(current.ingredients ?? []).filter(item => item.id !== ingredient.id), ingredient];
-      if (ingredient.category === "overlap") {
-        const existing = current.effects ?? (current.choices.overlap ? [defaultArtworkEffect(current.choices.overlap)] : []);
-        return { ...current, ingredients,
-          effects: [...existing.filter(item => item.id !== ingredient.id), defaultArtworkEffect(ingredient.id)].slice(-3) };
-      }
-      return { ...current, ingredients, choices: { ...current.choices, [ingredient.category]: ingredient.id } };
-    });
+    setRecipe(current => applyArtworkIngredient(current, ingredient));
     setPrompt("");
-  }
-
-  async function referenceArtworkPng() {
-    if (studioBase?.upload) return studioBase.upload;
-    const source = retainedSource || (card && studioPrintingSource(card.faces[face] || card.name, oracle, face, originalPrinting, "png"));
-    if (!source) throw new Error("Choose a source image first.");
-    const response = await fetch(source, { credentials: "same-origin" });
-    if (!response.ok) throw new Error("Couldn’t load this source.");
-    const blob = await response.blob();
-    return readIllustration(new File([blob], "artwork-reference.png", { type: blob.type || "image/png" }));
   }
 
   function label(value: Face): string {
@@ -900,8 +871,8 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
         <div className="artwork-studio-comparison" aria-label="Original and alternate artwork" ref={comparisonTarget} tabIndex={-1}>
           {!compareToOriginal ? <ArtworkBeforeImage key={preview.key} name={preview.card.name} immediate={guidedBefore?.src}
             path={preview.candidate ? path + "/candidates/" + preview.candidate + "/before" : undefined} /> :
-          (studioBase || retainedPath) && preview.oracle === oracle && preview.face === face
-            ? <ArtworkSourceImage src={sourceImage} name={preview.card.name} label={sourceLabel} /> :
+          base.hasExplicitBase && preview.oracle === oracle && preview.face === face
+            ? <ArtworkSourceImage src={base.image} name={preview.card.name} label={base.label} /> :
           <OriginalCardPrinting key={preview.oracle + "/" + preview.face}
             name={preview.card.name} face={preview.face} oracle={preview.oracle}
             printing={data?.cards.find((choice) => choice.oracle === preview.oracle)?.printing} />}
@@ -1113,7 +1084,8 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
       {studioPage === "cards" && <ArtworkRailWorkbench key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
-          ingredients={library.data.ingredients} onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}
+          ingredients={library.data.ingredients} saveIngredient={library.saveIngredient}
+          onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}
           onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}
           refresh={async () => updateWorkspace(await request<ArtworkWorkspace>(path, { cache: "no-store" }))}
           onRecipe={(brief, name) => setRunRecipe({ brief, name })}
@@ -1169,18 +1141,12 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           </label>}
         </div>}
         {card && !overartImport && <ArtworkBaseControls key={"base/" + oracle} name={card.name} oracle={oracle}
-          printing={originalPrinting} allowUpload={printingReferenceAvailable} busy={busy}
-          onChoose={(printing) => setBaseChoices(current => ({ ...current, [faceKey]: { printing, usePrinting: true } }))}
-          onUpload={(upload) => void run(async () => {
-            const png = await readIllustration(upload);
-            setBaseChoices(current => ({ ...current, [faceKey]: { upload: png } }));
-          }, false)}
-          onReset={studioBase ? () => setBaseChoices(current => {
-            const next = { ...current }; delete next[faceKey]; return next;
-          }) : undefined} />}
+          printing={base.printing} allowUpload={printingReferenceAvailable} busy={busy}
+          onChoose={base.choosePrinting} onUpload={file => void run(() => base.chooseUpload(file), false)}
+          onUseApplied={printingReferenceAvailable ? base.useApplied : undefined} onReset={base.reset} />}
         {!preview && card && !overartImport && <div className="artwork-studio-comparison artwork-empty-comparison"
           aria-label="Source and draft">
-          <ArtworkSourceImage src={sourceImage} name={card.name} label={sourceLabel} />
+          <ArtworkSourceImage src={base.image} name={card.name} label={base.label} />
           <div><strong>Draft artwork</strong><div className="artwork-studio-original artwork-studio-original-unavailable">
             {generating ? "Rendering the new draft…" : "Choose a recipe and generate a draft."}
           </div></div>
@@ -1268,7 +1234,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
             }} placeholder="A line of lore, printed separately from the rules." />
         </label>}
         {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
-          canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
+          saveIngredient={library.saveIngredient} onApplyIngredient={useIngredient} canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
           setRecipe(value);
           setPrompt("");
         }} onSelectPreset={(value) => {
@@ -1287,21 +1253,14 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
               ...(kind === "full_card" && flavorDrafts[faceKey]?.trim() ? { flavor_text: flavorDrafts[faceKey].trim() } : {}),
               ...(generationDirection !== data.theme ? { art_direction: generationDirection } : {}),
               ...(layeredGeneration ? { layered: true } : {}),
-              ...(kind === "full_card" && useOriginalPrinting && printingReferenceAvailable
-                ? studioBase?.upload ? { source_png: studioBase.upload }
-                : studioBase?.printing ? { source_printing: {
-                    set_code: studioBase.printing.set_code, collector_number: studioBase.printing.collector_number,
-                    language: studioBase.printing.language, scryfall_id: studioBase.printing.scryfall_id,
-                  } }
-                : retainedPath ? { source_revision: retained }
-                : { use_original_printing: true } : {}),
+              ...(kind === "full_card" && printingReferenceAvailable ? base.generationInput : {}),
             })}>
             {codexProvider ? "Generate with Codex" : "Generate with API credits"}
           </button>}
           {generating && <span role="status">Rendering draft…</span>}
         </div>
         {!overartImport && <ArtworkRecipeShelf library={library} brief={recipeBrief} onUse={useStudioRecipe}
-          onIngredient={useIngredient} readPng={readIllustration} referencePng={referenceArtworkPng}
+          onIngredient={useIngredient} readPng={readIllustration} referencePng={base.readReference}
           allowAnalysis={Boolean(data.style_analysis_available)}
           allowQueue={Boolean(printingReferenceAvailable && generationAvailable)}
           sample={previewCandidate?.approved ? previewCandidate.id : undefined} counts={counts} disabled={busy} />}
@@ -1358,9 +1317,9 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           Fit PNG to 63 × 88 mm with outside margins when needed
         </label>}
         {kind === "full_card" && printingReferenceAvailable && <label className="deck-artwork-check">
-          <input type="checkbox" checked={useOriginalPrinting} disabled={busy}
-            onChange={(event) => setUseOriginalPrinting(event.target.checked)} />
-          Use the original MTG printing as the image reference
+          <input type="checkbox" checked={base.useReference} disabled={busy}
+            onChange={(event) => base.setUseReference(event.target.checked)} />
+          Use the base image as a reference
         </label>}
         {canLayer && generationAvailable && <label className="deck-artwork-check">
           <input type="checkbox" checked={layered} disabled={busy} onChange={(event) => setLayered(event.target.checked)} />

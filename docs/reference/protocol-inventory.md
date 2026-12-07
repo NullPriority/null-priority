@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "e3542916dfb8ebca503ce1a8503ca035b90426aa1973e671a3c030b920158356"
+verified: "2479ce01fdda62da76391be5a7059ca84fa80b4ab8b6cbd008d2abac5e965e14"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b574f8`
+Source fingerprint: `867f4f4e4b094459f22200fb2f67858a95590f2ef859fc968b4b05dfa9f6f1ed`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `214`
+- HTTP operations: `221`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -32,12 +32,19 @@ Source fingerprint: `8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b
 | `GET` | `/api/v1/admin` | `administration_api_v1_admin_get` |
 | `GET` | `/api/v1/admin/accounts/{account_id}/grants` | `read_grants_api_v1_admin_accounts__account_id__grants_get` |
 | `POST` | `/api/v1/admin/accounts/{account_id}/{action}` | `administer_account_api_v1_admin_accounts__account_id___action__post` |
+| `GET` | `/api/v1/admin/artwork/templates` | `list_managed_templates_api_v1_admin_artwork_templates_get` |
+| `PUT` | `/api/v1/admin/artwork/templates/{template}` | `save_template_api_v1_admin_artwork_templates__template__put` |
+| `POST` | `/api/v1/admin/artwork/templates/{template}/approve` | `approve_template_api_v1_admin_artwork_templates__template__approve_post` |
+| `PUT` | `/api/v1/admin/artwork/templates/{template}/draft` | `replace_draft_api_v1_admin_artwork_templates__template__draft_put` |
+| `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}` | `draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get` |
 | `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |
 | `GET` | `/api/v1/admin/matches` | `matches_api_v1_admin_matches_get` |
 | `GET` | `/api/v1/admin/matches/{game_id}` | `read_match_api_v1_admin_matches__game_id__get` |
 | `DELETE` | `/api/v1/admin/roles/{role_id}` | `remove_role_api_v1_admin_roles__role_id__delete` |
 | `PUT` | `/api/v1/admin/roles/{role_id}` | `edit_role_api_v1_admin_roles__role_id__put` |
 | `GET` | `/api/v1/ai-games` | `ai_games_api_v1_ai_games_get` |
+| `GET` | `/api/v1/artwork/templates` | `list_public_templates_api_v1_artwork_templates_get` |
+| `GET` | `/api/v1/artwork/templates/{template}/{digest}.png` | `public_preview_api_v1_artwork_templates__template___digest__png_get` |
 | `GET` | `/api/v1/auth/discord/callback` | `complete_discord_sign_in_api_v1_auth_discord_callback_get` |
 | `POST` | `/api/v1/auth/discord/start` | `begin_discord_sign_in_api_v1_auth_discord_start_post` |
 | `POST` | `/api/v1/auth/logout` | `sign_out_api_v1_auth_logout_post` |

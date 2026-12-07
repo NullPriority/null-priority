@@ -69,6 +69,7 @@
 .public-artwork-detail img { width: 100%; max-height: 78dvh; object-fit: contain; object-position: top; }
 .public-artwork-detail dl div { display: grid; grid-template-columns: 6.25rem minmax(0,1fr); gap: .35rem; padding-block: .3rem; border-top: 1px solid var(--gallery-rule); }
 .public-artwork-detail dd { margin: 0; }
+.public-artwork-detail .artwork-gallery-style-summary { margin-block: .8rem; }
 @media (max-width: 37rem) {
   .public-artwork-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .public-artwork-detail { grid-template-columns: minmax(0,1fr); }

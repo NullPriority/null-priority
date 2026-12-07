@@ -21,7 +21,8 @@ from quorune.carddb import PrintedCardFace, build_card_database
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckEntry
 from scripts.build_test_database import build_fixture_database
-from server.deck_artwork import ArtworkCarry, ArtworkDeck
+from server.artwork_template_management import register_artwork_template_management
+from server.deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkStore
 from server.deck_artwork_media import clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
@@ -491,3 +492,68 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         next_artwork = self.owner.get(self.private.replace(self.id, next_id)).json()
         self.assertIsNotNone(next_artwork["selected_revision"])
         self.assertIsNone(next_artwork["publication"]["shared_revision"])
+
+
+class GalleryArtworkReviewTests(unittest.TestCase):
+    def test_public_gallery_keeps_last_approval_while_an_individual_draft_changes(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        store = ServerStore(root / "server.sqlite3")
+        artwork = ArtworkStore(root / "artwork.sqlite3")
+        manager, manager_key = store.create_guest("Template manager")
+        _, guest_key = store.create_guest("Gallery viewer")
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
+                "a" * 32, "Template management", '["artwork.manage_templates"]',
+            ))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
+                       (manager["guest_id"], "a" * 32))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store)
+        register_artwork_template_management(app, artwork)
+        client = self.enterContext(TestClient(app))
+        admin = "/api/v1/admin/artwork/templates"
+        public = "/api/v1/artwork/templates"
+        template = "optical-spell-diagram"
+        path = admin + "/" + template
+        auth = {"Authorization": "Bearer " + manager_key}
+        viewer = {"Authorization": "Bearer " + guest_key}
+        self.assertEqual(403, client.get(admin, headers=viewer).status_code)
+        body = {"version": 0, "name": "Prismatic Ink Wash", "direction": "Blue and amber washes.",
+                "creative_distance": "new-scene"}
+        saved = client.put(path, headers=auth, json=body)
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.assertEqual(409, client.put(path, headers=auth, json=body).status_code)
+        self.assertEqual("Prismatic Ink Wash", client.get(public).json()["templates"][0]["settings"]["name"])
+
+        def upload(color):
+            png = _png(color, 63, 88)
+            response = client.put(path + "/draft", headers=auth, json={
+                "version": 1, "png": base64.b64encode(png).decode(),
+            })
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["draft"], clean_artwork_png(png)
+
+        def approve(digest, reviewed=True):
+            return client.post(path + "/approve", headers=auth, json={
+                "version": 1, "digest": digest, "reviewed": reviewed,
+            })
+
+        first, first_png = upload(b"\x13\x2c\x49")
+        first_url = public + "/" + template + "/" + first + ".png"
+        self.assertEqual(404, client.get(first_url).status_code)
+        self.assertEqual(403, client.get(path + "/draft/" + first, headers=viewer).status_code)
+        private = client.get(path + "/draft/" + first, headers=auth)
+        self.assertEqual(first_png, base64.b64decode(private.json()["png"]))
+        self.assertEqual(422, approve(first, reviewed=False).status_code)
+        self.assertEqual(200, approve(first).status_code)
+        self.assertEqual(first_png, client.get(first_url).content)
+
+        second, second_png = upload(b"\x5a\x7a\x22")
+        second_url = public + "/" + template + "/" + second + ".png"
+        self.assertEqual(404, client.get(second_url).status_code)
+        self.assertEqual(409, approve(first).status_code)
+        self.assertEqual(first, client.get(public).json()["templates"][0]["published"])
+        self.assertEqual(200, approve(second).status_code)
+        self.assertEqual(second_png, client.get(second_url).content)
+        self.assertEqual(second, client.get(public).json()["templates"][0]["published"])
+        self.assertEqual(first_png, client.get(first_url).content)

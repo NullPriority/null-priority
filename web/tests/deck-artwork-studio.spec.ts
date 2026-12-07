@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { findArtworkPreset, normalizeRecipeSearch, selectableArtworkRecipes } from "../src/artworkCuratedRecipes";
+import { applyArtworkIngredient, artworkCreativeDistances, artworkEffects, combineArtworkBrief, readArtworkRecipe, selectArtworkIngredient } from "../src/artworkTemplates";
 
 const thalia = { oracle: "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee", name: "Thalia, Guardian of Thraben" };
 const vivi = { oracle: "0452be2a-e97a-4269-a9e3-b616265ecb2e", name: "Vivi Ornitier" };
@@ -109,7 +111,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(preset.locator("option")).toHaveCount(10);
   await search.fill("doppelganger");
   await expect(preset.locator("option")).toHaveCount(2);
-  await preset.selectOption({ label: "Negative-Space Doppelgänger" });
+  await preset.selectOption({ label: "Two-Tone Silhouettes" });
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("negative-space-doppelganger-medium");
   await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("bare-inscription");
   await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption("all");
@@ -127,19 +129,41 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await conceptRail.hover();
   await page.mouse.wheel(0, 325);
   await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-  await page.mouse.wheel(0, -500);
+  await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
+    deltaY: -element.scrollWidth, bubbles: true, cancelable: true,
+  })));
   await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBe(0);
   expect(await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
     deltaY: -100, bubbles: true, cancelable: true,
   })))).toBe(true);
-  await conceptShelf.getByRole("button", { name: /Schlieren Current/ }).click();
+  await conceptShelf.getByRole("button", { name: /High-Contrast Wave Photography/ }).click();
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("schlieren-current-medium");
   await expect(studio.getByLabel("Frame ingredient")).toHaveValue("borderless");
 
   await collections.selectOption("all");
+  await search.fill("Optical Spell Diagram");
+  await preset.selectOption({ label: "Prismatic Ink Wash" });
+  await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("bare-inscription");
+  const distance = studio.getByRole("slider", { name: "Creative distance" });
+  const useReference = studio.getByLabel("Use the base image as a reference");
+  await expect(distance).toHaveAttribute("aria-valuetext", "New scene");
+  await expect(studio.getByLabel("Starting template")).toContainText("Prismatic Ink Wash");
+  await expect(studio.getByLabel("Starting template")).toContainText("Ink blue, cyan and warm amber");
+  await expect(useReference).toBeChecked();
+  await distance.press("Home");
+  await expect(distance).toHaveAttribute("aria-valuetext", "Restyle");
+  await expect(useReference).toBeChecked();
+  await useReference.uncheck();
+  await card.selectOption(vivi.oracle);
+  await expect(useReference).toBeChecked();
+  await card.selectOption(thalia.oracle);
+  await expect(useReference).not.toBeChecked();
+  await useReference.check();
+  await expect(studio.getByLabel("Illustration ingredient").locator("option[value=infrared-familiar-medium]")).toHaveCount(0);
+
   await search.fill("vivi thermal");
   await expect(preset.locator("option")).toHaveCount(2);
-  await preset.selectOption({ label: "Infrared Familiar" });
+  await preset.selectOption({ label: "Thermal Photography" });
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("infrared-familiar-medium");
   await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("negative-space");
   await expect(studio.getByRole("group", { name: "A rising heat plume clears the top visual boundary" })
@@ -164,7 +188,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
     }));
   })).toBe(true);
   await materialRail.evaluate(element => { element.scrollLeft = 0; });
-  const wovenPreview = previewShelf.getByRole("button", { name: /Woven Battle Standard/ });
+  const wovenPreview = previewShelf.getByRole("button", { name: /Indigo Tapestry/ });
   await expect(wovenPreview.getByRole("img")).toBeVisible();
   await wovenPreview.hover();
   await expect(page.locator(".artwork-template-hover")).toBeVisible();
@@ -177,7 +201,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   });
 
   await collections.selectOption("all");
-  await preset.selectOption({ label: "Spell in two inks" });
+  await preset.selectOption({ label: "Two-Ink Beam Lithograph" });
   await expect(studio.getByRole("list", { name: "Recipe templates" }).getByRole("listitem")).toHaveCount(9);
   await studio.getByRole("button", { name: "Clear recipe", exact: true }).click();
   await studio.getByLabel("Illustration ingredient").selectOption("ink-and-ember");
@@ -185,17 +209,17 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const addEffect = studio.getByLabel("Add overart effect");
   await addEffect.selectOption("sword-weave");
   await addEffect.selectOption("soft-fog");
-  const sword = studio.getByRole("group", { name: "Sword through the frame", exact: true });
+  const sword = studio.getByRole("group", { name: "Continuous edge across the frame", exact: true });
   await sword.getByLabel("Depth").selectOption("front");
   await sword.getByLabel("Strength").selectOption("bold");
   await sword.getByLabel("Placement").selectOption("left");
   await studio.getByLabel("Alternate display name (optional)").fill(subject);
   await card.selectOption(vivi.oracle);
   await expect(studio.getByLabel("Alternate display name (optional)")).toHaveValue("");
-  await expect(studio.getByRole("list", { name: "Recipe templates" })).toContainText("Sword through the frame");
+  await expect(studio.getByRole("list", { name: "Recipe templates" })).toContainText("Continuous edge across the frame");
   await card.selectOption(thalia.oracle);
   await expect(studio.getByLabel("Alternate display name (optional)")).toHaveValue(subject);
-  await studio.getByLabel("Use the original MTG printing as the image reference").check();
+  await studio.getByLabel("Use the base image as a reference").check();
   await studio.getByLabel("Generate individual layers and a finished draft", { exact: false }).check();
   await expect(studio.getByLabel("Source and draft").getByRole("img")).toHaveAttribute("src", /edition=dka&collector=24/);
   await studio.getByRole("button", { name: "Generate with Codex", exact: true }).click();
@@ -240,6 +264,45 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
 });
 
+test("built-in recipes round-trip at every creative distance", () => {
+  for (const template of selectableArtworkRecipes) {
+    expect(template.recipe.creativeDistance, template.name).toBe("new-scene");
+    expect(template.searchText, template.name).toContain(normalizeRecipeSearch(template.legacyName));
+    expect(template.art, template.name).not.toBe("");
+    expect(template.layout, template.name).not.toBe("");
+    for (const distance of artworkCreativeDistances) {
+      const recipe = { ...template.recipe, creativeDistance: distance.id };
+      const brief = combineArtworkBrief("", recipe);
+      const restored = readArtworkRecipe(brief);
+      expect(restored.creativeDistance, template.name).toBe(distance.id);
+      expect(artworkEffects(restored), template.name).toEqual(artworkEffects(recipe));
+      expect(combineArtworkBrief("", restored), template.name).toBe(brief);
+    }
+  }
+});
+
+test("recipe edits replace preset guidance and poster palettes carry no sample mana", () => {
+  const preset = findArtworkPreset("optical-spell-diagram")!;
+  expect(combineArtworkBrief("", preset.recipe)).toContain("Deck style:");
+  const edited = selectArtworkIngredient(preset.recipe, "panel", "smoked-glass");
+  const brief = combineArtworkBrief("", edited);
+  expect(brief).not.toContain("Deck style:");
+  expect(brief).toContain("Rules panel [smoked-glass]");
+  expect(readArtworkRecipe(brief).choices.panel).toBe("smoked-glass");
+
+  const custom = applyArtworkIngredient(preset.recipe, {
+    id: "user-" + "a".repeat(32), name: "Warm mono", category: "palette", direction: "Use burnt umber and pale buff.",
+  });
+  const customBrief = combineArtworkBrief("", custom);
+  expect(customBrief).toContain("Use burnt umber and pale buff.");
+  expect(customBrief).not.toContain("Deck style:");
+  expect(customBrief.split("\n").find(line => line.startsWith("Palette ["))).not.toContain("warm amber");
+  for (const poster of selectableArtworkRecipes.filter(item => item.family === "Poster editions")) {
+    const palette = combineArtworkBrief("", poster.recipe).split("\n").find(line => line.startsWith("Palette ["));
+    expect(palette).not.toMatch(/mana (?:pip|symbol)|casting symbol/i);
+  }
+});
+
 test("the public template gallery works without signing in", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Artwork gallery", exact: true }).click();
@@ -249,8 +312,8 @@ test("the public template gallery works without signing in", async ({ page }) =>
   await page.goto("/artwork/templates/?collection=Inscribed+legends");
   await expect(page.getByRole("heading", { name: "Artwork template gallery" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Inscribed legends" }).getByRole("img")).toHaveCount(20);
-  await page.getByRole("button", { name: "View Apprentice Stair" }).click();
-  const dialog = page.getByRole("dialog", { name: "Apprentice Stair" });
+  await page.getByRole("button", { name: "View Ochre Guild Lithograph" }).click();
+  const dialog = page.getByRole("dialog", { name: "Ochre Guild Lithograph" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("img")).toHaveJSProperty("complete", true);
   await expect(dialog.getByText("Print on stair risers")).toBeVisible();
@@ -274,7 +337,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
     { ...extra[3], type_lines: ["Artifact"], boards: ["sideboard"], mana_value: 1 },
     { ...thalia, type_lines: ["Legendary Creature — Human"], boards: ["commander"], mana_value: 2, commander: true },
   ].map(card => ({ ...card, faces: [card.name] }));
-  const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string }>();
+  const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string; use_original_printing?: boolean }>();
   const printingId = "a".repeat(8) + "-0000-0000-0000-000000000000";
   const printing = { scryfall_id: printingId, set_code: "proof", collector_number: "4", language: "en" };
   const originalRevision = "b".repeat(32);
@@ -408,32 +471,38 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const cardSize = rail.getByRole("slider", { name: "Card size" });
   await cardSize.fill("275");
   await expect(rail.locator(".workbench-card-image").first()).toHaveCSS("height", "275px");
-  await pick.selectOption({ label: "Woven Battle Standard" });
+  await pick.selectOption({ label: "Prismatic Ink Wash" });
+  await studio.getByRole("slider", { name: "Creative distance" }).press("Home");
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
   await rail.getByRole("button", { name: "Select Counterspell" }).click();
-  await expect(pick).toHaveValue("Woven Battle Standard");
+  await expect(pick).toHaveValue("optical-spell-diagram");
   await rail.getByRole("button", { name: "Choose base printing for " + vivi.name }).click();
-  await expect(pick).toHaveValue("Woven Battle Standard");
+  await expect(pick).toHaveValue("optical-spell-diagram");
   const printingDialog = page.getByRole("dialog", { name: "Base printing for " + vivi.name });
   await printingDialog.getByRole("button", { name: /Fixture alternate printing/ }).click();
   await expect(printingDialog).not.toBeVisible();
   await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
-  await pick.selectOption({ label: "Infrared Familiar" });
+  await pick.selectOption({ label: "Thermal Photography" });
   await rail.getByRole("button", { name: "Generate " + vivi.name }).click();
   for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name }).click();
   await expect.poll(() => submissions.size).toBe(5);
   await expect(rail.getByRole("button", { name: "Generate Sol Ring" })).toBeDisabled();
   await expect(studio.getByRole("region", { name: "Renders" }).getByText("2 rendering · 3 queued")).toBeVisible();
-  expect([...submissions.values()].find(task => task.oracle === thalia.oracle)).toMatchObject({ source_revision: originalRevision });
+  const previouslyApplied = [...submissions.values()].find(task => task.oracle === thalia.oracle);
+  expect(previouslyApplied?.use_original_printing).toBe(true);
+  expect(previouslyApplied?.source_revision).toBeUndefined();
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)).toMatchObject({ source_printing: printing });
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.source_revision).toBeUndefined();
-  expect([...submissions.values()].find(task => task.oracle === thalia.oracle)?.art_direction).toContain("woven-battle-standard");
+  expect([...submissions.values()].find(task => task.oracle === thalia.oracle)?.art_direction).toContain("optical-spell-diagram");
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.art_direction).toContain("infrared-familiar");
-  expect([...submissions.values()].find(task => task.oracle === extra[0].oracle)?.art_direction).toContain("infrared-familiar");
+  const independentDraft = [...submissions.values()].find(task => task.oracle === extra[0].oracle);
+  expect(independentDraft?.art_direction).toContain("Creative distance: new-scene");
+  expect(independentDraft?.use_original_printing).toBe(true);
+  expect(independentDraft?.art_direction).toContain("infrared-familiar");
   await studio.getByRole("button", { name: "Return to Studio proof" }).click();
   await expect(page).toHaveURL(new RegExp(deckId + "$"));
   await page.goto(url);
-  await expect(pick).toHaveValue("Infrared Familiar");
+  await expect(pick).toHaveValue("infrared-familiar");
   await expect(cardSize).toHaveValue("275");
   await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
   ready = true;
@@ -694,7 +763,7 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
   await expect(rail.locator("img")).toHaveAttribute("src", "data:image/png;base64," + ink);
   corrected = true;
   await expect(again).toBeEnabled();
-  await page.getByRole("combobox", { name: "Recipe preset" }).selectOption({ label: "Halation Reel" });
+  await page.getByRole("combobox", { name: "Recipe preset" }).selectOption({ label: "Tungsten Film" });
   await again.click();
   await expect(correction).toHaveValue("");
   await rail.getByRole("button", { name: "Generate with selected recipe" }).click();
