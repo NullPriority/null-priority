@@ -327,10 +327,12 @@ or ingredient. Choose **All templates** under **Preview collection** to browse
 the complete image gallery. Hover over a collection shelf and scroll to move
 sideways through its cards. **Artwork gallery** in the main navigation opens
 the public gallery. Visitors can also open it from the sign-in page or directly
-at `/artwork/templates/`. **Inscribed legends** combines
+at `/artwork/templates/`. Null Priority Local also serves the public
+showcase at `/proxies/artwork-templates/`. **Inscribed legends** combines
 lettering with surfaces such as tapestry, carved stone, or printed banners.
 **Special layouts** shows treatments for forms such as Aftermath, Prototype,
-Spacecraft, and transforming Sagas.
+Spacecraft, and transforming Sagas. **Poster editions** uses hand-cut type,
+open reading areas, and limited print palettes.
 Complete cards with integrated lettering or a structured layout use manual
 review of the printed text and symbols instead of OCR. The comparison shows
 the exact fields, including both parts of a split, Adventure, Room, or flip

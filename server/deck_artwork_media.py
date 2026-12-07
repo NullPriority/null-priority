@@ -128,7 +128,7 @@ def checked_display_name(value: str | None, canonical: str) -> str | None:
 
 _SHARED_PRINTED_LAYOUTS = {"adventure", "split", "flip"}
 _LAYOUT_DIRECTIONS = {
-    "Planeswalker": "Give every loyalty ability its own row with the exact signed cost. Separate passive abilities and use a distinct starting-loyalty marker.",
+    "Planeswalker": "Give every loyalty ability its own row with the exact signed cost. Separate passive abilities. Give starting loyalty its own numeral and omit an explanatory label.",
     "Saga": "Give each chapter a readable band in order. Preserve combined chapter numerals and chapter timing. Put opening text before the chapters.",
     "Level up": "Separate the level-up cost and base stats. Give each level range its own printed abilities and power and toughness.",
     "Class": "Keep the initial effect separate. Show every level number and unlock cost before its associated ability.",
@@ -218,8 +218,23 @@ def portrait_mana_symbols(face: PrintedCardFace) -> str:
     return "".join(part.mana_cost for part in portrait_review_faces(face))
 
 
+def portrait_shared_rules(face: PrintedCardFace) -> tuple[str, ...]:
+    parts = portrait_review_faces(face)
+    if face.layout != "split" or len(parts) < 2:
+        return ()
+    return tuple(line for line in parts[0].rules.splitlines()
+                 if (line == "Fuse" or line.startswith("Fuse ("))
+                 and all(line in part.rules.splitlines() for part in parts[1:]))
+
+
+def _without_shared_rules(text: str, shared: tuple[str, ...]) -> str:
+    return "\n".join(line for line in text.splitlines() if line not in shared)
+
+
 def portrait_rules_symbols(face: PrintedCardFace) -> str:
-    return "".join(match[0] for part in portrait_review_faces(face) for match in _SYMBOL.finditer(part.rules))
+    shared = portrait_shared_rules(face)
+    blocks = [_without_shared_rules(part.rules, shared) for part in portrait_review_faces(face)]
+    return "".join(match[0] for match in _SYMBOL.finditer("\n".join([*blocks, *shared])))
 
 
 def _prose(value: str) -> str:
@@ -483,17 +498,21 @@ def portrait_prompt(
     if layout and face.related and face.layout not in _SHARED_PRINTED_LAYOUTS:
         layout_text += "Separate face reference: " + ", ".join(part.name for part in face.related) + ".\n"
     if integrated_lettering:
-        layout_text += ("Apply the lettering treatment directly to quiet surfaces in the illustration. Keep the exact fields, "
-                        "reading order and section boundaries from the printed layout.\n")
+        layout_text += ("Apply the lettering treatment directly to quiet surfaces in the illustration. Build one expressive "
+                        "display form and set gameplay text in a simpler solid face. Allow broad, quiet shapes around the words. "
+                        "Keep every exact field, reading order and printed section boundary.\n")
     parts = portrait_review_faces(face)
     if len(parts) > 1 and not overframe_title_band:
         fields = []
+        shared = portrait_shared_rules(face)
         for part in parts:
             alias = display_name if part is face else None
             canonical = f"Canonical subtitle: {part.name}\n" if alias else ""
             fields.append(f"Part {part.index + 1}: {alias or part.name}\n{canonical}Mana cost: {part.mana_cost}\n"
-                          f"Type: {part.type_line}\nRules text: {_proxy_rules_text(part, alias)}\n"
+                          f"Type: {part.type_line}\nRules text: {_without_shared_rules(_proxy_rules_text(part, alias), shared)}\n"
                           f"Printed stats: {_stats(part)}")
+        if shared:
+            fields.append("Shared rules: " + "\n".join(shared))
         if flavor_text:
             fields.append(f"Optional flavor, separate from rules: {flavor_text}")
         return design + layout_text + theme_text + "\n\n".join(fields)

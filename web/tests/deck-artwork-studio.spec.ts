@@ -103,7 +103,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(card).toHaveValue(thalia.oracle);
   await studio.getByText("Template library", { exact: false }).click();
   const preset = studio.getByRole("combobox", { name: "Recipe preset", exact: true });
-  await expect(preset.locator("option")).toHaveCount(141);
+  await expect(preset.locator("option")).toHaveCount(161);
   const search = studio.getByLabel("Search recipes", { exact: true });
   await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption({ label: "Graphic spaces" });
   await expect(preset.locator("option")).toHaveCount(10);
@@ -117,9 +117,9 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const collections = studio.getByRole("combobox", { name: "Preview collection", exact: true });
   await collections.selectOption("All templates");
   const gallery = studio.getByLabel("All templates card previews");
-  await expect(gallery.getByRole("img")).toHaveCount(140);
+  await expect(gallery.getByRole("img")).toHaveCount(160);
   expect(await gallery.getByRole("img").evaluateAll(images =>
-    new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(140);
+    new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(160);
   await collections.selectOption("Print and optics");
   const conceptShelf = studio.getByLabel("Print and optics card previews");
   await expect(conceptShelf.getByRole("img")).toHaveCount(9);
@@ -246,9 +246,11 @@ test("the public template gallery works without signing in", async ({ page }) =>
   const dialog = page.getByRole("dialog", { name: "Apprentice Stair" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("img")).toHaveJSProperty("complete", true);
-  await expect(dialog.getByText("Training stair risers")).toBeVisible();
+  await expect(dialog.getByText("Print on stair risers")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.getByRole("combobox", { name: "Collection", exact: true }).selectOption("");
-  await expect(page.locator("figure")).toHaveCount(140);
+  await expect(page.locator("figure")).toHaveCount(160);
+  await page.getByRole("combobox", { name: "Collection", exact: true }).selectOption("Poster editions");
+  await expect(page.getByRole("region", { name: "Poster editions" }).getByRole("img")).toHaveCount(20);
 });

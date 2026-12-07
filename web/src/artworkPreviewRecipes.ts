@@ -1,10 +1,11 @@
 import { artworkConceptCollections, artworkConceptDesigns } from "./artworkConceptDesigns.ts";
+import { posterArtworkDesigns } from "./artworkPosterDesigns.ts";
 import { layoutArtworkDesigns } from "./artworkLayoutDesigns.ts";
 import { inscribedArtworkDesigns } from "./artworkInscribedDesigns.ts";
 import type { ArtworkEffect, ArtworkRecipe, ArtworkTemplateGroup } from "./artworkTemplates";
 
 export const artworkPreviewCollections = ["Material studies", "Experimental studies"] as const;
-export const artworkDesignCollections = [...artworkPreviewCollections, ...artworkConceptCollections, "Inscribed legends", "Special layouts"] as const;
+export const artworkDesignCollections = [...artworkPreviewCollections, ...artworkConceptCollections, "Inscribed legends", "Special layouts", "Poster editions"] as const;
 
 type IngredientChoice = string | readonly [name: string, direction: string];
 export type ArtworkRecipeDesign = {
@@ -28,6 +29,7 @@ const designs: Record<typeof artworkDesignCollections[number], readonly ArtworkR
   ...artworkConceptDesigns,
   "Inscribed legends": inscribedArtworkDesigns,
   "Special layouts": layoutArtworkDesigns,
+  "Poster editions": posterArtworkDesigns,
   "Material studies": [
   {
     id: "woven-battle-standard", name: "Woven Battle Standard", card: "Thalia, Guardian of Thraben",

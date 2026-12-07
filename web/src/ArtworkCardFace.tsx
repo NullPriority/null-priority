@@ -19,6 +19,7 @@ export type ArtworkFace = {
   layout_name?: string;
   related_faces?: ArtworkFace[];
   shared_print?: boolean;
+  shared_rules?: readonly string[];
   manual_text_review?: boolean;
   artwork_kind?: "full_card";
   display_name?: string;

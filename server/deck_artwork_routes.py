@@ -40,7 +40,7 @@ from .deck_artwork_media import (
     DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader,
     PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
     portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
-    portrait_size, portrait_text_matches, printed_layout,
+    portrait_shared_rules, portrait_size, portrait_text_matches, printed_layout,
     windows_portrait_reader,
 )
 from .deck_artwork_publication import (
@@ -371,6 +371,8 @@ def _face_fields(cards: CardDatabase, oracle: str, face: int) -> dict:
         printed = PrintedCardFace.from_view(fields)
         fields["layout_name"] = printed_layout(printed)
         fields["shared_print"] = len(portrait_review_faces(printed)) > 1
+        if shared_rules := portrait_shared_rules(printed):
+            fields["shared_rules"] = shared_rules
         return fields
     except (KeyError, IndexError) as exc:
         raise ArtworkNotFound("This card face is unavailable.") from exc

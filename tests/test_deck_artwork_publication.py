@@ -77,6 +77,12 @@ class ArtworkPrintedLayoutTests(unittest.TestCase):
         aftermath = replace(base, related=(replace(ice, rules="Aftermath\nDraw a card."),))
         self.assertEqual("Aftermath", printed_layout(aftermath))
         self.assertIn("quarter-turn", portrait_prompt(aftermath, ""))
+        shared = "Fuse (You may cast one or both halves of this card from your hand.)"
+        fuse_face = replace(base, rules=f"{base.rules}\n{shared}",
+                            related=(replace(ice, rules=f"{ice.rules}\n{shared}"),))
+        fuse_prompt = portrait_prompt(fuse_face, "")
+        self.assertIn("Shared rules: " + shared, fuse_prompt)
+        self.assertEqual(1, fuse_prompt.count(shared))
         saga_creature = replace(base, layout="saga", type_line="Enchantment Creature — Saga Dragon")
         self.assertEqual("Saga creature", printed_layout(saga_creature))
         battle = replace(base, layout="transform", type_line="Battle — Siege", defense="3", related=(ice,))

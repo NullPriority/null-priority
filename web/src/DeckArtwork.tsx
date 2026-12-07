@@ -136,14 +136,23 @@ function portraitReviewParts(card: ArtworkFace): ArtworkFace[] {
   return card.shared_print ? [card, ...(card.related_faces ?? [])].sort((first, second) => first.index - second.index) : [card];
 }
 
+function printedPartRules(part: ArtworkFace, shared: readonly string[]) {
+  return shared.length ? part.oracle_text.split("\n").filter(line => !shared.includes(line)).join("\n") : part.oracle_text;
+}
+
 function CanonicalPortraitFields({ card }: { card: ArtworkFace }) {
+  const shared = card.shared_rules ?? [];
   return <div aria-label="Printed card fields">
     {card.layout_name && <p><strong>{card.layout_name}</strong></p>}
-    {portraitReviewParts(card).map(part => <CanonicalFaceFields key={part.index} card={part} />)}
+    {portraitReviewParts(card).map(part => <CanonicalFaceFields key={part.index} card={part}
+      rules={printedPartRules(part, shared)} />)}
+    {shared.length > 0 && <dl className="deck-artwork-canonical">
+      <div><dt>Shared rules</dt><dd className="deck-artwork-canonical-rules"><ManaText text={shared.join("\n")} /></dd></div>
+    </dl>}
   </div>;
 }
 
-function CanonicalFaceFields({ card }: { card: ArtworkFace }) {
+function CanonicalFaceFields({ card, rules }: { card: ArtworkFace; rules: string }) {
   const stats = card.power != null && card.toughness != null ? card.power + "/" + card.toughness
     : card.loyalty != null ? card.loyalty + " loyalty" : card.defense != null ? card.defense + " defense" : null;
   return <dl className="deck-artwork-canonical">
@@ -151,7 +160,7 @@ function CanonicalFaceFields({ card }: { card: ArtworkFace }) {
     <div><dt>Canonical name</dt><dd>{card.name}</dd></div>
     <div><dt>Mana cost</dt><dd>{card.mana_cost ? <ManaText text={card.mana_cost} /> : "None"}</dd></div>
     <div><dt>Type</dt><dd>{card.type_line}</dd></div>
-    <div><dt>Rules text</dt><dd className="deck-artwork-canonical-rules">{card.oracle_text ? <ManaText text={card.oracle_text} /> : "None"}</dd></div>
+    <div><dt>Rules text</dt><dd className="deck-artwork-canonical-rules">{rules ? <ManaText text={rules} /> : "None"}</dd></div>
     {stats && <div><dt>Printed stats</dt><dd>{stats}</dd></div>}
   </dl>;
 }
@@ -406,7 +415,9 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const previewCandidate = data?.candidates.find((row) => row.id === preview?.candidate);
   const reviewParts = preview ? portraitReviewParts(preview.card) : [];
   const expectedManaSymbols = reviewParts.map(part => part.mana_cost).join("");
-  const expectedRulesSymbols = reviewParts.map(part => part.oracle_text.match(/\{[^{}]+\}/g)?.join("") ?? "").join("");
+  const sharedRules = preview?.card.shared_rules ?? [];
+  const reviewRules = [...reviewParts.map(part => printedPartRules(part, sharedRules)), ...sharedRules].join("\n");
+  const expectedRulesSymbols = reviewRules.match(/\{[^{}]+\}/g)?.join("") ?? "";
   const canEditCompleteCard = Boolean(data?.full_card_editing_available
     || (data?.overart_editing_available && (preview?.card.manual_text_review || preview?.card.layout_name || manualArtReview)));
   const symbolsMatch = manaSymbols.replace(/\s+/g, "") === expectedManaSymbols
