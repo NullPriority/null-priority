@@ -2,7 +2,7 @@
 title: "Architecture debt status"
 status: "generated"
 authoritative_source: "coverage/architecture-audit.json"
-verified: "45758f152659405972e3e41b5f3f525785c082ed7c834cdc2ce47661ca56c3b2"
+verified: "93e400f7e2f8aaa1feeb700aef2183185d2781d45ac1f6631796c5a03cf4fb27"
 audience: "maintainers and rules contributors"
 maintenance: "generated"
 generated_source: "coverage/architecture-audit.json"
@@ -11,7 +11,7 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_architecture_audi
 
 # Architecture debt status
 
-Source fingerprint: `45758f152659405972e3e41b5f3f525785c082ed7c834cdc2ce47661ca56c3b2`
+Source fingerprint: `93e400f7e2f8aaa1feeb700aef2183185d2781d45ac1f6631796c5a03cf4fb27`
 
 ## Current top-level state
 
