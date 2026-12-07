@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import TypeVar
 
+from anyio import CapacityLimiter, to_thread
 from starlette.concurrency import run_in_threadpool
 
 from .deck_artwork import ArtworkDeck, ArtworkStore
@@ -19,6 +21,11 @@ class ArtworkRenderQueue:
         self.store = store
         self.workers = workers
         self.slots = asyncio.Semaphore(workers)
+        # Long provider calls must leave the general web worker pool available.
+        self._provider_threads = CapacityLimiter(workers)
+
+    async def run_provider(self, render: Callable[..., _T], /, *args, **kwargs) -> _T:
+        return await to_thread.run_sync(partial(render, *args, **kwargs), limiter=self._provider_threads)
 
     async def run(self, deck: ArtworkDeck, candidate: str, attempt: int,
                   render: Callable[[], Awaitable[_T]]) -> _T | None:

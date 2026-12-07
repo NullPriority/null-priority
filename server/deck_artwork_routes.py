@@ -655,7 +655,7 @@ def _generate_candidate(
     return _private(result)
 
 async def _generate_complete_candidate(
-    store: ArtworkStore, edit_portrait: Callable[..., bytes] | None, generate,
+    store: ArtworkStore, edit_portrait: Callable[..., bytes] | None, generate, render_queue: ArtworkRenderQueue,
     request: Request, owned: OwnedArtworkDeck, generation: tuple[str, int, str, str, str],
     oracle: str, face: int, printed: PrintedCardFace, name: str | None, authorize: Callable[[], None],
 ) -> None:
@@ -688,7 +688,7 @@ async def _generate_complete_candidate(
         await run_in_threadpool(store.finish_generation, owned.key, candidate, attempt, None,
                                 failure="original_printing_unavailable")
         return
-    await run_in_threadpool(generate, owned, generation, printed=printed, kind=FULL_CARD_KIND,
+    await render_queue.run_provider(generate, owned, generation, printed=printed, kind=FULL_CARD_KIND,
                             name=name, authorize=authorize, original=original)
 
 
@@ -969,10 +969,10 @@ def _register_generation_routes(
     async def dispatch(request, owned, generation, oracle, face, printed, kind, name, authorize):
         async def render():
             if kind == FULL_CARD_KIND:
-                await _generate_complete_candidate(store, edit_portrait, generate, request, owned, generation,
+                await _generate_complete_candidate(store, edit_portrait, generate, render_queue, request, owned, generation,
                                                    oracle, face, printed, name, authorize)
                 return None
-            return await run_in_threadpool(generate, owned, generation, printed=printed, kind=kind,
+            return await render_queue.run_provider(generate, owned, generation, printed=printed, kind=kind,
                                            name=name, authorize=authorize)
 
         return await render_queue.run(owned.key, *generation[:2], render)
@@ -1378,7 +1378,7 @@ def _register_feedback_routes(
             store.finish_generation(owned.key, candidate, attempt, png, failure=failure, draft_png=draft,
                                     text_check_warning=text_check_warning)
 
-        background.add_task(render_queue.run, owned.key, candidate, attempt, partial(run_in_threadpool, generate_edit))
+        background.add_task(render_queue.run, owned.key, candidate, attempt, partial(render_queue.run_provider, generate_edit))
         return _private({"candidate": candidate, "status": "pending", "queue_state": "queued"}, status=202)
 
 
