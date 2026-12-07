@@ -123,8 +123,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(run, resumed)
         self.assertEqual(printing, library.source_printing(resumed, "different", 0))
         library.release(resumed, second_lease)
-        _, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe)
+        generate("commander", "A newer draft with a different recipe", _RETAINED)
+        _, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
+                                  source_printings={("commander", 0): printing})
         self.assertIsNone(needed)
+        self.assertEqual({"skipped": 1}, library.queue_status(deck)["counts"])
         self.assertFalse(library.queue_status(deck)["active"])
 
     def test_apply_all_keeps_manual_reviews_and_selects_a_single_private_revision(self):
@@ -187,6 +190,21 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual({ordinary[0], existing[0]}, {row["oracle"] for row in selected["faces"]})
         self.assertEqual({ordinary[1], existing[1]}, {row["id"] for row in workspace["candidates"] if row["approved"]})
         self.assertEqual(409, client.put(path, headers=auth, json=body).status_code)
+        unchanged = next(row for row in selected["faces"] if row["oracle"] == existing[0])
+        override = {**body, "source": payload["revision"], "candidates": body["candidates"][1:],
+                    "override_manual_review": True}
+        applied = client.put(path, headers=auth, json=override)
+        self.assertEqual(200, applied.status_code, applied.text)
+        self.assertEqual(2, applied.json()["overridden_review"])
+        self.assertEqual(0, applied.json()["manual_review"])
+        current = client.get(endpoint, headers=auth).json()
+        revision = next(row for row in current["revisions"] if row["id"] == current["selected_revision"])
+        images = {row["oracle"]: row["image_key"] for row in revision["faces"]}
+        self.assertEqual(unchanged["image_key"], images[existing[0]])
+        self.assertEqual({ordinary[0], warned[0], manual[0], existing[0]}, set(images))
+        warning = next(row for row in current["candidates"] if row["id"] == warned[1])
+        self.assertTrue(warning["text_check_warning"])
+        self.assertIsNone(current["publication"]["shared_revision"])
 
     def test_deck_recipe_uses_all_configured_render_workers(self):
         catalog_path = self.root / "cards.sqlite3"

@@ -507,6 +507,18 @@ class ArtworkStore:
         row = db.execute("SELECT specification FROM art_revision_frames WHERE revision=?", (revision,)).fetchone()
         return ArtworkFrame.from_storage(row["specification"]) if row is not None else None
 
+    @staticmethod
+    def _workspace_face(row: sqlite3.Row, *, selected: bool) -> dict:
+        face = {key: row[key] for key in ("oracle", "face")}
+        if row["display_name"]:
+            face["display_name"] = row["display_name"]
+        if selected:
+            rendered = [row[key] for key in ("asset", "kind", "face_digest", "display_name")]
+            if row["kind"] != "full_card":
+                rendered.extend((row["crop"], row["frame"]))
+            face["image_key"] = sha256(json.dumps(rendered, separators=(",", ":")).encode()).hexdigest()
+        return face
+
     def read(self, deck: ArtworkDeck) -> dict:
         with self.connection() as db:
             profile = self._profile(db, deck)
@@ -565,12 +577,14 @@ class ArtworkStore:
                 {
                     **dict(row),
                     "faces": [
-                        {"oracle": face["oracle"], "face": face["face"],
-                         **({"display_name": face["display_name"]} if face["display_name"] else {})}
+                        self._workspace_face(face, selected=profile is not None and profile["selected"] == row["id"])
                         for face in db.execute(
-                            """SELECT f.oracle, f.face, p.display_name
+                            """SELECT f.oracle, f.face, f.asset, p.kind, p.face_digest, p.display_name,
+                                      c.specification AS crop, frame.specification AS frame
                                FROM art_revision_faces f
                                LEFT JOIN art_revision_face_presentations p USING (revision,oracle,face)
+                               LEFT JOIN art_revision_face_crops c USING (revision,oracle,face)
+                               LEFT JOIN art_revision_frames frame USING (revision)
                                WHERE f.revision=? ORDER BY f.oracle,f.face""", (row["id"],),
                         )
                     ],
@@ -1137,9 +1151,9 @@ class ArtworkStore:
 
     def apply_ready_faces(
         self, deck: ArtworkDeck, revision: str | None, candidates: list[tuple[str, int]],
-        current_digest: Callable[[str, int, str], str | None],
+        face_review: Callable[[str, int, str], tuple[str, bool]], *, override_manual_review: bool = False,
     ) -> dict:
-        """Select one exact verified draft per face in a single private revision."""
+        """Select one exact draft per face in a single private revision."""
         with self.connection(write=True) as db:
             profile = self._profile(db, deck)
             if (profile["selected"] if profile is not None else None) != revision:
@@ -1148,7 +1162,7 @@ class ArtworkStore:
                 self._revision(db, deck, revision)
             selected = self._selected_faces(db, revision)
             applied = []
-            manual = 0
+            manual = overridden = 0
             seen = set()
             approved = []
             for candidate, attempt in candidates:
@@ -1161,12 +1175,14 @@ class ArtworkStore:
                     raise ArtworkConflict("A draft changed. Refresh the workspace before applying.")
                 if (row["presentation_kind"] != "full_card" or row["overart_blank"] or row["overart_source"]):
                     raise ArtworkConflict("Apply all requires complete card drafts.")
-                digest = current_digest(*face, row["theme"])
-                if row["text_check_warning"] or digest is None:
-                    manual += 1
-                    continue
+                digest, layout_needs_review = face_review(*face, row["theme"])
                 if row["presentation_digest"] != digest:
                     raise ArtworkConflict("A draft no longer matches its saved card face.")
+                if row["text_check_warning"] or layout_needs_review:
+                    if not override_manual_review:
+                        manual += 1
+                        continue
+                    overridden += 1
                 selected[face] = row
                 approved.append((row["asset"], candidate))
                 applied.append({"candidate": candidate, "oracle": face[0], "face": face[1]})
@@ -1174,9 +1190,10 @@ class ArtworkStore:
                 db.executemany("UPDATE art_candidate_presentations SET reviewed_asset=? WHERE candidate=?", approved)
                 db.executemany("UPDATE art_candidates SET approved=1 WHERE id=?", [(row["candidate"],) for row in applied])
                 frame = self._revision_frame(db, revision) if revision else None
-                revision = self.write_revision(db, deck, "Apply all verified drafts", list(selected.values()), frame=frame)
+                name = "Apply all with review override" if overridden else "Apply all verified drafts"
+                revision = self.write_revision(db, deck, name, list(selected.values()), frame=frame)
                 self._write_selection(db, deck, revision)
-            return {"revision": revision, "applied": applied, "manual_review": manual}
+            return {"revision": revision, "applied": applied, "manual_review": manual, "overridden_review": overridden}
 
     def create_revision(self, deck: ArtworkDeck, name: str, candidates: list[str]) -> str:
         with self.connection(write=True) as db:

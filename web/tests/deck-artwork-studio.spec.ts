@@ -525,13 +525,24 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
     oracle: "bbbbbbbb-0000-4000-8000-000000000000", name: "Copper Lane // Indigo Lane",
     faces: ["Copper Lane", "Indigo Lane"], shared_print: true, type_lines: ["Sorcery", "Sorcery"],
   };
+  const existingRevision = "7".repeat(32);
   const appliedRevision = "b".repeat(32);
-  let selection: string | null = null;
+  const overriddenRevision = "8".repeat(32);
+  let selection = existingRevision;
   let applyRequests = 0;
+  const unchangedImageRequests: string[] = [];
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/v1/**", route => {
     const request = route.request();
     const endpoint = new URL(request.url()).pathname;
     const reply = (json: object, status = 200) => route.fulfill({ json, status });
+    if (endpoint.endsWith("/faces/" + vivi.oracle + "/0/image")) {
+      unchangedImageRequests.push(endpoint);
+      return reply({ png: ink, image_sha256: revision, card: {
+        name: vivi.name, index: 0, count: 1, artwork_kind: "full_card",
+        mana_cost: "{1}", type_line: "Creature", oracle_text: "", colors: [],
+      } });
+    }
     switch (endpoint) {
       case "/api/v1/system": return reply({ card_data: { ready: true } });
       case "/api/v1/me": return reply({ guest: { guest_id: "c".repeat(32), display_name: "Fixture artist", expires_at: "2099-01-01" } });
@@ -543,15 +554,21 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
         return reply({ summary: deckSummary, deck: {
           name: deckSummary.name, commanders: [thalia.name],
           entries: [{ name: thalia.name, quantity: 1, board: "commander" },
-            { name: split.name, quantity: 1, board: "mainboard" }],
+            { name: split.name, quantity: 1, board: "mainboard" }, { name: vivi.name, quantity: 1, board: "mainboard" }],
         }, card_details: {}, primer: null });
       case artworkPath:
         return reply({ deck_revision: revision, theme: "", reference: "", generation_available: false,
-          cards: [source, split], candidates: [
-            { id: candidate, oracle: thalia.oracle, face: 0, kind: "full_card", status: "ready", attempt: 1, is_selected: !!selection, approved: !!selection },
-            { id: revised, oracle: split.oracle, face: 1, kind: "full_card", status: "ready", attempt: 3, approved: false, text_check_warning: true },
+          cards: [source, split, { ...vivi, faces: [vivi.name] }], candidates: [
+            { id: candidate, oracle: thalia.oracle, face: 0, kind: "full_card", status: "ready", attempt: 1,
+              is_selected: selection !== existingRevision, approved: selection !== existingRevision },
+            { id: revised, oracle: split.oracle, face: 1, kind: "full_card", status: "ready", attempt: 3,
+              is_selected: selection === overriddenRevision, approved: selection === overriddenRevision, text_check_warning: true },
           ],
-          revisions: selection ? [{ id: selection, name: "Applied drafts", faces: [{ oracle: thalia.oracle, face: 0 }] }] : [],
+          revisions: [{ id: selection, name: "Applied drafts", faces: [
+            { oracle: vivi.oracle, face: 0, image_key: "unchanged selected artwork" },
+            ...(selection !== existingRevision ? [{ oracle: thalia.oracle, face: 0 }] : []),
+            ...(selection === overriddenRevision ? [{ oracle: split.oracle, face: 1 }] : []),
+          ] }],
           selected_revision: selection, publication: { deck_public: false, shared_revision: null },
         });
       case artworkPath + "/recipes": return reply({ recipes: [], ingredients: [], assignments: [] });
@@ -559,12 +576,20 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
       case artworkPath + "/batch": return reply({ batch: null, can_plan: false, estimate: null });
       case artworkPath + "/selection/ready-drafts":
         expect(request.method()).toBe("PUT");
-        expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: null,
-          candidates: [{ candidate, attempt: 1 }, { candidate: revised, attempt: 3 }],
-        });
         applyRequests++;
-        selection = appliedRevision;
-        return reply({ revision: selection, applied: [{ candidate, oracle: thalia.oracle, face: 0 }], manual_review: 1 });
+        if (applyRequests === 1) {
+          expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: existingRevision,
+            candidates: [{ candidate, attempt: 1 }, { candidate: revised, attempt: 3 }],
+          });
+          selection = appliedRevision;
+          return reply({ revision: selection, applied: [{ candidate, oracle: thalia.oracle, face: 0 }], manual_review: 1 });
+        }
+        expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: appliedRevision, override_manual_review: true,
+          candidates: [{ candidate: revised, attempt: 3 }],
+        });
+        selection = overriddenRevision;
+        return reply({ revision: selection, applied: [{ candidate: revised, oracle: split.oracle, face: 1 }],
+          manual_review: 0, overridden_review: 1 });
       default: return reply({}, 404);
     }
   });
@@ -575,9 +600,18 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(rail.getByRole("button", { name: "Select Indigo Lane", exact: true })).toHaveCount(0);
   const sharedDraft = rail.getByRole("button", { name: "Review and apply " + split.name, exact: true });
   await expect(sharedDraft).toBeVisible();
-  await panel.getByRole("button", { name: "Apply all", exact: true }).click();
+  const bulk = rail.getByRole("group", { name: "Deck artwork actions" });
+  await expect(bulk.getByRole("button", { name: "Generate all", exact: true })).toBeVisible();
+  const unaffected = rail.locator("article").filter({ has: page.getByRole("button", { name: "Select " + vivi.name, exact: true }) });
+  await expect(unaffected.locator("img")).toBeVisible();
+  await bulk.getByRole("button", { name: "Apply all", exact: true }).click();
   await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
   await expect(sharedDraft).toBeVisible();
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name, exact: true })).toHaveCount(0);
-  expect(applyRequests).toBe(1);
+  await bulk.getByRole("button", { name: "Apply all, overriding manual review", exact: true }).click();
+  await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toBeDisabled();
+  await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
+  await expect(unaffected.locator("img")).toBeVisible();
+  expect(unchangedImageRequests).toHaveLength(1);
+  expect(applyRequests).toBe(2);
 });

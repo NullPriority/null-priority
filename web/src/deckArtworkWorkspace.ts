@@ -20,7 +20,7 @@ export type Candidate = Face & ArtworkGenerationStatus & {
   overart_bleed?: boolean;
   is_selected?: boolean;
 };
-export type ArtworkRevision = { id: string; name: string; faces: (Face & { display_name?: string })[] };
+export type ArtworkRevision = { id: string; name: string; faces: (Face & { display_name?: string; image_key?: string })[] };
 type ArtworkPublication = { deck_public: boolean; shared_revision: string | null };
 export type ArtworkWorkspace = {
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;

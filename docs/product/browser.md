@@ -321,7 +321,8 @@ Click a card image to choose the printing used as input for future renders.
 deck’s current artwork beside the new draft before you confirm the replacement.
 Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
 A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
-Use **Apply all** to select verified drafts in one private revision. Drafts requiring manual review stay available individually.
+The deck rail groups **Generate all**, **Apply all**, and **Apply all, overriding manual review**.
+**Apply all** selects verified drafts in one private revision. The override also applies drafts with text warnings or manual-review layouts.
 Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.

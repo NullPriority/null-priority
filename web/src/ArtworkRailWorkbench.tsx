@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
 import type { RecipeSourcePrinting } from "./ArtworkRecipeShelf";
@@ -45,7 +45,7 @@ type LocalWork = { selected: string; height: number; cards: Record<string, CardW
 type Portrait = { png: string; card: ArtworkFace; image_sha256: string; frame?: ArtworkFrameSpec; crop?: ArtworkCrop };
 type AppliedPreview = { key: string; revision: string; url: string; portrait: Portrait; refreshing: boolean };
 type AppliedDraft = { candidate: string; oracle: string; face: number };
-type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; manual_review: number };
+type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; manual_review: number; overridden_review: number };
 type Props = {
   path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string) => void;
@@ -80,39 +80,44 @@ function updateJob(job: Job, next: ArtworkGenerationStatus): Job {
   };
 }
 
-function currentArtworkPath(path: string, revision: ArtworkRevision | undefined, face: WorkFace | undefined): string | undefined {
+function currentArtwork(revision: ArtworkRevision | undefined, face: WorkFace | undefined) {
   if (!revision || !face) return undefined;
-  const selected = revision.faces.find(row => row.oracle === face.oracle && row.face === face.index)
+  return revision.faces.find(row => row.oracle === face.oracle && row.face === face.index)
     ?? (face.card.shared_print ? revision.faces.find(row => row.oracle === face.oracle) : undefined);
-  return selected ? path + selectedImage(revision.id, selected.oracle, selected.face) : undefined;
 }
 
-function usePortrait(url: string | undefined, known?: Portrait, previousSource?: string) {
-  const [record, setRecord] = useState<{ url: string; portrait?: Portrait }>();
+function currentArtworkPath(path: string, revision: ArtworkRevision | undefined, face: WorkFace | undefined) {
+  const selected = currentArtwork(revision, face);
+  return revision && selected ? path + selectedImage(revision.id, selected.oracle, selected.face) : undefined;
+}
+
+function usePortrait(url: string | undefined, known?: Portrait, previousSource?: string, imageKey?: string) {
+  const identity = url ? imageKey ?? url : undefined;
+  const [record, setRecord] = useState<{ identity: string; url: string; portrait?: Portrait }>();
   useEffect(() => {
-    if (!url) return;
+    if (!url || !identity) return;
     if (known) {
-      setRecord({ url, portrait: known });
+      setRecord({ identity, url, portrait: known });
       return;
     }
-    if (record?.url === url && record.portrait) return;
+    if (record?.identity === identity && record.portrait) return;
     const controller = new AbortController();
     void request<Portrait>(url, { signal: controller.signal }).then(portrait => {
-      if (!controller.signal.aborted) setRecord({ url, portrait });
-    }).catch(() => { if (!controller.signal.aborted) setRecord({ url }); });
+      if (!controller.signal.aborted) setRecord({ identity, url, portrait });
+    }).catch(() => { if (!controller.signal.aborted) setRecord({ identity, url }); });
     return () => controller.abort();
-  }, [url, known]);
+  }, [url, known, identity]);
   if (known && url) return { url, portrait: known };
-  if (record?.url === url || (previousSource && record?.url === previousSource)) return record;
+  if (record?.identity === identity || (previousSource && record?.url === previousSource)) return record;
 }
 
-function PortraitImage({ portrait }: { portrait: Portrait }) {
+const PortraitImage = memo(function PortraitImage({ portrait }: { portrait: Portrait }) {
   return <ArtworkCardFace face={{ ...portrait.card, crop: portrait.crop }} frameSpec={portrait.frame}
     src={"data:image/png;base64," + portrait.png} />;
-}
+});
 
-function RailFaceImage({ face, source, printing, known, previousSource }: {
-  face: WorkFace; source?: string; printing?: DeckPrinting; known?: Portrait; previousSource?: string;
+function RailFaceImage({ face, source, printing, known, previousSource, imageKey }: {
+  face: WorkFace; source?: string; printing?: DeckPrinting; known?: Portrait; previousSource?: string; imageKey?: string;
 }) {
   const tile = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -127,7 +132,7 @@ function RailFaceImage({ face, source, printing, known, previousSource }: {
     observer.observe(tile.current);
     return () => observer.disconnect();
   }, [visible]);
-  const image = usePortrait(visible || known ? source : undefined, known, previousSource);
+  const image = usePortrait(visible || known ? source : undefined, known, previousSource, imageKey);
   const original = studioPrintingSource(face.name, face.oracle, face.index, printing ?? face.card.printing);
   return <div className="workbench-card-image" ref={tile}>
     {image?.portrait ? <PortraitImage portrait={image.portrait} />
@@ -474,7 +479,7 @@ export function ArtworkRailWorkbench({
     return candidate ? [{ candidate: candidate.id, attempt: candidate.attempt }] : [];
   });
 
-  async function applyAll() {
+  async function applyAll(overrideManualReview = false) {
     if (!readyDrafts.length || saving) return;
     setSaving("all");
     setProblem("");
@@ -483,11 +488,13 @@ export function ArtworkRailWorkbench({
       const result = await request<BulkArtworkResult>(path + "/selection/ready-drafts", {
         method: "PUT", body: JSON.stringify({
           deck_revision: workspace.deck_revision, source: workspace.selected_revision, candidates: readyDrafts,
+          ...(overrideManualReview ? { override_manual_review: true } : {}),
         }),
       });
       const count = result.applied.length;
       setBulkNotice([
         count ? `Applied ${count} ${count === 1 ? "draft" : "drafts"}.` : "No drafts were applied.",
+        result.overridden_review ? `Manual review overridden for ${result.overridden_review} ${result.overridden_review === 1 ? "draft" : "drafts"}.` : "",
         result.manual_review ? `${result.manual_review} still ${result.manual_review === 1 ? "needs" : "need"} manual review.` : "",
       ].filter(Boolean).join(" "));
       if (!result.revision || !count) return;
@@ -538,6 +545,17 @@ export function ArtworkRailWorkbench({
         <label>Card size<input type="range" min="145" max="310" value={work.height}
           onChange={event => { const height = Number(event.currentTarget.value); update(old => ({ ...old, height })); }} /></label>
       </div>
+      <div className="workbench-card-actions" role="group" aria-label="Deck artwork actions">
+        <button type="button" className="secondary-button"
+          disabled={!canChooseInput || !readyToRender || !selectedBrief || deckRunUnavailable}
+          onClick={generateAll}>Generate all</button>
+        <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)}
+          onClick={() => applyAll()}>Apply all</button>
+        <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)}
+          onClick={() => applyAll(true)}>Apply all, overriding manual review</button>
+      </div>
+      {bulkNotice && <p role="status">{bulkNotice}</p>}
+      {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
       {!shown.length && <p role="status">No cards match the filters.</p>}
       {limit !== null && activeJobs >= limit && <p role="status">All {limit} pending render slots are in use.</p>}
       <div className="workbench-card-rail" ref={rail} tabIndex={0} style={{ "--workbench-art-height": work.height + "px" } as CSSProperties}>
@@ -562,6 +580,7 @@ export function ArtworkRailWorkbench({
               onClick={event => canChooseInput ? openPrinting(face, event.currentTarget) : choose(face.key)}
               aria-label={(canChooseInput ? "Choose base printing for " : "Open ") + title} aria-haspopup={canChooseInput ? "dialog" : undefined}>
               <RailFaceImage face={face} source={source} printing={basePrinting} previousSource={previousSource}
+                imageKey={source === appliedSource ? currentArtwork(revisions, face)?.image_key : undefined}
                 known={draft || bulkSource ? undefined : confirmed?.portrait} />
             </button>
             <button type="button" className="workbench-card-select" onClick={() => choose(face.key)}
@@ -589,19 +608,6 @@ export function ArtworkRailWorkbench({
         savedIngredients={ingredients}
         onChange={value => updateFace(focused.key, card => ({ ...card, recipe: value }))}
         onSelectPreset={(value, preset) => updateFace(focused.key, card => ({ ...card, recipe: value, preset }))} />
-      <div className="workbench-card-actions">
-        <button type="button" className="secondary-button"
-          disabled={!canChooseInput || !readyToRender || !selectedBrief || deckRunUnavailable}
-          onClick={generateAll}>
-          Generate all
-        </button>
-        <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)} onClick={applyAll}>
-          {saving === "all" ? "Applying drafts…" : "Apply all"}
-        </button>
-        <span>Apply verified drafts together. Flagged drafts stay available for review.</span>
-      </div>
-      {bulkNotice && <p role="status">{bulkNotice}</p>}
-      {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
     </section>}
     <RenderList jobs={jobs} review={review} />
     <dialog ref={dialog} className="workbench-approval" aria-labelledby="workbench-approval-title"

@@ -304,6 +304,7 @@ class ReadyArtworkDraft(StrictModel):
 class ApplyReadyArtworkRequest(RevisionCheck):
     source: _ID | None
     candidates: list[ReadyArtworkDraft] = Field(min_length=1, max_length=512)
+    override_manual_review: bool = Field(default=False, strict=True)
 
 
 class SelectRevisionRequest(RevisionCheck):
@@ -1165,16 +1166,15 @@ def _register_adjustment_routes(
         owned.check_revision(body)
         faces = {(card["oracle"], index) for card in owned.face_choices() for index in range(len(card["faces"]))}
 
-        def current_digest(oracle: str, index: int, theme: str) -> str | None:
+        def face_review(oracle: str, index: int, theme: str) -> tuple[str, bool]:
             if (oracle, index) not in faces:
                 raise ArtworkNotFound("This card face is outside the saved deck.")
             printed = PrintedCardFace.from_view(_face_fields(owned.cards, oracle, index))
-            if _manual_text_review(printed, ArtworkDirection.from_brief(theme)):
-                return None
-            return portrait_face_digest(oracle, printed)
+            return portrait_face_digest(oracle, printed), _manual_text_review(printed, ArtworkDirection.from_brief(theme))
 
         return _private(store.apply_ready_faces(
-            owned.key, body.source, [(row.candidate, row.attempt) for row in body.candidates], current_digest,
+            owned.key, body.source, [(row.candidate, row.attempt) for row in body.candidates], face_review,
+            override_manual_review=body.override_manual_review,
         ))
 
 
