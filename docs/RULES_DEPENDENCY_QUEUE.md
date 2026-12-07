@@ -2,7 +2,7 @@
 title: "Rules dependency queue"
 status: "generated"
 authoritative_source: "coverage/rules-dependency-queue.json"
-verified: "02c393e060bc58a18104cd83b25c4032431b72f9958ef51e1289f528a8c29236"
+verified: "37f32731a329c03d9fe57a5893daee12ae65762edd05cca954881d36c031898b"
 audience: "rules, compiler, and engine contributors"
 maintenance: "generated"
 generated_source: "coverage/rules-dependency-queue.json"
@@ -11,7 +11,7 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_rules_scheduler.p
 
 # Rules dependency queue
 
-Source fingerprint: `ac77646d59967a6a6bb92119a185d0ba8c5c4c1cdfa8f0c9bc6bbc1600e24ff3`
+Source fingerprint: `cb73d0b8012cf24da74560aeaa359acb1738141b35eab9e8b121474e0ee34b97`
 
 ## Current top-level state
 

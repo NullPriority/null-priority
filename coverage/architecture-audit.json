@@ -40627,7 +40627,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 641930,
+      "logical_lines": 641950,
       "methods": {
         "dunder": 1582,
         "private": 1447,
@@ -44013,8 +44013,8 @@
           "file": "web/src/ArtworkTemplateLab.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 295,
-          "physical_lines": 307
+          "logical_lines": 294,
+          "physical_lines": 305
         },
         {
           "file": "quorune/combat_relationship_state.py",
@@ -49666,6 +49666,13 @@
           "physical_lines": 159
         },
         {
+          "file": "web/src/artworkCuratedRecipes.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 122,
+          "physical_lines": 129
+        },
+        {
           "file": "quorune/all_player_turn_rule_model.py",
           "functions_and_methods": 13,
           "language": "python",
@@ -50119,13 +50126,6 @@
           "language": "python",
           "logical_lines": 117,
           "physical_lines": 129
-        },
-        {
-          "file": "web/src/artwork-theme-guide.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 117,
-          "physical_lines": 122
         },
         {
           "file": "web/src/nativeBrowserRules.ts",
@@ -50651,6 +50651,13 @@
           "language": "web",
           "logical_lines": 111,
           "physical_lines": 118
+        },
+        {
+          "file": "web/src/artwork-theme-guide.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 111,
+          "physical_lines": 116
         },
         {
           "file": "web/src/submitted-deck-viewer.css",
@@ -52394,13 +52401,6 @@
           "language": "python",
           "logical_lines": 95,
           "physical_lines": 116
-        },
-        {
-          "file": "web/src/artworkCuratedRecipes.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 95,
-          "physical_lines": 101
         },
         {
           "file": "quorune/combat_removal.py",
@@ -69659,7 +69659,7 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 731813,
+      "physical_lines": 731833,
       "python_file_count": 3887,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -125700,7 +125700,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "f9ce3837fc7cb5aeb9b8be2334f967abb91f95835c9a46472e64245ea5159261",
+      "fingerprint": "5ab8b24e797ffb6c7f74f35caed4210d93ef42c22cfb14ff927e50a25ca6dabb",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

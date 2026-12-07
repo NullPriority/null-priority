@@ -32,6 +32,7 @@ belongs in the changelog or `docs/history/`.
 ## Product, operations, and protocol
 
 - [Browser product guide](product/browser.md)
+- [Studio template preview assets](../web/src/assets/artwork-recipe-previews/README.md)
 - [Local application operations](operations/local-app.md)
 - [Hosted deployment boundary](operations/hosted.md)
 - [Network protocol](reference/protocol.md)
