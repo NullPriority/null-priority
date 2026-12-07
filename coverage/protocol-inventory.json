@@ -1566,6 +1566,27 @@
     },
     {
       "method": "GET",
+      "operation_id": "games_api_v1_me_game_performance_get",
+      "path": "/api/v1/me/game-performance",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Games"
+    },
+    {
+      "method": "GET",
+      "operation_id": "breakdown_api_v1_me_game_performance__game_id__get",
+      "path": "/api/v1/me/game-performance/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Breakdown"
+    },
+    {
+      "method": "GET",
       "operation_id": "recent_games_api_v1_me_games_get",
       "path": "/api/v1/me/games",
       "request_schema": null,
@@ -2954,7 +2975,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "fdadcad52233691299799b01fbbc5b5f85fbfffca81564f614af86ed017f92a5",
+  "source_fingerprint": "8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b574f8",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

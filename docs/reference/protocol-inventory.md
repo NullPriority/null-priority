@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "a4c32668706e2a5d2c5e84b9dad9a882d1c70b1b0538c5c5942cbf431b041c91"
+verified: "e3542916dfb8ebca503ce1a8503ca035b90426aa1973e671a3c030b920158356"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `fdadcad52233691299799b01fbbc5b5f85fbfffca81564f614af86ed017f92a5`
+Source fingerprint: `8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b574f8`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `212`
+- HTTP operations: `214`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -172,6 +172,8 @@ Source fingerprint: `fdadcad52233691299799b01fbbc5b5f85fbfffca81564f614af86ed017
 | `GET` | `/api/v1/me/decks/{deck_id}/reviews` | `saved_deck_reviews_api_v1_me_decks__deck_id__reviews_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/reviews/{review_id}/decision` | `deck_review_decision_api_v1_me_decks__deck_id__reviews__review_id__decision_put` |
 | `POST` | `/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal` | `staged_review_proposal_api_v1_me_decks__deck_id__reviews__review_id__proposal_post` |
+| `GET` | `/api/v1/me/game-performance` | `games_api_v1_me_game_performance_get` |
+| `GET` | `/api/v1/me/game-performance/{game_id}` | `breakdown_api_v1_me_game_performance__game_id__get` |
 | `GET` | `/api/v1/me/games` | `recent_games_api_v1_me_games_get` |
 | `DELETE` | `/api/v1/me/invites/{invite_id}` | `dismiss_invite_api_v1_me_invites__invite_id__delete` |
 | `POST` | `/api/v1/me/invites/{invite_id}/accept` | `accept_invite_api_v1_me_invites__invite_id__accept_post` |

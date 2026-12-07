@@ -14396,12 +14396,12 @@
           "classification": "rules_value",
           "file": "quorune/runtime.py",
           "flow_id": "card-identity-flow:ee3d540feff2fc803579",
-          "line": 431,
+          "line": 437,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 431,
+          "source_line": 437,
           "symbol": "GameActor._remember_loop_result"
         },
         {
@@ -17588,72 +17588,72 @@
           "classification": "display_metadata",
           "file": "server/codex_deck_review.py",
           "flow_id": "card-identity-flow:db6b44f0bfd34a7993a8",
-          "line": 200,
+          "line": 205,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 200,
+          "source_line": 205,
           "symbol": "_card_facts"
         },
         {
           "classification": "display_metadata",
           "file": "server/codex_deck_review.py",
           "flow_id": "card-identity-flow:1a9a8c1512fa663ab707",
-          "line": 517,
+          "line": 596,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 517,
+          "source_line": 596,
           "symbol": "resolve_deck_build"
         },
         {
           "classification": "display_metadata",
           "file": "server/codex_deck_review.py",
           "flow_id": "card-identity-flow:902568ad8c9fc1a132b9",
-          "line": 518,
+          "line": 597,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 518,
+          "source_line": 597,
           "symbol": "resolve_deck_build"
         },
         {
           "classification": "display_metadata",
           "file": "server/codex_deck_review.py",
           "flow_id": "card-identity-flow:9d2d07b6a730a5f12914",
-          "line": 526,
+          "line": 605,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 526,
+          "source_line": 605,
           "symbol": "resolve_deck_build"
         },
         {
           "classification": "display_metadata",
           "file": "server/codex_deck_review.py",
           "flow_id": "card-identity-flow:c61e59e5a1e75c65b316",
-          "line": 529,
+          "line": 608,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 529,
+          "source_line": 608,
           "symbol": "resolve_deck_build"
         },
         {
           "classification": "display_metadata",
           "file": "server/codex_deck_review.py",
           "flow_id": "card-identity-flow:9c41772160ae454b40c6",
-          "line": 533,
+          "line": 612,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 533,
+          "source_line": 612,
           "symbol": "resolve_deck_build"
         },
         {
@@ -17743,127 +17743,91 @@
         {
           "classification": "display_metadata",
           "file": "server/data.py",
-          "flow_id": "card-identity-flow:b86c6ce609af9abf13f1",
-          "line": 475,
+          "flow_id": "card-identity-flow:1f6c6153d8e10e23d39a",
+          "line": 478,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 475,
-          "symbol": "CardImageCache.printing_oracle_id"
+          "source_line": 478,
+          "symbol": "CardImageCache.oracle_for_printing"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:3542cd4f602cbf8e0afc",
-          "line": 494,
+          "line": 497,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 494,
+          "source_line": 497,
           "symbol": "CardImageCache._source"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:7225a87577d6ea54c54c",
-          "line": 512,
+          "line": 515,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 512,
+          "source_line": 515,
           "symbol": "CardImageCache._source"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:e1d8cbc4f1d55f24205f",
-          "line": 543,
+          "line": 546,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 543,
+          "source_line": 546,
           "symbol": "CardImageCache._printing_page"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:7af236d59e974b24bcbb",
-          "line": 547,
+          "line": 550,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "mapping_get",
-          "source_line": 547,
+          "source_line": 550,
           "symbol": "CardImageCache._printing_page"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:42281141002dc8df8c54",
-          "line": 553,
+          "line": 556,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 553,
+          "source_line": 556,
           "symbol": "CardImageCache._printing_page"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:a8e93dda207c89f53e70",
-          "line": 595,
+          "line": 598,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "mapping_get",
-          "source_line": 595,
+          "source_line": 598,
           "symbol": "CardImageCache.printing_sets"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:45a0301533f1cd4ba2ed",
-          "line": 699,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "collector_number",
-          "source_kind": "attribute",
-          "source_line": 699,
-          "symbol": "CardImageCache.prefetch"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "server/data.py",
-          "flow_id": "card-identity-flow:edc79915c664f792e98a",
-          "line": 699,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "set_code",
-          "source_kind": "attribute",
-          "source_line": 699,
-          "symbol": "CardImageCache.prefetch"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "server/data.py",
-          "flow_id": "card-identity-flow:c0494b0bd9b5c21f4bcc",
-          "line": 701,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "set_code",
-          "source_kind": "attribute",
-          "source_line": 701,
-          "symbol": "CardImageCache.prefetch"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "server/data.py",
-          "flow_id": "card-identity-flow:a15ca1b88f36bab60fb1",
           "line": 702,
           "selector": null,
           "sink_kind": "identity_as_data",
@@ -17875,37 +17839,73 @@
         {
           "classification": "display_metadata",
           "file": "server/data.py",
+          "flow_id": "card-identity-flow:edc79915c664f792e98a",
+          "line": 702,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "set_code",
+          "source_kind": "attribute",
+          "source_line": 702,
+          "symbol": "CardImageCache.prefetch"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "server/data.py",
+          "flow_id": "card-identity-flow:c0494b0bd9b5c21f4bcc",
+          "line": 704,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "set_code",
+          "source_kind": "attribute",
+          "source_line": 704,
+          "symbol": "CardImageCache.prefetch"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "server/data.py",
+          "flow_id": "card-identity-flow:a15ca1b88f36bab60fb1",
+          "line": 705,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "collector_number",
+          "source_kind": "attribute",
+          "source_line": 705,
+          "symbol": "CardImageCache.prefetch"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "server/data.py",
           "flow_id": "card-identity-flow:4ccb7b80b189123f9009",
-          "line": 709,
+          "line": 712,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 709,
+          "source_line": 712,
           "symbol": "CardImageCache.prefetch"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:cd939d2a5c3b6c63a37c",
-          "line": 709,
+          "line": 712,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 709,
+          "source_line": 712,
           "symbol": "CardImageCache.prefetch"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_artwork.py",
           "flow_id": "card-identity-flow:3c336546e1442ee3d59f",
-          "line": 95,
+          "line": 99,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 95,
+          "source_line": 99,
           "symbol": "ArtworkCarry.from_decks.resolve"
         },
         {
@@ -17936,24 +17936,24 @@
           "classification": "display_metadata",
           "file": "server/deck_artwork_routes.py",
           "flow_id": "card-identity-flow:da78da87b5744fca0dcf",
-          "line": 696,
+          "line": 658,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "attribute",
-          "source_line": 696,
+          "source_line": 658,
           "symbol": "_source_printing"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_artwork_routes.py",
           "flow_id": "card-identity-flow:e3ab26dbe9c376417479",
-          "line": 696,
+          "line": 658,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 696,
+          "source_line": 658,
           "symbol": "_source_printing"
         },
         {
@@ -18092,72 +18092,72 @@
           "classification": "display_metadata",
           "file": "server/deck_tokens.py",
           "flow_id": "card-identity-flow:2b819ac5ced125a35c9b",
-          "line": 104,
+          "line": 140,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 104,
+          "source_line": 140,
           "symbol": "_deck_token_links"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_tokens.py",
           "flow_id": "card-identity-flow:fd8a4e936a45cfbf96a7",
-          "line": 139,
+          "line": 175,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 139,
+          "source_line": 175,
           "symbol": "deck_tokens.resolve"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_tokens.py",
           "flow_id": "card-identity-flow:b77ca3e19a1660a9ec25",
-          "line": 140,
+          "line": 176,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 140,
+          "source_line": 176,
           "symbol": "deck_tokens.resolve"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_tokens.py",
           "flow_id": "card-identity-flow:d4e311157601ac6f5036",
-          "line": 140,
+          "line": 176,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 140,
+          "source_line": 176,
           "symbol": "deck_tokens.resolve"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_workspace.py",
           "flow_id": "card-identity-flow:e59a206cd5753fa51b14",
-          "line": 164,
+          "line": 167,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 164,
+          "source_line": 167,
           "symbol": "_draft_definition"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_workspace.py",
           "flow_id": "card-identity-flow:f6841ec478c749418ed1",
-          "line": 598,
+          "line": 653,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 598,
+          "source_line": 653,
           "symbol": "_register_deck_advice_job_routes.codex_advice.prompt_for_deck"
         }
       ],
@@ -20792,7 +20792,7 @@
           "module": "quorune.compiler.effect_template_composition"
         }
       ],
-      "internal_edges": 30654,
+      "internal_edges": 30673,
       "modules": [
         {
           "fan_in": 16,
@@ -21445,7 +21445,7 @@
           "module": "quorune.card_programs.zone_result_runtime_requirements"
         },
         {
-          "fan_in": 57,
+          "fan_in": 58,
           "fan_out": 3,
           "module": "quorune.carddb"
         },
@@ -27833,6 +27833,11 @@
           "fan_in": 8,
           "fan_out": 1,
           "module": "quorune.game_object_store"
+        },
+        {
+          "fan_in": 4,
+          "fan_out": 0,
+          "module": "quorune.game_performance"
         },
         {
           "fan_in": 2,
@@ -35726,7 +35731,7 @@
         },
         {
           "fan_in": 13,
-          "fan_out": 10,
+          "fan_out": 11,
           "module": "quorune.runtime"
         },
         {
@@ -38931,7 +38936,7 @@
         },
         {
           "fan_in": 5,
-          "fan_out": 8,
+          "fan_out": 9,
           "module": "quorune.service"
         },
         {
@@ -39811,7 +39816,7 @@
         },
         {
           "fan_in": 3,
-          "fan_out": 63,
+          "fan_out": 66,
           "module": "server.app"
         },
         {
@@ -39825,12 +39830,12 @@
           "module": "server.artwork_recipe_library"
         },
         {
-          "fan_in": 4,
+          "fan_in": 5,
           "fan_out": 0,
           "module": "server.artwork_studio_direction"
         },
         {
-          "fan_in": 1,
+          "fan_in": 2,
           "fan_out": 2,
           "module": "server.artwork_studio_layers"
         },
@@ -39900,7 +39905,7 @@
           "module": "server.decision_bookmarks"
         },
         {
-          "fan_in": 15,
+          "fan_in": 16,
           "fan_out": 8,
           "module": "server.deck_artwork"
         },
@@ -39925,7 +39930,12 @@
           "module": "server.deck_artwork_faces"
         },
         {
-          "fan_in": 12,
+          "fan_in": 1,
+          "fan_out": 8,
+          "module": "server.deck_artwork_feedback"
+        },
+        {
+          "fan_in": 13,
           "fan_out": 1,
           "module": "server.deck_artwork_media"
         },
@@ -39940,8 +39950,8 @@
           "module": "server.deck_artwork_queue"
         },
         {
-          "fan_in": 2,
-          "fan_out": 20,
+          "fan_in": 3,
+          "fan_out": 21,
           "module": "server.deck_artwork_routes"
         },
         {
@@ -40003,6 +40013,16 @@
           "fan_in": 1,
           "fan_out": 3,
           "module": "server.game_event_routes"
+        },
+        {
+          "fan_in": 1,
+          "fan_out": 2,
+          "module": "server.game_performance"
+        },
+        {
+          "fan_in": 1,
+          "fan_out": 3,
+          "module": "server.game_performance_routes"
         },
         {
           "fan_in": 1,
@@ -40070,7 +40090,7 @@
           "module": "server.match_profile_metrics"
         },
         {
-          "fan_in": 3,
+          "fan_in": 5,
           "fan_out": 4,
           "module": "server.openai_artwork_provider"
         },
@@ -40080,7 +40100,7 @@
           "module": "server.overart_template"
         },
         {
-          "fan_in": 7,
+          "fan_in": 8,
           "fan_out": 1,
           "module": "server.permissions"
         },
@@ -40135,7 +40155,7 @@
           "module": "server.replay_playlists"
         },
         {
-          "fan_in": 36,
+          "fan_in": 37,
           "fan_out": 1,
           "module": "server.request_auth"
         },
@@ -40200,7 +40220,7 @@
           "module": "server.spectator_share_routes"
         },
         {
-          "fan_in": 46,
+          "fan_in": 48,
           "fan_out": 23,
           "module": "server.store"
         },
@@ -40309,7 +40329,7 @@
       ]
     },
     "production": {
-      "file_count": 4097,
+      "file_count": 4102,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -40345,13 +40365,13 @@
           "visibility": "public"
         },
         {
-          "end_line": 1752,
+          "end_line": 1759,
           "file": "server/app.py",
           "kind": "function",
-          "line": 1233,
-          "logical_lines": 481,
+          "line": 1239,
+          "logical_lines": 482,
           "name": "create_app",
-          "physical_lines": 520,
+          "physical_lines": 521,
           "symbol": "create_app",
           "visibility": "public"
         },
@@ -40620,10 +40640,10 @@
           "visibility": "public"
         },
         {
-          "end_line": 1072,
+          "end_line": 1100,
           "file": "quorune/runtime.py",
           "kind": "method",
-          "line": 908,
+          "line": 936,
           "logical_lines": 159,
           "name": "_serve_mailbox",
           "physical_lines": 165,
@@ -40642,12 +40662,12 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 644719,
+      "logical_lines": 645775,
       "methods": {
-        "dunder": 1583,
-        "private": 1449,
-        "public": 6344,
-        "total": 9376
+        "dunder": 1586,
+        "private": 1461,
+        "public": 6360,
+        "total": 9407
       },
       "modules": [
         {
@@ -40696,8 +40716,8 @@
           "file": "server/app.py",
           "functions_and_methods": 93,
           "language": "python",
-          "logical_lines": 1587,
-          "physical_lines": 1752
+          "logical_lines": 1594,
+          "physical_lines": 1759
         },
         {
           "file": "server/store.py",
@@ -40833,13 +40853,6 @@
           "physical_lines": 1560
         },
         {
-          "file": "server/deck_artwork_routes.py",
-          "functions_and_methods": 95,
-          "language": "python",
-          "logical_lines": 1479,
-          "physical_lines": 1692
-        },
-        {
           "file": "quorune/reusable_pieces/generation.py",
           "functions_and_methods": 40,
           "language": "python",
@@ -40964,6 +40977,13 @@
           "language": "python",
           "logical_lines": 1394,
           "physical_lines": 1481
+        },
+        {
+          "file": "server/deck_artwork_routes.py",
+          "functions_and_methods": 94,
+          "language": "python",
+          "logical_lines": 1385,
+          "physical_lines": 1595
         },
         {
           "file": "quorune/rules/token_creation_capability_shapes.py",
@@ -41197,6 +41217,13 @@
           "physical_lines": 1200
         },
         {
+          "file": "quorune/runtime.py",
+          "functions_and_methods": 61,
+          "language": "python",
+          "logical_lines": 1100,
+          "physical_lines": 1193
+        },
+        {
           "file": "quorune/compiler/prevention_templates.py",
           "functions_and_methods": 33,
           "language": "python",
@@ -41209,13 +41236,6 @@
           "language": "python",
           "logical_lines": 1073,
           "physical_lines": 1149
-        },
-        {
-          "file": "quorune/runtime.py",
-          "functions_and_methods": 57,
-          "language": "python",
-          "logical_lines": 1068,
-          "physical_lines": 1157
         },
         {
           "file": "quorune/effect_runtime/damage_life_and_turns.py",
@@ -41302,6 +41322,13 @@
           "physical_lines": 1065
         },
         {
+          "file": "server/deck_artwork.py",
+          "functions_and_methods": 71,
+          "language": "python",
+          "logical_lines": 994,
+          "physical_lines": 1438
+        },
+        {
           "file": "quorune/replacement/model.py",
           "functions_and_methods": 41,
           "language": "python",
@@ -41370,13 +41397,6 @@
           "language": "python",
           "logical_lines": 933,
           "physical_lines": 1036
-        },
-        {
-          "file": "server/deck_artwork.py",
-          "functions_and_methods": 67,
-          "language": "python",
-          "logical_lines": 933,
-          "physical_lines": 1336
         },
         {
           "file": "quorune/compiler/activation_paid_sacrifice_results.py",
@@ -41736,6 +41756,13 @@
           "physical_lines": 813
         },
         {
+          "file": "web/src/ArtworkRailWorkbench.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 763,
+          "physical_lines": 802
+        },
+        {
           "file": "quorune/ability_fragments.py",
           "functions_and_methods": 64,
           "language": "python",
@@ -41762,6 +41789,13 @@
           "language": "python",
           "logical_lines": 733,
           "physical_lines": 783
+        },
+        {
+          "file": "server/deck_workspace.py",
+          "functions_and_methods": 51,
+          "language": "python",
+          "logical_lines": 733,
+          "physical_lines": 835
         },
         {
           "file": "quorune/combat_entry_activations.py",
@@ -41904,13 +41938,6 @@
           "physical_lines": 757
         },
         {
-          "file": "server/deck_workspace.py",
-          "functions_and_methods": 51,
-          "language": "python",
-          "logical_lines": 672,
-          "physical_lines": 773
-        },
-        {
           "file": "quorune/attack_counter_triggers.py",
           "functions_and_methods": 30,
           "language": "python",
@@ -41926,10 +41953,10 @@
         },
         {
           "file": "server/data.py",
-          "functions_and_methods": 39,
+          "functions_and_methods": 40,
           "language": "python",
-          "logical_lines": 665,
-          "physical_lines": 731
+          "logical_lines": 667,
+          "physical_lines": 734
         },
         {
           "file": "web/src/CardSurface.tsx",
@@ -42009,25 +42036,11 @@
           "physical_lines": 664
         },
         {
-          "file": "web/src/ArtworkRailWorkbench.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 631,
-          "physical_lines": 665
-        },
-        {
           "file": "quorune/compiler/activated_ability_catalog.py",
           "functions_and_methods": 21,
           "language": "python",
           "logical_lines": 629,
           "physical_lines": 701
-        },
-        {
-          "file": "web/src/DeckWorkspace.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 625,
-          "physical_lines": 654
         },
         {
           "file": "quorune/semantic_choices/artifact_exchange.py",
@@ -42042,6 +42055,13 @@
           "language": "python",
           "logical_lines": 618,
           "physical_lines": 671
+        },
+        {
+          "file": "web/src/DeckWorkspace.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 617,
+          "physical_lines": 646
         },
         {
           "file": "quorune/creature_power_damage.py",
@@ -42107,13 +42127,6 @@
           "physical_lines": 662
         },
         {
-          "file": "server/deck_artwork_batch.py",
-          "functions_and_methods": 35,
-          "language": "python",
-          "logical_lines": 594,
-          "physical_lines": 708
-        },
-        {
           "file": "quorune/event_card_return.py",
           "functions_and_methods": 40,
           "language": "python",
@@ -42126,6 +42139,13 @@
           "language": "python",
           "logical_lines": 591,
           "physical_lines": 681
+        },
+        {
+          "file": "server/deck_artwork_batch.py",
+          "functions_and_methods": 35,
+          "language": "python",
+          "logical_lines": 591,
+          "physical_lines": 697
         },
         {
           "file": "quorune/compiler/entry_designation_templates.py",
@@ -42303,6 +42323,13 @@
           "physical_lines": 631
         },
         {
+          "file": "quorune/service.py",
+          "functions_and_methods": 23,
+          "language": "python",
+          "logical_lines": 553,
+          "physical_lines": 615
+        },
+        {
           "file": "quorune/station.py",
           "functions_and_methods": 28,
           "language": "python",
@@ -42315,13 +42342,6 @@
           "language": "python",
           "logical_lines": 550,
           "physical_lines": 623
-        },
-        {
-          "file": "quorune/service.py",
-          "functions_and_methods": 23,
-          "language": "python",
-          "logical_lines": 550,
-          "physical_lines": 612
         },
         {
           "file": "server/codex_pilot_provider.py",
@@ -42455,6 +42475,13 @@
           "language": "python",
           "logical_lines": 511,
           "physical_lines": 551
+        },
+        {
+          "file": "server/codex_artwork_provider.py",
+          "functions_and_methods": 31,
+          "language": "python",
+          "logical_lines": 510,
+          "physical_lines": 563
         },
         {
           "file": "quorune/zone_object_state.py",
@@ -42602,13 +42629,6 @@
           "language": "python",
           "logical_lines": 491,
           "physical_lines": 554
-        },
-        {
-          "file": "server/codex_artwork_provider.py",
-          "functions_and_methods": 30,
-          "language": "python",
-          "logical_lines": 491,
-          "physical_lines": 542
         },
         {
           "file": "server/codex_lobby.py",
@@ -42770,6 +42790,13 @@
           "language": "python",
           "logical_lines": 464,
           "physical_lines": 516
+        },
+        {
+          "file": "server/codex_deck_review.py",
+          "functions_and_methods": 15,
+          "language": "python",
+          "logical_lines": 462,
+          "physical_lines": 616
         },
         {
           "file": "quorune/aura/runtime.py",
@@ -43087,6 +43114,13 @@
           "physical_lines": 480
         },
         {
+          "file": "web/src/CodexDeckTools.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 404,
+          "physical_lines": 425
+        },
+        {
           "file": "web/src/PlayerBoard.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -43134,13 +43168,6 @@
           "language": "python",
           "logical_lines": 397,
           "physical_lines": 452
-        },
-        {
-          "file": "server/codex_deck_review.py",
-          "functions_and_methods": 12,
-          "language": "python",
-          "logical_lines": 397,
-          "physical_lines": 537
         },
         {
           "file": "quorune/compiler/closed_static_nodes.py",
@@ -43344,13 +43371,6 @@
           "language": "python",
           "logical_lines": 370,
           "physical_lines": 420
-        },
-        {
-          "file": "web/src/CodexDeckTools.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 370,
-          "physical_lines": 390
         },
         {
           "file": "quorune/compiler/hand_inspection_templates.py",
@@ -45110,6 +45130,13 @@
           "physical_lines": 240
         },
         {
+          "file": "web/src/GamePerformance.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 233,
+          "physical_lines": 247
+        },
+        {
           "file": "web/src/deck-workspace.css",
           "functions_and_methods": null,
           "language": "web",
@@ -45264,6 +45291,13 @@
           "physical_lines": 252
         },
         {
+          "file": "server/openai_artwork_provider.py",
+          "functions_and_methods": 17,
+          "language": "python",
+          "logical_lines": 225,
+          "physical_lines": 261
+        },
+        {
           "file": "web/src/DeckWorkspaceImport.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -45334,11 +45368,11 @@
           "physical_lines": 256
         },
         {
-          "file": "server/openai_artwork_provider.py",
-          "functions_and_methods": 17,
-          "language": "python",
+          "file": "web/src/CommunityLobby.tsx",
+          "functions_and_methods": null,
+          "language": "web",
           "logical_lines": 223,
-          "physical_lines": 257
+          "physical_lines": 232
         },
         {
           "file": "web/src/TableEmotes.tsx",
@@ -45395,13 +45429,6 @@
           "language": "python",
           "logical_lines": 221,
           "physical_lines": 246
-        },
-        {
-          "file": "web/src/CommunityLobby.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 221,
-          "physical_lines": 230
         },
         {
           "file": "quorune/leveler_bands.py",
@@ -45857,6 +45884,13 @@
           "language": "python",
           "logical_lines": 204,
           "physical_lines": 230
+        },
+        {
+          "file": "server/deck_artwork_feedback.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 204,
+          "physical_lines": 216
         },
         {
           "file": "quorune/compiler/conditional_granted_ability_templates.py",
@@ -47574,6 +47608,13 @@
           "physical_lines": 193
         },
         {
+          "file": "web/src/artwork-rail-workbench.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 156,
+          "physical_lines": 157
+        },
+        {
           "file": "quorune/compiler/activation_x_costs.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -47896,6 +47937,13 @@
           "physical_lines": 159
         },
         {
+          "file": "server/deck_tokens.py",
+          "functions_and_methods": 11,
+          "language": "python",
+          "logical_lines": 151,
+          "physical_lines": 185
+        },
+        {
           "file": "quorune/entry_state_conditions.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -47929,13 +47977,6 @@
           "language": "python",
           "logical_lines": 150,
           "physical_lines": 169
-        },
-        {
-          "file": "web/src/artwork-rail-workbench.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 150,
-          "physical_lines": 150
         },
         {
           "file": "quorune/opponent_library_exile_model.py",
@@ -47992,6 +48033,13 @@
           "language": "python",
           "logical_lines": 148,
           "physical_lines": 168
+        },
+        {
+          "file": "quorune/game_performance.py",
+          "functions_and_methods": 14,
+          "language": "python",
+          "logical_lines": 148,
+          "physical_lines": 178
         },
         {
           "file": "quorune/rules/activation/resolution.py",
@@ -49471,13 +49519,6 @@
           "physical_lines": 143
         },
         {
-          "file": "web/src/codex-deck-review.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 125,
-          "physical_lines": 125
-        },
-        {
           "file": "quorune/composition_face_changes.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -49896,13 +49937,6 @@
           "language": "python",
           "logical_lines": 120,
           "physical_lines": 123
-        },
-        {
-          "file": "server/deck_tokens.py",
-          "functions_and_methods": 8,
-          "language": "python",
-          "logical_lines": 120,
-          "physical_lines": 149
         },
         {
           "file": "server/table_settings.py",
@@ -50393,6 +50427,13 @@
           "language": "web",
           "logical_lines": 114,
           "physical_lines": 126
+        },
+        {
+          "file": "web/src/codex-deck-review.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 114,
+          "physical_lines": 114
         },
         {
           "file": "quorune/card_programs/admission.py",
@@ -51408,6 +51449,13 @@
           "language": "python",
           "logical_lines": 104,
           "physical_lines": 123
+        },
+        {
+          "file": "server/game_performance.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 104,
+          "physical_lines": 133
         },
         {
           "file": "web/src/lobbyRoutes.ts",
@@ -52453,6 +52501,13 @@
           "physical_lines": 116
         },
         {
+          "file": "web/src/deckArtworkWorkspace.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 95,
+          "physical_lines": 100
+        },
+        {
           "file": "quorune/combat_removal.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -52577,13 +52632,6 @@
           "language": "python",
           "logical_lines": 94,
           "physical_lines": 165
-        },
-        {
-          "file": "web/src/deckArtworkWorkspace.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 94,
-          "physical_lines": 99
         },
         {
           "file": "quorune/compiler/battlefield_cascade_grants.py",
@@ -53375,13 +53423,6 @@
           "language": "python",
           "logical_lines": 88,
           "physical_lines": 100
-        },
-        {
-          "file": "web/src/CodexDeckBuilder.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 88,
-          "physical_lines": 94
         },
         {
           "file": "web/src/DeckCardSearch.tsx",
@@ -54677,6 +54718,13 @@
           "language": "web",
           "logical_lines": 80,
           "physical_lines": 87
+        },
+        {
+          "file": "web/src/game-performance.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 80,
+          "physical_lines": 93
         },
         {
           "file": "web/src/subtitleUnderlay.ts",
@@ -58207,6 +58255,13 @@
           "physical_lines": 71
         },
         {
+          "file": "server/permissions.py",
+          "functions_and_methods": 6,
+          "language": "python",
+          "logical_lines": 61,
+          "physical_lines": 95
+        },
+        {
           "file": "quorune/compiler/alternative_discard_templates.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -58373,13 +58428,6 @@
           "language": "python",
           "logical_lines": 60,
           "physical_lines": 72
-        },
-        {
-          "file": "server/permissions.py",
-          "functions_and_methods": 6,
-          "language": "python",
-          "logical_lines": 60,
-          "physical_lines": 94
         },
         {
           "file": "server/system_accounts.py",
@@ -61301,6 +61349,13 @@
           "physical_lines": 65
         },
         {
+          "file": "web/src/artworkGeneration.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 46,
+          "physical_lines": 52
+        },
+        {
           "file": "quorune/card_programs/linked_graveyard_aura_equivalence.py",
           "functions_and_methods": 2,
           "language": "python",
@@ -61509,13 +61564,6 @@
           "language": "python",
           "logical_lines": 45,
           "physical_lines": 58
-        },
-        {
-          "file": "web/src/artworkGeneration.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 45,
-          "physical_lines": 51
         },
         {
           "file": "web/src/table-settings-owner.css",
@@ -64017,6 +64065,13 @@
           "physical_lines": 43
         },
         {
+          "file": "server/deck_artwork_queue.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 34,
+          "physical_lines": 45
+        },
+        {
           "file": "server/request_body_limit.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -65284,13 +65339,6 @@
           "physical_lines": 35
         },
         {
-          "file": "server/deck_artwork_queue.py",
-          "functions_and_methods": 2,
-          "language": "python",
-          "logical_lines": 29,
-          "physical_lines": 38
-        },
-        {
           "file": "quorune/activation_x_discard.py",
           "functions_and_methods": 2,
           "language": "python",
@@ -66052,6 +66100,13 @@
           "language": "python",
           "logical_lines": 26,
           "physical_lines": 35
+        },
+        {
+          "file": "server/game_performance_routes.py",
+          "functions_and_methods": 4,
+          "language": "python",
+          "logical_lines": 26,
+          "physical_lines": 33
         },
         {
           "file": "quorune/compiler/ability_qualified_query_grants.py",
@@ -69366,13 +69421,13 @@
           "visibility": "public"
         },
         {
-          "end_line": 1752,
+          "end_line": 1759,
           "file": "server/app.py",
           "kind": "function",
-          "line": 1233,
-          "logical_lines": 481,
+          "line": 1239,
+          "logical_lines": 482,
           "name": "create_app",
-          "physical_lines": 520,
+          "physical_lines": 521,
           "symbol": "create_app",
           "visibility": "public"
         },
@@ -69641,10 +69696,10 @@
           "visibility": "public"
         },
         {
-          "end_line": 1072,
+          "end_line": 1100,
           "file": "quorune/runtime.py",
           "kind": "method",
-          "line": 908,
+          "line": 936,
           "logical_lines": 159,
           "name": "_serve_mailbox",
           "physical_lines": 165,
@@ -69733,8 +69788,8 @@
           "file": "server/app.py",
           "functions_and_methods": 93,
           "language": "python",
-          "logical_lines": 1587,
-          "physical_lines": 1752
+          "logical_lines": 1594,
+          "physical_lines": 1759
         },
         {
           "file": "server/store.py",
@@ -69758,8 +69813,8 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 734776,
-      "python_file_count": 3890,
+      "physical_lines": 735999,
+      "python_file_count": 3894,
       "review_thresholds": {
         "function_logical_lines_review": 150,
         "module_logical_lines_review": 1500
@@ -69776,8 +69831,8 @@
           "web/src"
         ]
       },
-      "top_level_functions": 21209,
-      "web_file_count": 207
+      "top_level_functions": 21224,
+      "web_file_count": 208
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -114711,7 +114766,7 @@
         {
           "condition": "decision_kind == \"semantic.choice\" and context.get(\"operation\") == FIXED_TOP_EXILE_OFFER_OPERATION and isinstance(schema, Mapping) and schema.get(\"cast_options_when\") == {\"field\": \"choice\", \"value\": \"cast\"} and choices.get(\"choice\") == \"cas",
           "file": "quorune/service.py",
-          "line": 566,
+          "line": 569,
           "string_literals": [
             "cast",
             "cast_options_when",
@@ -125799,7 +125854,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "56185814acc790b01759514c32b73bc12fbc306cb287c1939b5ccb38c792fa26",
+      "fingerprint": "2549fd5469f11b575adf5786189fb05c507ee047c8f2a093767bc572a81531d5",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -126627,7 +126682,7 @@
   "tests": {
     "browser": {
       "node_unit_cases": 96,
-      "playwright_e2e_journeys": 216
+      "playwright_e2e_journeys": 218
     },
     "mutation_testing": {
       "capability_mutation_declarations": 3887,
@@ -126658,8 +126713,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 24360,
-      "discovered_total": 27669,
+      "conventional_ast_cases": 24366,
+      "discovered_total": 27675,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 525,

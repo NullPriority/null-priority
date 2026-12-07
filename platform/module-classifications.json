@@ -20425,6 +20425,22 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/game_performance.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/game_response_time.py",
       "layer": "application",
       "owning_subsystem": "legacy_application",
@@ -54737,6 +54753,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/deck_artwork_feedback.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/deck_artwork_media.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -54993,6 +55026,40 @@
     },
     {
       "file": "server/game_event_routes.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
+      "file": "server/game_performance.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
+      "file": "server/game_performance_routes.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
       "allowed_dependency_layers": [
@@ -55825,5 +55892,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "8f3edec7ca06a26e5798f426eba889c43a965b5622e643388e42b2c1634b6a07"
+  "fingerprint": "d781876c010a6f103784b485e141c9cdeac1d81f3d39aa26d634e1dc6a52d0e3"
 }
