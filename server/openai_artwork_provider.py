@@ -30,6 +30,10 @@ class ArtworkGenerationError(RuntimeError):
     """The generation did not return one bounded image."""
 
 
+class ArtworkGenerationDeclined(ArtworkGenerationError):
+    """The image provider explicitly declined the request."""
+
+
 def illustration_prompt(*, theme: str, subject: str, reference: str = "", feedback: str | None = None) -> str:
     if (not isinstance(theme, str) or not isinstance(subject, str) or not isinstance(reference, str)
             or (feedback is None and not theme.strip()) or len(subject) > ARTWORK_TEXT_LIMIT

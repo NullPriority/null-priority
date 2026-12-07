@@ -648,6 +648,9 @@ export function ArtworkRailWorkbench({
                     job?.status === "failed" ? "Try again" : "Generate"}</button>}
               <span>{draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied" : work.cards[face.key]?.preset ?? ""}</span>
             </div>
+            {job?.failure === "image_provider_declined" && <small role="status">
+              {artworkGenerationErrors.image_provider_declined}
+            </small>}
             {correctionOpen && <form className="workbench-correction" onSubmit={event => {
               event.preventDefault();
               void submitCorrection();

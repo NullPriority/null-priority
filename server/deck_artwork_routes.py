@@ -51,6 +51,7 @@ from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
 from .deck_tokens import bind_saved_artwork_tokens, saved_deck_artwork_faces
+from .openai_artwork_provider import ArtworkGenerationDeclined
 from .overart_template import amber_overart_template
 from .permissions import has_permission
 from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
@@ -632,6 +633,9 @@ def _generate_candidate(
     except HTTPException:
         png = draft = None
         failure = "generation_cancelled"
+    except ArtworkGenerationDeclined:
+        png = draft = None
+        failure = "image_provider_declined"
     except TimeoutError:
         png = draft = None
         failure = "generation_timeout"
@@ -1382,6 +1386,9 @@ def _register_feedback_routes(
             except HTTPException:
                 png = draft = None
                 failure = "generation_cancelled"
+            except ArtworkGenerationDeclined:
+                png = draft = None
+                failure = "image_provider_declined"
             except TimeoutError:
                 png = draft = None
                 failure = "generation_timeout"

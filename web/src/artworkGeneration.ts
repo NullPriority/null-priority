@@ -12,6 +12,7 @@ export type ArtworkGenerationStatus = {
 };
 
 export const artworkGenerationErrors: Record<string, string> = {
+  image_provider_declined: "The image provider declined this request.",
   portrait_out_of_ratio: "The renderer returned the wrong card proportions. Generate another 63 × 88 mm draft.",
   original_printing_unavailable: "The base printing could not be loaded.",
   text_check_failed: "The card layout or text check failed.",

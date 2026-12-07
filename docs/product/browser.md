@@ -343,7 +343,8 @@ Shared-print cards occupy one tile in the rail, including split cards. Previousl
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 Use **Generate again** on a draft or applied card to describe a correction. The editor starts from that image and retains its recipe when available.
-The render list distinguishes queued requests from renders that have started.
+The render list distinguishes queued and active work and shows when the image
+provider declined a request.
 The default pending limit is five. The **Queue artwork without the pending-render limit**
 permission lifts that account limit while the renderer continues to queue work against provider capacity.
 

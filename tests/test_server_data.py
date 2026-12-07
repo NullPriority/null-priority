@@ -2114,6 +2114,19 @@ class CodexArtworkTransportTests(unittest.TestCase):
     def sent(process):
         return [json.loads(row.args[0]) for row in process.stdin.write.call_args_list]
 
+    def test_native_codex_reports_a_decline_without_accepting_text_as_an_image(self):
+        for text in ("The image tool reported output moderation.",
+                     "The requested card fields would reproduce an existing card."):
+            with self.subTest(text=text):
+                _, launch = self.connection(events=[{
+                    "method": "item/completed", "params": {
+                        "threadId": self.thread_id, "turnId": self.turn_id,
+                        "item": {"type": "agentMessage", "text": text},
+                    },
+                }])
+                with launch, self.assertRaises(self.codex.ArtworkGenerationDeclined):
+                    self.provider.edit_full_card(image=self.png, prompt="Edit the synthetic fixture.")
+
     def test_native_codex_uses_the_completed_structured_item_and_minimal_environment(self):
         unsigned_text = {
             "method": "item/completed", "params": {

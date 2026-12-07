@@ -21,7 +21,9 @@ from typing import Any
 from uuid import UUID
 
 from .deck_artwork_media import MAX_ARTWORK_BYTES, clean_artwork_png
-from .openai_artwork_provider import ArtworkGenerationError, illustration_prompt, illustration_reference_prompt
+from .openai_artwork_provider import (
+    ArtworkGenerationDeclined, ArtworkGenerationError, illustration_prompt, illustration_reference_prompt,
+)
 
 
 _DISABLED_FEATURES = (
@@ -330,6 +332,18 @@ def _read_image(item: dict[str, Any], home: Path, thread: str) -> bytes:
         return clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1))
 
 
+def _image_declined(text: object) -> bool:
+    if isinstance(text, dict):
+        return _image_declined(text.get("code")) or _image_declined(text.get("message"))
+    if not isinstance(text, str):
+        return False
+    message = " ".join(text.casefold().split())
+    return any(phrase in message for phrase in (
+        "output moderation", "content policy", "content_policy_violation", "moderation_blocked",
+        "would reproduce an existing", "image generation request was declined",
+    ))
+
+
 class CodexArtworkProvider:
     def __init__(self, settings: CodexArtworkSettings):
         self.settings = settings
@@ -495,6 +509,7 @@ class CodexArtworkProvider:
 
         image = None
         description = None
+        declined = False
         for event in _events(app, events):
             method = event.get("method")
             if method not in {"item/started", "item/completed", "turn/completed"}:
@@ -509,6 +524,8 @@ class CodexArtworkProvider:
                 if describe and completed.get("status") == "completed" and description:
                     return description
                 if completed.get("status") != "completed" or image is None:
+                    if declined:
+                        raise ArtworkGenerationDeclined("Codex declined the artwork request.")
                     raise ArtworkGenerationError("Codex did not complete the native PNG generation.")
                 return image
             if params.get("turnId") != turn_id:
@@ -525,7 +542,11 @@ class CodexArtworkProvider:
                     if isinstance(candidate, str) and 0 < len(candidate) <= 12000:
                         description = candidate
                 continue
+            if method == "item/completed" and item_type == "agentMessage":
+                declined = declined or _image_declined(item.get("text"))
             if method == "item/completed" and item_type == "imageGeneration":
+                if item.get("status") != "completed":
+                    declined = declined or _image_declined(item.get("error")) or _image_declined(item.get("result"))
                 if finish_with_image and item.get("status") != "completed":
                     continue
                 if image is not None or item.get("status") != "completed":
