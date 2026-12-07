@@ -1260,7 +1260,9 @@ class ServerApplicationTests(unittest.TestCase):
             "name": "Valakut Stoneforge", "type_line": "Land", "mana_cost": "",
             "oracle_text": "This land enters tapped.\n{T}: Add {R}.", "colors": [],
             "power": None, "toughness": None, "loyalty": None, "defense": None,
-            "index": 1, "count": 2,
+            "index": 1, "count": 2, "layout": "modal_dfc",
+            "related_faces": [card.presentation_face(0)],
+            "layout_name": "Double-faced card", "shared_print": False,
         }, image.json()["card"])
 
         upload = self.client.post(endpoint + "/candidates/import", headers=auth,
@@ -1509,7 +1511,7 @@ class ServerApplicationTests(unittest.TestCase):
         auth = self.auth(owner["access_token"])
         room = self.client.post("/api/v1/rooms", headers=auth, json={}).json()["room"]
         runtime = self.client.app.state.runtime
-        card = runtime.card_db.lookup("Valakut Awakening // Valakut Stoneforge", fuzzy=False)
+        card = runtime.card_db.lookup("Mountain", fuzzy=False)
         deck = DeckDefinition("Complete card deck", [DeckEntry(card.name)], [])
         saved = runtime.store.save_deck(owner["guest"]["guest_id"], room["room_id"], deck, fingerprint="portrait", preflight={})
         endpoint = "/api/v1/me/decks/" + saved["deck_id"] + "/artwork"
@@ -1517,7 +1519,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertFalse(data["full_card_verification_available"])
         revision = {"deck_revision": data["deck_revision"]}
         title = "Molten Mirror"
-        key = {**revision, "oracle": card.oracle_id, "face": 1, "kind": "full_card", "display_name": title}
+        key = {**revision, "oracle": card.oracle_id, "face": 0, "kind": "full_card", "display_name": title}
 
         def upload(**values):
             body = {**key, "png": base64.b64encode(canvas).decode("ascii"), **values}
@@ -1525,24 +1527,24 @@ class ServerApplicationTests(unittest.TestCase):
 
         self.assertEqual(503, upload().status_code)
         # A controlled reader returns the transcript of only the received sanitized pixels.
-        transcript = ("Molten Mirror", "Valakut Stoneforge", "Land", "This land enters tapped.", "{T}: Add {R}.")
+        transcript = (title, "Mountain", "Basic Land — Mountain", "({T}: Add {R}.)")
         reader = Mock(return_value=PortraitReading(digest, (50, 70), transcript))
         with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=reader):
             self.restart_client()
         self.assertTrue(self.client.get(endpoint, headers=auth).json()["full_card_verification_available"])
-        face_route = endpoint + "/faces/" + card.oracle_id + "/1"
+        face_route = endpoint + "/faces/" + card.oracle_id + "/0"
         face = self.client.get(face_route, headers=auth, params={"display_name": title}).json()
-        self.assertEqual("Valakut Stoneforge", face["card"]["name"])
+        self.assertEqual("Mountain", face["card"]["name"])
         self.assertIn("Title: Molten Mirror", face["prompt"])
-        self.assertIn("Canonical subtitle: Valakut Stoneforge", face["prompt"])
-        self.assertIn("Rules text: This land enters tapped.\n{T}: Add {R}.", face["prompt"])
+        self.assertIn("Canonical subtitle: Mountain", face["prompt"])
+        self.assertIn("Rules text: ({T}: Add {R}.)", face["prompt"])
         self.assertEqual(422, upload(png=base64.b64encode(png(50, 71)).decode("ascii")).status_code)
         reader.assert_not_called()
-        self.assertEqual(404, upload(face=2).status_code)
+        self.assertEqual(404, upload(face=1).status_code)
         warned_candidates = set()
         for wrong in (
             ("Molten Window", *transcript[1:]),
-            (transcript[0], "Valakut Awakening", *transcript[2:]),
+            (transcript[0], "Forest", *transcript[2:]),
             (*transcript[:2], "Artifact", *transcript[3:]),
             (*transcript[:-1], "{T}: Add {U}."),
             (*transcript, "Extra"),
@@ -1613,7 +1615,7 @@ class ServerApplicationTests(unittest.TestCase):
         art_revision = stored.json()["revision"]
         self.assertEqual(200, self.client.put(endpoint + "/selection", headers=auth,
                          json={**revision, "revision": art_revision}).status_code)
-        art = endpoint + "/revisions/" + art_revision + "/faces/" + card.oracle_id + "/1/image"
+        art = endpoint + "/revisions/" + art_revision + "/faces/" + card.oracle_id + "/0/image"
         other, _ = self.guest("Unrelated viewer")
         for private_route in (candidate_route + "/image", art, face_route):
             self.assertEqual(404, self.client.get(private_route, headers=self.auth(other)).status_code)
@@ -1678,7 +1680,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertIn("Overframe title band layout.", provider.edit_full_card.call_args.kwargs["prompt"])
         self.assertIn("former level-star symbols", provider.edit_full_card.call_args.kwargs["prompt"])
         self.assertIn("12 percent down the card", provider.edit_full_card.call_args.kwargs["prompt"])
-        self.assertIn("Type: [Land]", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("Type: [Basic Land/Mountain]", provider.edit_full_card.call_args.kwargs["prompt"])
         self.assertIn("ITC Stone Serif Semibold-style small caps", provider.edit_full_card.call_args.kwargs["prompt"])
         first_id = first.json()["candidate"]
         first_path = endpoint + "/candidates/" + first_id
@@ -1698,7 +1700,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual([cleaned, fitted_draft],
                          [call.kwargs["image"] for call in provider.edit_full_card.call_args_list])
         self.assertIn("Correct the title only.", provider.edit_full_card.call_args.kwargs["prompt"])
-        self.assertIn("Canonical subtitle: Valakut Stoneforge", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("Canonical subtitle: Mountain", provider.edit_full_card.call_args.kwargs["prompt"])
         second_image = self.client.get(second_path + "/image", headers=auth).json()
         self.assertEqual(200, self.client.put(second_path + "/review", headers=auth, json={
             **revision, "approved": True, **review, "image_sha256": second_image["image_sha256"],
@@ -2907,7 +2909,7 @@ class ServerApplicationTests(unittest.TestCase):
             primer_text = primer.json()["markdown"]
             self.assertTrue(primer_text.startswith("## Game plan\n\nPlay a land."))
             self.assertIn("## Card roles", primer_text)
-            self.assertIn("**Arcane Signet**", primer_text)
+            self.assertIn("**[[Arcane Signet]]**", primer_text)
             self.assertIn("## Tutor targets", primer_text)
             self.assertEqual(2, len(dispatched))
             self.assertIn("standalone Markdown piloting reference", dispatched[1][0])

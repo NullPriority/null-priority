@@ -123,7 +123,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await panel.getByRole("button", { name: "Back to card row", exact: true }).click();
+  await panel.getByRole("button", { name: "← Return to Fixture deck", exact: true }).click();
   await expect(artwork).toBeFocused();
   await expect(panel).toHaveCount(0);
   await workspace.getByLabel("Quantity", { exact: true }).fill("2");
