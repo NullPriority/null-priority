@@ -299,10 +299,11 @@ creates the next revision. Review tags use `archetype:<slug>` and `role:<slug>`.
 **Known combo matches** checks the starting list against a curated reference
 set and shows setup, output, and ways to finish.
 
-A new Commander draft also offers **Build a Commander deck**. Provide an
-exact commander and a description of the game plan. Codex returns a complete
-proposal checked against the pinned catalog. Inspect the cards, omit any you
-want to revisit, and load the selected list into the editor.
+When the starting list contains only a commander, **Review deck with Codex**
+builds the mainboard around that commander. Enter a playstyle and target
+bracket, or leave the playstyle blank to let Codex infer one. The proposal
+must pass catalog construction checks and the selected bracket's Game Changer
+limit before you can apply it.
 
 A generated primer covers piloting, card roles, and tutor targets. If the saved
 deck has an empty primer, the first result saves automatically and keeps the

@@ -617,20 +617,12 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
       savedRevision={contentDirty ? undefined : revision?.id} revisionNumber={revision?.draft?.revision}
       replacement={replacement?.snapshot === snapshot ? replacement : undefined}
       onClearReplacement={() => setReplacement(undefined)} onReviewRoles={onReviewRoles}
-      bracket={bracket} buildLocked={locked}
-      onBuild={({ deck, card_details }) => {
-        setName(deck.name);
-        setEntries(deck.entries);
-        setOrigin(workspaceDeckOrigin(deck));
-        setDetails(card_details);
-        setView("visual");
-        setTransfer(blankDeckImport(true));
-        setStatus("Codex proposal loaded. Review and save this draft.");
-      }}
-      onStage={({ entries: next, card_details }, expected) => {
+      bracket={bracket}
+      onStage={({ entries: next, card_details, target_bracket }, expected) => {
         if (currentSnapshot.current !== expected) return false;
         if (artwork?.deckId === revision?.id && artwork?.selection) setCarry(artwork.selection.artwork_revision);
         setEntries(next);
+        if (target_bracket !== undefined) setBracket(target_bracket);
         setDetails((current) => ({ ...current, ...card_details }));
         setView("visual");
         return true;

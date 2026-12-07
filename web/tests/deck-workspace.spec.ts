@@ -1142,13 +1142,6 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
     deck_tags: ["archetype:tokens"], row_tags: [{ row: 2, name: signet.name, tags: ["role:ramp"] }],
   };
   await page.route("**/api/v1/me/deck-editor/codex", (route) => route.fulfill({ json: { review: true, primer: true } }));
-  await page.route("**/api/v1/me/deck-editor/codex/build", (route) => {
-    expect(route.request().postDataJSON()).toMatchObject({ commander: commander.name, brief: "Straightforward Goblins" });
-    return route.fulfill({ json: {
-      deck: { name: "Goblin march", commanders: [commander.name], entries: [commander, land, signet], metadata: { format: "commander" } },
-      plan: "Develop mana and attack with Krenko.", deck_tags: ["archetype:tokens"], card_details: {},
-    } });
-  });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
   let review: { id: string; revision: string; created_at: string; report: typeof report } | undefined;
@@ -1187,6 +1180,15 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   } }));
   await page.route("**/api/v1/me/deck-editor/codex/review", (route) => {
     const request = route.request().postDataJSON();
+    if (request.entries.length === 1) {
+      expect(request.entries[0]).toMatchObject({ name: commander.name, quantity: 1, board: "commander" });
+      expect(request).toMatchObject({ review_bracket: 2, playstyle: "Goblin combat and recovery" });
+      return route.fulfill({ json: {
+        ...report, packages: [{ ...report.packages[0], title: "Build the mainboard", cuts: [], cut_rows: [], adds: [land, signet] }],
+        proposed_entries: [commander, land, signet],
+        validation: { ...report.validation, original_starting_count: 1, built_from_commander: true, target_bracket: 2 },
+      } });
+    }
     expect(request.review_revision).toBe(request.previous_id);
     expect(request).toMatchObject({ model: "gpt-6.2-astra", reasoning_effort: "xhigh",
       review_bracket: 2, playstyle: "Goblin combat and recovery" });
@@ -1229,15 +1231,19 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await page.getByTestId("display-name").fill("Revision proposal reviewer");
   await page.getByTestId("create-guest").click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  const builder = workspace.getByRole("region", { name: "Build a Commander deck" });
-  await builder.getByRole("textbox", { name: "Commander", exact: true }).fill(commander.name);
-  await builder.getByLabel("What should the deck do?").fill("Straightforward Goblins");
-  await builder.getByRole("button", { name: "Generate deck proposal" }).click();
-  const proposal = workspace.getByRole("region", { name: "Proposed Commander deck" });
-  await expect(proposal.getByText("100 / 100 cards selected")).toBeVisible();
-  await expect(workspace.getByLabel("Deck name", { exact: true })).not.toHaveValue("Goblin march");
-  await proposal.getByRole("button", { name: "Use selected cards in draft" }).click();
-  await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue("Goblin march");
+  await workspace.getByLabel("Deck name", { exact: true }).fill("Goblin march");
+  await workspace.getByRole("button", { name: "Deck text or JSON" }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill("1 " + commander.name + " *CMDR*");
+  await workspace.getByRole("button", { name: "Review import" }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents" }).click();
+  await workspace.getByLabel("Target bracket").selectOption("2");
+  await workspace.getByLabel("Playstyle (optional)").fill("Goblin combat and recovery");
+  await expect(workspace.getByRole("button", { name: "Generate deck proposal" })).toHaveCount(0);
+  await workspace.getByRole("button", { name: "Review deck with Codex", exact: true }).click();
+  await expect(workspace.getByRole("heading", { name: "Proposed Commander deck", exact: true })).toBeVisible();
+  await expect(workspace.getByRole("region", { name: "Pinned catalog checks" })).toContainText("100 cards");
+  await workspace.getByRole("button", { name: "Apply all changes", exact: true }).click();
+  await expect(workspace.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toBeVisible();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
   const reviewModel = workspace.getByRole("combobox", { name: "Review model" });

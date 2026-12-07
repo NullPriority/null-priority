@@ -1,8 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { CodexDeckReviewView } from "./CodexDeckReview";
-import { CodexDeckBuilder } from "./CodexDeckBuilder";
 import { api, type CodexDeckReview, type DeckAdviceModels, type DeckAdvicePurpose, type DeckAdviceSettings,
-  type DeckBracket, type DeckBuildProposal, type GeneratedDeckPrimer, type ReviewDecision, type ReviewRowTags,
+  type DeckBracket, type GeneratedDeckPrimer, type ReviewDecision, type ReviewRowTags,
   type SavedDeckReview, type StagedDeckReview, type WorkspaceDeckInput } from "./api";
 
 const emptyRoles: ReviewRowTags[] = [];
@@ -51,7 +50,7 @@ const research = [
 
 export function CodexDeckTools({
   guestId, draft, snapshot, savedRevision, revisionNumber, archived, eligible, disabled, primerDirty, primerMarkdown, replacement,
-  onClearReplacement, onReviewRoles, onPrimer, onRefreshPrimer, onBuild, onStage, buildLocked, bracket,
+  onClearReplacement, onReviewRoles, onPrimer, onRefreshPrimer, onStage, bracket,
 }: {
   guestId: string;
   draft: WorkspaceDeckInput;
@@ -68,9 +67,7 @@ export function CodexDeckTools({
   onReviewRoles: (roles: ReviewRowTags[]) => void;
   onPrimer: (markdown: string) => void;
   onRefreshPrimer: (signal: AbortSignal) => Promise<void>;
-  onBuild: (proposal: DeckBuildProposal) => void;
   onStage: (proposal: StagedDeckReview, snapshot: string) => boolean;
-  buildLocked: boolean;
   bracket: DeckBracket | null;
 }) {
   const [access, setAccess] = useState<{ review: boolean; primer: boolean }>();
@@ -246,6 +243,8 @@ export function CodexDeckTools({
   const outdated = (review && review.snapshot !== requestSnapshot) || (generated && generated.snapshot !== snapshot);
   const selected = history.find(({ id }) => id === viewing) ?? history[0];
   const canGenerate = access?.review || access?.primer;
+  const commanderOnly = !replacement && draft.entries.some(({ board }) => board === "commander")
+    && draft.entries.every(({ board }) => board !== "mainboard");
   const approvals = Object.values(selected?.decisions ?? {}).filter((choice) => choice === "approved").length;
 
   async function decide(report: SavedDeckReview, index: number, choice: ReviewDecision | null) {
@@ -343,6 +342,7 @@ export function CodexDeckTools({
                   placeholder="e.g. creature combat with few tutors" onChange={(event) => setPlaystyle(event.currentTarget.value)} /></label>
               </div>
               {renderSettings("review")}
+              {commanderOnly && <p>Codex will build the mainboard around your commander and the selected playstyle.</p>}
               <button type="button" onClick={() => void run("review")}>
                 {busy.review ? "Reviewing deck…" : replacement ? "Ask Codex for a replacement" : "Review deck with Codex"}
               </button>
@@ -360,8 +360,6 @@ export function CodexDeckTools({
             </fieldset>}
           </div>
         </> : access && <p>Codex generation is unavailable for this account.</p>}
-      {!draft.previous_id && eligible && access?.review && <CodexDeckBuilder bracket={bracket}
-        disabled={buildLocked} draftHasCards={draft.entries.length > 0} onUse={onBuild} />}
       {outdated && <p role="status">The deck or brief changed. Run the request again for this draft.</p>}
       {primer && <div className="deck-workspace-tools">
         {confirmReplacement ? <>
@@ -382,12 +380,14 @@ export function CodexDeckTools({
     </section>}
     {(draft.previous_id || result || decisionStatus || decisionProblem) && <section className="deck-primer-panel deck-review-history" aria-labelledby={historyTitle}>
       <h3 id={historyTitle}>Deck reviews{revisionNumber !== undefined ? " · Revision " + revisionNumber : ""}</h3>
-      {result && <><h4>{replacement ? "Replacement analysis" : "Unsaved draft review"}</h4>
+      {result && <><h4>{replacement ? "Replacement analysis"
+        : result.validation.built_from_commander ? "Proposed Commander deck" : "Unsaved draft review"}</h4>
         <CodexDeckReviewView result={result} focus />
         {result.proposed_entries && <div className="deck-workspace-tools">
           <button type="button" disabled={disabled || archived} onClick={() => {
             if (result.proposed_entries) useChanges({
               entries: result.proposed_entries, card_details: result.proposed_card_details ?? {},
+              target_bracket: result.validation.target_bracket ?? undefined,
             }, snapshot, true);
           }}>Apply all changes</button>
         </div>}

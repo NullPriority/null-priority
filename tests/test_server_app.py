@@ -2917,6 +2917,29 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual([], completed["validation"]["issues"])
             self.assertEqual(["Fill two open slots", swap["title"]], [item["title"] for item in completed["packages"]])
             self.assertIn("Sol Ring", completed["proposed_card_details"])
+            seed = {**body, "entries": rows[:1], "review_bracket": 2, "playstyle": "Goblin combat and recovery"}
+            full = {**swap, "title": "Build the mainboard", "cuts": [],
+                    "adds": [{"name": "Mountain", "quantity": 98}, {"name": "Sol Ring", "quantity": 1}]}
+            above_bracket = {**full, "adds": [full["adds"][0], {"name": "Mana Vault", "quantity": 1}]}
+            with patch.object(runtime.codex_lobby.provider, "choose", side_effect=[
+                ({"review": json.dumps({**answer, "packages": [above_bracket]})}, "fixture"),
+                ({"review": json.dumps({**answer, "packages": [full]})}, "fixture"),
+            ]) as reviewer:
+                complete = self.client.post(options + "/review", headers=headers, json=seed)
+            self.assertEqual(200, complete.status_code, complete.text)
+            self.assertEqual(2, reviewer.call_count)
+            self.assertIn("Bracket 2 permits 0 Game Changers. Replace: Mana Vault", reviewer.call_args.kwargs["prompt"])
+            original_prompt = reviewer.call_args_list[0].kwargs["prompt"]
+            seed_context = json.loads(original_prompt.split("Deck data (JSON):\n", 1)[1])
+            self.assertTrue(seed_context["build_from_commander"])
+            self.assertEqual(99, seed_context["missing_slots"])
+            self.assertEqual(seed["playstyle"], seed_context["playstyle"])
+            seeded = complete.json()
+            self.assertTrue(seeded["validation"]["built_from_commander"])
+            self.assertEqual(2, seeded["validation"]["target_bracket"])
+            self.assertEqual(100, sum(row["quantity"] for row in seeded["proposed_entries"]))
+            self.assertEqual(rows[0]["name"], seeded["proposed_entries"][0]["name"])
+            self.assertEqual(["Mountain", "Sol Ring"], [row["name"] for row in seeded["packages"][0]["adds"]])
             with patch.object(runtime.codex_lobby.provider, "choose", return_value=({"review": "not JSON"}, "fixture")):
                 invalid = self.client.post(options + "/review", headers=headers, json=body)
             self.assertEqual(502, invalid.status_code)

@@ -383,7 +383,8 @@ export type CodexDeckReview = {
   packages: ReviewPackage[]; skipped_packages: { title: string; reason: string }[];
   proposed_entries: EditableDeckEntry[] | null;
   proposed_card_details?: Record<string, DeckCardSummary>;
-  validation: { oracle_updated_at: string | null; starting_count: number; original_starting_count?: number; issues: string[] };
+  validation: { oracle_updated_at: string | null; starting_count: number; original_starting_count?: number; issues: string[];
+    built_from_commander?: boolean; target_bracket?: DeckBracket | null };
   deck_tags?: string[];
   row_tags?: ReviewRowTags[];
   win_lines?: { title: string; cards: string[]; prerequisite: string; outcome: string; interruption: string }[];
@@ -393,8 +394,7 @@ export type ReviewRowTags = { row: number; name: string; tags: string[] };
 type DeckReviewIdentity = { id: string; revision: string; created_at: string };
 export type ReviewDecision = "approved" | "rejected";
 export type SavedDeckReview = DeckReviewIdentity & { report: CodexDeckReview; decisions?: Record<string, ReviewDecision> };
-export type DeckBuildProposal = { deck: WorkspaceDeck; plan: string; deck_tags: string[]; card_details: Record<string, DeckCardSummary> };
-export type StagedDeckReview = { entries: EditableDeckEntry[]; card_details: Record<string, DeckCardSummary> };
+export type StagedDeckReview = { entries: EditableDeckEntry[]; card_details: Record<string, DeckCardSummary>; target_bracket?: DeckBracket };
 export type DeckAdvicePurpose = "review" | "primer";
 export type GeneratedDeckPrimer = { markdown: string; saved_primer?: SavedDeckPrimer };
 export type DeckAdviceSettings = { model: string; reasoning_effort: string };
@@ -853,8 +853,6 @@ export const api = {
     requestJson<StagedDeckReview>(
       `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/proposal` +
       (applyAll ? "?apply_all=true" : ""), "POST", {}),
-  buildCommanderDeck: (input: { commander: string; brief: string; bracket: DeckBracket | null }, signal?: AbortSignal) =>
-    requestJson<DeckBuildProposal>("/api/v1/me/deck-editor/codex/build", "POST", input, { signal }),
   activeDeckAdvice: (deckId: string | undefined, signal?: AbortSignal) =>
     request<{ jobs: { job_id: string; purpose: DeckAdvicePurpose; primer_draft_key?: string }[] }>(
       "/api/v1/me/deck-editor/codex/jobs/active" + (deckId ? "?deck_id=" + encodeURIComponent(deckId) : ""),

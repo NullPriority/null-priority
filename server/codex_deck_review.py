@@ -244,6 +244,54 @@ def _construction_issues(loader: DeckLoader, deck: DeckDefinition) -> list[str]:
     return issues
 
 
+# Wizards' October 2025 list, plus the February 2026 additions.
+_GAME_CHANGERS = frozenset((
+    "Ad Nauseam", "Ancient Tomb", "Aura Shards", "Biorhythm", "Bolas's Citadel", "Braids, Cabal Minion",
+    "Chrome Mox", "Coalition Victory", "Consecrated Sphinx", "Crop Rotation", "Cyclonic Rift", "Demonic Tutor",
+    "Drannith Magistrate", "Enlightened Tutor", "Farewell", "Field of the Dead", "Fierce Guardianship",
+    "Force of Will", "Gaea's Cradle", "Gamble", "Gifts Ungiven", "Glacial Chasm", "Grand Arbiter Augustin IV",
+    "Grim Monolith", "Humility", "Imperial Seal", "Intuition", "Jeska's Will", "Lion's Eye Diamond",
+    "Mana Vault", "Mishra's Workshop", "Mox Diamond", "Mystical Tutor", "Narset, Parter of Veils",
+    "Natural Order", "Necropotence", "Notion Thief", "Opposition Agent", "Orcish Bowmasters", "Panoptic Mirror",
+    "Rhystic Study", "Seedborn Muse", "Serra's Sanctum", "Smothering Tithe", "Survival of the Fittest",
+    "Teferi's Protection", "Tergrid, God of Fright // Tergrid's Lantern", "Thassa's Oracle", "The One Ring",
+    "The Tabernacle at Pendrell Vale", "Underworld Breach", "Vampiric Tutor", "Worldly Tutor",
+))
+_BRACKET_GUIDANCE = {
+    1: "Exhibition. Put the deck's theme first. Avoid Game Changers, extra turns, mass land denial and game-ending combos.",
+    2: "Core. Build for slower social games. Avoid Game Changers, mass land denial and game-ending combos. Avoid chaining extra turns.",
+    3: "Upgraded. Build a tuned, resilient deck. Use at most three Game Changers. Avoid mass land denial, early game-ending combos and chained extra turns.",
+    4: "Optimized. Optimize for high-power games within format legality and the requested playstyle.",
+    5: "Competitive. Build for a cEDH metagame with compact wins, interaction and resilience within format legality.",
+}
+
+
+def commander_only_review(deck: DeckDefinition, replacement_row: int | None) -> bool:
+    return (replacement_row is None and bool(deck.commanders)
+            and all(entry.board != "mainboard" for entry in deck.entries))
+
+
+def validate_commander_review_seed(loader: DeckLoader, deck: DeckDefinition, bracket: int | None) -> None:
+    seed = replace(deck, entries=[entry for entry in deck.entries if entry.board == "commander"])
+    validated_commander_counts(loader.card_db, None, seed, strict_profile="commander_review")
+    if bracket in (1, 2) and any(name in _GAME_CHANGERS for name in deck.commanders):
+        raise ValueError("This commander is a Game Changer. Select Bracket 3 or higher, or choose another commander.")
+
+
+def commander_build_issues(report: dict, bracket: int | None) -> list[str]:
+    validation = report["validation"]
+    if validation["starting_count"] != 100 or validation["issues"]:
+        return [f"The proposal contains {validation['starting_count']} starting cards. Exactly 100 are required.",
+                *validation["issues"]]
+    if bracket in (1, 2, 3):
+        game_changers = [entry["name"] for entry in report["proposed_entries"]
+                         if entry["board"] in STARTING_BOARDS and entry["name"] in _GAME_CHANGERS]
+        limit = 3 if bracket == 3 else 0
+        if len(game_changers) > limit:
+            return [f"Bracket {bracket} permits {limit} Game Changers. Replace: " + ", ".join(game_changers)]
+    return []
+
+
 def deck_advice_prompt(
     loader: DeckLoader, deck: DeckDefinition, brief: str, purpose: Literal["review", "primer"], saved_bracket: int | None,
     replacement_row: int | None = None, *, review_bracket: int | None = None, playstyle: str = "",
@@ -263,8 +311,13 @@ def deck_advice_prompt(
                 for ruling in loader.card_db.rulings(cards[name])[-8:]
             ]
     starting_count = sum(entry.quantity for _, entry in indexed if entry.board in STARTING_BOARDS)
+    build_from_commander = purpose == "review" and commander_only_review(deck, replacement_row)
+    target_bracket = review_bracket if review_bracket is not None else saved_bracket
+    if build_from_commander:
+        validate_commander_review_seed(loader, deck, target_bracket)
     review_context = {
-        "review_bracket": review_bracket, "playstyle": playstyle,
+        "review_bracket": review_bracket, "playstyle": playstyle, "build_from_commander": build_from_commander,
+        "bracket_guidance": _BRACKET_GUIDANCE.get(target_bracket),
         "starting_count": starting_count,
         "missing_slots": max(0, 100 - starting_count) if replacement_row is None else 0,
     } if purpose == "review" else {}
@@ -284,7 +337,20 @@ def deck_advice_prompt(
         raise ValueError("The deck is too large for a Codex request.")
     if purpose == "review":
         schema = json.dumps(CodexDeckReview.model_json_schema(), separators=(",", ":"))
-        task = _REVIEW_GUIDE + "\n\nReturn the review JSON object as the string value of the outer review field."
+        task = _REVIEW_GUIDE
+        if build_from_commander:
+            task += (
+                "\n\nBuild a whole Commander deck around the supplied commander configuration. When playstyle is blank, "
+                "infer a focused game plan from the commander's abilities and name that plan. Respect the bracket, budget "
+                "and explicit preferences. Seek strong synergy, playable early mana, interaction, recovery and a practical "
+                "way to win. Include a backup route that functions without the commander. Check that the mana can pay "
+                "the earliest colored costs. In one package with no cuts, list the complete missing mainboard by quantity, "
+                "using one row per canonical card name. Keep the commander and every accessory board unchanged. "
+                "Explain sequencing and tradeoffs in the thesis and engine. Treat Game Changers as a cap, never a quota."
+            )
+            if target_bracket in (1, 2, 3):
+                task += "\nGame Changers: " + ", ".join(sorted(_GAME_CHANGERS)) + "."
+        task += "\n\nReturn the review JSON object as the string value of the outer review field."
         task += "\nReview object schema (aim for 8–10 KB of compact JSON):\n" + schema
     else:
         task = _PRIMER_GUIDE

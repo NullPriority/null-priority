@@ -21,7 +21,8 @@ from quorune.deck_imports import DeckImportError, fetch_public_deck, public_deck
 from quorune.record import database_fingerprint
 
 from .codex_deck_review import (
-    complete_deck_primer, deck_advice_prompt, deck_build_prompt, resolve_deck_build, resolve_deck_review,
+    commander_build_issues, commander_only_review, complete_deck_primer, deck_advice_prompt, deck_build_prompt,
+    resolve_deck_build, resolve_deck_review,
     stage_approved_packages,
 )
 from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkNotFound
@@ -487,7 +488,10 @@ def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
         try:
             deck, report, decisions = runtime.store.reviewed_deck_for_staging(guest["guest_id"], deck_id, review_id)
             entries = stage_approved_packages(report, decisions, _loader(runtime), deck, apply_all=apply_all)
-            return {"entries": entries, "card_details": catalog_card_details(runtime.card_db, [entry["name"] for entry in entries])}
+            payload = {"entries": entries, "card_details": catalog_card_details(runtime.card_db, [entry["name"] for entry in entries])}
+            if report["validation"].get("built_from_commander") and report["validation"].get("target_bracket") is not None:
+                payload["target_bracket"] = report["validation"]["target_bracket"]
+            return payload
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
         except ValueError as exc:
@@ -616,10 +620,10 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
                 loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row,
                 review_bracket=body.review_bracket, playstyle=body.playstyle.strip(),
             )
-            return deck, prompt, matches_saved
+            return deck, prompt, matches_saved, body.review_bracket or saved_bracket
 
         try:
-            deck, prompt, matches_saved = await asyncio.to_thread(prompt_for_deck)
+            deck, prompt, matches_saved, target_bracket = await asyncio.to_thread(prompt_for_deck)
         except (StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
         except ValueError as exc:
@@ -640,11 +644,14 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
                     loader = _loader(runtime)
                     report = await asyncio.to_thread(resolve_deck_review, result, loader, deck, body.replacement_row)
                     review_count = report["validation"]
-                    if (deck.commanders and body.replacement_row is None
-                            and review_count["original_starting_count"] < 100 and review_count["starting_count"] < 100):
+                    build = commander_only_review(deck, body.replacement_row)
+                    issues = commander_build_issues(report, target_bracket) if build else []
+                    incomplete = (deck.commanders and body.replacement_row is None
+                                  and review_count["original_starting_count"] < 100 and review_count["starting_count"] < 100)
+                    if issues or incomplete:
                         feedback = {
                             "validated_starting_count": review_count["starting_count"],
-                            "skipped_packages": report["skipped_packages"],
+                            "skipped_packages": report["skipped_packages"], "construction_issues": issues,
                         }
                         try:
                             revised = await runtime.codex_lobby.deck_advice(
@@ -655,7 +662,11 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
                                 reasoning_effort=body.reasoning_effort,
                             )
                             candidate = await asyncio.to_thread(resolve_deck_review, revised, loader, deck)
-                            if candidate["validation"]["starting_count"] > review_count["starting_count"]:
+                            if build:
+                                issues = commander_build_issues(candidate, target_bracket)
+                                if not issues:
+                                    report = candidate
+                            elif candidate["validation"]["starting_count"] > review_count["starting_count"]:
                                 report = candidate
                         except (ValidationError, ValueError):
                             pass
@@ -663,6 +674,11 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
                             if exc.status_code not in {503, 504}:
                                 raise
                         await asyncio.to_thread(authorize)
+                    if build:
+                        if issues:
+                            raise HTTPException(502, "Codex did not produce a complete deck within the requested constraints. "
+                                                + issues[0])
+                        report["validation"].update(built_from_commander=True, target_bracket=target_bracket)
                     if body.review_revision:
                         saved = await asyncio.to_thread(runtime.store.save_deck_review, owner, body.review_revision, report)
                         return {**report, "saved_review": saved}
