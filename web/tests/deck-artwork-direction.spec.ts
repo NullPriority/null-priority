@@ -16,6 +16,9 @@ test("saves and reloads editable deck direction and a private reference without 
   await page.goto("/");
   await page.getByTestId("display-name").fill("Private reference editor");
   await page.getByTestId("create-guest").click();
+  const galleryLink = page.getByRole("navigation", { name: "Lobby" }).getByRole("link", { name: "Artwork gallery" });
+  await expect(galleryLink).toHaveAttribute("href", "/artwork/templates/");
+  await expect(galleryLink).toHaveAttribute("target", "_blank");
   await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);

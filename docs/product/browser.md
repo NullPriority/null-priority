@@ -325,8 +325,9 @@ text is a separate, optional paragraph after the rules.
 In **Template library**, search the starting templates by name, example card,
 or ingredient. Choose **All templates** under **Preview collection** to browse
 the complete image gallery. Hover over a collection shelf and scroll to move
-sideways through its cards. The **public artwork gallery** at `/artwork/templates/`
-offers the same previews without signing in. **Inscribed legends** combines
+sideways through its cards. **Artwork gallery** in the main navigation opens
+the public gallery. Visitors can also open it from the sign-in page or directly
+at `/artwork/templates/`. **Inscribed legends** combines
 lettering with surfaces such as tapestry, carved stone, or printed banners.
 **Special layouts** shows treatments for forms such as Aftermath, Prototype,
 Spacecraft, and transforming Sagas.

@@ -1,3 +1,5 @@
+export const ARTWORK_GALLERY_PATH = "/artwork/templates/";
+
 export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches";
 
 export type LobbyRoute =

@@ -234,6 +234,10 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
 });
 
 test("the public template gallery works without signing in", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Artwork gallery", exact: true }).click();
+  await expect(page).toHaveURL(/\/artwork\/templates\/$/);
+  await expect(page.getByRole("heading", { name: "Artwork template gallery" })).toBeVisible();
   await page.route("**/api/v1/**", route => route.abort());
   await page.goto("/artwork/templates/?collection=Inscribed+legends");
   await expect(page.getByRole("heading", { name: "Artwork template gallery" })).toBeVisible();

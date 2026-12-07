@@ -8,7 +8,7 @@ import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
-import { isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { ARTWORK_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard } from "./lobbyRoutes";
 import { RecentGames, type SavedDeckSelection } from "./PlayLibrary";
 import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
@@ -221,6 +221,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
         <a href="#/public" aria-current={games ? "page" : undefined}>Games</a>
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
+        <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Artwork gallery</a>
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
@@ -363,6 +364,7 @@ export function Welcome({ onReady }: { onReady: (guest: Guest) => void }) {
             : recap ? "Sign in to read the shared match recap."
             : playlist ? "Sign in to open the shared replay playlist."
             : "Play a Commander duel or invite three friends to a table."}</p>
+          <a href={ARTWORK_GALLERY_PATH}>Artwork gallery</a>
         </div>
         <div className="stack-form entry-form">
           <form onSubmit={submit} className="stack-form" aria-labelledby="guest-entry-title">

@@ -6,6 +6,7 @@ import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
 import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
 
 import { artworkGalleryImage } from "./artworkGalleryImages";
+import { ARTWORK_GALLERY_PATH } from "./lobbyRoutes";
 const galleryCollections = ["All templates", ...recipeFamilies, "Thalia studies"] as const;
 
 const thaliaSource = "/api/v1/cards/9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee/image?size=normal&edition=dka&collector=24&language=en";
@@ -120,7 +121,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   return <section className="artwork-template-lab" aria-label="Template library" tabIndex={-1} ref={sectionRef}>
     <div className="artwork-library-heading">
       <h3>Template library</h3>
-      <a href="/artwork/templates/" target="_blank" rel="noreferrer">Browse the public gallery</a>
+      <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Browse the public gallery</a>
       <span>{selectableArtworkRecipes.length} presets · 50,000+ combinations</span>
     </div>
     <fieldset className="artwork-recipe-finder" disabled={disabled}>
