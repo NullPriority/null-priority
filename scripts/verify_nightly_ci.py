@@ -62,7 +62,7 @@ def validate_dependencies(needs: Mapping) -> None:
         )
 
 
-def expected_assignments() -> tuple[tuple[str, str, str], ...]:
+def expected_assignments(platforms: tuple[str, ...] = ("ubuntu", "windows")) -> tuple[tuple[str, str, str], ...]:
     manifest = load_manifest()
     return tuple(
         (
@@ -71,14 +71,14 @@ def expected_assignments() -> tuple[tuple[str, str, str], ...]:
             "unittest" if suite == "generated-validation" else "pytest-xdist",
         )
         for suite in manifest["execution_order"]
-        for platform in ("ubuntu", "windows")
+        for platform in platforms
     )
 
 
-def validate_results(directory: Path) -> dict:
+def validate_results(directory: Path, *, platforms: tuple[str, ...] = ("ubuntu", "windows")) -> dict:
     expected = {
         (platform, suite): backend
-        for platform, suite, backend in expected_assignments()
+        for platform, suite, backend in expected_assignments(platforms)
     }
     observed: dict[tuple[str, str], dict] = {}
     for document in result_documents(directory):
@@ -108,7 +108,7 @@ def validate_results(directory: Path) -> dict:
         )
     return {
         "assignments": len(observed),
-        "platforms": 2,
+        "platforms": len(platforms),
         "suites": len(load_manifest()["execution_order"]),
         "tests_run": sum(item["tests_run"] for item in observed.values()),
     }

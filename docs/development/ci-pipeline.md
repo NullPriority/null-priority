@@ -997,8 +997,8 @@ authority change to obtain this exception.
 
 For an ordinary change that needs complete pre-merge certification, apply
 `ci-complete` before its next source event. The existing high-risk planner
-then selects every primary module, both operating systems, package checks and
-the complete browser groups. Its complete receipt is eligible for the normal
+selects every primary module on Ubuntu, focused Windows compatibility, both
+package checks and the complete browser groups. Its complete receipt is eligible for the normal
 content-identical exact-main reuse. A label edit alone does not start a matrix.
 
 `.github/workflows/ci.yml` runs these independent jobs:
@@ -1219,8 +1219,8 @@ commit because commit identity is deliberately not the equivalence boundary;
 a materially different tree, missing/stale receipt, failed gate, direct push,
 or mismatched GitHub coordinate fails closed.
 
-`.github/workflows/main-broad.yml` runs the complete primary partition on both
-operating systems, every full browser group, both wheel paths, generated and
+`.github/workflows/main-broad.yml` runs the complete primary partition on Ubuntu,
+every full browser group, both wheel paths, generated and
 repository validation, and complete interaction assurance unless the merge has
 a valid `complete` receipt for the same source and generated-output tree. In
 that case only plan, compact merge verification, main smoke, and publication
@@ -1360,8 +1360,8 @@ count or shard allocation.
 `generated-validation` is a primary shard, not a second full-discovery pass,
 and uses the sequential backend on both operating systems. The complete
 Windows and nightly OS partitions therefore execute every discovered test
-module exactly once per platform. `windows-compat` remains an intentionally
-overlapping focused suite and never runs alongside the full Windows matrix.
+module exactly once per platform. `windows-compat` remains the intentionally overlapping focused
+Windows suite for pull requests.
 The launch order places generated validation first so its measured long
 sequential workload overlaps functional shards instead of starting in the last
 wave. The remaining launch order uses complete observed cross-platform job

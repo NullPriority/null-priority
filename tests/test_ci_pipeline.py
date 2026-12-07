@@ -30,7 +30,7 @@ from scripts.ci_plan import (
 )
 from scripts.change_impact import classify_changes, load_impact_policy
 from scripts.ci_risk_sentinel import requires_high_risk_gate
-from scripts.main_broad_ci import main_broad_concurrency_budget
+from scripts.main_broad_ci import MAIN_BROAD_PLATFORMS, main_broad_concurrency_budget, main_broad_python_matrix
 from scripts.main_health import MainHealthError, verify_main_health
 from scripts.nightly_ci import nightly_concurrency_budget, nightly_python_matrix
 from scripts.shard_result_validation import suite_expectation
@@ -1326,6 +1326,22 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("17 7 * * *", nightly)
         actual = {row["shard"] for row in nightly_python_matrix()["include"] if row["platform"] == "windows"}
         self.assertEqual(set(load_manifest()["execution_order"]), actual)
+
+    def test_main_broad_covers_ubuntu_and_nightly_covers_full_windows(self):
+        suites = set(load_manifest()["execution_order"])
+        rows = main_broad_python_matrix()["include"]
+        self.assertEqual(suites, {row["shard"] for row in rows})
+        self.assertEqual({"ubuntu"}, {row["platform"] for row in rows})
+        self.assertEqual({"ubuntu", "windows"}, {row["platform"] for row in nightly_python_matrix()["include"]})
+        with TemporaryDirectory() as raw:
+            result = Path(raw)
+            for suite in suites:
+                document = self._windows_result(suite)
+                document["platform"] = "ubuntu"
+                result.joinpath(suite + ".json").write_text(json.dumps(document), encoding="utf-8")
+            self.assertEqual(len(suites), validate_nightly_results(result, platforms=MAIN_BROAD_PLATFORMS)["assignments"])
+            with self.assertRaises(NightlyCertificationError):
+                validate_nightly_results(result)
 
     def test_main_broad_certifier_installs_collection_dependencies(self):
         workflow = (ROOT / ".github/workflows/main-broad.yml").read_text(
