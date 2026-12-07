@@ -75,6 +75,36 @@ class ArtworkPrintedLayoutTests(unittest.TestCase):
         self.assertIn("Part 1: Copper Lookout\nOrientation: upright (0 degrees).", prompt)
         self.assertIn("Part 2: Indigo Lookout\nOrientation: upside down (180 degrees).", prompt)
 
+    def test_flip_upload_from_either_half_uses_one_artwork_candidate(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        catalog_path = root / "flip.sqlite3"
+        fixture = Path(__file__).parent / "fixtures" / "activated-self-transform-cards.json"
+        build_fixture_database([fixture], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        card = catalog.lookup("Faithful Squire // Kaiso, Memory of Loyalty", fuzzy=False)
+        deck = DeckDefinition("Shared flip artwork fixture", [DeckEntry(card.name)], [])
+        store = ServerStore(root / "server.sqlite3")
+        guest, credential = store.create_guest("Flip artwork fixture owner")
+        saved = store.save_library_deck(guest["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        register_deck_artwork_routes(app, root / "artwork.sqlite3")
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {credential}"}
+        endpoint = f"/api/v1/me/decks/{saved['id']}/artwork"
+        workspace = client.get(endpoint, headers=auth).json()
+        self.assertTrue(workspace["cards"][0]["shared_print"])
+        png = base64.b64encode(_png(b"\x34\x52\x76", 63, 88)).decode()
+        body = {"deck_revision": workspace["deck_revision"], "oracle": card.oracle_id, "png": png, "kind": "full_card"}
+        reverse = client.post(endpoint + "/candidates/import", headers=auth, json={**body, "face": 1})
+        front = client.post(endpoint + "/candidates/import", headers=auth, json={**body, "face": 0})
+        self.assertEqual(201, reverse.status_code, reverse.text)
+        self.assertEqual(201, front.status_code, front.text)
+        self.assertEqual(0, reverse.json()["face"])
+        self.assertEqual(front.json()["candidate"], reverse.json()["candidate"])
+        choices = client.get(endpoint, headers=auth).json()["candidates"]
+        self.assertEqual([(0, front.json()["candidate"])], [(row["face"], row["id"]) for row in choices])
+
     def test_structured_parts_order_and_reverse_face_fields(self):
         from dataclasses import replace
         from server.deck_artwork_media import portrait_mana_symbols, portrait_prompt, portrait_rules_symbols, printed_layout

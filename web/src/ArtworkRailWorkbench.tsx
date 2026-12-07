@@ -364,9 +364,11 @@ export function ArtworkRailWorkbench({
   }
 
   function generate(target: WorkFace) {
-    const prior = cache.current.cards[target.key];
+    const flip = target.card.layout_names?.[target.index] === "Flip card";
+    const printKey = flip ? target.oracle + "/0" : target.key;
+    const prior = cache.current.cards[target.key] ?? cache.current.cards[printKey];
     const recipe = settings?.recipe;
-    if (!recipe || isPending(prior?.job) || pendingByFace.has(target.key) || (limit !== null && activeJobs >= limit)) return;
+    if (!recipe || isPending(prior?.job) || pendingByFace.has(target.key) || pendingByFace.has(printKey) || (limit !== null && activeJobs >= limit)) return;
     const manual = !!target.card.layout_names?.[target.index] || artworkUsesIntegratedLettering(recipe);
     if (!workspace.full_card_generation_available && !manual) {
       setProblem("Choose a template with manual text review or enable complete-card verification.");
@@ -377,18 +379,18 @@ export function ArtworkRailWorkbench({
     const sourcePrinting = artworkInputPrinting(prior?.basePrinting);
     const source = !canChooseInput ? {} : sourcePrinting ? { source_printing: sourcePrinting }
       : currentArtworkPath(path, revisions, target) ? { source_revision: revisions?.id } : { use_original_printing: true };
-    updateFace(target.key, old => ({ ...old, recipe, preset: settings?.preset,
+    updateFace(printKey, old => ({ ...old, recipe, preset: settings?.preset,
       job: { id: identifier, started: Date.now(), status: "submitting" } }));
     void submitArtworkGeneration(path, identifier, {
       deck_revision: workspace.deck_revision, oracle: target.oracle, face: target.index,
       kind: "full_card", art_direction: combineArtworkBrief(workspace.theme, recipe),
       ...source,
     }).then(result => {
-      updateFace(target.key, old => old.job?.id !== identifier || !isPending(old.job) ? old : { ...old,
+      updateFace(printKey, old => old.job?.id !== identifier || !isPending(old.job) ? old : { ...old,
         job: old.job.phase === "rendering" && result.status === "pending" ? old.job : updateJob(old.job, result) });
     }).catch(error => {
       if (transientArtworkError(error)) return; // The exact submission is still being polled.
-      updateFace(target.key, old => old.job?.id !== identifier ? old : { ...old,
+      updateFace(printKey, old => old.job?.id !== identifier ? old : { ...old,
         job: { ...old.job, status: "failed", failure: error instanceof Error ? error.message : "The render could not start." } });
     });
   }

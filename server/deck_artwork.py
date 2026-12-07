@@ -746,14 +746,31 @@ class ArtworkStore:
         self, deck: ArtworkDeck, oracle: str, face: int, png: bytes, *,
         presentation: ArtworkPresentation | None = None, crop: ArtworkCrop | None = None,
         origin: Literal["import", "adjustment"] = "import", overart_source: Literal["printing", "cropped"] | None = None,
-        text_check_warning: bool = False, art_direction: str = "",
+        text_check_warning: bool = False, art_direction: str = "", reuse_exact: bool = False,
     ) -> str:
         candidate = uuid4().hex
         with self.connection(write=True) as db:
+            asset = self._asset(db, png)
+            if reuse_exact:
+                fields = (presentation.kind, presentation.face_digest, presentation.display_name) if presentation else (None, None, None)
+                existing = db.execute(
+                    """SELECT c.id FROM art_candidates c
+                       LEFT JOIN art_candidate_presentations p ON p.candidate=c.id
+                       LEFT JOIN art_candidate_text_warnings w ON w.candidate=c.id
+                       LEFT JOIN art_overart_sources overart ON overart.candidate=c.id
+                       WHERE (c.owner,c.deck,c.digest,c.oracle,c.face)=(?,?,?,?,?)
+                         AND c.origin='import' AND c.status='ready' AND c.asset=? AND c.theme=?
+                         AND p.kind IS ? AND p.face_digest IS ? AND p.display_name IS ?
+                         AND (w.candidate IS NOT NULL)=? AND overart.candidate IS NULL
+                       ORDER BY c.rowid DESC LIMIT 1""",
+                    (*deck.key, oracle, face, asset, art_direction, *fields, text_check_warning),
+                ).fetchone()
+                if existing is not None:
+                    return existing["id"]
             db.execute(
                 """INSERT INTO art_candidates(id,owner,deck,digest,oracle,face,origin,theme,subject,attempt,status,asset)
                    VALUES(?,?,?,?,?,?,?,?,'',1,'ready',?)""",
-                (candidate, *deck.key, oracle, face, origin, art_direction, self._asset(db, png)),
+                (candidate, *deck.key, oracle, face, origin, art_direction, asset),
             )
             self._add_presentation(db, candidate, presentation, crop=crop)
             if overart_source is not None:

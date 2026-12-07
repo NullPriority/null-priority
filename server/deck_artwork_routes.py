@@ -38,11 +38,12 @@ from .deck_artwork import (
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
+from .deck_artwork_faces import _artwork_image, _face_fields, apply_artwork_presentation, artwork_creation_fields
 from .deck_artwork_media import (
     DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader,
     PortraitLayoutMismatch, PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
     portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
-    portrait_shared_rules, portrait_size, portrait_text_matches, printed_layout,
+    portrait_size, portrait_text_matches, printed_layout,
     windows_portrait_reader,
 )
 from .deck_artwork_queue import ArtworkRenderQueue
@@ -367,20 +368,6 @@ class OwnedArtworkDeck:
             raise ArtworkConflict("The deck revision changed. Reopen the artwork workspace.")
 
 
-def _face_fields(cards: CardDatabase, oracle: str, face: int) -> dict:
-    try:
-        card = cards.by_oracle_id(oracle)
-        fields = card.presentation_face(face)
-        fields["layout"] = card.layout
-        fields["related_faces"] = [card.presentation_face(index) for index in range(fields["count"]) if index != face]
-        printed = PrintedCardFace.from_view(fields)
-        fields["layout_name"] = printed_layout(printed)
-        fields["shared_print"] = len(portrait_review_faces(printed)) > 1
-        if shared_rules := portrait_shared_rules(printed):
-            fields["shared_rules"] = shared_rules
-        return fields
-    except (KeyError, IndexError) as exc:
-        raise ArtworkNotFound("This card face is unavailable.") from exc
 
 
 def _display_name(value: str | None, fields: dict) -> str | None:
@@ -403,28 +390,6 @@ def _presentation(oracle: str, fields: dict, kind: str, display_name: str | None
     return None
 
 
-def apply_artwork_presentation(oracle: str, fields: dict, presentation: ArtworkPresentation) -> bool:
-    if portrait_face_digest(oracle, PrintedCardFace.from_view(fields)) != presentation.face_digest:
-        return False
-    if presentation.kind == FULL_CARD_KIND:
-        fields["artwork_kind"] = FULL_CARD_KIND
-    if presentation.display_name:
-        fields["display_name"] = presentation.display_name
-    return True
-
-
-def _artwork_image(cards: CardDatabase, image: ArtworkImage) -> dict:
-    fields = _face_fields(cards, image.oracle, image.face)
-    payload = {"card": fields, "png": base64.b64encode(image.png).decode("ascii"), "image_sha256": image.asset}
-    if image.presentation is not None:
-        if not apply_artwork_presentation(image.oracle, fields, image.presentation):
-            raise ArtworkConflict("The canonical face changed. Import and review this artwork again.")
-    if fields.get("artwork_kind") != FULL_CARD_KIND:
-        if image.frame is not None:
-            payload["frame"] = image.frame.payload()
-        if image.crop is not None:
-            payload["crop"] = image.crop.payload()
-    return payload
 
 
 def _manual_text_review(face: PrintedCardFace, direction: ArtworkDirection) -> bool:
@@ -1028,10 +993,14 @@ def _register_generation_routes(
             raise HTTPException(422, "Choose a saved card face and a supported artwork source.") from exc
         owned.check_revision(body)
         owned.require_face(body.oracle, body.face)
+        requested_face = body.face
+        fields = artwork_creation_fields(owned.cards, body.oracle, requested_face)
+        body = body.model_copy(update={"face": fields["index"]}) if fields["index"] != requested_face else body
+        canonical = {"face": body.face} if body.face != requested_face else {}
         if body.submission_id:
             existing = store.generation_submission(owned.key, body.submission_id, body.oracle, body.face)
             if existing is not None:
-                return _private({"candidate": body.submission_id, **existing}, status=202)
+                return _private({"candidate": body.submission_id, **existing, **canonical}, status=202)
         if provider is None:
             raise ArtworkConflict("Generation is unavailable. You can import original artwork.")
         source_options = (body.use_original_printing, body.source_printing, body.source_png, body.source_revision)
@@ -1041,7 +1010,6 @@ def _register_generation_routes(
             raise ArtworkConflict("Starting from a printing requires a complete-card image-edit provider.")
         if body.layered and (body.kind != FULL_CARD_KIND or edit_portrait is None):
             raise ArtworkConflict("Layered generation requires complete-card generation and editing.")
-        fields = _face_fields(owned.cards, body.oracle, body.face)
         name = _display_name(body.display_name, fields)
         presentation = _presentation(body.oracle, fields, body.kind, name)
         direction = _theme_brief(body.art_direction) if body.art_direction is not None else store.read(owned.key)["theme"]
@@ -1057,7 +1025,12 @@ def _register_generation_routes(
             except (ValueError, binascii.Error) as exc:
                 raise HTTPException(422, "Choose a supported PNG for the draft source.") from exc
         elif body.source_revision:
-            source_png = store.image(owned.key, body.source_revision, face=(body.oracle, body.face)).png
+            try:
+                source_png = store.image(owned.key, body.source_revision, face=(body.oracle, requested_face)).png
+            except ArtworkNotFound:
+                if fields.get("layout") != "flip":
+                    raise
+                source_png = store.image(owned.key, body.source_revision, face=(body.oracle, 1 - requested_face)).png
         override = _source_printing(body.source_printing) if body.source_printing is not None else None
         limit = _artwork_queue_limit(runtime, owned.key.owner)
         try:
@@ -1071,11 +1044,11 @@ def _register_generation_routes(
             if body.submission_id:
                 existing = store.generation_submission(owned.key, body.submission_id, body.oracle, body.face)
                 if existing is not None:
-                    return _private({"candidate": body.submission_id, **existing}, status=202)
+                    return _private({"candidate": body.submission_id, **existing, **canonical}, status=202)
             raise
         if body.kind == FULL_CARD_KIND or body.submission_id:
             background.add_task(dispatch, request, owned, generation, body.oracle, body.face, printed, body.kind, name, authorize)
-            return _private({"candidate": generation[0], "status": "pending", "queue_state": "queued"}, status=202)
+            return _private({"candidate": generation[0], "status": "pending", "queue_state": "queued", **canonical}, status=202)
         result = await dispatch(request, owned, generation, body.oracle, body.face, printed, body.kind, name, authorize)
         return result or _private({"candidate": generation[0], **store.generation_status(owned.key, generation[0])})
 
@@ -1462,7 +1435,8 @@ def _register_candidate_routes(
                 png = clean_artwork_png(raw_png)
             except (ValueError, binascii.Error) as exc:
                 raise HTTPException(422, "The artwork upload must be a supported PNG.") from exc
-            fields = _face_fields(owned.cards, body.oracle, body.face)
+            fields = artwork_creation_fields(owned.cards, body.oracle, body.face)
+            face = fields["index"]
             name = _display_name(body.display_name, fields)
             text_check_warning = False
             theme = ""
@@ -1470,7 +1444,7 @@ def _register_candidate_routes(
                 printed = PrintedCardFace.from_view(fields)
                 theme = _theme_brief(body.art_direction) if body.art_direction is not None else store.read(owned.key)["theme"]
                 manual_review = _manual_text_review(printed, ArtworkDirection.from_brief(theme))
-                proof = (owned.key.deck_id, owned.key.digest, body.oracle, body.face,
+                proof = (owned.key.deck_id, owned.key.digest, body.oracle, face,
                          portrait_face_digest(body.oracle, printed), sha256(raw_png).hexdigest(), name)
                 try:
                     rows = body.lettering_rows
@@ -1500,10 +1474,12 @@ def _register_candidate_routes(
                 except ValueError as exc:
                     raise HTTPException(422, str(exc)) from exc
             presentation = _presentation(body.oracle, fields, body.kind, name)
-            candidate = store.add_upload(owned.key, body.oracle, body.face, png, presentation=presentation,
+            candidate = store.add_upload(owned.key, body.oracle, face, png, presentation=presentation,
                                          overart_source=body.overart_source, text_check_warning=text_check_warning,
-                                         art_direction=theme)
-            return {"candidate": candidate, **({"text_check_warning": True} if text_check_warning else {})}
+                                         art_direction=theme,
+                                         reuse_exact=fields.get("layout") == "flip" and not (body.lettered_from or body.overart_source))
+            canonical = {"face": face} if face != body.face else {}
+            return {"candidate": candidate, **canonical, **({"text_check_warning": True} if text_check_warning else {})}
 
         return _private(await run_in_threadpool(import_candidate), status=201)
 

@@ -323,6 +323,7 @@ Expand **Check the printed text against the card** to compare its rules, mana co
 A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
 Use **Apply all** to select verified drafts in one private revision. Drafts requiring manual review stay available individually.
 Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
+For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 The render list distinguishes queued requests from renders that have started.
 The default pending limit is five. The **Queue artwork without the pending-render limit**

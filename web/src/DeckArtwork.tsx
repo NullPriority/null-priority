@@ -635,7 +635,9 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           : suffix === "/candidates/generate"
             ? await submitArtworkGeneration(path, artworkSubmissionId(), { deck_revision: data?.deck_revision, ...body })
             : await write<GenerationState & { candidate: string }>(suffix, "POST", body);
-        const opened = await followCandidate(result.candidate, result, { oracle, face, name: card?.faces[face], signal: controller.signal }, isFeedback);
+        const openedFace = suffix === "/candidates/generate" && card?.layout_names?.[face] === "Flip card" ? 0 : face;
+        setFace(openedFace);
+        const opened = await followCandidate(result.candidate, result, { oracle, face: openedFace, name: card?.faces[openedFace], signal: controller.signal }, isFeedback);
         if (!opened) revealDraft.current = false;
       } catch (caught) {
         revealDraft.current = false;
@@ -792,12 +794,13 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
         const fitted = await fitPortraitToTrim("data:image/png;base64," + png);
         png = fitted.slice(fitted.indexOf(",") + 1);
       }
-      const { candidate } = await write<{ candidate: string }>("/candidates/import", "POST", {
+      const { candidate, face: importedFace = face } = await write<{ candidate: string; face?: number }>("/candidates/import", "POST", {
         oracle, face, png, kind, display_name: displayName.trim() || null,
         ...(kind === "full_card" && cardDirection ? { art_direction: cardDirection } : {}),
         ...(overartImport ? { overart_source: overartSource } : {}),
       });
-      await readPreview("/candidates/" + candidate + "/image", { oracle, face, name: card.faces[face], candidate });
+      setFace(importedFace);
+      await readPreview("/candidates/" + candidate + "/image", { oracle, face: importedFace, name: card.faces[importedFace], candidate });
       setFile(undefined);
       if (fileInput.current) fileInput.current.value = "";
     });
@@ -808,12 +811,13 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     setBusy(true);
     try {
       const fitted = await fitPortraitToTrim(image);
-      const { candidate } = await write<{ candidate: string }>("/candidates/import", "POST", {
+      const { candidate, face: importedFace = preview.face } = await write<{ candidate: string; face?: number }>("/candidates/import", "POST", {
         oracle: preview.oracle, face: preview.face, png: fitted.slice(fitted.indexOf(",") + 1),
         kind: "full_card", display_name: title || null, lettered_from: previewCandidate.id, lettering_rows: rows,
       });
+      setFace(importedFace);
       await readPreview("/candidates/" + candidate + "/image", {
-        oracle: preview.oracle, face: preview.face, name: preview.card.name, candidate,
+        oracle: preview.oracle, face: importedFace, name: card?.faces[importedFace] ?? preview.card.name, candidate,
       });
       updateWorkspace(await request<ArtworkWorkspace>(path));
     } finally {
