@@ -40627,7 +40627,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 642931,
+      "logical_lines": 642936,
       "methods": {
         "dunder": 1582,
         "private": 1447,
@@ -43177,6 +43177,13 @@
           "physical_lines": 472
         },
         {
+          "file": "web/src/Lobby.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 387,
+          "physical_lines": 398
+        },
+        {
           "file": "quorune/discover_model.py",
           "functions_and_methods": 26,
           "language": "python",
@@ -43189,13 +43196,6 @@
           "language": "web",
           "logical_lines": 386,
           "physical_lines": 392
-        },
-        {
-          "file": "web/src/Lobby.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 385,
-          "physical_lines": 396
         },
         {
           "file": "quorune/compiler/cast_lifecycle_nodes.py",
@@ -44027,8 +44027,8 @@
           "file": "web/src/ArtworkTemplateLab.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 294,
-          "physical_lines": 305
+          "logical_lines": 295,
+          "physical_lines": 306
         },
         {
           "file": "quorune/combat_relationship_state.py",
@@ -51374,6 +51374,13 @@
           "physical_lines": 123
         },
         {
+          "file": "web/src/lobbyRoutes.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 104,
+          "physical_lines": 118
+        },
+        {
           "file": "quorune/compiler/extra_turn_templates.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -51456,13 +51463,6 @@
           "language": "python",
           "logical_lines": 103,
           "physical_lines": 117
-        },
-        {
-          "file": "web/src/lobbyRoutes.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 103,
-          "physical_lines": 116
         },
         {
           "file": "quorune/combat_damage_values.py",
@@ -67719,6 +67719,13 @@
           "physical_lines": 20
         },
         {
+          "file": "web/src/main.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 18,
+          "physical_lines": 19
+        },
+        {
           "file": "web/src/room-rule-zero.css",
           "functions_and_methods": null,
           "language": "web",
@@ -67892,13 +67899,6 @@
           "language": "python",
           "logical_lines": 17,
           "physical_lines": 22
-        },
-        {
-          "file": "web/src/main.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 17,
-          "physical_lines": 18
         },
         {
           "file": "quorune/compiler/apnap_library_reveals.py",
@@ -69694,7 +69694,7 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 732838,
+      "physical_lines": 732844,
       "python_file_count": 3887,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -125735,7 +125735,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "d4d656e24ea5a7a2f5634910bbd3e399d3fb513a9dd480ed3242bb19eec9db22",
+      "fingerprint": "0230a5ba7ed2aebdbe87e940a0a87f8802afc6cc9d649d8e371f38ffd8f6835d",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
