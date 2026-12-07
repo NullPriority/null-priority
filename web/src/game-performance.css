@@ -1,0 +1,93 @@
+.game-performance {
+  display: grid;
+  gap: .7rem;
+}
+
+.game-performance :is(h3, p) {
+  margin-block: 0;
+}
+
+.game-performance-tools {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.game-performance-tools label {
+  flex: 1 1 min(12rem, 100%);
+}
+
+.game-performance label :is(select, input) {
+  width: 100%;
+  min-width: 0;
+}
+
+.game-flamegraph {
+  display: grid;
+  gap: .55rem;
+}
+
+.game-performance-path {
+  overflow-wrap: anywhere;
+}
+
+.game-flamegraph-plot {
+  position: relative;
+  height: calc(var(--stack-rows) * 1.75rem);
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.game-flamegraph-plot .game-flame-frame {
+  position: absolute;
+  inset-inline-start: var(--frame-left);
+  inset-block-start: calc(var(--frame-row) * 1.75rem);
+  width: var(--frame-width);
+  height: 1.75rem;
+  padding: 0 .35rem;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-transform: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .76rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: #151112;
+  border: 1px solid rgb(29 21 20 / 50%);
+  border-radius: 2px;
+  background: hsl(var(--frame-hue) 66% 71%);
+}
+
+.game-flamegraph-plot .game-flame-frame:hover,
+.game-flamegraph-plot .game-flame-frame:focus-visible {
+  z-index: 1;
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px #24201d;
+}
+
+.game-flamegraph-plot .game-flame-frame[data-dim] {
+  opacity: .34;
+}
+
+.game-performance-activity {
+  overflow: auto;
+  max-height: 19rem;
+}
+
+.game-performance-activity table {
+  width: 100%;
+  min-width: 26rem;
+  border-collapse: collapse;
+}
+
+.game-performance-activity :is(td, th) {
+  text-align: start;
+  padding: .35rem;
+  border-block-end: 1px solid var(--line);
+}

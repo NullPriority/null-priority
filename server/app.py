@@ -40,6 +40,7 @@ from quorune import (
     GameService,
     SqliteIdempotencyRepository,
 )
+from quorune.game_performance import measure_game_work
 from quorune.card_programs.adapters import CardProgramSourceMismatch
 from quorune.persistence import GAME_ID_RE, GameWriterBusy
 from quorune.record import database_fingerprint, verify_record_integrity
@@ -72,6 +73,8 @@ from .game_event_routes import register_game_event_routes
 from .game_recap_routes import register_game_recap_routes
 from .game_recaps import initialize_game_recaps
 from .game_reconnect_presence import BrowserGameReconnect as BrowserGameReconnect, GameReconnectPresence
+from .game_performance import GamePerformance
+from .game_performance_routes import register_game_performance_routes
 from .game_response_time_routes import register_game_response_time_routes
 from .game_rewinds import GameRewinds, register_rewind_routes
 from .game_response_times import GameResponseTimes, initialize_game_response_times
@@ -411,13 +414,12 @@ class _StoreGamePersistence(GamePersistence):
         started = time.perf_counter()
         _pause_browser_rules_boundary(service)
         writer = self.records.save_shortcut_terminal if shortcut_terminal else self.records.save
-        timing = dict(writer(service))
+        timing = dict(measure_game_work("Write game record", writer, service))
         store_started = time.perf_counter()
         status = _server_game_status(service)
-        self.store.update_game_state(
-            service.session.state.game_id,
-            service.session.state.revision,
-            status,
+        measure_game_work(
+            "Update saved game index", self.store.update_game_state,
+            service.session.state.game_id, service.session.state.revision, status,
         )
         if status == "complete" and self.notify_completed is not None:
             self.notify_completed()
@@ -472,6 +474,7 @@ class ServerRuntime:
         self.rewinds = GameRewinds(self.store)
         self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
         self.game_response_times = GameResponseTimes(self.store)
+        self.game_performance = GamePerformance(self.store)
         self.card_db = CardDatabase(settings.card_db)
         self.room_rules = RoomRulesWarmup(self.store, self.card_db)
         self._card_database_lock = Lock()
@@ -564,6 +567,7 @@ class ServerRuntime:
                 actor = await self.manager.add(
                     service, persistence=self.persistence, publish_command_change=self.hub.notify,
                     publish_turn_boundary=self.turn_clocks.observe, record_response_time=self.game_response_times.observe,
+                    performance_sampler=self.game_performance.sampler, record_performance=self.game_performance.observe,
                     release_writer=lease.close,
                 )
                 opening.pop_all()
@@ -732,6 +736,7 @@ class ServerRuntime:
                     service, persistence=self.persistence, publish_command_change=self.hub.notify,
                     priority_window_holds=holds, publish_turn_boundary=self.turn_clocks.observe,
                     record_response_time=self.game_response_times.observe, response_time_recovered=True,
+                    performance_sampler=self.game_performance.sampler, record_performance=self.game_performance.observe,
                     prepared_loop_source=self._prepared_loop_source, release_writer=lease.close,
                 )
                 opening.pop_all()
@@ -984,6 +989,7 @@ class ServerRuntime:
         await self.manager.close()
         await self.resident_commands.close()
         await self.game_response_times.close()
+        await self.game_performance.close()
         await self.profile_metrics.close()
         for database in set(self.card_databases()):
             database.close()
@@ -1309,6 +1315,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     _register_game_history_routes(app)
     register_game_deck_routes(app, editor_card_summary)
     register_game_response_time_routes(app)
+    register_game_performance_routes(app)
     register_spectator_share_routes(app, editor_card_summary)
     artwork_store = _register_artwork_routes(app, resolved)
     register_account_routes(app, resolved)

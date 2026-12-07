@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { ApiError, request } from "./api";
+import "./game-performance.css";
+
+type Match = { id: string; status: string; created_at: string; recorded: number };
+type Stack = { frames: string[]; samples: number };
+type Span = { name: string; wall_ms: number; cpu_ms?: number; spans?: Span[] };
+type Phase = Span & { unmapped_samples: number; stacks: Stack[] };
+type Event = { id: number; turn: number; revision: number; kind: string; at_ms: number;
+  wall_ms: number; queue_ms: number; phases: Phase[] };
+type Page = { events: Event[]; next_before: number | null };
+type Node = { label: string; ms: number; cpu?: number; children: Map<string, Node> };
+type GraphMode = "measured" | "sampled";
+type Block = { node: Node; path: string[]; depth: number; start: number; width: number };
+const endpoint = "/api/v1/me/game-performance";
+const eventNames: Record<string, string> = {
+  command: "Command", observe: "View update", poll: "Scheduled work",
+  loop_shortcut: "Loop analysis", execute_loop_shortcut: "Loop execution",
+};
+const statusNames: Record<string, string> = { active: "In progress", complete: "Complete", paused: "Paused", aborted: "Ended" };
+const millis = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function add(parent: Node, labels: string[], ms: number): Node {
+  for (const label of labels) {
+    const child = parent.children.get(label) ?? { label, ms: 0, children: new Map() };
+    child.ms += ms;
+    parent.children.set(label, child);
+    parent = child;
+  }
+  return parent;
+}
+
+function addMeasurement(parent: Node, span: Span) {
+  const node = add(parent, [span.name], span.wall_ms);
+  if (span.cpu_ms !== undefined) node.cpu = (node.cpu ?? 0) + span.cpu_ms;
+  for (const child of span.spans ?? []) addMeasurement(node, child);
+}
+
+function aggregate(events: Event[], mode: GraphMode): Node {
+  const root: Node = { label: "Server work", ms: 0, children: new Map() };
+  for (const event of events) {
+    root.ms += event.queue_ms + event.wall_ms;
+    if (event.queue_ms > 0) add(root, ["Queue wait"], event.queue_ms);
+    for (const phase of event.phases) {
+      if (!phase.wall_ms) continue;
+      if (mode === "measured") {
+        addMeasurement(root, phase);
+        continue;
+      }
+      const total = phase.stacks.reduce((count, stack) => count + stack.samples, phase.unmapped_samples);
+      if (!total) {
+        add(root, [phase.name], phase.wall_ms);
+        continue;
+      }
+      for (const stack of phase.stacks) {
+        add(root, [phase.name, ...stack.frames], phase.wall_ms * stack.samples / total);
+      }
+      if (phase.unmapped_samples) {
+        add(root, [phase.name, "Unmapped samples"], phase.wall_ms * phase.unmapped_samples / total);
+      }
+    }
+  }
+  return root;
+}
+
+function layout(tree: Node, rootPath: string[]): Block[] {
+  if (!tree.ms) return [];
+  const result: Block[] = [];
+  function addBlock(node: Node, path: string[], depth: number, start: number) {
+    const width = node.ms / tree.ms * 100;
+    if (width < 0.22 || depth >= 25) return;
+    result.push({ node, path, depth, start, width });
+    let offset = start;
+    for (const child of [...node.children.values()].sort((one, two) => two.ms - one.ms)) {
+      addBlock(child, [...path, child.label], depth + 1, offset);
+      offset += child.ms / tree.ms * 100;
+    }
+  }
+  addBlock(tree, rootPath, 0, 0);
+  return result;
+}
+
+function hue(label: string) {
+  let sum = 0;
+  for (const value of label) sum = (sum * 31 + value.charCodeAt(0)) % 360;
+  return sum;
+}
+
+function Flamegraph({ events }: { events: Event[] }) {
+  const [focus, setFocus] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<GraphMode>("measured");
+  const tree = useMemo(() => aggregate(events, mode), [events, mode]);
+  const focused = focus.reduce<Node | undefined>((current, label) => current?.children.get(label), tree) ?? tree;
+  const activePath = focused === tree ? [] : focus;
+  const blocks = useMemo(() => layout(focused, activePath), [focused, activePath]);
+  const levels = Math.max(0, ...blocks.map(block => block.depth));
+  const search = query.trim().toLowerCase();
+  if (!blocks.length) return <p>No measurable server work in this selection.</p>;
+
+  return <div className="game-flamegraph">
+    <div className="game-performance-tools">
+      <label>Breakdown<select value={mode} onChange={event => {
+        setMode(event.target.value === "sampled" ? "sampled" : "measured"); setFocus([]);
+      }}>
+        <option value="measured">Measured calls</option>
+        <option value="sampled">Sampled Python stacks</option>
+      </select></label>
+      <label>Highlight a function<input type="search" value={query} onChange={event => setQuery(event.target.value)}
+        placeholder="Module or function" /></label>
+      <button type="button" className="secondary-button" disabled={!activePath.length} onClick={() => setFocus([])}>Reset zoom</button>
+    </div>
+    <p className="game-performance-path" aria-live="polite">
+      {activePath.length ? activePath.join(" › ") : "All selected work"} · {millis.format(focused.ms)} ms elapsed
+      {focused.cpu !== undefined && <> · {millis.format(focused.cpu)} ms running on its thread
+        · {millis.format(Math.max(0, focused.ms - focused.cpu))} ms off-thread or waiting</>}
+    </p>
+    <div className="game-flamegraph-plot" role="group" aria-label="Interactive server performance flamegraph"
+      style={{ "--stack-rows": levels + 1 } as CSSProperties}>
+      {blocks.map(({ node, path, depth, start, width }) => {
+        const text = node.label + " · " + millis.format(node.ms) + " ms";
+        const detail = node.cpu === undefined ? text : text + " elapsed · " + millis.format(node.cpu) + " ms thread CPU";
+        return <button key={JSON.stringify(path)} type="button" className="game-flame-frame" title={detail}
+          aria-label={text} data-dim={search && !node.label.toLowerCase().includes(search) ? true : undefined}
+          style={{ "--frame-left": start + "%", "--frame-width": width + "%",
+            "--frame-row": levels - depth, "--frame-hue": hue(path[0] ?? node.label) } as CSSProperties}
+          onClick={() => setFocus(path)}>{text}</button>;
+      })}
+    </div>
+    <p>Width shows elapsed time. Select a block to zoom. Time outside the current thread includes I/O, locks,
+      scheduler delays and work on other threads. Sampled stacks estimate where Python spent each phase.
+      Time inside native calls remains part of its measured phase.</p>
+  </div>;
+}
+
+export function GamePerformancePanel() {
+  const [matches, setMatches] = useState<Match[]>();
+  const [unavailable, setUnavailable] = useState(false);
+  const [game, setGame] = useState("");
+  const [reload, setReload] = useState(0);
+  const [before, setBefore] = useState<number | null>(null);
+  const [page, setPage] = useState<Page>();
+  const [selected, setSelected] = useState<number>();
+  const [kind, setKind] = useState("");
+  const [turn, setTurn] = useState<number>();
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{ games: Match[] }>(endpoint, { signal: controller.signal, cache: "no-store" }).then(result => {
+      if (controller.signal.aborted) return;
+      setMatches(result.games);
+      setGame(current => current || (result.games.find(row => row.recorded > 0) ?? result.games[0])?.id || "");
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 403) setUnavailable(true);
+      else setProblem("Couldn’t load game performance profiles.");
+    });
+    return () => controller.abort();
+  }, [reload]);
+
+  useEffect(() => {
+    if (!game || unavailable) return;
+    const controller = new AbortController();
+    const url = endpoint + "/" + encodeURIComponent(game) + (before === null ? "" : "?before=" + before);
+    void request<Page>(url, { signal: controller.signal, cache: "no-store" }).then(result => {
+      if (!controller.signal.aborted) setPage(result);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (error instanceof ApiError && error.status === 403) setUnavailable(true);
+      else setProblem("Couldn’t load performance for this game.");
+    });
+    return () => controller.abort();
+  }, [game, before, reload, unavailable]);
+
+  const turns = [...new Set(page?.events.map(event => event.turn))].sort((one, two) => two - one);
+  const visible = useMemo(() => (page?.events ?? []).filter(event =>
+    (!kind || event.kind === kind) && (turn === undefined || event.turn === turn)), [page, kind, turn]);
+  const current = useMemo(() => selected === undefined ? visible : visible.filter(event => event.id === selected),
+    [visible, selected]);
+
+  function go(next: number | null) {
+    setBefore(next);
+    setTurn(undefined);
+    setPage(undefined);
+    setSelected(undefined);
+    setProblem("");
+  }
+
+  if (unavailable || (!matches && !problem)) return null;
+  return <section className="game-performance" aria-labelledby="game-performance-heading">
+    <h3 id="game-performance-heading">Game performance</h3>
+    {problem && <p role="alert">{problem}</p>}
+    {matches?.length ? <div className="game-performance-tools">
+      <label>Game<select value={game} onChange={event => { go(null); setGame(event.target.value); setKind(""); }}>
+        {matches.map(row => <option key={row.id} value={row.id}>
+          {date.format(new Date(row.created_at))} · {statusNames[row.status] ?? "Saved"} · {row.recorded} captured
+        </option>)}
+      </select></label>
+      <label>Activity<select value={kind} onChange={event => { setKind(event.target.value); setSelected(undefined); }}>
+        <option value="">All activity</option>
+        {Object.entries(eventNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      {turns.length > 0 && <label>Turn<select value={turn ?? ""} onChange={event => {
+        setTurn(event.target.value ? Number(event.target.value) : undefined); setSelected(undefined);
+      }}>
+        <option value="">All turns shown</option>
+        {turns.map(value => <option key={value} value={value}>{value === 0 ? "Opening hands" : "Turn " + value}</option>)}
+      </select></label>}
+      <button type="button" className="secondary-button" onClick={() => { go(null); setReload(value => value + 1); }}>Refresh</button>
+    </div> : <p>Game profiles appear after server work is captured.</p>}
+    {game && !page && !problem && <p role="status">Loading captured activity…</p>}
+    {page?.events.length === 0 && <p>This game has no captured performance data.</p>}
+    {!!page?.events.length && <>
+      <label>Flamegraph selection<select value={selected === undefined ? "" : String(selected)}
+        onChange={event => setSelected(event.target.value ? Number(event.target.value) : undefined)}>
+        <option value="">All {visible.length} actions shown</option>
+        {visible.map(event => <option key={event.id} value={event.id}>
+          Turn {event.turn} · {eventNames[event.kind] ?? event.kind} · {millis.format(event.wall_ms + event.queue_ms)} ms
+        </option>)}
+      </select></label>
+      <Flamegraph key={game + "/" + (before ?? "latest") + "/" + kind + "/" + (turn ?? "all") + "/" + (selected ?? "all") + "/" + reload} events={current} />
+      <details>
+        <summary>Recorded activity</summary>
+        <div className="game-performance-activity">
+          <table><thead><tr><th>Time</th><th>Turn</th><th>Activity</th><th>Queue</th><th>Server work</th></tr></thead>
+            <tbody>{visible.map(event => <tr key={event.id}>
+              <td><time dateTime={new Date(event.at_ms).toISOString()}>{new Date(event.at_ms).toLocaleTimeString()}</time></td>
+              <td>{event.turn}</td>
+              <td><button type="button" className="link-button" onClick={() => setSelected(event.id)}>
+                {eventNames[event.kind] ?? event.kind}
+              </button></td>
+              <td>{millis.format(event.queue_ms)} ms</td>
+              <td>{millis.format(event.wall_ms)} ms</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </details>
+      <div className="game-performance-tools">
+        {before !== null && <button type="button" className="secondary-button" onClick={() => go(null)}>Latest activity</button>}
+        {page.next_before !== null && <button type="button" className="secondary-button"
+          onClick={() => go(page.next_before)}>Earlier activity</button>}
+      </div>
+    </>}
+  </section>;
+}

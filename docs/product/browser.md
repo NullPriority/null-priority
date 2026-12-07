@@ -64,6 +64,16 @@ match. It measures how long the server waited for your command after making
 the action ready. A pause or reopening starts a new measurement. Older matches
 without samples show that no response times were recorded. The timing report
 is private to your account.
+
+Operators with **View game performance profiles** can open **Game performance**
+on their profile. Choose a game, turn, and activity or open one recorded action.
+Click a flamegraph block to zoom. **Measured calls** shows elapsed time and
+thread CPU for instrumented boundaries. **Sampled Python stacks** shows the
+distribution of the samples within each phase. The recorded activity list
+separates queue time from server work.
+Earlier games may have no captured data. A resumed game starts collecting when
+its actor processes new work.
+
 Profiles are discoverable by default. Turn off **Make my profile discoverable**
 to hide your profile and recorded activity from other players.
 

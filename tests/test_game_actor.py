@@ -97,6 +97,35 @@ class PriorityWindowScheduleTests(unittest.TestCase):
         self.assertFalse(hold.matches(state, "D"))
 
 
+class GamePerformanceSamplerTests(unittest.TestCase):
+    def test_profiles_exact_nested_wait_and_samples_only_code_labels(self):
+        from time import perf_counter
+
+        from quorune.game_performance import GameStackSampler, GameWorkTrace, measure_game_work
+
+        observed = threading.Event()
+
+        def wait_for_work():
+            return observed.wait(1)
+
+        def label(code):
+            if code is wait_for_work.__code__:
+                observed.set()
+                return "quorune.fixture:wait_for_work:1"
+            return None
+
+        sampler = GameStackSampler()
+        self.addCleanup(sampler.close)
+        trace = GameWorkTrace(sampler, "command", perf_counter())
+        with patch("quorune.game_performance._label", side_effect=label):
+            self.assertTrue(trace.run("Rules execution", measure_game_work, "Fetch rule data", wait_for_work))
+        phase = trace.payload()["phases"][0]
+        self.assertEqual("Rules execution", phase["name"])
+        self.assertEqual("Fetch rule data", phase["spans"][0]["name"])
+        self.assertGreater(phase["spans"][0]["wall_ms"], phase["spans"][0]["cpu_ms"])
+        self.assertIn("quorune.fixture:wait_for_work:1", phase["stacks"][0]["frames"])
+
+
 class GameActorIdempotencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_conflicting_request_retains_receipt_and_actor_accepts_next_command(self):
         principal = "pilot:A"

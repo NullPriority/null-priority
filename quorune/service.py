@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, Iterator, Mapping, Protocol
 
+from .game_performance import measure_game_work
 from .choice_forms import delegated_choice_fields
 from .characteristic_read_frames import pinned_engine_program_reads
 from .fixed_top_exile import FIXED_TOP_EXILE_OFFER_OPERATION
@@ -467,14 +468,14 @@ class GameService:
             return error
 
         try:
-            request_fingerprint = envelope.request_fingerprint()
+            request_fingerprint = measure_game_work("Request fingerprint", envelope.request_fingerprint)
         except (TypeError, ValueError, RecursionError):
             return self._receipt(
                 envelope, ok=False, code="invalid_envelope",
                 summary="Command data must be valid UTF-8 JSON with finite numbers",
             )
-        prior = self.idempotency.get(
-            envelope.game_id, principal, envelope.command_id
+        prior = measure_game_work(
+            "Idempotency lookup", self.idempotency.get, envelope.game_id, principal, envelope.command_id
         )
         if prior is not None:
             if prior.request_fingerprint != request_fingerprint:
@@ -527,8 +528,8 @@ class GameService:
                 principal,
                 receipt,
             ) if commit_idempotency else receipt
-        selected, decision_kind = self._selected_action(
-            principal, envelope.action_id
+        selected, decision_kind = measure_game_work(
+            "Action catalog lookup", self._selected_action, principal, envelope.action_id
         )
         if selected is None or decision_kind is None:
             receipt = self._receipt(
@@ -543,10 +544,12 @@ class GameService:
                 receipt,
             ) if commit_idempotency else receipt
         context = decision.payload_by_actor.get(capability.actor or principal, {})
-        choice_error = self._choice_error(
-            selected, envelope.choices,
-            decision_kind=decision_kind,
-            context=mana_pool_choice_context(self.session.state, capability.actor, decision_kind, context),
+        choice_context = measure_game_work(
+            "Mana context", mana_pool_choice_context, self.session.state, capability.actor, decision_kind, context,
+        )
+        choice_error = measure_game_work(
+            "Choice validation", self._choice_error, selected, envelope.choices,
+            decision_kind=decision_kind, context=choice_context,
         )
         if choice_error is not None:
             receipt = self._receipt(
@@ -574,8 +577,8 @@ class GameService:
             if _quorune_rules_native is not None else nullcontext()
         )
         with program_reads:
-            result = self.session.act(
-                principal,
+            result = measure_game_work(
+                "Apply rules action", self.session.act, principal,
                 {
                     "action_id": envelope.action_id,
                     "choices": choices,

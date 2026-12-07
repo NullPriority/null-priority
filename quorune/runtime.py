@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Protocol
 
 from .characteristic_read_frames import characteristic_read_frame
 from .decision_bookmark_boundary import DecisionBookmarkBoundary, DecisionBookmarkRequest, capture_decision_bookmark
+from .game_performance import GameStackSampler, GameWorkTrace
 from .game_response_time import GameResponseTime, GameResponseWindowClock, ReceivedResponse, ResponseTimeOrigin
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
@@ -135,6 +136,8 @@ class GameActor:
         record_response_time: Callable[[str, GameResponseTime], None] | None = None,
         response_time_recovered: bool = False,
         response_time_clock: Callable[[], int] = time.perf_counter_ns,
+        performance_sampler: GameStackSampler | None = None,
+        record_performance: Callable[[str, int, int, dict], None] | None = None,
         prepared_loop_source: PreparedLoopSource | None = None,
         release_writer: Callable[[], None] | None = None,
     ) -> None:
@@ -146,6 +149,9 @@ class GameActor:
         self._publish_command_change = publish_command_change
         self._publish_turn_boundary = publish_turn_boundary
         self._record_response_time = record_response_time
+        self._performance_sampler = performance_sampler
+        self._record_performance = record_performance
+        self._performance_trace: GameWorkTrace | None = None
         self._response_time_recovered = response_time_recovered
         self._response_windows = (
             GameResponseWindowClock(response_time_clock)
@@ -508,7 +514,7 @@ class GameActor:
             if forecast is None and self._prepared_loop_source is not None:
                 try:
                     forecast = await asyncio.to_thread(
-                        self._prepared_loop_source.forecast_for, session, proposal, holds,
+                        self._run_profiled, "Loop forecast", self._prepared_loop_source.forecast_for, session, proposal, holds,
                     )
                 except (OSError, ValueError, KeyError):
                     LOG.warning("The local prepared loop failed its exact-match validation.")
@@ -517,7 +523,8 @@ class GameActor:
                     self._remember_loop_result(proposal)
                     self._notify_loop_shortcut()
                     return None
-            await asyncio.to_thread(shortcut.execute_approved, session, proposal, holds, prepared=forecast)
+            await asyncio.to_thread(self._run_profiled, "Loop execution", shortcut.execute_approved,
+                                    session, proposal, holds, prepared=forecast)
             self._loop_hold_seats.update(proposal.held)
             deferred_review = False
             if session.state.revision != starting_revision:
@@ -549,10 +556,10 @@ class GameActor:
             if principal.startswith("pilot:") and seat in self._loop_hold_seats:
                 self._loop_hold_seats.remove(seat)
                 shortcut.version += 1
-            value = await asyncio.to_thread(shortcut.view, session, message.principal)
+            value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
         elif message.loop_response is not None:
             proposal = await asyncio.to_thread(
-                shortcut.respond, session, str(message.principal), message.loop_response,
+                self._run_profiled, "Loop analysis", shortcut.respond, session, str(message.principal), message.loop_response,
                 intervention=message.loop_intervention, holds=self.priority_window_holds,
             )
             if proposal is None:
@@ -561,7 +568,7 @@ class GameActor:
                 asyncio.create_task(self._execute_loop_shortcut(proposal.id))
             value = proposal.public() if proposal is not None else None
         else:
-            value = await asyncio.to_thread(shortcut.view, session, message.principal)
+            value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
             if value is not None and self._prepared_loop_source is not None:
                 preferred = self._prepared_loop_source.preferred_targets(session, value)
                 if preferred:
@@ -662,6 +669,25 @@ class GameActor:
         except Exception as exc:
             LOG.warning("Terminal shortcut review could not be written: %s", type(exc).__name__)
 
+    def _run_profiled(self, phase: str, work: Callable, /, *args, **kwargs):
+        trace = self._performance_trace
+        if trace is None:
+            return work(*args, **kwargs)
+        return trace.run(phase, work, *args, **kwargs)
+
+    def _record_finished_work(self) -> None:
+        trace, self._performance_trace = self._performance_trace, None
+        if trace is None or self._record_performance is None:
+            return
+        try:
+            payload = trace.payload()
+            if trace.kind in {"observe", "poll"} and payload["wall_ms"] < 0.5 and payload["queue_ms"] < 2:
+                return
+            state = self.service.session.state
+            self._record_performance(self.game_id, state.turn_sequence, state.revision, payload)
+        except Exception:
+            LOG.warning("A diagnostic game work sample could not be recorded")
+
     async def _persist(self, *, terminal_shortcut: bool = False) -> bool:
         if self.persistence is None:
             return False
@@ -673,7 +699,7 @@ class GameActor:
         self._persistence_started_at = time.perf_counter()
         try:
             timing = await asyncio.to_thread(
-                writer,
+                self._run_profiled, "Persistence", writer,
                 self.service,
             )
             elapsed = time.perf_counter() - self._persistence_started_at
@@ -786,7 +812,7 @@ class GameActor:
         holds = self.priority_window_holds
         started = time.perf_counter()
         result = await asyncio.to_thread(
-            self.service.command,
+            self._run_profiled, "Rules execution", self.service.command,
             message.envelope,
             principal=principal,
             commit_idempotency=False,
@@ -801,11 +827,7 @@ class GameActor:
             await self._persist()
             persistence_ms = (time.perf_counter() - executed) * 1000
         if not result.replayed and result.code not in {"invalid_envelope", "idempotency_conflict"}:
-            self.service.remember(
-                message.envelope,
-                principal,
-                result,
-            )
+            self._run_profiled("Index command receipt", self.service.remember, message.envelope, principal, result)
         self._last_command_by_principal[principal] = {
             "interaction_id": message.envelope.command_id,
             "revision": result.state_revision,
@@ -933,6 +955,10 @@ class GameActor:
                 if message.admit is not None:
                     message.admit()
                 admitted = True
+                if (self._performance_sampler is not None and self._record_performance is not None
+                        and message.kind in {"command", "observe", "poll", "loop_shortcut", "execute_loop_shortcut"}
+                        and self._game_status() == "active"):
+                    self._performance_trace = GameWorkTrace(self._performance_sampler, message.kind, message.enqueued_at)
                 if message.kind in {"command", "poll", "pause", "resume", "abort"}:
                     self._observation_epoch = object()
                 if message.kind == "observe":
@@ -940,7 +966,7 @@ class GameActor:
                     if not reading and engine is not None:
                         observation_reads.enter_context(characteristic_read_frame(engine))
                         reading = True
-                    result = self._observe_message(message)
+                    result = self._run_profiled("View projection", self._observe_message, message)
                 elif message.kind == "pilot_decision_is_current":
                     result = self._pilot_decision_is_current(message)
                 elif message.kind == "public_events":
@@ -976,7 +1002,7 @@ class GameActor:
                 elif message.kind == "command":
                     result = await self._handle_command(message)
                 elif message.kind == "poll":
-                    result = self.service.poll()
+                    result = self._run_profiled("Scheduled work", self.service.poll)
                     self._refresh_response_windows()
                 elif message.kind == "inspect":
                     result = self._lifecycle_summary()
@@ -1068,6 +1094,8 @@ class GameActor:
                     # exception. Keep the live worker frame out of that trace.
                     message.future.set_exception(response_exception.with_traceback(None))
             finally:
+                if self._performance_trace is not None:
+                    self._record_finished_work()
                 self._processing_kind = None
                 self._mailbox.task_done()
 
@@ -1115,6 +1143,8 @@ class GameManager:
         record_response_time: Callable[[str, GameResponseTime], None] | None = None,
         response_time_recovered: bool = False,
         response_time_clock: Callable[[], int] = time.perf_counter_ns,
+        performance_sampler: GameStackSampler | None = None,
+        record_performance: Callable[[str, int, int, dict], None] | None = None,
         prepared_loop_source: PreparedLoopSource | None = None,
         release_writer: Callable[[], None] | None = None,
     ) -> GameActor:
@@ -1127,6 +1157,7 @@ class GameManager:
                 publish_turn_boundary=publish_turn_boundary,
                 priority_window_holds=priority_window_holds, record_response_time=record_response_time,
                 response_time_recovered=response_time_recovered, response_time_clock=response_time_clock,
+                performance_sampler=performance_sampler, record_performance=record_performance,
                 prepared_loop_source=prepared_loop_source,
                 release_writer=release_writer,
             )

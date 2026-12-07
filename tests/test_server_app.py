@@ -50,6 +50,7 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime.hub = SimpleNamespace(notify=lambda _: None)
         runtime.turn_clocks = SimpleNamespace(observe=lambda _: None)
         runtime.game_response_times = SimpleNamespace(observe=lambda _: None)
+        runtime.game_performance = SimpleNamespace(sampler=None, observe=None)
         runtime.store = SimpleNamespace(game_codex_seats=lambda _: ())
         runtime.codex_lobby = SimpleNamespace(restore=AsyncMock())
         runtime.spectator_delay = SimpleNamespace(activate=lambda _: None)
@@ -5103,6 +5104,58 @@ class ServerApplicationTests(unittest.TestCase):
                 self.assertEqual(packet["view_revision"], game["state_revision"])
                 for other, player in packet["state"]["players"].items():
                     self.assertEqual(other == seat, "hand" in player)
+
+    def test_performance_profiles_capture_real_commands_and_require_global_access(self):
+        import time
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        base = f"/api/v1/games/{game_id}"
+        endpoint = "/api/v1/me/game-performance"
+        first, other = (self.auth(token) for token in tokens)
+        runtime = self.client.app.state.runtime
+        self.assertEqual(403, self.client.get(endpoint, headers=first).status_code)
+        guest = runtime.store.authenticate(tokens[0])["guest_id"]
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                       ("performance-reader", "Profile reader", '["match.performance"]'))
+            db.execute("INSERT INTO access_grants (guest_id,role_id) VALUES (?, ?)", (guest, "performance-reader"))
+        games = self.client.get(endpoint, headers=first)
+        self.assertEqual(200, games.status_code, games.text)
+        self.assertEqual("private, no-store", games.headers["Cache-Control"])
+        self.assertIn(game_id, [item["id"] for item in games.json()["games"]])
+        self.assertEqual(403, self.client.get(endpoint + "/" + game_id, headers=other).status_code)
+        self.assertEqual(404, self.client.get(endpoint + "/" + "1" * 32, headers=first).status_code)
+        packet = self.client.get(base + "/state?full=true", headers=first).json()["packet"]
+        decision = packet["decision"]
+        reply = self.client.post(base + "/commands", headers=first, json={
+            "protocol_version": "3.0", "game_id": game_id, "command_id": "profile-action-secret",
+            "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
+            "expected_view_revision": packet["view_revision"], "choices": {},
+        })
+        self.assertTrue(reply.json()["receipt"]["ok"], reply.text)
+        for _ in range(80):
+            response = self.client.get(endpoint + "/" + game_id, headers=first)
+            self.assertEqual(200, response.status_code, response.text)
+            captures = [event for event in response.json()["events"] if event["kind"] == "command"]
+            if captures:
+                break
+            time.sleep(.04)
+        self.assertEqual(1, len(captures), response.text)
+        event = captures[0]
+        self.assertEqual(reply.json()["receipt"]["state_revision"], event["revision"])
+        self.assertIn("Rules execution", {phase["name"] for phase in event["phases"]})
+        self.assertIn("Persistence", {phase["name"] for phase in event["phases"]})
+        phases = {phase["name"]: phase for phase in event["phases"]}
+        self.assertIn("Apply rules action", {span["name"] for span in phases["Rules execution"]["spans"]})
+        self.assertIn("Write game record", {span["name"] for span in phases["Persistence"]["spans"]})
+        self.assertGreaterEqual(phases["Rules execution"]["cpu_ms"], 0)
+        self.assertNotIn(decision["cap"], response.text)
+        self.assertNotIn("profile-action-secret", response.text)
+        older = self.client.get(endpoint + "/" + game_id, headers=first, params={"before": event["id"]})
+        self.assertTrue(all(row["id"] < event["id"] for row in older.json()["events"]))
+        with runtime.store._connection(write=True) as db:
+            db.execute("DELETE FROM access_grants WHERE role_id=?", ("performance-reader",))
+        self.assertEqual(403, self.client.get(endpoint, headers=first).status_code)
 
     def test_command_progress_shows_only_the_requesting_pilots_timing(self):
         game_id, tokens, _room = self.create_ready_game(player_count=2)

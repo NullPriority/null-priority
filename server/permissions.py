@@ -19,6 +19,7 @@ PERMISSIONS = {
     "account.credentials": ("Rotate account credentials and revoke sessions", False),
     "account.delete": ("Delete user accounts", False),
     "match.pause": ("Pause matches", True),
+    "match.performance": ("View game performance profiles", False),
     "match.resume": ("Resume matches", True),
     "match.abandon": ("Force-abandon matches", True),
     "match.codex": ("Configure and start Codex seats", False),
