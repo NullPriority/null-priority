@@ -148,3 +148,10 @@
   .workbench-toolbar h3 { flex-basis: 100%; }
   .workbench-render-list li { column-gap: .45rem; }
 }
+
+.workbench-correction label {
+  display: grid;
+  gap: .25rem;
+}
+.workbench-correction textarea { width: 100%; resize: vertical; }
+.workbench-correction .workbench-card-actions { margin-top: .35rem; }

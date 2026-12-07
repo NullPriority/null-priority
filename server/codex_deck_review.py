@@ -61,7 +61,7 @@ class ReviewAddition(StrictModel):
 class ReviewPackage(StrictModel):
     title: Name
     cuts: list[ReviewCut] = Field(max_length=8)
-    adds: list[ReviewAddition] = Field(max_length=8)
+    adds: list[ReviewAddition] = Field(max_length=99)
     job: Text
     required_state: Text
     first_return: Text
@@ -116,7 +116,8 @@ class CodexDeckBuild(StrictModel):
 _REVIEW_GUIDE = """
 Use this priority: current author brief, then deck-specific format and declared preferences,
 then general defaults. Actual cards and Oracle text remain evidence at every priority.
-Treat a saved bracket as context for intended table experience. If there is no target,
+Treat the requested bracket and playstyle as the intended table experience. Use the saved
+bracket when no review bracket is given. If there is no target,
 describe the play pattern and identify the pacing decision for the author.
 Honor explicit tutor, fast-mana, combo, denial, budget, ownership and protected-card constraints.
 Assume no collection, unlimited budget, prices, or pod behavior. Consider Sol Ring by default
@@ -151,7 +152,11 @@ from converting them to a win.
 
 Make the highest-impact slot changes first. Pair exact row cuts and quantities with named
 additions, combining dependent cards in one package. Packages are cumulative and modify
-the mainboard. An incomplete list may need additions without cuts, or the reverse.
+the mainboard. For a whole-deck review with missing_slots greater than zero, make the first
+package fill every open slot with adds and no cuts. Count quantities, including repeatable basic
+lands, and preserve the commander configuration. Then propose the most useful balanced swaps
+as separate cumulative packages. The final starting deck should have exactly 100 cards.
+For a single-card replacement, only propose packages that replace the selected row.
 Keep commander changes in the discussion if the brief asks for them. For each package
 explain the jobs gained and lost, prerequisites and timing of first useful return, a
 plausible alternative (including spending the slot on another role), and what would
@@ -241,7 +246,7 @@ def _construction_issues(loader: DeckLoader, deck: DeckDefinition) -> list[str]:
 
 def deck_advice_prompt(
     loader: DeckLoader, deck: DeckDefinition, brief: str, purpose: Literal["review", "primer"], saved_bracket: int | None,
-    replacement_row: int | None = None,
+    replacement_row: int | None = None, *, review_bracket: int | None = None, playstyle: str = "",
 ) -> str:
     boards = REVIEW_BOARDS if purpose == "review" else {entry.board for entry in deck.entries}
     indexed = [(row, entry) for row, entry in enumerate(deck.entries) if entry.board in boards]
@@ -257,8 +262,14 @@ def deck_advice_prompt(
                 {"date": ruling.published_at, "text": ruling.comment}
                 for ruling in loader.card_db.rulings(cards[name])[-8:]
             ]
+    starting_count = sum(entry.quantity for _, entry in indexed if entry.board in STARTING_BOARDS)
+    review_context = {
+        "review_bracket": review_bracket, "playstyle": playstyle,
+        "starting_count": starting_count,
+        "missing_slots": max(0, 100 - starting_count) if replacement_row is None else 0,
+    } if purpose == "review" else {}
     data = json.dumps({
-        "name": deck.name, "brief": brief, "saved_bracket": saved_bracket,
+        "name": deck.name, "brief": brief, "saved_bracket": saved_bracket, **review_context,
         "replacement_row": replacement_row,
         "source_format": deck.metadata.get("format"),
         "catalog_updated_at": metadata.get("scryfall_oracle_updated_at"),
@@ -455,15 +466,17 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
         "proposed_entries": [row.to_dict() for row in proposed.entries] if proposed else None,
         "validation": {
             "oracle_updated_at": loader.card_db.metadata().get("scryfall_oracle_updated_at"),
-            "starting_count": current_count, "issues": issues,
+            "original_starting_count": baseline_count, "starting_count": current_count, "issues": issues,
         },
     }
 
 
-def stage_approved_packages(report: dict, decisions: dict[str, str], loader: DeckLoader, deck: DeckDefinition) -> list[dict]:
+def stage_approved_packages(
+    report: dict, decisions: dict[str, str], loader: DeckLoader, deck: DeckDefinition, *, apply_all: bool = False,
+) -> list[dict]:
     approved = []
     for index, package in enumerate(report["packages"]):
-        if decisions.get(str(index)) != "approved":
+        if not apply_all and decisions.get(str(index)) != "approved":
             continue
         payload = {key: package[key] for key in ("title", "job", "required_state", "first_return", "alternative",
                                                   "tradeoff", "confidence")}
@@ -471,13 +484,13 @@ def stage_approved_packages(report: dict, decisions: dict[str, str], loader: Dec
         payload["adds"] = [{key: row[key] for key in ("name", "quantity")} for row in package["adds"]]
         approved.append(payload)
     if not approved:
-        raise ValueError("Approve at least one suggestion to stage changes.")
+        raise ValueError("This review has no validated changes." if apply_all else "Approve at least one suggestion to stage changes.")
     source = {key: report[key] for key in ("brief", "thesis", "engine")}
     source.update(findings=[], packages=approved)
     proposal = resolve_deck_review({"review": json.dumps(source)}, loader, deck)
     if proposal["skipped_packages"]:
         reason = proposal["skipped_packages"][0]["reason"]
-        raise ValueError("These approved suggestions cannot be applied together. " + reason)
+        raise ValueError("These suggestions cannot be applied together. " + reason)
     return proposal["proposed_entries"]
 
 

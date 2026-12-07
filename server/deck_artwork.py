@@ -52,6 +52,10 @@ class ArtworkConflict(ValueError):
     pass
 
 
+class ArtworkStorageBusy(sqlite3.OperationalError):
+    """An artwork SQLite transaction could not obtain a lock."""
+
+
 class ArtworkQueueFull(ArtworkConflict):
     pass
 
@@ -350,6 +354,10 @@ class ArtworkStore:
                 db.execute("BEGIN IMMEDIATE")
             with db:
                 yield db
+        except sqlite3.OperationalError as exc:
+            if (getattr(exc, "sqlite_errorcode", 0) & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise ArtworkStorageBusy("Artwork storage is busy. Try again shortly.") from exc
+            raise
         finally:
             db.close()
 
@@ -1055,6 +1063,21 @@ class ArtworkStore:
     def candidate_theme(self, deck: ArtworkDeck, candidate: str) -> str:
         with self.connection() as db:
             return self._candidate(db, deck, candidate)["theme"]
+
+    def applied_recipe(self, deck: ArtworkDeck, source: ArtworkImage) -> str | None:
+        presentation = source.presentation
+        with self.connection() as db:
+            row = db.execute(
+                """SELECT c.theme FROM art_candidates c
+                   LEFT JOIN art_candidate_presentations p ON p.candidate=c.id
+                   WHERE (c.owner,c.oracle,c.face,c.asset)=(?,?,?,?) AND c.status='ready' AND c.approved
+                     AND c.theme!='' AND p.kind IS ? AND p.face_digest IS ? AND p.display_name IS ?
+                   ORDER BY ((c.deck,c.digest)=(?,?)) DESC, c.rowid DESC LIMIT 1""",
+                (deck.owner, source.oracle, source.face, source.asset,
+                 presentation.kind if presentation else None, presentation.face_digest if presentation else None,
+                 presentation.display_name if presentation else None, deck.deck_id, deck.digest),
+            ).fetchone()
+            return row["theme"] if row else None
 
     def candidate_presentation(
         self, deck: ArtworkDeck, candidate: str,

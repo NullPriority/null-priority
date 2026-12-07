@@ -4,7 +4,7 @@ import asyncio
 import base64
 import binascii
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
 import logging
@@ -34,7 +34,7 @@ from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, rend
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkConflict, ArtworkDeck, ArtworkImage,
-    ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStore, checked_theme_brief,
+    ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStorageBusy, ArtworkStore, checked_theme_brief,
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
@@ -50,7 +50,7 @@ from .deck_artwork_queue import ArtworkRenderQueue
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
-from .deck_tokens import saved_deck_artwork_faces
+from .deck_tokens import bind_saved_artwork_tokens, saved_deck_artwork_faces
 from .overart_template import amber_overart_template
 from .permissions import has_permission
 from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
@@ -209,6 +209,7 @@ class FeedbackRequest(IllustrationSourceRequest):
     overart_bleed: bool = Field(default=False, strict=True)
     overframe_row_percent: int | None = Field(default=None, strict=True, ge=8, le=25)
     feedback: str = Field(min_length=1, max_length=ARTWORK_THEME_LENGTH_LIMIT)
+    correction_recipe: _THEME_BRIEF | None = None
 
 
 def _overart_blank_prompt(source: str, feedback: str, extend_beyond_trim: bool, already_extended: bool) -> str:
@@ -640,8 +641,10 @@ def _generate_candidate(
     except PortraitVerificationUnavailable:
         png = None
         failure = "text_check_unavailable"
-    except Exception:
-        # Provider details can contain private prompt text or credentials.
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "Artwork render failed stage=%s error_type=%s candidate=%s", failure, type(exc).__name__, candidate,
+        )
         png = None
     store.finish_generation(
         owned.key, candidate, attempt, png, failure=failure if kind == FULL_CARD_KIND else None,
@@ -1041,8 +1044,8 @@ def _register_generation_routes(
         override = _source_printing(body.source_printing) if body.source_printing is not None else None
         limit = _artwork_queue_limit(runtime, owned.key.owner)
         try:
-            generation = store.begin_generation(
-                owned.key, body.oracle, body.face, body.subject.strip(), presentation=presentation,
+            generation = await run_in_threadpool(
+                store.begin_generation, owned.key, body.oracle, body.face, body.subject.strip(), presentation=presentation,
                 use_original_printing=body.use_original_printing, art_direction=direction, layered=body.layered,
                 source_png=source_png, source_printing=override.to_dict() if override else None,
                 flavor=" ".join(body.flavor_text.split()), submission_id=body.submission_id, pending_limit=limit, queued=True,
@@ -1079,8 +1082,10 @@ def _register_generation_routes(
             raise ArtworkConflict("Layered generation requires complete-card editing.")
         if presentation and presentation.face_digest != portrait_face_digest(oracle, printed):
             raise ArtworkConflict("The card face details changed. Generate a new candidate.")
-        generation = store.begin_generation(owned.key, "", 0, "", candidate=candidate,
-                                            pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True)
+        generation = await run_in_threadpool(
+            store.begin_generation, owned.key, "", 0, "", candidate=candidate,
+            pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
+        )
         if kind == FULL_CARD_KIND:
             background.add_task(dispatch, request, owned, generation, oracle, face, printed, kind, name, authorize)
             return _private({"candidate": candidate, "status": "pending", "queue_state": "queued"}, status=202)
@@ -1245,8 +1250,15 @@ def _register_feedback_routes(
         if not feedback:
             raise ArtworkConflict("Describe the change you want in the image.")
         source, fields, digest = _artwork_edit_source(store, body, owned)
-        source_theme = store.candidate_theme(owned.key, body.candidate) if body.candidate else store.read(owned.key)["theme"]
+        if body.candidate:
+            source_theme = store.candidate_theme(owned.key, body.candidate)
+        elif body.correction_recipe is not None:
+            source_theme = store.applied_recipe(owned.key, source) or ""
+        else:
+            source_theme = store.read(owned.key)["theme"]
         revision_theme = _theme_brief(body.art_direction) if body.art_direction is not None else source_theme
+        if body.correction_recipe is not None and not revision_theme:
+            revision_theme = _theme_brief(body.correction_recipe)
         manual_review = _manual_text_review(PrintedCardFace.from_view(fields), ArtworkDirection.from_brief(revision_theme))
         original_kind, kind, overart_blank, backing_only, presentation, printed = _feedback_format(
             body, source, fields, digest, edit_illustration=edit_illustration,
@@ -1317,6 +1329,10 @@ def _register_feedback_routes(
                         edit_feedback = feedback
                     saved_direction = ArtworkDirection.from_brief(theme)
                     creating_card = original_kind != FULL_CARD_KIND
+                    recipe_context = (
+                        "Recipe context for the existing image. Use it to preserve the treatment outside the requested edit.\n"
+                        + theme + "\n\n"
+                    ) if body.correction_recipe is not None and theme else ""
                     prompt = (
                         "The attached PNG is the sole edit target. Preserve the supplied illustration and all "
                         "visual choices outside the requested changes. If the input is an illustration, build "
@@ -1325,7 +1341,7 @@ def _register_feedback_routes(
                         + PRINT_TRIM_PROMPT
                         + "Use clean edges and high title and rules contrast. Use artwork the owner "
                         "has permission to adapt.\n\nRequested visual edit: " + edit_feedback + "\n\n"
-                        + portrait_prompt(
+                        + recipe_context + portrait_prompt(
                             printed, saved_direction.for_pass() if creating_card else "", name,
                             allow_bracketed_type=bool(re.search(r"\bbracket(?:ed|s)?\b", feedback, re.I)),
                             overframe_title_band=body.layout == "overframe_title_band",
@@ -1540,16 +1556,22 @@ def register_deck_artwork_routes(
     router = APIRouter(prefix="/api/v1/me/decks/{deck_id}/artwork")
     write = [Depends(_csrf)]
 
-    def owned_deck(
-        deck_id: _ID,
+    async def owned_deck(
+        deck_id: _ID, request: Request,
         guest: dict = Depends(_guest),
         runtime: ArtworkRuntime = Depends(_runtime),
     ) -> OwnedArtworkDeck:
         try:
-            definition = runtime.store.saved_deck(guest["guest_id"], deck_id)
+            definition = await run_in_threadpool(runtime.store.saved_deck, guest["guest_id"], deck_id)
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
-        return OwnedArtworkDeck(ArtworkDeck.from_deck(guest["guest_id"], deck_id, definition), definition, runtime.card_db)
+        key = ArtworkDeck.from_deck(guest["guest_id"], deck_id, definition)
+        images = getattr(request.app.state, "images", None)
+        if images is not None:
+            entries = await bind_saved_artwork_tokens(runtime.card_db, definition.entries, images)
+            if entries is not definition.entries:
+                definition = replace(definition, entries=entries)
+        return OwnedArtworkDeck(key, definition, runtime.card_db)
 
     async def not_found(_request: Request, exc: ArtworkNotFound) -> JSONResponse:
         return _private({"detail": str(exc)}, status=404)
@@ -1557,16 +1579,26 @@ def register_deck_artwork_routes(
     async def conflict(_request: Request, exc: ArtworkConflict) -> JSONResponse:
         return _private({"detail": str(exc)}, status=409)
 
+    async def storage_busy(_request: Request, exc: ArtworkStorageBusy) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=503,
+                            headers={"Cache-Control": "private, no-store", "Retry-After": "1"})
+
     app.add_exception_handler(ArtworkNotFound, not_found)
     app.add_exception_handler(ArtworkConflict, conflict)
+    app.add_exception_handler(ArtworkStorageBusy, storage_busy)
 
     @router.get("")
     def read(
         request: Request, owned: OwnedArtworkDeck = Depends(owned_deck), runtime: ArtworkRuntime = Depends(_runtime),
     ) -> JSONResponse:
         data = store.read(owned.key)
+        cards = owned.artwork_card_choices()
+        represented = {index for card in cards for index in card["entry_indices"]}
+        unresolved_tokens = [entry.name for index, entry in enumerate(owned.definition.entries)
+                             if entry.board == "tokens" and index not in represented]
         workspace = {
-            **data, "cards": owned.artwork_card_choices(), "generation_available": provider is not None,
+            **data, "cards": cards, "unresolved_tokens": list(dict.fromkeys(unresolved_tokens)),
+            "generation_available": provider is not None,
             "full_card_verification_available": read_portrait is not None or (owned.key.deck_id, owned.key.digest) in reviewed_decks,
             "full_card_generation_available": read_portrait is not None and generate_portrait is not None,
             "manual_card_generation_available": callable(generate_portrait),

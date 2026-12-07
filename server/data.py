@@ -470,7 +470,10 @@ class CardImageCache:
         return await asyncio.shield(pending)
 
     async def printing_oracle_id(self, printing_id: str) -> str:
-        path = self._printing_path(CardPrinting(scryfall_id=printing_id))
+        return await self.oracle_for_printing(CardPrinting(scryfall_id=printing_id))
+
+    async def oracle_for_printing(self, printing: CardPrinting) -> str:
+        path = self._printing_path(printing)
         card = await self._metadata_for_printing(path)
         oracle = card.get("oracle_id")
         if not isinstance(oracle, str) or not re.fullmatch(r"[0-9a-f-]{36}", oracle):

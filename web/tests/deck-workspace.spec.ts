@@ -1188,7 +1188,8 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await page.route("**/api/v1/me/deck-editor/codex/review", (route) => {
     const request = route.request().postDataJSON();
     expect(request.review_revision).toBe(request.previous_id);
-    expect(request).toMatchObject({ model: "gpt-6.2-astra", reasoning_effort: "xhigh" });
+    expect(request).toMatchObject({ model: "gpt-6.2-astra", reasoning_effort: "xhigh",
+      review_bracket: 2, playstyle: "Goblin combat and recovery" });
     expect(route.request().headers()["prefer"]).toBe("respond-async");
     editorInstance = route.request().headers()["x-deck-editor-instance"];
     expect(editorInstance).toMatch(/^[a-f0-9]{32}$/);
@@ -1220,8 +1221,8 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
     decision = route.request().postDataJSON().decision;
     return route.fulfill({ json: { decisions: decision ? { "0": decision } : {} } });
   });
-  await page.route("**/api/v1/me/decks/*/reviews/*/proposal", (route) => {
-    expect(decision).toBe("approved");
+  await page.route(/\/api\/v1\/me\/decks\/[^/]+\/reviews\/[^/]+\/proposal(?:\?.*)?$/, (route) => {
+    expect(new URL(route.request().url()).searchParams.get("apply_all")).toBe("true");
     return route.fulfill({ json: { entries: [commander, land, ring], card_details: {} } });
   });
   await page.goto("/#/decks/new");
@@ -1246,6 +1247,8 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(reviewThought).toHaveValue("medium");
   await reviewModel.selectOption("gpt-6.2-astra");
   await reviewThought.selectOption("xhigh");
+  await workspace.getByLabel("Target bracket").selectOption("2");
+  await workspace.getByLabel("Playstyle (optional)").fill("Goblin combat and recovery");
   await primerThought.selectOption("high");
   if (process.env.QUORUNE_REVIEW_VISUAL_DIR) {
     await mkdir(process.env.QUORUNE_REVIEW_VISUAL_DIR, { recursive: true });
@@ -1296,7 +1299,8 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(reviews.getByRole("button", { name: "Approve suggestion" })).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(reviews.getByRole("button", { name: "Approve suggestion" })).toHaveAttribute("aria-pressed", "true");
-  await reviews.getByRole("button", { name: "Stage approved changes (1)" }).click();
+  await reviews.getByRole("button", { name: "Apply all changes", exact: true }).click();
+  await expect(reviews.getByText("Review changes applied to the draft. Save to keep them.")).toBeVisible();
   const editor = workspace.getByRole("region", { name: "Visual deck editor" });
   await expect(editor.getByRole("button", { name: /copies Sol Ring Mainboard/ })).toBeVisible();
   await expect(editor.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toHaveCount(0);

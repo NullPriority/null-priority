@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 import re
@@ -69,6 +69,42 @@ def resolve_saved_deck_card(database: CardDatabase, entry: DeckEntry) -> CardRec
     from _quorune_rules_native import resolve_saved_deck_card as resolve_native
 
     return resolve_native(database, entry, normalize_card_name(entry.name))
+
+
+async def bind_saved_artwork_tokens(
+    database: CardDatabase, entries: list[DeckEntry], images: CardImageCache,
+) -> list[DeckEntry]:
+    """Recover legacy token IDs from their exact saved printings for artwork only."""
+    tokens = [index for index, entry in enumerate(entries)
+              if entry.board == "tokens" and not entry.token_oracle_id and entry.printing is not None]
+    if not tokens:
+        return entries
+
+    def unresolved():
+        return [index for index in tokens if resolve_saved_deck_card(database, entries[index]) is None]
+
+    async def bind(index: int) -> tuple[int, DeckEntry]:
+        entry = entries[index]
+        printing = entry.printing
+        assert printing is not None
+        provider_id = printing.provider_id or ""
+        if not printing.scryfall_id and _UUID.fullmatch(provider_id):
+            printing = replace(printing, scryfall_id=provider_id)
+        try:
+            oracle = await images.oracle_for_printing(printing)
+        except (KeyError, OSError, ValueError):
+            return index, entry
+        pinned = replace(entry, token_oracle_id=oracle)
+        card = await asyncio.to_thread(resolve_saved_deck_card, database, pinned)
+        return index, pinned if card is not None else entry
+
+    missing = await asyncio.to_thread(unresolved)
+    if not missing:
+        return entries
+    repaired = list(entries)
+    for index, entry in await asyncio.gather(*(bind(index) for index in missing)):
+        repaired[index] = entry
+    return repaired
 
 
 def saved_deck_artwork_faces(database: CardDatabase, entries: Sequence[DeckEntry]) -> list[dict]:

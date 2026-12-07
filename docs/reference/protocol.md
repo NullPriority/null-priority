@@ -659,12 +659,21 @@ existing primers, and requests with `keep_primer_as_draft` return a draft.
 Token discovery returns the producing cards and catalog face fields for each
 resolved token Oracle ID. Printing lookup can be constrained to that identity.
 The saved review endpoints page through one revision's reports and record
-approve or reject decisions for its suggestions. Staging revalidates the chosen
-subset against the active saved revision and returns entries for the editor.
+approve or reject decisions for its suggestions. Reviews accept an optional `review_bracket` and `playstyle`. A whole-deck
+review includes the number of open Commander slots and asks for additions
+before balanced swaps. Its result reports the original and proposed counts.
+The proposal endpoint revalidates approved packages against the active saved
+revision. With `apply_all=true`, it revalidates every accepted package. Both
+return entries for the editor, including draft-only results.
 Saving those entries uses the ordinary deck save contract. Codex Commander
 proposals are also detached until loaded and saved by the owner.
 
-Artwork storage endpoints are owner-only. The archive contains one entry per
+Artwork storage endpoints are owner-only. The workspace resolves an older
+saved token row through its exact printing and reports unresolved token names
+when it cannot bind the row to the current catalog. The correction endpoint
+requires an exact candidate or revision image hash. A correction uses the
+recipe recorded for that image, with the submitted correction recipe as a
+fallback when saved provenance is unavailable. The archive contains one entry per
 distinct image in a deck revision's workspace and a manifest keyed by owner,
 deck, artwork revision, and candidate. Cleanup checks references in the
 artwork transaction before removing candidates or media. Public callers

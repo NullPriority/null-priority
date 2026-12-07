@@ -278,9 +278,13 @@ and any opponent primers you can read. Wrap an exact card name as `[[Card Name]]
 to preview its art and rules in a primer or review. Hover or focus
 a reference for a quick preview, or select it to open the card viewer.
 
-When granted access to **Codex deck tools**, give a brief for this draft and
-request a review or primer. The current brief takes precedence over the saved
-bracket and general preferences. The review leads with the deck's plan and
+When granted access to **Codex deck tools**, choose a review bracket and
+playstyle, or give a brief for this draft, and use **Review deck with Codex**.
+A short Commander list receives suggestions to fill its open slots alongside
+swaps for existing cards. **Apply all changes** loads the validated packages
+into the editor. Save the draft when the new list is ready. The current brief
+takes precedence over the saved bracket and general preferences. The review
+leads with the deck's plan and
 limiting problems, followed by paired card changes. Each package explains
 the setup, first return, alternative, and tradeoff. Open **Engine and stress
 analysis** for the commander, supply, conversion, replenishment, support,
@@ -326,6 +330,7 @@ The deck rail groups **Generate all**, **Apply all**, and **Apply all, overridin
 Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
+Use **Generate again** on a draft or applied card to describe a correction. The editor starts from that image and retains its recipe when available.
 The render list distinguishes queued requests from renders that have started.
 The default pending limit is five. The **Queue artwork without the pending-render limit**
 permission lifts that account limit while the renderer continues to queue work against provider capacity.

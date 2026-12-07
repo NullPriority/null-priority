@@ -106,6 +106,8 @@ class WorkspaceCodexRequest(WorkspaceDraft):
     primer_draft_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     keep_primer_as_draft: bool = Field(default=False, strict=True)
     replacement_row: int | None = Field(default=None, ge=0, lt=2000, strict=True)
+    review_bracket: int | None = Field(default=None, ge=1, le=5, strict=True)
+    playstyle: str = Field(default="", max_length=300)
     model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
     reasoning_effort: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
@@ -479,12 +481,12 @@ def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
             raise _translate_store_error(exc) from exc
 
     @app.post("/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal", dependencies=[Depends(_csrf)])
-    def staged_review_proposal(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+    def staged_review_proposal(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), apply_all: bool = Query(False),
                                review_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
                                guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
             deck, report, decisions = runtime.store.reviewed_deck_for_staging(guest["guest_id"], deck_id, review_id)
-            entries = stage_approved_packages(report, decisions, _loader(runtime), deck)
+            entries = stage_approved_packages(report, decisions, _loader(runtime), deck, apply_all=apply_all)
             return {"entries": entries, "card_details": catalog_card_details(runtime.card_db, [entry["name"] for entry in entries])}
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
@@ -528,10 +530,10 @@ def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
         names = [entry["name"] for entry in proposal["deck"]["entries"]]
         return {**proposal, "card_details": await asyncio.to_thread(catalog_card_details, runtime.card_db, names)}
 
-    _register_deck_advice_job_routes(app)
+    _register_deck_advice_job_routes(app, catalog_card_details)
 
 
-def _register_deck_advice_job_routes(app: FastAPI) -> None:
+def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None:
     @app.get("/api/v1/me/deck-editor/codex/jobs/active")
     async def active_codex_deck_job(
         request: Request, response: Response, instance: DeckEditorInstance = None,
@@ -569,7 +571,9 @@ def _register_deck_advice_job_routes(app: FastAPI) -> None:
         permission = "deck.codex_review" if purpose == "review" else "deck.codex_primer"
         if purpose != "primer" and (body.primer_draft_key or body.keep_primer_as_draft):
             raise HTTPException(422, "Only primer generation accepts primer options.")
-        if purpose != "review" and (body.review_revision or body.replacement_row is not None):
+        if purpose != "review" and (
+            body.review_revision or body.replacement_row is not None or body.review_bracket or body.playstyle.strip()
+        ):
             raise HTTPException(422, "Only a deck review accepts a review target.")
         if body.review_revision and (body.previous_id != body.review_revision or body.replacement_row is not None):
             raise HTTPException(422, "A saved review must refer to its exact deck revision.")
@@ -608,7 +612,10 @@ def _register_deck_advice_job_routes(app: FastAPI) -> None:
             ):
                 raise ValueError("Select a mainboard card to get a replacement suggestion.")
             loader = _loader(runtime)
-            prompt = deck_advice_prompt(loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row)
+            prompt = deck_advice_prompt(
+                loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row,
+                review_bracket=body.review_bracket, playstyle=body.playstyle.strip(),
+            )
             return deck, prompt, matches_saved
 
         try:
@@ -630,14 +637,40 @@ def _register_deck_advice_job_routes(app: FastAPI) -> None:
             await asyncio.to_thread(authorize)
             try:
                 if purpose == "review":
-                    def complete_review():
-                        report = resolve_deck_review(result, _loader(runtime), deck, body.replacement_row)
-                        if body.review_revision:
-                            saved = runtime.store.save_deck_review(owner, body.review_revision, report)
-                            return {**report, "saved_review": saved}
-                        return report
-
-                    return await asyncio.to_thread(complete_review)
+                    loader = _loader(runtime)
+                    report = await asyncio.to_thread(resolve_deck_review, result, loader, deck, body.replacement_row)
+                    review_count = report["validation"]
+                    if (deck.commanders and body.replacement_row is None
+                            and review_count["original_starting_count"] < 100 and review_count["starting_count"] < 100):
+                        feedback = {
+                            "validated_starting_count": review_count["starting_count"],
+                            "skipped_packages": report["skipped_packages"],
+                        }
+                        try:
+                            revised = await runtime.codex_lobby.deck_advice(
+                                prompt=prompt + "\n\nReturn a full replacement review on the original list. Fill every empty "
+                                       "slot before balanced swaps. Previous validation: " + json.dumps(feedback)
+                                       + "\nPrevious attempt: " + result["review"][:24000],
+                                schema=schema, authorize=authorize, background=background, model_id=body.model,
+                                reasoning_effort=body.reasoning_effort,
+                            )
+                            candidate = await asyncio.to_thread(resolve_deck_review, revised, loader, deck)
+                            if candidate["validation"]["starting_count"] > review_count["starting_count"]:
+                                report = candidate
+                        except (ValidationError, ValueError):
+                            pass
+                        except HTTPException as exc:
+                            if exc.status_code not in {503, 504}:
+                                raise
+                        await asyncio.to_thread(authorize)
+                    if body.review_revision:
+                        saved = await asyncio.to_thread(runtime.store.save_deck_review, owner, body.review_revision, report)
+                        return {**report, "saved_review": saved}
+                    if entries := report["proposed_entries"]:
+                        report["proposed_card_details"] = await asyncio.to_thread(
+                            catalog_card_details, runtime.card_db, [entry["name"] for entry in entries],
+                        )
+                    return report
                 primer = WorkspacePrimer.model_validate(result)
                 if not primer.markdown.strip():
                     raise ValueError("Empty primer")

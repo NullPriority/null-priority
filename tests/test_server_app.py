@@ -2896,6 +2896,27 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(rows[1]["printing"], adjusted[1]["printing"])
             self.assertEqual(rows[1]["tags"], adjusted[1]["tags"])
             self.assertNotIn("Arcane Signet", [entry["name"] for entry in adjusted])
+            incomplete = {**body, "entries": [rows[0], {**rows[1], "quantity": 96}, rows[2]],
+                          "review_bracket": 2, "playstyle": "Goblin combat and resilient recovery"}
+            fill = {**swap, "title": "Fill two open slots", "cuts": [],
+                    "adds": [{"name": "Mountain", "quantity": 2}]}
+            with patch.object(runtime.codex_lobby.provider, "choose", side_effect=[
+                ({"review": json.dumps({**answer, "packages": [swap]})}, "fixture"),
+                ({"review": json.dumps({**answer, "packages": [fill, swap]})}, "fixture"),
+            ]) as reviewer:
+                completion = self.client.post(options + "/review", headers=headers, json=incomplete)
+            self.assertEqual(200, completion.status_code, completion.text)
+            self.assertEqual(2, reviewer.call_count)
+            prompt = reviewer.call_args_list[0].kwargs["prompt"]
+            review_input = json.loads(prompt.split("Deck data (JSON):\n", 1)[1])
+            self.assertEqual(2, review_input["missing_slots"])
+            self.assertEqual(2, review_input["review_bracket"])
+            self.assertEqual(incomplete["playstyle"], review_input["playstyle"])
+            completed = completion.json()
+            self.assertEqual(100, completed["validation"]["starting_count"])
+            self.assertEqual([], completed["validation"]["issues"])
+            self.assertEqual(["Fill two open slots", swap["title"]], [item["title"] for item in completed["packages"]])
+            self.assertIn("Sol Ring", completed["proposed_card_details"])
             with patch.object(runtime.codex_lobby.provider, "choose", return_value=({"review": "not JSON"}, "fixture")):
                 invalid = self.client.post(options + "/review", headers=headers, json=body)
             self.assertEqual(502, invalid.status_code)
@@ -2939,6 +2960,9 @@ class ServerApplicationTests(unittest.TestCase):
             rejected = self.client.put(decision_path, headers=headers, json={"package": 0, "decision": "rejected"})
             self.assertEqual({"0": "rejected"}, rejected.json()["decisions"])
             self.assertEqual(409, self.client.post(proposal_path, headers=headers).status_code)
+            applied_all = self.client.post(proposal_path + "?apply_all=true", headers=headers)
+            self.assertEqual(200, applied_all.status_code, applied_all.text)
+            self.assertEqual(adjusted, applied_all.json()["entries"])
             approved = self.client.put(decision_path, headers=headers, json={"package": 0, "decision": "approved"})
             self.assertEqual({"0": "approved"}, approved.json()["decisions"])
             staged = self.client.post(proposal_path, headers=headers)

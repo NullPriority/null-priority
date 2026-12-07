@@ -382,7 +382,8 @@ export type CodexDeckReview = {
   brief: string; thesis: string; engine: ReviewEngine; findings: ReviewFinding[];
   packages: ReviewPackage[]; skipped_packages: { title: string; reason: string }[];
   proposed_entries: EditableDeckEntry[] | null;
-  validation: { oracle_updated_at: string | null; starting_count: number; issues: string[] };
+  proposed_card_details?: Record<string, DeckCardSummary>;
+  validation: { oracle_updated_at: string | null; starting_count: number; original_starting_count?: number; issues: string[] };
   deck_tags?: string[];
   row_tags?: ReviewRowTags[];
   win_lines?: { title: string; cards: string[]; prerequisite: string; outcome: string; interruption: string }[];
@@ -402,7 +403,7 @@ export type DeckAdviceModels = {
   defaults: DeckAdviceSettings | null;
 };
 type CodexDeckInput = WorkspaceDeckInput & Partial<DeckAdviceSettings> & {
-  brief?: string; review_revision?: string; replacement_row?: number;
+  brief?: string; review_revision?: string; replacement_row?: number; review_bracket?: DeckBracket; playstyle?: string;
   primer_draft_key?: string; keep_primer_as_draft?: boolean;
 };
 export type WorkspaceDeckCheck = {
@@ -848,9 +849,10 @@ export const api = {
     requestJson<{ decisions: Record<string, ReviewDecision> }>(
       `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/decision`,
       "PUT", { package: index, decision }),
-  stageDeckReview: (deckId: string, reviewId: string) =>
+  stageDeckReview: (deckId: string, reviewId: string, applyAll = false) =>
     requestJson<StagedDeckReview>(
-      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/proposal`, "POST", {}),
+      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/proposal` +
+      (applyAll ? "?apply_all=true" : ""), "POST", {}),
   buildCommanderDeck: (input: { commander: string; brief: string; bracket: DeckBracket | null }, signal?: AbortSignal) =>
     requestJson<DeckBuildProposal>("/api/v1/me/deck-editor/codex/build", "POST", input, { signal }),
   activeDeckAdvice: (deckId: string | undefined, signal?: AbortSignal) =>

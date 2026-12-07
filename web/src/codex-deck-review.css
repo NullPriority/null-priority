@@ -121,5 +121,5 @@
 }
 .deck-advice-actions legend { padding-inline: .25rem; color: var(--ink); font-weight: 650; }
 .deck-advice-settings { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .5rem; }
-.deck-advice-settings select { width: 100%; }
+.deck-advice-settings :is(select, input) { width: 100%; min-width: 0; }
 .deck-advice-actions p[role="status"] { margin: 0; font-size: .8rem; color: var(--muted); }

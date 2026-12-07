@@ -38,12 +38,13 @@ function orderFaces(left: WorkFace, right: WorkFace, order: CardOrder): number {
 type State = ArtworkGenerationStatus["status"] | "submitting";
 type Job = {
   id: string; started: number; status: State; failure?: string; warning?: boolean; applied?: boolean;
-  phase?: ArtworkGenerationStatus["queue_state"]; renderStarted?: number;
+  phase?: ArtworkGenerationStatus["queue_state"]; renderStarted?: number; editSource?: string;
 };
 type CardWork = { recipe?: ArtworkRecipe; preset?: string; job?: Job; basePrinting?: DeckPrinting };
 type LocalWork = { selected: string; height: number; cards: Record<string, CardWork> };
 type Portrait = { png: string; card: ArtworkFace; image_sha256: string; frame?: ArtworkFrameSpec; crop?: ArtworkCrop };
 type AppliedPreview = { key: string; revision: string; url: string; portrait: Portrait; refreshing: boolean };
+type Correction = { tile: string; oracle: string; face: number; url: string; candidate?: string; revision?: string; text: string };
 type AppliedDraft = { candidate: string; oracle: string; face: number };
 type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; manual_review: number; overridden_review: number };
 type Props = {
@@ -192,6 +193,7 @@ export function ArtworkRailWorkbench({
   const [appliedPreview, setAppliedPreview] = useState<AppliedPreview>();
   const [bulkPreview, setBulkPreview] = useState<{ revision: string; candidates: Map<string, string>; refreshing: boolean }>();
   const [bulkNotice, setBulkNotice] = useState("");
+  const [correction, setCorrection] = useState<Correction>();
   const [reviewKey, setReviewKey] = useState("");
   const [printingKey, setPrintingKey] = useState("");
   const printingOpener = useRef<HTMLButtonElement>(null);
@@ -258,6 +260,8 @@ export function ArtworkRailWorkbench({
     candidateRows.find(row => row.id === reviewJob?.id)?.text_check_warning);
   const currentSource = currentArtworkPath(path, revisions, reviewFace);
   const currentPreview = usePortrait(currentSource);
+  const correctionPreview = usePortrait(correction?.url);
+  const canEditArtwork = Boolean(workspace.editing_available || workspace.full_card_editing_available || workspace.manual_card_generation_available);
   const canChooseInput = Boolean(workspace.full_card_printing_reference_available ||
     workspace.manual_card_generation_available && workspace.overart_editing_available);
   const readyToRender = workspace.generation_available && !!(workspace.full_card_generation_available || workspace.manual_card_generation_available);
@@ -398,6 +402,48 @@ export function ArtworkRailWorkbench({
       updateFace(printKey, old => old.job?.id !== identifier ? old : { ...old,
         job: { ...old.job, status: "failed", failure: error instanceof Error ? error.message : "The render could not start." } });
     });
+  }
+
+  function openCorrection(target: WorkFace, draft: string | undefined, job: Job | undefined) {
+    setProblem("");
+    if (correction?.tile === target.key) {
+      setCorrection(undefined);
+      return;
+    }
+    if (draft && job) {
+      setCorrection({ tile: target.key, oracle: target.oracle, face: target.index, url: draft, candidate: job.id, text: "" });
+      return;
+    }
+    const selected = currentArtwork(revisions, target);
+    if (selected && revisions) {
+      setCorrection({ tile: target.key, oracle: selected.oracle, face: selected.face,
+        url: path + selectedImage(revisions.id, selected.oracle, selected.face), revision: revisions.id, text: "" });
+    }
+  }
+
+  async function submitCorrection() {
+    if (!correction || !correction.text.trim() || !correctionPreview?.portrait || saving) return;
+    const original = correction;
+    const key = original.oracle + "/" + original.face;
+    const prior = cache.current.cards[key];
+    const fallback = prior?.recipe ? combineArtworkBrief(workspace.theme, prior.recipe) : workspace.theme;
+    setSaving(original.tile);
+    setProblem("");
+    try {
+      const result = await request<ArtworkGenerationStatus & { candidate: string }>(path + "/candidates/feedback", {
+        method: "POST", body: JSON.stringify({
+          deck_revision: workspace.deck_revision, oracle: original.oracle, face: original.face,
+          candidate: original.candidate ?? null, revision: original.revision ?? null,
+          image_sha256: correctionPreview.portrait.image_sha256, feedback: original.text.trim(), correction_recipe: fallback,
+        }),
+      });
+      updateFace(key, old => ({ ...old, job: updateJob({
+        id: result.candidate, status: "pending", started: Date.now(), editSource: original.url,
+      }, result) }));
+      setCorrection(current => current === original ? undefined : current);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The correction could not be started.");
+    } finally { setSaving(""); }
   }
 
   function generateAll() {
@@ -556,6 +602,9 @@ export function ArtworkRailWorkbench({
       </div>
       {bulkNotice && <p role="status">{bulkNotice}</p>}
       {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
+      {Boolean(workspace.unresolved_tokens?.length) && <p role="status">
+        Choose the exact printing in the deck editor for {workspace.unresolved_tokens?.join(", ")} to show it here.
+      </p>}
       {!shown.length && <p role="status">No cards match the filters.</p>}
       {limit !== null && activeJobs >= limit && <p role="status">All {limit} pending render slots are in use.</p>}
       <div className="workbench-card-rail" ref={rail} tabIndex={0} style={{ "--workbench-art-height": work.height + "px" } as CSSProperties}>
@@ -572,7 +621,10 @@ export function ArtworkRailWorkbench({
             ? path + "/candidates/" + job.id + "/image" : undefined;
           const bulkSource = bulkPreview && bulkCandidate ? path + selectedImage(bulkPreview.revision, face.oracle, face.index) : undefined;
           const previousSource = !draft && bulkCandidate ? path + "/candidates/" + bulkCandidate + "/image" : undefined;
-          const source = draft ?? bulkSource ?? confirmed?.url ?? appliedSource;
+          const editSource = job && !job.applied && job.status !== "ready" ? job.editSource : undefined;
+          const source = draft ?? bulkSource ?? confirmed?.url ?? editSource ?? appliedSource;
+          const correctionOpen = correction?.tile === face.key;
+          const canCorrect = canEditArtwork && Boolean(draft || appliedSource) && !isPending(job);
           const canGenerate = readyToRender && Boolean(settings?.recipe)
             && !isPending(job) && (limit === null || activeJobs < limit);
           return <article key={face.key} className="workbench-card-tile" data-selected={focused?.key === face.key}>
@@ -588,11 +640,30 @@ export function ArtworkRailWorkbench({
             <div className="workbench-card-actions">
               {draft && <button type="button" onClick={() => review(face.key)}
                 aria-label={"Review and apply " + title}>Review &amp; apply</button>}
-              <button type="button" className="secondary-button" disabled={!canGenerate} onClick={() => generate(face)}
-                aria-label={"Generate " + title}>{isPending(job) ? job?.phase === "rendering" ? "Rendering…" : "Queued…" : job?.status === "failed" ? "Try again"
-                  : job?.status === "ready" ? "Generate again" : "Generate"}</button>
+              {canCorrect ? <button type="button" className="secondary-button" disabled={Boolean(saving)}
+                aria-label={"Generate again for " + title} aria-expanded={correctionOpen}
+                onClick={() => openCorrection(face, draft, job)}>Generate again</button> : null}
+              {(!canCorrect || !draft) && <button type="button" className="secondary-button" disabled={!canGenerate} onClick={() => generate(face)}
+                  aria-label={"Generate " + title}>{isPending(job) ? job?.phase === "rendering" ? "Rendering…" : "Queued…" :
+                    job?.status === "failed" ? "Try again" : "Generate"}</button>}
               <span>{draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied" : work.cards[face.key]?.preset ?? ""}</span>
             </div>
+            {correctionOpen && <form className="workbench-correction" onSubmit={event => {
+              event.preventDefault();
+              void submitCorrection();
+            }}>
+              <label>What should change?
+                <textarea value={correction.text} maxLength={4000} rows={3} autoFocus disabled={Boolean(saving)}
+                  onChange={event => setCorrection({ ...correction, text: event.currentTarget.value })} />
+              </label>
+              {correctionPreview && !correctionPreview.portrait && <p role="alert">The source image could not be loaded.</p>}
+              <div className="workbench-card-actions">
+                <button type="submit" disabled={!correction.text.trim() || !correctionPreview?.portrait || Boolean(saving)}>
+                  Generate corrected draft
+                </button>
+                <button type="button" className="quiet-button" disabled={Boolean(saving)} onClick={() => setCorrection(undefined)}>Cancel</button>
+              </div>
+            </form>}
             {basePrinting && <small className="workbench-input-label">Input · {printingLabel({ printing: basePrinting })}</small>}
           </article>;
         })}

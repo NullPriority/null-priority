@@ -78,6 +78,8 @@ export function CodexDeckTools({
   const settingsKey = "quorune:codex-deck-advice:" + guestId;
   const [choices, setChoices] = useState(() => readAdviceChoices(settingsKey));
   const [brief, setBrief] = useState("");
+  const [reviewBracket, setReviewBracket] = useState<DeckBracket>();
+  const [playstyle, setPlaystyle] = useState("");
   const [busy, setBusy] = useState<Partial<Record<DeckAdvicePurpose, boolean>>>({});
   const [review, setReview] = useState<{ snapshot: string; result: CodexDeckReview }>();
   const [generated, setGenerated] = useState<{ snapshot: string; markdown: string }>();
@@ -95,7 +97,7 @@ export function CodexDeckTools({
   const toolsHeading = useRef<HTMLHeadingElement>(null);
   const toolsTitle = useId();
   const historyTitle = useId();
-  const requestSnapshot = JSON.stringify([snapshot, brief.trim(), replacement?.row]);
+  const requestSnapshot = JSON.stringify([snapshot, brief.trim(), replacement?.row, reviewBracket ?? bracket, playstyle.trim()]);
   const primerCanAutoSave = Boolean(savedRevision && !primerDirty && !primerMarkdown.trim());
   const restorePrimer = useEffectEvent(async (result: GeneratedDeckPrimer, key: string | undefined, signal: AbortSignal) => {
     if (result.saved_primer) {
@@ -204,7 +206,8 @@ export function CodexDeckTools({
     try {
       if (purpose === "review") {
         const result = await api.requestDeckReview({
-          ...input, ...(replacement ? { replacement_row: replacement.row } : { review_revision: savedRevision }),
+          ...input, review_bracket: reviewBracket ?? bracket ?? undefined, playstyle: playstyle.trim() || undefined,
+          ...(replacement ? { replacement_row: replacement.row } : { review_revision: savedRevision }),
         }, controller.signal);
         if (controller.signal.aborted) return;
         if (result.saved_review) {
@@ -260,17 +263,24 @@ export function CodexDeckTools({
     }
   }
 
-  async function stage(report: SavedDeckReview) {
-    if (decisionBusy || savedRevision !== report.revision) return;
+  function useChanges(proposal: StagedDeckReview, expected: string, applyAll: boolean) {
+    if (onStage(proposal, expected)) {
+      setDecisionStatus(applyAll ? "Review changes applied to the draft. Save to keep them."
+        : "Approved changes are in the draft. Save to create the next revision.");
+    } else {
+      setDecisionProblem("The draft changed while applying the review. Run it again on the current draft.");
+    }
+  }
+
+  async function stage(report: SavedDeckReview, applyAll = false) {
+    if (disabled || decisionBusy || savedRevision !== report.revision) return;
     setDecisionBusy(true);
     setDecisionProblem("");
     setDecisionStatus("");
     try {
-      const proposal = await api.stageDeckReview(report.revision, report.id);
-      if (onStage(proposal, snapshot)) setDecisionStatus("Approved changes are in the draft. Save to create the next revision.");
-      else setDecisionProblem("The draft changed while staging. Return to the saved revision and try again.");
+      useChanges(await api.stageDeckReview(report.revision, report.id, applyAll), snapshot, applyAll);
     } catch (error) {
-      setDecisionProblem(error instanceof Error ? error.message : "Could not stage the approved changes.");
+      setDecisionProblem(error instanceof Error ? error.message : "Could not apply the review changes.");
     } finally {
       setDecisionBusy(false);
     }
@@ -322,6 +332,16 @@ export function CodexDeckTools({
           <div className="deck-advice-actions">
             {access?.review && <fieldset disabled={disabled || busy.review} aria-busy={Boolean(busy.review)}>
               <legend>Review</legend>
+              <div className="deck-advice-settings">
+                <label>Target bracket<select value={reviewBracket ?? ""} onChange={(event) => {
+                  setReviewBracket(event.currentTarget.value ? Number(event.currentTarget.value) as DeckBracket : undefined);
+                }}>
+                  <option value="">{bracket ? "Deck bracket " + bracket : "No target bracket"}</option>
+                  {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>Bracket {value}</option>)}
+                </select></label>
+                <label>Playstyle (optional)<input value={playstyle} maxLength={300}
+                  placeholder="e.g. creature combat with few tutors" onChange={(event) => setPlaystyle(event.currentTarget.value)} /></label>
+              </div>
               {renderSettings("review")}
               <button type="button" onClick={() => void run("review")}>
                 {busy.review ? "Reviewing deck…" : replacement ? "Ask Codex for a replacement" : "Review deck with Codex"}
@@ -360,9 +380,18 @@ export function CodexDeckTools({
         <ul>{research.map(([name, url]) => <li key={url}><a href={url} target="_blank" rel="noreferrer">{name}</a></li>)}</ul>
       </details>
     </section>}
-    {(draft.previous_id || result) && <section className="deck-primer-panel deck-review-history" aria-labelledby={historyTitle}>
+    {(draft.previous_id || result || decisionStatus || decisionProblem) && <section className="deck-primer-panel deck-review-history" aria-labelledby={historyTitle}>
       <h3 id={historyTitle}>Deck reviews{revisionNumber !== undefined ? " · Revision " + revisionNumber : ""}</h3>
-      {result && <><h4>{replacement ? "Replacement analysis" : "Unsaved draft review"}</h4><CodexDeckReviewView result={result} focus /></>}
+      {result && <><h4>{replacement ? "Replacement analysis" : "Unsaved draft review"}</h4>
+        <CodexDeckReviewView result={result} focus />
+        {result.proposed_entries && <div className="deck-workspace-tools">
+          <button type="button" disabled={disabled || archived} onClick={() => {
+            if (result.proposed_entries) useChanges({
+              entries: result.proposed_entries, card_details: result.proposed_card_details ?? {},
+            }, snapshot, true);
+          }}>Apply all changes</button>
+        </div>}
+      </>}
       {historyProblem && <p role="alert">{historyProblem}</p>}
       {historyLoading && <p role="status">Loading saved reviews…</p>}
       {!selected && !historyLoading && draft.previous_id && <p>No saved reviews for this revision.</p>}
@@ -375,14 +404,16 @@ export function CodexDeckTools({
         <CodexDeckReviewView key={selected.id} result={selected.report} decisions={selected.decisions}
           decisionBusy={decisionBusy} onDecision={(index, choice) => void decide(selected, index, choice)} />
         {selected.report.packages.length > 0 && <div className="deck-workspace-tools">
+          <button type="button" disabled={disabled || decisionBusy || archived || savedRevision !== selected.revision}
+            onClick={() => void stage(selected, true)}>Apply all changes</button>
           <button type="button" className="secondary-button"
-            disabled={decisionBusy || !approvals || archived || savedRevision !== selected.revision}
+            disabled={disabled || decisionBusy || !approvals || archived || savedRevision !== selected.revision}
             onClick={() => void stage(selected)}>Stage approved changes{approvals ? " (" + approvals + ")" : ""}</button>
           {approvals > 0 && !archived && !savedRevision && <small>Return to the saved revision to stage these changes.</small>}
         </div>}
-        {decisionProblem && <p role="alert">{decisionProblem}</p>}
-        {decisionStatus && <p role="status">{decisionStatus}</p>}
       </>}
+      {decisionProblem && <p role="alert">{decisionProblem}</p>}
+      {decisionStatus && <p role="status">{decisionStatus}</p>}
       {next !== null && <button type="button" className="secondary-button" disabled={historyLoading}
         onClick={() => void loadMore()}>Load older reviews</button>}
     </section>}

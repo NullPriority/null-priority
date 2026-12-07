@@ -497,6 +497,57 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             cache.get.assert_awaited_with(oracle, face=0, size="png", printing=CardPrinting.from_dict(base))
             self.assertEqual((True, _GENERATED), art.printing_reference(key, response.json()["candidate"]))
 
+    def test_correct_existing_artwork_passes_pinned_pixels_and_original_recipe(self):
+        from hashlib import sha256
+
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artist correcting an existing card")
+        deck = DeckDefinition("Corrections", [DeckEntry("Forest")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        recipe = "Preserve the distinctive original blue ink treatment."
+        provider = SimpleNamespace(generate_full_card=Mock(return_value=_RETAINED),
+                                   edit_full_card=Mock(return_value=_GENERATED))
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        route = f"/api/v1/me/decks/{saved['id']}/artwork"
+        request = {"deck_revision": key.digest, "oracle": catalog.lookup("Forest", fuzzy=False).oracle_id, "face": 0}
+        with patch("server.deck_artwork_routes.fit_generated_portrait", side_effect=lambda png: png), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            created = client.post(route + "/candidates/generate", headers=auth, json={
+                **request, "kind": "full_card", "art_direction": recipe,
+            })
+            self.assertEqual(202, created.status_code, created.text)
+            candidate = created.json()["candidate"]
+            accepted = client.put(route + f"/candidates/{candidate}/review", headers=auth, json={
+                "deck_revision": key.digest, "approved": True, "image_sha256": sha256(_RETAINED).hexdigest(),
+                "legibility_confirmed": True, "glyphs_confirmed": True, "rules_symbols": "{T}{G}",
+            })
+            self.assertEqual(200, accepted.status_code, accepted.text)
+            applied = artwork.create_revision(key, "Original saved artwork", [candidate])
+            artwork.theme(key, "Unrelated current deck theme")
+            for source in ({"candidate": candidate}, {"revision": applied}):
+                edited = client.post(route + "/candidates/feedback", headers=auth, json={
+                    **request, **source, "image_sha256": sha256(_RETAINED).hexdigest(),
+                    "feedback": "Replace only the distant tree with a lake.", "correction_recipe": "Fallback theme",
+                })
+                self.assertEqual(202, edited.status_code, edited.text)
+                self.assertEqual(_GENERATED, artwork.image(key, edited.json()["candidate"]).png)
+                call = provider.edit_full_card.call_args.kwargs
+                self.assertEqual(_RETAINED, call["image"])
+                self.assertIn(recipe, call["prompt"])
+                self.assertIn("Replace only the distant tree with a lake.", call["prompt"])
+                self.assertNotIn("Fallback theme", call["prompt"])
+                self.assertNotIn("Unrelated current deck theme", call["prompt"])
+
+
     def test_omitted_foreground_keeps_registration_without_accepting_an_opaque_png(self):
         transparent = io.BytesIO()
         Image.new("RGBA", (70, 70)).save(transparent, format="PNG")
