@@ -1,3 +1,4 @@
+import { artworkBriefBase } from "./artworkTemplates";
 import { useEffect, useId, useRef, useState } from "react";
 import { request } from "./api";
 import "./artwork-direction-editor.css";
@@ -17,6 +18,37 @@ type ThemeDirection = {
   proposal: { guide: Guide; roles: Partial<Record<Field, { faces: number; examples: string[] }>> };
 };
 const fieldNames = Object.keys(fields) as Field[];
+
+function themeWords(value: string): number {
+  return value.match(/[^\p{White_Space}\u001c-\u001f]+/gu)?.length ?? 0;
+}
+
+export function themeWithinLimit(theme: string, reference: string): boolean {
+  return themeWords(artworkBriefBase(theme)) <= 200 && Array.from(theme.trim()).length <= 4000 && Array.from(reference.trim()).length <= 120;
+}
+
+export function ThemeBriefFields({ theme, reference, revised, disabled, setTheme, setReference }: {
+  theme: string; reference: string; revised?: boolean; disabled: boolean;
+  setTheme: (value: string) => void; setReference: (value: string) => void;
+}) {
+  const limitId = useId();
+  const words = themeWords(artworkBriefBase(theme));
+  const briefTooLong = words > 200 || Array.from(theme.trim()).length > 4000;
+  const referenceTooLong = Array.from(reference.trim()).length > 120;
+  return <>
+    <label>Reference / franchise <span>(optional)</span>
+      <input value={reference} disabled={disabled} aria-invalid={referenceTooLong} placeholder="For example, Adventure Time"
+        onChange={(event) => setReference(event.target.value)} />
+    </label>
+    {referenceTooLong && <p role="alert">Keep the reference to 120 characters.</p>}
+    <label>{revised ? "Revised theme brief" : "Theme brief"}
+      <textarea value={theme} rows={5} disabled={disabled} aria-describedby={limitId} aria-invalid={briefTooLong}
+        placeholder="Describe the subjects, mood, palette, composition, border and type treatment."
+        onChange={(event) => setTheme(event.target.value)} />
+    </label>
+    <p id={limitId}>{words} / 200 freeform words. Up to 4,000 characters including templates.</p>
+  </>;
+}
 
 export function ArtworkDirectionEditor({
   path, revision, disabled, readPng, run, onReference,

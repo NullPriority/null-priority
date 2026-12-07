@@ -398,7 +398,7 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
   }
 
   const isArtwork = route.kind === "deck-artwork";
-  return <div className="deck-library-workspace" data-pane={pane} data-focus={focused}>
+  return <div className="deck-library-workspace" data-pane={isArtwork ? "workspace" : pane} data-focus={focused || isArtwork}>
     <nav className="deck-workspace-mobile-navigation" aria-label="Deck workspace panels">
       {(["discover", "workspace", "library"] as const).map((value) =>
         <button key={value} type="button" className="secondary-button" aria-pressed={pane === value}
@@ -407,7 +407,7 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
     </nav>
     <PublicRail selected={activeOwned} refresh={refresh} showWorkspace={showWorkspace} />
     <div className="deck-workspace-main">
-      {(focused || !isArtwork) && <div className="deck-focus-control">
+      {!isArtwork && <div className="deck-focus-control">
         <button type="button" className="secondary-button" aria-pressed={focused}
           onClick={() => setFocused(!focused)}>{focused ? "Exit focus" : "Focus mode"}</button>
       </div>}
@@ -427,11 +427,8 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
         </section>
         : isArtwork && selected && !selected.summary.archived
           ? <section className="panel deck-artwork-page" aria-label="Saved deck artwork">
-            <a className="deck-discovery-back" href={savedDeckPath(selected.summary.id)}>
-              Back to {selected.summary.name}
-            </a>
             <Suspense fallback={<p role="status">Opening alternate artwork…</p>}>
-              <DeckArtwork key={route.deckId + (route.oracle ?? "")} deckId={route.deckId}
+              <DeckArtwork key={route.deckId + (route.oracle ?? "")} deckId={route.deckId} deckName={selected.summary.name}
                 savedPublic={Boolean(selected.summary.public)} focusedOracle={route.oracle}
                 onRows={setArtworkRows} onBackToRow={() => navigate(savedDeckPath(route.deckId))} />
             </Suspense>

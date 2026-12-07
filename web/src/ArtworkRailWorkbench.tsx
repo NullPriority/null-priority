@@ -1,0 +1,378 @@
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
+import { studioPrintingSource } from "./ArtworkBaseSource";
+import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
+import { ManaText } from "./ManaText";
+import { request } from "./api";
+import { artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { selectedImage, type ArtworkCard, type ArtworkWorkspace } from "./deckArtworkWorkspace";
+import { artworkGenerationErrors, artworkSubmissionId, submitArtworkGeneration, transientArtworkError, type ArtworkGenerationStatus } from "./artworkGeneration";
+import { type ArtworkFrameSpec, type ArtworkCrop } from "./artwork-frame";
+import "./artwork-rail-workbench.css";
+
+type WorkFace = { key: string; oracle: string; index: number; name: string; card: ArtworkCard };
+type State = ArtworkGenerationStatus["status"] | "submitting";
+type Job = { id: string; started: number; status: State; failure?: string; warning?: boolean; applied?: boolean };
+type CardWork = { recipe?: ArtworkRecipe; preset?: string; job?: Job };
+type LocalWork = { selected: string; height: number; cards: Record<string, CardWork> };
+type Portrait = { png: string; card: ArtworkFace; image_sha256: string; frame?: ArtworkFrameSpec; crop?: ArtworkCrop };
+type Props = {
+  path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
+  refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string) => void;
+  onAdvanced: (oracle: string, face: number, candidate?: string, recipe?: ArtworkRecipe) => void;
+  deckRunDraft?: { oracle: string; face: number; candidate: string };
+  onDeckRunDraftOpened: () => void;
+};
+
+function loadWork(storageKey: string, first: string): LocalWork | undefined {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || "null") as Partial<LocalWork> | null;
+    if (parsed?.cards && typeof parsed.cards === "object") {
+      return { selected: first || parsed.selected || "", height: Math.max(145, Math.min(310, Number(parsed.height) || 218)), cards: parsed.cards };
+    }
+  } catch { /* A disabled or unavailable store should not stop the workbench. */ }
+  return undefined;
+}
+
+function isPending(job?: Job): boolean {
+  return job?.status === "pending" || job?.status === "submitting";
+}
+
+function usePortrait(url: string | undefined) {
+  const [record, setRecord] = useState<{ url: string; portrait: Portrait }>();
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    void request<Portrait>(url, { signal: controller.signal }).then(portrait => {
+      if (!controller.signal.aborted) setRecord({ url, portrait });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [url]);
+  return record?.url === url ? record?.portrait : undefined;
+}
+
+function RailFaceImage({ face, source }: { face: WorkFace; source?: string }) {
+  const tile = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!tile.current || visible) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "200px" });
+    observer.observe(tile.current);
+    return () => observer.disconnect();
+  }, [visible]);
+  const portrait = usePortrait(visible ? source : undefined);
+  const original = studioPrintingSource(face.name, face.oracle, face.index, face.card.printing);
+  return <div className="workbench-card-image" ref={tile}>
+    {portrait ? <ArtworkCardFace face={{ ...portrait.card, crop: portrait.crop }} frameSpec={portrait.frame}
+      src={"data:image/png;base64," + portrait.png} />
+      : original ? <img src={original} alt={face.name} loading="lazy" /> : <span>{face.name}</span>}
+  </div>;
+}
+
+function RenderList({ jobs, review }: { jobs: { face: WorkFace; job: Job }[]; review: (key: string) => void }) {
+  const [now, setNow] = useState(Date.now);
+  const ticking = jobs.some(({ job }) => isPending(job));
+  useEffect(() => {
+    if (!ticking) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [ticking]);
+  return <section className="workbench-box" aria-label="Renders">
+    <h3>Renders</h3>
+    {jobs.length === 0 ? <p>Generate artwork from the deck rail to start a render.</p> : <ul className="workbench-render-list">
+      {jobs.map(({ face, job }) => {
+        const seconds = Math.max(0, Math.floor((now - job.started) / 1000));
+        const label = job.applied ? "Applied" : job.status === "ready" ? "Ready for review" : job.status === "failed" ? "Needs attention" : "Rendering";
+        return <li key={face.key}><button type="button" className="quiet-button" onClick={() => review(face.key)}>{face.name}</button>
+          <span>{label}{isPending(job) && ` · ${Math.floor(seconds / 60)}m ${seconds % 60}s`}</span>
+          {job.failure && <span>{artworkGenerationErrors[job.failure] ?? job.failure}</span>}
+        </li>;
+      })}
+    </ul>}
+  </section>;
+}
+
+export function ArtworkRailWorkbench({ path, workspace, focusedOracle, ingredients, refresh, onUnsaved, onRecipe, onAdvanced, deckRunDraft, onDeckRunDraftOpened }: Props) {
+  const faces = workspace.cards.flatMap(card => card.faces.map((name, index) => ({
+    key: card.oracle + "/" + index, oracle: card.oracle, index, name, card,
+  })));
+  const storageKey = "null-priority:artwork-workbench:" + path + ":" + workspace.deck_revision;
+  const initial = focusedOracle ? focusedOracle + "/0" : "";
+  const [work, setWork] = useState<LocalWork>(() => loadWork(storageKey, initial) ?? { selected: initial, height: 218, cards: {} });
+  const cache = useRef(work);
+  const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState("");
+  const [reviewKey, setReviewKey] = useState("");
+  const [checked, setChecked] = useState(false);
+  const [problem, setProblem] = useState("");
+  const rail = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const focused = faces.find(face => face.key === work.selected) ?? faces[0];
+  const settings = focused ? work.cards[focused.key] : undefined;
+  const selectedRecipe = settings?.recipe ?? emptyArtworkRecipe;
+  const savedDrafts = new Map<string, Job>();
+  for (const candidate of workspace.candidates) {
+    const key = candidate.oracle + "/" + candidate.face;
+    if (candidate.kind === "full_card" && candidate.status === "ready" && !candidate.approved && !candidate.is_selected
+      && !candidate.overart_blank && !savedDrafts.has(key)) {
+      savedDrafts.set(key, { id: candidate.id, status: "ready", started: 0, warning: candidate.text_check_warning });
+    }
+  }
+  const jobs = faces.flatMap(face => {
+    const job = work.cards[face.key]?.job ?? savedDrafts.get(face.key);
+    return job ? [{ face, job }] : [];
+  });
+  const focusedJob = settings?.job ?? (focused ? savedDrafts.get(focused.key) : undefined);
+  const activeJobs = jobs.filter(({ job }) => isPending(job)).length;
+  const limit = workspace.parallel_artwork_limit === undefined ? 5 : workspace.parallel_artwork_limit;
+  const revisions = workspace.revisions.find(row => row.id === workspace.selected_revision);
+  const reviewFace = faces.find(face => face.key === reviewKey);
+  const reviewJob = reviewFace ? work.cards[reviewFace.key]?.job : undefined;
+  const preview = usePortrait(reviewJob ? path + "/candidates/" + reviewJob.id + "/image" : undefined);
+  const readyToRender = workspace.generation_available && !!(workspace.full_card_generation_available || workspace.manual_card_generation_available);
+
+  function update(apply: (old: LocalWork) => LocalWork) {
+    const current = loadWork(storageKey, "");
+    const next = apply(current ? { ...current, selected: cache.current.selected } : cache.current);
+    cache.current = next;
+    setWork(next);
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Continue in memory. */ }
+  }
+
+  function updateFace(key: string, apply: (prior: CardWork) => CardWork) {
+    update(old => ({ ...old, cards: { ...old.cards, [key]: apply(old.cards[key] ?? {}) } }));
+  }
+
+  useEffect(() => {
+    onUnsaved(jobs.filter(({ job }) => !job.applied && (job.status === "ready" || isPending(job))).length);
+  }, [work, workspace]);
+
+  useEffect(() => {
+    onRecipe(settings?.recipe ? combineArtworkBrief(workspace.theme, settings.recipe) : "", settings?.preset ?? "Studio recipe");
+  }, [settings?.recipe, settings?.preset]);
+
+  useEffect(() => {
+    if (!deckRunDraft) return;
+    const key = deckRunDraft.oracle + "/" + deckRunDraft.face;
+    onDeckRunDraftOpened();
+    if (isPending(cache.current.cards[key]?.job)) return;
+    updateFace(key, old => ({ ...old, job: { id: deckRunDraft.candidate, status: "ready", started: Date.now() } }));
+    review(key);
+  }, [deckRunDraft]);
+
+  useEffect(() => {
+    if (reviewKey && !dialog.current?.open) dialog.current?.showModal();
+  }, [reviewKey]);
+
+  useEffect(() => {
+    const shelf = rail.current;
+    if (!shelf) return;
+    function scroll(event: WheelEvent) {
+      if (!shelf || event.shiftKey || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const previous = shelf.scrollLeft;
+      shelf.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? shelf.clientWidth : 1);
+      if (previous !== shelf.scrollLeft) event.preventDefault();
+    }
+    shelf.addEventListener("wheel", scroll, { passive: false });
+    return () => shelf.removeEventListener("wheel", scroll);
+  }, []);
+
+  useEffect(() => {
+    if (!activeJobs) return;
+    const controller = new AbortController();
+    let polling = false;
+    async function tick() {
+      if (polling) return;
+      polling = true;
+      try {
+        const latest = await request<ArtworkWorkspace>(path, { signal: controller.signal, cache: "no-store" });
+        if (controller.signal.aborted || latest.deck_revision !== workspace.deck_revision) return;
+        const statusById = new Map(latest.candidates.map(row => [row.id, row]));
+        const changed = Object.entries(cache.current.cards).flatMap<readonly [string, Job]>(([key, { job }]) => {
+          if (!job || !isPending(job)) return [];
+          const next = statusById.get(job.id);
+          if (next && next.status !== job.status) {
+            return [[key, { ...job, status: next.status, failure: next.failure, warning: next.text_check_warning }] as const];
+          }
+          if (!next && Date.now() - job.started > 20000) {
+            return [[key, { ...job, status: "failed", failure: "The request could not be confirmed. Generate again to retry." }] as const];
+          }
+          return [];
+        });
+        if (changed.length) update(old => {
+          const cards = { ...old.cards };
+          for (const [key, job] of changed) if (cards[key]?.job?.id === job.id && isPending(cards[key].job)) cards[key] = { ...cards[key], job };
+          return { ...old, cards };
+        });
+      } catch {
+        // A lost status response must not discard jobs that may still be running.
+      } finally { polling = false; }
+    }
+    void tick();
+    const timer = window.setInterval(() => void tick(), 2000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [path, activeJobs]);
+
+  function choose(key: string) {
+    update(old => ({ ...old, selected: key }));
+  }
+
+  function generate(target: WorkFace) {
+    const state = cache.current.cards;
+    const prior = state[target.key];
+    const recipe = prior?.recipe ?? settings?.recipe;
+    const pending = Object.values(state).filter(card => isPending(card.job)).length;
+    if (!recipe || isPending(prior?.job) || (limit !== null && pending >= limit)) return;
+    const manual = !!target.card.layout_names?.[target.index] || artworkUsesIntegratedLettering(recipe);
+    if (!workspace.full_card_generation_available && !manual) {
+      setProblem("Choose a template with manual text review or enable complete-card verification.");
+      return;
+    }
+    setProblem("");
+    const identifier = artworkSubmissionId();
+    const priorSelection = revisions?.faces.some(row => row.oracle === target.oracle && row.face === target.index);
+    updateFace(target.key, old => ({ ...old, recipe, preset: prior?.preset ?? settings?.preset,
+      job: { id: identifier, started: Date.now(), status: "submitting" } }));
+    void submitArtworkGeneration(path, identifier, {
+      deck_revision: workspace.deck_revision, oracle: target.oracle, face: target.index,
+      kind: "full_card", art_direction: combineArtworkBrief(workspace.theme, recipe),
+      ...(workspace.full_card_printing_reference_available || workspace.manual_card_generation_available && workspace.overart_editing_available ? priorSelection && revisions
+        ? { source_revision: revisions.id } : { use_original_printing: true } : {}),
+    }).then(result => {
+      updateFace(target.key, old => old.job?.id !== identifier || !isPending(old.job) ? old : { ...old,
+        job: { ...old.job, status: result.status, failure: result.failure, warning: result.text_check_warning } });
+    }).catch(error => {
+      if (transientArtworkError(error)) return; // The exact submission is still being polled.
+      updateFace(target.key, old => old.job?.id !== identifier ? old : { ...old,
+        job: { ...old.job, status: "failed", failure: error instanceof Error ? error.message : "The render could not start." } });
+    });
+  }
+
+  function review(key: string) {
+    choose(key);
+    const job = cache.current.cards[key]?.job ?? savedDrafts.get(key);
+    if (job?.status !== "ready" || job.applied) return;
+    updateFace(key, old => ({ ...old, job }));
+    setChecked(false);
+    setProblem("");
+    setReviewKey(key);
+  }
+
+  async function apply() {
+    if (!checked || !reviewFace || !reviewJob || !preview || saving) return;
+    setSaving(reviewFace.key); setProblem("");
+    try {
+      const current = await request<ArtworkWorkspace>(path, { cache: "no-store" });
+      if (current.deck_revision !== workspace.deck_revision) throw new Error("The deck changed. Reopen it before applying artwork.");
+      const confirmed = current.candidates.find(candidate => candidate.id === reviewJob.id
+        && candidate.oracle === reviewFace.oracle && candidate.face === reviewFace.index && candidate.status === "ready");
+      if (!confirmed || !preview.image_sha256 || preview.card.name !== reviewFace.name || preview.card.index !== reviewFace.index) {
+        throw new Error("The draft changed. Reopen it before applying artwork.");
+      }
+      if (confirmed.text_check_warning && !reviewJob.warning && !preview.card.manual_text_review) {
+        updateFace(reviewFace.key, old => old.job?.id !== reviewJob.id ? old : { ...old, job: { ...old.job, warning: true } });
+        setChecked(false);
+        throw new Error("Review the printed text before applying this draft.");
+      }
+      const printed = preview.card.shared_print ? [preview.card, ...(preview.card.related_faces ?? [])].sort((a,b) => a.index - b.index) : [preview.card];
+      const shared = preview.card.shared_rules ?? [];
+      const actualRules = [...printed.map(part => part.oracle_text.split("\n").filter(line => !shared.includes(line)).join("\n")), ...shared].join("\n");
+      const mana = printed.map(part => part.mana_cost).join("");
+      await request(path + "/candidates/" + reviewJob.id + "/review", {
+        method: "PUT", body: JSON.stringify({ deck_revision: current.deck_revision, approved: true,
+          image_sha256: preview.image_sha256, display_name: preview.card.display_name ?? null, legibility_confirmed: true,
+          glyphs_confirmed: true, mana_symbols: mana, rules_symbols: actualRules.match(/\{[^{}]+\}/g)?.join("") ?? "",
+          accept_text_check_warning: Boolean(confirmed.text_check_warning) }),
+      });
+      await request(path + "/selection/face", {
+        method: "PUT", body: JSON.stringify({ deck_revision: current.deck_revision, source: current.selected_revision,
+          candidate: reviewJob.id, oracle: reviewFace.oracle, face: reviewFace.index }),
+      });
+      updateFace(reviewFace.key, old => old.job?.id !== reviewJob.id ? old : { ...old, job: { ...old.job, applied: true } });
+      await refresh();
+      dialog.current?.close();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The draft could not be applied.");
+    } finally { setSaving(""); }
+  }
+
+  const shown = faces.filter(face => face.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  return <div className="artwork-rail-workbench">
+    <section className="workbench-box" aria-label="Deck cards">
+      <div className="workbench-toolbar">
+        <h3>Deck cards</h3>
+        <label>Find a card<input type="search" value={search} onChange={event => setSearch(event.currentTarget.value)} /></label>
+        <label>Card size<input type="range" min="145" max="310" value={work.height}
+          onChange={event => { const height = Number(event.currentTarget.value); update(old => ({ ...old, height })); }} /></label>
+      </div>
+      {limit !== null && activeJobs >= limit && <p role="status">All {limit} render slots are in use.</p>}
+      <div className="workbench-card-rail" ref={rail} tabIndex={0} style={{ "--workbench-art-height": work.height + "px" } as CSSProperties}>
+        {shown.map(face => {
+          const job = work.cards[face.key]?.job ?? savedDrafts.get(face.key);
+          const hasApplied = revisions?.faces.some(row => row.oracle === face.oracle && row.face === face.index);
+          const draft = job?.status === "ready" && !job.applied ? path + "/candidates/" + job.id + "/image" : undefined;
+          const source = draft ?? (hasApplied && revisions ? path + selectedImage(revisions.id, face.oracle, face.index) : undefined);
+          const canGenerate = readyToRender && !!(work.cards[face.key]?.recipe ?? settings?.recipe)
+            && !isPending(job) && (limit === null || activeJobs < limit);
+          return <article key={face.key} className="workbench-card-tile" data-selected={focused?.key === face.key}>
+            <button type="button" className="workbench-card-select" onClick={() => choose(face.key)}
+              aria-label={"Select " + face.name} aria-pressed={focused?.key === face.key}>
+              <RailFaceImage face={face} source={source} />
+              <strong>{face.name}</strong>
+            </button>
+            <div className="workbench-card-actions">
+              {job?.status === "ready" && !job.applied && <button type="button" onClick={() => review(face.key)}
+                aria-label={"Review and apply " + face.name}>Review &amp; apply</button>}
+              <button type="button" className="secondary-button" disabled={!canGenerate} onClick={() => generate(face)}
+                aria-label={"Generate " + face.name}>{isPending(job) ? "Rendering…" : job?.status === "failed" ? "Try again"
+                  : job?.status === "ready" ? "Generate again" : "Generate"}</button>
+              <span>{draft ? "Draft" : hasApplied || job?.applied ? "Applied" : work.cards[face.key]?.preset ?? ""}</span>
+            </div>
+          </article>;
+        })}
+      </div>
+    </section>
+    {problem && !reviewKey && <p className="error-banner" role="alert">{problem}</p>}
+    {focused && <section className="workbench-box" aria-label="Recipe for selected card">
+      <div className="workbench-toolbar">
+        <h3>Recipe for {focused.name}</h3>
+        <button type="button" className="quiet-button" onClick={() => onAdvanced(focused.oracle, focused.index, focusedJob?.status === "ready" ? focusedJob.id : undefined, settings?.recipe)}>Advanced card tools</button>
+      </div>
+      <ArtworkTemplateLab compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
+        savedIngredients={ingredients}
+        onChange={value => updateFace(focused.key, card => ({ ...card, recipe: value }))}
+        onSelectPreset={(value, preset) => updateFace(focused.key, card => ({ ...card, recipe: value, preset }))} />
+    </section>}
+    <RenderList jobs={jobs} review={review} />
+    <dialog ref={dialog} className="workbench-approval" aria-labelledby="workbench-approval-title"
+      onClose={() => { setReviewKey(""); setChecked(false); }}>
+      {reviewFace && <>
+        <h3 id="workbench-approval-title">Apply artwork to {reviewFace.name}</h3>
+        {preview ? <ArtworkCardFace face={preview.card} src={"data:image/png;base64," + preview.png} frameSpec={preview.frame} />
+          : <p role="status">Opening draft…</p>}
+        {preview && <>
+          {(preview.card.manual_text_review || reviewJob?.warning || workspace.candidates.find(row => row.id === reviewJob?.id)?.text_check_warning) &&
+            <details><summary>Check the printed text against the card</summary>
+              {[preview.card, ...(preview.card.shared_print ? preview.card.related_faces ?? [] : [])].sort((a,b) => a.index-b.index).map(part =>
+                <p key={part.index}><strong>{part.name}</strong> <ManaText text={part.mana_cost} /><br />
+                  <ManaText text={part.oracle_text.split("\n").filter(line => !preview.card.shared_rules?.includes(line)).join("\n")} /></p>)}
+              {preview.card.shared_rules?.length ? <ManaText text={preview.card.shared_rules.join("\n")} /> : null}
+            </details>}
+          <label><input type="checkbox" checked={checked} onChange={event => setChecked(event.currentTarget.checked)} />
+            I checked the name, text, mana symbols, and stats on this draft.</label>
+        </>}
+        {problem && <p className="error-banner" role="alert">{problem}</p>}
+        <div className="workbench-card-actions">
+          <button type="button" className="secondary-button" disabled={!!saving} onClick={() => dialog.current?.close()}>Keep as draft</button>
+          <button type="button" disabled={!preview || !checked || !!saving} onClick={() => void apply()}>
+            {saving ? "Applying…" : "Approve & apply to deck"}</button>
+        </div>
+      </>}
+    </dialog>
+  </div>;
+}

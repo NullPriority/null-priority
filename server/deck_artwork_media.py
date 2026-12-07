@@ -22,7 +22,10 @@ from quorune.carddb import PrintedCardFace
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
 PRINT_CARD_MM = (63, 88)
 PRINT_PIXELS_PER_MM = 24
-PRINT_TRIM_PROMPT = "Use 63 × 88 mm print trim (1512 × 2112 pixels at 609.6 ppi). "
+PRINT_TRIM_PROMPT = (
+    "Fill one 63 mm wide × 88 mm high portrait canvas (63:88, for example 1512 × 2112 pixels). "
+    "Use the entire canvas as the card, without a taller inset, mat, or surrounding mockup. "
+)
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
@@ -391,6 +394,10 @@ def _transcript_matches(lines: tuple[str, ...], face: PrintedCardFace, title: st
     )
 
 
+class PortraitLayoutMismatch(ValueError):
+    """The renderer returned a canvas too far from Magic print trim."""
+
+
 def fit_generated_portrait(raw: bytes) -> bytes:
     """Fit a generated portrait to Magic trim without clipping any printed fields."""
     from PIL import Image, ImageOps
@@ -398,7 +405,7 @@ def fit_generated_portrait(raw: bytes) -> bytes:
     png = clean_artwork_png(raw)
     width, height = struct.unpack_from(">II", png, 16)
     if not 63 * height <= 100 * width <= 80 * height:
-        raise ValueError("Generate a portrait card before fitting to 63 × 88 mm print trim.")
+        raise PortraitLayoutMismatch("Generate a portrait card before fitting to 63 × 88 mm print trim.")
     with Image.open(BytesIO(png)) as image:
         if image.mode == "RGBA":
             opaque = Image.new("RGB", image.size, "#111827")

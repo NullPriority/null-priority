@@ -168,6 +168,61 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             accepted = client.put(path, json={**review, "accept_text_check_warning": True}, headers=auth)
             self.assertEqual(200, accepted.status_code, accepted.text)
 
+    def test_narrow_generated_art_is_recomposed_once_and_submission_is_idempotent(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Portrait correction artist")
+        definition = DeckDefinition("Portrait correction", [DeckEntry.from_dict({"name": "Forest"})], [])
+        saved = store.save_library_deck(owner["guest_id"], definition, fingerprint=deck_list_fingerprint(definition), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], definition)
+
+        def png(size):
+            buffer = io.BytesIO()
+            Image.new("RGB", size, "#304337").save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        raw = png((873, 1801))
+        provider = SimpleNamespace(generate_full_card=Mock(return_value=raw),
+                                   edit_full_card=Mock(return_value=png((630, 880))))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        base = f"/api/v1/me/decks/{saved['id']}/artwork"
+        oracle = catalog.lookup("Forest", fuzzy=False).oracle_id
+        identifier = "d" * 32
+        body = {"deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card",
+                "submission_id": identifier,
+                "art_direction": "Template recipe:\nLettering [inscribed-gate-hymn-lettering]: Texture."}
+        response = client.post(base + "/candidates/generate", json=body, headers=auth)
+        self.assertEqual(202, response.status_code, response.text)
+        self.assertEqual(identifier, response.json()["candidate"])
+        self.assertEqual("ready", artwork.generation_status(key, identifier)["status"])
+        with Image.open(io.BytesIO(artwork.image(key, identifier).png)) as corrected:
+            self.assertEqual((1512, 2112), corrected.size)
+        provider.generate_full_card.assert_called_once()
+        provider.edit_full_card.assert_called_once()
+        self.assertIn("wrong canvas", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(raw, provider.edit_full_card.call_args.kwargs["image"])
+        duplicate = client.post(base + "/candidates/generate", json=body, headers=auth)
+        self.assertEqual(202, duplicate.status_code, duplicate.text)
+        self.assertEqual("ready", duplicate.json()["status"])
+        self.assertEqual(1, provider.generate_full_card.call_count)
+
+    def test_pending_render_limit_is_shared_by_an_owner_across_decks(self):
+        store = ArtworkStore(self.root / "art.sqlite3")
+        first = ArtworkDeck("owner", "first", "revision")
+        second = ArtworkDeck("owner", "second", "revision")
+        for _ in range(5):
+            store.begin_generation(first, "forest", 0, "", art_direction="ink", pending_limit=5)
+        with self.assertRaisesRegex(ArtworkConflict, "5 pending"):
+            store.begin_generation(second, "forest", 0, "", art_direction="ink", pending_limit=5)
+        store.begin_generation(second, "forest", 0, "", art_direction="ink", pending_limit=None)
+
     def test_complete_card_printing_reference_is_pinned_and_reused_on_retry(self):
         catalog_path = self.root / "cards.sqlite3"
         build_fixture_database([_FIXTURE], catalog_path)

@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, request } from "./api";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
-import { ArtworkDirectionEditor } from "./ArtworkDirectionEditor";
+import { ArtworkDirectionEditor, ThemeBriefFields, themeWithinLimit } from "./ArtworkDirectionEditor";
 import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { ArtworkBaseControls, ArtworkSourceImage, studioPrintingSource, useStudioSource, type StudioBaseChoice } from "./ArtworkBaseSource";
-import { ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
-import { artworkBriefBase, artworkUsesIntegratedLettering, combineArtworkBrief, defaultArtworkEffect, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { ArtworkRailWorkbench } from "./ArtworkRailWorkbench";
+import { artworkSubmissionId, submitArtworkGeneration, transientArtworkError } from "./artworkGeneration";
+import { ArtworkDeckRun, ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
+import { artworkUsesIntegratedLettering, combineArtworkBrief, defaultArtworkEffect, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
 import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
@@ -28,6 +30,7 @@ type GenerationState = { status: Candidate["status"]; failure?: string; editable
 const generationErrors: Record<string, string> = {
   original_printing_unavailable: "The original printing could not be loaded. Retry or turn off the printing reference and generate again.",
   text_check_failed: "The complete card failed its layout or text check. Retry the candidate or adjust its art direction.",
+  portrait_out_of_ratio: "The renderer could not produce a 63 × 88 mm card. Try generating a new draft.",
   text_check_unavailable: "The local text check is busy. Retry the candidate shortly.",
   layer_proof_failed: "The layered draft stopped. Check the saved proofs or retry with fewer overlapping effects.",
   generation_timeout: "Codex exceeded the complete-card time limit. You can retry this candidate.",
@@ -61,37 +64,6 @@ type BatchEstimate = {
 type BatchWorkspace = {
   batch: ArtworkBatch | null; can_plan: boolean; estimate: BatchEstimate | null; plan_problem?: string;
 };
-
-function themeWords(value: string): number {
-  return value.match(/[^\p{White_Space}\u001c-\u001f]+/gu)?.length ?? 0;
-}
-
-function themeWithinLimit(theme: string, reference: string): boolean {
-  return themeWords(artworkBriefBase(theme)) <= 200 && Array.from(theme.trim()).length <= 4000 && Array.from(reference.trim()).length <= 120;
-}
-
-function ThemeBriefFields({ theme, reference, revised, disabled, setTheme, setReference }: {
-  theme: string; reference: string; revised?: boolean; disabled: boolean;
-  setTheme: (value: string) => void; setReference: (value: string) => void;
-}) {
-  const limitId = useId();
-  const words = themeWords(artworkBriefBase(theme));
-  const briefTooLong = words > 200 || Array.from(theme.trim()).length > 4000;
-  const referenceTooLong = Array.from(reference.trim()).length > 120;
-  return <>
-    <label>Reference / franchise <span>(optional)</span>
-      <input value={reference} disabled={disabled} aria-invalid={referenceTooLong} placeholder="For example, Adventure Time"
-        onChange={(event) => setReference(event.target.value)} />
-    </label>
-    {referenceTooLong && <p role="alert">Keep the reference to 120 characters.</p>}
-    <label>{revised ? "Revised theme brief" : "Theme brief"}
-      <textarea value={theme} rows={5} disabled={disabled} aria-describedby={limitId} aria-invalid={briefTooLong}
-        placeholder="Describe the subjects, mood, palette, composition, border and type treatment."
-        onChange={(event) => setTheme(event.target.value)} />
-    </label>
-    <p id={limitId}>{words} / 200 freeform words. Up to 4,000 characters including templates.</p>
-  </>;
-}
 
 function selectedFace(data: ArtworkWorkspace, oracle: string, revision = data.selected_revision): { revision: string; face: number } | undefined {
   const selected = data.revisions.find((row) => row.id === revision);
@@ -178,8 +150,9 @@ function OriginalCardPrinting({ name, face, oracle, printing }: {
       <div className="artwork-studio-original artwork-studio-original-unavailable">{name} · Image unavailable</div>}
   </div>;
 }
-export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBackToRow }: {
+export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRows, onBackToRow }: {
   deckId: string;
+  deckName: string;
   savedPublic: boolean;
   focusedOracle?: string;
   onRows: (rows: DeckArtworkRows) => void;
@@ -188,6 +161,10 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const path = artworkPath(deckId);
   const [data, setData] = useState<ArtworkWorkspace>();
   const library = useArtworkRecipeLibrary(path, data?.deck_revision);
+  const [studioPage, setStudioPage] = useState<"cards" | "runs" | "advanced">("cards");
+  const [unapplied, setUnapplied] = useState(0);
+  const [runRecipe, setRunRecipe] = useState({ brief: "", name: "Studio recipe" });
+  const [deckRunDraft, setDeckRunDraft] = useState<{ oracle: string; face: number; candidate: string }>();
   const [baseChoices, setBaseChoices] = useState<Record<string, StudioBaseChoice>>({});
   const [unavailable, setUnavailable] = useState(false);
   const summary = useRef<HTMLHeadingElement>(null);
@@ -608,7 +585,12 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     while (current.status === "pending" && !signal?.aborted) {
       await new Promise((resolve) => window.setTimeout(resolve, 1900));
       if (signal?.aborted) return false;
-      current = await request<GenerationState>(path + "/candidates/" + candidate + "/status", { signal, cache: "no-store" });
+      try {
+        current = await request<GenerationState>(path + "/candidates/" + candidate + "/status", { signal, cache: "no-store" });
+      } catch (error) {
+        if (!transientArtworkError(error)) throw error;
+        continue;
+      }
       if (current.layer_proofs !== undefined && !signal?.aborted) setLayerSteps(current.layer_proofs);
     }
     if (signal?.aborted) return false;
@@ -624,7 +606,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         image_sha256: proof.image_sha256, png: ink.slice(ink.indexOf(",") + 1),
       });
     }
-    if (current.status === "ready" || current.editable_draft) {
+    if (current.status === "ready" || current.editable_draft && current.failure !== "portrait_out_of_ratio") {
       await readPreview("/candidates/" + candidate + "/image", { ...expected, candidate });
       if (current.editable_draft && !signal?.aborted) {
         setError(current.failure === "text_check_unavailable" ? "The text check is unavailable. Your draft is saved."
@@ -650,7 +632,9 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       try {
         const result = pendingCandidate
           ? { candidate: pendingCandidate, status: "pending" as const }
-          : await write<GenerationState & { candidate: string }>(suffix, "POST", body);
+          : suffix === "/candidates/generate"
+            ? await submitArtworkGeneration(path, artworkSubmissionId(), { deck_revision: data?.deck_revision, ...body })
+            : await write<GenerationState & { candidate: string }>(suffix, "POST", body);
         const opened = await followCandidate(result.candidate, result, { oracle, face, name: card?.faces[face], signal: controller.signal }, isFeedback);
         if (!opened) revealDraft.current = false;
       } catch (caught) {
@@ -924,6 +908,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
               onError={() => { setPreviewLoaded(false); setError("Couldn’t load the artwork to preview."); }} />
           </div>
         </div></>}
+      <details className="deck-artwork-earlier">
+        <summary>Print, lettering and restoration tools</summary>
       {fullPreview && <ArtworkEdgeInspector key={"edge-" + preview.key} src={preview.src} />}
       {fullPreview && (preview.selectedRevision || previewCandidate?.status === "ready") &&
         <button type="button" className="secondary-button" disabled={busy || !previewLoaded}
@@ -998,6 +984,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         </details>}
       {fullPreview && previewLoaded && <SubtitleUnderlayEditor key={"subtitle-underlay-" + preview.key} image={preview.src}
         initialRow={validOverframeRow ? overframeRowPercent : 12} subtitle={preview.card.name} />}
+      </details>
       {!fullPreview && !overartBlank && !overartSourcePreview && data?.full_card_editing_available && <details className="deck-artwork-earlier">
         <summary>Source image sent to Codex</summary>
         <img src={preview.src} alt={"Source image for " + preview.card.name} />
@@ -1058,8 +1045,10 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           </div>
         </form>}
       {!edit && !overartBlank && !overartSourcePreview && (fullPreview || preview.card.display_name || previewCandidate?.origin === "adjustment") && <figcaption>
-        <h4>Canonical card face</h4>
-        <CanonicalPortraitFields card={preview.card} />
+        <details>
+          <summary>Printed card reference</summary>
+          <CanonicalPortraitFields card={preview.card} />
+        </details>
         {previewCandidate?.text_check_warning && <p role="status">
           {preview.card.manual_text_review
             ? <strong>Manual text review.</strong>
@@ -1107,13 +1096,39 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
 
   return <section id={DECK_ARTWORK_PANEL} className="deck-artwork" data-testid="deck-artwork" aria-labelledby="deck-artwork-title">
     <h2 ref={summary} id="deck-artwork-title" tabIndex={-1}>Alternate artwork</h2>
-    {focusedOracle && <div className="deck-artwork-focus">
-      <h3>{card?.name ?? "Selected card"}</h3>
-      <button type="button" className="link-button" onClick={onBackToRow}>Back to card row</button>
-    </div>}
+    <nav aria-label="Artwork workspace" className="artwork-workbench-nav">
+      <button type="button" className="secondary-button" aria-pressed={studioPage === "cards"} onClick={() => setStudioPage("cards")}>Card workspace</button>
+      <button type="button" className="secondary-button" aria-pressed={studioPage === "runs"} onClick={() => setStudioPage("runs")}>Deck runs</button>
+      <button type="button" className="secondary-button" aria-pressed={studioPage === "advanced"} onClick={() => setStudioPage("advanced")}>Advanced tools</button>
+    </nav>
+    <div className="artwork-workbench-return">
+      <button type="button" className="secondary-button" onClick={onBackToRow}>← Return to {deckName}</button>
+      {unapplied > 0 && <span role="status">{unapplied} unapplied {unapplied === 1 ? "draft" : "drafts"}. Your drafts will be here when you return.</span>}
+    </div>
     {!data && !error && <p role="status">Loading artwork…</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
+      {studioPage === "cards" && <ArtworkRailWorkbench key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
+          ingredients={library.data.ingredients} onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}
+          onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}
+          refresh={async () => updateWorkspace(await request<ArtworkWorkspace>(path, { cache: "no-store" }))}
+          onRecipe={(brief, name) => setRunRecipe({ brief, name })}
+          onAdvanced={(nextOracle, nextFace, candidate, nextRecipe) => {
+            setOracle(nextOracle);
+            setFace(nextFace);
+            setPreview(undefined);
+            if (nextRecipe) setRecipe(nextRecipe);
+            setStudioPage("advanced");
+            if (candidate) void run(() => readPreview("/candidates/" + candidate + "/image", {
+              oracle: nextOracle, face: nextFace, name: label({ oracle: nextOracle, face: nextFace }), candidate,
+            }), false);
+          }} />}
+      {studioPage === "runs" && <ArtworkDeckRun library={library} cards={data.cards} recipe={runRecipe.brief}
+        name={runRecipe.name} onDraft={(draftOracle, draftFace, candidate) => {
+          setDeckRunDraft({ oracle: draftOracle, face: draftFace, candidate });
+          setStudioPage("cards");
+        }} />}
+      {studioPage === "advanced" && <>
       {showSelectedAbove && <section className="deck-artwork-group" aria-label="Selected artwork">
         <h3>{preview?.card.display_name ?? "Selected artwork"}</h3>
         {selected && <p>Artwork revision: {selected.name}</p>}
@@ -1523,6 +1538,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         </> : <p>Make this saved revision public to share the selected artwork.</p>}
       </section>}
       {busy && <p role="status">Updating artwork…</p>}
+      </>}
     </>}
   </section>;
 }

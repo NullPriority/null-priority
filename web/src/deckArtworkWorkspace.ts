@@ -32,6 +32,7 @@ export type ArtworkWorkspace = {
   full_card_verification_available: boolean;
   full_card_generation_available?: boolean;
   manual_card_generation_available?: boolean;
+  parallel_artwork_limit?: number | null;
   full_card_printing_reference_available?: boolean;
   candidates: Candidate[]; revisions: ArtworkRevision[]; selected_revision: string | null;
   publication: ArtworkPublication;

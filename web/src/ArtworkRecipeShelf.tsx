@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { request } from "./api";
+import type { ArtworkCard } from "./deckArtworkWorkspace";
 import { artworkTemplateGroups, readArtworkRecipe, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeIngredient } from "./artworkTemplates";
 
 type IngredientBody = Omit<RecipeIngredient, "id">;
@@ -9,7 +10,8 @@ const scopes = { all: "All saved cards", creatures: "Creatures", lands: "Lands",
 type Scope = keyof typeof scopes;
 type Assignment = { scope: Scope; name: string; brief: string };
 type LibraryState = { ingredients: RecipeIngredient[]; recipes: SavedRecipe[]; assignments: Assignment[] };
-type Run = { id: string; scope: Scope; counts: Record<string, number>; active: boolean };
+type RunFace = { oracle: string; face: number; state: "waiting" | "working" | "ready" | "failed"; candidate?: string };
+type Run = { id: string; scope: Scope; counts: Record<string, number>; active: boolean; stopping?: boolean; faces?: RunFace[] };
 const empty: LibraryState = { ingredients: [], recipes: [], assignments: [] };
 
 export function useArtworkRecipeLibrary(path: string, revision: string | undefined) {
@@ -31,14 +33,14 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
   }, [path, revision]);
 
   useEffect(() => {
-    if (!run?.active) return;
+    if (!run?.active && !run?.stopping) return;
     const controller = new AbortController();
     const timer = window.setInterval(() => {
       void request<{ run: Run | null }>(path + "/recipes/queue", { signal: controller.signal, cache: "no-store" })
         .then(({ run: next }) => { if (!controller.signal.aborted) setRun(next); }).catch(() => undefined);
     }, 2600);
     return () => { window.clearInterval(timer); controller.abort(); };
-  }, [path, run?.active]);
+  }, [path, run?.active, run?.stopping]);
 
   async function perform(operation: () => Promise<void>, message: string) {
     if (pending) return;
@@ -86,6 +88,12 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
       await perform(async () => setRun((await send<{ run: Run | null }>("/queue", "POST", {
         deck_revision: revision, scope,
       })).run), "Draft batch started.");
+    },
+    async startDeckRun(scope: Scope, name: string, brief: string) {
+      await perform(async () => {
+        if (brief) setData(await send<LibraryState>("/assignment", "PUT", { deck_revision: revision, scope, name, brief }));
+        setRun((await send<{ run: Run | null }>("/queue", "POST", { deck_revision: revision, scope })).run);
+      }, "Draft batch started.");
     },
     async stop() {
       await perform(async () => setRun((await send<{ run: Run | null }>("/queue/stop", "POST", {
@@ -219,5 +227,53 @@ export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPn
     </details>
     {(error || library.problem) && <p role="alert">{error || library.problem}</p>}
     {library.notice && <p role="status">{library.notice}</p>}
+  </section>;
+}
+
+export function ArtworkDeckRun({ library, cards, recipe, name, onDraft }: {
+  library: Library; cards: ArtworkCard[]; recipe: string; name: string;
+  onDraft: (oracle: string, face: number, candidate: string) => void;
+}) {
+  const [scope, setScope] = useState<Scope>("all");
+  const [useSaved, setUseSaved] = useState(false);
+  const { run, pending } = library;
+  const total = Object.values(run?.counts ?? {}).reduce((sum, count) => sum + count, 0);
+  const ready = run?.counts.ready ?? 0;
+  const failed = run?.counts.failed ?? 0;
+  const assignment = library.data.assignments.find(item => item.scope === scope);
+  const busy = Boolean(pending || run?.active || run?.stopping);
+  const brief = useSaved || !recipe ? "" : recipe;
+  const title = brief ? name : assignment?.name;
+  return <section className="workbench-box" aria-label="Deck-wide artwork run">
+    <h3>Deck-wide artwork run</h3>
+    <p>Generate a draft for each card in the group. Review and apply individual drafts when they’re ready.</p>
+    <div className="workbench-toolbar">
+      <label>Card group<select value={scope} disabled={busy} onChange={event => { setScope(event.currentTarget.value as Scope); setUseSaved(false); }}>
+        {Object.entries(scopes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+      {recipe && assignment && <label><input type="checkbox" checked={useSaved} disabled={busy}
+        onChange={event => setUseSaved(event.currentTarget.checked)} /> Use saved group recipe</label>}
+      {run?.active
+        ? <button type="button" className="secondary-button" disabled={pending} onClick={() => void library.stop()}>Stop after current card</button>
+        : <button type="button" disabled={busy || !(brief || assignment)} onClick={() => void library.startDeckRun(scope, title || "Studio recipe", brief)}>
+          {run?.stopping ? "Stopping…" : "Generate deck drafts"}</button>}
+    </div>
+    {title ? <p>Recipe · {title}</p> : <p>Choose a template in the card workspace to start a run.</p>}
+    {library.problem && <p className="error-banner" role="alert">{library.problem}</p>}
+    {run && <>
+      <label>{ready} of {total} ready{failed ? " · " + failed + " failed" : ""}<progress value={ready} max={Math.max(1,total)} /></label>
+      {run.stopping && <p role="status">Finishing the current render. Remaining cards will stay queued.</p>}
+      <ul className="workbench-render-list">
+        {run.faces?.map(row => {
+          const card = cards.find(item => item.oracle === row.oracle);
+          return <li key={row.oracle + "/" + row.face}>
+            <strong>{card?.faces[row.face] ?? "Card face"}</strong>
+            <span>{row.state === "working" ? "Rendering" : row.state === "ready" ? "Ready" : row.state === "failed" ? "Needs attention" : "Waiting"}</span>
+            {row.candidate && row.state === "ready" && <button type="button" className="quiet-button"
+              onClick={() => onDraft(row.oracle, row.face, row.candidate!)}>Review draft</button>}
+          </li>;
+        })}
+      </ul>
+    </>}
   </section>;
 }

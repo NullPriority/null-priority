@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
   defaultArtworkEffect, effectDepths, effectEdges, effectStrengths, emptyArtworkRecipe, generateArtworkRecipe, maxArtworkEffects, recipeDirections,
   type ArtworkBlend, type ArtworkEffect, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeFocus, type RecipeIngredient } from "./artworkTemplates";
@@ -7,9 +8,6 @@ import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type R
 
 import { artworkGalleryImage } from "./artworkGalleryImages";
 import { ARTWORK_GALLERY_PATH } from "./lobbyRoutes";
-const galleryCollections = ["All templates", ...recipeFamilies, "Thalia studies"] as const;
-
-const thaliaSource = "/api/v1/cards/9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee/image?size=normal&edition=dka&collector=24&language=en";
 const thaliaStudyCaptions = new Map([
   ["cathedral-oil", "Directional candlelight and a carved brass frame."],
   ["meadow-field-journal", "Borderless watercolor with quiet reading areas."],
@@ -34,18 +32,21 @@ const conciseDescriptions: Record<string, string> = {
   "borderless": "Carry the illustration to trim without drawing outer rails.",
   "light-ribbons": "One connected trail passes in front of and behind the frame.",
 };
-export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSelectPreset, onSaveTheme, sectionRef, savedIngredients = [] }: {
+export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSelectPreset, onSaveTheme, sectionRef, savedIngredients = [], compact = false, presetName }: {
   recipe: ArtworkRecipe; disabled: boolean; canSave: boolean; onChange: (recipe: ArtworkRecipe) => void;
-  onSelectPreset: (recipe: ArtworkRecipe) => void; onSaveTheme: () => void; sectionRef?: Ref<HTMLElement>; savedIngredients?: RecipeIngredient[];
+  onSelectPreset: (recipe: ArtworkRecipe, name: string) => void; onSaveTheme?: () => void; sectionRef?: Ref<HTMLElement>;
+  savedIngredients?: RecipeIngredient[]; compact?: boolean; presetName?: string;
 }) {
   const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState<RecipeFamily | "all">("all");
   const [recipeQuery, setRecipeQuery] = useState("");
   const [loadedRecipe, setLoadedRecipe] = useState("");
-  const [gallery, setGallery] = useState<typeof galleryCollections[number]>("Material studies");
-  const builder = useRef<HTMLFieldSetElement>(null);
   const previewShelf = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLImageElement>(null);
+  const point = useRef({ x: 0, y: 0 });
+  const [hover, setHover] = useState<string>();
+  const selected = presetName ?? loadedRecipe;
   const [focus, setFocus] = useState<RecipeFocus>("character");
   const [pinned, setPinned] = useState<Set<ArtworkTemplateGroup>>(new Set());
   const extras = new Map((recipe.ingredients ?? []).map(item => [item.id, item]));
@@ -66,35 +67,40 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   const recipeTerms = recipeSearch ? recipeSearch.split(/\s+/) : [];
   const matchingPresets = selectableArtworkRecipes.filter(preset => (family === "all" || preset.family === family)
     && recipeTerms.every(term => preset.searchText.includes(term)));
-  const legacyGallery = gallery === "Thalia studies";
-  const galleryPresets = legacyGallery
-    ? [...thaliaStudyCaptions.keys()].flatMap(id => selectableArtworkRecipes.filter(preset => preset.id === id))
-    : selectableArtworkRecipes.filter(preset => gallery === "All templates" || preset.family === gallery);
+  function movePreview(x: number, y: number) {
+    point.current = { x, y };
+    if (!popup.current) return;
+    const { offsetWidth: width, offsetHeight: height } = popup.current;
+    popup.current.style.left = Math.max(8, Math.min(x + 18 + width <= window.innerWidth ? x + 18 : x - width - 18, window.innerWidth - width - 8)) + "px";
+    popup.current.style.top = Math.max(8, Math.min(y + 12, window.innerHeight - height - 8)) + "px";
+  }
+
+  useLayoutEffect(() => { if (hover) movePreview(point.current.x, point.current.y); }, [hover]);
 
   useEffect(() => {
     const shelf = previewShelf.current;
     if (!shelf) return;
-    shelf.scrollLeft = 0;
-
+    shelf.scrollTop = 0;
+    setHover(undefined);
     const scrollShelf = (event: WheelEvent) => {
-      if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const rail = event.target instanceof Element ? event.target.closest<HTMLElement>(".artwork-template-rail") : null;
+      if (!rail || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
       const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? shelf.clientWidth : 1;
-      const previous = shelf.scrollLeft;
-      shelf.scrollLeft += event.deltaY * unit;
-      if (shelf.scrollLeft !== previous) event.preventDefault();
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? rail.clientWidth : 1;
+      const previous = rail.scrollLeft;
+      rail.scrollLeft += event.deltaY * unit;
+      if (rail.scrollLeft !== previous) event.preventDefault();
     };
-
     shelf.addEventListener("wheel", scrollShelf, { passive: false });
     return () => shelf.removeEventListener("wheel", scrollShelf);
-  }, [gallery]);
+  }, [family, recipeQuery]);
 
-  function loadPreset(name: string, focusBuilder = false) {
-    const preset = selectableArtworkRecipes.find(row => row.name === name);
+  function loadPreset(name: string) {
+    const preset = matchingPresets.find(row => row.name === name);
     if (!preset) return;
     setLoadedRecipe(preset.name);
-    onSelectPreset(preset.recipe);
-    if (focusBuilder) builder.current?.focus();
+    onSelectPreset(preset.recipe, preset.name);
+    setHover(undefined);
   }
 
   function choose(group: ArtworkTemplateGroup, id?: string) {
@@ -132,14 +138,14 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
           onKeyDown={event => {
             if (event.key === "Enter" && matchingPresets.length === 1) {
               event.preventDefault();
-              loadPreset(matchingPresets[0].name, true);
+              loadPreset(matchingPresets[0].name);
             }
           }} /></label>
         <label>Recipe collection<select value={family} onChange={event => setFamily(event.currentTarget.value as RecipeFamily | "all")}>
           <option value="all">All collections</option>
           {recipeFamilies.map(item => <option key={item}>{item}</option>)}
         </select></label>
-        <label>Recipe preset<select value={matchingPresets.some(item => item.name === loadedRecipe) ? loadedRecipe : ""}
+        <label>Recipe preset<select value={matchingPresets.some(item => item.name === selected) ? selected : ""}
           disabled={!matchingPresets.length} onChange={event => loadPreset(event.currentTarget.value)}>
           <option value="">{matchingPresets.length ? "Choose a recipe" : "No matching recipes"}</option>
           {recipeFamilies.map(collection => {
@@ -152,38 +158,37 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
       </div>
       {recipeSearch && <p role="status">{matchingPresets.length} matching {matchingPresets.length === 1 ? "recipe" : "recipes"}</p>}
     </fieldset>
-    <label className="artwork-gallery-collection">Preview collection
-      <select value={gallery} onChange={event => setGallery(event.currentTarget.value as typeof galleryCollections[number])}>
-        {galleryCollections.map(collection => <option key={collection}>{collection}</option>)}
-      </select>
-    </label>
-    <div className="artwork-gallery-heading">
-      <h4>{legacyGallery ? "One card, ten directions" : gallery}</h4>
-      <p>Use a recipe to load its ingredients, then adjust them before generating a draft.</p>
-    </div>
-    <div ref={previewShelf} className="artwork-recipe-gallery"
-      aria-label={legacyGallery ? "Thalia source and generated cards" : gallery + " card previews"}
-      tabIndex={0}>
-      {legacyGallery && <figure>
-        <a href={thaliaSource} target="_blank" rel="noreferrer"><img src={thaliaSource} loading="lazy"
-          alt="Dark Ascension printing of Thalia, Guardian of Thraben" /></a>
-        <figcaption><strong>Source printing</strong><small>Dark Ascension</small></figcaption>
-      </figure>}
-      {galleryPresets.map(preset => {
-        const image = artworkGalleryImage(preset.id);
-        return <figure key={preset.id}>
-          <a href={image} target="_blank" rel="noreferrer"><img src={image} loading="lazy"
-            alt={preset.card + " rendered as " + preset.name} /></a>
-          <figcaption><strong>{preset.name}</strong><small>{preset.caption ?? thaliaStudyCaptions.get(preset.id) ?? preset.card}</small>
-            <button type="button" className="secondary-button" disabled={disabled}
-              onClick={() => loadPreset(preset.name, true)}>Use recipe</button>
-          </figcaption>
-        </figure>;
+    <div ref={previewShelf} className="artwork-recipe-gallery" data-all={family === "all" || undefined}
+      aria-label={(family === "all" ? "All templates" : family) + " card previews"} tabIndex={0}
+      onScrollCapture={() => setHover(undefined)} onKeyDown={event => { if (event.key === "Escape") setHover(undefined); }}>
+      {recipeFamilies.map(collection => {
+        const presets = matchingPresets.filter(preset => preset.family === collection);
+        return presets.length > 0 && <section key={collection} aria-label={collection}>
+          <h4>{collection}</h4>
+          <div className="artwork-template-rail">{presets.map(preset => {
+            const image = artworkGalleryImage(preset.id);
+            return <button type="button" className="artwork-template-tile" key={preset.id} aria-pressed={selected === preset.name}
+              disabled={disabled} onClick={() => loadPreset(preset.name)}
+              onPointerEnter={event => { if (event.pointerType === "mouse") { movePreview(event.clientX, event.clientY); setHover(image); } }}
+              onPointerMove={event => { if (event.pointerType === "mouse") movePreview(event.clientX, event.clientY); }}
+              onPointerLeave={() => setHover(undefined)}
+              onFocus={event => { const box=event.currentTarget.getBoundingClientRect(); movePreview(box.right,box.top); setHover(image); }}
+              onBlur={() => setHover(undefined)}>
+              <img src={image} loading="lazy" alt={preset.card + " rendered as " + preset.name} />
+              <strong>{preset.name}</strong>
+              {!compact && <small>{preset.caption ?? thaliaStudyCaptions.get(preset.id) ?? preset.card}</small>}
+            </button>;
+          })}</div>
+        </section>;
       })}
     </div>
-    <fieldset disabled={disabled} className="artwork-prompt-combine" ref={builder} tabIndex={-1}>
-      <legend>Build a recipe</legend>
-      {loadedRecipe && <p className="artwork-recipe-loaded" role="status">Started from {loadedRecipe}</p>}
+    {compact && selected && <p className="artwork-recipe-loaded" role="status">Selected recipe · {selected}</p>}
+    {hover && createPortal(<img className="artwork-template-hover" ref={popup} src={hover} alt="" aria-hidden="true" />, document.body)}
+    <details className="artwork-ingredient-editor" open={compact ? undefined : true}>
+      <summary>Adjust recipe</summary>
+      <fieldset disabled={disabled} className="artwork-prompt-combine">
+        <legend>Build a recipe</legend>
+        {!compact && selected && <p className="artwork-recipe-loaded" role="status">Started from {selected}</p>}
       <div className="artwork-remix-controls">
         <label>Recipe focus<select value={focus} onChange={event => setFocus(event.currentTarget.value as RecipeFocus)}>
           <option value="character">Character</option><option value="landscape">Landscape</option>
@@ -295,12 +300,13 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         <label>Combined image direction<textarea rows={5} value={directions.join("\n")} readOnly /></label>
       </details>}
       <div className="deck-artwork-actions">
-        <button type="button" className="secondary-button" disabled={!canSave} onClick={onSaveTheme}>Save recipe as deck theme</button>
+        {onSaveTheme && <button type="button" className="secondary-button" disabled={!canSave} onClick={onSaveTheme}>Save recipe as deck theme</button>}
         <button type="button" className="quiet-button" disabled={!directions.length} onClick={() => {
           setLoadedRecipe("");
           onChange(emptyArtworkRecipe);
         }}>Clear recipe</button>
       </div>
-    </fieldset>
+      </fieldset>
+    </details>
   </section>;
 }

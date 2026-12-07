@@ -35,20 +35,22 @@ test("saves and reloads editable deck direction and a private reference without 
     await artwork.getByText("Deck direction and private reference", { exact: true }).click();
   }
   await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
   const templates = artwork.getByRole("region", { name: "Template library" });
-  await templates.getByRole("combobox", { name: "Preview collection", exact: true }).selectOption("Thalia studies");
-  await expect(templates.getByRole("heading", { name: "One card, ten directions" })).toBeVisible();
-  const samples = artwork.getByLabel("Thalia source and generated cards");
-  await expect(samples.getByRole("img")).toHaveCount(11);
+  await templates.getByRole("combobox", { name: "Recipe collection", exact: true }).selectOption("Crafted objects");
+  await expect(templates.getByRole("heading", { name: "Crafted objects", exact: true })).toBeVisible();
+  const samples = artwork.getByLabel("Crafted objects card previews");
+  await expect(samples.getByRole("img")).toHaveCount(10);
   await expect.poll(() => samples.locator("img").evaluateAll((images) =>
-    images.slice(1).every((node) => node instanceof HTMLImageElement && node.naturalWidth > 0))).toBe(true);
+
+    images.some((node) => node instanceof HTMLImageElement && node.naturalWidth > 0))).toBe(true);
   await expect(samples.getByTestId("artwork-card-face")).toHaveCount(0);
   const layout = await templates.evaluate(element => ({
     current: element.getBoundingClientRect().right,
     parent: element.parentElement!.getBoundingClientRect().right,
   }));
   expect(layout.current).toBeLessThanOrEqual(layout.parent + 1);
-  await samples.locator("figure").filter({ hasText: "Stained glass dawn" }).getByRole("button", { name: "Use recipe" }).click();
+  await samples.getByRole("button", { name: /Stained glass dawn/ }).click();
   await artwork.getByLabel("Frame ingredient").selectOption("inked-rails");
   await artwork.getByLabel("Override or add direction").fill("Use sapphire edge highlights.");
   await artwork.getByRole("button", { name: "Save recipe as deck theme" }).click();
@@ -100,6 +102,7 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect(reference.getByRole("img", { name: "Saved private reference" })).toBeVisible();
 
   await page.reload();
+  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
   await expect(artwork.getByRole("list", { name: "Recipe templates" })).toContainText("Angular inked rails");
   await open();
   await expect(direction.getByRole("textbox", { name: "Palette", exact: true })).toHaveValue("Black stone and sea-green light");

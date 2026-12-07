@@ -25,6 +25,7 @@ PERMISSIONS = {
     "deck.codex_review": ("Request Codex deck reviews", False),
     "deck.codex_primer": ("Generate deck primers with Codex", False),
     "deck.codex_artwork": ("Generate artwork with Codex", False),
+    "deck.artwork_unlimited": ("Queue artwork without the pending-render limit", False),
 }
 
 

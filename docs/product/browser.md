@@ -313,19 +313,21 @@ text. **Browse printings** shows editions of that specific token. To use custom
 artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
-In **Alternate artwork**, choose a card face in **Card design studio**.
-Opening the studio from a saved card row keeps it focused on that card.
-Open the deck-wide studio to switch cards.
-The left preview starts with the card's current artwork. Browse printings or
-upload a different base for this draft. The right preview shows the draft for
-comparison and approval. Finished studio cards use 63 × 88 mm trim (63:88).
-The optional alternate title leaves the original name on the card. Flavor
-text is a separate, optional paragraph after the rules.
+In **Alternate artwork**, the **Card workspace** shows the saved deck on an adjustable card rail.
+Opening it from a saved card row selects that card. Choose a template and adjust the recipe for the selected card.
+Use **Generate** on the card to render its draft. The card switches from its current printing to the completed draft.
+**Review & apply** checks the exact draft and applies it to the deck. It keeps the printing until that confirmation.
+Returning to the deck keeps unapplied drafts and recipes in this browser.
+The render list shows the cards in progress. The default pending limit is five. The **Queue artwork without the pending-render limit**
+permission lifts that account limit while the renderer continues to queue work against provider capacity.
+
+**Advanced tools** keeps source printing selection, uploads, frame inspectors, and image repair tools together.
+Finished studio cards use 63 × 88 mm trim (63:88). Template previews preserve the original full-bleed compositions.
+The optional alternate title leaves the original name on the card. Flavor text is a separate paragraph after the rules.
 
 In **Template library**, search the starting templates by name, example card,
 or ingredient. Choose **All templates** under **Preview collection** to browse
-the complete image gallery. Hover over a collection shelf and scroll to move
-sideways through its cards. **Artwork gallery** in the main navigation opens
+the complete image gallery in collection groups. Hover a tile to enlarge it and click the tile to select its recipe. **Artwork gallery** in the main navigation opens
 the public gallery. Visitors can also open it from the sign-in page or directly
 at `/artwork/templates/`. Null Priority Local also serves the public
 showcase at `/proxies/artwork-templates/`. **Inscribed legends** combines
@@ -347,9 +349,8 @@ through the frame, each with its own strength and placement.
 **Break down a reference image** proposes reusable ingredients from the
 current base or an uploaded image. Review the pieces before using or saving
 them. Store a named recipe or assign it to a group such as creatures or lands.
-**Generate drafts** makes a batch for that group. The batch can pause between
-cards. Each new image remains a candidate until you approve it and choose it
-for a card.
+**Deck runs** takes the selected card's recipe or a saved group recipe and shows progress for each card face.
+**Stop after current card** pauses the run before starting the next face. Completed drafts remain available for review and application.
 
 Layered artwork uses a shared canvas for the art, frame, foreground, and
 transparent lettering. Art-led layouts can continue the illustration beneath

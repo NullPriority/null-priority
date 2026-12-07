@@ -140,8 +140,12 @@ class ArtworkRecipeLibrary:
             counts = {row["state"]: row["amount"] for row in db.execute(
                 "SELECT state, COUNT(*) AS amount FROM art_recipe_run_faces WHERE run=? GROUP BY state", (run["id"],),
             )}
-            return {"id": run["id"], "scope": run["scope"], "counts": counts,
-                    "active": bool(run["lease"] and run["lease_until"] > time() and not run["stopped"])}
+            faces = [dict(row) for row in db.execute(
+                "SELECT oracle, face, state, candidate FROM art_recipe_run_faces WHERE run=? ORDER BY rowid", (run["id"],),
+            )]
+            leased = bool(run["lease"] and run["lease_until"] > time())
+            return {"id": run["id"], "scope": run["scope"], "counts": counts, "faces": faces,
+                    "active": leased and not bool(run["stopped"]), "stopping": leased and bool(run["stopped"])}
 
     def queue(self, deck: ArtworkDeck, scope: RecipeScope, faces: list[tuple[str, int]]) -> tuple[str, str]:
         self.expire_if_needed(deck)
@@ -209,6 +213,12 @@ class ArtworkRecipeLibrary:
             current = self._run(db, deck)
             if current:
                 db.execute("UPDATE art_recipe_runs SET stopped=1 WHERE id=?", (current["id"],))
+
+    def renew(self, run: str, lease: str) -> bool:
+        with self.store.connection(write=True) as db:
+            return bool(db.execute(
+                "UPDATE art_recipe_runs SET lease_until=? WHERE id=? AND lease=?", (time() + 600, run, lease),
+            ).rowcount)
 
     def release(self, run: str, lease: str) -> None:
         with self.store.connection(write=True) as db:

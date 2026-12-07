@@ -50,6 +50,10 @@ class ArtworkConflict(ValueError):
     pass
 
 
+class ArtworkQueueFull(ArtworkConflict):
+    pass
+
+
 def checked_theme_brief(value: str) -> str:
     brief = value.strip()
     if len(brief) > ARTWORK_THEME_LENGTH_LIMIT or len(artwork_brief_base(brief).split()) > ARTWORK_THEME_WORD_LIMIT:
@@ -386,12 +390,22 @@ class ArtworkStore:
     @staticmethod
     def _start_generation_attempt(db: sqlite3.Connection, candidate: str) -> None:
         layered = db.execute("SELECT 1 FROM art_candidate_studio_layers WHERE candidate=?", (candidate,)).fetchone()
-        expiry_seconds = _GENERATION_EXPIRY_SECONDS * (4 if layered else 1)
+        expiry_seconds = _GENERATION_EXPIRY_SECONDS * (4 if layered else 2)
         db.execute(
             """INSERT INTO art_generation_progress(candidate, expires_at, failure) VALUES (?, ?, NULL)
                ON CONFLICT(candidate) DO UPDATE SET expires_at=excluded.expires_at, failure=NULL""",
             (candidate, time() + expiry_seconds),
         )
+
+    def keep_generation_pending(self, deck: ArtworkDeck, candidate: str, attempt: int) -> bool:
+        with self.connection(write=True) as db:
+            if db.execute(
+                "SELECT 1 FROM art_candidates WHERE id=? AND (owner,deck,digest)=(?,?,?) AND attempt=? AND status='pending'",
+                (candidate, *deck.key, attempt),
+            ).fetchone() is None:
+                return False
+            self._start_generation_attempt(db, candidate)
+            return True
 
     def generation_status(self, deck: ArtworkDeck, candidate: str) -> dict:
         with self.connection() as db:
@@ -682,6 +696,16 @@ class ArtworkStore:
                 (candidate, presentation.kind, presentation.face_digest, presentation.display_name),
             )
 
+    def generation_submission(self, deck: ArtworkDeck, submission: str, oracle: str, face: int) -> dict | None:
+        with self.connection() as db:
+            row = db.execute("SELECT owner,deck,digest,oracle,face,origin FROM art_candidates WHERE id=?",
+                             (submission,)).fetchone()
+            if row is None:
+                return None
+            if tuple(row) != (*deck.key, oracle, face, "generation"):
+                raise ArtworkConflict("Choose a new artwork generation request.")
+            return self._generation_state(self._candidate(db, deck, submission))
+
     def begin_generation(
         self, deck: ArtworkDeck, oracle: str, face: int, subject: str, *, candidate: str | None = None,
         presentation: ArtworkPresentation | None = None, feedback_face_digest: str | None = None,
@@ -689,8 +713,17 @@ class ArtworkStore:
         use_original_printing: bool = False, art_direction: str | None = None, layered: bool = False,
         studio_adjustment: tuple[str, bytes] | None = None,
         source_png: bytes | None = None, source_printing: dict | None = None, flavor: str = "",
+        submission_id: str | None = None, pending_limit: int | None = None,
     ) -> tuple[str, int, str, str, str]:
         with self.connection(write=True) as db:
+            if pending_limit is not None:
+                pending = db.execute(
+                    "SELECT COUNT(*) FROM art_candidates c JOIN art_generation_progress p ON p.candidate=c.id "
+                    "WHERE c.owner=? AND c.status='pending' AND p.expires_at>?",
+                    (deck.owner, time()),
+                ).fetchone()[0]
+                if pending >= pending_limit:
+                    raise ArtworkQueueFull(f"Wait for one of your {pending_limit} pending artwork renders to finish.")
             if candidate is not None:
                 row = self._candidate(db, deck, candidate)
                 if row["origin"] != "generation" or self._generation_state(row)["status"] == "pending":
@@ -718,7 +751,9 @@ class ArtworkStore:
             reference = profile["reference"] if profile else ""
             if not theme and feedback_face_digest is None:
                 raise ArtworkConflict("Save a deck theme before generating artwork.")
-            candidate = uuid4().hex
+            candidate = submission_id or uuid4().hex
+            if submission_id and db.execute("SELECT 1 FROM art_candidates WHERE id=?", (submission_id,)).fetchone():
+                raise ArtworkConflict("This artwork generation request has already started.")
             origin = "feedback" if feedback_face_digest is not None else "generation"
             db.execute(
                 """INSERT INTO art_candidates(id,owner,deck,digest,oracle,face,origin,theme,subject,attempt,status)
