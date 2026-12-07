@@ -148,8 +148,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         auth = {"Authorization": f"Bearer {token}"}
         endpoint = f"/api/v1/me/decks/{saved['id']}/artwork"
 
-        def draft(name, warning=False):
-            card = catalog.lookup(name, fuzzy=False)
+        def draft(card, warning=False):
             fields = client.get(f"{endpoint}/faces/{card.oracle_id}/0", headers=auth).json()["card"]
             face = PrintedCardFace.from_view(fields)
             digest = portrait_face_digest(card.oracle_id, face)
@@ -160,7 +159,10 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             artwork.finish_generation(key, candidate, attempt, _GENERATED, text_check_warning=warning)
             return card.oracle_id, candidate, attempt
 
-        ordinary, warned, manual, existing = (draft(name, warning=(name == "Mountain")) for name in names)
+        ordinary = draft(catalog.lookup("Forest", fuzzy=False))
+        warned = draft(catalog.lookup("Mountain", fuzzy=False), warning=True)
+        manual = draft(catalog.lookup("Valakut Awakening // Valakut Stoneforge", fuzzy=False))
+        existing = draft(catalog.lookup("Swamp", fuzzy=False))
         original_image = artwork.image(key, existing[1])
         artwork.review(key, existing[1], True, presentation_review=(original_image.asset, original_image.presentation.face_digest, None))
         prior = artwork.create_revision(key, "Original selection", [existing[1]])

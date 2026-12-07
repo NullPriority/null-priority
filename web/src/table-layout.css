@@ -554,6 +554,9 @@
   translate: -50% -50%;
 }
 .battlefield-card:is(.tapped, [data-staged-attack="true"]) .battlefield-printed-face { rotate: 90deg; }
+.battlefield-card[data-flipped="true"] .battlefield-printed-face { rotate: 180deg; }
+.battlefield-card[data-flipped="true"]:is(.tapped, [data-staged-attack="true"]) .battlefield-printed-face { rotate: 270deg; }
+.inspector-art[data-flipped="true"] > :is(img, .flip-print-preview, .artwork-card-face[data-kind="full_card"]) { rotate: 180deg; }
 .battlefield-card-art::after {
   content: "";
   position: absolute;

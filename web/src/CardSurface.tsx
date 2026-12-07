@@ -257,7 +257,8 @@ export function CardTile({
   const ref = String(card.id ?? "");
   const face = Number(card.face ?? 0);
   const artwork = useMatchArtwork(value, face);
-  const imageSizes = artCrop ? ["art_crop", "normal"] : highResolution ? ["large", "normal", "small"]
+  const flipped = card.flip === 1 && !card.fd;
+  const imageSizes = flipped ? ["normal", "small"] : artCrop ? ["art_crop", "normal"] : highResolution ? ["large", "normal", "small"]
     : compact || table ? ["small", "normal"] : ["normal"];
   const imageSource = artwork && !failedImages.includes(artwork.src)
     ? { size: artwork.card.artwork_kind === "full_card" ? "normal" : "art_crop", url: artwork.src }
@@ -383,6 +384,7 @@ export function CardTile({
       data-zone-offer={origin ? "true" : undefined}
       data-choice-candidate={choice ? "true" : undefined}
       data-tapped={card.tap ? "true" : "false"}
+      data-flipped={flipped ? "true" : undefined}
       data-attack-source={attackSource ? "true" : undefined}
       data-staged-attack={attackSource?.staged ? "true" : undefined}
       data-concealed={showFaceStatus && card.n === "?" ? "true" : undefined}
@@ -580,7 +582,7 @@ export function CardInspector({
         <div className="inspector-heading"><strong>{name}</strong>{mana && <ManaText text={mana} className="mana-cost" />}</div>
         {onExpand && <button type="button" className="link-button" onClick={onExpand}>Enlarge</button>}
       </header>
-      <div className="inspector-art">
+      <div className="inspector-art" data-flipped={isCurrentFace && card.flip === 1 && !card.fd ? "true" : undefined}>
         {themed ? (
           <ArtworkCardFace face={themed.card} src={themed.src} frameSpec={themed.frame}
             onError={() => setFailedImage(themed.src)} />

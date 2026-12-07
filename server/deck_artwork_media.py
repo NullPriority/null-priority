@@ -140,7 +140,10 @@ _LAYOUT_DIRECTIONS = {
     "Adventure": "Give the main card and Adventure separate names, mana costs, types, and rules on the same card. Reserve stats for the creature panel.",
     "Split card": "Give both spell panels separate names, mana costs, types and rules in order. Shared text such as Fuse has its own band.",
     "Room": "Give both doors separate names, costs and abilities. Retain the Room type and any shared unlock reminder distinctly.",
-    "Flip card": "Keep both halves on one card. Put the second half upside down with its own name, type, rules, and stats.",
+    "Flip card": ("Use one portrait print with a shared illustration between opposing text blocks. "
+                  "At the top, print part one upright. At the bottom, rotate every element of part two 180 degrees "
+                  "as a unit, including title, type, rules, and stats. After the whole card is turned 180 degrees, "
+                  "part two must be readable and spelled normally. Print the original mana cost once."),
     "Double-faced card": "Render the selected physical face only. Identify the other face in a separate reference and omit its game text.",
     "Prototype": "Keep the normal casting cost and stats. Group the prototype cost, power, and toughness in a clearly labeled inset.",
     "Aftermath": "Show both spells on the same card. Rotate the Aftermath panel by a quarter-turn inside the portrait trim, with its own name, cost, type and text.",
@@ -509,13 +512,16 @@ def portrait_prompt(
                         "display form and set gameplay text in a simpler solid face. Allow broad, quiet shapes around the words. "
                         "Keep every exact field, reading order and printed section boundary.\n")
     parts = portrait_review_faces(face)
-    if len(parts) > 1 and not overframe_title_band:
+    if len(parts) > 1 and (not overframe_title_band or face.layout == "flip"):
         fields = []
         shared = portrait_shared_rules(face)
         for part in parts:
             alias = display_name if part is face else None
             canonical = f"Canonical subtitle: {part.name}\n" if alias else ""
-            fields.append(f"Part {part.index + 1}: {alias or part.name}\n{canonical}Mana cost: {part.mana_cost}\n"
+            orientation = ""
+            if face.layout == "flip":
+                orientation = "Orientation: upright (0 degrees).\n" if part.index == 0 else "Orientation: upside down (180 degrees).\n"
+            fields.append(f"Part {part.index + 1}: {alias or part.name}\n{orientation}{canonical}Mana cost: {part.mana_cost}\n"
                           f"Type: {part.type_line}\nRules text: {_without_shared_rules(_proxy_rules_text(part, alias), shared)}\n"
                           f"Printed stats: {_stats(part)}")
         if shared:

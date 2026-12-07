@@ -325,6 +325,8 @@ class StateProjector:
             }
             if face is not None:
                 data["face"] = face[0]
+                if record.layout == "flip" and face[0] == 1 and card.zone == "battlefield" and not card.face_down:
+                    data["flip"] = 1
         except KeyError:
             token = (
                 card.annotations.get("object_characteristics")
@@ -481,6 +483,8 @@ class StateProjector:
                     obj["k"] = list(effective["k"])
                 if effective.get("face") is not None:
                     obj["face"] = effective["face"]
+            if effective.get("flip"):
+                obj["flip"] = 1
             if card.zone == "battlefield" and not card.face_down:
                 characteristics = {
                     "type_line": effective["t"],

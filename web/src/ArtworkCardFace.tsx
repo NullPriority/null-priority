@@ -79,6 +79,23 @@ export function ArtworkCardFace({ face, src, frameSpec, loading, onLoad, onError
   } as CSSProperties : undefined;
   const sceneImage = <img className="artwork-card-scene-image" src={src} alt={"Alternate artwork for " + face.name}
     draggable={false} loading={loading} decoding="async" style={artworkCropStyle(face.crop)} onLoad={onLoad} onError={onError} />;
+  if (face.layout_name === "Flip card" && face.shared_print && face.related_faces?.length === 1) {
+    const parts = [face, ...face.related_faces].sort((first, second) => first.index - second.index);
+    return <div className="artwork-card-face flip-print-preview" data-color={color} style={frameColors}
+      aria-label={parts.map(part => part.name).join(" // ")} data-testid="artwork-card-face">
+      {sceneImage}
+      {parts.map(part => {
+        const partTitle = part.display_name?.trim() || part.name;
+        return <div key={part.index} className="flip-print-part" data-orientation={part.index === 0 ? "upright" : "inverted"}>
+          <div className="flip-print-title"><strong>{partTitle}</strong>
+            {part.index === 0 && part.mana_cost && <ManaText text={part.mana_cost} className="mana-cost" />}</div>
+          <small>{part.type_line}</small>
+          <div className="flip-print-rules"><ManaText text={proxyRulesText(part.oracle_text, part.name, partTitle)} /></div>
+          {part.power != null && part.toughness != null && <strong className="flip-print-stats">{part.power}/{part.toughness}</strong>}
+        </div>;
+      })}
+    </div>;
+  }
   return <div className="artwork-card-face" ref={frame} data-color={color} data-named={named || undefined}
     data-frame-template={frameSpec?.template} data-rules-treatment={frameSpec?.rules} style={frameColors} data-testid="artwork-card-face">
     <div className="artwork-card-frame">

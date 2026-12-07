@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Protocol
 
@@ -10,6 +11,7 @@ from pydantic import model_validator
 from quorune.runtime import GameActor
 
 from .deck_artwork import ArtworkDeck
+from .deck_artwork_media import FULL_CARD_KIND
 from .deck_artwork_publication import public_artwork_version, published_match_revision
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
 from .match_artwork import MatchArtworkStore
@@ -133,20 +135,36 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         if subject is None:
             return _private({"png": None})
         cards = actor.service.session.card_db
-        image = store.public_image(game_id, subject, known, own_deck=own_deck if seat == subject.seat else None)
-        if image is None and subject.public:
-            shared = published_match_revision(runtime.store, cards, game_id, subject.seat, subject.oracle, subject.face)
-            if shared:
-                image = store.public_image(game_id, subject, known, shared_revision=shared)
-        if image is None:
-            return _private({"png": None})
-        if image.png is None and image.presentation is None:
-            return _private({"asset": image.cache_key, "png": None})
+
+        def matching_image(visible_subject):
+            image = store.public_image(
+                game_id, visible_subject, known, own_deck=own_deck if seat == subject.seat else None,
+            )
+            if image is None and visible_subject.public:
+                shared = published_match_revision(
+                    runtime.store, cards, game_id, visible_subject.seat, visible_subject.oracle, visible_subject.face,
+                )
+                if shared:
+                    image = store.public_image(game_id, visible_subject, known, shared_revision=shared)
+            return image
+
         try:
-            card = cards.by_oracle_id(subject.oracle).presentation_face(subject.face)
+            record = cards.by_oracle_id(subject.oracle)
+            card = record.presentation_face(subject.face)
         except (KeyError, IndexError):
             return _private({"png": None})
-        if image.presentation and not apply_artwork_presentation(subject.oracle, card, image.presentation):
+        image = matching_image(subject)
+        if image is None and record.layout == "flip" and len(record.faces) == 2:
+            # A verified complete flip print can serve its other visible orientation.
+            alternate = replace(subject, face=1 - subject.face)
+            image = matching_image(alternate)
+            if (image is None or image.presentation is None or image.presentation.kind != FULL_CARD_KIND
+                    or not apply_artwork_presentation(subject.oracle, record.presentation_face(alternate.face), image.presentation)):
+                return _private({"png": None})
+            card["artwork_kind"] = FULL_CARD_KIND
+        elif image is None:
+            return _private({"png": None})
+        elif image.presentation and not apply_artwork_presentation(subject.oracle, card, image.presentation):
             return _private({"png": None})
         if image.png is None:
             return _private({"asset": image.cache_key, "png": None})

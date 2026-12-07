@@ -64,6 +64,17 @@ class ArtworkPrintTrimTests(unittest.TestCase):
 
 
 class ArtworkPrintedLayoutTests(unittest.TestCase):
+    def test_flip_print_labels_both_orientations_even_with_title_band_style(self):
+        from dataclasses import replace
+        from server.deck_artwork_media import portrait_prompt
+
+        front = PrintedCardFace("Copper Lookout", "{1}", "Creature", "Fixture front rules.", "1", "2",
+                                None, None, (), 0, 2, "flip")
+        reverse = replace(front, name="Indigo Lookout", mana_cost="", rules="Fixture reverse rules.", index=1)
+        prompt = portrait_prompt(replace(reverse, related=(front,)), "", overframe_title_band=True)
+        self.assertIn("Part 1: Copper Lookout\nOrientation: upright (0 degrees).", prompt)
+        self.assertIn("Part 2: Indigo Lookout\nOrientation: upside down (180 degrees).", prompt)
+
     def test_structured_parts_order_and_reverse_face_fields(self):
         from dataclasses import replace
         from server.deck_artwork_media import portrait_mana_symbols, portrait_prompt, portrait_rules_symbols, printed_layout

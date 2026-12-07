@@ -469,6 +469,9 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         current = session.state.cards[source.object_id]
         values = session.engine._effective_card_data(current)
         self.assertTrue(current.annotations[FLIPPED_STATUS])
+        projected = session.projector._obj(current, "pilot:A")
+        self.assertEqual(1, projected["flip"])
+        self.assertEqual(1, projected["face"])
         self.assertEqual(("Kaiso, Memory of Loyalty", "{1}{W}{W}", 3.0, ["W"]),
                          (values["name"], values["mana_cost"], values["mana_value"], values["colors"]))
         self.assertEqual(original, (current.logical_object_id, current.zone_timestamp, current.transform_count))
