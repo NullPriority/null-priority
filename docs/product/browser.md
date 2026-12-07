@@ -325,7 +325,15 @@ text is a separate, optional paragraph after the rules.
 In **Template library**, search the starting templates by name, example card,
 or ingredient. Choose **All templates** under **Preview collection** to browse
 the complete image gallery. Hover over a collection shelf and scroll to move
-sideways through its cards. Select a template or click
+sideways through its cards. The **public artwork gallery** at `/artwork/templates/`
+offers the same previews without signing in. **Inscribed legends** combines
+lettering with surfaces such as tapestry, carved stone, or printed banners.
+**Special layouts** shows treatments for forms such as Aftermath, Prototype,
+Spacecraft, and transforming Sagas.
+Complete cards with integrated lettering or a structured layout use manual
+review of the printed text and symbols instead of OCR. The comparison shows
+the exact fields, including both parts of a split, Adventure, Room, or flip
+card, or the selected side of a double-faced card. Select a template or click
 **Use recipe** on a collection card to fill the recipe form for the current card. Tweak
 the ingredient pickers and effect settings before generating. Pin any direction
 to keep it while remixing. Blend a secondary style into the background,

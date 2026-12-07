@@ -5,9 +5,7 @@ import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
 
 import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
 
-const previewImages = import.meta.glob<string>("./assets/artwork-recipe-previews/*.webp", {
-  eager: true, query: "?url", import: "default",
-});
+import { artworkGalleryImage } from "./artworkGalleryImages";
 const galleryCollections = ["All templates", ...recipeFamilies, "Thalia studies"] as const;
 
 const thaliaSource = "/api/v1/cards/9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee/image?size=normal&edition=dka&collector=24&language=en";
@@ -121,7 +119,9 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
 
   return <section className="artwork-template-lab" aria-label="Template library" tabIndex={-1} ref={sectionRef}>
     <div className="artwork-library-heading">
-      <h3>Template library</h3><span>{selectableArtworkRecipes.length} presets · 50,000+ combinations</span>
+      <h3>Template library</h3>
+      <a href="/artwork/templates/" target="_blank" rel="noreferrer">Browse the public gallery</a>
+      <span>{selectableArtworkRecipes.length} presets · 50,000+ combinations</span>
     </div>
     <fieldset className="artwork-recipe-finder" disabled={disabled}>
       <legend>Find a starting template</legend>
@@ -169,7 +169,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         <figcaption><strong>Source printing</strong><small>Dark Ascension</small></figcaption>
       </figure>}
       {galleryPresets.map(preset => {
-        const image = previewImages["./assets/artwork-recipe-previews/" + preset.id + ".webp"];
+        const image = artworkGalleryImage(preset.id);
         return <figure key={preset.id}>
           <a href={image} target="_blank" rel="noreferrer"><img src={image} loading="lazy"
             alt={preset.card + " rendered as " + preset.name} /></a>

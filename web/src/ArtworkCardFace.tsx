@@ -16,6 +16,10 @@ export type ArtworkFace = {
   defense: string | null;
   index: number;
   count: number;
+  layout_name?: string;
+  related_faces?: ArtworkFace[];
+  shared_print?: boolean;
+  manual_text_review?: boolean;
   artwork_kind?: "full_card";
   display_name?: string;
   crop?: ArtworkCrop;

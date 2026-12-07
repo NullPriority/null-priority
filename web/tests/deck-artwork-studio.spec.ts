@@ -103,7 +103,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(card).toHaveValue(thalia.oracle);
   await studio.getByText("Template library", { exact: false }).click();
   const preset = studio.getByRole("combobox", { name: "Recipe preset", exact: true });
-  await expect(preset.locator("option")).toHaveCount(101);
+  await expect(preset.locator("option")).toHaveCount(141);
   const search = studio.getByLabel("Search recipes", { exact: true });
   await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption({ label: "Graphic spaces" });
   await expect(preset.locator("option")).toHaveCount(10);
@@ -117,9 +117,9 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const collections = studio.getByRole("combobox", { name: "Preview collection", exact: true });
   await collections.selectOption("All templates");
   const gallery = studio.getByLabel("All templates card previews");
-  await expect(gallery.getByRole("img")).toHaveCount(100);
+  await expect(gallery.getByRole("img")).toHaveCount(140);
   expect(await gallery.getByRole("img").evaluateAll(images =>
-    new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(100);
+    new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(140);
   await collections.selectOption("Print and optics");
   const conceptShelf = studio.getByLabel("Print and optics card previews");
   await expect(conceptShelf.getByRole("img")).toHaveCount(9);
@@ -231,4 +231,20 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(compare.getByRole("img", { name: /Previous draft for Thalia/ })).toBeVisible();
   await studio.getByRole("button", { name: "Original printing", exact: true }).click();
   await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
+});
+
+test("the public template gallery works without signing in", async ({ page }) => {
+  await page.route("**/api/v1/**", route => route.abort());
+  await page.goto("/artwork/templates/?collection=Inscribed+legends");
+  await expect(page.getByRole("heading", { name: "Artwork template gallery" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Inscribed legends" }).getByRole("img")).toHaveCount(20);
+  await page.getByRole("button", { name: "View Apprentice Stair" }).click();
+  const dialog = page.getByRole("dialog", { name: "Apprentice Stair" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("img")).toHaveJSProperty("complete", true);
+  await expect(dialog.getByText("Training stair risers")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await page.getByRole("combobox", { name: "Collection", exact: true }).selectOption("");
+  await expect(page.locator("figure")).toHaveCount(140);
 });

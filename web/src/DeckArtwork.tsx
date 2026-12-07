@@ -6,7 +6,7 @@ import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { ArtworkBaseControls, ArtworkSourceImage, studioPrintingSource, useStudioSource, type StudioBaseChoice } from "./ArtworkBaseSource";
 import { ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
-import { artworkBriefBase, combineArtworkBrief, defaultArtworkEffect, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { artworkBriefBase, artworkUsesIntegratedLettering, combineArtworkBrief, defaultArtworkEffect, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
 import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
@@ -132,7 +132,18 @@ async function readIllustration(file: File) {
 }
 
 
+function portraitReviewParts(card: ArtworkFace): ArtworkFace[] {
+  return card.shared_print ? [card, ...(card.related_faces ?? [])].sort((first, second) => first.index - second.index) : [card];
+}
+
 function CanonicalPortraitFields({ card }: { card: ArtworkFace }) {
+  return <div aria-label="Printed card fields">
+    {card.layout_name && <p><strong>{card.layout_name}</strong></p>}
+    {portraitReviewParts(card).map(part => <CanonicalFaceFields key={part.index} card={part} />)}
+  </div>;
+}
+
+function CanonicalFaceFields({ card }: { card: ArtworkFace }) {
   const stats = card.power != null && card.toughness != null ? card.power + "/" + card.toughness
     : card.loyalty != null ? card.loyalty + " loyalty" : card.defense != null ? card.defense + " defense" : null;
   return <dl className="deck-artwork-canonical">
@@ -140,7 +151,7 @@ function CanonicalPortraitFields({ card }: { card: ArtworkFace }) {
     <div><dt>Canonical name</dt><dd>{card.name}</dd></div>
     <div><dt>Mana cost</dt><dd>{card.mana_cost ? <ManaText text={card.mana_cost} /> : "None"}</dd></div>
     <div><dt>Type</dt><dd>{card.type_line}</dd></div>
-    <div><dt>Rules text</dt><dd>{card.oracle_text ? <ManaText text={card.oracle_text} /> : "None"}</dd></div>
+    <div><dt>Rules text</dt><dd className="deck-artwork-canonical-rules">{card.oracle_text ? <ManaText text={card.oracle_text} /> : "None"}</dd></div>
     {stats && <div><dt>Printed stats</dt><dd>{stats}</dd></div>}
   </dl>;
 }
@@ -356,8 +367,15 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const card = data?.cards.find((row) => row.oracle === oracle);
   const codexProvider = data?.generation_provider === "codex";
   const generationAvailable = data?.generation_available;
-  const formatCanGenerate = kind === "illustration" || data?.full_card_generation_available;
-  const canLayer = kind === "full_card" && Boolean(data?.full_card_printing_reference_available);
+  const layoutName = card?.layout_names?.[face];
+  const manualArtReview = Boolean(layoutName || artworkUsesIntegratedLettering(recipe));
+  const canImportCompleteCard = Boolean(manualArtReview || data?.full_card_verification_available);
+  const formatCanGenerate = kind === "illustration" || (manualArtReview
+    ? data?.manual_card_generation_available ?? data?.full_card_generation_available
+    : data?.full_card_generation_available);
+  const printingReferenceAvailable = Boolean(data?.full_card_printing_reference_available
+    || (manualArtReview && data?.manual_card_generation_available && data?.overart_editing_available));
+  const canLayer = kind === "full_card" && !manualArtReview && printingReferenceAvailable;
   const layeredGeneration = canLayer && layered;
   const candidates = data?.candidates.filter((row) => row.oracle === oracle && row.face === face) ?? [];
   const selected = data?.revisions.find((row) => row.id === data.selected_revision);
@@ -386,8 +404,12 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const approved = data?.candidates.filter((row) => row.approved) ?? [];
   const fullPreview = preview?.card.artwork_kind === "full_card";
   const previewCandidate = data?.candidates.find((row) => row.id === preview?.candidate);
-  const expectedRulesSymbols = preview?.card.oracle_text.match(/\{[^{}]+\}/g)?.join("") ?? "";
-  const symbolsMatch = manaSymbols.replace(/\s+/g, "") === (preview?.card.mana_cost ?? "")
+  const reviewParts = preview ? portraitReviewParts(preview.card) : [];
+  const expectedManaSymbols = reviewParts.map(part => part.mana_cost).join("");
+  const expectedRulesSymbols = reviewParts.map(part => part.oracle_text.match(/\{[^{}]+\}/g)?.join("") ?? "").join("");
+  const canEditCompleteCard = Boolean(data?.full_card_editing_available
+    || (data?.overart_editing_available && (preview?.card.manual_text_review || preview?.card.layout_name || manualArtReview)));
+  const symbolsMatch = manaSymbols.replace(/\s+/g, "") === expectedManaSymbols
     && rulesSymbols.replace(/\s+/g, "") === expectedRulesSymbols;
   const presentationReviewed = Boolean(preview?.hash && legibilityConfirmed
     && (!fullPreview || (glyphsConfirmed && symbolsMatch))
@@ -661,7 +683,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     const overart = mode === "yugioh_overart_blank";
     const prepareBacking = mode === "text_free_backing";
     const available = overart ? data?.overart_editing_available
-      : mode === "illustration" ? data?.editing_available : data?.full_card_editing_available;
+      : mode === "illustration" ? data?.editing_available : canEditCompleteCard;
     const direction = adjustment?.note ?? (overart ? overartDirection.trim() || "Extend the source illustration into the overart frame."
       : prepareBacking ? "Prepare the supplied artwork as a text-free backing."
       : feedback.trim() || (complete && editOverframe
@@ -777,6 +799,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       }
       const { candidate } = await write<{ candidate: string }>("/candidates/import", "POST", {
         oracle, face, png, kind, display_name: displayName.trim() || null,
+        ...(kind === "full_card" && cardDirection ? { art_direction: cardDirection } : {}),
         ...(overartImport ? { overart_source: overartSource } : {}),
       });
       await readPreview("/candidates/" + candidate + "/image", { oracle, face, name: card.faces[face], candidate });
@@ -972,7 +995,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         <summary>{fullPreview ? "Earlier image" : "Earlier illustration"}</summary>
         <img src={comparison.before.src} alt={(fullPreview ? "Earlier image for " : "Earlier illustration for ") + comparison.before.card.name} />
       </details>}
-      {fullPreview && data?.full_card_editing_available && preview.hash && (preview.candidate || preview.selectedRevision) &&
+      {fullPreview && canEditCompleteCard && preview.hash && (preview.candidate || preview.selectedRevision) &&
         <ArtworkDraftAdjustments key={"refine-" + preview.key} disabled={busy || !previewLoaded}
           editableLayers={Boolean(previewCandidate?.editable_layers)} hasRecipe={Boolean(cardDirection && themeWithinLimit(cardDirection, reference))}
           onApply={(adjustment) => editArtwork("full_card", false, adjustment)}
@@ -981,13 +1004,13 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             templateLab.current.scrollIntoView({ block: "start" });
             templateLab.current.focus({ preventScroll: true });
           }} />}
-      {!edit && !overartBlank && !overartSourcePreview && (fullPreview ? data?.full_card_editing_available : data?.editing_available || data?.full_card_editing_available)
+      {!edit && !overartBlank && !overartSourcePreview && (fullPreview ? canEditCompleteCard : data?.editing_available || canEditCompleteCard)
         && preview.hash && (preview.candidate || preview.selectedRevision) &&
         <form className="deck-artwork-feedback" onSubmit={(event) => {
           event.preventDefault();
           editArtwork(fullPreview || !data?.editing_available ? "full_card" : "illustration");
         }}>
-          {data?.full_card_editing_available && <label>Alternate title on complete card
+          {canEditCompleteCard && <label>Alternate title on complete card
             <input value={editTitle} maxLength={80} disabled={busy}
               onChange={(event) => setFeedbackTitle({ key: preview.key, value: event.target.value })} />
           </label>}
@@ -1017,7 +1040,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
               disabled={busy || !previewLoaded} onClick={() => editArtwork("text_free_backing")}>
               Prepare text-free backing with Codex
             </button>}
-            {data?.full_card_editing_available && <button type="button" className="secondary-button"
+            {canEditCompleteCard && <button type="button" className="secondary-button"
               disabled={busy || !previewLoaded || (editOverframe ? !validOverframeRow : !feedback.trim())} onClick={() => editArtwork("full_card")}>
               {fullPreview ? "Edit this complete card with Codex" : "Compose complete card with Codex"}
             </button>}
@@ -1027,12 +1050,14 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         <h4>Canonical card face</h4>
         <CanonicalPortraitFields card={preview.card} />
         {previewCandidate?.text_check_warning && <p role="status">
-          <strong>Text check warning.</strong> The automatic check could not match the printed text to this card.
+          {preview.card.manual_text_review
+            ? <strong>Manual text review.</strong>
+            : <><strong>Text check warning.</strong> The automatic check could not match the printed text to this card.</>}
           {previewCandidate.approved ? " This candidate was approved after manual review."
-            : " Compare the printed names, type, rules and stats with the canonical face before approving."}
+            : " Compare the printed names, type, rules and stats with the card reference before approving."}
         </p>}
         {preview.candidate && !previewCandidate?.editable_draft && !(showingSample && sampleEdit) && !candidates.find((row) => row.id === preview.candidate)?.approved && <>
-          {fullPreview && preview.card.mana_cost && <label>Mana symbols you see in the image
+          {fullPreview && expectedManaSymbols && <label>Mana symbols you see in the image
             <input value={manaSymbols} disabled={!previewLoaded || busy} placeholder="For example {2}{G}"
               onChange={(event) => setManaSymbols(event.target.value)} />
           </label>}
@@ -1048,7 +1073,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           {previewCandidate?.text_check_warning && <label className="deck-artwork-check">
             <input type="checkbox" checked={textWarningAccepted} disabled={!previewLoaded || busy}
               onChange={(event) => setTextWarningAccepted(event.target.checked)} />
-            I checked the printed text against the canonical face and want to override the warning.
+            I checked the printed text and all layout sections against the card reference.
           </label>}
           <label className="deck-artwork-check">
             <input type="checkbox" checked={legibilityConfirmed} disabled={!previewLoaded || busy}
@@ -1109,7 +1134,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           </label>}
         </div>}
         {card && !overartImport && <ArtworkBaseControls key={"base/" + oracle} name={card.name} oracle={oracle}
-          printing={originalPrinting} allowUpload={Boolean(data.full_card_printing_reference_available)} busy={busy}
+          printing={originalPrinting} allowUpload={printingReferenceAvailable} busy={busy}
           onChoose={(printing) => setBaseChoices(current => ({ ...current, [faceKey]: { printing, usePrinting: true } }))}
           onUpload={(upload) => void run(async () => {
             const png = await readIllustration(upload);
@@ -1213,7 +1238,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           setPrompt("");
         }} onSelectPreset={(value) => {
           useStudioRecipe(value);
-          if (kind === "illustration" && data.full_card_verification_available) setKind("full_card");
+          if (kind === "illustration" && (canImportCompleteCard || artworkUsesIntegratedLettering(value))) setKind("full_card");
         }} onSaveTheme={() => void run(async () => {
           await write("/theme", "PUT", { theme: cardDirection, reference });
           setTheme(cardDirection);
@@ -1227,7 +1252,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
               ...(kind === "full_card" && flavorDrafts[faceKey]?.trim() ? { flavor_text: flavorDrafts[faceKey].trim() } : {}),
               ...(generationDirection !== data.theme ? { art_direction: generationDirection } : {}),
               ...(layeredGeneration ? { layered: true } : {}),
-              ...(kind === "full_card" && useOriginalPrinting && data.full_card_printing_reference_available
+              ...(kind === "full_card" && useOriginalPrinting && printingReferenceAvailable
                 ? studioBase?.upload ? { source_png: studioBase.upload }
                 : studioBase?.printing ? { source_printing: {
                     set_code: studioBase.printing.set_code, collector_number: studioBase.printing.collector_number,
@@ -1243,14 +1268,14 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         {!overartImport && <ArtworkRecipeShelf library={library} brief={recipeBrief} onUse={useStudioRecipe}
           onIngredient={useIngredient} readPng={readIllustration} referencePng={referenceArtworkPng}
           allowAnalysis={Boolean(data.style_analysis_available)}
-          allowQueue={Boolean(data.full_card_printing_reference_available && generationAvailable)}
+          allowQueue={Boolean(printingReferenceAvailable && generationAvailable)}
           sample={previewCandidate?.approved ? previewCandidate.id : undefined} counts={counts} disabled={busy} />}
         {cardDirection && !themeWithinLimit(cardDirection, reference) &&
           <p role="status">Keep the freeform brief to 200 words and the full direction, including templates, to 4,000 characters.</p>}
         <label>Image format
           <select aria-label="Image format" value={input} disabled={busy} onChange={(event) => { setKind(event.target.value as ArtworkInput); setPreview(undefined); }}>
             <option value="illustration">Illustration</option>
-            <option value="full_card" disabled={!data.full_card_verification_available}>Complete card</option>
+            <option value="full_card" disabled={!canImportCompleteCard}>Complete card</option>
             <option value="yugioh_overart" disabled={!data.overart_editing_available}>Yu-Gi-Oh! overart</option>
           </select>
         </label>
@@ -1275,7 +1300,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
           </>}
         </>}
         {kind === "full_card" && <>
-          <p>{data.full_card_generation_available ? "Generate or import a complete card at 63 × 88 mm." : "Import a complete PNG at 63 × 88 mm."} The server validates the lettering before review.</p>
+          <p>{formatCanGenerate ? "Generate or import a complete card at 63 × 88 mm." : "Import a complete PNG at 63 × 88 mm."}
+            {manualArtReview && " This layout uses manual review of the exact rules, symbols, and printed sections."}</p>
           <div className="deck-artwork-actions">
             <button type="button" className="secondary-button" disabled={busy || !card} onClick={preparePrompt}>
               Prepare image prompt
@@ -1285,7 +1311,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             <textarea value={prompt} rows={6} readOnly />
           </label>}
         </>}
-        {!data.full_card_verification_available && <p>Complete card imports require the local text verifier.</p>}
+        {!canImportCompleteCard && <p>Enable local text verification or choose artwork-integrated lettering for manual review.</p>}
         {kind === "illustration" && <p><a href="https://ygoprodeck.com/card-database/?num=24&amp;offset=0"
           target="_blank" rel="noreferrer">Browse the YGOPRODeck card database</a></p>}
         <label>{overartImport ? "Yu-Gi-Oh! source image" : kind === "illustration" ? "Original image" : "Original PNG"}
@@ -1296,7 +1322,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
             onChange={event => setFitImportToTrim(event.target.checked)} />
           Fit PNG to 63 × 88 mm with outside margins when needed
         </label>}
-        {kind === "full_card" && data.full_card_printing_reference_available && <label className="deck-artwork-check">
+        {kind === "full_card" && printingReferenceAvailable && <label className="deck-artwork-check">
           <input type="checkbox" checked={useOriginalPrinting} disabled={busy}
             onChange={(event) => setUseOriginalPrinting(event.target.checked)} />
           Use the original MTG printing as the image reference

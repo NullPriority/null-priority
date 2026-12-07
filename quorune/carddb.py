@@ -59,6 +59,8 @@ class PrintedCardFace:
     colors: tuple[str, ...]
     index: int
     count: int
+    layout: str = "normal"
+    related: tuple[PrintedCardFace, ...] = ()
 
     @classmethod
     def from_view(cls, fields: dict[str, Any]) -> PrintedCardFace:
@@ -66,6 +68,8 @@ class PrintedCardFace:
             fields["name"], fields["mana_cost"], fields["type_line"], fields["oracle_text"],
             fields["power"], fields["toughness"], fields["loyalty"], fields["defense"],
             tuple(fields["colors"]), fields["index"], fields["count"],
+            fields.get("layout", "normal"),
+            tuple(cls.from_view(other) for other in fields.get("related_faces", ())),
         )
 
 

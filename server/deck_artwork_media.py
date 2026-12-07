@@ -126,8 +126,100 @@ def checked_display_name(value: str | None, canonical: str) -> str | None:
     return name if name and name != canonical else None
 
 
+_SHARED_PRINTED_LAYOUTS = {"adventure", "split", "flip"}
+_LAYOUT_DIRECTIONS = {
+    "Planeswalker": "Give every loyalty ability its own row with the exact signed cost. Separate passive abilities and use a distinct starting-loyalty marker.",
+    "Saga": "Give each chapter a readable band in order. Preserve combined chapter numerals and chapter timing. Put opening text before the chapters.",
+    "Level up": "Separate the level-up cost and base stats. Give each level range its own printed abilities and power and toughness.",
+    "Class": "Keep the initial effect separate. Show every level number and unlock cost before its associated ability.",
+    "Case": "Keep the initial text, To solve condition, and Solved reward in distinct regions in that order.",
+    "Battle": "Show the printed defense in a distinct defense marker. Preserve Siege reminder text and keep the reverse-face reference separate.",
+    "Adventure": "Give the main card and Adventure separate names, mana costs, types, and rules on the same card. Reserve stats for the creature panel.",
+    "Split card": "Give both spell panels separate names, mana costs, types and rules in order. Shared text such as Fuse has its own band.",
+    "Room": "Give both doors separate names, costs and abilities. Retain the Room type and any shared unlock reminder distinctly.",
+    "Flip card": "Keep both halves on one card. Put the second half upside down with its own name, type, rules, and stats.",
+    "Double-faced card": "Render the selected physical face only. Identify the other face in a separate reference and omit its game text.",
+    "Prototype": "Keep the normal casting cost and stats. Group the prototype cost, power, and toughness in a clearly labeled inset.",
+    "Aftermath": "Show both spells on the same card. Rotate the Aftermath panel by a quarter-turn inside the portrait trim, with its own name, cost, type and text.",
+    "Omen": "Give the Omen spell its own named inset with its mana cost, type and full rules. Keep the main card's text and stats separate.",
+    "Vehicle": "Keep the base power and toughness on the Vehicle and give Crew its own readable line.",
+    "Spacecraft": "Set Station and its costs apart. Give the station threshold its own label with the exact associated abilities and any conditional stats.",
+    "Spree": "Keep the casting cost separate from the optional additional costs. Align each Spree option with its own exact cost and effect.",
+    "Mutate": "Keep the Mutate alternative cost and its reminder apart from the main casting cost and the ordinary rules.",
+    "Fortification": "Keep Fortify and its attachment cost distinct from the other abilities. Retain the printed target wording.",
+    "Cumulative upkeep": "Distinguish the printed casting cost from the repeating upkeep cost. Keep the upkeep line and remaining rules separate.",
+    "Meld component": "Render the selected component, with its full printed game data and exact named meld partner. Omit the other component's game text.",
+    "Transforming Saga": "Keep the numbered chapter order visible. Give the final transformation chapter its own band and retain the separate reverse name.",
+    "Saga creature": "Keep each numbered chapter distinct. Print creature power and toughness in a separate marker clear of the chapter numerals.",
+    "Token": "Keep the Token type and its printed rules or stats. Leave the casting cost absent.",
+    "Suspend without cast cost": "Leave casting cost absent. Keep the time counters and alternate Suspend cost on a separate line.",
+    "Dense hybrid mana": "Set the complete hybrid symbols at a readable size with distinct paired colors in every pip.",
+    "Variable casting cost": "Keep every X in the printed mana cost. Keep the printed stats separate from any variable value created by the rules.",
+}
+_LAYOUT_NAMES = {"leveler": "Level up", "class": "Class", "case": "Case", "saga": "Saga", "prototype": "Prototype",
+                 "adventure": "Adventure", "flip": "Flip card"}
+
+
+def printed_layout(face: PrintedCardFace) -> str:
+    types, _, subtypes = face.type_line.partition("—")
+    if "Planeswalker" in types.split() or face.loyalty is not None:
+        return "Planeswalker"
+    if "Battle" in types.split() or face.defense is not None:
+        return "Battle"
+    if face.layout == "split":
+        if "Room" in subtypes.split():
+            return "Room"
+        if any(part.rules.startswith("Aftermath") for part in (face, *face.related)):
+            return "Aftermath"
+        return "Split card"
+    if face.layout == "adventure" and any(" — Omen" in part.type_line for part in (face, *face.related)):
+        return "Omen"
+    if "Saga" in subtypes.split():
+        if face.layout == "transform":
+            return "Transforming Saga"
+        if "Creature" in types.split():
+            return "Saga creature"
+    if face.layout == "meld":
+        return "Meld component"
+    if face.layout == "mutate":
+        return "Mutate"
+    if "Token" in types.split() or face.layout == "token":
+        return "Token"
+    for subtype in ("Spacecraft", "Vehicle", "Fortification"):
+        if subtype in subtypes.split():
+            return subtype
+    for ability in ("Spree", "Cumulative upkeep"):
+        if face.rules.startswith(ability):
+            return ability
+    if not face.mana_cost and face.rules.startswith("Suspend"):
+        return "Suspend without cast cost"
+    if face.mana_cost.count("{X}") > 1:
+        return "Variable casting cost"
+    mana = _SYMBOL.findall(face.mana_cost)
+    if len(mana) >= 4 and all("/" in token for token in mana):
+        return "Dense hybrid mana"
+    if face.layout in _LAYOUT_NAMES:
+        return _LAYOUT_NAMES[face.layout]
+    for subtype in ("Saga", "Class", "Case"):
+        if subtype in subtypes.split():
+            return subtype
+    if face.layout in {"transform", "modal_dfc", "reversible_card", "meld", "double_faced_token"}:
+        return "Double-faced card"
+    return ""
+
+
+def portrait_review_faces(face: PrintedCardFace) -> tuple[PrintedCardFace, ...]:
+    if face.layout in _SHARED_PRINTED_LAYOUTS:
+        return tuple(sorted((face, *face.related), key=lambda part: part.index))
+    return (face,)
+
+
+def portrait_mana_symbols(face: PrintedCardFace) -> str:
+    return "".join(part.mana_cost for part in portrait_review_faces(face))
+
+
 def portrait_rules_symbols(face: PrintedCardFace) -> str:
-    return "".join(match[0] for match in _SYMBOL.finditer(face.rules))
+    return "".join(match[0] for part in portrait_review_faces(face) for match in _SYMBOL.finditer(part.rules))
 
 
 def _prose(value: str) -> str:
@@ -317,7 +409,7 @@ def portrait_size(png: bytes) -> tuple[int, int]:
     # Allow rounding to the nearest pixel when scaling the 63 × 88 mm print size.
     card_width, card_height = PRINT_CARD_MM
     print_trim = 2 * abs(width * card_height - height * card_width) <= card_height
-    if not (legacy_trim or print_trim):
+    if width >= height or not (legacy_trim or print_trim):
         raise ValueError("Choose a complete portrait PNG sized to 63:88 print trim or 5:7.")
     return width, height
 
@@ -344,6 +436,7 @@ def portrait_prompt(
     face: PrintedCardFace, theme: str, display_name: str | None = None, *, allow_bracketed_type: bool = False,
     overframe_title_band: bool = False, overframe_row_percent: int = 12,
     borderless: bool = False, preserve_frame: bool = False, flavor_text: str = "",
+    integrated_lettering: bool = False,
 ) -> str:
     type_format = (
         f"If the requested edit calls for a bracketed type label, print exactly {_bracketed_type(face.type_line)} "
@@ -385,8 +478,27 @@ def portrait_prompt(
         frame_layout = "with a distinct frame and illustration"
     design = ("Draw one complete portrait fantasy card at 63 × 88 mm print trim, " + frame_layout
               + ", with a readable title and rules area and unobstructed room for stats. Keep the full card visible. ")
+    layout = printed_layout(face)
+    layout_text = f"Printed layout: {layout}. {_LAYOUT_DIRECTIONS[layout]}\n" if layout else ""
+    if layout and face.related and face.layout not in _SHARED_PRINTED_LAYOUTS:
+        layout_text += "Separate face reference: " + ", ".join(part.name for part in face.related) + ".\n"
+    if integrated_lettering:
+        layout_text += ("Apply the lettering treatment directly to quiet surfaces in the illustration. Keep the exact fields, "
+                        "reading order and section boundaries from the printed layout.\n")
+    parts = portrait_review_faces(face)
+    if len(parts) > 1 and not overframe_title_band:
+        fields = []
+        for part in parts:
+            alias = display_name if part is face else None
+            canonical = f"Canonical subtitle: {part.name}\n" if alias else ""
+            fields.append(f"Part {part.index + 1}: {alias or part.name}\n{canonical}Mana cost: {part.mana_cost}\n"
+                          f"Type: {part.type_line}\nRules text: {_proxy_rules_text(part, alias)}\n"
+                          f"Printed stats: {_stats(part)}")
+        if flavor_text:
+            fields.append(f"Optional flavor, separate from rules: {flavor_text}")
+        return design + layout_text + theme_text + "\n\n".join(fields)
     return (
-        design + "Use the fields below exactly and in reading "
+        design + layout_text + "Use the fields below exactly and in reading "
         "order. " + cost_layout + title_rule + type_format + "Preserve every word and punctuation mark. Use the inline mana and action glyphs indicated "
         "in braces. Omit any optional line with an empty value. Do not add branding, a footer, or other text.\n"
         + theme_text + f"Title: {display_name or face.name}\nMana cost: {face.mana_cost}\n" + subtitle

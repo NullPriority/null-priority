@@ -2576,168 +2576,168 @@
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:6b145c1b9ec3396c7294",
-          "line": 210,
+          "line": 214,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 210,
+          "source_line": 214,
           "symbol": "CardRecord.compact"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:34c370f16cf0b3cfc432",
-          "line": 419,
+          "line": 423,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 419,
+          "source_line": 423,
           "symbol": "build_card_database"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:a631815712e258083b48",
-          "line": 488,
+          "line": 492,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 488,
+          "source_line": 492,
           "symbol": "build_card_database"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:344325b9bc798bd6f8e2",
-          "line": 703,
+          "line": 707,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 703,
+          "source_line": 707,
           "symbol": "CardDatabase._row_to_card"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:b15c888cb4f609e99d04",
-          "line": 769,
+          "line": 773,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 769,
+          "source_line": 773,
           "symbol": "CardDatabase.prepare_battlefield_rows"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:ab0c5ea80ff41e2b383d",
-          "line": 825,
+          "line": 829,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 825,
+          "source_line": 829,
           "symbol": "CardDatabase._catalog_program_source"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:1ee29c48009cd2f6211c",
-          "line": 867,
+          "line": 871,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 867,
+          "source_line": 871,
           "symbol": "CardDatabase.image_uris"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:d044cb5619bceb92f469",
-          "line": 872,
+          "line": 876,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 872,
+          "source_line": 876,
           "symbol": "CardDatabase.image_uris"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:52502f5d9745dcc11c5d",
-          "line": 917,
+          "line": 921,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 917,
+          "source_line": 921,
           "symbol": "CardDatabase.default_token_image"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:e1bba38c186d234a6e25",
-          "line": 1021,
+          "line": 1025,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1021,
+          "source_line": 1025,
           "symbol": "CardDatabase.rulings"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:455fa0fd7d6a225c89cb",
-          "line": 1036,
+          "line": 1040,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 1036,
+          "source_line": 1040,
           "symbol": "CardDatabase.rulings"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:72c9b5762c33b5b4198f",
-          "line": 1102,
+          "line": 1106,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1102,
+          "source_line": 1106,
           "symbol": "CardDatabase.rules_digest"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:bda4d16f4870bdac0476",
-          "line": 1104,
+          "line": 1108,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1104,
+          "source_line": 1108,
           "symbol": "CardDatabase.rules_digest"
         },
         {
           "classification": "rules_value",
           "file": "quorune/carddb.py",
           "flow_id": "card-identity-flow:e4100c016023c9da5bc1",
-          "line": 1111,
+          "line": 1115,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1111,
+          "source_line": 1115,
           "symbol": "CardDatabase.rules_digest"
         },
         {
@@ -17936,24 +17936,24 @@
           "classification": "display_metadata",
           "file": "server/deck_artwork_routes.py",
           "flow_id": "card-identity-flow:05cb7a215fefd952ecb5",
-          "line": 949,
+          "line": 977,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "attribute",
-          "source_line": 949,
+          "source_line": 977,
           "symbol": "_register_generation_routes.generate_candidate"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_artwork_routes.py",
           "flow_id": "card-identity-flow:7748646ac2c480f5e3a6",
-          "line": 949,
+          "line": 977,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 949,
+          "source_line": 977,
           "symbol": "_register_generation_routes.generate_candidate"
         },
         {
@@ -40294,7 +40294,7 @@
       ]
     },
     "production": {
-      "file_count": 4085,
+      "file_count": 4090,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -40495,10 +40495,10 @@
           "visibility": "dunder"
         },
         {
-          "end_line": 554,
+          "end_line": 558,
           "file": "quorune/carddb.py",
           "kind": "function",
-          "line": 271,
+          "line": 275,
           "logical_lines": 201,
           "name": "build_card_database",
           "physical_lines": 284,
@@ -40627,12 +40627,12 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 641950,
+      "logical_lines": 642931,
       "methods": {
         "dunder": 1582,
         "private": 1447,
-        "public": 6334,
-        "total": 9363
+        "public": 6336,
+        "total": 9365
       },
       "modules": [
         {
@@ -40853,6 +40853,13 @@
           "physical_lines": 1561
         },
         {
+          "file": "web/src/DeckArtwork.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 1461,
+          "physical_lines": 1517
+        },
+        {
           "file": "quorune/record.py",
           "functions_and_methods": 37,
           "language": "python",
@@ -40886,13 +40893,6 @@
           "language": "python",
           "logical_lines": 1438,
           "physical_lines": 1518
-        },
-        {
-          "file": "web/src/DeckArtwork.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 1437,
-          "physical_lines": 1491
         },
         {
           "file": "quorune/semantic_runtime/intents.py",
@@ -40944,6 +40944,13 @@
           "physical_lines": 1481
         },
         {
+          "file": "server/deck_artwork_routes.py",
+          "functions_and_methods": 92,
+          "language": "python",
+          "logical_lines": 1389,
+          "physical_lines": 1593
+        },
+        {
           "file": "quorune/rules/token_creation_capability_shapes.py",
           "functions_and_methods": 34,
           "language": "python",
@@ -40977,13 +40984,6 @@
           "language": "python",
           "logical_lines": 1346,
           "physical_lines": 1436
-        },
-        {
-          "file": "server/deck_artwork_routes.py",
-          "functions_and_methods": 91,
-          "language": "python",
-          "logical_lines": 1346,
-          "physical_lines": 1548
         },
         {
           "file": "quorune/compiler/direct_target.py",
@@ -41322,18 +41322,18 @@
           "physical_lines": 1048
         },
         {
+          "file": "quorune/carddb.py",
+          "functions_and_methods": 52,
+          "language": "python",
+          "logical_lines": 956,
+          "physical_lines": 1192
+        },
+        {
           "file": "quorune/rules/graveyard_card_targets.py",
           "functions_and_methods": 39,
           "language": "python",
           "logical_lines": 956,
           "physical_lines": 1072
-        },
-        {
-          "file": "quorune/carddb.py",
-          "functions_and_methods": 52,
-          "language": "python",
-          "logical_lines": 952,
-          "physical_lines": 1188
         },
         {
           "file": "quorune/characteristic_evaluation.py",
@@ -41652,10 +41652,10 @@
         },
         {
           "file": "server/deck_artwork.py",
-          "functions_and_methods": 59,
+          "functions_and_methods": 60,
           "language": "python",
-          "logical_lines": 791,
-          "physical_lines": 1149
+          "logical_lines": 794,
+          "physical_lines": 1153
         },
         {
           "file": "quorune/control_effects.py",
@@ -42253,6 +42253,13 @@
           "physical_lines": 586
         },
         {
+          "file": "server/deck_artwork_media.py",
+          "functions_and_methods": 33,
+          "language": "python",
+          "logical_lines": 560,
+          "physical_lines": 754
+        },
+        {
           "file": "quorune/color_set_mana_abilities.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -42783,13 +42790,6 @@
           "language": "python",
           "logical_lines": 457,
           "physical_lines": 528
-        },
-        {
-          "file": "server/deck_artwork_media.py",
-          "functions_and_methods": 30,
-          "language": "python",
-          "logical_lines": 456,
-          "physical_lines": 642
         },
         {
           "file": "quorune/extra_combat_model.py",
@@ -43793,6 +43793,13 @@
           "physical_lines": 360
         },
         {
+          "file": "web/src/artworkPreviewRecipes.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 314,
+          "physical_lines": 320
+        },
+        {
           "file": "quorune/rules/destruction_result_model.py",
           "functions_and_methods": 25,
           "language": "python",
@@ -43870,13 +43877,6 @@
           "physical_lines": 350
         },
         {
-          "file": "web/src/artworkPreviewRecipes.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 310,
-          "physical_lines": 316
-        },
-        {
           "file": "quorune/compiler/entry_copy_ability_nodes.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -43938,6 +43938,20 @@
           "language": "python",
           "logical_lines": 303,
           "physical_lines": 340
+        },
+        {
+          "file": "web/src/artworkInscribedDesigns.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 303,
+          "physical_lines": 304
+        },
+        {
+          "file": "web/src/artworkLayoutDesigns.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 303,
+          "physical_lines": 304
         },
         {
           "file": "web/src/RoomSocial.tsx",
@@ -44101,6 +44115,13 @@
           "physical_lines": 333
         },
         {
+          "file": "web/src/artworkTemplates.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 286,
+          "physical_lines": 303
+        },
+        {
           "file": "quorune/compiler/generated_program_identity.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -44190,13 +44211,6 @@
           "language": "python",
           "logical_lines": 282,
           "physical_lines": 314
-        },
-        {
-          "file": "web/src/artworkTemplates.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 282,
-          "physical_lines": 298
         },
         {
           "file": "quorune/compiler/crew_nodes.py",
@@ -45109,6 +45123,13 @@
           "physical_lines": 281
         },
         {
+          "file": "web/src/deck-artwork.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 230,
+          "physical_lines": 262
+        },
+        {
           "file": "quorune/mana_spend_rules.py",
           "functions_and_methods": 22,
           "language": "python",
@@ -45121,13 +45142,6 @@
           "language": "python",
           "logical_lines": 229,
           "physical_lines": 276
-        },
-        {
-          "file": "web/src/deck-artwork.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 229,
-          "physical_lines": 260
         },
         {
           "file": "quorune/creature_power_damage_model.py",
@@ -48567,6 +48581,13 @@
           "physical_lines": 152
         },
         {
+          "file": "server/artwork_studio_direction.py",
+          "functions_and_methods": 12,
+          "language": "python",
+          "logical_lines": 137,
+          "physical_lines": 160
+        },
+        {
           "file": "quorune/compiler/reflexive_payment_templates.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -48847,13 +48868,6 @@
           "physical_lines": 158
         },
         {
-          "file": "server/artwork_studio_direction.py",
-          "functions_and_methods": 11,
-          "language": "python",
-          "logical_lines": 133,
-          "physical_lines": 155
-        },
-        {
           "file": "server/spectator_admission.py",
           "functions_and_methods": 12,
           "language": "python",
@@ -49027,6 +49041,13 @@
           "language": "python",
           "logical_lines": 131,
           "physical_lines": 178
+        },
+        {
+          "file": "web/src/ArtworkCardFace.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 131,
+          "physical_lines": 139
         },
         {
           "file": "quorune/counter_prevention.py",
@@ -49293,13 +49314,6 @@
           "language": "python",
           "logical_lines": 127,
           "physical_lines": 144
-        },
-        {
-          "file": "web/src/ArtworkCardFace.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 127,
-          "physical_lines": 135
         },
         {
           "file": "quorune/compiler/composite_grant_nodes.py",
@@ -52529,6 +52543,13 @@
           "physical_lines": 165
         },
         {
+          "file": "web/src/deckArtworkWorkspace.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 94,
+          "physical_lines": 99
+        },
+        {
           "file": "quorune/compiler/battlefield_cascade_grants.py",
           "functions_and_methods": 4,
           "language": "python",
@@ -52627,13 +52648,6 @@
           "physical_lines": 114
         },
         {
-          "file": "web/src/deckArtworkWorkspace.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 93,
-          "physical_lines": 98
-        },
-        {
           "file": "quorune/combat_damage_events.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -52716,6 +52730,13 @@
           "language": "python",
           "logical_lines": 92,
           "physical_lines": 127
+        },
+        {
+          "file": "web/src/ArtworkPublicGallery.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 92,
+          "physical_lines": 97
         },
         {
           "file": "quorune/activation_paid_characteristic_model.py",
@@ -55250,6 +55271,13 @@
           "language": "web",
           "logical_lines": 76,
           "physical_lines": 83
+        },
+        {
+          "file": "web/src/artwork-public-gallery.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 76,
+          "physical_lines": 76
         },
         {
           "file": "web/src/protectivePriority.ts",
@@ -67866,6 +67894,13 @@
           "physical_lines": 22
         },
         {
+          "file": "web/src/main.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 17,
+          "physical_lines": 18
+        },
+        {
           "file": "quorune/compiler/apnap_library_reveals.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -68622,13 +68657,6 @@
           "physical_lines": 18
         },
         {
-          "file": "web/src/main.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 12,
-          "physical_lines": 13
-        },
-        {
           "file": "quorune/card_programs/battlefield_search_equivalence.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -69119,6 +69147,13 @@
           "physical_lines": 10
         },
         {
+          "file": "web/src/artworkGalleryImages.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 6,
+          "physical_lines": 7
+        },
+        {
           "file": "quorune/errors.py",
           "functions_and_methods": 0,
           "language": "python",
@@ -69432,10 +69467,10 @@
           "visibility": "dunder"
         },
         {
-          "end_line": 554,
+          "end_line": 558,
           "file": "quorune/carddb.py",
           "kind": "function",
-          "line": 271,
+          "line": 275,
           "logical_lines": 201,
           "name": "build_card_database",
           "physical_lines": 284,
@@ -69659,7 +69694,7 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 731833,
+      "physical_lines": 732838,
       "python_file_count": 3887,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -69677,8 +69712,8 @@
           "web/src"
         ]
       },
-      "top_level_functions": 21192,
-      "web_file_count": 198
+      "top_level_functions": 21196,
+      "web_file_count": 203
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -69957,8 +69992,8 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            825,
-            826
+            829,
+            830
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -69972,7 +70007,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            823
+            827
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -69986,7 +70021,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            708
+            712
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70000,7 +70035,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            1168
+            1172
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70014,7 +70049,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            1115
+            1119
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70028,7 +70063,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            1147
+            1151
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70042,7 +70077,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            1069
+            1073
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70057,7 +70092,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            1087
+            1091
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70071,7 +70106,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            215
+            219
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70085,7 +70120,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            198
+            202
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70099,7 +70134,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            66
+            68
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70114,8 +70149,8 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            238,
-            249
+            242,
+            253
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70129,7 +70164,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            258
+            262
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -70143,7 +70178,7 @@
           ],
           "file": "quorune/carddb.py",
           "lines": [
-            435
+            439
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -125700,7 +125735,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "5ab8b24e797ffb6c7f74f35caed4210d93ef42c22cfb14ff927e50a25ca6dabb",
+      "fingerprint": "d4d656e24ea5a7a2f5634910bbd3e399d3fb513a9dd480ed3242bb19eec9db22",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -126528,7 +126563,7 @@
   "tests": {
     "browser": {
       "node_unit_cases": 96,
-      "playwright_e2e_journeys": 212
+      "playwright_e2e_journeys": 213
     },
     "mutation_testing": {
       "capability_mutation_declarations": 3887,
@@ -126559,8 +126594,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 24350,
-      "discovered_total": 27659,
+      "conventional_ast_cases": 24352,
+      "discovered_total": 27661,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 525,

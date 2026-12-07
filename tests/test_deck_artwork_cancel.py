@@ -111,6 +111,63 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual((brief, "card-b", 0), library.next_face(source, resumed, next_lease))
         self.assertIsNone(library.queue_status(foreign))
 
+    def test_integrated_lettering_can_generate_and_import_without_ocr_but_requires_manual_approval(self):
+        from quorune.carddb import PrintedCardFace
+        from server.deck_artwork_media import portrait_rules_symbols
+
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Inscribed art reviewer")
+        definition = DeckDefinition("Inscription proof", [DeckEntry.from_dict({"name": "Forest"})], [])
+        saved = store.save_library_deck(owner["guest_id"], definition, fingerprint=deck_list_fingerprint(definition), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], definition)
+        queue = io.BytesIO()
+        Image.new("RGB", (63, 88), "#35543f").save(queue, format="PNG")
+        png = queue.getvalue()
+
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        provider = SimpleNamespace(generate_full_card=Mock(return_value=png))
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        base = f"/api/v1/me/decks/{saved['id']}/artwork"
+        forest = catalog.lookup("Forest", fuzzy=False)
+        card = {"deck_revision": key.digest, "oracle": forest.oracle_id, "face": 0, "kind": "full_card"}
+        theme = "Template recipe:\nLettering [inscribed-gate-hymn-lettering]: Integrate lettering into the scene."
+        self.assertEqual(409, client.post(base + "/candidates/generate", json=card, headers=auth).status_code)
+        with patch("server.deck_artwork_routes.portrait_text_matches", side_effect=AssertionError("OCR must not be invoked")):
+            generated = client.post(base + "/candidates/generate", json={**card, "art_direction": theme}, headers=auth)
+            self.assertEqual(202, generated.status_code, generated.text)
+            self.assertIn("directly to quiet surfaces", provider.generate_full_card.call_args.kwargs["prompt"])
+            imported = client.post(base + "/candidates/import", json={
+                **card, "art_direction": theme, "png": base64.b64encode(png).decode(),
+            }, headers=auth)
+            self.assertEqual(201, imported.status_code, imported.text)
+            self.assertEqual(422, client.post(base + "/candidates/import", json={
+                **card, "art_direction": theme, "png": base64.b64encode(_GENERATED).decode(),
+            }, headers=auth).status_code)
+        forest_face = PrintedCardFace.from_view(forest.presentation_face(0))
+        for candidate in (generated.json()["candidate"], imported.json()["candidate"]):
+            self.assertEqual("ready", artwork.generation_status(key, candidate)["status"])
+            proof = client.get(base + f"/candidates/{candidate}/image", headers=auth).json()
+            self.assertTrue(proof["card"]["manual_text_review"])
+            review = {
+                "deck_revision": key.digest, "approved": True, "image_sha256": proof["image_sha256"],
+                "legibility_confirmed": True, "glyphs_confirmed": True, "mana_symbols": "",
+                "rules_symbols": portrait_rules_symbols(forest_face),
+            }
+            path = base + f"/candidates/{candidate}/review"
+            self.assertEqual(409, client.put(path, json=review, headers=auth).status_code)
+            self.assertEqual(409, client.put(path, json={
+                **review, "image_sha256": "0" * 64, "accept_text_check_warning": True,
+            }, headers=auth).status_code)
+            accepted = client.put(path, json={**review, "accept_text_check_warning": True}, headers=auth)
+            self.assertEqual(200, accepted.status_code, accepted.text)
+
     def test_complete_card_printing_reference_is_pinned_and_reused_on_retry(self):
         catalog_path = self.root / "cards.sqlite3"
         build_fixture_database([_FIXTURE], catalog_path)

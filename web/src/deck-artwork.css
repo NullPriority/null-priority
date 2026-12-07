@@ -258,3 +258,5 @@
 .artwork-breakdown-pieces label { align-items: start; }
 .artwork-breakdown-pieces label span span { display: block; color: var(--muted); line-height: 1.32; }
 .artwork-breakdown-pieces small { color: var(--muted); font-size: .75rem; font-weight: normal; }
+
+.deck-artwork-canonical-rules { white-space: pre-wrap; }

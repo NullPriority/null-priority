@@ -651,14 +651,14 @@ class ArtworkStore:
         self, deck: ArtworkDeck, oracle: str, face: int, png: bytes, *,
         presentation: ArtworkPresentation | None = None, crop: ArtworkCrop | None = None,
         origin: Literal["import", "adjustment"] = "import", overart_source: Literal["printing", "cropped"] | None = None,
-        text_check_warning: bool = False,
+        text_check_warning: bool = False, art_direction: str = "",
     ) -> str:
         candidate = uuid4().hex
         with self.connection(write=True) as db:
             db.execute(
                 """INSERT INTO art_candidates(id,owner,deck,digest,oracle,face,origin,theme,subject,attempt,status,asset)
-                   VALUES(?,?,?,?,?,?,?,'','',1,'ready',?)""",
-                (candidate, *deck.key, oracle, face, origin, self._asset(db, png)),
+                   VALUES(?,?,?,?,?,?,?,?,'',1,'ready',?)""",
+                (candidate, *deck.key, oracle, face, origin, art_direction, self._asset(db, png)),
             )
             self._add_presentation(db, candidate, presentation, crop=crop)
             if overart_source is not None:
@@ -901,6 +901,10 @@ class ArtworkStore:
             elif not approved and row["origin"] not in {"batch", "feedback"}:
                 db.execute("DELETE FROM art_candidate_face_pins WHERE candidate=?", (candidate,))
             db.execute("UPDATE art_candidates SET approved=? WHERE id=?", (int(approved), candidate))
+
+    def candidate_theme(self, deck: ArtworkDeck, candidate: str) -> str:
+        with self.connection() as db:
+            return self._candidate(db, deck, candidate)["theme"]
 
     def candidate_presentation(
         self, deck: ArtworkDeck, candidate: str,

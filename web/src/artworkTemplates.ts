@@ -145,6 +145,11 @@ export type ArtworkRecipe = {
   effects?: ArtworkEffect[];
 };
 
+export function artworkUsesIntegratedLettering(recipe: ArtworkRecipe): boolean {
+  const ingredient = recipe.choices.lettering;
+  return Boolean(ingredient?.startsWith("inscribed-") && ingredient.endsWith("-lettering"));
+}
+
 export const emptyArtworkRecipe: ArtworkRecipe = { choices: {}, override: "" };
 const backgroundEffects = new Set(["ember-depth", "weather", "rim-light", "cast-shadow", "soft-fog"]);
 export function defaultArtworkEffect(id: string): ArtworkEffect {

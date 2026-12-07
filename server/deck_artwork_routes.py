@@ -39,7 +39,8 @@ from .deck_artwork_direction_routes import register_artwork_direction_routes
 from .deck_artwork_media import (
     DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader,
     PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
-    portrait_face_digest, portrait_prompt, portrait_rules_symbols, portrait_size, portrait_text_matches,
+    portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
+    portrait_size, portrait_text_matches, printed_layout,
     windows_portrait_reader,
 )
 from .deck_artwork_publication import (
@@ -159,6 +160,7 @@ class ImportRequest(FaceRequest):
     overart_source: Literal["printing", "cropped"] | None = None
     lettered_from: _ID | None = None
     lettering_rows: OverartProofRows | None = None
+    art_direction: _THEME_BRIEF | None = None
 
 
 class ArtworkStyleRequest(RevisionCheck):
@@ -344,7 +346,9 @@ class OwnedArtworkDeck:
             entries = [self.definition.entries[index] for index in indices]
             if entries and entries[0].printing:
                 card["printing"] = entries[0].printing.to_dict()
-            card["type_lines"] = [_face_fields(self.cards, card["oracle"], face)["type_line"] for face in range(len(card["faces"]))]
+            faces = [_face_fields(self.cards, card["oracle"], index) for index in range(len(card["faces"]))]
+            card["type_lines"] = [face["type_line"] for face in faces]
+            card["layout_names"] = [face["layout_name"] for face in faces]
             if card["name"] in commander_names or any(entry.board == "commander" for entry in entries):
                 card["commander"] = True
         return choices
@@ -360,7 +364,14 @@ class OwnedArtworkDeck:
 
 def _face_fields(cards: CardDatabase, oracle: str, face: int) -> dict:
     try:
-        return cards.by_oracle_id(oracle).presentation_face(face)
+        card = cards.by_oracle_id(oracle)
+        fields = card.presentation_face(face)
+        fields["layout"] = card.layout
+        fields["related_faces"] = [card.presentation_face(index) for index in range(fields["count"]) if index != face]
+        printed = PrintedCardFace.from_view(fields)
+        fields["layout_name"] = printed_layout(printed)
+        fields["shared_print"] = len(portrait_review_faces(printed)) > 1
+        return fields
     except (KeyError, IndexError) as exc:
         raise ArtworkNotFound("This card face is unavailable.") from exc
 
@@ -409,10 +420,14 @@ def _artwork_image(cards: CardDatabase, image: ArtworkImage) -> dict:
     return payload
 
 
+def _manual_text_review(face: PrintedCardFace, direction: ArtworkDirection) -> bool:
+    return bool(printed_layout(face) or direction.integrated_lettering)
+
+
 def _reviewed_exact_symbols(body: ReviewRequest, face: PrintedCardFace) -> bool:
     return (
         body.glyphs_confirmed
-        and "".join(body.mana_symbols.split()) == face.mana_cost
+        and "".join(body.mana_symbols.split()) == portrait_mana_symbols(face)
         and "".join(body.rules_symbols.split()) == portrait_rules_symbols(face)
     )
 
@@ -572,7 +587,8 @@ def _generate_candidate(
         direction = ArtworkDirection.from_brief(theme)
         flavor = store.studio_flavor(owned.key, candidate)
         if kind == FULL_CARD_KIND:
-            assert generate_portrait is not None and read_portrait is not None
+            manual_review = _manual_text_review(printed, direction)
+            assert generate_portrait is not None and (read_portrait is not None or manual_review)
             prompt = (
                 "Use the native image generation tool to return exactly one finished card PNG. "
                 + PRINT_TRIM_PROMPT
@@ -580,7 +596,8 @@ def _generate_candidate(
                 "Keep all the text inside the card trim, with the type, punctuation, numbers, and mana symbols readable. "
                 "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
                 + (ARTWORK_DIRECTION_PRIORITY + "\n\n" if direction.parts else "")
-                + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless, flavor_text=flavor)
+                + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless,
+                                  flavor_text=flavor, integrated_lettering=direction.integrated_lettering)
             )
             if reference:
                 prompt += "\nReference or franchise direction: " + reference
@@ -629,8 +646,10 @@ def _generate_candidate(
             failure = "text_check_failed"
             draft = clean_artwork_png(rendered)
             png = fit_generated_portrait(draft)
-            text_check_warning = not (portrait_text_matches(png, printed, read_portrait, name, flavor_text=flavor) if flavor
-                                      else portrait_text_matches(png, printed, read_portrait, name))
+            text_check_warning = manual_review or not (
+                portrait_text_matches(png, printed, read_portrait, name, flavor_text=flavor) if flavor
+                else portrait_text_matches(png, printed, read_portrait, name)
+            )
             draft = None
         else:
             kwargs = {"theme": theme, "subject": subject or f"{printed.name} ({printed.type_line})"[:ARTWORK_TEXT_LIMIT]}
@@ -702,7 +721,7 @@ async def _generate_complete_candidate(
 def _register_recipe_generation_routes(
     router: APIRouter, store: ArtworkStore, owned_deck: Callable[..., OwnedArtworkDeck],
     *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
-    require_format: Callable[[str], None], generate: Callable[..., JSONResponse],
+    require_format: Callable[[str, bool], None], generate: Callable[..., JSONResponse],
     edit_portrait: Callable[..., bytes] | None,
 ) -> None:
     write = [Depends(_csrf)]
@@ -726,7 +745,7 @@ def _register_recipe_generation_routes(
         owned.check_revision(body)
         if provider is None or edit_portrait is None:
             raise ArtworkConflict("Complete-card image generation is unavailable.")
-        require_format(FULL_CARD_KIND)
+        require_format(FULL_CARD_KIND, True)
         assignment = next((row for row in library.assignments(owned.key) if row["scope"] == body.scope), None)
         approved = set()
         if assignment and assignment["sample"]:
@@ -746,6 +765,8 @@ def _register_recipe_generation_routes(
                     try:
                         await run_in_threadpool(authorize)
                         fields = _face_fields(owned.cards, oracle, face)
+                        printed = PrintedCardFace.from_view(fields)
+                        require_format(FULL_CARD_KIND, _manual_text_review(printed, ArtworkDirection.from_brief(brief)))
                         # A deck recipe transfers styling. Each card retains its own name and game fields.
                         presentation = _presentation(oracle, fields, FULL_CARD_KIND, None)
                         generation = await run_in_threadpool(
@@ -755,7 +776,7 @@ def _register_recipe_generation_routes(
                         candidate = generation[0]
                         await _generate_complete_candidate(
                             store, edit_portrait, generate, request, owned, generation, oracle, face,
-                            PrintedCardFace.from_view(fields), None, authorize,
+                            printed, None, authorize,
                         )
                         state = await run_in_threadpool(store.generation_status, owned.key, candidate)
                         ok = state["status"] == "ready"
@@ -843,7 +864,7 @@ def _register_studio_proof_routes(
         owned.check_revision(body)
 
         def apply() -> dict:
-            _, expected = store.studio_lettering_context(owned.key, candidate)
+            theme, expected = store.studio_lettering_context(owned.key, candidate)
             image = store.image(owned.key, candidate)
             if image.asset != expected or body.image_sha256 != expected:
                 raise ArtworkConflict("The artwork proof changed. Reopen it before adding lettering.")
@@ -855,8 +876,11 @@ def _register_studio_proof_routes(
                 result = apply_registered_lettering(image.png, ink)
                 portrait_size(result)
                 flavor = store.studio_flavor(owned.key, candidate)
-                warning = read_portrait is None or not (portrait_text_matches(result, printed, read_portrait, name, flavor_text=flavor)
-                    if flavor else portrait_text_matches(result, printed, read_portrait, name))
+                manual_review = _manual_text_review(printed, ArtworkDirection.from_brief(theme))
+                warning = manual_review or read_portrait is None or not (
+                    portrait_text_matches(result, printed, read_portrait, name, flavor_text=flavor)
+                    if flavor else portrait_text_matches(result, printed, read_portrait, name)
+                )
             except PortraitVerificationUnavailable:
                 warning = True
             except (ValueError, binascii.Error) as exc:
@@ -891,8 +915,8 @@ def _register_generation_routes(
 ) -> None:
     write = [Depends(_csrf)]
 
-    def require_format(kind: str) -> None:
-        if kind == FULL_CARD_KIND and (generate_portrait is None or read_portrait is None):
+    def require_format(kind: str, manual_review: bool) -> None:
+        if kind == FULL_CARD_KIND and (generate_portrait is None or (read_portrait is None and not manual_review)):
             raise ArtworkConflict("Complete card generation requires the Codex provider and local text check.")
 
     generate = partial(
@@ -924,7 +948,6 @@ def _register_generation_routes(
         owned.require_face(body.oracle, body.face)
         if provider is None:
             raise ArtworkConflict("Generation is unavailable. You can import original artwork.")
-        require_format(body.kind)
         source_options = (body.use_original_printing, body.source_printing, body.source_png, body.source_revision)
         if sum(bool(value) for value in source_options) > 1:
             raise ArtworkConflict("Choose one base image for this draft.")
@@ -935,7 +958,12 @@ def _register_generation_routes(
         fields = _face_fields(owned.cards, body.oracle, body.face)
         name = _display_name(body.display_name, fields)
         presentation = _presentation(body.oracle, fields, body.kind, name)
-        direction = _theme_brief(body.art_direction) if body.art_direction is not None else None
+        direction = _theme_brief(body.art_direction) if body.art_direction is not None else store.read(owned.key)["theme"]
+        printed = PrintedCardFace.from_view(fields)
+        manual_review = _manual_text_review(printed, ArtworkDirection.from_brief(direction))
+        require_format(body.kind, manual_review)
+        if body.layered and manual_review:
+            raise ArtworkConflict("Generate a complete draft to preserve this card's integrated lettering or printed layout.")
         source_png = None
         if body.source_png is not None:
             try:
@@ -954,7 +982,6 @@ def _register_generation_routes(
             source_png=source_png, source_printing=override.to_dict() if override else None,
             flavor=" ".join(body.flavor_text.split()),
         )
-        printed = PrintedCardFace.from_view(fields)
         if body.kind == FULL_CARD_KIND:
             background.add_task(_generate_complete_candidate, store, edit_portrait, generate, request, owned, generation, body.oracle, body.face, printed, name, authorize)
             return _private({"candidate": generation[0], "status": "pending"}, status=202)
@@ -974,7 +1001,8 @@ def _register_generation_routes(
         printed = PrintedCardFace.from_view(_face_fields(owned.cards, oracle, face))
         kind = presentation.kind if presentation else "illustration"
         name = presentation.display_name if presentation else None
-        require_format(kind)
+        direction = ArtworkDirection.from_brief(store.candidate_theme(owned.key, candidate))
+        require_format(kind, _manual_text_review(printed, direction))
         if store.studio_layers(owned.key, candidate) is not None and edit_portrait is None:
             raise ArtworkConflict("Layered generation requires complete-card editing.")
         if presentation and presentation.face_digest != portrait_face_digest(oracle, printed):
@@ -1062,7 +1090,7 @@ def _register_adjustment_routes(
 def _feedback_format(
     body: FeedbackRequest, source: ArtworkImage, fields: dict, digest: str,
     *, edit_illustration: Callable[..., bytes] | None, edit_full_card: Callable[..., bytes] | None,
-    read_portrait: PortraitReader | None,
+    read_portrait: PortraitReader | None, manual_review: bool,
 ) -> tuple[str, str, bool, bool, ArtworkPresentation | None, PrintedCardFace | None]:
     original = source.presentation
     printed = None
@@ -1089,7 +1117,7 @@ def _feedback_format(
         presentation = (ArtworkPresentation("illustration", digest, _display_name(body.display_name, fields))
                         if overart_blank else None)
     elif kind == FULL_CARD_KIND:
-        if edit_full_card is None or read_portrait is None:
+        if edit_full_card is None or (read_portrait is None and not manual_review):
             raise ArtworkConflict("Complete card edits require Codex and local text verification.")
         name = (_display_name(body.display_name, fields) if "display_name" in body.model_fields_set
                 else original.display_name if original is not None else None)
@@ -1126,9 +1154,12 @@ def _register_feedback_routes(
         if not feedback:
             raise ArtworkConflict("Describe the change you want in the image.")
         source, fields, digest = _artwork_edit_source(store, body, owned)
+        source_theme = store.candidate_theme(owned.key, body.candidate) if body.candidate else store.read(owned.key)["theme"]
+        revision_theme = _theme_brief(body.art_direction) if body.art_direction is not None else source_theme
+        manual_review = _manual_text_review(PrintedCardFace.from_view(fields), ArtworkDirection.from_brief(revision_theme))
         original_kind, kind, overart_blank, backing_only, presentation, printed = _feedback_format(
             body, source, fields, digest, edit_illustration=edit_illustration,
-            edit_full_card=edit_full_card, read_portrait=read_portrait,
+            edit_full_card=edit_full_card, read_portrait=read_portrait, manual_review=manual_review,
         )
         name = presentation.display_name if presentation is not None else None
         placement = body.foreground_placement
@@ -1136,12 +1167,11 @@ def _register_feedback_routes(
             raise ArtworkConflict("Place an existing foreground layer before adjusting its visibility.")
         adjustments = ArtworkDirection.from_brief(_theme_brief(body.art_direction or ""))
         layer_sources = None
-        revision_theme = body.art_direction
-        if body.focus is not None and body.candidate is not None:
+        if body.focus is not None and body.candidate is not None and not manual_review:
             available = store.studio_layers(owned.key, body.candidate) or ()
             if {"illustration", "frame", "foreground"}.issubset(available):
                 source_theme, layer_sources = store.studio_editable_layers(owned.key, body.candidate, source.asset)
-                if body.focus != "lettering" or revision_theme is None:
+                if body.focus != "lettering" or body.art_direction is None:
                     revision_theme = source_theme
         if body.focus == "foreground" and layer_sources is None:
             raise ArtworkConflict("Open a draft with image layers to adjust its foreground.")
@@ -1189,7 +1219,7 @@ def _register_feedback_routes(
                     )
                     png = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
                 elif kind == FULL_CARD_KIND:
-                    assert edit_full_card is not None and read_portrait is not None and printed is not None
+                    assert edit_full_card is not None and printed is not None and (manual_review or read_portrait is not None)
                     if body.focus is not None:
                         edit_feedback = studio_edit_direction(body.focus, adjustments) + "\nSpecific edit: " + feedback
                     else:
@@ -1210,6 +1240,7 @@ def _register_feedback_routes(
                             overframe_title_band=body.layout == "overframe_title_band",
                             overframe_row_percent=body.overframe_row_percent or 12,
                             borderless=saved_direction.borderless, preserve_frame=not creating_card,
+                            integrated_lettering=saved_direction.integrated_lettering,
                         )
                     )
                     if layer_sources is not None:
@@ -1234,7 +1265,7 @@ def _register_feedback_routes(
                     authorize()
                     failure = "text_check_failed"
                     draft = fit_generated_portrait(draft)
-                    text_check_warning = not portrait_text_matches(draft, printed, read_portrait, name)
+                    text_check_warning = manual_review or not portrait_text_matches(draft, printed, read_portrait, name)
                     png, draft = draft, None
                 else:
                     assert edit_illustration is not None
@@ -1320,8 +1351,11 @@ def _register_candidate_routes(
             fields = _face_fields(owned.cards, body.oracle, body.face)
             name = _display_name(body.display_name, fields)
             text_check_warning = False
+            theme = ""
             if body.kind == FULL_CARD_KIND:
                 printed = PrintedCardFace.from_view(fields)
+                theme = _theme_brief(body.art_direction) if body.art_direction is not None else store.read(owned.key)["theme"]
+                manual_review = _manual_text_review(printed, ArtworkDirection.from_brief(theme))
                 proof = (owned.key.deck_id, owned.key.digest, body.oracle, body.face,
                          portrait_face_digest(body.oracle, printed), sha256(raw_png).hexdigest(), name)
                 try:
@@ -1332,6 +1366,9 @@ def _register_candidate_routes(
                         raise ValueError("Place the rules below the type line before importing for text review.")
                     if proof in reviewed_portraits:
                         portrait_size(png)
+                    elif manual_review:
+                        portrait_size(png)
+                        text_check_warning = True
                     elif read_portrait is None:
                         raise HTTPException(503, "Full-card text verification is unavailable on this server.")
                     else:
@@ -1350,7 +1387,8 @@ def _register_candidate_routes(
                     raise HTTPException(422, str(exc)) from exc
             presentation = _presentation(body.oracle, fields, body.kind, name)
             candidate = store.add_upload(owned.key, body.oracle, body.face, png, presentation=presentation,
-                                         overart_source=body.overart_source, text_check_warning=text_check_warning)
+                                         overart_source=body.overart_source, text_check_warning=text_check_warning,
+                                         art_direction=theme)
             return {"candidate": candidate, **({"text_check_warning": True} if text_check_warning else {})}
 
         return _private(await run_in_threadpool(import_candidate), status=201)
@@ -1381,7 +1419,13 @@ def _register_candidate_routes(
 
     @router.get("/candidates/{candidate}/image")
     def candidate_image(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        return _private(_artwork_image(owned.cards, store.image(owned.key, candidate)))
+        payload = _artwork_image(owned.cards, store.image(owned.key, candidate))
+        direction = ArtworkDirection.from_brief(store.candidate_theme(owned.key, candidate))
+        if payload["card"].get("artwork_kind") == FULL_CARD_KIND and _manual_text_review(
+            PrintedCardFace.from_view(payload["card"]), direction,
+        ):
+            payload["card"]["manual_text_review"] = True
+        return _private(payload)
 
 
 def register_deck_artwork_routes(
@@ -1428,6 +1472,7 @@ def register_deck_artwork_routes(
             **data, "cards": owned.artwork_card_choices(), "generation_available": provider is not None,
             "full_card_verification_available": read_portrait is not None or (owned.key.deck_id, owned.key.digest) in reviewed_decks,
             "full_card_generation_available": read_portrait is not None and generate_portrait is not None,
+            "manual_card_generation_available": callable(generate_portrait),
             "publication": artwork_publication_status(runtime.store, owned.key),
         }
         if codex_pairing is not None:
@@ -1457,7 +1502,7 @@ def register_deck_artwork_routes(
         direction = ArtworkDirection.from_brief(theme)
         prompt = portrait_prompt(
             PrintedCardFace.from_view(fields), direction.for_pass(), _display_name(display_name, fields),
-            borderless=direction.borderless,
+            borderless=direction.borderless, integrated_lettering=direction.integrated_lettering,
         )
         if direction.parts:
             prompt = ARTWORK_DIRECTION_PRIORITY + "\n\n" + prompt

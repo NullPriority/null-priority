@@ -95,6 +95,11 @@ class ArtworkDirection:
         ) for label, identifier, text in self.parts)
 
     @property
+    def integrated_lettering(self) -> bool:
+        return any(label == "Lettering" and identifier.startswith("inscribed-")
+                   and identifier.endswith("-lettering") for label, identifier, _ in self.parts)
+
+    @property
     def art_led_panel(self) -> bool:
         return any(label == "Rules panel" and identifier in {
             "bare-inscription", "side-caption", "luminous-baseline", "negative-space",

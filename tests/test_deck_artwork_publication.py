@@ -63,6 +63,46 @@ class ArtworkPrintTrimTests(unittest.TestCase):
             fit_generated_portrait(_png(b"\x01\x02\x03", 63, 63))
 
 
+class ArtworkPrintedLayoutTests(unittest.TestCase):
+    def test_structured_parts_order_and_reverse_face_fields(self):
+        from dataclasses import replace
+        from server.deck_artwork_media import portrait_mana_symbols, portrait_prompt, portrait_rules_symbols, printed_layout
+
+        base = PrintedCardFace("Fire", "{1}{R}", "Instant", "Fire deals 2 damage.", None, None, None, None, (), 0, 2, "split")
+        ice = replace(base, name="Ice", mana_cost="{1}{U}", rules="Tap target permanent. Draw a card.", index=1)
+        prompt = portrait_prompt(replace(ice, related=(base,)), "", integrated_lettering=True)
+        self.assertLess(prompt.index("Part 1: Fire"), prompt.index("Part 2: Ice"))
+        self.assertEqual("{1}{R}{1}{U}", portrait_mana_symbols(replace(ice, related=(base,))))
+        self.assertEqual("", portrait_rules_symbols(replace(ice, related=(base,))))
+        aftermath = replace(base, related=(replace(ice, rules="Aftermath\nDraw a card."),))
+        self.assertEqual("Aftermath", printed_layout(aftermath))
+        self.assertIn("quarter-turn", portrait_prompt(aftermath, ""))
+        saga_creature = replace(base, layout="saga", type_line="Enchantment Creature — Saga Dragon")
+        self.assertEqual("Saga creature", printed_layout(saga_creature))
+        battle = replace(base, layout="transform", type_line="Battle — Siege", defense="3", related=(ice,))
+        battle_prompt = portrait_prompt(battle, "")
+        self.assertIn("Separate face reference: Ice", battle_prompt)
+        self.assertIn("Printed stats: 3", battle_prompt)
+        self.assertNotIn(ice.rules, battle_prompt)
+
+        for layout, kind, expected in (
+            ("normal", "Legendary Planeswalker — Liliana", "Planeswalker"),
+            ("saga", "Enchantment — Saga", "Saga"),
+            ("leveler", "Creature — Knight", "Level up"),
+            ("class", "Enchantment — Class", "Class"),
+            ("case", "Enchantment — Case", "Case"),
+            ("prototype", "Artifact Creature — Golem", "Prototype"),
+            ("split", "Enchantment — Room", "Room"),
+            ("adventure", "Creature — Giant", "Adventure"),
+            ("flip", "Creature — Human", "Flip card"),
+            ("modal_dfc", "Sorcery", "Double-faced card"),
+        ):
+            with self.subTest(layout=layout, kind=kind):
+                face = replace(base, layout=layout, type_line=kind)
+                self.assertEqual(expected, printed_layout(face))
+                self.assertIn(f"Printed layout: {expected}.", portrait_prompt(face, ""))
+
+
 class DeckArtworkPublicationTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
