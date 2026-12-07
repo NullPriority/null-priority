@@ -626,6 +626,9 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
 
 test("@browser-lifecycle Generate again sends a correction for the exact draft", async ({ page }) => {
   let corrections: object[] = [];
+  const generations: { submission_id: string; art_direction: string }[] = [];
+  let corrected = false;
+  let discarded = false;
   const current = { id: candidate, oracle: thalia.oracle, face: 0, status: "ready",
     approved: false, origin: "generation", kind: "full_card", attempt: 1 };
   const card = { name: thalia.name, index: 0, count: 1, artwork_kind: "full_card", mana_cost: "",
@@ -645,17 +648,33 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
         entries: [{ name: thalia.name, quantity: 1, board: "commander" }] }, card_details: {}, primer: null });
       case artworkPath: return json({ deck_revision: revision, theme: "Fallback studio recipe", reference: "",
         generation_available: true, full_card_editing_available: true, full_card_generation_available: true,
-        full_card_verification_available: true, cards: [source], candidates: [current], revisions: [], selected_revision: null,
+        full_card_verification_available: true, cards: [source], candidates: discarded ? [] : [
+          corrected ? { ...current, id: revised, origin: "feedback" } : current,
+          ...generations.map(request => ({ ...current, id: request.submission_id })),
+        ], revisions: [], selected_revision: null,
         publication: { deck_public: false, shared_revision: null } });
       case artworkPath + "/recipes": return json({ recipes: [], ingredients: [], assignments: [] });
       case artworkPath + "/recipes/queue": return json({ run: null });
       case artworkPath + "/batch": return json({ batch: null, can_plan: false });
-      case artworkPath + "/candidates/" + candidate + "/image": return json({ png: ink, image_sha256: revision, card });
-      case artworkPath + "/candidates/" + revised + "/status": return json({ status: "pending", queue_state: "queued" });
+      case artworkPath + "/candidates/" + candidate + "/image":
+      case artworkPath + "/candidates/" + revised + "/image": return json({ png: ink, image_sha256: revision, recipe_sha256: revision, card });
+      case artworkPath + "/candidates/" + revised + "/status":
+        return json(corrected ? { status: "ready" } : { status: "pending", queue_state: "queued" });
+      case artworkPath + "/candidates/generate": {
+        const body = request.postDataJSON();
+        generations.push(body);
+        return json({ candidate: body.submission_id, status: "ready" }, 202);
+      }
       case artworkPath + "/candidates/feedback":
         corrections = [...corrections, request.postDataJSON()];
         return json({ candidate: revised, status: "pending", queue_state: "queued" }, 202);
-      default: return json({}, 404);
+      default:
+        if (request.method() === "DELETE" && endpoint === artworkPath + "/candidates/" + generations[0]?.submission_id) {
+          expect(new URL(request.url()).searchParams.get("draft_only")).toBe("true");
+          discarded = true;
+          return json({ ok: true });
+        }
+        return json({}, 404);
     }
   });
   await page.goto("/#/decks/" + deckId + "/artwork");
@@ -673,4 +692,22 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
   expect(corrections).toEqual([{ deck_revision: revision, oracle: thalia.oracle, face: 0, candidate, revision: null,
     image_sha256: revision, feedback: "Change only the distant clouds.", correction_recipe: "Fallback studio recipe" }]);
   await expect(rail.locator("img")).toHaveAttribute("src", "data:image/png;base64," + ink);
+  corrected = true;
+  await expect(again).toBeEnabled();
+  await page.getByRole("combobox", { name: "Recipe preset" }).selectOption({ label: "Halation Reel" });
+  await again.click();
+  await expect(correction).toHaveValue("");
+  await rail.getByRole("button", { name: "Generate with selected recipe" }).click();
+  await expect.poll(() => generations.length).toBe(1);
+  expect(generations[0].art_direction).toContain("halation-reel");
+  expect(corrections).toHaveLength(1);
+  const discard = rail.getByRole("button", { name: "Discard draft for " + thalia.name });
+  await discard.click();
+  const confirm = rail.getByRole("group", { name: "Confirm discard for " + thalia.name });
+  await confirm.getByRole("button", { name: "Keep draft" }).click();
+  expect(discarded).toBe(false);
+  await discard.click();
+  await confirm.getByRole("button", { name: "Delete draft", exact: true }).click();
+  await expect.poll(() => discarded).toBe(true);
+  await expect(discard).toHaveCount(0);
 });

@@ -342,7 +342,12 @@ The deck rail groups **Generate all**, **Apply all**, and **Apply all, overridin
 Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
-Use **Generate again** on a draft or applied card to describe a correction. The editor starts from that image and retains its recipe when available.
+Use **Generate again** on a draft or applied card to describe a correction.
+The edit starts from that image and its saved recipe. When you select a
+different recipe, you can leave the correction blank and start a new draft.
+**Discard draft** deletes an unapplied draft after confirmation.
+Applying artwork saves the image with its artwork revision. The artwork
+archive includes the recipe used by each applied face when it is available.
 The render list distinguishes queued and active work and shows when the image
 provider declined a request.
 The default pending limit is five. The **Queue artwork without the pending-render limit**

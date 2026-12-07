@@ -684,9 +684,15 @@ saved token row through its exact printing and reports unresolved token names
 when it cannot bind the row to the current catalog. The correction endpoint
 requires an exact candidate or revision image hash. A correction uses the
 recipe recorded for that image, with the submitted correction recipe as a
-fallback when saved provenance is unavailable. The archive contains one entry per
-distinct image in a deck revision's workspace and a manifest keyed by owner,
-deck, artwork revision, and candidate. Cleanup checks references in the
+fallback when saved provenance is unavailable. Owner image reads accept
+`include_recipe=true` to compare a recipe digest. Candidate deletion with
+`draft_only=true` requires a ready, unapproved draft. The archive contains one entry per distinct image in a deck revision's
+workspace and a manifest keyed by owner, deck, artwork revision, and candidate.
+An applied face pins its image and recipe in durable artwork storage. When
+recipe provenance is available, the archive's revision face includes the
+saved brief and its SHA-256 digest. Older revisions can recover a brief from
+an exact image and presentation match with a unique saved recipe.
+Cleanup checks references in the
 artwork transaction before removing candidates or media. Public callers
 cannot read the storage inventory, archive, or decisions.
 Complete-card generation can use an original printing fetched through the

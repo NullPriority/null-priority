@@ -675,6 +675,12 @@ class GameActor:
             return work(*args, **kwargs)
         return trace.run(phase, work, *args, **kwargs)
 
+    def _begin_work_trace(self, message: _ActorMessage) -> None:
+        sampler = self._performance_sampler
+        if (sampler is not None and self._record_performance is not None and self._game_status() == "active"
+                and message.kind in {"command", "observe", "poll", "loop_shortcut", "execute_loop_shortcut"}):
+            self._performance_trace = GameWorkTrace(sampler, message.kind, message.enqueued_at)
+
     def _record_finished_work(self) -> None:
         trace, self._performance_trace = self._performance_trace, None
         if trace is None or self._record_performance is None:
@@ -955,10 +961,7 @@ class GameActor:
                 if message.admit is not None:
                     message.admit()
                 admitted = True
-                if (self._performance_sampler is not None and self._record_performance is not None
-                        and message.kind in {"command", "observe", "poll", "loop_shortcut", "execute_loop_shortcut"}
-                        and self._game_status() == "active"):
-                    self._performance_trace = GameWorkTrace(self._performance_sampler, message.kind, message.enqueued_at)
+                self._begin_work_trace(message)
                 if message.kind in {"command", "poll", "pause", "resume", "abort"}:
                     self._observation_epoch = object()
                 if message.kind == "observe":
@@ -1094,10 +1097,12 @@ class GameActor:
                     # exception. Keep the live worker frame out of that trace.
                     message.future.set_exception(response_exception.with_traceback(None))
             finally:
-                if self._performance_trace is not None:
-                    self._record_finished_work()
-                self._processing_kind = None
-                self._mailbox.task_done()
+                self._finish_message()
+
+    def _finish_message(self) -> None:
+        self._record_finished_work()
+        self._processing_kind = None
+        self._mailbox.task_done()
 
     async def close(self) -> None:
         if self._close_task is None:

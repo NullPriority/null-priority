@@ -520,7 +520,9 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         route = f"/api/v1/me/decks/{saved['id']}/artwork"
         request = {"deck_revision": key.digest, "oracle": catalog.lookup("Forest", fuzzy=False).oracle_id, "face": 0}
         with patch("server.deck_artwork_routes.fit_generated_portrait", side_effect=lambda png: png), \
-                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True), \
+                patch("server.deck_artwork_feedback.fit_generated_portrait", side_effect=lambda png: png), \
+                patch("server.deck_artwork_feedback.portrait_text_matches", return_value=True):
             created = client.post(route + "/candidates/generate", headers=auth, json={
                 **request, "kind": "full_card", "art_direction": recipe,
             })
@@ -533,13 +535,19 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             self.assertEqual(200, accepted.status_code, accepted.text)
             applied = artwork.create_revision(key, "Original saved artwork", [candidate])
             artwork.theme(key, "Unrelated current deck theme")
+            image_url = route + f"/revisions/{applied}/faces/{request['oracle']}/0/image?include_recipe=true"
+            self.assertEqual(sha256(recipe.encode()).hexdigest(), client.get(image_url, headers=auth).json()["recipe_sha256"])
+            blocked = client.delete(route + f"/candidates/{candidate}?draft_only=true", headers=auth)
+            self.assertEqual(409, blocked.status_code, blocked.text)
+            drafts = []
             for source in ({"candidate": candidate}, {"revision": applied}):
                 edited = client.post(route + "/candidates/feedback", headers=auth, json={
                     **request, **source, "image_sha256": sha256(_RETAINED).hexdigest(),
                     "feedback": "Replace only the distant tree with a lake.", "correction_recipe": "Fallback theme",
                 })
                 self.assertEqual(202, edited.status_code, edited.text)
-                self.assertEqual(_GENERATED, artwork.image(key, edited.json()["candidate"]).png)
+                drafts.append(edited.json()["candidate"])
+                self.assertEqual(_GENERATED, artwork.image(key, drafts[-1]).png)
                 call = provider.edit_full_card.call_args.kwargs
                 self.assertEqual(_RETAINED, call["image"])
                 self.assertIn(recipe, call["prompt"])
@@ -547,6 +555,14 @@ class DeckArtworkCancellationTests(unittest.TestCase):
                 self.assertNotIn("Fallback theme", call["prompt"])
                 self.assertNotIn("Unrelated current deck theme", call["prompt"])
 
+            for draft in drafts:
+                discarded = client.delete(route + f"/candidates/{draft}?draft_only=true", headers=auth)
+                self.assertEqual(200, discarded.status_code, discarded.text)
+                self.assertEqual(404, client.get(route + f"/candidates/{draft}/image", headers=auth).status_code)
+            self.assertEqual(_RETAINED, artwork.image(key, applied, face=(request["oracle"], 0)).png)
+            with artwork.connection() as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM art_assets WHERE hash=?",
+                                             (sha256(_GENERATED).hexdigest(),)).fetchone())
 
     def test_omitted_foreground_keeps_registration_without_accepting_an_opaque_png(self):
         transparent = io.BytesIO()
@@ -788,6 +804,57 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(404, client.get(before_path, headers={"Authorization": f"Bearer {foreign}"}).status_code)
         art.remove(key, candidate)
         self.assertEqual(starting["png"], client.get(before_path, headers=owner_headers).json()["png"])
+
+    def test_applied_artwork_preserves_exact_recipe_after_candidate_deletion_and_sweep(self):
+        from hashlib import sha256
+
+        database = self.root / "artwork.sqlite3"
+        store = ArtworkStore(database)
+        deck = ArtworkDeck("owner", "deck", "f" * 64)
+        oracle = "a" * 36
+        digest = "1" * 64
+        original = "Synthetic original recipe: matte paper and cool shadows"
+        replacement = "Synthetic replacement recipe: deep halation"
+        presentation = ArtworkPresentation("full_card", digest, None)
+
+        def make_draft(brief):
+            candidate, attempt, *_ = store.begin_generation(deck, oracle, 0, "", presentation=presentation,
+                                                             art_direction=brief)
+            store.finish_generation(deck, candidate, attempt, _GENERATED)
+            return candidate, attempt
+
+        candidate, _ = make_draft(original)
+        image = store.image(deck, candidate)
+        store.review(deck, candidate, True, presentation_review=(image.asset, digest, None))
+        first = store.create_revision(deck, "Approved art", [candidate])
+        store.select_revision(deck, first)
+        with store.connection(write=True) as db:
+            db.execute("DELETE FROM art_revision_face_recipes")
+        store = ArtworkStore(database)
+        self.assertEqual(original, store.image(deck, first, face=(oracle, 0)).recipe_brief)
+
+        candidate2, attempt = make_draft(replacement)
+        second = store.apply_ready_faces(deck, first, [(candidate2, attempt)], lambda *_: (digest, False))["revision"]
+        self.assertNotEqual(first, second)
+        with store.connection() as db:
+            self.assertEqual({(oracle, 0)}, store.matching_recipe_faces(db, deck, replacement))
+            self.assertEqual(set(), store.matching_recipe_faces(db, deck, original))
+
+        store.remove(deck, candidate)
+        store.remove(deck, candidate2)
+        store.sweep_unused(int(time()) + 366 * 86400)
+        for revision, recipe in ((first, original), (second, replacement)):
+            image = store.image(deck, revision, face=(oracle, 0))
+            self.assertEqual((_GENERATED, recipe), (image.png, image.recipe_brief))
+
+        archive = self.root / "deck-artwork.zip"
+        store.write_deck_archive(archive, deck, "Owner", "Deck")
+        with ZipFile(archive) as output:
+            data = json.loads(output.read(next(name for name in output.namelist() if name.endswith("/manifest.json"))))
+            recipes = {row["revision"]: (row["recipe_brief"], row["recipe_sha256"]) for row in data["revision_faces"]}
+            self.assertEqual((original, sha256(original.encode()).hexdigest()), recipes[first])
+            self.assertEqual((replacement, sha256(replacement.encode()).hexdigest()), recipes[second])
+            self.assertEqual(1, len([name for name in output.namelist() if name.endswith(".png")]))
 
     def test_storage_retention_preserves_revisions_holds_and_other_owners(self):
         catalog_path = self.root / "cards.sqlite3"

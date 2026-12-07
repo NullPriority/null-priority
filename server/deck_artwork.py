@@ -134,6 +134,7 @@ class ArtworkImage:
     overart_source: Literal["printing", "cropped"] | None = None
     overart_blank: bool = False
     overart_bleed: bool = False
+    recipe_brief: str | None = None
 
 
 _SCHEMA = """
@@ -255,6 +256,11 @@ CREATE TABLE IF NOT EXISTS art_revision_faces (
   PRIMARY KEY (revision, oracle, face)
 );
 CREATE INDEX IF NOT EXISTS art_revision_faces_asset ON art_revision_faces(asset);
+CREATE TABLE IF NOT EXISTS art_revision_face_recipes (
+  revision TEXT NOT NULL, oracle TEXT NOT NULL, face INTEGER NOT NULL, brief TEXT NOT NULL,
+  PRIMARY KEY (revision, oracle, face),
+  FOREIGN KEY (revision, oracle, face) REFERENCES art_revision_faces(revision, oracle, face) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS art_theme_direction_asset ON art_theme_direction(asset);
 CREATE TABLE IF NOT EXISTS art_candidate_presentations (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
@@ -343,6 +349,27 @@ class ArtworkStore:
             db.executescript(_SCHEMA)
             from .artwork_recipe_library import RECIPE_SCHEMA
             db.executescript(RECIPE_SCHEMA)
+            self._backfill_revision_recipes(db)
+
+    @staticmethod
+    def _backfill_revision_recipes(db: sqlite3.Connection) -> None:
+        # Legacy revisions have no candidate ID. A unique matching brief is
+        # attributable by owner, face, exact image, and presentation.
+        db.execute("""
+            INSERT OR IGNORE INTO art_revision_face_recipes(revision,oracle,face,brief)
+            SELECT f.revision,f.oracle,f.face,min(c.theme)
+              FROM art_revision_faces f JOIN art_revisions r ON r.id=f.revision
+              LEFT JOIN art_revision_face_presentations shown ON (shown.revision,shown.oracle,shown.face)=(f.revision,f.oracle,f.face)
+              JOIN art_candidates c ON (c.owner,c.oracle,c.face,c.asset)=(r.owner,f.oracle,f.face,f.asset)
+              LEFT JOIN art_candidate_presentations candidate ON candidate.candidate=c.id
+             WHERE c.approved AND c.status='ready' AND trim(c.theme)!=''
+               AND c.origin IN ('generation','feedback','adjustment','batch')
+               AND candidate.kind IS shown.kind AND candidate.face_digest IS shown.face_digest
+               AND candidate.display_name IS shown.display_name
+               AND NOT EXISTS (SELECT 1 FROM art_revision_face_recipes current
+                               WHERE (current.revision,current.oracle,current.face)=(f.revision,f.oracle,f.face))
+             GROUP BY f.revision,f.oracle,f.face HAVING count(DISTINCT c.theme)=1
+        """)
 
     @contextmanager
     def connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -367,14 +394,17 @@ class ArtworkStore:
         return {
             (row["oracle"], row["face"]) for row in db.execute(
                 """SELECT f.oracle, f.face FROM art_profiles p JOIN art_revision_faces f ON f.revision=p.selected
+                   LEFT JOIN art_revision_face_recipes recipe USING (revision,oracle,face)
                    WHERE (p.owner,p.deck,p.digest)=(?,?,?) AND (
+                     recipe.brief=? OR (recipe.brief IS NULL AND (
                      EXISTS(SELECT 1 FROM art_asset_recipes r
                             WHERE (r.owner,r.oracle,r.face,r.asset,r.recipe)=(p.owner,f.oracle,f.face,f.asset,?))
                      OR EXISTS(SELECT 1 FROM art_candidates c JOIN art_candidate_presentations placement ON placement.candidate=c.id
                                WHERE (c.owner,c.oracle,c.face,c.asset,c.theme)=(p.owner,f.oracle,f.face,f.asset,?)
                                AND c.origin IN ('generation','feedback') AND c.status='ready' AND placement.kind='full_card')
+                     ))
                    )""",
-                (*deck.key, sha256(brief.encode()).hexdigest(), brief),
+                (*deck.key, brief, sha256(brief.encode()).hexdigest(), brief),
             )
         }
 
@@ -732,13 +762,17 @@ class ArtworkStore:
             """, deck.key)]
             revisions = [dict(row) for row in db.execute("""
                 SELECT r.id AS revision, r.name, f.oracle, f.face, f.asset, p.display_name, p.kind,
-                       crop.specification AS crop, frame.specification AS frame
+                       crop.specification AS crop, frame.specification AS frame, recipe.brief AS recipe_brief
                 FROM art_revisions r JOIN art_revision_faces f ON f.revision=r.id
+                LEFT JOIN art_revision_face_recipes recipe ON (recipe.revision,recipe.oracle,recipe.face)=(f.revision,f.oracle,f.face)
                 LEFT JOIN art_revision_face_presentations p ON (p.revision,p.oracle,p.face)=(f.revision,f.oracle,f.face)
                 LEFT JOIN art_revision_face_crops crop ON (crop.revision,crop.oracle,crop.face)=(f.revision,f.oracle,f.face)
                 LEFT JOIN art_revision_frames frame ON frame.revision=r.id
                 WHERE (r.owner,r.deck,r.digest)=(?,?,?) ORDER BY r.id,f.oracle,f.face
             """, deck.key)]
+            for face in revisions:
+                if face["recipe_brief"] is not None:
+                    face["recipe_sha256"] = sha256(face["recipe_brief"].encode()).hexdigest()
             reference = db.execute("SELECT asset FROM art_theme_direction WHERE (owner,deck,digest)=(?,?,?)", deck.key).fetchone()
             profile = self._profile(db, deck)
             assets = {row["asset"] for row in (*drafts, *revisions) if row["asset"]}
@@ -1065,6 +1099,8 @@ class ArtworkStore:
             return self._candidate(db, deck, candidate)["theme"]
 
     def applied_recipe(self, deck: ArtworkDeck, source: ArtworkImage) -> str | None:
+        if source.recipe_brief is not None:
+            return source.recipe_brief
         presentation = source.presentation
         with self.connection() as db:
             row = db.execute(
@@ -1086,9 +1122,11 @@ class ArtworkStore:
             row = self._candidate(db, deck, candidate)
             return row["oracle"], row["face"], ArtworkPresentation.from_row(row)
 
-    def remove(self, deck: ArtworkDeck, candidate: str) -> None:
+    def remove(self, deck: ArtworkDeck, candidate: str, *, draft_only: bool = False) -> None:
         with self.connection(write=True) as db:
             row = self._candidate(db, deck, candidate)
+            if draft_only and (row["status"] != "ready" or row["approved"]):
+                raise ArtworkConflict("Only an unapplied draft can be discarded.")
             if row["origin"] in {"batch", "feedback", "adjustment"} and db.execute(
                 "SELECT 1 FROM art_deck_batch_faces WHERE candidate=?", (candidate,),
             ).fetchone():
@@ -1151,7 +1189,8 @@ class ArtworkStore:
                 del indexed[(oracle, face)]
             else:
                 fields = ("asset", "presentation_kind", "presentation_digest", "display_name", "crop_specification")
-                if original is not None and all(original[field] == edited[field] for field in fields):
+                if (original is not None and all(original[field] == edited[field] for field in fields)
+                        and self._revision_recipe(original) == self._revision_recipe(edited)):
                     return revision
                 indexed[(oracle, face)] = edited
             frame = self._revision_frame(db, revision) if revision else None
@@ -1163,8 +1202,10 @@ class ArtworkStore:
     def _selected_faces(db: sqlite3.Connection, revision: str | None) -> dict[tuple[str, int], sqlite3.Row]:
         originals = db.execute(
             """SELECT f.oracle, f.face, f.asset, p.kind AS presentation_kind, p.face_digest AS presentation_digest,
-                      p.display_name, pin.face_digest AS plain_face_digest, crop.specification AS crop_specification
+                      p.display_name, pin.face_digest AS plain_face_digest, crop.specification AS crop_specification,
+                      recipe.brief AS recipe_brief
                FROM art_revision_faces f
+               LEFT JOIN art_revision_face_recipes recipe USING (revision,oracle,face)
                LEFT JOIN art_revision_face_presentations p USING (revision,oracle,face)
                LEFT JOIN art_revision_face_pins pin USING (revision,oracle,face)
                LEFT JOIN art_revision_face_crops crop USING (revision,oracle,face)
@@ -1232,6 +1273,14 @@ class ArtworkStore:
             return self.write_revision(db, deck, name, rows, frame=frame)
 
     @staticmethod
+    def _revision_recipe(row: sqlite3.Row) -> str | None:
+        if "recipe_brief" in row.keys():
+            return row["recipe_brief"]
+        if "origin" in row.keys() and row["origin"] in {"generation", "feedback", "adjustment", "batch"}:
+            return row["theme"] or None
+        return None
+
+    @staticmethod
     def write_revision(
         db: sqlite3.Connection, deck: ArtworkDeck, name: str, rows: list[sqlite3.Row],
         *, frame: ArtworkFrame | None = None,
@@ -1243,6 +1292,11 @@ class ArtworkStore:
         db.executemany(
             "INSERT INTO art_revision_faces VALUES(?,?,?,?)",
             [(revision, row["oracle"], row["face"], row["asset"]) for row in rows],
+        )
+        db.executemany(
+            "INSERT INTO art_revision_face_recipes VALUES(?,?,?,?)",
+            [(revision, row["oracle"], row["face"], brief)
+             for row in rows if (brief := ArtworkStore._revision_recipe(row))],
         )
         db.executemany(
             "INSERT INTO art_revision_face_presentations VALUES(?,?,?,?,?,?)",
@@ -1298,8 +1352,10 @@ class ArtworkStore:
         for row in db.execute(
             """SELECT f.oracle, f.face, f.asset, portrait.kind, portrait.display_name,
                       COALESCE(portrait.face_digest, pin.face_digest) AS face_digest,
-                      crop.specification AS crop_specification
+                      crop.specification AS crop_specification, recipe.brief AS recipe_brief
                FROM deck_artwork.art_revision_faces f
+               LEFT JOIN deck_artwork.art_revision_face_recipes recipe
+                 ON (recipe.revision,recipe.oracle,recipe.face)=(f.revision,f.oracle,f.face)
                LEFT JOIN deck_artwork.art_revision_face_presentations portrait
                  ON portrait.revision=f.revision AND portrait.oracle=f.oracle AND portrait.face=f.face
                LEFT JOIN deck_artwork.art_revision_face_pins pin
@@ -1326,6 +1382,10 @@ class ArtworkStore:
             db.executemany(
                 "INSERT INTO deck_artwork.art_revision_faces VALUES(?,?,?,?)",
                 [(revision, row["oracle"], row["face"], row["asset"]) for row in retained],
+            )
+            db.executemany(
+                "INSERT INTO deck_artwork.art_revision_face_recipes VALUES(?,?,?,?)",
+                [(revision, row["oracle"], row["face"], row["recipe_brief"]) for row in retained if row["recipe_brief"]],
             )
             db.executemany(
                 "INSERT INTO deck_artwork.art_revision_face_presentations VALUES(?,?,?,?,?,?)",
@@ -1359,10 +1419,11 @@ class ArtworkStore:
                 row = db.execute(
                     """SELECT f.oracle, f.face, f.asset, portrait.kind AS presentation_kind,
                               portrait.face_digest AS presentation_digest, portrait.display_name,
-                              crop.specification AS crop_specification
+                              crop.specification AS crop_specification, recipe.brief AS recipe_brief
                        FROM art_revision_faces f LEFT JOIN art_revision_face_presentations portrait
                        USING (revision,oracle,face)
                        LEFT JOIN art_revision_face_crops crop USING (revision,oracle,face)
+                       LEFT JOIN art_revision_face_recipes recipe USING (revision,oracle,face)
                        WHERE f.revision=? AND f.oracle=? AND f.face=?""",
                     (identifier, *face),
                 ).fetchone()
@@ -1373,4 +1434,5 @@ class ArtworkStore:
                                 frame, ArtworkCrop.from_storage(row["crop_specification"]),
                                 overart_source=row["overart_source"] if face is None else None,
                                 overart_blank=face is None and bool(row["overart_blank"]),
-                                overart_bleed=face is None and bool(row["overart_bleed"]))
+                                overart_bleed=face is None and bool(row["overart_bleed"]),
+                                recipe_brief=self._revision_recipe(row))

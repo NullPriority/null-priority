@@ -537,6 +537,51 @@ def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
     _register_deck_advice_job_routes(app, catalog_card_details)
 
 
+async def _resolve_review_with_completion(
+    runtime, body: WorkspaceCodexRequest, deck: DeckDefinition, result: dict, *, target_bracket: int | None,
+    prompt: str, schema: dict, authorize, background: bool,
+) -> dict:
+    loader = _loader(runtime)
+    report = await asyncio.to_thread(resolve_deck_review, result, loader, deck, body.replacement_row)
+    review_count = report["validation"]
+    build = commander_only_review(deck, body.replacement_row)
+    issues = commander_build_issues(report, target_bracket) if build else []
+    incomplete = (deck.commanders and body.replacement_row is None
+                  and review_count["original_starting_count"] < 100 and review_count["starting_count"] < 100)
+    if issues or incomplete:
+        feedback = {
+            "validated_starting_count": review_count["starting_count"],
+            "skipped_packages": report["skipped_packages"], "construction_issues": issues,
+        }
+        try:
+            revised = await runtime.codex_lobby.deck_advice(
+                prompt=prompt + "\n\nReturn a full replacement review on the original list. Fill every empty "
+                       "slot before balanced swaps. Previous validation: " + json.dumps(feedback)
+                       + "\nPrevious attempt: " + result["review"][:24000],
+                schema=schema, authorize=authorize, background=background, model_id=body.model,
+                reasoning_effort=body.reasoning_effort,
+            )
+            candidate = await asyncio.to_thread(resolve_deck_review, revised, loader, deck)
+            if build:
+                issues = commander_build_issues(candidate, target_bracket)
+                if not issues:
+                    report = candidate
+            elif candidate["validation"]["starting_count"] > review_count["starting_count"]:
+                report = candidate
+        except (ValidationError, ValueError):
+            pass
+        except HTTPException as exc:
+            if exc.status_code not in {503, 504}:
+                raise
+        await asyncio.to_thread(authorize)
+    if build:
+        if issues:
+            raise HTTPException(502, "Codex did not produce a complete deck within the requested constraints. "
+                                + issues[0])
+        report["validation"].update(built_from_commander=True, target_bracket=target_bracket)
+    return report
+
+
 def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None:
     @app.get("/api/v1/me/deck-editor/codex/jobs/active")
     async def active_codex_deck_job(
@@ -643,44 +688,10 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
             await asyncio.to_thread(authorize)
             try:
                 if purpose == "review":
-                    loader = _loader(runtime)
-                    report = await asyncio.to_thread(resolve_deck_review, result, loader, deck, body.replacement_row)
-                    review_count = report["validation"]
-                    build = commander_only_review(deck, body.replacement_row)
-                    issues = commander_build_issues(report, target_bracket) if build else []
-                    incomplete = (deck.commanders and body.replacement_row is None
-                                  and review_count["original_starting_count"] < 100 and review_count["starting_count"] < 100)
-                    if issues or incomplete:
-                        feedback = {
-                            "validated_starting_count": review_count["starting_count"],
-                            "skipped_packages": report["skipped_packages"], "construction_issues": issues,
-                        }
-                        try:
-                            revised = await runtime.codex_lobby.deck_advice(
-                                prompt=prompt + "\n\nReturn a full replacement review on the original list. Fill every empty "
-                                       "slot before balanced swaps. Previous validation: " + json.dumps(feedback)
-                                       + "\nPrevious attempt: " + result["review"][:24000],
-                                schema=schema, authorize=authorize, background=background, model_id=body.model,
-                                reasoning_effort=body.reasoning_effort,
-                            )
-                            candidate = await asyncio.to_thread(resolve_deck_review, revised, loader, deck)
-                            if build:
-                                issues = commander_build_issues(candidate, target_bracket)
-                                if not issues:
-                                    report = candidate
-                            elif candidate["validation"]["starting_count"] > review_count["starting_count"]:
-                                report = candidate
-                        except (ValidationError, ValueError):
-                            pass
-                        except HTTPException as exc:
-                            if exc.status_code not in {503, 504}:
-                                raise
-                        await asyncio.to_thread(authorize)
-                    if build:
-                        if issues:
-                            raise HTTPException(502, "Codex did not produce a complete deck within the requested constraints. "
-                                                + issues[0])
-                        report["validation"].update(built_from_commander=True, target_bracket=target_bracket)
+                    report = await _resolve_review_with_completion(
+                        runtime, body, deck, result, target_bracket=target_bracket, prompt=prompt, schema=schema,
+                        authorize=authorize, background=background,
+                    )
                     if body.review_revision:
                         saved = await asyncio.to_thread(runtime.store.save_deck_review, owner, body.review_revision, report)
                         return {**report, "saved_review": saved}
