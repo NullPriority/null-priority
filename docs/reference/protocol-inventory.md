@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "109e994ca2a16f26e31f206ebb89fd56d9a9e540e27d7dfc382bd6b7ab4e74fa"
+verified: "a4c32668706e2a5d2c5e84b9dad9a882d1c70b1b0538c5c5942cbf431b041c91"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `05a4965117bf18f8fb71aa3dd1c63ffc54eee3943298f588907b930e4faad5a4`
+Source fingerprint: `fdadcad52233691299799b01fbbc5b5f85fbfffca81564f614af86ed017f92a5`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `211`
+- HTTP operations: `212`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -153,6 +153,7 @@ Source fingerprint: `05a4965117bf18f8fb71aa3dd1c63ffc54eee3943298f588907b930e4fa
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection` | `select_revision_api_v1_me_decks__deck_id__artwork_selection_put` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection/edited-face` | `replace_selected_face_api_v1_me_decks__deck_id__artwork_selection_edited_face_put` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection/face` | `select_face_artwork_api_v1_me_decks__deck_id__artwork_selection_face_put` |
+| `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection/ready-drafts` | `apply_ready_artwork_api_v1_me_decks__deck_id__artwork_selection_ready_drafts_put` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/storage` | `review_storage_api_v1_me_decks__deck_id__artwork_storage_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/storage/archive` | `download_artwork_archive_api_v1_me_decks__deck_id__artwork_storage_archive_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/storage/candidates/{candidate}` | `keep_artwork_candidate_api_v1_me_decks__deck_id__artwork_storage_candidates__candidate__put` |

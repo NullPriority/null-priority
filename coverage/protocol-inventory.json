@@ -1356,6 +1356,17 @@
       "summary": "Select Face Artwork"
     },
     {
+      "method": "PUT",
+      "operation_id": "apply_ready_artwork_api_v1_me_decks__deck_id__artwork_selection_ready_drafts_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/selection/ready-drafts",
+      "request_schema": "#/components/schemas/ApplyReadyArtworkRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Apply Ready Artwork"
+    },
+    {
       "method": "GET",
       "operation_id": "review_storage_api_v1_me_decks__deck_id__artwork_storage_get",
       "path": "/api/v1/me/decks/{deck_id}/artwork/storage",
@@ -2943,7 +2954,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "05a4965117bf18f8fb71aa3dd1c63ffc54eee3943298f588907b930e4faad5a4",
+  "source_fingerprint": "fdadcad52233691299799b01fbbc5b5f85fbfffca81564f614af86ed017f92a5",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

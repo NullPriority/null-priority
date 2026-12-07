@@ -2,7 +2,7 @@
 title: "Architecture debt status"
 status: "generated"
 authoritative_source: "coverage/architecture-audit.json"
-verified: "3f150cbd31a667b994c664e2a0bf01cfcc5f3ab72ba5e6eea390354b0761df87"
+verified: "40dc0da9fa39177f55cde4edf6bb36c9e15fd1dd1653910033f5be6e89c5a56a"
 audience: "maintainers and rules contributors"
 maintenance: "generated"
 generated_source: "coverage/architecture-audit.json"
@@ -11,11 +11,11 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_architecture_audi
 
 # Architecture debt status
 
-Source fingerprint: `3f150cbd31a667b994c664e2a0bf01cfcc5f3ab72ba5e6eea390354b0761df87`
+Source fingerprint: `40dc0da9fa39177f55cde4edf6bb36c9e15fd1dd1653910033f5be6e89c5a56a`
 
 ## Current top-level state
 
-- Production logical lines: `644227`
+- Production logical lines: `644719`
 - Engine logical lines: `6508`
 - Direct GameState-write heuristic: `66`
 - Registered typed semantic handlers: `218`

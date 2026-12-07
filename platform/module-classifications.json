@@ -54448,6 +54448,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/codex_artwork_auth.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/codex_artwork_provider.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -54687,6 +54704,23 @@
     },
     {
       "file": "server/deck_artwork_direction_routes.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
+      "file": "server/deck_artwork_faces.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
       "allowed_dependency_layers": [
@@ -55791,5 +55825,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "ed4e14e2eb2806f66143b9cfe8198ffb70fa13e29579f3c2d5b4b880ab21a6c7"
+  "fingerprint": "8f3edec7ca06a26e5798f426eba889c43a965b5622e643388e42b2c1634b6a07"
 }
