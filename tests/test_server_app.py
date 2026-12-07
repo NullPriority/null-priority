@@ -2917,6 +2917,11 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual([], completed["validation"]["issues"])
             self.assertEqual(["Fill two open slots", swap["title"]], [item["title"] for item in completed["packages"]])
             self.assertIn("Sol Ring", completed["proposed_card_details"])
+            calls_before = len(dispatched)
+            missing_commander = self.client.post(options + "/review", headers=headers, json={**body, "entries": rows[1:]})
+            self.assertEqual(422, missing_commander.status_code, missing_commander.text)
+            self.assertIn("Select a commander", missing_commander.json()["detail"])
+            self.assertEqual(calls_before, len(dispatched))
             seed = {**body, "entries": rows[:1], "review_bracket": 2, "playstyle": "Goblin combat and recovery"}
             full = {**swap, "title": "Build the mainboard", "cuts": [],
                     "adds": [{"name": "Mountain", "quantity": 98}, {"name": "Sol Ring", "quantity": 1}]}

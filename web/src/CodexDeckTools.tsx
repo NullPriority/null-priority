@@ -94,6 +94,9 @@ export function CodexDeckTools({
   const toolsHeading = useRef<HTMLHeadingElement>(null);
   const toolsTitle = useId();
   const historyTitle = useId();
+  const commanderHint = useId();
+  const hasCommander = draft.entries.some(({ board, name }) => board === "commander" && Boolean(name.trim()));
+  const commanderOnly = hasCommander && !replacement && draft.entries.every(({ board }) => board !== "mainboard");
   const requestSnapshot = JSON.stringify([snapshot, brief.trim(), replacement?.row, reviewBracket ?? bracket, playstyle.trim()]);
   const primerCanAutoSave = Boolean(savedRevision && !primerDirty && !primerMarkdown.trim());
   const restorePrimer = useEffectEvent(async (result: GeneratedDeckPrimer, key: string | undefined, signal: AbortSignal) => {
@@ -191,7 +194,7 @@ export function CodexDeckTools({
   }
 
   async function run(purpose: DeckAdvicePurpose) {
-    if (disabled || !eligible || busy[purpose] || running.current[purpose]) return;
+    if (disabled || !eligible || busy[purpose] || running.current[purpose] || (purpose === "review" && !hasCommander)) return;
     const controller = new AbortController();
     running.current[purpose] = controller;
     setBusy((previous) => ({ ...previous, [purpose]: true }));
@@ -243,8 +246,6 @@ export function CodexDeckTools({
   const outdated = (review && review.snapshot !== requestSnapshot) || (generated && generated.snapshot !== snapshot);
   const selected = history.find(({ id }) => id === viewing) ?? history[0];
   const canGenerate = access?.review || access?.primer;
-  const commanderOnly = !replacement && draft.entries.some(({ board }) => board === "commander")
-    && draft.entries.every(({ board }) => board !== "mainboard");
   const approvals = Object.values(selected?.decisions ?? {}).filter((choice) => choice === "approved").length;
 
   async function decide(report: SavedDeckReview, index: number, choice: ReviewDecision | null) {
@@ -342,11 +343,14 @@ export function CodexDeckTools({
                   placeholder="e.g. creature combat with few tutors" onChange={(event) => setPlaystyle(event.currentTarget.value)} /></label>
               </div>
               {renderSettings("review")}
-              {commanderOnly && <p>Codex will build the mainboard around your commander and the selected playstyle.</p>}
-              <button type="button" onClick={() => void run("review")}>
-                {busy.review ? "Reviewing deck…" : replacement ? "Ask Codex for a replacement" : "Review deck with Codex"}
+              <button type="button" disabled={!hasCommander}
+                aria-describedby={!hasCommander ? commanderHint : undefined} onClick={() => void run("review")}>
+                {busy.review ? (commanderOnly ? "Building deck…" : "Reviewing deck…")
+                  : replacement ? "Ask Codex for a replacement"
+                  : commanderOnly ? "Build deck with Codex" : "Review deck with Codex"}
               </button>
-              {busy.review && <p role="status">Codex is reviewing a deck.</p>}
+              {!hasCommander && <p id={commanderHint}>Select a commander in the deck editor to continue.</p>}
+              {busy.review && <p role="status">{commanderOnly ? "Codex is building a complete deck." : "Codex is reviewing a deck."}</p>}
               {problems.review && <p role="alert" className="deck-workspace-error">{problems.review}</p>}
             </fieldset>}
             {access?.primer && <fieldset disabled={disabled || busy.primer} aria-busy={Boolean(busy.primer)}>

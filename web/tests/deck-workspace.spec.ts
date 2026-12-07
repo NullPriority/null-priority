@@ -1232,6 +1232,8 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await page.getByTestId("create-guest").click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill("Goblin march");
+  await expect(workspace.getByRole("button", { name: "Review deck with Codex", exact: true })).toBeDisabled();
+  await expect(workspace.getByText("Select a commander in the deck editor to continue.")).toBeVisible();
   await workspace.getByRole("button", { name: "Deck text or JSON" }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("1 " + commander.name + " *CMDR*");
   await workspace.getByRole("button", { name: "Review import" }).click();
@@ -1239,11 +1241,14 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await workspace.getByLabel("Target bracket").selectOption("2");
   await workspace.getByLabel("Playstyle (optional)").fill("Goblin combat and recovery");
   await expect(workspace.getByRole("button", { name: "Generate deck proposal" })).toHaveCount(0);
-  await workspace.getByRole("button", { name: "Review deck with Codex", exact: true }).click();
+  await expect(workspace.getByRole("button", { name: "Review deck with Codex", exact: true })).toHaveCount(0);
+  await workspace.getByRole("button", { name: "Build deck with Codex", exact: true }).click();
   await expect(workspace.getByRole("heading", { name: "Proposed Commander deck", exact: true })).toBeVisible();
   await expect(workspace.getByRole("region", { name: "Pinned catalog checks" })).toContainText("100 cards");
   await workspace.getByRole("button", { name: "Apply all changes", exact: true }).click();
   await expect(workspace.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toBeVisible();
+  await expect(workspace.getByRole("button", { name: "Review deck with Codex", exact: true })).toBeEnabled();
+  await expect(workspace.getByRole("button", { name: "Build deck with Codex", exact: true })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
   const reviewModel = workspace.getByRole("combobox", { name: "Review model" });

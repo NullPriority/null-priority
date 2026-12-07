@@ -595,6 +595,8 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
                     raise StoreNotFound("Saved deck not found")
                 saved_bracket = summary.get("bracket")
             deck, _ = _draft_definition(runtime, owner, body, prior=previous)
+            if purpose == "review" and not deck.commanders:
+                raise ValueError("Select a commander in the deck editor to continue.")
             matches_saved = previous is not None and deck.name == previous.name and (
                 deck.metadata.get("format") == previous.metadata.get("format")
             )

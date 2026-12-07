@@ -299,8 +299,9 @@ creates the next revision. Review tags use `archetype:<slug>` and `role:<slug>`.
 **Known combo matches** checks the starting list against a curated reference
 set and shows setup, output, and ways to finish.
 
-When the starting list contains only a commander, **Review deck with Codex**
-builds the mainboard around that commander. Enter a playstyle and target
+Select a commander to enable the Codex deck action. With only a commander in
+the starting list, the button says **Build deck with Codex** and builds the
+mainboard. Adding a mainboard card changes it to **Review deck with Codex**. Enter a playstyle and target
 bracket, or leave the playstyle blank to let Codex infer one. The proposal
 must pass catalog construction checks and the selected bracket's Game Changer
 limit before you can apply it.

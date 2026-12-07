@@ -661,8 +661,8 @@ resolved token Oracle ID. Printing lookup can be constrained to that identity.
 The saved review endpoints page through one revision's reports and record
 approve or reject decisions for its suggestions. Reviews accept an optional `review_bracket` and `playstyle`. A whole-deck
 review includes the number of open Commander slots and asks for additions
-before balanced swaps. A commander-only starting list uses the same route to
-produce a complete list. The response includes the target bracket for an
+before balanced swaps. A review request requires a selected commander. A
+commander-only starting list uses the same route to produce a complete list. The response includes the target bracket for an
 accepted full build. The server verifies construction and the Game Changer
 limit using the [published Commander bracket guidance](https://magic.wizards.com/en/formats/commander).
 Its result reports the original and proposed counts.
