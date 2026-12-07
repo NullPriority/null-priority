@@ -40294,7 +40294,7 @@
       ]
     },
     "production": {
-      "file_count": 4083,
+      "file_count": 4085,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -40627,7 +40627,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 641074,
+      "logical_lines": 641930,
       "methods": {
         "dunder": 1582,
         "private": 1447,
@@ -40888,18 +40888,18 @@
           "physical_lines": 1518
         },
         {
+          "file": "web/src/DeckArtwork.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 1437,
+          "physical_lines": 1491
+        },
+        {
           "file": "quorune/semantic_runtime/intents.py",
           "functions_and_methods": 39,
           "language": "python",
           "logical_lines": 1434,
           "physical_lines": 1598
-        },
-        {
-          "file": "web/src/DeckArtwork.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 1434,
-          "physical_lines": 1488
         },
         {
           "file": "quorune/abilities.py",
@@ -43009,6 +43009,13 @@
           "physical_lines": 439
         },
         {
+          "file": "web/src/artworkConceptDesigns.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 415,
+          "physical_lines": 417
+        },
+        {
           "file": "quorune/rules/resolution_characteristic_shapes.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -43863,6 +43870,13 @@
           "physical_lines": 350
         },
         {
+          "file": "web/src/artworkPreviewRecipes.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 310,
+          "physical_lines": 316
+        },
+        {
           "file": "quorune/compiler/entry_copy_ability_nodes.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -43994,6 +44008,13 @@
           "language": "python",
           "logical_lines": 295,
           "physical_lines": 349
+        },
+        {
+          "file": "web/src/ArtworkTemplateLab.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 295,
+          "physical_lines": 307
         },
         {
           "file": "quorune/combat_relationship_state.py",
@@ -44171,6 +44192,13 @@
           "physical_lines": 314
         },
         {
+          "file": "web/src/artworkTemplates.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 282,
+          "physical_lines": 298
+        },
+        {
           "file": "quorune/compiler/crew_nodes.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -44204,13 +44232,6 @@
           "language": "python",
           "logical_lines": 280,
           "physical_lines": 315
-        },
-        {
-          "file": "web/src/artworkTemplates.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 279,
-          "physical_lines": 294
         },
         {
           "file": "quorune/kicker.py",
@@ -45863,13 +45884,6 @@
           "language": "python",
           "logical_lines": 202,
           "physical_lines": 265
-        },
-        {
-          "file": "web/src/ArtworkTemplateLab.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 202,
-          "physical_lines": 208
         },
         {
           "file": "quorune/card_programs/modal_catalog_equivalence.py",
@@ -50107,6 +50121,13 @@
           "physical_lines": 129
         },
         {
+          "file": "web/src/artwork-theme-guide.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 117,
+          "physical_lines": 122
+        },
+        {
           "file": "web/src/nativeBrowserRules.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -51507,13 +51528,6 @@
           "physical_lines": 109
         },
         {
-          "file": "web/src/artwork-theme-guide.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 102,
-          "physical_lines": 107
-        },
-        {
           "file": "quorune/bound_declaration_model.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -52380,6 +52394,13 @@
           "language": "python",
           "logical_lines": 95,
           "physical_lines": 116
+        },
+        {
+          "file": "web/src/artworkCuratedRecipes.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 95,
+          "physical_lines": 101
         },
         {
           "file": "quorune/combat_removal.py",
@@ -54914,13 +54935,6 @@
           "language": "python",
           "logical_lines": 78,
           "physical_lines": 87
-        },
-        {
-          "file": "web/src/artworkCuratedRecipes.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 78,
-          "physical_lines": 81
         },
         {
           "file": "quorune/banding_model.py",
@@ -69645,7 +69659,7 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 730939,
+      "physical_lines": 731813,
       "python_file_count": 3887,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -69664,7 +69678,7 @@
         ]
       },
       "top_level_functions": 21192,
-      "web_file_count": 196
+      "web_file_count": 198
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -125686,7 +125700,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "338531603c354be35200c35a71d751e673f7adb4b87a0a8aef7dd8519b8353b5",
+      "fingerprint": "f9ce3837fc7cb5aeb9b8be2334f967abb91f95835c9a46472e64245ea5159261",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
