@@ -114,9 +114,15 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("bare-inscription");
   await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption("all");
 
-  await studio.getByRole("button", { name: "Print and optics", exact: true }).click();
-  const conceptShelf = studio.getByLabel("Print and optics recipes");
-  await expect(conceptShelf.locator("figure")).toHaveCount(9);
+  const collections = studio.getByRole("combobox", { name: "Preview collection", exact: true });
+  await collections.selectOption("All templates");
+  const gallery = studio.getByLabel("All templates card previews");
+  await expect(gallery.getByRole("img")).toHaveCount(100);
+  expect(await gallery.getByRole("img").evaluateAll(images =>
+    new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(100);
+  await collections.selectOption("Print and optics");
+  const conceptShelf = studio.getByLabel("Print and optics card previews");
+  await expect(conceptShelf.getByRole("img")).toHaveCount(9);
   await conceptShelf.hover();
   await page.mouse.wheel(0, 325);
   await expect.poll(() => conceptShelf.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
@@ -144,7 +150,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   expect(generationRequests).toHaveLength(0);
 
   await search.clear();
-  await studio.getByRole("button", { name: "Material studies", exact: true }).click();
+  await collections.selectOption("Material studies");
   const previewShelf = studio.getByLabel("Material studies card previews");
   await previewShelf.hover();
   await page.mouse.wheel(0, 250);

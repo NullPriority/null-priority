@@ -5,26 +5,24 @@ import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
 
 import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
 
-import { artworkDesignCollections, artworkDesignRecipes, artworkPreviewCollections } from "./artworkPreviewRecipes";
-
 const previewImages = import.meta.glob<string>("./assets/artwork-recipe-previews/*.webp", {
   eager: true, query: "?url", import: "default",
 });
-const galleryCollections = [...artworkDesignCollections, "Thalia studies"] as const;
+const galleryCollections = ["All templates", ...recipeFamilies, "Thalia studies"] as const;
 
 const thaliaSource = "/api/v1/cards/9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee/image?size=normal&edition=dka&collector=24&language=en";
-const examples = [
-  { title: "Warden of the Moon Gate", caption: "Rules and lore printed directly on the painted reflection.", image: new URL("./assets/thalia-moon-gate.webp", import.meta.url).href },
-  { title: "Cathedral oil", caption: "Directional candlelight and a carved brass frame.", image: new URL("./assets/thalia-cathedral-oil.webp", import.meta.url).href },
-  { title: "Ink and ember", caption: "Flat ink contours and a bold printed rail.", image: new URL("./assets/thalia-ink-and-ember.webp", import.meta.url).href },
-  { title: "Stained glass dawn", caption: "Transmitted color through leaded panes.", image: new URL("./assets/thalia-stained-glass-dawn.webp", import.meta.url).href },
-  { title: "Blackwood engraving", caption: "Carved silhouettes with two printing inks.", image: new URL("./assets/thalia-blackwood.webp", import.meta.url).href },
-  { title: "Cobalt porcelain", caption: "Ivory relief with cobalt glaze in the recesses.", image: new URL("./assets/thalia-porcelain.webp", import.meta.url).href },
-  { title: "Paper shadowbox", caption: "Cut-paper depth and a shallow fiber bevel.", image: new URL("./assets/thalia-paper-cut.webp", import.meta.url).href },
-  { title: "Meadow field journal", caption: "Borderless watercolor with quiet reading areas.", image: new URL("./assets/thalia-meadow-wash.webp", import.meta.url).href },
-  { title: "The storm archivist", caption: "Ink over watercolor with a sword crossing the rail.", image: new URL("./assets/thalia-storm-archivist.webp", import.meta.url).href },
-  { title: "Brass gatewarden", caption: "A full-frame portrait with a forward rapier.", image: new URL("./assets/thalia-aster-vale.webp", import.meta.url).href },
-];
+const thaliaStudyCaptions = new Map([
+  ["cathedral-oil", "Directional candlelight and a carved brass frame."],
+  ["meadow-field-journal", "Borderless watercolor with quiet reading areas."],
+  ["warden-of-the-moon-gate", "Rules and lore printed directly on the painted reflection."],
+  ["blackwood-engraving", "Carved silhouettes with two printing inks."],
+  ["stained-glass-dawn", "Transmitted color through leaded panes."],
+  ["cobalt-porcelain", "Ivory relief with cobalt glaze in the recesses."],
+  ["paper-shadowbox", "Cut-paper depth and a shallow fiber bevel."],
+  ["ink-and-ember", "Flat ink contours and a bold printed rail."],
+  ["the-storm-archivist", "Ink over watercolor with a sword crossing the rail."],
+  ["brass-gatewarden", "A full-frame portrait with a forward rapier."],
+]);
 const conciseDescriptions: Record<string, string> = {
   "sword-weave": "Thread an existing blade or continuous contour through the frame.",
   "smoked-glass": "Dark translucent rules surface with light ink.",
@@ -46,7 +44,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   const [family, setFamily] = useState<RecipeFamily | "all">("all");
   const [recipeQuery, setRecipeQuery] = useState("");
   const [loadedRecipe, setLoadedRecipe] = useState("");
-  const [gallery, setGallery] = useState<typeof galleryCollections[number]>(galleryCollections[0]);
+  const [gallery, setGallery] = useState<typeof galleryCollections[number]>("Material studies");
   const builder = useRef<HTMLFieldSetElement>(null);
   const previewShelf = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<RecipeFocus>("character");
@@ -70,12 +68,9 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   const matchingPresets = selectableArtworkRecipes.filter(preset => (family === "all" || preset.family === family)
     && recipeTerms.every(term => preset.searchText.includes(term)));
   const legacyGallery = gallery === "Thalia studies";
-  const hasGalleryImages = legacyGallery || artworkPreviewCollections.some(collection => collection === gallery);
-  const galleryExamples = legacyGallery ? examples.map(example => ({ ...example, card: "Thalia, Guardian of Thraben" }))
-    : artworkDesignRecipes.filter(preset => preset.family === gallery).map(preset => ({
-      title: preset.name, caption: preset.caption, card: preset.card,
-      image: previewImages["./assets/artwork-recipe-previews/" + preset.id + ".webp"],
-    }));
+  const galleryPresets = legacyGallery
+    ? [...thaliaStudyCaptions.keys()].flatMap(id => selectableArtworkRecipes.filter(preset => preset.id === id))
+    : selectableArtworkRecipes.filter(preset => gallery === "All templates" || preset.family === gallery);
 
   useEffect(() => {
     const shelf = previewShelf.current;
@@ -156,31 +151,34 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
       </div>
       {recipeSearch && <p role="status">{matchingPresets.length} matching {matchingPresets.length === 1 ? "recipe" : "recipes"}</p>}
     </fieldset>
-    <div className="deck-artwork-actions artwork-gallery-collections" aria-label="Preview collection">
-      {galleryCollections.map(collection => <button key={collection} type="button" className="secondary-button"
-        aria-pressed={gallery === collection} onClick={() => setGallery(collection)}>{collection}</button>)}
-    </div>
+    <label className="artwork-gallery-collection">Preview collection
+      <select value={gallery} onChange={event => setGallery(event.currentTarget.value as typeof galleryCollections[number])}>
+        {galleryCollections.map(collection => <option key={collection}>{collection}</option>)}
+      </select>
+    </label>
     <div className="artwork-gallery-heading">
       <h4>{legacyGallery ? "One card, ten directions" : gallery}</h4>
       <p>Use a recipe to load its ingredients, then adjust them before generating a draft.</p>
     </div>
-    <div ref={previewShelf} className={"artwork-recipe-gallery" + (hasGalleryImages ? "" : " artwork-recipe-gallery--concepts")}
-      aria-label={legacyGallery ? "Thalia source and generated cards" : gallery + (hasGalleryImages ? " card previews" : " recipes")}
+    <div ref={previewShelf} className="artwork-recipe-gallery"
+      aria-label={legacyGallery ? "Thalia source and generated cards" : gallery + " card previews"}
       tabIndex={0}>
       {legacyGallery && <figure>
         <a href={thaliaSource} target="_blank" rel="noreferrer"><img src={thaliaSource} loading="lazy"
           alt="Dark Ascension printing of Thalia, Guardian of Thraben" /></a>
         <figcaption><strong>Source printing</strong><small>Dark Ascension</small></figcaption>
       </figure>}
-      {galleryExamples.map(example => <figure key={example.title}>
-        {example.image && <a href={example.image} target="_blank" rel="noreferrer"><img src={example.image} loading="lazy"
-          alt={example.card + " rendered as " + example.title} /></a>}
-        <figcaption><strong>{example.title}</strong><small>{example.caption}
-          {!example.image && <span>Try on {example.card}</span>}</small>
-          <button type="button" className="secondary-button" disabled={disabled}
-            onClick={() => loadPreset(example.title, true)}>Use recipe</button>
-        </figcaption>
-      </figure>)}
+      {galleryPresets.map(preset => {
+        const image = previewImages["./assets/artwork-recipe-previews/" + preset.id + ".webp"];
+        return <figure key={preset.id}>
+          <a href={image} target="_blank" rel="noreferrer"><img src={image} loading="lazy"
+            alt={preset.card + " rendered as " + preset.name} /></a>
+          <figcaption><strong>{preset.name}</strong><small>{preset.caption ?? thaliaStudyCaptions.get(preset.id) ?? preset.card}</small>
+            <button type="button" className="secondary-button" disabled={disabled}
+              onClick={() => loadPreset(preset.name, true)}>Use recipe</button>
+          </figcaption>
+        </figure>;
+      })}
     </div>
     <fieldset disabled={disabled} className="artwork-prompt-combine" ref={builder} tabIndex={-1}>
       <legend>Build a recipe</legend>

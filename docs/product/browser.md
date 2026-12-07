@@ -323,8 +323,9 @@ The optional alternate title leaves the original name on the card. Flavor
 text is a separate, optional paragraph after the rules.
 
 In **Template library**, search the starting templates by name, example card,
-or ingredient, or browse the collections. Hover over a collection shelf and
-scroll to move sideways through its cards. Select a template or click
+or ingredient. Choose **All templates** under **Preview collection** to browse
+the complete image gallery. Hover over a collection shelf and scroll to move
+sideways through its cards. Select a template or click
 **Use recipe** on a collection card to fill the recipe form for the current card. Tweak
 the ingredient pickers and effect settings before generating. Pin any direction
 to keep it while remixing. Blend a secondary style into the background,

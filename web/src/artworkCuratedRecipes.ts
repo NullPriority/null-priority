@@ -86,6 +86,32 @@ const originalRecipes = originalRecipeFamilies.flatMap(family => designs[family]
 export const normalizeRecipeSearch = (text: string) =>
   text.normalize("NFKD").replace(/\p{Mark}/gu, "").toLocaleLowerCase();
 
+const exampleCards: Record<string, string> = {
+  "moonlit-storybook": "Vivi Ornitier",
+  "winter-air": "Island",
+  "dawn-through-the-vines": "Forest",
+  "a-spell-in-two-inks": "Lightning Bolt",
+  "indigo-edition": "Counterspell",
+  "burnished-copper-plate": "Arcane Signet",
+  "folio-at-first-light": "Plains",
+  "irises-in-leaded-glass": "Forest",
+  "hammered-black-silver": "Shivan Dragon",
+  "porcelain-reflection": "Opt",
+  "cut-paper-night-garden": "Swamp",
+  "midnight-chase": "Lightning Bolt",
+  "twilight-signplate": "Arcane Signet",
+  "chrome-arcade": "Vivi Ornitier",
+  "postcard-from-the-coast": "Island",
+  "split-color-study": "Veyran, Voice of Duality",
+  "the-river-breaks-out": "Island",
+  "crimson-cord": "Vivi Ornitier",
+  "beams-through-obsidian": "Lightning Bolt",
+  "hidden-branch": "Forest",
+  "the-split-prism": "Opt",
+  "borderless-landscape": "Flooded Strand",
+  "spell-in-two-inks": "Counterspell",
+};
+
 const ingredientTitles = new Map(artworkTemplates.map(ingredient => [ingredient.id, ingredient.title]));
 export const selectableArtworkRecipes = [
   ...artworkDesignRecipes,
@@ -94,8 +120,10 @@ export const selectableArtworkRecipes = [
     name: title, family, recipe: { choices, override: "" } satisfies ArtworkRecipe,
   })),
 ].map(preset => {
+  const id = "id" in preset ? preset.id : normalizeRecipeSearch(preset.name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const card = "card" in preset ? preset.card : exampleCards[id] ?? "Thalia, Guardian of Thraben";
   const ingredientIds = [...Object.values(preset.recipe.choices), ...artworkEffects(preset.recipe).map(effect => effect.id)];
-  const searchText = normalizeRecipeSearch([preset.name, preset.family, "card" in preset ? preset.card : "",
-    ...ingredientIds.map(id => ingredientTitles.get(id))].join(" "));
-  return { ...preset, searchText };
+  const searchText = normalizeRecipeSearch([preset.name, preset.family, card,
+    ...ingredientIds.map(ingredientId => ingredientTitles.get(ingredientId))].join(" "));
+  return { ...preset, id, card, caption: "caption" in preset ? preset.caption : undefined, searchText };
 });

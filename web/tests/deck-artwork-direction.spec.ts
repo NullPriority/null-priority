@@ -33,7 +33,7 @@ test("saves and reloads editable deck direction and a private reference without 
   }
   await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   const templates = artwork.getByRole("region", { name: "Template library" });
-  await templates.getByRole("button", { name: "Thalia studies", exact: true }).click();
+  await templates.getByRole("combobox", { name: "Preview collection", exact: true }).selectOption("Thalia studies");
   await expect(templates.getByRole("heading", { name: "One card, ten directions" })).toBeVisible();
   const samples = artwork.getByLabel("Thalia source and generated cards");
   await expect(samples.getByRole("img")).toHaveCount(11);
