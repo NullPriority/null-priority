@@ -810,6 +810,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
 
         database = self.root / "artwork.sqlite3"
         store = ArtworkStore(database)
+        DeckArtworkBatches(store)
         deck = ArtworkDeck("owner", "deck", "f" * 64)
         oracle = "a" * 36
         digest = "1" * 64
