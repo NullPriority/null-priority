@@ -44,6 +44,8 @@ type CardWork = { recipe?: ArtworkRecipe; preset?: string; job?: Job; basePrinti
 type LocalWork = { selected: string; height: number; cards: Record<string, CardWork> };
 type Portrait = { png: string; card: ArtworkFace; image_sha256: string; frame?: ArtworkFrameSpec; crop?: ArtworkCrop };
 type AppliedPreview = { key: string; revision: string; url: string; portrait: Portrait; refreshing: boolean };
+type AppliedDraft = { candidate: string; oracle: string; face: number };
+type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; manual_review: number };
 type Props = {
   path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string) => void;
@@ -79,12 +81,13 @@ function updateJob(job: Job, next: ArtworkGenerationStatus): Job {
 }
 
 function currentArtworkPath(path: string, revision: ArtworkRevision | undefined, face: WorkFace | undefined): string | undefined {
-  if (revision && face && revision.faces.some(row => row.oracle === face.oracle && row.face === face.index)) {
-    return path + selectedImage(revision.id, face.oracle, face.index);
-  }
+  if (!revision || !face) return undefined;
+  const selected = revision.faces.find(row => row.oracle === face.oracle && row.face === face.index)
+    ?? (face.card.shared_print ? revision.faces.find(row => row.oracle === face.oracle) : undefined);
+  return selected ? path + selectedImage(revision.id, selected.oracle, selected.face) : undefined;
 }
 
-function usePortrait(url: string | undefined, known?: Portrait) {
+function usePortrait(url: string | undefined, known?: Portrait, previousSource?: string) {
   const [record, setRecord] = useState<{ url: string; portrait?: Portrait }>();
   useEffect(() => {
     if (!url) return;
@@ -99,7 +102,8 @@ function usePortrait(url: string | undefined, known?: Portrait) {
     }).catch(() => { if (!controller.signal.aborted) setRecord({ url }); });
     return () => controller.abort();
   }, [url, known]);
-  return known && url ? { url, portrait: known } : record?.url === url ? record : undefined;
+  if (known && url) return { url, portrait: known };
+  if (record?.url === url || (previousSource && record?.url === previousSource)) return record;
 }
 
 function PortraitImage({ portrait }: { portrait: Portrait }) {
@@ -107,7 +111,9 @@ function PortraitImage({ portrait }: { portrait: Portrait }) {
     src={"data:image/png;base64," + portrait.png} />;
 }
 
-function RailFaceImage({ face, source, printing, known }: { face: WorkFace; source?: string; printing?: DeckPrinting; known?: Portrait }) {
+function RailFaceImage({ face, source, printing, known, previousSource }: {
+  face: WorkFace; source?: string; printing?: DeckPrinting; known?: Portrait; previousSource?: string;
+}) {
   const tile = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -121,7 +127,7 @@ function RailFaceImage({ face, source, printing, known }: { face: WorkFace; sour
     observer.observe(tile.current);
     return () => observer.disconnect();
   }, [visible]);
-  const image = usePortrait(visible || known ? source : undefined, known);
+  const image = usePortrait(visible || known ? source : undefined, known, previousSource);
   const original = studioPrintingSource(face.name, face.oracle, face.index, printing ?? face.card.printing);
   return <div className="workbench-card-image" ref={tile}>
     {image?.portrait ? <PortraitImage portrait={image.portrait} />
@@ -179,6 +185,8 @@ export function ArtworkRailWorkbench({
   const [cardOrder, setCardOrder] = useState<CardOrder>("default");
   const [saving, setSaving] = useState("");
   const [appliedPreview, setAppliedPreview] = useState<AppliedPreview>();
+  const [bulkPreview, setBulkPreview] = useState<{ revision: string; candidates: Map<string, string>; refreshing: boolean }>();
+  const [bulkNotice, setBulkNotice] = useState("");
   const [reviewKey, setReviewKey] = useState("");
   const [printingKey, setPrintingKey] = useState("");
   const printingOpener = useRef<HTMLButtonElement>(null);
@@ -223,6 +231,19 @@ export function ArtworkRailWorkbench({
   const activeJobs = jobs.filter(({ job }) => isPending(job)).length;
   const limit = workspace.parallel_artwork_limit === undefined ? 5 : workspace.parallel_artwork_limit;
   const revisions = workspace.revisions.find(row => row.id === workspace.selected_revision);
+  function railPriority(face: WorkFace): number {
+    const job = cardJob(face.key);
+    if (isPending(job)) return 3;
+    if (job?.status === "ready" && !job.applied) return 2;
+    return currentArtworkPath(path, revisions, face) ? 1 : 0;
+  }
+  const sharedTiles = new Map<string, WorkFace>();
+  for (const face of faces) {
+    if (!face.card.shared_print) continue;
+    const chosen = sharedTiles.get(face.oracle);
+    if (!chosen || railPriority(face) > railPriority(chosen)) sharedTiles.set(face.oracle, face);
+  }
+  const railFaces = faces.filter(face => !face.card.shared_print || sharedTiles.get(face.oracle) === face);
   const reviewFace = facesByKey.get(reviewKey);
   const printingFace = facesByKey.get(printingKey);
   const reviewJob = reviewFace ? work.cards[reviewFace.key]?.job : undefined;
@@ -373,9 +394,9 @@ export function ArtworkRailWorkbench({
   }
 
   function generateAll() {
-    const input = faces.flatMap(face => {
+    const input = railFaces.flatMap(face => {
       const source = artworkInputPrinting(cache.current.cards[face.key]?.basePrinting);
-      return source ? [{ oracle: face.oracle, face: face.index, source_printing: source }] : [];
+      return source ? [{ oracle: face.oracle, face: face.card.shared_print ? 0 : face.index, source_printing: source }] : [];
     });
     void onGenerateAll(selectedBrief, settings?.preset ?? "Studio recipe", input);
   }
@@ -443,10 +464,54 @@ export function ArtworkRailWorkbench({
     } finally { setSaving(""); }
   }
 
+  const readyDrafts = railFaces.flatMap(face => {
+    const job = cardJob(face.key);
+    if (job?.status !== "ready" || job.applied || bulkPreview?.candidates.get(face.key) === job.id) return [];
+    const candidate = candidateRows.find(row => row.id === job.id && row.status === "ready" &&
+      row.kind === "full_card" && !row.is_selected && !row.overart_blank && !row.overart_source);
+    return candidate ? [{ candidate: candidate.id, attempt: candidate.attempt }] : [];
+  });
+
+  async function applyAll() {
+    if (!readyDrafts.length || saving) return;
+    setSaving("all");
+    setProblem("");
+    setBulkNotice("");
+    try {
+      const result = await request<BulkArtworkResult>(path + "/selection/ready-drafts", {
+        method: "PUT", body: JSON.stringify({
+          deck_revision: workspace.deck_revision, source: workspace.selected_revision, candidates: readyDrafts,
+        }),
+      });
+      const count = result.applied.length;
+      setBulkNotice([
+        count ? `Applied ${count} ${count === 1 ? "draft" : "drafts"}.` : "No drafts were applied.",
+        result.manual_review ? `${result.manual_review} still ${result.manual_review === 1 ? "needs" : "need"} manual review.` : "",
+      ].filter(Boolean).join(" "));
+      if (!result.revision || !count) return;
+      const candidates = new Map(result.applied.map(row => [row.oracle + "/" + row.face, row.candidate]));
+      const applied = { revision: result.revision, candidates, refreshing: true };
+      setBulkPreview(applied);
+      update(old => ({
+        ...old, cards: Object.fromEntries(Object.entries(old.cards).map(([key, card]) => [
+          key, card.job && candidates.get(key) === card.job.id ? { ...card, job: { ...card.job, applied: true } } : card,
+        ])),
+      }));
+      try {
+        await refresh();
+        setBulkPreview(previous => previous === applied ? { ...applied, refreshing: false } : previous);
+      } catch {
+        // The new revision already exists. Keep displaying its applied drafts until the workspace reloads.
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The drafts could not be applied.");
+    } finally { setSaving(""); }
+  }
+
   const query = search.trim().toLocaleLowerCase();
-  const shown = faces.filter(face => (!boardFilter || face.boards.includes(boardFilter))
+  const shown = railFaces.filter(face => (!boardFilter || face.boards.includes(boardFilter))
     && (!typeFilter || face.types.includes(typeFilter))
-    && (face.name + " " + (face.card.type_lines?.[face.index] ?? "")).toLocaleLowerCase().includes(query))
+    && ((face.card.shared_print ? face.card.name : face.name) + " " + (face.card.type_lines?.[face.index] ?? "")).toLocaleLowerCase().includes(query))
     .sort((a, b) => orderFaces(a, b, cardOrder));
   const availableTypes = deckCardTypes.filter(type => faces.some(face => face.types.includes(type)));
   return <div className="artwork-rail-workbench">
@@ -475,30 +540,37 @@ export function ArtworkRailWorkbench({
       {limit !== null && activeJobs >= limit && <p role="status">All {limit} pending render slots are in use.</p>}
       <div className="workbench-card-rail" ref={rail} tabIndex={0} style={{ "--workbench-art-height": work.height + "px" } as CSSProperties}>
         {shown.map(face => {
+          const title = face.card.shared_print ? face.card.name : face.name;
           const job = cardJob(face.key);
           const appliedSource = currentArtworkPath(path, revisions, face);
           const basePrinting = work.cards[face.key]?.basePrinting;
-          const draft = job?.status === "ready" && !job.applied ? path + "/candidates/" + job.id + "/image" : undefined;
           const confirmed = appliedPreview?.key === face.key
             && (appliedPreview.refreshing || appliedPreview.revision === revisions?.id) ? appliedPreview : undefined;
-          const source = draft ?? confirmed?.url ?? appliedSource;
+          const bulkCandidate = bulkPreview && (bulkPreview.refreshing || bulkPreview.revision === revisions?.id)
+            ? bulkPreview.candidates.get(face.key) : undefined;
+          const draft = job?.status === "ready" && !job.applied && job.id !== bulkCandidate
+            ? path + "/candidates/" + job.id + "/image" : undefined;
+          const bulkSource = bulkPreview && bulkCandidate ? path + selectedImage(bulkPreview.revision, face.oracle, face.index) : undefined;
+          const previousSource = !draft && bulkCandidate ? path + "/candidates/" + bulkCandidate + "/image" : undefined;
+          const source = draft ?? bulkSource ?? confirmed?.url ?? appliedSource;
           const canGenerate = readyToRender && Boolean(settings?.recipe)
             && !isPending(job) && (limit === null || activeJobs < limit);
           return <article key={face.key} className="workbench-card-tile" data-selected={focused?.key === face.key}>
             <button type="button" className="workbench-card-select workbench-printing-trigger"
               onClick={event => canChooseInput ? openPrinting(face, event.currentTarget) : choose(face.key)}
-              aria-label={(canChooseInput ? "Choose base printing for " : "Open ") + face.name} aria-haspopup={canChooseInput ? "dialog" : undefined}>
-              <RailFaceImage face={face} source={source} printing={basePrinting} known={draft ? undefined : confirmed?.portrait} />
+              aria-label={(canChooseInput ? "Choose base printing for " : "Open ") + title} aria-haspopup={canChooseInput ? "dialog" : undefined}>
+              <RailFaceImage face={face} source={source} printing={basePrinting} previousSource={previousSource}
+                known={draft || bulkSource ? undefined : confirmed?.portrait} />
             </button>
             <button type="button" className="workbench-card-select" onClick={() => choose(face.key)}
-              aria-label={"Select " + face.name} aria-pressed={focused?.key === face.key}><strong>{face.name}</strong></button>
+              aria-label={"Select " + title} aria-pressed={focused?.key === face.key}><strong>{title}</strong></button>
             <div className="workbench-card-actions">
-              {job?.status === "ready" && !job.applied && <button type="button" onClick={() => review(face.key)}
-                aria-label={"Review and apply " + face.name}>Review &amp; apply</button>}
+              {draft && <button type="button" onClick={() => review(face.key)}
+                aria-label={"Review and apply " + title}>Review &amp; apply</button>}
               <button type="button" className="secondary-button" disabled={!canGenerate} onClick={() => generate(face)}
-                aria-label={"Generate " + face.name}>{isPending(job) ? job?.phase === "rendering" ? "Rendering…" : "Queued…" : job?.status === "failed" ? "Try again"
+                aria-label={"Generate " + title}>{isPending(job) ? job?.phase === "rendering" ? "Rendering…" : "Queued…" : job?.status === "failed" ? "Try again"
                   : job?.status === "ready" ? "Generate again" : "Generate"}</button>
-              <span>{draft ? "Draft" : appliedSource || confirmed ? "Applied" : work.cards[face.key]?.preset ?? ""}</span>
+              <span>{draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied" : work.cards[face.key]?.preset ?? ""}</span>
             </div>
             {basePrinting && <small className="workbench-input-label">Input · {printingLabel({ printing: basePrinting })}</small>}
           </article>;
@@ -521,8 +593,12 @@ export function ArtworkRailWorkbench({
           onClick={generateAll}>
           Generate all
         </button>
-        <span>Queue the selected recipe for deck faces that don’t already use it.</span>
+        <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)} onClick={applyAll}>
+          {saving === "all" ? "Applying drafts…" : "Apply all"}
+        </button>
+        <span>Apply verified drafts together. Flagged drafts stay available for review.</span>
       </div>
+      {bulkNotice && <p role="status">{bulkNotice}</p>}
       {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
     </section>}
     <RenderList jobs={jobs} review={review} />

@@ -127,6 +127,65 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertIsNone(needed)
         self.assertFalse(library.queue_status(deck)["active"])
 
+    def test_apply_all_keeps_manual_reviews_and_selects_a_single_private_revision(self):
+        from server.deck_artwork_media import portrait_face_digest
+        from quorune.carddb import PrintedCardFace
+
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artwork apply all fixture")
+        _, stranger = store.create_guest("Unrelated artwork guest")
+        names = ("Forest", "Mountain", "Valakut Awakening // Valakut Stoneforge", "Swamp")
+        deck = DeckDefinition("Batch approval", [DeckEntry(name) for name in names], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3")
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        endpoint = f"/api/v1/me/decks/{saved['id']}/artwork"
+
+        def draft(name, warning=False):
+            card = catalog.lookup(name, fuzzy=False)
+            fields = client.get(f"{endpoint}/faces/{card.oracle_id}/0", headers=auth).json()["card"]
+            face = PrintedCardFace.from_view(fields)
+            digest = portrait_face_digest(card.oracle_id, face)
+            candidate, attempt, *_ = artwork.begin_generation(
+                key, card.oracle_id, 0, "", presentation=ArtworkPresentation("full_card", digest, None),
+                art_direction="Blue geometric fixture",
+            )
+            artwork.finish_generation(key, candidate, attempt, _GENERATED, text_check_warning=warning)
+            return card.oracle_id, candidate, attempt
+
+        ordinary, warned, manual, existing = (draft(name, warning=(name == "Mountain")) for name in names)
+        original_image = artwork.image(key, existing[1])
+        artwork.review(key, existing[1], True, presentation_review=(original_image.asset, original_image.presentation.face_digest, None))
+        prior = artwork.create_revision(key, "Original selection", [existing[1]])
+        artwork.select_revision(key, prior)
+        body = {"deck_revision": key.digest, "source": prior,
+                "candidates": [{"candidate": item[1], "attempt": item[2]} for item in (ordinary, warned, manual)]}
+        path = endpoint + "/selection/ready-drafts"
+        self.assertEqual(404, client.put(path, headers={"Authorization": f"Bearer {stranger}"}, json=body).status_code)
+        outdated = {**body, "candidates": [{**body["candidates"][0], "attempt": ordinary[2] + 1}]}
+        self.assertEqual(409, client.put(path, headers=auth, json=outdated).status_code)
+        self.assertEqual(prior, artwork.read(key)["selected_revision"])
+
+        result = client.put(path, headers=auth, json=body)
+        self.assertEqual(200, result.status_code, result.text)
+        payload = result.json()
+        self.assertEqual([{"candidate": ordinary[1], "oracle": ordinary[0], "face": 0}], payload["applied"])
+        self.assertEqual(2, payload["manual_review"])
+        workspace = client.get(endpoint, headers=auth).json()
+        self.assertEqual(payload["revision"], workspace["selected_revision"])
+        self.assertIsNone(workspace["publication"]["shared_revision"])
+        selected = next(row for row in workspace["revisions"] if row["id"] == payload["revision"])
+        self.assertEqual({ordinary[0], existing[0]}, {row["oracle"] for row in selected["faces"]})
+        self.assertEqual({ordinary[1], existing[1]}, {row["id"] for row in workspace["candidates"] if row["approved"]})
+        self.assertEqual(409, client.put(path, headers=auth, json=body).status_code)
+
     def test_deck_recipe_uses_all_configured_render_workers(self):
         catalog_path = self.root / "cards.sqlite3"
         build_fixture_database([_FIXTURE], catalog_path)

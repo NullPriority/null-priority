@@ -4,7 +4,7 @@ import asyncio
 import base64
 import binascii
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
 import logging
@@ -31,6 +31,7 @@ from .artwork_recipe_library import ArtworkRecipeLibrary, IngredientRequest, Rec
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection, StudioFocus, studio_edit_direction
 from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, render_layered_card, revise_studio_layers
+from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkConflict, ArtworkDeck, ArtworkImage,
     ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStore, checked_theme_brief,
@@ -50,8 +51,8 @@ from .deck_artwork_publication import (
 )
 from .deck_tokens import saved_deck_artwork_faces
 from .overart_template import amber_overart_template
-from .permissions import has_permission, require_live_permission
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .permissions import has_permission
+from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreNotFound
 
 
@@ -62,33 +63,12 @@ _THEME_BRIEF = Annotated[str, StringConstraints(strip_whitespace=True, max_lengt
 _THEME_REFERENCE = Annotated[str, StringConstraints(strip_whitespace=True, max_length=ARTWORK_REFERENCE_LIMIT)]
 _MAX_BASE64 = ((MAX_ARTWORK_BYTES + 2) // 3) * 4
 _MAX_IMPORT_REQUEST = _MAX_BASE64 + 1024
-_PAIRING_CODE = r"[A-Za-z0-9_-]{32,128}"
 
 
 class ArtworkProvider(Protocol):
     def generate(self, *, theme: str, subject: str, reference: str = "") -> bytes:
         """Return original PNG art using only the approved prompt text."""
         ...
-
-
-@dataclass(frozen=True, slots=True)
-class CodexArtworkPairing:
-    key: bytes = field(repr=False)
-
-    @classmethod
-    def from_file(cls, path: Path) -> CodexArtworkPairing:
-        try:
-            if not path.is_file():
-                raise ValueError
-            with path.open("rb") as source:
-                raw = source.read(131)
-            code = raw.rstrip(b"\r\n").decode("ascii")
-            if len(raw) > 130 or not re.fullmatch(_PAIRING_CODE, code):
-                raise ValueError
-        except (OSError, ValueError):
-            raise ValueError("QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE must contain a valid pairing code.") from None
-        return cls(sha256(code.encode("ascii")).digest())
-
 
 
 class ArtworkRuntime(RequestRuntime, Protocol):
@@ -315,6 +295,16 @@ class SelectFaceArtworkRequest(FaceRequest):
     candidate: _ID | None
 
 
+class ReadyArtworkDraft(StrictModel):
+    candidate: _ID
+    attempt: int = Field(ge=1, strict=True)
+
+
+class ApplyReadyArtworkRequest(RevisionCheck):
+    source: _ID | None
+    candidates: list[ReadyArtworkDraft] = Field(min_length=1, max_length=512)
+
+
 class SelectRevisionRequest(RevisionCheck):
     revision: _ID | None
 
@@ -362,6 +352,8 @@ class OwnedArtworkDeck:
             card["boards"] = list(dict.fromkeys(entry.board for entry in entries))
             card["mana_value"] = self.cards.by_oracle_id(card["oracle"]).mana_value
             card["layout_names"] = [face["layout_name"] for face in faces]
+            if faces and faces[0]["shared_print"]:
+                card["shared_print"] = True
             if card["name"] in commander_names or any(entry.board == "commander" for entry in entries):
                 card["commander"] = True
         return choices
@@ -449,22 +441,6 @@ def _reviewed_exact_symbols(body: ReviewRequest, face: PrintedCardFace) -> bool:
 
 def _private(payload: dict, *, status: int = 200) -> JSONResponse:
     return JSONResponse(payload, status_code=status, headers={"Cache-Control": "private, no-store"})
-
-
-def _codex_authorizer(
-    request: Request, owner: str, pairing: CodexArtworkPairing | None,
-) -> Callable[[], None]:
-    store = _runtime(request).store
-    token = _bearer(request) or ""
-
-    def authorize() -> None:
-        if pairing is not None:
-            if not pairing.key:
-                raise HTTPException(503, "Codex artwork is unavailable.")
-            require_live_permission(store, owner, token, "deck.codex_artwork")
-
-    authorize()
-    return authorize
 
 
 def _register_batch_routes(
@@ -795,9 +771,18 @@ def _register_recipe_generation_routes(
         if body.selected_recipe is None and assignment and assignment["sample"]:
             oracle, face, _ = store.candidate_presentation(owned.key, assignment["sample"])
             approved.add((oracle, face))
-        faces = [(choice["oracle"], index) for choice in owned.face_choices() for index in range(len(choice["faces"]))
-                 if (choice["oracle"], index) not in approved
-                 and recipe_matches(body.scope, _face_fields(owned.cards, choice["oracle"], index)["type_line"])]
+        faces = []
+        shared_prints = set()
+        for choice in owned.face_choices():
+            oracle = choice["oracle"]
+            for index in range(len(choice["faces"])):
+                fields = _face_fields(owned.cards, oracle, index)
+                if (oracle, index) in approved or not recipe_matches(body.scope, fields["type_line"]):
+                    continue
+                faces.append((oracle, index))
+                if body.selected_recipe is not None and fields["shared_print"]:
+                    shared_prints.add(oracle)
+                    break
         brief = _theme_brief(body.selected_recipe) if body.selected_recipe is not None else None
         if brief == "":
             raise ArtworkConflict("Choose a recipe before generating drafts.")
@@ -808,7 +793,8 @@ def _register_recipe_generation_routes(
             if key not in included or key in sources:
                 raise ArtworkConflict("Choose one base printing for each face in this run.")
             sources[key] = _source_printing(source.source_printing)
-        run, lease = library.queue(owned.key, body.scope, faces, selected_recipe=brief, source_printings=sources)
+        run, lease = library.queue(owned.key, body.scope, faces, selected_recipe=brief,
+                                   source_printings=sources, shared_prints=shared_prints)
         if lease is None:
             return _private({"run": library.queue_status(owned.key)}, status=202)
 
@@ -1193,6 +1179,24 @@ def _register_adjustment_routes(
             f"Artwork update for {printed.name}"[:80],
         )
         return _private({"revision": revision})
+
+
+    @router.put("/selection/ready-drafts", dependencies=[Depends(_csrf)])
+    def apply_ready_artwork(body: ApplyReadyArtworkRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        faces = {(card["oracle"], index) for card in owned.face_choices() for index in range(len(card["faces"]))}
+
+        def current_digest(oracle: str, index: int, theme: str) -> str | None:
+            if (oracle, index) not in faces:
+                raise ArtworkNotFound("This card face is outside the saved deck.")
+            printed = PrintedCardFace.from_view(_face_fields(owned.cards, oracle, index))
+            if _manual_text_review(printed, ArtworkDirection.from_brief(theme)):
+                return None
+            return portrait_face_digest(oracle, printed)
+
+        return _private(store.apply_ready_faces(
+            owned.key, body.source, [(row.candidate, row.attempt) for row in body.candidates], current_digest,
+        ))
 
 
 def _feedback_format(

@@ -7,7 +7,7 @@ export type ArtworkKind = "illustration" | "full_card";
 export type ArtworkCard = {
   oracle: string; name: string; faces: string[]; entry_indices?: number[];
   commander?: boolean; printing?: DeckPrinting; type_lines?: string[]; layout_names?: string[];
-  boards?: DeckBoard[]; mana_value?: number;
+  boards?: DeckBoard[]; mana_value?: number; shared_print?: boolean;
 };
 export type Candidate = Face & ArtworkGenerationStatus & {
   id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment";

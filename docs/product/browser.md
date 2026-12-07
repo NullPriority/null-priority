@@ -321,6 +321,8 @@ Click a card image to choose the printing used as input for future renders.
 deck’s current artwork beside the new draft before you confirm the replacement.
 Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
 A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
+Use **Apply all** to select verified drafts in one private revision. Drafts requiring manual review stay available individually.
+Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 The render list distinguishes queued requests from renders that have started.
 The default pending limit is five. The **Queue artwork without the pending-render limit**

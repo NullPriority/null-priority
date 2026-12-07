@@ -518,3 +518,66 @@ test("deck rail keeps independent renders across navigation and applies the revi
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await studio.screenshot({ path: info.outputPath("workbench-mobile.png") });
 });
+
+
+test("@browser-lifecycle applies verified drafts together and shows a shared print once", async ({ page }) => {
+  const split = {
+    oracle: "bbbbbbbb-0000-4000-8000-000000000000", name: "Copper Lane // Indigo Lane",
+    faces: ["Copper Lane", "Indigo Lane"], shared_print: true, type_lines: ["Sorcery", "Sorcery"],
+  };
+  const appliedRevision = "b".repeat(32);
+  let selection: string | null = null;
+  let applyRequests = 0;
+  await page.route("**/api/v1/**", route => {
+    const request = route.request();
+    const endpoint = new URL(request.url()).pathname;
+    const reply = (json: object, status = 200) => route.fulfill({ json, status });
+    switch (endpoint) {
+      case "/api/v1/system": return reply({ card_data: { ready: true } });
+      case "/api/v1/me": return reply({ guest: { guest_id: "c".repeat(32), display_name: "Fixture artist", expires_at: "2099-01-01" } });
+      case "/api/v1/me/table-preferences": return reply({ preferences: {} });
+      case "/api/v1/me/decks": return reply({ decks: [deckSummary] });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return reply({ decks: [], has_more: false });
+      case deckPath:
+        return reply({ summary: deckSummary, deck: {
+          name: deckSummary.name, commanders: [thalia.name],
+          entries: [{ name: thalia.name, quantity: 1, board: "commander" },
+            { name: split.name, quantity: 1, board: "mainboard" }],
+        }, card_details: {}, primer: null });
+      case artworkPath:
+        return reply({ deck_revision: revision, theme: "", reference: "", generation_available: false,
+          cards: [source, split], candidates: [
+            { id: candidate, oracle: thalia.oracle, face: 0, kind: "full_card", status: "ready", attempt: 1, is_selected: !!selection, approved: !!selection },
+            { id: revised, oracle: split.oracle, face: 1, kind: "full_card", status: "ready", attempt: 3, approved: false, text_check_warning: true },
+          ],
+          revisions: selection ? [{ id: selection, name: "Applied drafts", faces: [{ oracle: thalia.oracle, face: 0 }] }] : [],
+          selected_revision: selection, publication: { deck_public: false, shared_revision: null },
+        });
+      case artworkPath + "/recipes": return reply({ recipes: [], ingredients: [], assignments: [] });
+      case artworkPath + "/recipes/queue": return reply({ run: null });
+      case artworkPath + "/batch": return reply({ batch: null, can_plan: false, estimate: null });
+      case artworkPath + "/selection/ready-drafts":
+        expect(request.method()).toBe("PUT");
+        expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: null,
+          candidates: [{ candidate, attempt: 1 }, { candidate: revised, attempt: 3 }],
+        });
+        applyRequests++;
+        selection = appliedRevision;
+        return reply({ revision: selection, applied: [{ candidate, oracle: thalia.oracle, face: 0 }], manual_review: 1 });
+      default: return reply({}, 404);
+    }
+  });
+  await page.goto("/#/decks/" + deckId + "/artwork");
+  const panel = page.getByTestId("deck-artwork");
+  const rail = panel.getByRole("region", { name: "Deck cards", exact: true });
+  await expect(rail.getByRole("button", { name: "Select " + split.name, exact: true })).toHaveCount(1);
+  await expect(rail.getByRole("button", { name: "Select Indigo Lane", exact: true })).toHaveCount(0);
+  const sharedDraft = rail.getByRole("button", { name: "Review and apply " + split.name, exact: true });
+  await expect(sharedDraft).toBeVisible();
+  await panel.getByRole("button", { name: "Apply all", exact: true }).click();
+  await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
+  await expect(sharedDraft).toBeVisible();
+  await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name, exact: true })).toHaveCount(0);
+  expect(applyRequests).toBe(1);
+});

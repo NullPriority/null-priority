@@ -157,7 +157,8 @@ class ArtworkRecipeLibrary:
 
     def queue(self, deck: ArtworkDeck, scope: RecipeScope, faces: list[tuple[str, int]], *,
               selected_recipe: str | None = None,
-              source_printings: dict[tuple[str, int], CardPrinting] | None = None) -> tuple[str, str | None]:
+              source_printings: dict[tuple[str, int], CardPrinting] | None = None,
+              shared_prints: set[str] | None = None) -> tuple[str, str | None]:
         self.expire_if_needed(deck)
         with self.store.connection(write=True) as db:
             existing = self._run(db, deck)
@@ -188,12 +189,20 @@ class ArtworkRecipeLibrary:
             run = uuid4().hex
             matching = self.store.matching_recipe_faces(db, deck, brief) if selected_recipe is not None else set()
             drafts = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {}) if selected_recipe is not None else {}
+            shared = shared_prints or set()
+            applied_prints = {oracle for oracle, _ in matching if oracle in shared}
+            alternate_drafts = {oracle: (face, candidate) for (oracle, face), candidate in drafts.items() if oracle in shared}
             planned = []
             for oracle, face in faces:
                 key = (oracle, face)
                 candidate = drafts.get(key)
-                state = "skipped" if key in matching else "ready" if candidate else "waiting"
-                planned.append((run, oracle, face, candidate if state == "ready" else None, state))
+                if key in matching or oracle in applied_prints:
+                    planned.append((run, oracle, face, None, "skipped"))
+                    continue
+                if not candidate and key not in (source_printings or {}) and oracle in alternate_drafts:
+                    # Keep the exact face ID of drafts created before the rail grouped shared prints.
+                    face, candidate = alternate_drafts[oracle]
+                planned.append((run, oracle, face, candidate, "ready" if candidate else "waiting"))
             if all(row[-1] != "waiting" for row in planned):
                 lease = None
             db.execute("INSERT INTO art_recipe_runs VALUES(?,?,?,?,?,?,?,?,0)",

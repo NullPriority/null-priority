@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Private artwork revisions keyed to an existing authorized deck definition."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
@@ -1086,16 +1086,7 @@ class ArtworkStore:
                 self._revision(db, deck, revision)
             review = self.reviewed_edit if edits_only else self.reviewed_face
             edited = review(db, deck, candidate, oracle, face, face_digest) if candidate is not None else None
-            originals = db.execute(
-                """SELECT f.oracle, f.face, f.asset, p.kind AS presentation_kind, p.face_digest AS presentation_digest,
-                          p.display_name, pin.face_digest AS plain_face_digest, crop.specification AS crop_specification
-                   FROM art_revision_faces f
-                   LEFT JOIN art_revision_face_presentations p USING (revision,oracle,face)
-                   LEFT JOIN art_revision_face_pins pin USING (revision,oracle,face)
-                   LEFT JOIN art_revision_face_crops crop USING (revision,oracle,face)
-                   WHERE f.revision=? ORDER BY f.oracle,f.face""", (revision,),
-            ).fetchall()
-            indexed = {(row["oracle"], row["face"]): row for row in originals}
+            indexed = self._selected_faces(db, revision)
             original = indexed.get((oracle, face))
             if original is None:
                 if edits_only:
@@ -1113,6 +1104,62 @@ class ArtworkStore:
             updated = self.write_revision(db, deck, name, list(indexed.values()), frame=frame) if indexed else None
             self._write_selection(db, deck, updated)
             return updated
+
+    @staticmethod
+    def _selected_faces(db: sqlite3.Connection, revision: str | None) -> dict[tuple[str, int], sqlite3.Row]:
+        originals = db.execute(
+            """SELECT f.oracle, f.face, f.asset, p.kind AS presentation_kind, p.face_digest AS presentation_digest,
+                      p.display_name, pin.face_digest AS plain_face_digest, crop.specification AS crop_specification
+               FROM art_revision_faces f
+               LEFT JOIN art_revision_face_presentations p USING (revision,oracle,face)
+               LEFT JOIN art_revision_face_pins pin USING (revision,oracle,face)
+               LEFT JOIN art_revision_face_crops crop USING (revision,oracle,face)
+               WHERE f.revision=? ORDER BY f.oracle,f.face""", (revision,),
+        ).fetchall()
+        return {(row["oracle"], row["face"]): row for row in originals}
+
+    def apply_ready_faces(
+        self, deck: ArtworkDeck, revision: str | None, candidates: list[tuple[str, int]],
+        current_digest: Callable[[str, int, str], str | None],
+    ) -> dict:
+        """Select one exact verified draft per face in a single private revision."""
+        with self.connection(write=True) as db:
+            profile = self._profile(db, deck)
+            if (profile["selected"] if profile is not None else None) != revision:
+                raise ArtworkConflict("The selected artwork changed. Open the current revision first.")
+            if revision is not None:
+                self._revision(db, deck, revision)
+            selected = self._selected_faces(db, revision)
+            applied = []
+            manual = 0
+            seen = set()
+            approved = []
+            for candidate, attempt in candidates:
+                row = self._candidate(db, deck, candidate)
+                face = row["oracle"], row["face"]
+                if face in seen:
+                    raise ArtworkConflict("Choose one draft per card face.")
+                seen.add(face)
+                if row["status"] != "ready" or row["attempt"] != attempt or not row["asset"]:
+                    raise ArtworkConflict("A draft changed. Refresh the workspace before applying.")
+                if (row["presentation_kind"] != "full_card" or row["overart_blank"] or row["overart_source"]):
+                    raise ArtworkConflict("Apply all requires complete card drafts.")
+                digest = current_digest(*face, row["theme"])
+                if row["text_check_warning"] or digest is None:
+                    manual += 1
+                    continue
+                if row["presentation_digest"] != digest:
+                    raise ArtworkConflict("A draft no longer matches its saved card face.")
+                selected[face] = row
+                approved.append((row["asset"], candidate))
+                applied.append({"candidate": candidate, "oracle": face[0], "face": face[1]})
+            if applied:
+                db.executemany("UPDATE art_candidate_presentations SET reviewed_asset=? WHERE candidate=?", approved)
+                db.executemany("UPDATE art_candidates SET approved=1 WHERE id=?", [(row["candidate"],) for row in applied])
+                frame = self._revision_frame(db, revision) if revision else None
+                revision = self.write_revision(db, deck, "Apply all verified drafts", list(selected.values()), frame=frame)
+                self._write_selection(db, deck, revision)
+            return {"revision": revision, "applied": applied, "manual_review": manual}
 
     def create_revision(self, deck: ArtworkDeck, name: str, candidates: list[str]) -> str:
         with self.connection(write=True) as db:
