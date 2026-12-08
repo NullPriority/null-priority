@@ -2,12 +2,12 @@ from __future__ import annotations
 
 """Card face views and shared printed artwork identity."""
 
-import base64
-
 from quorune.carddb import CardDatabase, PrintedCardFace
 
 from .deck_artwork import ArtworkConflict, ArtworkImage, ArtworkNotFound, ArtworkPresentation
-from .deck_artwork_media import FULL_CARD_KIND, portrait_face_digest, portrait_review_faces, portrait_shared_rules, printed_layout
+from .deck_artwork_media import (
+    FULL_CARD_KIND, artwork_pixels, portrait_face_digest, portrait_review_faces, portrait_shared_rules, printed_layout,
+)
 
 
 def _face_fields(cards: CardDatabase, oracle: str, face: int) -> dict:
@@ -44,12 +44,12 @@ def apply_artwork_presentation(oracle: str, fields: dict, presentation: ArtworkP
     return True
 
 
-def _artwork_image(cards: CardDatabase, image: ArtworkImage) -> dict:
+def _artwork_image(cards: CardDatabase, image: ArtworkImage, *, preview: bool = False) -> dict:
     fields = _face_fields(cards, image.oracle, image.face)
-    payload = {"card": fields, "png": base64.b64encode(image.png).decode("ascii"), "image_sha256": image.asset}
     if image.presentation is not None:
         if not apply_artwork_presentation(image.oracle, fields, image.presentation):
             raise ArtworkConflict("The canonical face changed. Import and review this artwork again.")
+    payload = {"card": fields, **artwork_pixels(image.png, preview, image.asset), "image_sha256": image.asset}
     if fields.get("artwork_kind") != FULL_CARD_KIND:
         if image.frame is not None:
             payload["frame"] = image.frame.payload()

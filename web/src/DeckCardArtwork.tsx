@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { request } from "./api";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkFrameSpec } from "./artwork-frame";
+import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
+import { useArtworkHover } from "./ArtworkHover";
 import "./deck-card-artwork.css";
 
 export type SharedArtworkFace = {
@@ -49,10 +50,14 @@ function makeArtworkCache() {
     if (existing) return existing;
     const owner = "privatePath" in source;
     const read = owner
-      ? request<{ png: string; card: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkFace["crop"] }>(
-        source.privatePath, { cache: "no-store" },
-      ).then(({ png, card, frame, crop }) => ({ src: "data:image/png;base64," + png, card: { ...card, crop }, frame }))
-      : fetch(source.image_url, { cache: "no-store", credentials: "same-origin" }).then(readImage)
+      ? readArtworkPreview<ArtworkPixels & { card: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkFace["crop"] }>(
+        source.privatePath,
+      ).then(({ card, frame, crop, ...pixels }) => {
+        const src = artworkPreviewSource(pixels);
+        if (!src) throw new Error("Artwork unavailable");
+        return { src, card: { ...card, crop }, frame };
+      })
+      : fetch(source.image_url, { cache: "no-store", credentials: "same-origin", headers: { Accept: "image/webp" } }).then(readImage)
         .then((src) => ({ src, card: source.card, frame: source.frame }));
     const promise = read.then((art) => {
       bytes -= assets.get(key)?.art.src.length ?? 0;
@@ -104,6 +109,7 @@ export function DeckCardArtwork({ source, fallback, label, lazy = false, pending
   const [failed, setFailed] = useState("");
   const key = source ? artworkKey(source) : "";
   const art = resolved && resolved.key === key ? resolved.art : source && images.get(source);
+  const hover = useArtworkHover(failed !== key ? art?.src : undefined);
 
   useEffect(() => {
     const element = host.current;
@@ -129,7 +135,8 @@ export function DeckCardArtwork({ source, fallback, label, lazy = false, pending
   const placeholder = !lazy ? <span role="status">Loading artwork…</span> : null;
   if (!source && !pending) return fallback;
   const showCustom = Boolean(art && loaded === key && failed !== key);
-  return <div ref={host} className="deck-custom-art" data-custom-ready={showCustom || undefined}>
+  return <div ref={host} className="deck-custom-art" data-custom-ready={showCustom || undefined} {...hover.pointerHandlers}>
+    {hover.preview}
     {!showCustom && (key && failed === key ? fallback ?? <span>Artwork unavailable</span> : placeholder)}
     {art && failed !== key && <div className="deck-custom-art-image" key={key} aria-hidden={!showCustom || undefined}>
       {art.card ? <ArtworkCardFace face={art.card} src={art.src} frameSpec={art.frame}

@@ -39,7 +39,7 @@ from .deck_artwork_direction_routes import register_artwork_direction_routes
 from .deck_artwork_feedback import FeedbackRender
 from .deck_artwork_faces import _artwork_image, _face_fields, apply_artwork_presentation, artwork_creation_fields
 from .deck_artwork_media import (
-    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader,
+    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader, artwork_preview_webp,
     PortraitLayoutMismatch, PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
     portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
     portrait_size, portrait_text_matches, printed_layout,
@@ -649,7 +649,7 @@ async def _generate_complete_candidate(
 
             def read_reference():
                 with path.open("rb") as stream:
-                    return clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1))
+                    return clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1), normalize_palette=True)
 
             original = await run_in_threadpool(read_reference)
             await run_in_threadpool(store.pin_printing_reference, owned.key, candidate, attempt, original)
@@ -1277,11 +1277,13 @@ def _register_publication_routes(
 
     @app.get("/api/v1/public/decks/{deck_id}/artwork/{token}/faces/{oracle}/{face}/image")
     def published_image(
-        deck_id: _ID, token: _ID, oracle: _ORACLE, face: int, runtime: ArtworkRuntime = Depends(_runtime),
+        deck_id: _ID, token: _ID, oracle: _ORACLE, face: int, request: Request, preview: bool = False,
+        runtime: ArtworkRuntime = Depends(_runtime),
     ) -> Response:
         png = public_artwork_image(runtime.store, runtime.card_db, deck_id, token, oracle, face)
-        return Response(png, media_type="image/png", headers={
-            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        preview = preview or request.headers.get("accept") == "image/webp"
+        return Response(artwork_preview_webp(png) if preview else png, media_type="image/webp" if preview else "image/png", headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Vary": "Accept",
         })
 
 
@@ -1392,8 +1394,9 @@ def _register_candidate_routes(
         return _private({"ok": True})
 
     @router.get("/candidates/{candidate}/image")
-    def candidate_image(candidate: _ID, include_recipe: bool = False, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        payload = _artwork_image(owned.cards, store.image(owned.key, candidate))
+    def candidate_image(candidate: _ID, include_recipe: bool = False, preview: bool = False,
+                        owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        payload = _artwork_image(owned.cards, store.image(owned.key, candidate), preview=preview)
         theme = store.candidate_theme(owned.key, candidate)
         direction = ArtworkDirection.from_brief(theme)
         if include_recipe:
@@ -1421,12 +1424,12 @@ def _register_storage_routes(router: APIRouter, store: ArtworkStore, owned_deck,
         return _private({"ok": True})
 
     @router.get("/revisions/{revision}/faces/{oracle}/{face}/image")
-    def revision_image(revision: _ID, oracle: _ORACLE, face: int, include_recipe: bool = False,
+    def revision_image(revision: _ID, oracle: _ORACLE, face: int, include_recipe: bool = False, preview: bool = False,
                        copy_number: Annotated[int | None, Query(ge=1)] = None,
                        owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         owned.require_face(oracle, face, copy_number)
         image = store.image(owned.key, revision, face=(oracle, face), copy_number=copy_number)
-        payload = _artwork_image(owned.cards, image)
+        payload = _artwork_image(owned.cards, image, preview=preview)
         if include_recipe:
             payload["recipe_sha256"] = sha256((store.applied_recipe(owned.key, image) or "").encode()).hexdigest()
         return _private(payload)

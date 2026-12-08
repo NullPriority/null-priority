@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
 import { api, request, type CatalogDeckCard } from "./api";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { DeckCardSearch } from "./DeckCardSearch";
@@ -91,8 +92,8 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
     if (!draft) return;
     const control = new AbortController();
     const digest = draft;
-    void request<{png: string}>(endpoint + "/draft/" + digest, {signal:control.signal,cache:"no-store"})
-      .then(result => { if (!control.signal.aborted) setDraftImage({digest,src:"data:image/png;base64,"+result.png}); },
+    void readArtworkPreview<ArtworkPixels>(endpoint + "/draft/" + digest, control.signal)
+      .then(result => { const src = artworkPreviewSource(result); if (!control.signal.aborted && src) setDraftImage({digest,src}); },
         caught => { if (!control.signal.aborted) setMessage(caught.message); });
     return () => control.abort();
   }, [draft, endpoint]);

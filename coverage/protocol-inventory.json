@@ -3148,7 +3148,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "5a7d00c6917ac6a0c21d2dd93aea7aab905e44c638abc4fcaac43da6ad1d027f",
+  "source_fingerprint": "986e33890eeaf6f73a77909f89814f418a8b4922fc1f4daa042028336bfe7996",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

@@ -16,6 +16,7 @@ import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks"
 import { ManaText, OracleText, spokenMana } from "./ManaText";
 import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
+import { useArtworkHover } from "./ArtworkHover";
 import { useMatchArtwork } from "./MatchArtwork";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { artworkCropStyle } from "./artwork-frame";
@@ -265,6 +266,8 @@ export function CardTile({
     : imageSizes.map((size) => ({ size, url: cardImageUrl(value, size, face, { tokenArt: view.tokenArt }) }))
       .find(({ url }) => url !== undefined && !failedImages.includes(url));
   const image = imageSource?.url;
+  const hoverArtwork = artwork && image === artwork.src ? artwork.src : undefined;
+  const artworkHover = useArtworkHover(hoverArtwork);
   const battlefield = table === "battlefield";
   const abilities = battlefield && !card.fd ? battlefieldAbilities(card.k) : [];
   const printedImage = image && (
@@ -347,6 +350,7 @@ export function CardTile({
   function activate(keyboard = false) {
     onInspect?.(value);
     hidePreview();
+    artworkHover.hide();
     if (choice) choice.select(keyboard);
     else if (interactive) onIntent?.(actions, value);
     else if (inspectOnActivate) onOpenInspector?.(value);
@@ -393,19 +397,27 @@ export function CardTile({
       onContextMenu={onOpenInspector ? (event) => {
         event.preventDefault();
         hidePreview();
+        artworkHover.hide();
         onOpenInspector(value);
       } : undefined}
       onMouseEnter={(event) => {
-        onInspect?.(value);
-        if (inspectable && previewOnHover && !choice) showPreview(event.currentTarget);
+        if (hoverArtwork && previewOnHover && !choice) {
+          hidePreview();
+          artworkHover.show(event.clientX, event.clientY);
+        } else {
+          onInspect?.(value);
+          if (inspectable && previewOnHover && !choice) showPreview(event.currentTarget);
+        }
       }}
-      onMouseLeave={() => hidePreview()}
+      onMouseMove={event => artworkHover.move(event.clientX, event.clientY)}
+      onMouseLeave={() => { hidePreview(); artworkHover.hide(); }}
       onFocus={(event) => {
         onInspect?.(value);
         if (inspectable && previewOnHover && !choice) showPreview(event.currentTarget);
       }}
       onBlur={() => hidePreview()}
       onPointerDown={(event) => {
+        artworkHover.hide();
         if (canDrag && event.button === 0) onDragCard?.(ref);
       }}
       onDragStart={(event) => {
@@ -497,6 +509,7 @@ export function CardTile({
         </span>
         {commanderTax > 0 && <span className="commander-tax" title={`Commander tax +${commanderTax}`}>Tax +{commanderTax}</span>}
       </div>}
+      {artworkHover.preview}
       {previewAnchor && <FloatingCardPreview anchor={previewAnchor} value={value} view={view} />}
     </article>
   );

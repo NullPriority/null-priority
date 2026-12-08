@@ -772,11 +772,13 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/v1/**", route => {
     const request = route.request();
-    const endpoint = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const endpoint = url.pathname;
     const reply = (json: object, status = 200) => route.fulfill({ json, status });
     if (endpoint.endsWith("/faces/" + vivi.oracle + "/0/image")) {
       unchangedImageRequests.push(endpoint);
-      return reply({ png: ink, image_sha256: revision, card: {
+      expect(url.searchParams.get("preview")).toBe("true");
+      return reply({ webp: "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA", image_sha256: revision, card: {
         name: vivi.name, index: 0, count: 1, artwork_kind: "full_card",
         mana_cost: "{1}", type_line: "Creature", oracle_text: "", colors: [],
       } });
@@ -847,6 +849,11 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   expect(Math.abs(actionRect!.y + actionRect!.height - boardRect!.y - boardRect!.height)).toBeLessThan(4);
   const unaffected = rail.locator("article").filter({ has: page.getByRole("button", { name: "Select " + vivi.name, exact: true }) });
   await expect(unaffected.locator("img")).toBeVisible();
+  await unaffected.locator("img").hover();
+  const artworkHover = page.getByTestId("artwork-hover-preview");
+  await expect(artworkHover).toHaveAttribute("src", /^data:image\/webp;base64,/);
+  await page.keyboard.press("Escape");
+  await expect(artworkHover).toHaveCount(0);
   await bulk.getByRole("button", { name: "Apply all", exact: true }).click();
   await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
   await expect(sharedDraft).toBeVisible();
@@ -860,7 +867,8 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   expect(applyRequests).toBe(2);
   const board = rail.getByRole("combobox", { name: "Show board", exact: true });
   await board.selectOption("tokens");
-  await expect(rail.getByRole("button", { name: "Select Practice Token" })).toBeVisible();
+  await expect(rail.getByRole("region", { name: "Tokens", exact: true })
+    .getByRole("button", { name: "Select Practice Token" })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await board.selectOption("");
   await page.reload();

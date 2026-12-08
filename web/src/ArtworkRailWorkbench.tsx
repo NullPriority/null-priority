@@ -4,6 +4,8 @@ import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
 import type { RecipeSourcePrinting, SaveArtworkIngredient } from "./ArtworkRecipeShelf";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
+import { useArtworkHover } from "./ArtworkHover";
+import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
 import { findArtworkPreset } from "./artworkCuratedRecipes";
 import { ManaText } from "./ManaText";
 import { request, type DeckBoard, type DeckPrinting } from "./api";
@@ -44,7 +46,7 @@ type Job = {
 };
 type CardWork = { recipe?: ArtworkRecipe; preset?: string; job?: Job; basePrinting?: DeckPrinting };
 type LocalWork = { selected: string; height: number; cards: Record<string, CardWork> };
-type Portrait = { png: string; card: ArtworkFace; image_sha256: string; recipe_sha256?: string;
+type Portrait = ArtworkPixels & { card: ArtworkFace; image_sha256: string; recipe_sha256?: string;
   frame?: ArtworkFrameSpec; crop?: ArtworkCrop };
 type AppliedPreview = { key: string; revision: string; url: string; portrait: Portrait; refreshing: boolean };
 type Correction = { tile: string; oracle: string; face: number; url: string; candidate?: string; revision?: string; text: string };
@@ -112,7 +114,7 @@ function usePortrait(url: string | undefined, known?: Portrait, previousSource?:
     }
     if (record?.identity === identity && record.portrait) return;
     const controller = new AbortController();
-    void request<Portrait>(url, { signal: controller.signal }).then(portrait => {
+    void readArtworkPreview<Portrait>(url, controller.signal).then(portrait => {
       if (!controller.signal.aborted) setRecord({ identity, url, portrait });
     }).catch(() => { if (!controller.signal.aborted) setRecord({ identity, url }); });
     return () => controller.abort();
@@ -122,8 +124,8 @@ function usePortrait(url: string | undefined, known?: Portrait, previousSource?:
 }
 
 const PortraitImage = memo(function PortraitImage({ portrait }: { portrait: Portrait }) {
-  return <ArtworkCardFace face={{ ...portrait.card, crop: portrait.crop }} frameSpec={portrait.frame}
-    src={"data:image/png;base64," + portrait.png} />;
+  const src = artworkPreviewSource(portrait);
+  return src ? <ArtworkCardFace face={{ ...portrait.card, crop: portrait.crop }} frameSpec={portrait.frame} src={src} /> : null;
 });
 
 function RailFaceImage({ face, source, printing, known, previousSource, imageKey }: {
@@ -144,10 +146,12 @@ function RailFaceImage({ face, source, printing, known, previousSource, imageKey
   }, [visible]);
   const image = usePortrait(visible || known ? source : undefined, known, previousSource, imageKey);
   const original = studioPrintingSource(face.name, face.oracle, face.index, printing ?? face.card.printing);
-  return <div className="workbench-card-image" ref={tile}>
+  const hover = useArtworkHover(image?.portrait ? artworkPreviewSource(image.portrait) : original);
+  return <div className="workbench-card-image" ref={tile} {...hover.pointerHandlers}>
+    {hover.preview}
     {image?.portrait ? <PortraitImage portrait={image.portrait} />
-      : source ? <span>{image ? "Artwork unavailable" : "Loading artwork…"}</span>
-      : original ? <img src={original} alt={face.name} loading="lazy" /> : <span>{face.name}</span>}
+      : source && !image ? <span>Loading artwork…</span>
+      : original ? <img src={original} alt={face.name} loading="lazy" /> : <span>{source ? "Artwork unavailable" : face.name}</span>}
   </div>;
 }
 
@@ -186,7 +190,7 @@ export function ArtworkRailWorkbench({
     const boards = boardOrder.filter(board => card.boards?.includes(board) || board === "commander" && card.commander);
     return card.faces.map((name, index) => {
       const words = card.type_lines?.[index]?.split("—")[0].split(/\s+/) ?? [];
-      const types = deckCardTypes.filter(type => words.includes(type) || type === "Token" && boards.includes("tokens"));
+      const types = boards.includes("tokens") ? ["Token"] : deckCardTypes.filter(type => words.includes(type));
       return { key: card.oracle + "/" + index, oracle: card.oracle, index, name, card, boards, types };
     });
   });
@@ -647,6 +651,10 @@ export function ArtworkRailWorkbench({
     && ((face.card.shared_print ? face.card.name : face.name) + " " + (face.card.type_lines?.[face.index] ?? "")).toLocaleLowerCase().includes(query))
     .sort((a, b) => orderFaces(a, b, cardOrder));
   const availableTypes = deckCardTypes.filter(type => faces.some(face => face.types.includes(type)));
+  const groups = [
+    { name: "Cards", items: shown.filter(face => !face.boards.includes("tokens")) },
+    { name: "Tokens", items: shown.filter(face => face.boards.includes("tokens")) },
+  ].filter(group => group.items.length);
   return <div className="artwork-rail-workbench">
     <section className="workbench-box" aria-label="Deck cards">
       <div className="workbench-toolbar workbench-deck-toolbar">
@@ -685,7 +693,9 @@ export function ArtworkRailWorkbench({
       {!shown.length && <p role="status">No cards match the filters.</p>}
       {limit !== null && activeJobs >= limit && <p role="status">All {limit} pending render slots are in use.</p>}
       <div className="workbench-card-rail" ref={rail} tabIndex={0} style={{ "--workbench-art-height": work.height + "px" } as CSSProperties}>
-        {shown.map(face => {
+        {groups.map(({ name, items }) => <section key={name} className="workbench-rail-section" aria-label={name}>
+          {(groups.length > 1 || name === "Tokens") && <h4>{name}</h4>}
+          <div className="workbench-rail-group">{items.map(face => {
           const title = face.card.shared_print ? face.card.name : face.name;
           const job = cardJob(face.key);
           const appliedSource = currentArtworkPath(path, revisions, face);
@@ -770,7 +780,8 @@ export function ArtworkRailWorkbench({
             </form>}
             {basePrinting && <small className="workbench-input-label">Input · {printingLabel({ printing: basePrinting })}</small>}
           </article>;
-        })}
+          })}</div>
+        </section>)}
       </div>
     </section>
     {problem && !reviewKey && <p className="error-banner" role="alert">{problem}</p>}

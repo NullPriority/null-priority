@@ -30,7 +30,8 @@ from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
 from .deck_artwork_faces import artwork_creation_fields
 from .deck_artwork_media import (
-    MAX_ARTWORK_BYTES, clean_artwork_png, fit_generated_portrait, portrait_prompt, portrait_size,
+    MAX_ARTWORK_BYTES, artwork_pixels, artwork_preview_webp, clean_artwork_png, fit_generated_portrait,
+    portrait_prompt, portrait_size,
 )
 from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
 from .permissions import has_permission, require_live_permission
@@ -336,7 +337,7 @@ async def _generate_drafts(
             if not claim(template, inputs):
                 return None
             with path.open("rb") as stream:
-                original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1))
+                original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1), normalize_palette=True)
             style = _style_reference(library.store, template, inputs["prior_published"]) if edit_styled_portrait else None
             prompt = _template_prompt(PrintedCardFace.from_view(fields), inputs["recipe"], has_style_reference=style is not None)
             edited = (edit_styled_portrait(image=original, style=style, prompt=prompt)
@@ -578,7 +579,7 @@ def _register_template_revisions(admin: APIRouter, artwork: ArtworkStore) -> Non
 
 
 def _register_template_images(public: APIRouter, admin: APIRouter, artwork: ArtworkStore) -> None:
-    def image_response(template: str, digest: str, *, private: bool) -> Response:
+    def image_response(template: str, digest: str, *, private: bool, preview: bool = False) -> Response:
         with artwork.connection() as db:
             if private:
                 image = db.execute(
@@ -592,21 +593,22 @@ def _register_template_images(public: APIRouter, admin: APIRouter, artwork: Artw
                 ).fetchone()
         if not image:
             raise HTTPException(404, "Preview unavailable.")
-        return Response(image["png"], media_type="image/png", headers={
+        body = artwork_preview_webp(image["png"], digest) if preview else image["png"]
+        return Response(body, media_type="image/webp" if preview else "image/png", headers={
             "Cache-Control": "private, no-store" if private else "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
         })
 
     @public.get("/{template}/{digest}.png")
-    def public_preview(template: _ID, digest: _DIGEST) -> Response:
-        return image_response(template, digest, private=False)
+    def public_preview(template: _ID, digest: _DIGEST, preview: bool = False) -> Response:
+        return image_response(template, digest, private=False, preview=preview)
 
     @admin.get("/{template}/draft/{digest}")
-    def draft_preview(template: _ID, digest: _DIGEST, request: Request, guest: dict = Depends(_guest),
+    def draft_preview(template: _ID, digest: _DIGEST, request: Request, preview: bool = False, guest: dict = Depends(_guest),
                       runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
         _manager(request, guest, runtime)
-        preview = image_response(template, digest, private=True)
-        return _private({"png": base64.b64encode(preview.body).decode("ascii")})
+        image = image_response(template, digest, private=True)
+        return _private(artwork_pixels(image.body, preview, digest))
 
     @admin.get("/{template}/draft/{digest}/thumbnail", response_class=Response,
                responses={200: {"content": {"image/webp": {}}}})

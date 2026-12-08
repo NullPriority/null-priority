@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { request } from "./api";
+import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
 import type { JsonValue } from "./generated/protocol";
@@ -78,11 +79,12 @@ export function MatchArtworkProvider({ gameId, view, children }: {
     if (latest) return latest;
     const query = new URLSearchParams({ reference, face: String(face) });
     if (known) query.set("known", known.asset);
-    const pending = request<{ png: string | null; asset?: string; card?: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkCrop }>(
+    const pending = readArtworkPreview<ArtworkPixels & { asset?: string; card?: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkCrop }>(
       path + "/image?" + query,
     ).then((image) => {
-      if (image.png && image.asset && image.card) {
-        const asset = { asset: image.asset, src: "data:image/png;base64," + image.png, card: { ...image.card, crop: image.crop }, frame: image.frame };
+      const src = artworkPreviewSource(image);
+      if (src && image.asset && image.card) {
+        const asset = { asset: image.asset, src, card: { ...image.card, crop: image.crop }, frame: image.frame };
         bytes.current -= assets.current.get(identity)?.src.length ?? 0;
         assets.current.delete(identity);
         assets.current.set(identity, asset);

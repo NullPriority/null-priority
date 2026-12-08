@@ -521,6 +521,8 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             provider.generate_full_card.assert_not_called()
 
             base = {"set_code": "m20", "collector_number": "280", "language": "en"}
+            palette = Image.new("RGB", (63, 88), "#314c68").quantize(colors=2)
+            palette.save(original, "PNG")
             response = client.post(route + "/candidates/generate", headers=auth, json={
                 "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card", "source_printing": base,
                 "art_direction": "Template recipe:\nIllustration: Refracted light.\nCreative distance: interpretive",
@@ -528,8 +530,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             self.assertEqual(202, response.status_code, response.text)
             self.assertEqual("queued", response.json()["queue_state"])
             cache.get.assert_awaited_with(oracle, face=0, size="png", printing=CardPrinting.from_dict(base))
-            self.assertEqual((True, _GENERATED), art.printing_reference(key, response.json()["candidate"]))
-            self.assertEqual(_GENERATED, provider.edit_full_card.call_args.kwargs["image"])
+            requested, pinned = art.printing_reference(key, response.json()["candidate"])
+            self.assertTrue(requested)
+            self.assertEqual(pinned, provider.edit_full_card.call_args.kwargs["image"])
+            with Image.open(io.BytesIO(pinned)) as pixels:
+                self.assertEqual(("RGB", (63, 88), (49, 76, 104)), (pixels.mode, pixels.size, pixels.getpixel((0, 0))))
             prompt = provider.edit_full_card.call_args.kwargs["prompt"]
             self.assertIn("new visual metaphor", prompt)
             self.assertIn("Title: Forest", prompt)

@@ -11,6 +11,7 @@ import { findArtworkPreset, normalizeRecipeSearch, recipeFamilies, selectableArt
 import { templateImage, useArtworkGalleryCatalog } from "./artworkGalleryManagement";
 import { ArtworkIngredientEditor, type SaveArtworkIngredient } from "./ArtworkRecipeShelf";
 import { ARTWORK_GALLERY_PATH } from "./lobbyRoutes";
+import "./artwork-hover-preview.css";
 const thaliaStudyCaptions = new Map([
   ["cathedral-oil", "Directional candlelight and a carved brass frame."],
   ["meadow-field-journal", "Borderless watercolor with quiet reading areas."],

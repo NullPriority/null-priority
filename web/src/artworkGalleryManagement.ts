@@ -47,7 +47,7 @@ export function defaultTemplateSource(preset: typeof selectableArtworkRecipes[nu
 }
 
 export function templateImage(id: string, published?: string | null) {
-  return published ? publicTemplatesPath + "/" + id + "/" + published + ".png" : artworkGalleryImage(id);
+  return published ? publicTemplatesPath + "/" + id + "/" + published + ".png?preview=true" : artworkGalleryImage(id);
 }
 
 export function customizeArtworkTemplate(preset: typeof selectableArtworkRecipes[number], row?: ManagedTemplate) {

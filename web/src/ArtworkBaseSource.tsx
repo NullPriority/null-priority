@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
 import { api, request, type DeckPrinting, type DeckPrintingPage } from "./api";
 import { DeckPrintingGallery } from "./DeckPrintingGallery";
 import { cardImageUrl } from "./CardSurface";
@@ -29,8 +30,9 @@ function useStudioSource(existing?: string) {
   useEffect(() => {
     if (!existing) return;
     const abort = new AbortController();
-    void request<{ png: string }>(existing, { signal: abort.signal }).then(({ png }) => {
-      if (!abort.signal.aborted) setSource({ path: existing, src: "data:image/png;base64," + png });
+    void readArtworkPreview<ArtworkPixels>(existing, abort.signal).then(pixels => {
+      const src = artworkPreviewSource(pixels);
+      if (!abort.signal.aborted && src) setSource({ path: existing, src });
     }).catch(() => undefined);
     return () => abort.abort();
   }, [existing]);

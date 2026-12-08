@@ -25,7 +25,7 @@ from quorune.deck import DeckEntry
 from scripts.build_test_database import build_fixture_database
 from server.artwork_template_management import register_artwork_template_management
 from server.deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkStore
-from server.deck_artwork_media import clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
+from server.deck_artwork_media import artwork_preview_webp, clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
 from server.deck_artwork_queue import ArtworkRenderQueue
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
@@ -43,6 +43,28 @@ def _png(color: bytes, width: int = 1, height: int = 1) -> bytes:
 
 
 class ArtworkPrintTrimTests(unittest.TestCase):
+    def test_catalog_palette_conversion_preserves_colors_and_transparency(self):
+        original = Image.new("P", (2, 1))
+        original.putpalette([20, 40, 60, 100, 120, 140] + [0] * 762)
+        original.putpixel((1, 0), 1)
+        source = BytesIO()
+        original.save(source, "PNG", bits=1, transparency=0)
+        raw = source.getvalue()
+        with self.assertRaisesRegex(ValueError, "RGB or RGBA"):
+            clean_artwork_png(raw)
+        with Image.open(BytesIO(clean_artwork_png(raw, normalize_palette=True))) as converted:
+            self.assertEqual("RGBA", converted.mode)
+            self.assertEqual((20, 40, 60, 0), converted.getpixel((0, 0)))
+            self.assertEqual((100, 120, 140, 255), converted.getpixel((1, 0)))
+
+    def test_webp_preview_preserves_aspect_and_keeps_the_original_pixels_available(self):
+        original = _png(b"\x12\x34\x56", 1512, 2112)
+        preview = artwork_preview_webp(original)
+        with Image.open(BytesIO(preview)) as image:
+            self.assertEqual(("WEBP", (976, 1363)), (image.format, image.size))
+        with Image.open(BytesIO(original)) as image:
+            self.assertEqual(("PNG", (1512, 2112)), (image.format, image.size))
+
     def test_generated_png_fits_magic_trim_with_print_density_and_no_clipping(self):
         for width, height in ((80, 120), (100, 140), (126, 176)):
             with self.subTest(size=(width, height)):
@@ -243,8 +265,14 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         hashes = [self.owner.get(endpoint + query).json()["image_sha256"]
                   for query in ("", "?copy_number=2", "?copy_number=3")]
         self.assertEqual(3, len(set(hashes)))
+        preview = self.owner.get(endpoint + "?copy_number=2&preview=true").json()
+        self.assertEqual(hashes[1], preview["image_sha256"])
+        self.assertNotIn("png", preview)
+        with Image.open(BytesIO(base64.b64decode(preview["webp"]))) as image:
+            self.assertEqual("WEBP", image.format)
         self.assertEqual(404, self.owner.get(endpoint + "?copy_number=7").status_code)
         self.assertEqual(404, self.visitor.get(endpoint + "?copy_number=2").status_code)
+        self.assertEqual(404, self.visitor.get(endpoint + "?copy_number=2&preview=true").status_code)
         removed = self._write("PUT", "/selection/face", source=base, candidate=None, oracle=oracle, face=0, copy_number=2)
         self.assertEqual(200, removed.status_code, removed.text)
         workspace = self.owner.get(self.private).json()
@@ -409,6 +437,10 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(("Forest", "Candlewood", crop),
                          (result["card"]["name"], result["card"]["display_name"], result["card"]["crop"]))
         self.assertEqual(base64.b64decode(image["png"]), self.visitor.get(result["image_url"]).content)
+        preview = self.visitor.get(result["image_url"], headers={"Accept": "image/webp"})
+        self.assertEqual("image/webp", preview.headers["content-type"])
+        with Image.open(BytesIO(preview.content)) as image:
+            self.assertEqual("WEBP", image.format)
         self.assertEqual(404, self.visitor.get(self.private + f"/candidates/{draft}/image").status_code)
         self._publication(None)
         self.assertEqual([], self._visible_faces())

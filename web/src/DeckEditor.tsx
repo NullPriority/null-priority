@@ -5,6 +5,7 @@ import { DECK_ARTWORK_PANEL, type DeckArtworkRow } from "./deckArtworkWorkspace"
 import { DeckPrintingGallery } from "./DeckPrintingGallery";
 import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckCardSearch } from "./DeckCardSearch";
+import { useArtworkHover } from "./ArtworkHover";
 import { ManaText } from "./ManaText";
 import { queueArtwork, useArtworkPreload } from "./cardArtworkPreload";
 import { catalogCache } from "./catalogCache";
@@ -175,6 +176,7 @@ export function DeckEditor({
   const [retry, setRetry] = useState(0);
   const [printingIntent, setPrintingIntent] = useState("");
   const entryList = useRef<HTMLDivElement>(null);
+  const rowHover = useArtworkHover();
   const filterInput = useRef<HTMLInputElement>(null);
   const ownArtworkCache = useDeckArtworkCache();
   const artworkCache = sharedArtworkCache ?? ownArtworkCache;
@@ -326,10 +328,13 @@ export function DeckEditor({
   if (sort === "tag") listing.sort((left, right) =>
     (tagsFor(left.value, reviewTags?.get(left.index))[0] ?? "\uffff").localeCompare(
       tagsFor(right.value, reviewTags?.get(right.index))[0] ?? "\uffff") || byName(left, right));
+  listing.sort((left, right) => Number(left.value.board === "tokens") - Number(right.value.board === "tokens"));
   type Row = (typeof listing)[number];
+  const cardRows = listing.filter(({ value }) => value.board !== "tokens");
+  const tokenRows = listing.filter(({ value }) => value.board === "tokens");
   const tagRows = new Map<string, Row[]>();
   if (browseControls && groupTags) {
-    for (const row of listing) {
+    for (const row of cardRows) {
       const keys = [...new Set(tagsFor(row.value, reviewTags?.get(row.index)).map(tagGroupKey).filter(Boolean))];
       for (const key of keys.length ? keys : [""]) {
         const group = tagRows.get(key);
@@ -338,12 +343,13 @@ export function DeckEditor({
       }
     }
   }
-  const displayedGroups = browseControls && groupTags
+  const cardGroups = browseControls && groupTags
     ? [...tagGroups.keys(), ""].flatMap((key) => {
       const rows = tagRows.get(key);
-      return rows?.length ? [{ tag: tagGroups.get(key) ?? "Untagged", rows }] : [];
+      return rows?.length ? [{ key: "tag:" + key, tag: tagGroups.get(key) ?? "Untagged", rows }] : [];
     })
-    : [{ tag: undefined, rows: listing }];
+    : cardRows.length || !tokenRows.length ? [{ key: "deck", tag: undefined, rows: cardRows }] : [];
+  const displayedGroups = tokenRows.length ? [...cardGroups, { key: "tokens", tag: "Tokens", rows: tokenRows }] : cardGroups;
   const keyboardGroup = displayedGroups.find(({ rows }) => rows.some(({ index }) => index === (entry ? selected : listing[0]?.index)));
   const counts = entries.reduce((byBoard, card) => {
     byBoard[card.board] += card.quantity;
@@ -587,7 +593,7 @@ export function DeckEditor({
     </header>
     <div className={"deck-editor-body" + (artworkGrid ? " deck-editor-art-browse" : "")}>
       <div ref={entryList} className="deck-editor-browse-list">
-        {displayedGroups.map(({ tag, rows }) => <div className="deck-editor-card-group" key={tag ?? "all"}>
+        {displayedGroups.map(({ key, tag, rows }) => <div className="deck-editor-card-group" key={key}>
           {tag && <h4>{tag}</h4>}
           <ol className={"deck-editor-list" + (artworkGrid ? " deck-editor-card-grid" : "")} aria-label={tag ?? "Deck entries"}>
         {rows.map(({ value, index }) => {
@@ -601,8 +607,19 @@ export function DeckEditor({
           const tileArt = artworkGrid ? (custom ? deckTileArt(value, cardId, "normal") : gridArts[index]) : undefined;
           return <li key={index} className={onDiscover && !value.token_oracle_id ? "workspace-deck-row" : undefined}>
             <button type="button" className="deck-editor-row" data-deck-entry={index}
-              tabIndex={index === (entry ? selected : listing[0]?.index) && keyboardGroup?.tag === tag ? 0 : -1}
-              aria-pressed={index === selected} onPointerEnter={() => warmPreview(value, index)}
+              tabIndex={index === (entry ? selected : listing[0]?.index) && keyboardGroup?.key === key ? 0 : -1}
+              aria-pressed={index === selected} onPointerEnter={event => {
+                warmPreview(value, index);
+                if (!browseControls || event.pointerType !== "mouse" || (artworkGrid && custom)) return;
+                const { currentTarget, clientX, clientY } = event;
+                const original = deckTileArt(value, cardId, "normal");
+                if (!custom) rowHover.show(clientX, clientY, original);
+                else void artworkCache.load(custom).then(art => {
+                  if (currentTarget.matches(":hover")) rowHover.show(clientX, clientY, art.src);
+                }).catch(() => {
+                  if (currentTarget.matches(":hover")) rowHover.show(clientX, clientY, original);
+                });
+              }} onPointerMove={event => rowHover.move(event.clientX, event.clientY)} onPointerLeave={rowHover.hide}
               onFocus={() => warmPreview(value, index)} onClick={() => select(index)}>
               {artworkGrid && <div className="deck-editor-tile-art" aria-hidden="true" data-custom-art={Boolean(custom) || undefined}>
                 <DeckCardArtwork source={custom} label={value.name} cache={artworkCache} pending={artworkPending} lazy fallback={tileArt &&
@@ -652,6 +669,7 @@ export function DeckEditor({
           ? "Finding tokens…" : "No cards match."}</li>}
           </ol>
         </div>)}
+        {rowHover.preview}
         {displayedGroups.length === 0 && <p>No cards match.</p>}
         {visibleBoards.includes("tokens") && related.unavailable && <p>Couldn’t load related tokens.</p>}
         {visibleBoards.includes("tokens") && related.data.unresolved.length > 0
