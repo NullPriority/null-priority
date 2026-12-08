@@ -40804,7 +40804,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 646435,
+      "logical_lines": 646461,
       "methods": {
         "dunder": 1586,
         "private": 1460,
@@ -41124,8 +41124,8 @@
           "file": "server/deck_artwork_routes.py",
           "functions_and_methods": 93,
           "language": "python",
-          "logical_lines": 1389,
-          "physical_lines": 1598
+          "logical_lines": 1392,
+          "physical_lines": 1601
         },
         {
           "file": "quorune/rules/token_creation_capability_shapes.py",
@@ -41716,6 +41716,13 @@
           "physical_lines": 939
         },
         {
+          "file": "web/src/ArtworkRailWorkbench.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 844,
+          "physical_lines": 884
+        },
+        {
           "file": "quorune/resolution_characteristic_model.py",
           "functions_and_methods": 71,
           "language": "python",
@@ -41756,13 +41763,6 @@
           "language": "python",
           "logical_lines": 828,
           "physical_lines": 953
-        },
-        {
-          "file": "web/src/ArtworkRailWorkbench.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 827,
-          "physical_lines": 867
         },
         {
           "file": "quorune/work_selection_bundles.py",
@@ -42178,18 +42178,18 @@
           "physical_lines": 664
         },
         {
+          "file": "server/deck_artwork_media.py",
+          "functions_and_methods": 37,
+          "language": "python",
+          "logical_lines": 631,
+          "physical_lines": 838
+        },
+        {
           "file": "quorune/compiler/activated_ability_catalog.py",
           "functions_and_methods": 21,
           "language": "python",
           "logical_lines": 629,
           "physical_lines": 701
-        },
-        {
-          "file": "server/deck_artwork_media.py",
-          "functions_and_methods": 37,
-          "language": "python",
-          "logical_lines": 629,
-          "physical_lines": 836
         },
         {
           "file": "quorune/semantic_choices/artifact_exchange.py",
@@ -47505,6 +47505,13 @@
           "physical_lines": 178
         },
         {
+          "file": "web/src/artwork-rail-workbench.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 161,
+          "physical_lines": 162
+        },
+        {
           "file": "quorune/emblems.py",
           "functions_and_methods": 13,
           "language": "python",
@@ -47524,13 +47531,6 @@
           "language": "python",
           "logical_lines": 160,
           "physical_lines": 176
-        },
-        {
-          "file": "web/src/artwork-rail-workbench.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 160,
-          "physical_lines": 161
         },
         {
           "file": "quorune/pawprint_modes.py",
@@ -61309,6 +61309,13 @@
           "physical_lines": 55
         },
         {
+          "file": "server/deck_artwork_faces.py",
+          "functions_and_methods": 4,
+          "language": "python",
+          "logical_lines": 47,
+          "physical_lines": 59
+        },
+        {
           "file": "quorune/compiler/controlled_return_templates.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -61517,13 +61524,6 @@
           "language": "python",
           "logical_lines": 46,
           "physical_lines": 65
-        },
-        {
-          "file": "server/deck_artwork_faces.py",
-          "functions_and_methods": 4,
-          "language": "python",
-          "logical_lines": 46,
-          "physical_lines": 58
         },
         {
           "file": "web/src/artworkGeneration.ts",
@@ -67175,6 +67175,13 @@
           "physical_lines": 33
         },
         {
+          "file": "web/src/artworkPreview.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 22,
+          "physical_lines": 26
+        },
+        {
           "file": "web/src/solo-practice.css",
           "functions_and_methods": null,
           "language": "web",
@@ -67593,13 +67600,6 @@
           "language": "python",
           "logical_lines": 20,
           "physical_lines": 26
-        },
-        {
-          "file": "web/src/artworkPreview.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 20,
-          "physical_lines": 24
         },
         {
           "file": "web/src/codex-seat-form.css",
@@ -70046,7 +70046,7 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 736929,
+      "physical_lines": 736955,
       "python_file_count": 3896,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -126087,7 +126087,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "167559325b288285b363a5aa8447bcdbeb146ae120d7a9a4e2f57392b558aab7",
+      "fingerprint": "72aacdc67d2b0eca6cab89db534aad6c76fb1d0b1421e76515ed8ca13e49ef76",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
