@@ -65,6 +65,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   const previewShelf = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLImageElement>(null);
   const point = useRef({ x: 0, y: 0 });
+  const mouseTile = useRef<HTMLButtonElement>(null);
   const [hover, setHover] = useState<string>();
   const { presets, rows } = useArtworkGalleryCatalog();
   const basePreset = findArtworkPreset(presetName ?? loadedRecipe);
@@ -183,7 +184,12 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     </fieldset>
     <div ref={previewShelf} className="artwork-recipe-gallery" data-all={family === "all" || undefined}
       aria-label={(family === "all" ? "All templates" : family) + " card previews"} tabIndex={0}
-      onScrollCapture={() => setHover(undefined)} onKeyDown={event => { if (event.key === "Escape") setHover(undefined); }}>
+      onScrollCapture={() => {
+        if (!mouseTile.current?.contains(document.elementFromPoint(point.current.x, point.current.y))) {
+          mouseTile.current = null;
+          setHover(undefined);
+        }
+      }} onKeyDown={event => { if (event.key === "Escape") setHover(undefined); }}>
       {recipeFamilies.map(collection => {
         const presets = matchingPresets.filter(preset => preset.family === collection);
         return presets.length > 0 && <section key={collection} aria-label={collection}>
@@ -192,9 +198,14 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
             const image = templateImage(preset.id, rows.get(preset.id)?.published);
             return <button type="button" className="artwork-template-tile" key={preset.id} aria-pressed={selected?.id === preset.id}
               disabled={disabled} onClick={() => loadPreset(preset.id)}
-              onPointerEnter={event => { if (event.pointerType === "mouse") { movePreview(event.clientX, event.clientY); setHover(image); } }}
+              onPointerEnter={event => {
+                if (event.pointerType !== "mouse") return;
+                mouseTile.current = event.currentTarget;
+                movePreview(event.clientX, event.clientY);
+                setHover(image);
+              }}
               onPointerMove={event => { if (event.pointerType === "mouse") movePreview(event.clientX, event.clientY); }}
-              onPointerLeave={() => setHover(undefined)}
+              onPointerLeave={() => { mouseTile.current = null; setHover(undefined); }}
               onFocus={event => { const box=event.currentTarget.getBoundingClientRect(); movePreview(box.right,box.top); setHover(image); }}
               onBlur={() => setHover(undefined)}>
               <img src={image} loading="lazy" alt={preset.card + " rendered as " + preset.name} />

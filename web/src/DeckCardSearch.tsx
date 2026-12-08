@@ -12,10 +12,12 @@ function thumbnail(card: CatalogDeckCard) {
   return cardImageUrl({ n: card.name, cid: card.cid }, "small");
 }
 
-export function DeckCardSearch({ boards, onAdd }: {
-  boards: Record<DeckBoard, string>;
-  onAdd: (card: CatalogDeckCard, board: DeckBoard) => void;
-}) {
+type PickerProps = { boards: Record<DeckBoard, string>; onAdd: (card: CatalogDeckCard, board: DeckBoard) => void }
+  | { onChoose: (card: CatalogDeckCard) => void; disabled?: boolean };
+
+export function DeckCardSearch(props: PickerProps) {
+  const boardPicker = "boards" in props;
+  const disabled = !boardPicker && props.disabled;
   const [text, setText] = useState("");
   const [board, setBoard] = useState<DeckBoard>("mainboard");
   const [search, setSearch] = useState<Search>();
@@ -42,14 +44,16 @@ export function DeckCardSearch({ boards, onAdd }: {
   }, [query]);
 
   function add(card: CatalogDeckCard) {
-    onAdd(card, board);
+    if (boardPicker) props.onAdd(card, board);
+    else props.onChoose(card);
     setText("");
     input.current?.focus();
   }
 
-  return <section className="deck-catalog-search" aria-label="Find and add cards">
+  return <section className="deck-catalog-search" aria-label={boardPicker ? "Find and add cards" : "Choose a source card"}>
     <div className="deck-catalog-fields">
-      <label>Find a card<input ref={input} data-deck-catalog-search type="search" value={text} onChange={(event) => setText(event.target.value)}
+      <label>{boardPicker ? "Find a card" : "Find a source card"}<input ref={input} data-deck-catalog-search type="search"
+        value={text} disabled={disabled} onChange={(event) => setText(event.target.value)}
         maxLength={200} autoComplete="off" placeholder="Card name or alternate face"
         onKeyDown={(event) => {
           const cards = result?.cards;
@@ -69,9 +73,9 @@ export function DeckCardSearch({ boards, onAdd }: {
             add(cards[Math.max(0, active)]);
           }
         }} /></label>
-      <label>Add to section<select value={board} onChange={(event) => setBoard(event.target.value as DeckBoard)}>
-        {Object.entries(boards).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-      </select></label>
+      {boardPicker && <label>Add to section<select value={board} onChange={(event) => setBoard(event.target.value as DeckBoard)}>
+        {Object.entries(props.boards).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+      </select></label>}
     </div>
     {query.length >= 2 && !result && <small role="status">Searching catalog…</small>}
     {result?.error && <small role="alert">{result.error}</small>}
@@ -80,7 +84,7 @@ export function DeckCardSearch({ boards, onAdd }: {
         const src = thumbnail(card);
         return <li key={card.cid}>
         <button type="button" className="secondary-button" data-keyboard-current={active === index || undefined}
-          aria-label={`Add ${card.name} to ${boards[board]}`}
+          disabled={disabled} aria-label={boardPicker ? `Add ${card.name} to ${props.boards[board]}` : "Use " + card.name + " as source"}
           onClick={() => add(card)}>
           <span className="deck-result-thumbnail" aria-hidden="true">{src && <img src={src}
             alt="" loading="lazy" decoding="async" onError={({ currentTarget }) => { currentTarget.hidden = true; }} />}</span>

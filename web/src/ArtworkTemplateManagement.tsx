@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { api, request, type CatalogDeckCard } from "./api";
+import { DeckCardSearch } from "./DeckCardSearch";
 import { ArtworkBaseControls, ArtworkSourceImage, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
 import { normalizeRecipeSearch, selectableArtworkRecipes } from "./artworkCuratedRecipes";
 import {
@@ -31,7 +32,7 @@ function downloadTemplates(presets: readonly Preset[], rows: ReadonlyMap<string,
     const row = rows.get(preset.id);
     const current = customizeArtworkTemplate(preset, row);
     return {
-      id: preset.id, name: current.name, collection: preset.family, example: preset.card,
+      id: preset.id, name: current.name, collection: preset.family, example: row?.settings.source?.card_name ?? preset.card,
       source: row?.settings.source ?? templateSources[preset.card],
       recipe: combineArtworkBrief("", current.recipe),
     };
@@ -74,7 +75,10 @@ export default function ArtworkTemplateManagement() {
         <label>Find a template<input type="search" value={filter} onChange={event => setFilter(event.currentTarget.value)} /></label>
         <label>Template<select value={preset?.id ?? ""} onChange={event => setSelected(event.currentTarget.value)}>
           {!preset && <option value="">No matching templates</option>}
-          {visible.map(item => <option key={item.id} value={item.id}>{customizeArtworkTemplate(item, rows.get(item.id)).name} · {item.card}</option>)}
+          {visible.map(item => {
+            const row = rows.get(item.id);
+            return <option key={item.id} value={item.id}>{customizeArtworkTemplate(item, row).name} · {row?.settings.source?.card_name ?? item.card}</option>;
+          })}
         </select></label>
       </div>
       {preset && <TemplateEditor key={preset.id} preset={preset} row={rows.get(preset.id)}
@@ -102,12 +106,15 @@ function TemplateEditor({preset, row, onSave, onExport}: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{error: boolean; text: string}>();
   const locked = useRef(false);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const source = alternate ?? templateSources[preset.card];
+  const sourceName = source?.card_name ?? preset.card;
+  const publishedName = row?.published_card ?? preset.card;
   const endpoint = adminTemplatesPath + "/" + preset.id;
   const version = row?.version ?? 0;
   const draft = row?.draft;
   const dirty = name.trim() !== initial.name || direction.trim() !== initial.direction || distance !== initial.distance
-    || alternate?.printing.scryfall_id !== initial.source?.printing.scryfall_id
+    || alternate?.oracle !== initial.source?.oracle || alternate?.printing.scryfall_id !== initial.source?.printing.scryfall_id
     || artworkTemplateGroups.some(([group]) => group !== "overlap" && ingredients[group] !== initial.ingredients[group]);
   const draftCurrent = row?.draft_version === version;
   const visibleDraft = draftImage?.digest === draft ? draftImage?.src : undefined;
@@ -130,6 +137,7 @@ function TemplateEditor({preset, row, onSave, onExport}: {
     try {
       const next = await request<ManagedTemplate>(endpoint + suffix, {method, body:JSON.stringify(await body())});
       onSave(next);
+      if (suffix === "") setAlternate(next.settings.source);
       setReviewedDigest("");
       setMessage({error:false,text});
     } catch (error) {
@@ -140,7 +148,36 @@ function TemplateEditor({preset, row, onSave, onExport}: {
     }
   }
 
+  async function chooseSourceCard(card: CatalogDeckCard) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const pinned = templateSources[card.name];
+      if (pinned && pinned.oracle.startsWith(card.cid)) {
+        setAlternate({...pinned, card_name:card.name});
+      } else {
+        const result = await api.deckPrintings(card.name, 1, false);
+        const printing = artworkInputPrinting(result.printings.find(option => option.printing.scryfall_id)?.printing);
+        if (!printing?.scryfall_id || !result.cid.startsWith(card.cid)) {
+          throw new Error("No verified source printing was found for this card.");
+        }
+        setAlternate({oracle:card.cid, face:0, printing, card_name:result.name});
+      }
+    } catch (caught) {
+      setMessage({error:true,text:caught instanceof Error ? caught.message : "Couldn’t choose the source card."});
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
   return <>
+    <button type="button" className="secondary-button" onClick={() => {
+      reviewHeading.current?.scrollIntoView({block:"start"});
+      reviewHeading.current?.focus({preventScroll:true});
+    }}>Go to preview approval</button>
     <form className="artwork-template-management-settings" onSubmit={event => {
       event.preventDefault();
       void update("PUT", "", () => ({version,name,direction,creative_distance:distance,source:alternate,ingredients}), "Template saved.");
@@ -153,12 +190,16 @@ function TemplateEditor({preset, row, onSave, onExport}: {
       </select></label>
       <label>Visual direction<textarea rows={4} value={direction} maxLength={1800} disabled={busy}
         onChange={event => setDirection(event.currentTarget.value)} /></label>
-      <p>Source card · {preset.card}{source?.printing.set_code && " · " + source.printing.set_code.toUpperCase()
+      <p>Source card · {sourceName}{source?.printing.set_code && " · " + source.printing.set_code.toUpperCase()
         + " " + source.printing.collector_number}</p>
+      <details><summary>Change source card</summary>
+        <DeckCardSearch onChoose={card => void chooseSourceCard(card)} disabled={busy} />
+      </details>
       {source && <div className="artwork-template-management-source">
-        <ArtworkSourceImage label="Source printing" name={preset.card}
-          src={studioPrintingSource(preset.card, source.oracle, source.face, source.printing)} />
-        <ArtworkBaseControls name={preset.card} oracle={source.oracle} face={source.face} printing={source.printing} busy={busy}
+        <ArtworkSourceImage label="Source printing" name={sourceName}
+          src={studioPrintingSource(sourceName, source.oracle, source.face, source.printing)} />
+        <ArtworkBaseControls key={source.oracle} name={sourceName} oracle={source.oracle} face={source.face}
+          printing={source.printing} busy={busy}
           onChoose={printing => {
             const input = artworkInputPrinting(printing);
             if (printing && !input?.scryfall_id) {
@@ -201,10 +242,10 @@ function TemplateEditor({preset, row, onSave, onExport}: {
       </div>
     </form>
     <section className="artwork-template-management-review" aria-label="Preview approval">
-      <h3>Preview approval</h3>
+      <h3 ref={reviewHeading} tabIndex={-1}>Preview approval</h3>
       <div className="artwork-template-management-comparison">
-        <ArtworkSourceImage label="Public preview" name={current.name} src={templateImage(preset.id,row?.published)} />
-        {draft && <ArtworkSourceImage label="Pending preview" name={current.name} src={visibleDraft} />}
+        <ArtworkSourceImage label="Public preview" name={current.name + " on " + publishedName} src={templateImage(preset.id,row?.published)} />
+        {draft && <ArtworkSourceImage label="Pending preview" name={current.name + " on " + sourceName} src={visibleDraft} />}
       </div>
       <label>{draft ? "Replace draft with PNG" : "Upload preview PNG"}<input type="file" accept="image/png" disabled={busy || dirty}
         onChange={event => {

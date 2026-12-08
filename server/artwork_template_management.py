@@ -25,13 +25,15 @@ _ID = Annotated[str, StringConstraints(min_length=1, max_length=100, pattern=r"^
 _DIGEST = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 _UUID = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
 _NAME = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+_CARD_NAME = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+_ORACLE = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$")]
 _VERSION = Annotated[int, Field(ge=0)]
 _INGREDIENT_GROUP = Literal["medium", "composition", "frame", "panel", "lettering", "palette", "lighting", "surface"]
 _PNG_LIMIT = 4 * ((MAX_ARTWORK_BYTES + 2) // 3)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS art_gallery_templates (
     template TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0, settings TEXT NOT NULL DEFAULT '{}',
-    draft TEXT, draft_version INTEGER, published TEXT
+    draft TEXT, draft_version INTEGER, published TEXT, published_card TEXT
 );
 CREATE TABLE IF NOT EXISTS art_gallery_template_images (
     template TEXT NOT NULL REFERENCES art_gallery_templates(template),
@@ -49,7 +51,8 @@ class Printing(StrictModel):
 
 
 class Source(StrictModel):
-    oracle: _UUID
+    oracle: _ORACLE
+    card_name: _CARD_NAME | None = None
     face: Annotated[int, Field(ge=0, le=9)] = 0
     printing: Printing
 
@@ -94,7 +97,8 @@ def _require_version(db, template: str, version: int):
 
 
 def _payload(row, *, private: bool) -> dict:
-    value = dict(template=row["template"], settings=json.loads(row["settings"]), published=row["published"])
+    value = dict(template=row["template"], settings=json.loads(row["settings"]),
+                 published=row["published"], published_card=row["published_card"])
     if private:
         value.update(version=row["version"], draft=row["draft"], draft_version=row["draft_version"])
     return value
@@ -103,6 +107,8 @@ def _payload(row, *, private: bool) -> dict:
 def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) -> None:
     with artwork.connection(write=True) as db:
         db.executescript(_SCHEMA)
+        if not any(row["name"] == "published_card" for row in db.execute("PRAGMA table_info(art_gallery_templates)")):
+            db.execute("ALTER TABLE art_gallery_templates ADD COLUMN published_card TEXT")
 
     public = APIRouter(prefix="/api/v1/artwork/templates")
     admin = APIRouter(prefix="/api/v1/admin/artwork/templates")
@@ -128,13 +134,21 @@ def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) ->
     async def save_template(template: _ID, body: TemplateEdit, request: Request, guest: dict = Depends(_guest),
                             runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
         await run_in_threadpool(_manager, request, guest, runtime)
+        settings = body.model_dump(exclude={"version"}, exclude_none=True)
         if body.source:
             source = body.source
             try:
-                await request.app.state.images.get(source.oracle, face=source.face, size="png",
+                if source.card_name:
+                    card = await run_in_threadpool(runtime.card_db.lookup, source.card_name, fuzzy=False, nameable_only=True)
+                    if not card.oracle_id.startswith(source.oracle):
+                        raise ValueError("The source Oracle identity changed.")
+                else:
+                    card = await run_in_threadpool(runtime.card_db.by_oracle_id, source.oracle)
+                await request.app.state.images.get(card.oracle_id, face=source.face, size="png",
                     printing=CardPrinting.from_dict(source.printing.model_dump(exclude_none=True)))
             except (KeyError, OSError, ValueError) as exc:
                 raise HTTPException(422, "Choose a printing that matches this source card and face.") from exc
+            settings["source"].update(oracle=card.oracle_id, card_name=card.name)
 
         def save() -> dict:
             _manager(request, guest, runtime)
@@ -143,7 +157,7 @@ def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) ->
                 db.execute(
                     """INSERT INTO art_gallery_templates (template,version,settings) VALUES (?,?,?)
                        ON CONFLICT(template) DO UPDATE SET version=excluded.version,settings=excluded.settings""",
-                    (template, body.version + 1, body.model_dump_json(exclude={"version"}, exclude_none=True)),
+                    (template, body.version + 1, json.dumps(settings)),
                 )
                 return _payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone(), private=True)
 
@@ -190,7 +204,11 @@ def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) ->
             if not row or row["draft"] != body.digest or row["draft_version"] != body.version:
                 raise _changed()
             db.execute("UPDATE art_gallery_template_images SET was_published=1 WHERE template=? AND digest=?", (template, body.digest))
-            db.execute("UPDATE art_gallery_templates SET published=draft, draft=NULL, draft_version=NULL WHERE template=?", (template,))
+            source = json.loads(row["settings"]).get("source", {})
+            db.execute(
+                "UPDATE art_gallery_templates SET published=draft, published_card=?, draft=NULL, draft_version=NULL WHERE template=?",
+                (source.get("card_name"), template),
+            )
             return _private(_payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone(), private=True))
 
     def image_response(template: str, digest: str, *, private: bool) -> Response:

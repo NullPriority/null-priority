@@ -5,12 +5,13 @@ import { normalizeRecipeSearch, selectableArtworkRecipes } from "./artworkCurate
 import { artworkTemplates, type ArtworkCreativeDistance, type ArtworkTemplateGroup } from "./artworkTemplates";
 import sources from "./artworkTemplateSources.json";
 
-export type TemplateSource = { oracle: string; face: number; printing: DeckPrinting };
+export type TemplateSource = { oracle: string; face: number; printing: DeckPrinting; card_name?: string };
 export type TemplateIngredients = Partial<Record<Exclude<ArtworkTemplateGroup,"overlap">, string | null>>;
 export type ManagedTemplate = {
   template: string;
   settings: { name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; source?: TemplateSource; ingredients?: TemplateIngredients };
   published: string | null;
+  published_card?: string | null;
   draft?: string | null;
   draft_version?: number | null;
   version?: number;
@@ -43,7 +44,7 @@ export function customizeArtworkTemplate(preset: typeof selectableArtworkRecipes
   const title = (group: ArtworkTemplateGroup) => artworkTemplates.find(item => item.group === group && item.id === choices[group])?.title;
   const art = [title("medium"), title("palette")].filter(Boolean).join(" · ");
   const layout = [title("frame"), title("panel")].filter(Boolean).join(" · ");
-  return { ...preset, name, recipe, art, layout, searchText: preset.searchText + " " + normalizeRecipeSearch([name, art, layout].join(" ")) };
+  return { ...preset, name, recipe, art, layout, searchText: preset.searchText + " " + normalizeRecipeSearch([name, row?.published_card, settings.source?.card_name, art, layout].join(" ")) };
 }
 
 export function useArtworkGalleryCatalog() {

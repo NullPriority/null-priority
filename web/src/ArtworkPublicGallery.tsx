@@ -20,6 +20,7 @@ export default function ArtworkPublicGallery() {
     && terms.every(term => preset.searchText.includes(term)));
   const position = matches.findIndex(preset => preset.id === activeId);
   const active = matches[position];
+  const activeExample = active && (rows.get(active.id)?.published_card ?? active.card);
 
   useEffect(() => {
     document.title = "Artwork template gallery · Null Priority";
@@ -55,13 +56,17 @@ export default function ArtworkPublicGallery() {
       return group.length > 0 && <section key={collection} aria-label={collection}>
         <h2>{collection}</h2>
         <div className="public-artwork-grid">
-          {group.map(preset => <figure key={preset.id}>
-            <button type="button" aria-label={"View " + preset.name} onClick={() => setActiveId(preset.id)}>
-              <img src={templateImage(preset.id, rows.get(preset.id)?.published)} loading="lazy" width={441} height={616}
-                alt={preset.card + " rendered as " + preset.name} />
-            </button>
-            <figcaption><strong>{preset.name}</strong><small>{preset.card}</small></figcaption>
-          </figure>)}
+          {group.map(preset => {
+            const row = rows.get(preset.id);
+            const example = row?.published_card ?? preset.card;
+            return <figure key={preset.id}>
+              <button type="button" aria-label={"View " + preset.name} onClick={() => setActiveId(preset.id)}>
+                <img src={templateImage(preset.id, row?.published)} loading="lazy" width={441} height={616}
+                  alt={example + " rendered as " + preset.name} />
+              </button>
+              <figcaption><strong>{preset.name}</strong><small>{example}</small></figcaption>
+            </figure>;
+          })}
         </div>
       </section>;
     })}
@@ -77,10 +82,10 @@ export default function ArtworkPublicGallery() {
           <button type="button" onClick={() => dialog.current?.close()} autoFocus>Close</button>
         </div>
         <div className="public-artwork-detail">
-          <img src={templateImage(active.id, rows.get(active.id)?.published)} alt={active.card + " rendered as " + active.name} />
+          <img src={templateImage(active.id, rows.get(active.id)?.published)} alt={activeExample + " rendered as " + active.name} />
           <div>
             <h2 id="public-artwork-active">{active.name}</h2>
-            <p>Card example · {active.card}</p>
+            <p>Card example · {activeExample}</p>
             <dl className="artwork-gallery-style-summary">
               <div><dt>Art and palette</dt><dd>{active.art}</dd></div>
               <div><dt>Frame and text</dt><dd>{active.layout}</dd></div>

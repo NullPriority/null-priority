@@ -9,7 +9,7 @@ import struct
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import zlib
 
 from fastapi import FastAPI
@@ -525,17 +525,17 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual(409, client.put(path, headers=auth, json=body).status_code)
         self.assertEqual("Prismatic Ink Wash", client.get(public).json()["templates"][0]["settings"]["name"])
 
-        def upload(color):
+        def upload(color, version=1):
             png = _png(color, 63, 88)
             response = client.put(path + "/draft", headers=auth, json={
-                "version": 1, "png": base64.b64encode(png).decode(),
+                "version": version, "png": base64.b64encode(png).decode(),
             })
             self.assertEqual(200, response.status_code, response.text)
             return response.json()["draft"], clean_artwork_png(png)
 
-        def approve(digest, reviewed=True):
+        def approve(digest, reviewed=True, version=1):
             return client.post(path + "/approve", headers=auth, json={
-                "version": 1, "digest": digest, "reviewed": reviewed,
+                "version": version, "digest": digest, "reviewed": reviewed,
             })
 
         first, first_png = upload(b"\x13\x2c\x49")
@@ -557,3 +557,34 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual(second_png, client.get(second_url).content)
         self.assertEqual(second, client.get(public).json()["templates"][0]["published"])
         self.assertEqual(first_png, client.get(first_url).content)
+
+        catalog_path = root / "cards.sqlite3"
+        fixture = Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json"
+        build_fixture_database([fixture], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        app.state.runtime.card_db = catalog
+        image = AsyncMock(return_value=root / "checked.png")
+        app.state.images = SimpleNamespace(get=image)
+        forest = catalog.lookup("Forest", fuzzy=False)
+        island = catalog.lookup("Island", fuzzy=False)
+        selected_printing = {"scryfall_id": "d391daaf-7294-4a76-bc1a-c23ef39d2e88"}
+        changed = {**body, "version": 1, "source": {
+            "oracle": island.oracle_id[:8], "face": 0, "card_name": forest.name, "printing": selected_printing,
+        }}
+        self.assertEqual(422, client.put(path, headers=auth, json=changed).status_code)
+        image.assert_not_awaited()
+        changed["source"]["oracle"] = forest.oracle_id[:8]
+        response = client.put(path, headers=auth, json=changed)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(forest.oracle_id, response.json()["settings"]["source"]["oracle"])
+        self.assertEqual(forest.name, response.json()["settings"]["source"]["card_name"])
+        image.assert_awaited_once_with(forest.oracle_id, face=0, size="png",
+                                       printing=CardPrinting.from_dict(selected_printing))
+        still_published = client.get(public).json()["templates"][0]
+        self.assertEqual(second, still_published["published"])
+        self.assertIsNone(still_published["published_card"])
+        third, _ = upload(b"\x9a\x3c\x16", version=2)
+        self.assertEqual(200, approve(third, version=2).status_code)
+        current = client.get(public).json()["templates"][0]
+        self.assertEqual(third, current["published"])
+        self.assertEqual(forest.name, current["published_card"])
