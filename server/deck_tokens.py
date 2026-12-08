@@ -10,7 +10,7 @@ import re
 from typing import TYPE_CHECKING, Any, Sequence
 
 from quorune.carddb import CardDatabase, CardRecord, file_sha256
-from quorune.deck import DeckEntry
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.util import iter_jsonl, normalize_card_name
 
 if TYPE_CHECKING:
@@ -121,7 +121,7 @@ def project_saved_token_oracles(
     project_tokens_native(database, entries, published, normalize_card_name)
 
 
-def _deck_token_links(database: CardDatabase, names: list[str], bulk_dir: Path | None):
+def _deck_token_links(database: CardDatabase, names: tuple[str, ...], bulk_dir: Path | None):
     metadata = database.metadata()
     source = metadata.get("oracle_source", "")
     digest = metadata.get("oracle_source_sha256", "")
@@ -132,7 +132,7 @@ def _deck_token_links(database: CardDatabase, names: list[str], bulk_dir: Path |
         relocated = bulk_dir / Path(source.replace("\\", "/")).name
         parts, exact, by_type = _token_index(str(relocated), digest)
     links: dict[TokenLink, set[str]] = {}
-    for name in dict.fromkeys(names):
+    for name in names:
         try:
             card = database.lookup(name, fuzzy=False)
         except KeyError:
@@ -142,8 +142,13 @@ def _deck_token_links(database: CardDatabase, names: list[str], bulk_dir: Path |
     return links, exact, by_type
 
 
-async def deck_tokens(database: CardDatabase, images: CardImageCache, names: list[str], card_summary, *, bulk_dir: Path | None = None):
-    links, exact, by_type = await asyncio.to_thread(_deck_token_links, database, names, bulk_dir)
+_pinned_deck_token_links = lru_cache(maxsize=128)(_deck_token_links)
+
+
+async def _related_tokens(database: CardDatabase, images: CardImageCache, names: list[str], bulk_dir: Path | None):
+    names_key = tuple(sorted(set(names)))
+    lookup = _pinned_deck_token_links if isinstance(database, CardDatabase) else _deck_token_links
+    links, exact, by_type = await asyncio.to_thread(lookup, database, names_key, bulk_dir)
     candidates = {}
     unresolved = set()
     slots = asyncio.Semaphore(4)
@@ -172,14 +177,34 @@ async def deck_tokens(database: CardDatabase, images: CardImageCache, names: lis
         ):
             unresolved.add(link.name)
             return
-        entry = candidates.setdefault(token.oracle_id, {
-            "oracle_id": token.oracle_id, "name": token.name,
-            "card": card_summary(token), "sources": set(), "faces": faces,
-        })
-        entry["sources"].update(sources)
+        _, producers, _ = candidates.setdefault(token.oracle_id, (token, set(), faces))
+        producers.update(sources)
 
     await asyncio.gather(*(resolve(link, sources) for link, sources in links.items()))
-    tokens = sorted(candidates.values(), key=lambda item: (item["name"].casefold(), item["oracle_id"]))
-    for token in tokens:
-        token["sources"] = sorted(token["sources"], key=str.casefold)
-    return {"tokens": tokens, "unresolved": sorted(unresolved, key=str.casefold)}
+    tokens = sorted(candidates.values(), key=lambda item: (item[0].name.casefold(), item[0].oracle_id))
+    return tokens, sorted(unresolved, key=str.casefold)
+
+
+async def deck_tokens(database: CardDatabase, images: CardImageCache, names: list[str], card_summary, *, bulk_dir: Path | None = None):
+    tokens, unresolved = await _related_tokens(database, images, names, bulk_dir)
+    return {"tokens": [
+        {"oracle_id": token.oracle_id, "name": token.name, "card": card_summary(token),
+         "sources": sorted(sources, key=str.casefold), "faces": faces}
+        for token, sources, faces in tokens
+    ], "unresolved": unresolved}
+
+
+async def artwork_deck_definition(
+    database: CardDatabase, deck: DeckDefinition, images: CardImageCache, bulk_dir: Path | None,
+) -> DeckDefinition:
+    entries = await bind_saved_artwork_tokens(database, deck.entries, images)
+    names = [entry.name for entry in entries if entry.board not in {"tokens", "maybeboard"}]
+    tokens, _ = await _related_tokens(database, images, names, bulk_dir)
+    if tokens:
+        saved = await asyncio.to_thread(saved_deck_artwork_faces, database, [entry for entry in entries if entry.board == "tokens"])
+        saved_oracles = {entry["oracle"] for entry in saved}
+        additional = [DeckEntry(token.name, board="tokens", token_oracle_id=token.oracle_id)
+                      for token, _, _ in tokens if token.oracle_id not in saved_oracles]
+        if additional:
+            entries = [*entries, *additional]
+    return deck if entries is deck.entries else replace(deck, entries=entries)

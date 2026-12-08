@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
@@ -12,7 +13,8 @@ import re
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
-from threading import BoundedSemaphore, Event, Timer
+from threading import BoundedSemaphore, Event, Lock, Timer
+from typing import Literal
 import unicodedata
 import zlib
 
@@ -20,6 +22,12 @@ from quorune.carddb import PrintedCardFace
 
 
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
+ArtworkPreviewWidth = Literal[488, 976]
+_PREVIEW_CACHE_LIMIT = 96 * 1024 * 1024
+_preview_cache: OrderedDict[tuple[str, ArtworkPreviewWidth], bytes] = OrderedDict()
+_preview_cache_size = 0
+_preview_cache_lock = Lock()
+_preview_encoders = tuple(Lock() for _ in range(4))
 PRINT_CARD_MM = (63, 88)
 PRINT_PIXELS_PER_MM = 24
 PRINT_TRIM_PROMPT = (
@@ -29,8 +37,41 @@ PRINT_TRIM_PROMPT = (
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def clean_artwork_png(raw: bytes) -> bytes:
-    """Accept bounded truecolor PNG pixels and discard ancillary metadata."""
+def artwork_preview_webp(png: bytes, digest: str | None = None, *, width: ArtworkPreviewWidth = 976) -> bytes:
+    """Encode a display preview after the caller authorizes access to the original."""
+    from PIL import Image
+
+    global _preview_cache_size
+    asset = digest or sha256(png).hexdigest()
+    key = (asset, width)
+    with _preview_encoders[int(asset[0], 16) % len(_preview_encoders)]:
+        with _preview_cache_lock:
+            cached = _preview_cache.get(key)
+            if cached is not None:
+                _preview_cache.move_to_end(key)
+                return cached
+        output = BytesIO()
+        with Image.open(BytesIO(png)) as image:
+            image.thumbnail((width, round(width * 88 / 63)), Image.Resampling.LANCZOS)
+            image.save(output, "WEBP", quality=90)
+        preview = output.getvalue()
+        with _preview_cache_lock:
+            _preview_cache[key] = preview
+            _preview_cache_size += len(preview)
+            while _preview_cache_size > _PREVIEW_CACHE_LIMIT:
+                _, evicted = _preview_cache.popitem(last=False)
+                _preview_cache_size -= len(evicted)
+        return preview
+
+
+def artwork_pixels(png: bytes, preview: bool, digest: str | None = None, *, width: ArtworkPreviewWidth = 976) -> dict[str, str]:
+    if preview:
+        return {"webp": base64.b64encode(artwork_preview_webp(png, digest, width=width)).decode("ascii")}
+    return {"png": base64.b64encode(png).decode("ascii")}
+
+
+def clean_artwork_png(raw: bytes, *, normalize_palette: bool = False) -> bytes:
+    """Clean bounded truecolor PNG pixels, optionally expanding a catalog palette."""
     if len(raw) > MAX_ARTWORK_BYTES or not raw.startswith(_SIGNATURE):
         raise ValueError("Choose a PNG image up to 5 MiB.")
     offset = len(_SIGNATURE)
@@ -62,12 +103,14 @@ def clean_artwork_png(raw: bytes) -> bytes:
         raise ValueError("The PNG image is incomplete.")
 
     width, height, depth, color, compression, filter_method, interlace = struct.unpack(">IIBBBBB", header)
+    palette = normalize_palette and color == 3 and depth in {1, 2, 4, 8}
     if (
         not 0 < width <= 4096 or not 0 < height <= 4096 or width * height > 8_000_000
-        or depth != 8 or color not in {2, 6} or compression or filter_method or interlace
+        or (not palette and (depth != 8 or color not in {2, 6})) or compression or filter_method or interlace
     ):
         raise ValueError("Use a noninterlaced RGB or RGBA PNG with up to 8 million pixels.")
-    stride = width * (4 if color == 6 else 3) + 1
+    row_bytes = (width * depth + 7) // 8 if palette else width * (4 if color == 6 else 3)
+    stride = row_bytes + 1
     expected = height * stride
     decoder = zlib.decompressobj()
     try:
@@ -79,6 +122,15 @@ def clean_artwork_png(raw: bytes) -> bytes:
         or any(pixels[row] > 4 for row in range(0, expected, stride))
     ):
         raise ValueError("The PNG image has invalid pixel data.")
+
+    if palette:
+        from PIL import Image
+
+        output = BytesIO()
+        with Image.open(BytesIO(raw)) as image:
+            mode = "RGBA" if "transparency" in image.info else "RGB"
+            image.convert(mode).save(output, format="PNG", optimize=True)
+        return clean_artwork_png(output.getvalue())
 
     def chunk(kind: bytes, value: bytes) -> bytes:
         return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))

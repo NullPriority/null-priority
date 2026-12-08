@@ -41,6 +41,11 @@ CREATE TABLE IF NOT EXISTS art_recipe_run_faces (
   candidate TEXT, state TEXT NOT NULL DEFAULT 'waiting',
   PRIMARY KEY(run, oracle, face)
 );
+CREATE TABLE IF NOT EXISTS art_recipe_run_inputs (
+  run TEXT NOT NULL REFERENCES art_recipe_runs(id) ON DELETE CASCADE,
+  item TEXT NOT NULL, input TEXT NOT NULL,
+  PRIMARY KEY(run, item)
+);
 CREATE TABLE IF NOT EXISTS art_recipe_run_printings (
   run TEXT NOT NULL REFERENCES art_recipe_runs(id) ON DELETE CASCADE,
   oracle TEXT NOT NULL, face INTEGER NOT NULL, specification TEXT NOT NULL,
@@ -136,13 +141,13 @@ class ArtworkRecipeLibrary:
     def assignments(self, deck: ArtworkDeck) -> list[dict]:
         return self.read(deck)["assignments"]
 
-    def _run(self, db, deck: ArtworkDeck):
+    def current_run(self, db, deck: ArtworkDeck):
         return db.execute("SELECT * FROM art_recipe_runs WHERE (owner,deck,digest)=(?,?,?) "
                           "ORDER BY rowid DESC LIMIT 1", deck.key).fetchone()
 
     def queue_status(self, deck: ArtworkDeck) -> dict | None:
         with self.store.connection() as db:
-            run = self._run(db, deck)
+            run = self.current_run(db, deck)
             if run is None:
                 return None
             counts = {row["state"]: row["amount"] for row in db.execute(
@@ -161,7 +166,7 @@ class ArtworkRecipeLibrary:
               shared_prints: set[str] | None = None) -> tuple[str, str | None]:
         self.expire_if_needed(deck)
         with self.store.connection(write=True) as db:
-            existing = self._run(db, deck)
+            existing = self.current_run(db, deck)
             if existing and existing["lease"] and existing["lease_until"] > time():
                 raise ArtworkConflict("A recipe batch is already running or finishing.")
             assignment = db.execute(
@@ -187,9 +192,14 @@ class ArtworkRecipeLibrary:
             if not faces or len(faces) > 512:
                 raise ArtworkConflict("Choose a group with 1 to 512 available card faces.")
             run = uuid4().hex
-            matching = self.store.matching_recipe_faces(db, deck, brief) if selected_recipe is not None else set()
-            drafts = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {}) if selected_recipe is not None else {}
+            matching = set()
+            drafts = {}
             shared = shared_prints or set()
+            if selected_recipe is not None:
+                drafts, changed = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {})
+                matching = self.store.matching_recipe_faces(db, deck, brief) - changed
+                changed_prints = {oracle for oracle, _ in changed if oracle in shared}
+                matching = {key for key in matching if key[0] not in changed_prints}
             applied_prints = {oracle for oracle, _ in matching if oracle in shared}
             alternate_drafts = {oracle: (face, candidate) for (oracle, face), candidate in drafts.items() if oracle in shared}
             planned = []
@@ -214,6 +224,64 @@ class ArtworkRecipeLibrary:
                 ])
             return run, lease
 
+    def queue_items(self, db, deck: ArtworkDeck, items: dict[str, str], *, replace_run: bool) -> tuple[str, str | None]:
+        """Queue independent recipe inputs, preserving the active run during an individual retry."""
+        current = self.current_run(db, deck)
+        leased = current is not None and current["lease"] and current["lease_until"] > time()
+        if leased and (replace_run or current["stopped"]):
+            raise ArtworkConflict("A recipe batch is already running or finishing.")
+        if replace_run or current is None:
+            if current is not None:
+                db.execute("DELETE FROM art_recipe_runs WHERE id=?", (current["id"],))
+            run = uuid4().hex
+            db.execute("INSERT INTO art_recipe_runs (id,owner,deck,digest,scope,brief) VALUES(?,?,?,?,?,?)",
+                       (run, *deck.key, "all", ""))
+        else:
+            run = current["id"]
+            if not leased:
+                db.execute("UPDATE art_recipe_run_faces SET state='failed' WHERE run=? AND state='working'", (run,))
+                db.execute("UPDATE art_recipe_run_faces SET state='cancelled' WHERE run=? AND state='waiting'", (run,))
+        for item, inputs in items.items():
+            cursor = db.execute(
+                """INSERT INTO art_recipe_run_faces (run,oracle,face) VALUES (?,?,0)
+                   ON CONFLICT(run,oracle,face) DO UPDATE SET state='waiting',candidate=NULL
+                   WHERE state NOT IN ('waiting','working')""", (run, item),
+            )
+            if not cursor.rowcount:
+                raise ArtworkConflict("This template is already queued.")
+            db.execute("INSERT OR REPLACE INTO art_recipe_run_inputs VALUES (?,?,?)", (run, item, inputs))
+        if leased:
+            return run, None
+        lease = uuid4().hex
+        db.execute("UPDATE art_recipe_runs SET lease=?,lease_until=?,stopped=0 WHERE id=?",
+                   (lease, time() + 600, run))
+        return run, lease
+
+    def item_input(self, run: str, item: str) -> str:
+        with self.store.connection() as db:
+            return db.execute("SELECT input FROM art_recipe_run_inputs WHERE (run,item)=(?,?)",
+                              (run, item)).fetchone()["input"]
+
+    @staticmethod
+    def item_run_active(db, run: str, lease: str) -> bool:
+        return db.execute("SELECT 1 FROM art_recipe_runs WHERE id=? AND lease=? AND stopped=0 AND lease_until>?",
+                          (run, lease, time())).fetchone() is not None
+
+    @staticmethod
+    def settle_item(db, run: str, lease: str, item: str, face: int, candidate: str | None, state: str) -> None:
+        db.execute("UPDATE art_recipe_run_faces SET state=?,candidate=? WHERE (run,oracle,face)=(?,?,?) "
+                   "AND EXISTS(SELECT 1 FROM art_recipe_runs WHERE id=? AND lease=?)",
+                   (state, candidate, run, item, face, run, lease))
+
+    def release_if_idle(self, run: str, lease: str) -> bool:
+        with self.store.connection(write=True) as db:
+            if self.item_run_active(db, run, lease) and db.execute(
+                "SELECT 1 FROM art_recipe_run_faces WHERE run=? AND state='waiting'", (run,),
+            ).fetchone():
+                return False
+            db.execute("UPDATE art_recipe_runs SET lease=NULL,lease_until=NULL WHERE id=? AND lease=?", (run, lease))
+            return True
+
     def source_printing(self, run: str, oracle: str, face: int) -> CardPrinting | None:
         with self.store.connection() as db:
             row = db.execute("SELECT specification FROM art_recipe_run_printings WHERE (run,oracle,face)=(?,?,?)",
@@ -222,14 +290,14 @@ class ArtworkRecipeLibrary:
 
     def expire_if_needed(self, deck: ArtworkDeck) -> None:
         with self.store.connection(write=True) as db:
-            run = self._run(db, deck)
+            run = self.current_run(db, deck)
             if run and run["lease"] and run["lease_until"] <= time():
                 db.execute("UPDATE art_recipe_runs SET lease=NULL,lease_until=NULL WHERE id=?", (run["id"],))
                 db.execute("UPDATE art_recipe_run_faces SET state='failed' WHERE run=? AND state='working'", (run["id"],))
 
     def next_face(self, deck: ArtworkDeck, run: str, lease: str) -> tuple[str, str, int] | None:
         with self.store.connection(write=True) as db:
-            current = self._run(db, deck)
+            current = self.current_run(db, deck)
             if not current or (current["id"], current["lease"], current["stopped"]) != (run, lease, 0):
                 return None
             row = db.execute("SELECT oracle,face FROM art_recipe_run_faces WHERE run=? AND state='waiting' "
@@ -243,15 +311,17 @@ class ArtworkRecipeLibrary:
 
     def settle_face(self, run: str, lease: str, oracle: str, face: int, candidate: str | None, ok: bool) -> None:
         with self.store.connection(write=True) as db:
-            db.execute("UPDATE art_recipe_run_faces SET state=?,candidate=? WHERE (run,oracle,face)=(?,?,?) "
-                       "AND EXISTS(SELECT 1 FROM art_recipe_runs WHERE id=? AND lease=?)",
-                       ("ready" if ok else "failed", candidate, run, oracle, face, run, lease))
+            self.settle_item(db, run, lease, oracle, face, candidate, "ready" if ok else "failed")
 
-    def stop(self, deck: ArtworkDeck) -> None:
+    def stop(self, deck: ArtworkDeck, *, cancel_waiting: bool = False,
+             expected: tuple[str, str] | None = None) -> None:
         with self.store.connection(write=True) as db:
-            current = self._run(db, deck)
-            if current:
+            current = self.current_run(db, deck)
+            if current and (expected is None or (current["id"], current["lease"]) == expected):
                 db.execute("UPDATE art_recipe_runs SET stopped=1 WHERE id=?", (current["id"],))
+                if cancel_waiting:
+                    db.execute("UPDATE art_recipe_run_faces SET state='cancelled' WHERE run=? AND state='waiting'",
+                               (current["id"],))
 
     def renew(self, run: str, lease: str) -> bool:
         with self.store.connection(write=True) as db:
@@ -284,8 +354,8 @@ def register_recipe_library(router: APIRouter, store: ArtworkStore, owned_deck: 
 
     @router.post("/recipes/ingredients", dependencies=write)
     def add_ingredient(body: IngredientRequest, owned=Depends(owned_deck)):
-        library.ingredient(owned.key, body)
-        return response(library.read(owned.key), 201)
+        identifier = library.ingredient(owned.key, body)
+        return response({**library.read(owned.key), "created_ingredient": identifier}, 201)
 
     @router.post("/recipes/saved", dependencies=write)
     def save_recipe(body: SavedRecipeRequest, owned=Depends(owned_deck)):

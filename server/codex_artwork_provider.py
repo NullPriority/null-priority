@@ -50,7 +50,7 @@ _ATTEMPT_TIMEOUT = 155.0
 _PORTRAIT_TIMEOUT = 320.0
 _EXIT_TIMEOUT = 2.0
 _PROJECT_NAME = "Null Priority Artwork"
-MAX_CODEX_ARTWORK_RENDER_WORKERS = 50
+MAX_CODEX_ARTWORK_RENDER_WORKERS = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,6 +393,16 @@ class CodexArtworkProvider:
         return self._generate(
             "Use the native image tool once to edit the attached source PNG. Return the revised PNG.\n\n" + prompt,
             timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
+        )
+
+    def edit_template_card(self, *, image: bytes, style: bytes, prompt: str) -> bytes:
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 16 * 1024:
+            raise ArtworkGenerationError("The complete card edit is outside the supported limits.")
+        return self._generate(
+            "Use the native image tool once. The first PNG is the selected card printing and the second "
+            "is the gallery style example. Return one finished PNG.\n\n" + prompt,
+            timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
+            template_png=clean_artwork_png(style),
         )
 
     def edit_overart_with_template(self, *, image: bytes, template: bytes, prompt: str) -> bytes:

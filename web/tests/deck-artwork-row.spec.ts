@@ -888,7 +888,7 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   await page.route("**/api/v1/games/*/artwork/image?*", async (route) => {
     const response = await route.fetch();
     const data = await response.json();
-    if (data.png && data.card?.name === "Plains") data.card.artwork_kind = "full_card";
+    if (data.webp && data.card?.name === "Plains") data.card.artwork_kind = "full_card";
     await route.fulfill({ response, json: data });
   });
   await page.getByRole("link", { name: "Practice", exact: true }).click();
@@ -899,7 +899,7 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   const opening = await projectedPacket(page);
   const handRef = opening.state.players.A.hand[0].id;
   const handImage = page.locator('.hand-cards [data-card-ref="' + handRef + '"] img');
-  await expect(handImage).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect(handImage).toHaveAttribute("src", /^data:image\/webp;base64,/);
   await expect(handImage).toHaveAttribute("data-image-size", "normal");
   await openGameMenu(page);
   await page.getByText("Match artwork", { exact: true }).click();
@@ -911,14 +911,20 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   const commandCard = packet.state.players.A.cmd[0];
   expect(commandCard.n).toBe(commander);
   expect(commandCard.cid).toBe(artwork.oracle.slice(0, 8));
-  await page.locator(`.game-shell [data-card-ref="${commandCard.id}"]`).first().hover();
+  const commandTile = page.locator(`.game-shell [data-card-ref="${commandCard.id}"]`).first();
+  await expect(commandTile.locator("img")).toHaveAttribute("src", /^data:image\/webp;base64,/);
+  await commandTile.hover();
+  await expect(page.getByTestId("artwork-hover-preview")).toHaveAttribute("src", /^data:image\/webp;base64,/);
+  await expect(page.getByTestId("hover-card-preview")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await commandTile.focus();
   const viewer = page.getByTestId("card-inspector").getByTestId("artwork-card-face");
   await expect(viewer).toHaveAttribute("data-rules-treatment", "over-art");
   await expect(viewer).toContainText(alternateTitle);
   await expect(viewer.getByTestId("artwork-card-original")).toHaveText(commander);
   await expect(viewer.locator(".artwork-card-scene-image")).toHaveCSS("scale", "1.5");
   await expect(viewer.locator(".artwork-card-scene-image")).toHaveCSS("object-position", "75% 50%");
-  await expect(viewer.locator(".artwork-card-scene-image")).toHaveAttribute("src", "data:image/png;base64," + artwork.png);
+  await expect(viewer.locator(".artwork-card-scene-image")).toHaveAttribute("src", /^data:image\/webp;base64,/);
   const bounds = await viewer.locator(".artwork-card-scene-image").boundingBox();
   const rules = await viewer.getByTestId("artwork-card-rules").boundingBox();
   expect(bounds).not.toBeNull();
@@ -1315,6 +1321,8 @@ test("shows full-card artwork in the public deck browser and falls back after an
   await editor.getByRole("button", {name: "Card grid"}).click();
   const preview = editor.locator('[data-deck-entry="0"] [data-custom-ready="true"]');
   await expect(preview).toBeVisible();
+  await preview.hover();
+  await expect(page.getByTestId("artwork-hover-preview")).toBeVisible();
   const bounds = (await preview.boundingBox())!;
   expect(bounds.width / bounds.height).toBeCloseTo(63 / 88, 2);
   await editor.locator('[data-deck-entry="1"]').click();
@@ -1370,7 +1378,8 @@ test("uses the published Oracle identity for two same-named Bird artwork rows", 
   }));
   await page.goto("/#/decks/" + deck);
   const editor = page.getByRole("region", {name: "Visual deck editor"});
-  await editor.getByRole("button", {name: "Tokens 2", exact: true}).click();
+  await expect(editor.getByRole("button", {name: "Tokens 2", exact: true})).toHaveAttribute("aria-pressed", "true");
+  await expect(editor.getByRole("list", {name: "Tokens", exact: true}).locator("[data-deck-entry]")).toHaveCount(2);
   const preview = editor.getByRole("region", {name: "Selected card"});
   for (const [index, variant] of variants.entries()) {
     await editor.locator('[data-deck-entry="' + index + '"]').click();

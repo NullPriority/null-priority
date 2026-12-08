@@ -75,7 +75,6 @@
 .deck-keyboard-help dl > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem; }
 .deck-keyboard-help dd { margin: 0; }
 .deck-keyboard-help kbd { padding: .15rem .35rem; border-radius: .2rem; border: 1px solid var(--line-strong); }
-.deck-catalog-results [data-keyboard-current] { border-color: var(--accent); background: var(--surface-soft); }
 .deck-workspace .deck-editor-body.deck-editor-art-browse {
   grid-template-columns: minmax(0, 2.45fr) minmax(12rem, 1fr);
 }

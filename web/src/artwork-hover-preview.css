@@ -1,0 +1,10 @@
+.artwork-template-hover {
+  position: fixed;
+  width: min(315px, 40vw);
+  max-height: 86dvh;
+  aspect-ratio: 63 / 88;
+  object-fit: contain;
+  z-index: 10000;
+  pointer-events: none;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 55%);
+}

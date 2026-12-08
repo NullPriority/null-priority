@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { findArtworkPreset, normalizeRecipeSearch, selectableArtworkRecipes } from "../src/artworkCuratedRecipes";
+import type { TemplateSource } from "../src/artworkGalleryManagement";
+import { applyArtworkIngredient, artworkCreativeDistances, artworkEffects, combineArtworkBrief, readArtworkRecipe, selectArtworkIngredient } from "../src/artworkTemplates";
 
 const thalia = { oracle: "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee", name: "Thalia, Guardian of Thraben" };
 const vivi = { oracle: "0452be2a-e97a-4269-a9e3-b616265ecb2e", name: "Vivi Ornitier" };
@@ -103,13 +106,13 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const card = studio.getByLabel("Card", { exact: true });
   await expect(card).toHaveValue(thalia.oracle);
   const preset = studio.getByRole("combobox", { name: "Recipe preset", exact: true });
-  await expect(preset.locator("option")).toHaveCount(161);
+  await expect(preset.locator("option")).toHaveCount(181);
   const search = studio.getByLabel("Search recipes", { exact: true });
   await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption({ label: "Graphic spaces" });
   await expect(preset.locator("option")).toHaveCount(10);
   await search.fill("doppelganger");
   await expect(preset.locator("option")).toHaveCount(2);
-  await preset.selectOption({ label: "Negative-Space Doppelgänger" });
+  await preset.selectOption({ label: "Two-Tone Silhouettes" });
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("negative-space-doppelganger-medium");
   await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("bare-inscription");
   await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption("all");
@@ -117,6 +120,8 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
 
   const collections = studio.getByRole("combobox", { name: "Recipe collection", exact: true });
   const gallery = studio.getByLabel("All templates card previews");
+  await expect(gallery.locator(".artwork-template-tile")).toHaveCount(180);
+  await expect(gallery.getByText("Preview pending", { exact: true })).toHaveCount(20);
   await expect(gallery.getByRole("img")).toHaveCount(160);
   expect(await gallery.getByRole("img").evaluateAll(images =>
     new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(160);
@@ -127,19 +132,41 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await conceptRail.hover();
   await page.mouse.wheel(0, 325);
   await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-  await page.mouse.wheel(0, -500);
+  await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
+    deltaY: -element.scrollWidth, bubbles: true, cancelable: true,
+  })));
   await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBe(0);
   expect(await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
     deltaY: -100, bubbles: true, cancelable: true,
   })))).toBe(true);
-  await conceptShelf.getByRole("button", { name: /Schlieren Current/ }).click();
+  await conceptShelf.getByRole("button", { name: /High-Contrast Wave Photography/ }).click();
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("schlieren-current-medium");
   await expect(studio.getByLabel("Frame ingredient")).toHaveValue("borderless");
 
   await collections.selectOption("all");
+  await search.fill("Optical Spell Diagram");
+  await preset.selectOption({ label: "Prismatic Ink Wash" });
+  await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("bare-inscription");
+  const distance = studio.getByRole("slider", { name: "Creative distance" });
+  const useReference = studio.getByLabel("Use the base image as a reference");
+  await expect(distance).toHaveAttribute("aria-valuetext", "New scene");
+  await expect(studio.getByLabel("Starting template")).toContainText("Prismatic Ink Wash");
+  await expect(studio.getByLabel("Starting template")).toContainText("Ink blue, cyan and warm amber");
+  await expect(useReference).toBeChecked();
+  await distance.press("Home");
+  await expect(distance).toHaveAttribute("aria-valuetext", "Restyle");
+  await expect(useReference).toBeChecked();
+  await useReference.uncheck();
+  await card.selectOption(vivi.oracle);
+  await expect(useReference).toBeChecked();
+  await card.selectOption(thalia.oracle);
+  await expect(useReference).not.toBeChecked();
+  await useReference.check();
+  await expect(studio.getByLabel("Illustration ingredient").locator("option[value=infrared-familiar-medium]")).toHaveCount(0);
+
   await search.fill("vivi thermal");
   await expect(preset.locator("option")).toHaveCount(2);
-  await preset.selectOption({ label: "Infrared Familiar" });
+  await preset.selectOption({ label: "Thermal Photography" });
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("infrared-familiar-medium");
   await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("negative-space");
   await expect(studio.getByRole("group", { name: "A rising heat plume clears the top visual boundary" })
@@ -164,7 +191,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
     }));
   })).toBe(true);
   await materialRail.evaluate(element => { element.scrollLeft = 0; });
-  const wovenPreview = previewShelf.getByRole("button", { name: /Woven Battle Standard/ });
+  const wovenPreview = previewShelf.getByRole("button", { name: /Indigo Tapestry/ });
   await expect(wovenPreview.getByRole("img")).toBeVisible();
   await wovenPreview.hover();
   await expect(page.locator(".artwork-template-hover")).toBeVisible();
@@ -177,7 +204,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   });
 
   await collections.selectOption("all");
-  await preset.selectOption({ label: "Spell in two inks" });
+  await preset.selectOption({ label: "Two-Ink Beam Lithograph" });
   await expect(studio.getByRole("list", { name: "Recipe templates" }).getByRole("listitem")).toHaveCount(9);
   await studio.getByRole("button", { name: "Clear recipe", exact: true }).click();
   await studio.getByLabel("Illustration ingredient").selectOption("ink-and-ember");
@@ -185,17 +212,17 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const addEffect = studio.getByLabel("Add overart effect");
   await addEffect.selectOption("sword-weave");
   await addEffect.selectOption("soft-fog");
-  const sword = studio.getByRole("group", { name: "Sword through the frame", exact: true });
+  const sword = studio.getByRole("group", { name: "Continuous edge across the frame", exact: true });
   await sword.getByLabel("Depth").selectOption("front");
   await sword.getByLabel("Strength").selectOption("bold");
   await sword.getByLabel("Placement").selectOption("left");
   await studio.getByLabel("Alternate display name (optional)").fill(subject);
   await card.selectOption(vivi.oracle);
   await expect(studio.getByLabel("Alternate display name (optional)")).toHaveValue("");
-  await expect(studio.getByRole("list", { name: "Recipe templates" })).toContainText("Sword through the frame");
+  await expect(studio.getByRole("list", { name: "Recipe templates" })).toContainText("Continuous edge across the frame");
   await card.selectOption(thalia.oracle);
   await expect(studio.getByLabel("Alternate display name (optional)")).toHaveValue(subject);
-  await studio.getByLabel("Use the original MTG printing as the image reference").check();
+  await studio.getByLabel("Use the base image as a reference").check();
   await studio.getByLabel("Generate individual layers and a finished draft", { exact: false }).check();
   await expect(studio.getByLabel("Source and draft").getByRole("img")).toHaveAttribute("src", /edition=dka&collector=24/);
   await studio.getByRole("button", { name: "Generate with Codex", exact: true }).click();
@@ -240,6 +267,209 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
 });
 
+test("built-in recipes round-trip at every creative distance", () => {
+  for (const template of selectableArtworkRecipes) {
+    expect(template.recipe.creativeDistance, template.name).toBe("new-scene");
+    expect(template.searchText, template.name).toContain(normalizeRecipeSearch(template.legacyName));
+    expect(template.art, template.name).not.toBe("");
+    expect(template.layout, template.name).not.toBe("");
+    for (const distance of artworkCreativeDistances) {
+      const recipe = { ...template.recipe, creativeDistance: distance.id };
+      const brief = combineArtworkBrief("", recipe);
+      const restored = readArtworkRecipe(brief);
+      expect(restored.creativeDistance, template.name).toBe(distance.id);
+      expect(artworkEffects(restored), template.name).toEqual(artworkEffects(recipe));
+      expect(combineArtworkBrief("", restored), template.name).toBe(brief);
+    }
+  }
+});
+
+test("recipe edits replace preset guidance and poster palettes carry no sample mana", () => {
+  const preset = findArtworkPreset("optical-spell-diagram")!;
+  expect(combineArtworkBrief("", preset.recipe)).toContain("Deck style:");
+  const edited = selectArtworkIngredient(preset.recipe, "panel", "smoked-glass");
+  const brief = combineArtworkBrief("", edited);
+  expect(brief).not.toContain("Deck style:");
+  expect(brief).toContain("Rules panel [smoked-glass]");
+  expect(readArtworkRecipe(brief).choices.panel).toBe("smoked-glass");
+
+  const custom = applyArtworkIngredient(preset.recipe, {
+    id: "user-" + "a".repeat(32), name: "Warm mono", category: "palette", direction: "Use burnt umber and pale buff.",
+  });
+  const customBrief = combineArtworkBrief("", custom);
+  expect(customBrief).toContain("Use burnt umber and pale buff.");
+  expect(customBrief).not.toContain("Deck style:");
+  expect(customBrief.split("\n").find(line => line.startsWith("Palette ["))).not.toContain("warm amber");
+  for (const poster of selectableArtworkRecipes.filter(item => item.family === "Poster editions")) {
+    const palette = combineArtworkBrief("", poster.recipe).split("\n").find(line => line.startsWith("Palette ["));
+    expect(palette).not.toMatch(/mana (?:pip|symbol)|casting symbol/i);
+  }
+});
+
+test("mobile template administration dispatches every source and approves an uploaded card", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const admin = "/api/v1/admin/artwork/templates";
+  const first = selectableArtworkRecipes[0];
+  const second = selectableArtworkRecipes[1];
+  const approvedDigest = "a".repeat(64);
+  const draftDigest = "b".repeat(64);
+  type Job = { template: string; version: number; source: {card_name: string; oracle: string; face: number;
+    printing: {scryfall_id: string}}; recipe: string };
+  type Row = { template: string; settings: object; version: number; published: string; draft: string | null;
+    draft_version: number | null };
+  let row: Row = {template:first.id, settings:{}, version:0, published:approvedDigest, draft:null, draft_version:null};
+  let secondRow: Row = {...row, template:second.id};
+  let batchReady = false;
+  let discarded: unknown;
+  let uploaded = false;
+  let savedSettings: Record<string, unknown> | undefined;
+  const submissions: {collection: boolean; failed_run?: string; templates: Job[]}[] = [];
+  let run: object | null = null;
+  let approval: unknown;
+  const catalogFile = new URL("../src/artworkTemplateSources.json", import.meta.url);
+  const templateSources = JSON.parse(readFileSync(catalogFile, "utf8")) as Record<string, TemplateSource>;
+  const original = templateSources[first.card];
+  expect(original).toBeDefined();
+
+  await page.route("**/api/v1/**", async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path.startsWith("/api/v1/cards/") || path.endsWith(".png")) {
+      return route.fulfill({contentType:"image/png", body:Buffer.from(ink, "base64")});
+    }
+    if (path === admin + "/queue") {
+      const submission = req.postDataJSON() as typeof submissions[number];
+      submissions.push(submission);
+      if (submission.failed_run) return route.fulfill({status:202, json:{run}});
+      const state = submission.collection ? "waiting" : "failed";
+      run = {id:"shared-run", active:submission.collection, stopping:false, counts:{[state]:submission.templates.length},
+        templates:submission.templates.map(job => ({template:job.template, state}))};
+      return route.fulfill({status:202, json:{run}});
+    }
+    if (path === admin + "/" + first.id + "/draft" && req.method() === "PUT") {
+      const upload = req.postDataJSON();
+      expect(upload.source.printing.scryfall_id).toBe(original?.printing.scryfall_id);
+      expect(upload.png).toBe(ink);
+      uploaded = true;
+      row = {...row, draft:draftDigest, draft_version:0};
+      return route.fulfill({json:row});
+    }
+    if (path.endsWith("/thumbnail")) return route.fulfill({contentType:"image/png", body:Buffer.from(ink, "base64")});
+    if (path.endsWith("/draft/" + draftDigest)) return route.fulfill({json:{png:ink}});
+    if (path === admin + "/" + second.id + "/discard") {
+      discarded = req.postDataJSON();
+      secondRow = {...secondRow, draft:null, draft_version:null};
+      return route.fulfill({json:secondRow});
+    }
+    if (path === admin + "/source/" + original?.oracle + "/" + original?.face) {
+      return route.fulfill({json:{card:{name:first.card, mana_cost:"{2}{W}", type_line:"Legendary Creature — Human",
+        oracle_text:"Vigilance.\nExact catalog line with {T}.", power:"2", toughness:"3", index:0, count:1}}});
+    }
+    if (path === admin + "/" + first.id && req.method() === "PUT") {
+      savedSettings = req.postDataJSON();
+      row = {...row, version:1, settings:savedSettings!};
+      return route.fulfill({json:row});
+    }
+    if (path === admin + "/" + first.id + "/approve") {
+      approval = req.postDataJSON();
+      row = {...row, published:draftDigest, draft:null, draft_version:null};
+      return route.fulfill({json:row});
+    }
+    switch (path) {
+      case admin: {
+        if (batchReady) {
+          batchReady = false;
+          row = {...row, draft:draftDigest, draft_version:0};
+          secondRow = {...secondRow, draft:draftDigest, draft_version:0};
+          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, failed:selectableArtworkRecipes.length - 2},
+            templates:selectableArtworkRecipes.map((preset,index) => ({template:preset.id, state:index < 2 ? "ready" : "failed"}))};
+        }
+        return route.fulfill({json:{templates:[row, secondRow], run, generation_available:true}});
+      }
+      case "/api/v1/system": return route.fulfill({json:{card_data:{ready:true}}});
+      case "/api/v1/me": return route.fulfill({json:{guest:{guest_id:"c".repeat(32), display_name:"Template manager", expires_at:"2099-01-01"}}});
+      case "/api/v1/me/permissions": return route.fulfill({json:{permissions:["artwork.manage_templates"], has_match_roles:false}});
+      case "/api/v1/me/table-preferences": return route.fulfill({json:{guest_id:"c".repeat(32), preferences:{}, colors:null}});
+      default: return route.fulfill({json:{}});
+    }
+  });
+
+  await page.goto("/#/admin/artwork");
+  const panel = page.getByRole("region", {name:"Artwork templates"});
+  const firstTile = panel.getByRole("button", {name:"View " + first.name, exact:true});
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(180);
+  await panel.getByRole("searchbox", {name:"Search templates"}).fill(first.name);
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(1);
+  await firstTile.click();
+  const dialog = page.getByRole("dialog", {name:first.name, exact:true});
+  await dialog.getByRole("button", {name:"Generate draft", exact:true}).click();
+  expect(submissions[0].templates.map(job => job.template)).toEqual([first.id]);
+  await expect(dialog.getByRole("button", {name:"Retry draft", exact:true})).toBeEnabled();
+  await dialog.getByRole("button", {name:"Close", exact:true}).click();
+  await panel.getByRole("button", {name:"Generate all drafts", exact:true}).click();
+  expect(submissions[1].collection).toBe(true);
+  expect(submissions[1].templates).toHaveLength(180);
+  expect(new Set(submissions[1].templates.map(job => job.template)).size).toBe(180);
+  for (const [index, preset] of selectableArtworkRecipes.entries()) {
+    const pinned = templateSources[preset.card];
+    expect(pinned, preset.id).toBeDefined();
+    expect(submissions[1].templates[index], preset.id).toEqual({
+      template:preset.id, version:0, source:{...pinned, card_name:preset.card}, recipe:combineArtworkBrief("", preset.recipe),
+    });
+  }
+  await expect(panel.getByText(/0 of 180 processed/)).toBeVisible();
+  await panel.getByRole("button", {name:"Drafts", exact:true}).click();
+  await expect(panel.getByText(/No drafts yet/)).toBeVisible();
+  batchReady = true;
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
+  await panel.getByRole("button", {name:"Retry failed (178)", exact:true}).click();
+  await expect.poll(() => submissions[2]?.failed_run).toBe("shared-run");
+  expect(submissions[2].templates.map(job => job.template)).toEqual(selectableArtworkRecipes.slice(2).map(preset => preset.id));
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
+  await expect(firstTile.getByRole("img", {name:/Draft preview/})).toBeVisible();
+  await firstTile.click();
+  await dialog.getByRole("button", {name:"Next", exact:true}).click();
+  const secondDialog = page.getByRole("dialog", {name:second.name, exact:true});
+  await secondDialog.getByRole("button", {name:"Discard draft", exact:true}).click();
+  await expect.poll(() => discarded).toEqual({version:0, digest:draftDigest});
+  await expect(secondDialog.getByText("Draft discarded.")).toBeVisible();
+  await secondDialog.getByRole("button", {name:"Previous", exact:true}).click();
+  const review = dialog.getByRole("region", {name:"Preview approval"});
+  await review.getByLabel("Replace draft with PNG").setInputFiles({
+    name:"complete-preview.png", mimeType:"image/png", buffer:Buffer.from(ink, "base64"),
+  });
+  await expect(review.getByRole("img", {name:/Public preview/})).toHaveAttribute("src", new RegExp(approvedDigest));
+  await expect(review.getByRole("img", {name:/Source printing/})).toHaveAttribute("src", new RegExp(original!.printing.scryfall_id));
+  await expect(review.getByRole("img", {name:/Draft preview/})).toBeVisible();
+  const canonical = review.getByRole("region", {name:"Canonical card fields"});
+  await expect(canonical).toContainText("Exact catalog line with {T}.");
+  await expect(canonical).toContainText("{2}{W}");
+  await expect(canonical).toContainText("2/3");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect.poll(() => uploaded).toBe(true);
+  await expect(review.getByRole("checkbox")).toHaveCount(0);
+  await review.getByRole("button", {name:"Approve and publish preview"}).click();
+  expect(approval).toEqual({version:0, digest:draftDigest, reviewed:true});
+  await expect(review.getByRole("img", {name:/Public preview/})).toHaveAttribute("src", new RegExp(draftDigest));
+  await dialog.getByRole("button", {name:"Close", exact:true}).click();
+  await expect(panel.getByText(/No drafts yet/)).toBeVisible();
+  await panel.getByRole("button", {name:"All templates", exact:true}).click();
+  await firstTile.click();
+  await dialog.getByRole("button", {name:"Edit recipe", exact:true}).click();
+  await dialog.getByRole("slider", {name:"Lettering integration"}).press("End");
+  await dialog.getByRole("button", {name:"Save recipe"}).click();
+  await expect.poll(() => savedSettings?.lettering_integration).toBe(100);
+  expect(savedSettings?.recipe).toContain("Lettering integration: 100");
+
+  await dialog.getByRole("button", {name:"Close", exact:true}).click();
+  const recipeCatalog = JSON.parse(readFileSync(new URL("../src/artwork-recipe-catalog.json", import.meta.url), "utf8"));
+  recipeCatalog.presets[1].name = "Updated Cyanotype Atlas";
+  await page.route("**/api/v1/artwork/templates/recipe-catalog", route => route.fulfill({json:recipeCatalog}));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(panel.getByRole("button", {name:"View Updated Cyanotype Atlas", exact:true})).toBeVisible();
+});
+
 test("the public template gallery works without signing in", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Artwork gallery", exact: true }).click();
@@ -249,15 +479,15 @@ test("the public template gallery works without signing in", async ({ page }) =>
   await page.goto("/artwork/templates/?collection=Inscribed+legends");
   await expect(page.getByRole("heading", { name: "Artwork template gallery" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Inscribed legends" }).getByRole("img")).toHaveCount(20);
-  await page.getByRole("button", { name: "View Apprentice Stair" }).click();
-  const dialog = page.getByRole("dialog", { name: "Apprentice Stair" });
+  await page.getByRole("button", { name: "View Ochre Guild Lithograph" }).click();
+  const dialog = page.getByRole("dialog", { name: "Ochre Guild Lithograph" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("img")).toHaveJSProperty("complete", true);
   await expect(dialog.getByText("Print on stair risers")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.getByRole("combobox", { name: "Collection", exact: true }).selectOption("");
-  await expect(page.locator("figure")).toHaveCount(160);
+  await expect(page.locator("figure")).toHaveCount(180);
   await page.getByRole("combobox", { name: "Collection", exact: true }).selectOption("Poster editions");
   await expect(page.getByRole("region", { name: "Poster editions" }).getByRole("img")).toHaveCount(20);
 });
@@ -274,7 +504,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
     { ...extra[3], type_lines: ["Artifact"], boards: ["sideboard"], mana_value: 1 },
     { ...thalia, type_lines: ["Legendary Creature — Human"], boards: ["commander"], mana_value: 2, commander: true },
   ].map(card => ({ ...card, faces: [card.name] }));
-  const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string }>();
+  const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string; use_original_printing?: boolean }>();
   const printingId = "a".repeat(8) + "-0000-0000-0000-000000000000";
   const printing = { scryfall_id: printingId, set_code: "proof", collector_number: "4", language: "en" };
   const originalRevision = "b".repeat(32);
@@ -408,32 +638,38 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const cardSize = rail.getByRole("slider", { name: "Card size" });
   await cardSize.fill("275");
   await expect(rail.locator(".workbench-card-image").first()).toHaveCSS("height", "275px");
-  await pick.selectOption({ label: "Woven Battle Standard" });
+  await pick.selectOption({ label: "Prismatic Ink Wash" });
+  await studio.getByRole("slider", { name: "Creative distance" }).press("Home");
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
   await rail.getByRole("button", { name: "Select Counterspell" }).click();
-  await expect(pick).toHaveValue("Woven Battle Standard");
+  await expect(pick).toHaveValue("optical-spell-diagram");
   await rail.getByRole("button", { name: "Choose base printing for " + vivi.name }).click();
-  await expect(pick).toHaveValue("Woven Battle Standard");
+  await expect(pick).toHaveValue("optical-spell-diagram");
   const printingDialog = page.getByRole("dialog", { name: "Base printing for " + vivi.name });
   await printingDialog.getByRole("button", { name: /Fixture alternate printing/ }).click();
   await expect(printingDialog).not.toBeVisible();
   await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
-  await pick.selectOption({ label: "Infrared Familiar" });
+  await pick.selectOption({ label: "Thermal Photography" });
   await rail.getByRole("button", { name: "Generate " + vivi.name }).click();
   for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name }).click();
   await expect.poll(() => submissions.size).toBe(5);
   await expect(rail.getByRole("button", { name: "Generate Sol Ring" })).toBeDisabled();
   await expect(studio.getByRole("region", { name: "Renders" }).getByText("2 rendering · 3 queued")).toBeVisible();
-  expect([...submissions.values()].find(task => task.oracle === thalia.oracle)).toMatchObject({ source_revision: originalRevision });
+  const previouslyApplied = [...submissions.values()].find(task => task.oracle === thalia.oracle);
+  expect(previouslyApplied?.use_original_printing).toBe(true);
+  expect(previouslyApplied?.source_revision).toBeUndefined();
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)).toMatchObject({ source_printing: printing });
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.source_revision).toBeUndefined();
-  expect([...submissions.values()].find(task => task.oracle === thalia.oracle)?.art_direction).toContain("woven-battle-standard");
+  expect([...submissions.values()].find(task => task.oracle === thalia.oracle)?.art_direction).toContain("optical-spell-diagram");
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.art_direction).toContain("infrared-familiar");
-  expect([...submissions.values()].find(task => task.oracle === extra[0].oracle)?.art_direction).toContain("infrared-familiar");
+  const independentDraft = [...submissions.values()].find(task => task.oracle === extra[0].oracle);
+  expect(independentDraft?.art_direction).toContain("Creative distance: new-scene");
+  expect(independentDraft?.use_original_printing).toBe(true);
+  expect(independentDraft?.art_direction).toContain("infrared-familiar");
   await studio.getByRole("button", { name: "Return to Studio proof" }).click();
   await expect(page).toHaveURL(new RegExp(deckId + "$"));
   await page.goto(url);
-  await expect(pick).toHaveValue("Infrared Familiar");
+  await expect(pick).toHaveValue("infrared-familiar");
   await expect(cardSize).toHaveValue("275");
   await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
   ready = true;
@@ -533,14 +769,19 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   let selection = existingRevision;
   let applyRequests = 0;
   const unchangedImageRequests: string[] = [];
+  const thumbnailWebp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
+  const hoverWebp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAEAAUAmJaACdLoB+AADsAD+8Skv/M0THMftX//TZv02b9Nm/9MWAAA=";
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/v1/**", route => {
     const request = route.request();
-    const endpoint = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const endpoint = url.pathname;
     const reply = (json: object, status = 200) => route.fulfill({ json, status });
     if (endpoint.endsWith("/faces/" + vivi.oracle + "/0/image")) {
-      unchangedImageRequests.push(endpoint);
-      return reply({ png: ink, image_sha256: revision, card: {
+      const width = url.searchParams.get("preview_width") ?? "976";
+      unchangedImageRequests.push(width);
+      expect(url.searchParams.get("preview")).toBe("true");
+      return reply({ webp: width === "488" ? thumbnailWebp : hoverWebp, image_sha256: revision, card: {
         name: vivi.name, index: 0, count: 1, artwork_kind: "full_card",
         mana_cost: "{1}", type_line: "Creature", oracle_text: "", colors: [],
       } });
@@ -565,6 +806,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
               is_selected: selection !== existingRevision, approved: selection !== existingRevision },
             { id: revised, oracle: split.oracle, face: 1, kind: "full_card", status: "ready", attempt: 3,
               is_selected: selection === overriddenRevision, approved: selection === overriddenRevision, text_check_warning: true },
+            { id: "9".repeat(32), oracle: split.oracle, face: 1, kind: "full_card", status: "ready", attempt: 1, approved: false },
           ],
           revisions: [{ id: selection, name: "Applied drafts", faces: [
             { oracle: vivi.oracle, face: 0, image_key: "unchanged selected artwork" },
@@ -598,14 +840,32 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await page.goto("/#/decks/" + deckId + "/artwork");
   const panel = page.getByTestId("deck-artwork");
   const rail = panel.getByRole("region", { name: "Deck cards", exact: true });
+  await expect(rail.getByRole("heading", { name: "Deck cards", exact: true })).toHaveCount(0);
+  const lastCard = rail.getByRole("region", { name: "Cards", exact: true }).locator("article").last();
+  const firstToken = rail.getByRole("region", { name: "Tokens", exact: true }).locator("article").first();
+  const lastCardRight = await lastCard.evaluate(tile => tile.getBoundingClientRect().right);
+  const firstTokenLeft = await firstToken.evaluate(tile => tile.getBoundingClientRect().left);
+  const sectionGap = firstTokenLeft - lastCardRight;
+  expect(sectionGap).toBeGreaterThanOrEqual(0);
+  expect(sectionGap).toBeLessThan(28);
   await expect(rail.getByRole("button", { name: "Select " + split.name, exact: true })).toHaveCount(1);
   await expect(rail.getByRole("button", { name: "Select Indigo Lane", exact: true })).toHaveCount(0);
   const sharedDraft = rail.getByRole("button", { name: "Review and apply " + split.name, exact: true });
   await expect(sharedDraft).toBeVisible();
   const bulk = rail.getByRole("group", { name: "Deck artwork actions" });
   await expect(bulk.getByRole("button", { name: "Generate all", exact: true })).toBeVisible();
+  const actionRect = await bulk.boundingBox();
+  const boardRect = await rail.getByRole("combobox", { name: "Show board" }).boundingBox();
+  expect(Math.abs(actionRect!.y + actionRect!.height - boardRect!.y - boardRect!.height)).toBeLessThan(4);
   const unaffected = rail.locator("article").filter({ has: page.getByRole("button", { name: "Select " + vivi.name, exact: true }) });
-  await expect(unaffected.locator("img")).toBeVisible();
+  await expect(unaffected.locator("img")).toHaveAttribute("src", `data:image/webp;base64,${thumbnailWebp}`);
+  await expect.poll(() => unchangedImageRequests).toEqual(["488"]);
+  await unaffected.locator("img").hover();
+  const artworkHover = page.getByTestId("artwork-hover-preview");
+  await expect(artworkHover).toHaveAttribute("src", `data:image/webp;base64,${hoverWebp}`);
+  await expect.poll(() => unchangedImageRequests).toEqual(["488", "976"]);
+  await page.keyboard.press("Escape");
+  await expect(artworkHover).toHaveCount(0);
   await bulk.getByRole("button", { name: "Apply all", exact: true }).click();
   await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
   await expect(sharedDraft).toBeVisible();
@@ -613,14 +873,19 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await bulk.getByRole("button", { name: "Apply all, overriding manual review", exact: true }).click();
   await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toBeDisabled();
   await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
+  await expect(sharedDraft).toHaveCount(0);
   await expect(unaffected.locator("img")).toBeVisible();
-  expect(unchangedImageRequests).toHaveLength(1);
+  expect(unchangedImageRequests).toEqual(["488", "976"]);
   expect(applyRequests).toBe(2);
   const board = rail.getByRole("combobox", { name: "Show board", exact: true });
   await board.selectOption("tokens");
-  await expect(rail.getByRole("button", { name: "Select Practice Token" })).toBeVisible();
+  await expect(rail.getByRole("region", { name: "Tokens", exact: true })
+    .getByRole("button", { name: "Select Practice Token" })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await board.selectOption("");
+  await page.reload();
+  await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toBeDisabled();
+  await expect(sharedDraft).toHaveCount(0);
 });
 
 
@@ -649,8 +914,8 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
       case artworkPath: return json({ deck_revision: revision, theme: "Fallback studio recipe", reference: "",
         generation_available: true, full_card_editing_available: true, full_card_generation_available: true,
         full_card_verification_available: true, cards: [source], candidates: discarded ? [] : [
+          ...generations.toReversed().map(request => ({ ...current, id: request.submission_id })),
           corrected ? { ...current, id: revised, origin: "feedback" } : current,
-          ...generations.map(request => ({ ...current, id: request.submission_id })),
         ], revisions: [], selected_revision: null,
         publication: { deck_public: false, shared_revision: null } });
       case artworkPath + "/recipes": return json({ recipes: [], ingredients: [], assignments: [] });
@@ -694,7 +959,7 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
   await expect(rail.locator("img")).toHaveAttribute("src", "data:image/png;base64," + ink);
   corrected = true;
   await expect(again).toBeEnabled();
-  await page.getByRole("combobox", { name: "Recipe preset" }).selectOption({ label: "Halation Reel" });
+  await page.getByRole("combobox", { name: "Recipe preset" }).selectOption({ label: "Tungsten Film" });
   await again.click();
   await expect(correction).toHaveValue("");
   await rail.getByRole("button", { name: "Generate with selected recipe" }).click();

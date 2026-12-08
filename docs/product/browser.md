@@ -329,17 +329,18 @@ text. **Browse printings** shows editions of that specific token. To use custom
 artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
-In **Alternate artwork**, the **Card workspace** shows the saved deck on an adjustable card rail.
+In **Alternate artwork**, the **Card workspace** shows the saved deck and its catalog-linked tokens on an adjustable card rail.
 Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and mana value. Use the board and type filters to narrow the list.
 Choose a template and adjust the recipe for the selected card. An unconfigured card without artwork inherits the recipe when selected.
 Click a card image to choose the printing used as input for future renders.
-**Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork, and reuses matching drafts already available for review. **Review & apply** shows the
+**Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork when there is no newer mismatched draft, and reuses the latest draft when its recipe and selected printing match. **Review & apply** shows the
 deck’s current artwork beside the new draft before you confirm the replacement.
 Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
 A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
-The deck rail groups **Generate all**, **Apply all**, and **Apply all, overriding manual review**.
+The card toolbar places **Generate all**, **Apply all**, and **Apply all, overriding manual review** alongside the filters.
 **Apply all** selects verified drafts in one private revision. The override also applies drafts with text warnings or manual-review layouts.
-Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
+Shared-print cards occupy one tile in the rail, including split cards. Applying a draft leaves earlier drafts in the artwork history without showing them as the active draft.
+For cards with multiple copies, choose an individual copy when approving a draft. Use the card's copy selector to view its distinct artwork. The private artwork archive includes the copy number.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 Use **Generate again** on a draft or applied card to describe a correction.
@@ -362,7 +363,38 @@ or ingredient. Choose **All templates** under **Preview collection** to browse
 the complete image gallery in collection groups. Hover a tile to enlarge it and click the tile to select its recipe. **Artwork gallery** in the main navigation opens
 the public gallery. Visitors can also open it from the sign-in page or directly
 at `/artwork/templates/`. Null Priority Local also serves the public
-showcase at `/proxies/artwork-templates/`. **Inscribed legends** combines
+showcase at `/proxies/artwork-templates/`.
+Under **Administration → Artwork templates**, browse a scrollable gallery by
+template name, example card, ingredient, collection, or draft status.
+**Generate all drafts** queues a new preview for every template. A successful
+render replaces its saved draft. Approved previews continue serving the gallery
+until a replacement is approved. **Retry failed** queues only failures in the
+current batch, and both actions report progress above the gallery. Thumbnails and statuses update as work finishes. **Drafts** shows
+generated and uploaded previews, and **Needs attention** surfaces failed jobs
+and drafts whose recipes changed. **Cancel generation** stops queued work
+and keeps finished drafts. **Abandon and discard all drafts** stops the batch
+and clears every draft and its pending recipe edits.
+
+Open a card to compare its public preview, draft, and source printing alongside
+the canonical card fields. Use **Previous** and **Next** to work through the
+filtered gallery. **Edit recipe** changes the example card, exact printing,
+ingredients, and visual direction. **Lettering integration** controls how
+closely the title and rules follow the artwork. At lower settings they use
+defined panels, while higher settings place lettering on quiet surfaces
+within the art. Use **Focal subject** to describe what the image depicts.
+**Save recipe with draft** stages edits until approval. Regenerate the draft to
+see those edits in the rendered artwork. Draft generation
+uses the latest published preview or the bundled example as a visual reference
+for the recipe’s treatment.
+
+Choose **Generate draft** or **Retry draft** for an individual template, or
+upload a complete preview PNG. **Approve and publish preview** publishes the
+displayed draft. **Discard draft** removes it from the review gallery. **Approve
+all drafts** publishes all current drafts and their staged recipe edits together. The public gallery displays
+the latest approved preview or the bundled example. The previous approved preview
+is available in the review dialog until a newer approval replaces it.
+
+**Inscribed legends** combines
 lettering with surfaces such as tapestry, carved stone, or printed banners.
 **Special layouts** shows treatments for forms such as Aftermath, Prototype,
 Spacecraft, and transforming Sagas. **Poster editions** uses hand-cut type,
@@ -371,13 +403,30 @@ Complete cards with integrated lettering or a structured layout use manual
 review of the printed text and symbols instead of OCR. The comparison shows
 the exact fields, including both parts of a split, Adventure, Room, or flip
 card, or the selected side of a double-faced card. Select a template or click
-**Use recipe** on a collection card to fill the recipe form for the current card. Tweak
-the ingredient pickers and effect settings before generating. Pin any direction
+**Use recipe** on a collection card to fill the recipe form for the current card.
+The preview illustrates the treatment on its example subject. Template names
+describe the visual style. The selected template summarizes the art, palette,
+framing, and text treatment. A recipe carries
+the art technique, palette, frame, and lettering across cards while each card
+has its own subject. Use **Creative distance** to restyle the source, recompose
+around it, start a new scene, or interpret the subject more freely. New template
+selections start at **New scene**. Fresh complete-card drafts use the deck’s
+saved printing unless you choose another base. Use the printing picker to choose
+an alternate. In the detailed studio, you can explicitly choose applied artwork,
+upload a reference, or turn the reference off for the selected face. Creative distance controls how
+closely the renderer follows the reference. A correction with written feedback
+starts from the exact draft or applied image you opened.
+Under **Adjust recipe**, **Browse ingredient descriptions** offers reusable
+ingredients first. Search or show specialty ingredients to find directions
+loaded by other recipes. Changing a preset’s ingredients uses your selected
+directions in place of the starting preset’s combined style notes. Pin any direction
 to keep it while remixing. Blend a secondary style into the background,
 subject, or print texture. Up to three effects can sit behind, over, or
 through the frame, each with its own strength and placement.
 
-**Make an ingredient** saves a visual instruction for reuse across decks.
+**Add custom ingredient** in the recipe editor saves and immediately applies
+your visual instruction. You can select it in other recipes or decks.
+**Make an ingredient** saves one to the library for later use.
 **Break down a reference image** proposes reusable ingredients from the
 current base or an uploaded image. Review the pieces before using or saving
 them. Store a named recipe or assign it to a group such as creatures or lands.

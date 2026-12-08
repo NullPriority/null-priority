@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-import base64
 from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Protocol
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from pydantic import model_validator
+from starlette.concurrency import run_in_threadpool
 
 from quorune.runtime import GameActor
 
 from .deck_artwork import ArtworkDeck
-from .deck_artwork_media import FULL_CARD_KIND
+from .deck_artwork_media import FULL_CARD_KIND, artwork_pixels
 from .deck_artwork_publication import public_artwork_version, published_match_revision
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
 from .match_artwork import MatchArtworkStore
@@ -117,6 +117,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         face: Annotated[int, Query(ge=0, le=15)], guest: dict = Depends(_guest),
         runtime: MatchArtworkRuntime = Depends(_runtime),
         known: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None,
+        preview: bool = False,
     ):
         owner = guest["guest_id"]
         membership = member(runtime, game_id, owner)
@@ -168,7 +169,19 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             return _private({"png": None})
         if image.png is None:
             return _private({"asset": image.cache_key, "png": None})
-        result = {"asset": image.cache_key, "png": base64.b64encode(image.png).decode("ascii"), "card": card}
+        if preview:
+            pixels = await run_in_threadpool(artwork_pixels, image.png, True)
+            try:
+                current = await actor.artwork_subject(reference, face, seat)
+            except (KeyError, ValueError) as exc:
+                raise HTTPException(404, "The requested match is unavailable.") from exc
+            if member(runtime, game_id, owner) != membership:
+                raise HTTPException(403, "Game membership changed during the artwork request.")
+            if current != subject or (policy is not None and policy.holds(owner, membership)):
+                return _private({"png": None})
+        else:
+            pixels = artwork_pixels(image.png, False)
+        result = {"asset": image.cache_key, **pixels, "card": card}
         if image.frame is not None:
             result["frame"] = image.frame.payload()
         if image.crop is not None:

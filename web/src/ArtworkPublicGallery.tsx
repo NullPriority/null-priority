@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { artworkEffects, artworkTemplateGroups, artworkTemplates } from "./artworkTemplates";
-import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
-import { artworkGalleryImage } from "./artworkGalleryImages";
+import { ArtworkTemplateRecipe } from "./ArtworkTemplateRecipe";
+import { recipeFamilies } from "./artworkCuratedRecipes";
+import { ArtworkTemplateGrid, ArtworkTemplateImage, ArtworkTemplateSearch, matchesTemplate, type TemplateCollection } from "./ArtworkTemplateGallery";
+import { templateImage, useArtworkGalleryCatalog } from "./artworkGalleryManagement";
 import "./artwork-public-gallery.css";
-
-const ingredientTitles = new Map(artworkTemplates.map(ingredient => [ingredient.id, ingredient.title]));
 
 export default function ArtworkPublicGallery() {
   const [query, setQuery] = useState("");
-  const [family, setFamily] = useState<RecipeFamily | "">(() => {
+  const [family, setFamily] = useState<TemplateCollection>(() => {
     const requested = new URLSearchParams(window.location.search).get("collection");
     return recipeFamilies.find(collection => collection === requested) ?? "";
   });
   const [activeId, setActiveId] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-  const terms = normalizeRecipeSearch(query.trim()).split(/\s+/);
-  const matches = selectableArtworkRecipes.filter(preset => (!family || preset.family === family)
-    && terms.every(term => preset.searchText.includes(term)));
+  const { presets, rows } = useArtworkGalleryCatalog();
+  const matches = presets.filter(preset => (!family || preset.family === family) && matchesTemplate(preset.searchText, query));
   const position = matches.findIndex(preset => preset.id === activeId);
   const active = matches[position];
+  const activeExample = active && (rows.get(active.id)?.published_card ?? active.card);
 
   useEffect(() => {
     document.title = "Artwork template gallery · Null Priority";
@@ -37,15 +36,11 @@ export default function ArtworkPublicGallery() {
     <header>
       <a href="/">Null Priority</a>
       <h1>Artwork template gallery</h1>
-      <p>Browse {selectableArtworkRecipes.length} card treatments. Open a card to see the artwork and its recipe.</p>
+      <p>Browse {presets.length} card treatments. Open a card to see the artwork and its recipe.</p>
       <div className="public-artwork-filters">
-        <label>Search templates<input type="search" value={query} placeholder="Name, card, or ingredient"
-          onChange={event => setQuery(event.currentTarget.value)} /></label>
-        <label>Collection<select aria-label="Collection" value={family} onChange={event => setFamily(event.currentTarget.value as RecipeFamily | "")}>
-          <option value="">All collections</option>
-          {recipeFamilies.map(collection => <option key={collection}>{collection}</option>)}
-        </select></label>
-        <span role="status">{matches.length} of {selectableArtworkRecipes.length} templates</span>
+        <ArtworkTemplateSearch query={query} collection={family} onQueryChange={setQuery} onCollectionChange={setFamily}>
+          <span role="status">{matches.length} of {presets.length} templates</span>
+        </ArtworkTemplateSearch>
       </div>
     </header>
     {matches.length === 0 && <p>No templates match this search.</p>}
@@ -53,15 +48,15 @@ export default function ArtworkPublicGallery() {
       const group = matches.filter(preset => preset.family === collection);
       return group.length > 0 && <section key={collection} aria-label={collection}>
         <h2>{collection}</h2>
-        <div className="public-artwork-grid">
-          {group.map(preset => <figure key={preset.id}>
-            <button type="button" aria-label={"View " + preset.name} onClick={() => setActiveId(preset.id)}>
-              <img src={artworkGalleryImage(preset.id)} loading="lazy" width={441} height={616}
-                alt={preset.card + " rendered as " + preset.name} />
-            </button>
-            <figcaption><strong>{preset.name}</strong><small>{preset.card}</small></figcaption>
-          </figure>)}
-        </div>
+        <ArtworkTemplateGrid onOpen={setActiveId} tiles={group.map(preset => {
+          const row = rows.get(preset.id);
+          const example = row?.published_card ?? preset.card;
+          return {
+            id: preset.id, name: preset.name, example,
+            image: <ArtworkTemplateImage src={templateImage(preset.id, row?.published)}
+              alt={example + " rendered as " + preset.name} />,
+          };
+        })} />
       </section>;
     })}
     <dialog ref={dialog} aria-labelledby="public-artwork-active" onClose={() => setActiveId("")} onKeyDown={event => {
@@ -76,19 +71,12 @@ export default function ArtworkPublicGallery() {
           <button type="button" onClick={() => dialog.current?.close()} autoFocus>Close</button>
         </div>
         <div className="public-artwork-detail">
-          <img src={artworkGalleryImage(active.id)} alt={active.card + " rendered as " + active.name} />
+          <ArtworkTemplateImage src={templateImage(active.id, rows.get(active.id)?.published)}
+            alt={activeExample + " rendered as " + active.name} />
           <div>
             <h2 id="public-artwork-active">{active.name}</h2>
-            <p>{active.card}</p>
-            {active.caption && <p>{active.caption}</p>}
-            <dl>
-              {artworkTemplateGroups.map(([group, label]) => {
-                const id = active.recipe.choices[group];
-                return group !== "overlap" && id && <div key={group}><dt>{label}</dt><dd>{ingredientTitles.get(id)}</dd></div>;
-              })}
-              {artworkEffects(active.recipe).map(effect => <div key={effect.id}><dt>Overart</dt>
-                <dd>{ingredientTitles.get(effect.id)} · {effect.depth} · {effect.strength} · {effect.edge}</dd></div>)}
-            </dl>
+            <p>Card example · {activeExample}</p>
+            <ArtworkTemplateRecipe template={active} />
           </div>
         </div>
       </>}

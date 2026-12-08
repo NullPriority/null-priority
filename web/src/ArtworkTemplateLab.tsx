@@ -1,13 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { ArtworkLetteringSlider } from "./ArtworkLetteringSlider";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
-  defaultArtworkEffect, effectDepths, effectEdges, effectStrengths, emptyArtworkRecipe, generateArtworkRecipe, maxArtworkEffects, recipeDirections,
+  artworkCreativeDistances, defaultArtworkEffect, effectDepths, effectEdges, effectStrengths, emptyArtworkRecipe,
+  generateArtworkRecipe, maxArtworkEffects, recipeDirections, selectArtworkIngredient, specialtyArtworkIngredients,
   type ArtworkBlend, type ArtworkEffect, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeFocus, type RecipeIngredient } from "./artworkTemplates";
 
-import { normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
+import { findArtworkPreset, normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
 
-import { artworkGalleryImage } from "./artworkGalleryImages";
+import { templateImage, useArtworkGalleryCatalog } from "./artworkGalleryManagement";
+import { ArtworkIngredientEditor, type SaveArtworkIngredient } from "./ArtworkRecipeShelf";
 import { ARTWORK_GALLERY_PATH } from "./lobbyRoutes";
+import "./artwork-hover-preview.css";
 const thaliaStudyCaptions = new Map([
   ["cathedral-oil", "Directional candlelight and a carved brass frame."],
   ["meadow-field-journal", "Borderless watercolor with quiet reading areas."],
@@ -20,6 +24,17 @@ const thaliaStudyCaptions = new Map([
   ["the-storm-archivist", "Ink over watercolor with a sword crossing the rail."],
   ["brass-gatewarden", "A full-frame portrait with a forward rapier."],
 ]);
+const ingredientPurpose: Record<ArtworkTemplateGroup, string> = {
+  medium: "How the scene is drawn or fabricated.",
+  composition: "Where the focal point sits and how the scene is arranged.",
+  frame: "The treatment at the edges of the card.",
+  panel: "The surface behind the rules.",
+  lettering: "The visual hierarchy of the name, type, and rules.",
+  overlap: "An effect that sits behind, over, or through the frame.",
+  palette: "Colors for the illustration and ornaments.",
+  lighting: "The direction and character of the scene’s light.",
+  surface: "The visible grain or finish of the materials.",
+};
 const conciseDescriptions: Record<string, string> = {
   "sword-weave": "Thread an existing blade or continuous contour through the frame.",
   "smoked-glass": "Dark translucent rules surface with light ink.",
@@ -32,21 +47,31 @@ const conciseDescriptions: Record<string, string> = {
   "borderless": "Carry the illustration to trim without drawing outer rails.",
   "light-ribbons": "One connected trail passes in front of and behind the frame.",
 };
-export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSelectPreset, onSaveTheme, sectionRef, savedIngredients = [], compact = false, presetName }: {
+export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSelectPreset, onSaveTheme, sectionRef, savedIngredients = [], compact = false, presetName,
+  saveIngredient, onApplyIngredient }: {
   recipe: ArtworkRecipe; disabled: boolean; canSave: boolean; onChange: (recipe: ArtworkRecipe) => void;
-  onSelectPreset: (recipe: ArtworkRecipe, name: string) => void; onSaveTheme?: () => void; sectionRef?: Ref<HTMLElement>;
+  onSelectPreset: (recipe: ArtworkRecipe, presetId: string) => void; onSaveTheme?: () => void; sectionRef?: Ref<HTMLElement>;
   savedIngredients?: RecipeIngredient[]; compact?: boolean; presetName?: string;
+  saveIngredient: SaveArtworkIngredient; onApplyIngredient: (ingredient: RecipeIngredient) => void;
 }) {
   const [category, setCategory] = useState<ArtworkTemplateGroup>("medium");
   const [query, setQuery] = useState("");
+  const [showSpecialty, setShowSpecialty] = useState(false);
+  const distanceHint = useId();
+  const ingredientHint = useId();
+  const distanceIndex = Math.max(0, artworkCreativeDistances.findIndex(option => option.id === recipe.creativeDistance));
+  const distance = artworkCreativeDistances[distanceIndex];
   const [family, setFamily] = useState<RecipeFamily | "all">("all");
   const [recipeQuery, setRecipeQuery] = useState("");
   const [loadedRecipe, setLoadedRecipe] = useState("");
   const previewShelf = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLImageElement>(null);
   const point = useRef({ x: 0, y: 0 });
+  const mouseTile = useRef<HTMLButtonElement>(null);
   const [hover, setHover] = useState<string>();
-  const selected = presetName ?? loadedRecipe;
+  const { presets, rows } = useArtworkGalleryCatalog();
+  const basePreset = findArtworkPreset(presetName ?? loadedRecipe);
+  const selected = presets.find(preset => preset.id === basePreset?.id);
   const [focus, setFocus] = useState<RecipeFocus>("character");
   const [pinned, setPinned] = useState<Set<ArtworkTemplateGroup>>(new Set());
   const extras = new Map((recipe.ingredients ?? []).map(item => [item.id, item]));
@@ -54,18 +79,20 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   const options = [...artworkTemplates, ...[...extras.values()].map(item => ({
     id: item.id, title: item.name, group: item.category, description: item.direction, direction: item.direction,
   }))];
+  const effects = artworkEffects(recipe);
+  const chosenIds = new Set([...Object.values(recipe.choices), recipe.blend?.id, ...effects.map(effect => effect.id)]);
+  const reusableOptions = options.filter(option => !specialtyArtworkIngredients.has(option.id) || chosenIds.has(option.id));
   const search = query.trim().toLocaleLowerCase();
-  const visible = options.filter((template) => search
+  const visible = (showSpecialty || search ? options : reusableOptions).filter((template) => search
     ? (template.title + " " + template.description + " " + template.direction).toLocaleLowerCase().includes(search)
     : template.group === category);
-  const effects = artworkEffects(recipe);
   const chosen = options.filter((template) => template.group === "overlap"
     ? effects.some(({ id }) => id === template.id) : recipe.choices[template.group] === template.id);
   const directions = recipeDirections(recipe);
   const hasEffect = (id: string) => effects.some((effect) => effect.id === id);
   const recipeSearch = normalizeRecipeSearch(recipeQuery.trim());
   const recipeTerms = recipeSearch ? recipeSearch.split(/\s+/) : [];
-  const matchingPresets = selectableArtworkRecipes.filter(preset => (family === "all" || preset.family === family)
+  const matchingPresets = presets.filter(preset => (family === "all" || preset.family === family)
     && recipeTerms.every(term => preset.searchText.includes(term)));
   function movePreview(x: number, y: number) {
     point.current = { x, y };
@@ -95,20 +122,19 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     return () => shelf.removeEventListener("wheel", scrollShelf);
   }, [family, recipeQuery]);
 
-  function loadPreset(name: string) {
-    const preset = matchingPresets.find(row => row.name === name);
+  function loadPreset(id: string) {
+    const preset = matchingPresets.find(row => row.id === id);
     if (!preset) return;
-    setLoadedRecipe(preset.name);
-    onSelectPreset(preset.recipe, preset.name);
+    setLoadedRecipe(id);
+    onSelectPreset(preset.recipe, id);
     setHover(undefined);
   }
 
   function choose(group: ArtworkTemplateGroup, id?: string) {
     const ingredient = id ? extras.get(id) : undefined;
     onChange({
-      ...recipe, choices: { ...recipe.choices, [group]: id },
+      ...selectArtworkIngredient(recipe, group, id),
       ingredients: ingredient ? [...(recipe.ingredients ?? []).filter(item => item.id !== id), ingredient] : recipe.ingredients,
-      ...(group === "medium" && (!id || recipe.blend?.id === id) ? { blend: undefined } : {}),
     });
   }
 
@@ -116,7 +142,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     const next = hasEffect(id) ? effects.filter((effect) => effect.id !== id)
       : [...effects, defaultArtworkEffect(id)].slice(0, maxArtworkEffects);
     const ingredient = extras.get(id);
-    onChange({ ...recipe, choices: { ...recipe.choices, overlap: undefined }, effects: next,
+    onChange({ ...recipe, deckStyle: undefined, choices: { ...recipe.choices, overlap: undefined }, effects: next,
       ingredients: ingredient ? [...(recipe.ingredients ?? []).filter(item => item.id !== id), ingredient] : recipe.ingredients });
   }
 
@@ -128,8 +154,10 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     <div className="artwork-library-heading">
       <h3>Template library</h3>
       <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Browse the public gallery</a>
-      <span>{selectableArtworkRecipes.length} presets · 50,000+ combinations</span>
+      <span>{selectableArtworkRecipes.length} presets</span>
     </div>
+    <ArtworkLetteringSlider value={recipe.letteringIntegration} disabled={disabled}
+      onChange={letteringIntegration => onChange({...recipe, letteringIntegration})} />
     <fieldset className="artwork-recipe-finder" disabled={disabled}>
       <legend>Find a starting template</legend>
       <div className="artwork-template-finder-fields">
@@ -138,20 +166,20 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
           onKeyDown={event => {
             if (event.key === "Enter" && matchingPresets.length === 1) {
               event.preventDefault();
-              loadPreset(matchingPresets[0].name);
+              loadPreset(matchingPresets[0].id);
             }
           }} /></label>
         <label>Recipe collection<select value={family} onChange={event => setFamily(event.currentTarget.value as RecipeFamily | "all")}>
           <option value="all">All collections</option>
           {recipeFamilies.map(item => <option key={item}>{item}</option>)}
         </select></label>
-        <label>Recipe preset<select value={matchingPresets.some(item => item.name === selected) ? selected : ""}
+        <label>Recipe preset<select value={selected && matchingPresets.some(item => item.id === selected.id) ? selected.id : ""}
           disabled={!matchingPresets.length} onChange={event => loadPreset(event.currentTarget.value)}>
           <option value="">{matchingPresets.length ? "Choose a recipe" : "No matching recipes"}</option>
           {recipeFamilies.map(collection => {
             const matches = matchingPresets.filter(item => item.family === collection);
             return matches.length ? <optgroup key={collection} label={collection}>
-              {matches.map(item => <option key={item.name}>{item.name}</option>)}
+              {matches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </optgroup> : null;
           })}
         </select></label>
@@ -160,35 +188,59 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     </fieldset>
     <div ref={previewShelf} className="artwork-recipe-gallery" data-all={family === "all" || undefined}
       aria-label={(family === "all" ? "All templates" : family) + " card previews"} tabIndex={0}
-      onScrollCapture={() => setHover(undefined)} onKeyDown={event => { if (event.key === "Escape") setHover(undefined); }}>
+      onScrollCapture={() => {
+        if (!mouseTile.current?.contains(document.elementFromPoint(point.current.x, point.current.y))) {
+          mouseTile.current = null;
+          setHover(undefined);
+        }
+      }} onKeyDown={event => { if (event.key === "Escape") setHover(undefined); }}>
       {recipeFamilies.map(collection => {
         const presets = matchingPresets.filter(preset => preset.family === collection);
         return presets.length > 0 && <section key={collection} aria-label={collection}>
           <h4>{collection}</h4>
           <div className="artwork-template-rail">{presets.map(preset => {
-            const image = artworkGalleryImage(preset.id);
-            return <button type="button" className="artwork-template-tile" key={preset.id} aria-pressed={selected === preset.name}
-              disabled={disabled} onClick={() => loadPreset(preset.name)}
-              onPointerEnter={event => { if (event.pointerType === "mouse") { movePreview(event.clientX, event.clientY); setHover(image); } }}
+            const image = templateImage(preset.id, rows.get(preset.id)?.published);
+            return <button type="button" className="artwork-template-tile" key={preset.id} aria-pressed={selected?.id === preset.id}
+              disabled={disabled} onClick={() => loadPreset(preset.id)}
+              onPointerEnter={event => {
+                if (event.pointerType !== "mouse") return;
+                mouseTile.current = event.currentTarget;
+                movePreview(event.clientX, event.clientY);
+                setHover(image);
+              }}
               onPointerMove={event => { if (event.pointerType === "mouse") movePreview(event.clientX, event.clientY); }}
-              onPointerLeave={() => setHover(undefined)}
+              onPointerLeave={() => { mouseTile.current = null; setHover(undefined); }}
               onFocus={event => { const box=event.currentTarget.getBoundingClientRect(); movePreview(box.right,box.top); setHover(image); }}
               onBlur={() => setHover(undefined)}>
-              <img src={image} loading="lazy" alt={preset.card + " rendered as " + preset.name} />
+              {image ? <img src={image} loading="lazy" alt={preset.card + " rendered as " + preset.name} />
+                : <span className="artwork-template-image-pending">Preview pending</span>}
               <strong>{preset.name}</strong>
-              {!compact && <small>{preset.caption ?? thaliaStudyCaptions.get(preset.id) ?? preset.card}</small>}
+              {!compact && <small>{preset.caption ?? thaliaStudyCaptions.get(preset.id) ?? "Example: " + preset.card}</small>}
             </button>;
           })}</div>
         </section>;
       })}
     </div>
-    {compact && selected && <p className="artwork-recipe-loaded" role="status">Selected recipe · {selected}</p>}
+    {selected && <div className="artwork-recipe-overview" aria-label="Starting template">
+      <strong>{selected.name}</strong>
+      <dl>
+        <div><dt>Art and palette</dt><dd>{selected.art}</dd></div>
+        <div><dt>Frame and text</dt><dd>{selected.layout}</dd></div>
+      </dl>
+    </div>}
+    <div className="artwork-creative-distance">
+      <label>Creative distance
+        <input type="range" min={0} max={artworkCreativeDistances.length - 1} step={1} value={distanceIndex}
+          disabled={disabled} aria-valuetext={distance.label} aria-describedby={distanceHint}
+          onChange={event => onChange({ ...recipe, creativeDistance: artworkCreativeDistances[event.currentTarget.valueAsNumber].id })} />
+      </label>
+      <p id={distanceHint}><strong>{distance.label}</strong> · {distance.detail}</p>
+    </div>
     {hover && createPortal(<img className="artwork-template-hover" ref={popup} src={hover} alt="" aria-hidden="true" />, document.body)}
     <details className="artwork-ingredient-editor" open={compact ? undefined : true}>
       <summary>Adjust recipe</summary>
       <fieldset disabled={disabled} className="artwork-prompt-combine">
         <legend>Build a recipe</legend>
-        {!compact && selected && <p className="artwork-recipe-loaded" role="status">Started from {selected}</p>}
       <div className="artwork-remix-controls">
         <label>Recipe focus<select value={focus} onChange={event => setFocus(event.currentTarget.value as RecipeFocus)}>
           <option value="character">Character</option><option value="landscape">Landscape</option>
@@ -200,24 +252,32 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         }}>Remix recipe</button>
       </div>
       <div className="artwork-ingredient-pickers">
-        {artworkTemplateGroups.filter(([group]) => group !== "overlap").map(([group, label]) =>
-          <label key={group}>{label}
-            <select aria-label={label + " ingredient"} value={recipe.choices[group] ?? ""}
-              onChange={event => choose(group, event.currentTarget.value || undefined)}>
-              <option value="">Default</option>
-              {options.filter(item => item.group === group).map(item =>
-                <option key={item.id} value={item.id}>{item.title}</option>)}
-            </select>
-          </label>)}
-        <label>Overart effects
-          <select aria-label="Add overart effect" value="" disabled={effects.length >= maxArtworkEffects}
+        {artworkTemplateGroups.filter(([group]) => group !== "overlap").map(([group, label]) => {
+          const active = chosen.find(item => item.group === group);
+          const hintId = ingredientHint + "-" + group;
+          return <div key={group}>
+            <label>{label}
+              <select aria-label={label + " ingredient"} aria-describedby={hintId} value={recipe.choices[group] ?? ""}
+                onChange={event => choose(group, event.currentTarget.value || undefined)}>
+                <option value="">Default</option>
+                {reusableOptions.filter(item => item.group === group).map(item =>
+                  <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>
+            </label>
+            <small id={hintId}>{active ? conciseDescriptions[active.id] ?? active.description : ingredientPurpose[group]}</small>
+          </div>;
+        })}
+        <div><label>Overart effects
+          <select aria-label="Add overart effect" aria-describedby={ingredientHint + "-overlap"} value="" disabled={effects.length >= maxArtworkEffects}
             onChange={event => { if (event.currentTarget.value) toggleEffect(event.currentTarget.value); }}>
             <option value="">{effects.length >= maxArtworkEffects ? "Effect stack full" : "Add an effect"}</option>
-            {options.filter(item => item.group === "overlap" && !hasEffect(item.id)).map(item =>
+            {reusableOptions.filter(item => item.group === "overlap" && !hasEffect(item.id)).map(item =>
               <option key={item.id} value={item.id}>{item.title}</option>)}
           </select>
         </label>
+        <small id={ingredientHint + "-overlap"}>{ingredientPurpose.overlap}</small></div>
       </div>
+      <ArtworkIngredientEditor saveIngredient={saveIngredient} onApply={onApplyIngredient} disabled={disabled} />
       <details className="artwork-ingredient-browser">
         <summary>Browse ingredient descriptions</summary>
         <div className="artwork-template-filters">
@@ -228,6 +288,8 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
           <label>Search ingredients<input type="search" value={query} maxLength={100}
             onChange={(event) => setQuery(event.target.value)} placeholder="Try glass, woodcut, or sword" /></label>
         </div>
+        <label className="deck-artwork-check"><input type="checkbox" checked={showSpecialty}
+          onChange={event => setShowSpecialty(event.currentTarget.checked)} /> Show specialty ingredients from other recipes</label>
         <div className="artwork-template-choices" aria-label="Matching templates">
           {visible.map((template) => {
             const isEffect = template.group === "overlap";
@@ -265,7 +327,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
             });
           }}>
             <option value="">Single style</option>
-            {options.filter((template) => template.group === "medium" && template.id !== recipe.choices.medium)
+            {reusableOptions.filter((template) => template.group === "medium" && template.id !== recipe.choices.medium)
               .map((template) => <option key={template.id} value={template.id}>{template.title}</option>)}
           </select>
         </label>

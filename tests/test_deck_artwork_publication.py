@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
+from threading import Event, Lock
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import zlib
 
 from fastapi import FastAPI
@@ -21,8 +23,10 @@ from quorune.carddb import PrintedCardFace, build_card_database
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckEntry
 from scripts.build_test_database import build_fixture_database
-from server.deck_artwork import ArtworkCarry, ArtworkDeck
-from server.deck_artwork_media import clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
+from server.artwork_template_management import register_artwork_template_management
+from server.deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkStore
+from server.deck_artwork_media import artwork_preview_webp, clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
+from server.deck_artwork_queue import ArtworkRenderQueue
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
 from server.deck_workspace import _register_public_deck_routes
@@ -39,6 +43,32 @@ def _png(color: bytes, width: int = 1, height: int = 1) -> bytes:
 
 
 class ArtworkPrintTrimTests(unittest.TestCase):
+    def test_catalog_palette_conversion_preserves_colors_and_transparency(self):
+        original = Image.new("P", (2, 1))
+        original.putpalette([20, 40, 60, 100, 120, 140] + [0] * 762)
+        original.putpixel((1, 0), 1)
+        source = BytesIO()
+        original.save(source, "PNG", bits=1, transparency=0)
+        raw = source.getvalue()
+        with self.assertRaisesRegex(ValueError, "RGB or RGBA"):
+            clean_artwork_png(raw)
+        with Image.open(BytesIO(clean_artwork_png(raw, normalize_palette=True))) as converted:
+            self.assertEqual("RGBA", converted.mode)
+            self.assertEqual((20, 40, 60, 0), converted.getpixel((0, 0)))
+            self.assertEqual((100, 120, 140, 255), converted.getpixel((1, 0)))
+
+    def test_webp_preview_preserves_aspect_and_keeps_the_original_pixels_available(self):
+        original = _png(b"\x12\x34\x56", 1512, 2112)
+        preview = artwork_preview_webp(original)
+        thumbnail = artwork_preview_webp(original, width=488)
+        with Image.open(BytesIO(preview)) as image:
+            self.assertEqual(("WEBP", (976, 1363)), (image.format, image.size))
+        with Image.open(BytesIO(thumbnail)) as image:
+            self.assertEqual(("WEBP", (488, 682)), (image.format, image.size))
+        self.assertIs(preview, artwork_preview_webp(original))
+        with Image.open(BytesIO(original)) as image:
+            self.assertEqual(("PNG", (1512, 2112)), (image.format, image.size))
+
     def test_generated_png_fits_magic_trim_with_print_density_and_no_clipping(self):
         for width, height in ((80, 120), (100, 140), (126, 176)):
             with self.subTest(size=(width, height)):
@@ -219,6 +249,44 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(set(response.json()), {"faces"})
         return response.json()["faces"]
 
+    def test_one_copy_can_use_distinct_artwork_without_replacing_default_or_other_copies(self):
+        oracle, default = self._candidate("Forest", _png(b"\x01\x02\x03"), approved=True)
+        _, second = self._candidate("Forest", _png(b"\x04\x05\x06"), approved=True)
+        _, other = self._candidate("Forest", _png(b"\x07\x08\x09"), approved=True)
+        original = self._write("PUT", "/selection/face", source=None, candidate=default, oracle=oracle, face=0)
+        self.assertEqual(200, original.status_code, original.text)
+        base = original.json()["revision"]
+        for number, candidate in ((2, second), (3, other)):
+            applied = self._write("PUT", "/selection/face", source=base, candidate=candidate, oracle=oracle, face=0,
+                                  copy_number=number)
+            self.assertEqual(200, applied.status_code, applied.text)
+            base = applied.json()["revision"]
+        workspace = self.owner.get(self.private).json()
+        self.assertEqual(6, next(card for card in workspace["cards"] if card["oracle"] == oracle)["copy_count"])
+        selected = next(row for row in workspace["revisions"] if row["id"] == base)
+        self.assertEqual([2, 3], [row["copy_number"] for row in selected["copy_faces"]])
+        endpoint = self.private + f"/revisions/{base}/faces/{oracle}/0/image"
+        hashes = [self.owner.get(endpoint + query).json()["image_sha256"]
+                  for query in ("", "?copy_number=2", "?copy_number=3")]
+        self.assertEqual(3, len(set(hashes)))
+        preview = self.owner.get(endpoint + "?copy_number=2&preview=true").json()
+        self.assertEqual(hashes[1], preview["image_sha256"])
+        self.assertNotIn("png", preview)
+        with Image.open(BytesIO(base64.b64decode(preview["webp"]))) as image:
+            self.assertEqual("WEBP", image.format)
+        thumbnail = self.owner.get(endpoint + "?copy_number=2&preview=true&preview_width=488")
+        self.assertEqual(200, thumbnail.status_code, thumbnail.text)
+        self.assertEqual(hashes[1], thumbnail.json()["image_sha256"])
+        self.assertIn("webp", thumbnail.json())
+        self.assertEqual(404, self.owner.get(endpoint + "?copy_number=7").status_code)
+        self.assertEqual(404, self.visitor.get(endpoint + "?copy_number=2").status_code)
+        self.assertEqual(404, self.visitor.get(endpoint + "?copy_number=2&preview=true").status_code)
+        removed = self._write("PUT", "/selection/face", source=base, candidate=None, oracle=oracle, face=0, copy_number=2)
+        self.assertEqual(200, removed.status_code, removed.text)
+        workspace = self.owner.get(self.private).json()
+        selected = next(row for row in workspace["revisions"] if row["id"] == removed.json()["revision"])
+        self.assertEqual([3], [row["copy_number"] for row in selected["copy_faces"]])
+
     def test_saved_token_printing_resolves_complete_face_across_workspace_and_carry(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         template = json.loads((Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json").read_text(encoding="utf-8"))
@@ -238,7 +306,11 @@ class DeckArtworkPublicationTests(unittest.TestCase):
                     "image_uris": {"normal": f"https://cards.scryfall.io/normal/front/1/0/{printing}.jpg"}}
 
         fixture = root / "tokens.jsonl"
+        producer = {**source, "name": "Fixture Token Maker", "all_parts": [
+            {"id": small_print, "name": "Bird", "type_line": "Token Creature — Bird", "component": "token"},
+        ]}
         fixture.write_text("".join(json.dumps(card) + "\n" for card in (
+            producer,
             token(blue, blue_print, "U", "2", "Flying"),
             token(red, red_print, "R", "2", "Haste"),
             token(small, small_print, "W", "1", "Flying"),
@@ -280,6 +352,15 @@ class DeckArtworkPublicationTests(unittest.TestCase):
                                       DeckDefinition("Source", [blue_row], []),
                                       DeckDefinition("Target", [red_row], []))
         self.assertEqual({}, carry.current_faces)
+        self.owner.app.state.images = SimpleNamespace()
+        related = DeckDefinition("Discover related tokens", [DeckEntry(producer["name"])], [])
+        related_id = self._save(self.owner_id, related, public=False)["id"]
+        related_url = f"/api/v1/me/decks/{related_id}/artwork"
+        workspace = self.owner.get(related_url)
+        self.assertEqual(200, workspace.status_code, workspace.text)
+        self.assertEqual([small], [row["oracle"] for row in workspace.json()["cards"] if row["boards"] == ["tokens"]])
+        self.assertEqual(200, self.owner.get(related_url + f"/faces/{small}/0").status_code)
+        self.assertEqual(1, len(self.store.saved_deck(self.owner_id, related_id).entries))
 
     def test_reviewed_portrait_matches_exact_deck_face_and_file_and_still_requires_approval(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -364,6 +445,10 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(("Forest", "Candlewood", crop),
                          (result["card"]["name"], result["card"]["display_name"], result["card"]["crop"]))
         self.assertEqual(base64.b64decode(image["png"]), self.visitor.get(result["image_url"]).content)
+        preview = self.visitor.get(result["image_url"], headers={"Accept": "image/webp"})
+        self.assertEqual("image/webp", preview.headers["content-type"])
+        with Image.open(BytesIO(preview.content)) as image:
+            self.assertEqual("WEBP", image.format)
         self.assertEqual(404, self.visitor.get(self.private + f"/candidates/{draft}/image").status_code)
         self._publication(None)
         self.assertEqual([], self._visible_faces())
@@ -491,3 +576,365 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         next_artwork = self.owner.get(self.private.replace(self.id, next_id)).json()
         self.assertIsNotNone(next_artwork["selected_revision"])
         self.assertIsNone(next_artwork["publication"]["shared_revision"])
+
+
+class GalleryArtworkReviewTests(unittest.TestCase):
+    def test_template_batch_caps_workers_and_retries_one_entry_in_the_active_run(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        store = ServerStore(root / "server.sqlite3")
+        artwork = ArtworkStore(root / "artwork.sqlite3")
+        manager, key = store.create_guest("Template manager")
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
+                "a" * 32, "Template management", '["artwork.manage_templates"]',
+            ))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
+                       (manager["guest_id"], "a" * 32))
+        catalog_path = root / "cards.sqlite3"
+        build_fixture_database([Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json"], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        forest = catalog.lookup("Forest", fuzzy=False)
+        island = catalog.lookup("Island", fuzzy=False)
+        reference_paths = {}
+        for card, color in ((forest, b"abc"), (island, b"def")):
+            path = root / (card.name + ".png")
+            path.write_bytes(_png(color, 63, 88))
+            reference_paths[card.oracle_id] = path
+        finished = _png(b"xyz", 63, 88)
+        style = root / "single.webp"
+        with Image.new("RGB", (63, 88), (31, 46, 57)) as example:
+            example.save(style, format="WEBP", lossless=True)
+        style_calls = []
+        reached_limit, release, failure = Event(), Event(), Event()
+        lock = Lock()
+        calls = []
+        active = peak = 0
+
+        def fake_editor(*, image, prompt):
+            nonlocal active, peak
+            with lock:
+                calls.append((image, prompt))
+                if "Fail this render" in prompt:
+                    failure.set()
+                    raise ValueError("Fixture render failure")
+                active += 1
+                peak = max(peak, active)
+                if active == 100:
+                    reached_limit.set()
+            try:
+                if "Bulk fixture" in prompt and not release.wait(25):
+                    raise TimeoutError("Fixture workers were not released")
+                return finished
+            finally:
+                with lock:
+                    active -= 1
+
+        def fake_styled_editor(*, image, style, prompt):
+            with Image.open(BytesIO(style)) as exemplar:
+                style_calls.append(exemplar.getpixel((0, 0)))
+            self.assertIn("gallery example’s card-wide treatment", prompt)
+            return fake_editor(image=image, prompt=prompt)
+
+        async def image(oracle, *, face, size, printing):
+            self.assertEqual(0, face)
+            self.assertEqual("png", size)
+            self.assertEqual(ids[oracle], printing.scryfall_id)
+            return reference_paths[oracle], "image/png"
+
+        ids = {forest.oracle_id: "d391daaf-7294-4a76-bc1a-c23ef39d2e88",
+               island.oracle_id: "aa99a3f3-47a2-4b3d-a9f3-17563d09b77a"}
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = SimpleNamespace(get=image)
+        register_artwork_template_management(app, artwork, queue=ArtworkRenderQueue(artwork, workers=100),
+                                             edit_portrait=fake_editor, edit_styled_portrait=fake_styled_editor)
+        self.enterContext(patch("server.artwork_template_management._STYLE_PREVIEWS", root))
+        client = self.enterContext(TestClient(app))
+        pool = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        self.addCleanup(release.set)
+        self.enterContext(patch("server.artwork_template_management.fit_generated_portrait", side_effect=lambda png: png))
+        admin = "/api/v1/admin/artwork/templates"
+        public = "/api/v1/artwork/templates"
+        auth = {"Authorization": "Bearer " + key}
+
+        def job(template, card, brief, version=0):
+            return {"template": template, "version": version, "recipe": brief, "source": {
+                "oracle": card.oracle_id, "card_name": card.name, "face": 0,
+                "printing": {"scryfall_id": ids[card.oracle_id]},
+            }}
+
+        def submit(jobs, collection=False, failed_run=None):
+            return client.post(admin + "/queue", headers=auth, json={
+                "templates": jobs, "collection": collection, "failed_run": failed_run,
+            })
+
+        single = job("single", forest, "Single fixture")
+        self.assertEqual(202, submit([single]).status_code)
+        single_row = client.get(admin, headers=auth).json()["templates"][0]
+        public_row = client.get(public).json()["templates"][0]
+        self.assertNotIn("draft", public_row)
+        self.assertIsNone(public_row["published"])
+        self.assertEqual(404, client.get(f'{public}/single/{single_row["draft"]}.png').status_code)
+        self.assertEqual("Forest", single_row["draft_source"]["card_name"])
+        self.assertEqual(reference_paths[forest.oracle_id].read_bytes(), calls[0][0])
+        self.assertIn("Title: Forest", calls[0][1])
+        self.assertEqual([(31, 46, 57)], style_calls)
+
+        jobs = [job(f"template-{index}", forest, f"Bulk fixture {index}") for index in range(160)]
+        jobs[0]["recipe"] = "Fail this render once"
+        jobs[1]["recipe"] = "Fail this render too"
+        batch = pool.submit(submit, jobs, True)
+        try:
+            self.assertTrue(failure.wait(15))
+            self.assertTrue(reached_limit.wait(25))
+            active_run = client.get(admin, headers=auth).json()["run"]
+            self.assertTrue(active_run["active"])
+            self.assertEqual(160, len(active_run["templates"]))
+            self.assertEqual(2, active_run["counts"]["failed"])
+            alternate = job("template-0", island, "Saved retry recipe")
+            saved = client.put(admin + "/template-0", headers=auth, json={
+                "version": 0, "name": "Retry fixture", "creative_distance": "restyle",
+                "source": alternate["source"], "recipe": alternate["recipe"],
+            })
+            self.assertEqual(200, saved.status_code, saved.text)
+            self.assertEqual(409, submit([jobs[2]], failed_run=active_run["id"]).status_code)
+            retry = submit([job("template-0", forest, "Untrusted old brief", version=1),
+                            job("template-1", forest, "Retry second failure")], failed_run=active_run["id"])
+            self.assertEqual(202, retry.status_code, retry.text)
+            self.assertEqual(active_run["id"], retry.json()["run"]["id"])
+            self.assertEqual(160, len(retry.json()["run"]["templates"]))
+        finally:
+            release.set()
+        self.assertEqual(202, batch.result(timeout=30).status_code)
+        result = client.get(admin, headers=auth).json()
+        self.assertEqual({"ready": 160}, result["run"]["counts"])
+        self.assertFalse(result["run"]["active"])
+        self.assertEqual(100, peak)
+        self.assertEqual(163, len(calls))
+        self.assertEqual(158, len({prompt for _, prompt in calls if "Bulk fixture" in prompt}))
+        alternate_image, alternate_prompt = next((source, prompt) for source, prompt in calls if "Saved retry recipe" in prompt)
+        self.assertEqual(reference_paths[island.oracle_id].read_bytes(), alternate_image)
+        self.assertIn("Title: Island", alternate_prompt)
+        self.assertNotIn("Untrusted old brief", alternate_prompt)
+        fields = client.get(f"{admin}/source/{island.oracle_id}/0", headers=auth).json()["card"]
+        self.assertEqual(island.presentation_face(0)["oracle_text"], fields["oracle_text"])
+        self.assertEqual(island.presentation_face(0)["type_line"], fields["type_line"])
+
+        approvals = [
+            {"template": row["template"], "digest": row["draft"], "version": row["version"], "reviewed": True}
+            for row in result["templates"] if row["template"] != "single"
+        ]
+        invalid = [*approvals[:-1], {**approvals[-1], "digest": "f" * 64}]
+        self.assertEqual(409, client.post(admin + "/approve", headers=auth, json={"templates": invalid}).status_code)
+        self.assertTrue(all(row["published"] is None for row in client.get(public).json()["templates"]))
+        approved = client.post(admin + "/approve", headers=auth, json={"templates": approvals})
+        self.assertEqual(200, approved.status_code, approved.text)
+        rows = client.get(public).json()["templates"]
+        self.assertEqual(160, sum(bool(row["published"]) for row in rows))
+        self.assertEqual("Island", next(row["published_card"] for row in rows if row["template"] == "template-0"))
+
+        reached_limit.clear()
+        release.clear()
+        cancelled = pool.submit(submit, [job("template-0", island, "Bulk fixture 0", version=1), *jobs[1:]], True)
+        try:
+            self.assertTrue(reached_limit.wait(25))
+            current = client.get(admin, headers=auth).json()["run"]
+            self.assertEqual(409, client.post(admin + "/discard-all", headers=auth, json={"run": None}).status_code)
+            stopping = client.post(admin + "/discard-all", headers=auth, json={"run": current["id"]})
+            self.assertEqual(200, stopping.status_code, stopping.text)
+            self.assertTrue(stopping.json()["run"]["stopping"])
+            self.assertTrue(all(row["draft"] is None for row in stopping.json()["templates"]))
+            self.assertGreater(stopping.json()["run"]["counts"]["cancelled"], 0)
+        finally:
+            release.set()
+        self.assertEqual(202, cancelled.result(timeout=30).status_code)
+        self.assertFalse(client.get(admin, headers=auth).json()["run"]["active"])
+        self.assertEqual(rows, client.get(public).json()["templates"])
+
+    def test_recipe_catalog_reloads_runtime_json_and_preserves_lettering_level(self):
+        from server.artwork_studio_direction import ArtworkDirection
+        from server.artwork_template_catalog import artwork_recipe_brief, load_artwork_recipes
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        app = FastAPI()
+        register_artwork_template_management(app, ArtworkStore(root / "artwork.sqlite3"))
+        client = self.enterContext(TestClient(app))
+        url = "/api/v1/artwork/templates/recipe-catalog"
+        bundled = client.get(url)
+        self.assertEqual(200, bundled.status_code)
+        data = bundled.json()
+        preset = next(item for item in data["presets"] if item["id"] == "woven-battle-standard")
+        preset["name"] = "New tapestry name"
+        preset["recipe"]["letteringIntegration"] = 90
+        ingredient = next(item for item in data["ingredients"] if item["id"] == preset["recipe"]["choices"]["panel"])
+        ingredient["direction"] = "A scalloped rules band shares the weave."
+        (root / "artwork-recipe-catalog.json").write_text(json.dumps(data), encoding="utf-8")
+        updated = client.get(url, headers={"If-None-Match": bundled.headers["etag"]})
+        self.assertEqual(200, updated.status_code)
+        self.assertEqual("New tapestry name", next(item["name"] for item in updated.json()["presets"]
+                                                   if item["id"] == preset["id"]))
+        self.assertEqual(304, client.get(url, headers={"If-None-Match": updated.headers["etag"]}).status_code)
+        catalog = load_artwork_recipes(root)
+        entry = next(item for item in catalog.presets if item.id == preset["id"])
+        ingredients = {(item.group, item.id): item.direction for item in catalog.ingredients}
+        brief = artwork_recipe_brief(entry, ingredients, {})
+        direction = ArtworkDirection.from_brief(brief)
+        self.assertTrue(direction.integrated_lettering)
+        self.assertIn("A scalloped rules band shares the weave.", direction.for_pass())
+        separated = ArtworkDirection.from_brief(artwork_recipe_brief(entry, ingredients, {"lettering_integration": 0}))
+        self.assertFalse(separated.integrated_lettering)
+        self.assertIn("separate, calm title and rules fields", separated.for_pass())
+        (root / "artwork-recipe-catalog.json").write_text('{"schema_version":1}', encoding="utf-8")
+        self.assertEqual(503, client.get(url).status_code)
+
+    def test_public_gallery_keeps_last_approval_while_an_individual_draft_changes(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        store = ServerStore(root / "server.sqlite3")
+        artwork = ArtworkStore(root / "artwork.sqlite3")
+        manager, manager_key = store.create_guest("Template manager")
+        _, guest_key = store.create_guest("Gallery viewer")
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
+                "a" * 32, "Template management", '["artwork.manage_templates"]',
+            ))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
+                       (manager["guest_id"], "a" * 32))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store)
+        register_artwork_template_management(app, artwork)
+        client = self.enterContext(TestClient(app))
+        admin = "/api/v1/admin/artwork/templates"
+        public = "/api/v1/artwork/templates"
+        template = "optical-spell-diagram"
+        path = admin + "/" + template
+        auth = {"Authorization": "Bearer " + manager_key}
+        viewer = {"Authorization": "Bearer " + guest_key}
+        self.assertEqual(403, client.get(admin, headers=viewer).status_code)
+        body = {"version": 0, "name": "Prismatic Ink Wash", "direction": "Blue and amber washes.",
+                "creative_distance": "new-scene"}
+        saved = client.put(path, headers=auth, json=body)
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.assertEqual(409, client.put(path, headers=auth, json=body).status_code)
+        self.assertEqual("Prismatic Ink Wash", client.get(public).json()["templates"][0]["settings"]["name"])
+
+        def upload(color, version=1):
+            png = _png(color, 63, 88)
+            response = client.put(path + "/draft", headers=auth, json={
+                "version": version, "png": base64.b64encode(png).decode(),
+            })
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["draft"], clean_artwork_png(png)
+
+        def approve(digest, reviewed=True, version=1):
+            return client.post(path + "/approve", headers=auth, json={
+                "version": version, "digest": digest, "reviewed": reviewed,
+            })
+
+        first, first_png = upload(b"\x13\x2c\x49")
+        first_url = public + "/" + template + "/" + first + ".png"
+        self.assertEqual(404, client.get(first_url).status_code)
+        self.assertEqual(403, client.get(path + "/draft/" + first, headers=viewer).status_code)
+        private = client.get(path + "/draft/" + first, headers=auth)
+        self.assertEqual(first_png, base64.b64decode(private.json()["png"]))
+        self.assertEqual(422, approve(first, reviewed=False).status_code)
+        self.assertEqual(200, approve(first).status_code)
+        self.assertEqual(first_png, client.get(first_url).content)
+
+        second, second_png = upload(b"\x5a\x7a\x22")
+        second_url = public + "/" + template + "/" + second + ".png"
+        self.assertEqual(404, client.get(second_url).status_code)
+        self.assertEqual(409, approve(first).status_code)
+        self.assertEqual(first, client.get(public).json()["templates"][0]["published"])
+        self.assertEqual(200, approve(second).status_code)
+        self.assertEqual(second_png, client.get(second_url).content)
+        self.assertEqual(second, client.get(public).json()["templates"][0]["published"])
+        self.assertEqual(first_png, client.get(first_url).content)
+
+        catalog_path = root / "cards.sqlite3"
+        fixture = Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json"
+        build_fixture_database([fixture], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        app.state.runtime.card_db = catalog
+        image = AsyncMock(return_value=root / "checked.png")
+        app.state.images = SimpleNamespace(get=image)
+        forest = catalog.lookup("Forest", fuzzy=False)
+        island = catalog.lookup("Island", fuzzy=False)
+        selected_printing = {"scryfall_id": "d391daaf-7294-4a76-bc1a-c23ef39d2e88"}
+        changed = {**body, "version": 1, "source": {
+            "oracle": island.oracle_id[:8], "face": 0, "card_name": forest.name, "printing": selected_printing,
+        }}
+        self.assertEqual(422, client.put(path, headers=auth, json=changed).status_code)
+        image.assert_not_awaited()
+        changed["source"]["oracle"] = forest.oracle_id[:8]
+        response = client.put(path, headers=auth, json=changed)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(forest.oracle_id, response.json()["settings"]["source"]["oracle"])
+        self.assertEqual(forest.name, response.json()["settings"]["source"]["card_name"])
+        image.assert_awaited_once_with(forest.oracle_id, face=0, size="png",
+                                       printing=CardPrinting.from_dict(selected_printing))
+        still_published = client.get(public).json()["templates"][0]
+        self.assertEqual(second, still_published["published"])
+        self.assertIsNone(still_published["published_card"])
+        third, _ = upload(b"\x9a\x3c\x16", version=2)
+        self.assertEqual(200, approve(third, version=2).status_code)
+        current = client.get(public).json()["templates"][0]
+        self.assertEqual(third, current["published"])
+        self.assertEqual(forest.name, current["published_card"])
+
+        discard = path + "/discard"
+        old_image = public + "/" + template + "/" + third + ".png"
+        self.assertEqual(404, client.get(path + "/draft/" + third + "/thumbnail", headers=auth).status_code)
+        png = _png(b"new", 504, 704)
+        uploaded = client.put(path + "/draft", headers=auth, json={
+            "version": 2, "png": base64.b64encode(png).decode(),
+        })
+        fresh = uploaded.json()["draft"]
+        thumb = path + "/draft/" + fresh + "/thumbnail"
+        self.assertEqual(401, client.get(thumb).status_code)
+        self.assertEqual(403, client.get(thumb, headers=viewer).status_code)
+        response = client.get(thumb, headers=auth)
+        self.assertEqual("image/webp", response.headers["content-type"])
+        self.assertEqual("private, no-store", response.headers["cache-control"])
+        with Image.open(BytesIO(response.content)) as thumbnail:
+            self.assertEqual((252, 352), thumbnail.size)
+        self.assertEqual(409, client.post(discard, headers=auth, json={"version": 2, "digest": third}).status_code)
+        self.assertEqual(403, client.post(discard, headers=viewer, json={"version": 2, "digest": fresh}).status_code)
+        dropped = client.post(discard, headers=auth, json={"version": 2, "digest": fresh})
+        self.assertEqual(200, dropped.status_code, dropped.text)
+        self.assertIsNone(dropped.json()["draft"])
+        self.assertEqual(404, client.get(thumb, headers=auth).status_code)
+        self.assertEqual(200, client.get(old_image).status_code)
+        self.assertEqual(third, client.get(public).json()["templates"][0]["published"])
+
+        fourth, _ = upload(b"abc", version=2)
+        recipe_edit = {**body, "version": 2, "digest": fourth, "name": "Layered Indigo",
+                       "subject_direction": "Use an interruption in two waves as the visual subject."}
+        staged = client.put(path + "/draft/recipe", headers=auth, json=recipe_edit)
+        self.assertEqual(200, staged.status_code, staged.text)
+        self.assertEqual("Layered Indigo", staged.json()["draft_settings"]["name"])
+        public_before = client.get(public).json()["templates"][0]
+        self.assertNotIn("draft_settings", public_before)
+        self.assertEqual("Prismatic Ink Wash", public_before["settings"]["name"])
+        self.assertEqual(third, public_before["published"])
+        self.assertEqual(409, approve(fourth, version=2).status_code)
+        bulk = client.post(admin + "/approve", headers=auth, json={"templates":[
+            {"template": template, "version": 3, "digest": fourth, "reviewed": True},
+        ]})
+        self.assertEqual(200, bulk.status_code, bulk.text)
+        refreshed = bulk.json()["templates"][0]
+        self.assertEqual((fourth, third), (refreshed["published"], refreshed["previous_published"]))
+        self.assertEqual("Layered Indigo", refreshed["settings"]["name"])
+        self.assertNotIn("digest", refreshed["settings"])
+        self.assertIsNone(refreshed["draft_settings"])
+        self.assertEqual(200, client.get(old_image).status_code)
+        self.assertEqual(404, client.get(second_url).status_code)
+        self.assertEqual(404, client.get(first_url).status_code)
+        fifth, _ = upload(b"def", version=4)
+        self.assertEqual(200, client.put(path + "/draft/recipe", headers=auth,
+                                        json={**recipe_edit, "version": 4, "digest": fifth, "name": "Abandoned"}).status_code)
+        dropped = client.post(admin + "/discard-all", headers=auth, json={"run": None})
+        self.assertEqual(200, dropped.status_code, dropped.text)
+        self.assertIsNone(dropped.json()["templates"][0]["draft_settings"])
+        public_after = client.get(public).json()["templates"][0]
+        self.assertEqual((fourth, "Layered Indigo"), (public_after["published"], public_after["settings"]["name"]))
+        self.assertEqual(404, client.get(path + "/draft/" + fifth, headers=auth).status_code)

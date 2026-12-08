@@ -1,0 +1,889 @@
+{
+  "Ancestral Vision": {
+    "oracle": "9728dec9-d482-4c7a-8cdc-44d010dc878d",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "9ec075ba-db56-4dcf-b1dc-fe6270b7ab36",
+      "set_code": "tdc",
+      "collector_number": "144",
+      "language": "en"
+    }
+  },
+  "Arcane Signet": {
+    "oracle": "0bc7f093-bef0-4f1a-852c-4b75ebf54838",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "795df2ee-fbfc-4961-852c-e3ec50cc52da",
+      "set_code": "trc",
+      "collector_number": "485",
+      "language": "en"
+    }
+  },
+  "Bala Ged Recovery // Bala Ged Sanctuary": {
+    "oracle": "d2075f58-b0e9-4e85-b7e6-0523a27a1d5b",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "c5cb3052-358d-44a7-8cfd-cd31b236494a",
+      "set_code": "znr",
+      "collector_number": "180",
+      "language": "en"
+    }
+  },
+  "Beast Within": {
+    "oracle": "7735eeba-693b-47e2-bd51-414379cf1016",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "1929cf4b-0d18-4f7d-a631-621a378ff015",
+      "set_code": "trc",
+      "collector_number": "459",
+      "language": "en"
+    }
+  },
+  "Blood Moon": {
+    "oracle": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "d072e9ca-aae7-45dc-8025-3ce590bae63f",
+      "set_code": "2xm",
+      "collector_number": "118",
+      "language": "en"
+    }
+  },
+  "Bonecrusher Giant // Stomp": {
+    "oracle": "d6d72f5f-8f5d-4180-b514-f22ff5482902",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "b5b71cd2-de35-451f-b16e-2e3936169407",
+      "set_code": "clb",
+      "collector_number": "781",
+      "language": "en"
+    }
+  },
+  "Boros Charm": {
+    "oracle": "2679d0dd-ba30-4a1c-b6a0-b3ac6c790496",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "e0d8c9f6-cbbd-4694-b100-01cfb81036cc",
+      "set_code": "fdn",
+      "collector_number": "721",
+      "language": "en"
+    }
+  },
+  "Boros Garrison": {
+    "oracle": "8fa3ac81-3dfe-4565-be99-5554f7597b4b",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "76ec3366-98f3-4903-8f7b-cfcdd60e3be1",
+      "set_code": "clu",
+      "collector_number": "231",
+      "language": "en"
+    }
+  },
+  "Bottomless Pool // Locker Room": {
+    "oracle": "b9ac4856-5cdb-479f-b0f5-7fa0b232a5ff",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "606fe87c-d17b-4fa7-8e82-e7002d8229ef",
+      "set_code": "dsk",
+      "collector_number": "43",
+      "language": "en"
+    }
+  },
+  "Bruna, the Fading Light": {
+    "oracle": "bce7e45d-b2c5-43aa-91a6-3a3c24f30850",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "6fccdb60-5fce-4a6e-a709-b986f9a4b653",
+      "set_code": "inr",
+      "collector_number": "14",
+      "language": "en"
+    }
+  },
+  "Burgeoning": {
+    "oracle": "88cf4c1a-5863-45fc-b76d-7ad33b175b2b",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "6da045f8-6278-4c84-9d39-025adf0789c1",
+      "set_code": "c16",
+      "collector_number": "143",
+      "language": "en"
+    }
+  },
+  "Case of the Gateway Express": {
+    "oracle": "42a9aeac-5b9c-4675-8c96-7c8ce7e9098c",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "0862bf07-8a76-4e80-bba2-20d22f8eee30",
+      "set_code": "mkm",
+      "collector_number": "8",
+      "language": "en"
+    }
+  },
+  "Chandra, Torch of Defiance": {
+    "oracle": "12cc800c-c7be-4811-8207-fd01a99cc892",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "40cb22c8-cb03-45c9-bb0e-b8cabdcc43cd",
+      "set_code": "fra",
+      "collector_number": "244",
+      "language": "en"
+    }
+  },
+  "City of Brass": {
+    "oracle": "f25351e3-539b-4bbc-b92d-6480acf4d722",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "c21565d0-fc40-4d89-9b27-87c03385e0af",
+      "set_code": "tmc",
+      "collector_number": "62",
+      "language": "en"
+    }
+  },
+  "Clone": {
+    "oracle": "42226b87-0746-4ebf-9fd0-108d508462af",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "5e648262-3b9b-4c58-8e29-48356e3cb064",
+      "set_code": "m14",
+      "collector_number": "47",
+      "language": "en"
+    }
+  },
+  "Comet, Stellar Pup": {
+    "oracle": "e7c67480-1816-4071-9eab-a1d1b535a344",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "a76fa8d4-923d-4afc-ba47-ba10fc0fe46e",
+      "set_code": "unf",
+      "collector_number": "166",
+      "language": "en"
+    }
+  },
+  "Command Tower": {
+    "oracle": "0895c9b7-ae7d-4bb3-af17-3b75deb50a25",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "a73297d2-580c-4174-a427-265f6916d09f",
+      "set_code": "trc",
+      "collector_number": "521",
+      "language": "en"
+    }
+  },
+  "Commit // Memory": {
+    "oracle": "56fd8895-3be2-4591-86fa-87567d9cdc14",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "855af9a8-31fc-4290-8204-04ee026f8853",
+      "set_code": "lcc",
+      "collector_number": "147",
+      "language": "en"
+    }
+  },
+  "Counterspell": {
+    "oracle": "cc187110-1148-4090-bbb8-e205694a39f5",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "4f616706-ec97-4923-bb1e-11a69fbaa1f8",
+      "set_code": "dsc",
+      "collector_number": "114",
+      "language": "en"
+    }
+  },
+  "Dark Ritual": {
+    "oracle": "53f7c868-b03e-4fc2-8dcf-a75bbfa3272b",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "11e12a84-e7be-4afc-a230-c2e644743fa8",
+      "set_code": "msc",
+      "collector_number": "793",
+      "language": "en"
+    }
+  },
+  "Darksteel Garrison": {
+    "oracle": "48bf020e-45b9-4c27-82e0-80d942656a67",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "e77eaaa0-40f9-40e4-b0ba-5a8addd764d3",
+      "set_code": "fut",
+      "collector_number": "167",
+      "language": "en"
+    }
+  },
+  "Demigod of Revenge": {
+    "oracle": "602ce676-380d-4c3c-b97a-9234ccdc2904",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "7a62b9ea-18ea-4fbc-8e4d-0bacb4e4c47e",
+      "set_code": "mma",
+      "collector_number": "187",
+      "language": "en"
+    }
+  },
+  "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki": {
+    "oracle": "c0957e5e-c71b-439c-931c-9f55d2f76ace",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "24c0d87b-0049-4beb-b9cb-6f813b7aa7dc",
+      "set_code": "neo",
+      "collector_number": "141",
+      "language": "en"
+    }
+  },
+  "Fabled Passage": {
+    "oracle": "0c85b8f7-0bd0-4680-9ec5-d4b110460a54",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "5ea98881-83bf-4daa-9d53-9e638340ea2e",
+      "set_code": "trc",
+      "collector_number": "529",
+      "language": "en"
+    }
+  },
+  "Faithless Looting": {
+    "oracle": "3d6fa57a-aa53-4b5c-b8af-a7612c823117",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "fc019ffa-4461-4f3d-ab8d-e4d20e77ca0c",
+      "set_code": "soc",
+      "collector_number": "244",
+      "language": "en"
+    }
+  },
+  "Fellwar Stone": {
+    "oracle": "95560508-7ac9-4be9-8a3f-3c7d5b52807b",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "3ef87948-0ad9-4757-a692-2262c8e24367",
+      "set_code": "mbc",
+      "collector_number": "74",
+      "language": "en"
+    }
+  },
+  "Fire // Ice": {
+    "oracle": "ae92942b-919c-4ea9-b693-85fcef765d5a",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "18303862-4726-4136-814f-157aa7006579",
+      "set_code": "dmr",
+      "collector_number": "215",
+      "language": "en"
+    }
+  },
+  "Flooded Strand": {
+    "oracle": "f3c7af78-a77d-4134-82a2-a5ce84285a84",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "8f85e12c-196b-4459-b81f-0c9c854e9f57",
+      "set_code": "mh3",
+      "collector_number": "220",
+      "language": "en"
+    }
+  },
+  "Flusterstorm": {
+    "oracle": "86bf58f2-7f25-4e10-b797-25e0e8e67769",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "f900eeb7-7c45-44bc-ad3a-0bbe594ecf50",
+      "set_code": "ima",
+      "collector_number": "55",
+      "language": "en"
+    }
+  },
+  "Forest": {
+    "oracle": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "2e781bfd-f8cb-4d20-b977-4359f3a21311",
+      "set_code": "mdd",
+      "collector_number": "301",
+      "language": "en"
+    }
+  },
+  "Garruk Relentless // Garruk, the Veil-Cursed": {
+    "oracle": "7cec9021-6f25-4fd8-b40e-adf4ffd3a7b8",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "6897514f-e396-46d6-91e3-158366c741bb",
+      "set_code": "inr",
+      "collector_number": "197",
+      "language": "en"
+    }
+  },
+  "Garruk Wildspeaker": {
+    "oracle": "186b4def-4fff-4a2b-bcbf-5318b0ac5fa9",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "08cf7ee6-ba30-42cd-a5b3-fd2fe7252f11",
+      "set_code": "cmd",
+      "collector_number": "157",
+      "language": "en"
+    }
+  },
+  "Gemrazer": {
+    "oracle": "3dfb0c0a-b68f-43b9-8475-28d0192fc4ed",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "0095245c-a30e-4e2a-88c9-632c678e9f03",
+      "set_code": "iko",
+      "collector_number": "155",
+      "language": "en"
+    }
+  },
+  "Guttersnipe": {
+    "oracle": "c6bdaf76-6a03-4695-9c4b-f040e73435af",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "f6bb1ffc-2251-4655-b8f9-4c8047dd5d5f",
+      "set_code": "hoc",
+      "collector_number": "196",
+      "language": "en"
+    }
+  },
+  "Invasion of Zendikar // Awakened Skyclave": {
+    "oracle": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "8fed056f-a8f5-41ec-a7d2-a80a238872d1",
+      "set_code": "mom",
+      "collector_number": "194",
+      "language": "en"
+    }
+  },
+  "Island": {
+    "oracle": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "1335d293-3dd2-4f13-bd2c-22181f4528ee",
+      "set_code": "mdd",
+      "collector_number": "294",
+      "language": "en"
+    }
+  },
+  "Joraga Treespeaker": {
+    "oracle": "a011aefe-5853-4435-b686-179e931ba897",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "1132218d-56cd-441e-9006-df3c50344491",
+      "set_code": "roe",
+      "collector_number": "190",
+      "language": "en"
+    }
+  },
+  "Kiora Bests the Sea God": {
+    "oracle": "84d0c616-2fce-47f4-bfdd-783741a63fd2",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "2b604451-4f6c-4cfa-8d3a-01f18d01d88f",
+      "set_code": "thb",
+      "collector_number": "52",
+      "language": "en"
+    }
+  },
+  "Kodama's Reach": {
+    "oracle": "1593ea18-2f2f-4ab4-83fb-6ccc0bec8a90",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "90c423cc-1264-4067-9c50-e7c88c68ef2d",
+      "set_code": "ecc",
+      "collector_number": "113",
+      "language": "en"
+    }
+  },
+  "Lightning Bolt": {
+    "oracle": "4457ed35-7c10-48c8-9776-456485fdf070",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "7673784e-db4b-43a1-8d55-1bb9fc1e284f",
+      "set_code": "msc",
+      "collector_number": "806",
+      "language": "en"
+    }
+  },
+  "Liliana of the Veil": {
+    "oracle": "0ba134d8-ee7d-48ec-8dc6-57942b8e9261",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "efbb7256-9337-4183-8bda-a419f3f2c501",
+      "set_code": "inr",
+      "collector_number": "475",
+      "language": "en"
+    }
+  },
+  "Living Death": {
+    "oracle": "9e6a3df4-67a3-452e-a6ef-f04dbadb21ef",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "4ac29c46-f8ee-42ba-a98c-d785ba65485e",
+      "set_code": "tdc",
+      "collector_number": "185",
+      "language": "en"
+    }
+  },
+  "Marang River Regent // Coil and Catch": {
+    "oracle": "099b8d2c-b482-48dd-b6bc-dedf546d66c5",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "f890bdc7-32e6-4492-bac7-7cabf54a8bfd",
+      "set_code": "tdm",
+      "collector_number": "51",
+      "language": "en"
+    }
+  },
+  "Maze of Ith": {
+    "oracle": "38a12bd7-4394-44a8-91a0-6a4ff7fa4f71",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "5889fde1-730d-43d0-aaa4-499784a80530",
+      "set_code": "dmr",
+      "collector_number": "250",
+      "language": "en"
+    }
+  },
+  "Monastery Swiftspear": {
+    "oracle": "dafd2713-d1bc-474b-b390-d2ff20b5375e",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "d6bfa227-4309-40ed-952c-279595eab17e",
+      "set_code": "bro",
+      "collector_number": "144",
+      "language": "en"
+    }
+  },
+  "Mystic Remora": {
+    "oracle": "8a52f3c0-2552-4425-b2e3-5496eb2232a7",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "40140991-cffa-4b52-9a25-37e9a8aa9ddd",
+      "set_code": "dmr",
+      "collector_number": "59",
+      "language": "en"
+    }
+  },
+  "Mystic Sanctuary": {
+    "oracle": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "4cd86997-d7b9-4b5b-9488-11f5c679e4d3",
+      "set_code": "soc",
+      "collector_number": "388",
+      "language": "en"
+    }
+  },
+  "Nature's Lore": {
+    "oracle": "78826359-fe63-44ad-adc4-a17ffcd710e4",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "6a55cafa-cb5c-482c-b3c9-1b1f4f0c698d",
+      "set_code": "trc",
+      "collector_number": "467",
+      "language": "en"
+    }
+  },
+  "Necropotence": {
+    "oracle": "94a844d2-0574-45a7-b347-e0e329767c42",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "c89c6895-b0f8-444a-9c89-c6b4fd027b3e",
+      "set_code": "ima",
+      "collector_number": "98",
+      "language": "en"
+    }
+  },
+  "Opt": {
+    "oracle": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "bbc99a51-1501-4525-a3cc-f48249b64bed",
+      "set_code": "tdc",
+      "collector_number": "158",
+      "language": "en"
+    }
+  },
+  "Path to Exile": {
+    "oracle": "d683d985-9888-4d21-8b5f-69e69ce4a03b",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "cba7cf86-a9e7-4022-bb46-d9b0f136f3ca",
+      "set_code": "trc",
+      "collector_number": "425",
+      "language": "en"
+    }
+  },
+  "Phyrexian Fleshgorger": {
+    "oracle": "d3a5a830-cd14-49da-9412-c50049c74c92",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "62d37423-3445-412a-9abd-0480da404637",
+      "set_code": "bro",
+      "collector_number": "121",
+      "language": "en"
+    }
+  },
+  "Plains": {
+    "oracle": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "09ac862f-0a51-44dd-b86f-9412b8218b13",
+      "set_code": "mdd",
+      "collector_number": "292",
+      "language": "en"
+    }
+  },
+  "Ranger Class": {
+    "oracle": "d1586808-efc2-469a-8384-ba4acf231e69",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "7ca392ca-3219-4694-9a74-aa079c76b91e",
+      "set_code": "afr",
+      "collector_number": "202",
+      "language": "en"
+    }
+  },
+  "Reanimate": {
+    "oracle": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "368b6903-5fc4-43e7-bd44-46b8107c8bb4",
+      "set_code": "dsc",
+      "collector_number": "155",
+      "language": "en"
+    }
+  },
+  "Reconstruct History": {
+    "oracle": "97fad58a-8ee4-4f01-a47a-5ddc9ed845af",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "3e565e38-43d5-482e-a911-ce525dfee74f",
+      "set_code": "stx",
+      "collector_number": "222",
+      "language": "en"
+    }
+  },
+  "Rhystic Study": {
+    "oracle": "53236dd7-845a-444c-96d5-f41ed7325d8f",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "9f37c5b6-a59c-45cd-9a99-e9357fe9ea1b",
+      "set_code": "j22",
+      "collector_number": "114",
+      "language": "en"
+    }
+  },
+  "Scute Swarm": {
+    "oracle": "aa854d50-444c-49d9-bfb1-5476b33c1c0b",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "50a6e8fd-180c-40f8-b03b-3b2d5a2c7277",
+      "set_code": "trc",
+      "collector_number": "470",
+      "language": "en"
+    }
+  },
+  "Shatter": {
+    "oracle": "84d32e68-72b9-432d-a023-7bc6a26b8ad0",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "929a41f7-f52d-4190-a80c-5ceb3e368a31",
+      "set_code": "rix",
+      "collector_number": "114",
+      "language": "en"
+    }
+  },
+  "Shivan Dragon": {
+    "oracle": "711eea87-0fa3-46e0-a42b-fa5a86455f04",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "702c4781-670b-49ae-b511-90ed119841b0",
+      "set_code": "fdn",
+      "collector_number": "763",
+      "language": "en"
+    }
+  },
+  "Sign in Blood": {
+    "oracle": "c6207f6a-a624-4754-88f5-dbe700c841ff",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "b89d9372-8682-4a61-a003-8bccfbb6cbb4",
+      "set_code": "dsc",
+      "collector_number": "156",
+      "language": "en"
+    }
+  },
+  "Silence": {
+    "oracle": "8aed54cb-d1bb-45ad-adbe-38e55d84ff31",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "1c2b13b1-31f0-4676-88a7-53f3a190e9a2",
+      "set_code": "m14",
+      "collector_number": "35",
+      "language": "en"
+    }
+  },
+  "Smuggler's Copter": {
+    "oracle": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "2680ed41-da35-475a-9d80-ae2f4686feed",
+      "set_code": "nec",
+      "collector_number": "160",
+      "language": "en"
+    }
+  },
+  "Soul-Guide Lantern": {
+    "oracle": "1b5e6560-ff2e-4475-96cb-63f64c8a86db",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "f4907e7b-d6d5-4e9b-968f-bce34ae4a577",
+      "set_code": "eoc",
+      "collector_number": "143",
+      "language": "en"
+    }
+  },
+  "Steam Vents": {
+    "oracle": "17039058-822d-409f-938c-b727a366ba63",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "a83903c7-fd51-4526-aed2-359e946fea36",
+      "set_code": "trk",
+      "collector_number": "298",
+      "language": "en"
+    }
+  },
+  "Student of Warfare": {
+    "oracle": "0bc2875b-3a5a-4885-86b9-16ab7330ac10",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "9f4df9be-324b-458a-9379-ab4aa437a6d2",
+      "set_code": "roe",
+      "collector_number": "47",
+      "language": "en"
+    }
+  },
+  "Summon: Bahamut": {
+    "oracle": "fe9f6825-597b-4d80-ab7c-f4ee4e824b6f",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "95318d85-4a08-47ac-a43d-ea83c0bea81c",
+      "set_code": "fin",
+      "collector_number": "1",
+      "language": "en"
+    }
+  },
+  "Swamp": {
+    "oracle": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "b233b117-9369-45c1-80c5-cc857386b6be",
+      "set_code": "mdd",
+      "collector_number": "296",
+      "language": "en"
+    }
+  },
+  "Swan Song": {
+    "oracle": "8ddfc283-c9b4-41a5-af88-cf0068e986cc",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "83d0b761-d694-4232-9f40-5bd8c82a05f1",
+      "set_code": "eoc",
+      "collector_number": "46",
+      "language": "en"
+    }
+  },
+  "Swords to Plowshares": {
+    "oracle": "b1544f21-7e98-461b-aed5-e748b0168c52",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "4645eebf-c9fc-4ee7-b646-61dc1205b4b0",
+      "set_code": "trc",
+      "collector_number": "429",
+      "language": "en"
+    }
+  },
+  "Teferi, Time Raveler": {
+    "oracle": "ae7604bb-4818-45a3-960c-cf3d83f15964",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "662fe50f-d75c-422c-8c6c-1f9b5c4ba21f",
+      "set_code": "rvr",
+      "collector_number": "232",
+      "language": "en"
+    }
+  },
+  "Thalia, Guardian of Thraben": {
+    "oracle": "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "824423ff-6441-4be6-b754-810adf9ca6a2",
+      "set_code": "dka",
+      "collector_number": "24",
+      "language": "en"
+    }
+  },
+  "The Birth of Meletis": {
+    "oracle": "1ae54fe7-b1d3-4c13-a8ef-f502cf3eb1a0",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "d824f8bd-58f8-4796-80b5-5cd3033d35e8",
+      "set_code": "thb",
+      "collector_number": "5",
+      "language": "en"
+    }
+  },
+  "The Eldest Reborn": {
+    "oracle": "44ed4c0c-a012-4895-a547-b04150553bba",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "4d29351e-5608-40e8-8220-6c9635d48ad4",
+      "set_code": "dsc",
+      "collector_number": "139",
+      "language": "en"
+    }
+  },
+  "The First Iroan Games": {
+    "oracle": "58934f6d-1aa2-414c-85c6-955a1e26d675",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "4b05ada5-8e5f-4158-bd28-e6c24e4a2299",
+      "set_code": "thb",
+      "collector_number": "170",
+      "language": "en"
+    }
+  },
+  "The One Ring": {
+    "oracle": "3aa83ed2-f48b-4ce6-a614-2c54ddf50538",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "d5806e68-1054-458e-866d-1f2470f682b2",
+      "set_code": "ltr",
+      "collector_number": "246",
+      "language": "en"
+    }
+  },
+  "The Seriema": {
+    "oracle": "a6bcec1f-f515-4e63-9e84-8eb04cc582ff",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "dec91ec3-42d3-4922-96f0-dbb50a576084",
+      "set_code": "eoe",
+      "collector_number": "35",
+      "language": "en"
+    }
+  },
+  "Thoughtseize": {
+    "oracle": "edd8d1e8-be43-4c38-bb3a-83081fbaf0b5",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "b281a308-ab6b-47b6-bec7-632c9aaecede",
+      "set_code": "2xm",
+      "collector_number": "109",
+      "language": "en"
+    }
+  },
+  "Thousand-Year Storm": {
+    "oracle": "dd4cf149-2fae-40e5-b50b-639f6bcec65e",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "76c48a67-1410-40f1-9b93-0172d85e4688",
+      "set_code": "fdn",
+      "collector_number": "248",
+      "language": "en"
+    }
+  },
+  "Three Steps Ahead": {
+    "oracle": "282dfeaa-6243-4f92-838a-5cb54fa85184",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "8fffd839-2337-4a14-9312-cee085a17f4b",
+      "set_code": "otj",
+      "collector_number": "75",
+      "language": "en"
+    }
+  },
+  "Tovolar, Dire Overlord // Tovolar, the Midnight Scourge": {
+    "oracle": "45d49831-548a-4a0e-9a18-9f7397913895",
+    "face": 1,
+    "printing": {
+      "scryfall_id": "f953fad3-0cd1-48aa-8ed9-d7d2e293e6e2",
+      "set_code": "mid",
+      "collector_number": "246",
+      "language": "en"
+    }
+  },
+  "Treasure": {
+    "oracle": "3c549374-6c37-42e0-8d88-a8555d46732d",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "b8e8c3b4-3b8d-48a4-b427-a2b8ac3e2f8b"
+    }
+  },
+  "Valakut Awakening // Valakut Stoneforge": {
+    "oracle": "ff0ab867-b710-4b1a-baed-95fc3cf68f79",
+    "face": 1,
+    "printing": {
+      "scryfall_id": "228e551e-023a-4c9a-8f32-58dae6ffdf7f",
+      "set_code": "znr",
+      "collector_number": "174",
+      "language": "en"
+    }
+  },
+  "Veyran, Voice of Duality": {
+    "oracle": "d57a6b19-bd06-4b07-8ee1-0b45612ba9e4",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "1cb06c70-7ff2-4c88-9931-1bfe8a3226d9",
+      "set_code": "soc",
+      "collector_number": "337",
+      "language": "en"
+    }
+  },
+  "Vivi Ornitier": {
+    "oracle": "0452be2a-e97a-4269-a9e3-b616265ecb2e",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "ecc1027a-8c07-44a0-bdde-fa2844cff694",
+      "set_code": "fin",
+      "collector_number": "248",
+      "language": "en"
+    }
+  },
+  "Walking Ballista": {
+    "oracle": "4b515bb0-f275-4400-8032-3173b799ab40",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "5272436e-74f0-44c4-a291-ea8ebc3f1525",
+      "set_code": "2xm",
+      "collector_number": "306",
+      "language": "en"
+    }
+  },
+  "Wear // Tear": {
+    "oracle": "9842734c-1eac-4509-a731-4c22017ae586",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "e01cc65a-0e38-4f41-b9ed-796ef0355d0b",
+      "set_code": "moc",
+      "collector_number": "343",
+      "language": "en"
+    }
+  },
+  "Wrenn and Six": {
+    "oracle": "108ae90a-50fa-4cfd-b751-d630e41425fe",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "5bd498cc-a609-4457-9325-6888d59ca36f",
+      "set_code": "2x2",
+      "collector_number": "296",
+      "language": "en"
+    }
+  },
+  "Young Pyromancer": {
+    "oracle": "5fac139a-07d3-4e6c-98e3-d98b199f7a6f",
+    "face": 0,
+    "printing": {
+      "scryfall_id": "c0d74ecd-a595-4012-81b4-083264b40c94",
+      "set_code": "tdc",
+      "collector_number": "95",
+      "language": "en"
+    }
+  }
+}

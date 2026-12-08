@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "e3542916dfb8ebca503ce1a8503ca035b90426aa1973e671a3c030b920158356"
+verified: "a48541fb2e2baa6b76415bae604ebfdfc1f76bc13b500b4a7b2e99cfd51aa45d"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b574f8`
+Source fingerprint: `f234f060709a68c80b84e07ae7741222d68e404c14bfd12daf3192904003f65a`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `214`
+- HTTP operations: `230`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -32,12 +32,28 @@ Source fingerprint: `8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b
 | `GET` | `/api/v1/admin` | `administration_api_v1_admin_get` |
 | `GET` | `/api/v1/admin/accounts/{account_id}/grants` | `read_grants_api_v1_admin_accounts__account_id__grants_get` |
 | `POST` | `/api/v1/admin/accounts/{account_id}/{action}` | `administer_account_api_v1_admin_accounts__account_id___action__post` |
+| `GET` | `/api/v1/admin/artwork/templates` | `list_managed_templates_api_v1_admin_artwork_templates_get` |
+| `POST` | `/api/v1/admin/artwork/templates/approve` | `approve_collection_api_v1_admin_artwork_templates_approve_post` |
+| `POST` | `/api/v1/admin/artwork/templates/discard-all` | `discard_collection_api_v1_admin_artwork_templates_discard_all_post` |
+| `POST` | `/api/v1/admin/artwork/templates/queue` | `generate_drafts_api_v1_admin_artwork_templates_queue_post` |
+| `POST` | `/api/v1/admin/artwork/templates/queue/stop` | `stop_generation_api_v1_admin_artwork_templates_queue_stop_post` |
+| `GET` | `/api/v1/admin/artwork/templates/source/{oracle}/{face}` | `source_fields_api_v1_admin_artwork_templates_source__oracle___face__get` |
+| `PUT` | `/api/v1/admin/artwork/templates/{template}` | `save_template_api_v1_admin_artwork_templates__template__put` |
+| `POST` | `/api/v1/admin/artwork/templates/{template}/approve` | `approve_template_api_v1_admin_artwork_templates__template__approve_post` |
+| `POST` | `/api/v1/admin/artwork/templates/{template}/discard` | `discard_template_api_v1_admin_artwork_templates__template__discard_post` |
+| `PUT` | `/api/v1/admin/artwork/templates/{template}/draft` | `replace_draft_api_v1_admin_artwork_templates__template__draft_put` |
+| `PUT` | `/api/v1/admin/artwork/templates/{template}/draft/recipe` | `stage_draft_recipe_api_v1_admin_artwork_templates__template__draft_recipe_put` |
+| `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}` | `draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get` |
+| `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}/thumbnail` | `draft_thumbnail_api_v1_admin_artwork_templates__template__draft__digest__thumbnail_get` |
 | `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |
 | `GET` | `/api/v1/admin/matches` | `matches_api_v1_admin_matches_get` |
 | `GET` | `/api/v1/admin/matches/{game_id}` | `read_match_api_v1_admin_matches__game_id__get` |
 | `DELETE` | `/api/v1/admin/roles/{role_id}` | `remove_role_api_v1_admin_roles__role_id__delete` |
 | `PUT` | `/api/v1/admin/roles/{role_id}` | `edit_role_api_v1_admin_roles__role_id__put` |
 | `GET` | `/api/v1/ai-games` | `ai_games_api_v1_ai_games_get` |
+| `GET` | `/api/v1/artwork/templates` | `list_public_templates_api_v1_artwork_templates_get` |
+| `GET` | `/api/v1/artwork/templates/recipe-catalog` | `recipe_catalog_api_v1_artwork_templates_recipe_catalog_get` |
+| `GET` | `/api/v1/artwork/templates/{template}/{digest}.png` | `public_preview_api_v1_artwork_templates__template___digest__png_get` |
 | `GET` | `/api/v1/auth/discord/callback` | `complete_discord_sign_in_api_v1_auth_discord_callback_get` |
 | `POST` | `/api/v1/auth/discord/start` | `begin_discord_sign_in_api_v1_auth_discord_start_post` |
 | `POST` | `/api/v1/auth/logout` | `sign_out_api_v1_auth_logout_post` |

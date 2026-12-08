@@ -76,10 +76,18 @@
 .artwork-recipe-finder { min-width: 0; margin: 0 0 .8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .artwork-template-finder-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .65rem; }
 .artwork-template-finder-fields label, .artwork-template-finder-fields select { min-width: 0; width: 100%; }
-.artwork-recipe-finder p, .artwork-recipe-loaded { margin: .4rem 0; color: var(--muted); font-size: .82rem; }
+.artwork-recipe-finder p { margin: .4rem 0; color: var(--muted); font-size: .82rem; }
+.artwork-recipe-overview { margin-block: .8rem; }
+.artwork-recipe-overview dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .55rem 1rem; margin: .35rem 0 0; }
+.artwork-recipe-overview dt { color: var(--muted); font-size: .83rem; }
+.artwork-recipe-overview dd { margin: .15rem 0 0; }
 .artwork-gallery-collection { display: grid; gap: .35rem; max-width: 16rem; margin-bottom: .7rem; }
 .artwork-gallery-collection select { width: 100%; min-width: 0; }
+.artwork-creative-distance { margin-block: .8rem; }
+.artwork-creative-distance input { display: block; width: min(100%, 24rem); accent-color: var(--accent); }
+.artwork-creative-distance p { margin: .25rem 0; color: var(--muted); font-size: .86rem; }
 .artwork-ingredient-pickers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .65rem; margin-block: .65rem 1rem; }
+.artwork-ingredient-pickers small { display: block; margin-top: .25rem; color: var(--muted); line-height: 1.35; }
 .artwork-ingredient-browser { margin-block: .4rem .8rem; }
 .artwork-ingredient-browser summary { cursor: pointer; }
 .artwork-ingredient-browser[open] summary { margin-bottom: .6rem; }

@@ -21,6 +21,8 @@ process.env.MTG_E2E_CARD_DB_RESOLVED = path.resolve(
   process.env.MTG_CARD_DB ?? "data/test-ci.sqlite3",
 );
 process.env.MTG_E2E_PYTHON_RESOLVED = pythonExecutable;
+// Test servers and their child processes must ignore a contributor's real provider settings.
+process.env.QUORUNE_ARTWORK_PROVIDER = "off";
 if (pythonExecutable.includes('"')) {
   throw new Error("MTG_PYTHON_EXECUTABLE cannot contain a double quote");
 }

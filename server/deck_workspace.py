@@ -31,7 +31,7 @@ from .deck_discovery import (
 )
 from .deck_primers import PrimerVisibility
 from .deck_readiness import assess_deck, compact_deck_preflight
-from .deck_tokens import deck_tokens, resolve_saved_deck_card
+from .deck_tokens import artwork_deck_definition, deck_tokens, resolve_saved_deck_card
 from .deck_share import register_deck_share_routes
 from .permissions import has_permission, require_live_permission
 from .profile_metrics import DeckPerformance
@@ -388,19 +388,28 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         }}
 
     @app.post("/api/v1/me/decks/draft", dependencies=[Depends(_csrf)])
-    def save_draft(body: WorkspaceSave, guest=Depends(_guest), runtime=Depends(_runtime)):
+    async def save_draft(body: WorkspaceSave, request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
             owner = guest["guest_id"]
-            deck, prior = _draft_definition(runtime, owner, body)
+            deck, prior = await asyncio.to_thread(_draft_definition, runtime, owner, body)
             carry = None
             if body.carry_artwork is not None:
                 assert prior is not None
-                carry = ArtworkCarry.from_decks(
-                    body.carry_artwork.deck_revision, body.carry_artwork.artwork_revision, runtime.card_db, prior, deck,
+                before, after = prior, deck
+                images = getattr(request.app.state, "images", None)
+                if images is not None:
+                    bulk_dir = getattr(getattr(request.app.state, "data", None), "download_dir", None)
+                    before, after = await asyncio.gather(
+                        artwork_deck_definition(runtime.card_db, prior, images, bulk_dir),
+                        artwork_deck_definition(runtime.card_db, deck, images, bulk_dir),
+                    )
+                carry = await asyncio.to_thread(
+                    ArtworkCarry.from_decks, body.carry_artwork.deck_revision, body.carry_artwork.artwork_revision,
+                    runtime.card_db, before, after,
                 )
             publication = body.publication
             primer = body.primer
-            saved = runtime.store.save_library_deck(
+            saved = await asyncio.to_thread(runtime.store.save_library_deck,
                 owner, deck, fingerprint=deck_list_fingerprint(deck), previous_id=body.previous_id, artwork_carry=carry,
                 public=True if body.previous_id is None and body.public is None else body.public, publication={"kind": publication.kind, "note": publication.note.strip()}
                 if publication is not None else None,
@@ -408,7 +417,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
                 primer={"markdown": primer.markdown.rstrip(), "visibility": primer.visibility}
                 if primer is not None else None,
             )
-            add_commander_art([saved], runtime.card_db)
+            await asyncio.to_thread(add_commander_art, [saved], runtime.card_db)
             outcome = saved.pop("artwork_carry", None)
             return {
                 "deck": saved, "definition": deck.to_dict(),

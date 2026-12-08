@@ -124,11 +124,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(printing, library.source_printing(resumed, "different", 0))
         library.release(resumed, second_lease)
         generate("commander", "A newer draft with a different recipe", _RETAINED)
-        _, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
+        run, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
                                   source_printings={("commander", 0): printing})
-        self.assertIsNone(needed)
-        self.assertEqual({"skipped": 1}, library.queue_status(deck)["counts"])
-        self.assertFalse(library.queue_status(deck)["active"])
+        self.assertIsNotNone(needed)
+        self.assertEqual({"waiting": 1}, library.queue_status(deck)["counts"])
+        self.assertEqual((recipe, "commander", 0), library.next_face(deck, run, needed))
 
     def test_apply_all_keeps_manual_reviews_and_selects_a_single_private_revision(self):
         from server.deck_artwork_media import portrait_face_digest
@@ -207,12 +207,12 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertIsNone(current["publication"]["shared_revision"])
 
     def test_deck_recipe_uses_all_configured_render_workers(self):
-        catalog_path = self.root / "cards.sqlite3"
-        build_fixture_database([_FIXTURE], catalog_path)
-        catalog = self.enterContext(CardDatabase(catalog_path))
+        from common import DB_PATH
+
+        catalog = self.enterContext(CardDatabase(DB_PATH))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Recipe concurrency fixture")
-        deck = DeckDefinition("Concurrent recipe", [DeckEntry(name) for name in ("Forest", "Mountain", "Swamp")], [])
+        deck = DeckDefinition("Concurrent recipe", [DeckEntry(name) for name in ("Forest", "Sol Ring", "Counterspell")], [])
         saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
         original = self.root / "original.png"
@@ -223,7 +223,8 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             simultaneous.wait()
             return _GENERATED
 
-        provider = SimpleNamespace(generate_full_card=Mock(), edit_full_card=Mock(side_effect=edit_full_card))
+        provider = SimpleNamespace(generate_full_card=Mock(return_value=_GENERATED),
+                                   edit_full_card=Mock(side_effect=edit_full_card))
         app = FastAPI()
         app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
         app.state.images = SimpleNamespace(get=AsyncMock(return_value=(original, "image/png")))
@@ -242,6 +243,37 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         run = client.get(route, headers=auth).json()["run"]
         self.assertEqual({"ready": 3}, run["counts"])
         self.assertFalse(run["active"])
+
+        # New scenes start with each original printing. An explicitly chosen printing takes priority.
+        app.state.images.get.reset_mock()
+        provider.edit_full_card.reset_mock(side_effect=True)
+        provider.edit_full_card.return_value = _GENERATED
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        printing = {"set_code": "m20", "collector_number": "280", "language": "en"}
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            independent = client.post(route, headers=auth, json={
+                "deck_revision": key.digest, "scope": "all",
+                "selected_recipe": "Template recipe:\nPalette: Blue geometric fixture.\nCreative distance: new-scene",
+                "source_printings": [{"oracle": forest, "face": 0, "source_printing": printing}],
+            })
+        self.assertEqual(202, independent.status_code, independent.text)
+        self.assertEqual({"ready": 3}, client.get(route, headers=auth).json()["run"]["counts"])
+        app.state.images.get.assert_any_await(forest, face=0, size="png", printing=CardPrinting.from_dict(printing))
+        self.assertEqual(3, app.state.images.get.await_count)
+        provider.generate_full_card.assert_not_called()
+        self.assertEqual(3, provider.edit_full_card.call_count)
+        self.assertTrue(all(call.kwargs["image"] == _RETAINED for call in provider.edit_full_card.call_args_list))
+        prompts = [call.kwargs["prompt"] for call in provider.edit_full_card.call_args_list]
+        self.assertTrue(all("Design a new illustration" in prompt and "identifying features only" in prompt for prompt in prompts))
+        for name in ("Sol Ring", "Counterspell"):
+            card = catalog.lookup(name, fuzzy=False)
+            self.assertIsNotNone(card)
+            app.state.images.get.assert_any_await(card.oracle_id, face=0, size="png", printing=None)
+            prompt = next(prompt for prompt in prompts if f"Title: {name}\n" in prompt)
+            self.assertIn(f"Mana cost: {card.mana_cost}\n", prompt)
+            self.assertIn(f"Type: {card.type_line}\n", prompt)
+            self.assertIn(f"Rules text: {card.oracle_text}\n", prompt)
 
     def test_six_renders_keep_fifo_order_across_queue_heartbeats(self):
         store = ArtworkStore(self.root / "queue.sqlite3")
@@ -489,13 +521,25 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             provider.generate_full_card.assert_not_called()
 
             base = {"set_code": "m20", "collector_number": "280", "language": "en"}
+            palette = Image.new("RGB", (63, 88), "#314c68").quantize(colors=2)
+            palette.save(original, "PNG")
             response = client.post(route + "/candidates/generate", headers=auth, json={
                 "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card", "source_printing": base,
+                "art_direction": "Template recipe:\nIllustration: Refracted light.\nCreative distance: interpretive",
             })
             self.assertEqual(202, response.status_code, response.text)
             self.assertEqual("queued", response.json()["queue_state"])
             cache.get.assert_awaited_with(oracle, face=0, size="png", printing=CardPrinting.from_dict(base))
-            self.assertEqual((True, _GENERATED), art.printing_reference(key, response.json()["candidate"]))
+            requested, pinned = art.printing_reference(key, response.json()["candidate"])
+            self.assertTrue(requested)
+            self.assertEqual(pinned, provider.edit_full_card.call_args.kwargs["image"])
+            with Image.open(io.BytesIO(pinned)) as pixels:
+                self.assertEqual(("RGB", (63, 88), (49, 76, 104)), (pixels.mode, pixels.size, pixels.getpixel((0, 0))))
+            prompt = provider.edit_full_card.call_args.kwargs["prompt"]
+            self.assertIn("new visual metaphor", prompt)
+            self.assertIn("Title: Forest", prompt)
+            self.assertNotIn("identify the character and composition", prompt)
+            self.assertNotIn("Creative distance:", prompt)
 
     def test_correct_existing_artwork_passes_pinned_pixels_and_original_recipe(self):
         from hashlib import sha256
