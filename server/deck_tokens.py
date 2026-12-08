@@ -121,7 +121,6 @@ def project_saved_token_oracles(
     project_tokens_native(database, entries, published, normalize_card_name)
 
 
-@lru_cache(maxsize=128)
 def _deck_token_links(database: CardDatabase, names: tuple[str, ...], bulk_dir: Path | None):
     metadata = database.metadata()
     source = metadata.get("oracle_source", "")
@@ -143,9 +142,13 @@ def _deck_token_links(database: CardDatabase, names: tuple[str, ...], bulk_dir: 
     return links, exact, by_type
 
 
+_pinned_deck_token_links = lru_cache(maxsize=128)(_deck_token_links)
+
+
 async def _related_tokens(database: CardDatabase, images: CardImageCache, names: list[str], bulk_dir: Path | None):
     names_key = tuple(sorted(set(names)))
-    links, exact, by_type = await asyncio.to_thread(_deck_token_links, database, names_key, bulk_dir)
+    lookup = _pinned_deck_token_links if isinstance(database, CardDatabase) else _deck_token_links
+    links, exact, by_type = await asyncio.to_thread(lookup, database, names_key, bulk_dir)
     candidates = {}
     unresolved = set()
     slots = asyncio.Semaphore(4)

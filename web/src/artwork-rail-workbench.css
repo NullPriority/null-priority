@@ -23,10 +23,11 @@
 .workbench-toolbar > * { min-inline-size: 0; max-inline-size: 100%; }
 .workbench-toolbar :is(select, input) { max-inline-size: 100%; }
 .workbench-toolbar > .workbench-card-actions { margin-inline-start: auto; }
-.workbench-deck-toolbar input[type="search"] { inline-size: 11rem; }
-.workbench-deck-toolbar input[type="range"] { inline-size: 7rem; }
-.workbench-deck-toolbar select { max-inline-size: min(100%, 14rem); }
-.workbench-deck-toolbar .workbench-card-order { inline-size: 11rem; }
+.workbench-deck-toolbar > label { flex: 0 1 7rem; }
+.workbench-deck-toolbar > label:has(input[type="search"]) { flex-basis: 11rem; }
+.workbench-deck-toolbar > .workbench-card-order { flex-basis: 11rem; }
+.workbench-deck-toolbar :is(input, select) { inline-size: 100%; min-inline-size: 0; }
+.workbench-deck-toolbar > .workbench-card-actions { flex: 1 1 25rem; justify-content: flex-end; }
 .workbench-card-rail, .artwork-template-rail {
   display: flex;
   gap: .7rem;
@@ -154,6 +155,7 @@
 .artwork-ingredient-editor > summary { cursor: pointer; }
 @media (max-width: 550px) {
   .workbench-toolbar > .workbench-card-actions { margin-inline-start: 0; }
+  .workbench-deck-toolbar > .workbench-card-actions { justify-content: flex-start; }
   .workbench-render-list li { column-gap: .45rem; }
 }
 
