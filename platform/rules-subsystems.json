@@ -11024,12 +11024,22 @@
     "semantic_transition_declaration": {
       "transition_id": "oracle-ir-v1252-saved-deck-playtest-and-match-runtime",
       "compiler_version": "oracle-ir-v1252",
-      "bundle_id": null,
-      "candidate_ids": [],
-      "family_ids": [],
-      "capability_ids": [],
-      "expected_complete_card_gain": null,
-      "non_harvest_reason": "Verify the saved-deck card interactions and shared match runtime changes. Measure catalog-wide effects against the pinned Commander corpus."
+      "bundle_id": "bundle:saved-deck-playtest-v1252",
+      "candidate_ids": [
+        "bundle:saved-deck-playtest-v1252"
+      ],
+      "family_ids": [
+        "activated_effect:copy",
+        "continuous_layer:continuous-effect-layers-and-dependencies",
+        "effect_clause:search"
+      ],
+      "capability_ids": [
+        "continuous.resolution.announced_artifact_self_copy",
+        "continuous.resolution.target_vehicle_animation",
+        "zone.change.destination_replacement"
+      ],
+      "expected_complete_card_gain": 7,
+      "non_harvest_reason": null
     },
     "forecast_corrections": [
       {

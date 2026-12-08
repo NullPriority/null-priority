@@ -18,7 +18,7 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
     await clickMove(host, land);
     const stops = opponent.getByText("Priority stops", { exact: true });
     await stops.click();
-    const stackHold = opponent.getByRole("checkbox", { name: "Hold for new spells and abilities" });
+    const stackHold = opponent.getByRole("checkbox", { name: "New spells and abilities" });
     await stackHold.check();
     await expect(opponent.getByText("Syncing priority stops…", { exact: true })).toHaveCount(0);
     await stops.click();
