@@ -842,6 +842,9 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(sharedDraft).toBeVisible();
   const bulk = rail.getByRole("group", { name: "Deck artwork actions" });
   await expect(bulk.getByRole("button", { name: "Generate all", exact: true })).toBeVisible();
+  const actionRect = await bulk.boundingBox();
+  const boardRect = await rail.getByRole("combobox", { name: "Show board" }).boundingBox();
+  expect(Math.abs(actionRect!.y + actionRect!.height - boardRect!.y - boardRect!.height)).toBeLessThan(4);
   const unaffected = rail.locator("article").filter({ has: page.getByRole("button", { name: "Select " + vivi.name, exact: true }) });
   await expect(unaffected.locator("img")).toBeVisible();
   await bulk.getByRole("button", { name: "Apply all", exact: true }).click();

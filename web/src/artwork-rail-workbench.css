@@ -26,6 +26,7 @@
 .workbench-deck-toolbar input[type="search"] { inline-size: 11rem; }
 .workbench-deck-toolbar input[type="range"] { inline-size: 7rem; }
 .workbench-deck-toolbar select { max-inline-size: min(100%, 14rem); }
+.workbench-deck-toolbar .workbench-card-order { inline-size: 11rem; }
 .workbench-card-rail, .artwork-template-rail {
   display: flex;
   gap: .7rem;
@@ -76,6 +77,7 @@
 .workbench-card-image img { display: block; }
 .workbench-card-actions { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .workbench-card-actions button { padding: .35rem .5rem; white-space: normal; }
+.workbench-deck-toolbar .workbench-card-actions button { font-size: .875rem; letter-spacing: normal; text-transform: none; }
 .workbench-card-actions span { font-size: .74rem; color: var(--muted); }
 .workbench-render-list {
   list-style: none;

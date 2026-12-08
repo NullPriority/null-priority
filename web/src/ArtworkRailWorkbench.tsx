@@ -659,8 +659,8 @@ export function ArtworkRailWorkbench({
           <option value="">All types</option>
           {availableTypes.map(type => <option key={type}>{type}</option>)}
         </select></label>
-        <label>Order cards<select value={cardOrder} onChange={event => setCardOrder(event.currentTarget.value as CardOrder)}>
-          <option value="default">Commander, type, then mana value</option>
+        <label className="workbench-card-order">Order cards<select value={cardOrder} onChange={event => setCardOrder(event.currentTarget.value as CardOrder)}>
+          <option value="default">Commander, type, mana</option>
           <option value="list">List order</option><option value="board">Board</option><option value="type">Card type</option>
           <option value="mana">Mana value low to high</option><option value="mana-desc">Mana value high to low</option>
           <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>

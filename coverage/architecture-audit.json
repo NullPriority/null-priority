@@ -40804,7 +40804,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 646235,
+      "logical_lines": 646237,
       "methods": {
         "dunder": 1586,
         "private": 1460,
@@ -47365,6 +47365,13 @@
           "physical_lines": 193
         },
         {
+          "file": "web/src/artwork-rail-workbench.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 164,
+          "physical_lines": 165
+        },
+        {
           "file": "web/src/tableAutomation.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -47475,13 +47482,6 @@
           "language": "python",
           "logical_lines": 162,
           "physical_lines": 203
-        },
-        {
-          "file": "web/src/artwork-rail-workbench.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 162,
-          "physical_lines": 163
         },
         {
           "file": "quorune/compiler/trigger_limit_nodes.py",
@@ -70025,7 +70025,7 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 736711,
+      "physical_lines": 736713,
       "python_file_count": 3896,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -126066,7 +126066,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "d16c835665f5f71f9806dcb05a65257fb54442a7a7b527105a770178a0352cbd",
+      "fingerprint": "47ce7776d6e7fff6d1cb8ed5d5306faf541eafa9a70ffe0e3fa0262b391dc23f",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
