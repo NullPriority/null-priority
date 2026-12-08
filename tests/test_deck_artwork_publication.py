@@ -582,8 +582,10 @@ class GalleryArtworkReviewTests(unittest.TestCase):
                 "printing": {"scryfall_id": ids[card.oracle_id]},
             }}
 
-        def submit(jobs, collection=False):
-            return client.post(admin + "/queue", headers=auth, json={"templates": jobs, "collection": collection})
+        def submit(jobs, collection=False, failed_run=None):
+            return client.post(admin + "/queue", headers=auth, json={
+                "templates": jobs, "collection": collection, "failed_run": failed_run,
+            })
 
         single = job("single", forest, "Single fixture")
         self.assertEqual(202, submit([single]).status_code)
@@ -598,7 +600,8 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual([(31, 46, 57)], style_calls)
 
         jobs = [job(f"template-{index}", forest, f"Bulk fixture {index}") for index in range(160)]
-        jobs[0]["recipe"] = "Fail this render"
+        jobs[0]["recipe"] = "Fail this render once"
+        jobs[1]["recipe"] = "Fail this render too"
         batch = pool.submit(submit, jobs, True)
         try:
             self.assertTrue(failure.wait(15))
@@ -606,14 +609,16 @@ class GalleryArtworkReviewTests(unittest.TestCase):
             active_run = client.get(admin, headers=auth).json()["run"]
             self.assertTrue(active_run["active"])
             self.assertEqual(160, len(active_run["templates"]))
-            self.assertEqual(1, active_run["counts"]["failed"])
+            self.assertEqual(2, active_run["counts"]["failed"])
             alternate = job("template-0", island, "Saved retry recipe")
             saved = client.put(admin + "/template-0", headers=auth, json={
                 "version": 0, "name": "Retry fixture", "creative_distance": "restyle",
                 "source": alternate["source"], "recipe": alternate["recipe"],
             })
             self.assertEqual(200, saved.status_code, saved.text)
-            retry = submit([job("template-0", forest, "Untrusted old brief", version=1)])
+            self.assertEqual(409, submit([jobs[2]], failed_run=active_run["id"]).status_code)
+            retry = submit([job("template-0", forest, "Untrusted old brief", version=1),
+                            job("template-1", forest, "Retry second failure")], failed_run=active_run["id"])
             self.assertEqual(202, retry.status_code, retry.text)
             self.assertEqual(active_run["id"], retry.json()["run"]["id"])
             self.assertEqual(160, len(retry.json()["run"]["templates"]))
@@ -624,8 +629,8 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual({"ready": 160}, result["run"]["counts"])
         self.assertFalse(result["run"]["active"])
         self.assertEqual(100, peak)
-        self.assertEqual(162, len(calls))
-        self.assertEqual(159, len({prompt for _, prompt in calls if "Bulk fixture" in prompt}))
+        self.assertEqual(163, len(calls))
+        self.assertEqual(158, len({prompt for _, prompt in calls if "Bulk fixture" in prompt}))
         alternate_image, alternate_prompt = next((source, prompt) for source, prompt in calls if "Saved retry recipe" in prompt)
         self.assertEqual(reference_paths[island.oracle_id].read_bytes(), alternate_image)
         self.assertIn("Title: Island", alternate_prompt)
@@ -652,9 +657,12 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         cancelled = pool.submit(submit, [job("template-0", island, "Bulk fixture 0", version=1), *jobs[1:]], True)
         try:
             self.assertTrue(reached_limit.wait(25))
-            stopping = client.post(admin + "/queue/stop", headers=auth)
+            current = client.get(admin, headers=auth).json()["run"]
+            self.assertEqual(409, client.post(admin + "/discard-all", headers=auth, json={"run": None}).status_code)
+            stopping = client.post(admin + "/discard-all", headers=auth, json={"run": current["id"]})
             self.assertEqual(200, stopping.status_code, stopping.text)
             self.assertTrue(stopping.json()["run"]["stopping"])
+            self.assertTrue(all(row["draft"] is None for row in stopping.json()["templates"]))
             self.assertGreater(stopping.json()["run"]["counts"]["cancelled"], 0)
         finally:
             release.set()
@@ -816,3 +824,36 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual(404, client.get(thumb, headers=auth).status_code)
         self.assertEqual(200, client.get(old_image).status_code)
         self.assertEqual(third, client.get(public).json()["templates"][0]["published"])
+
+        fourth, _ = upload(b"abc", version=2)
+        recipe_edit = {**body, "version": 2, "digest": fourth, "name": "Layered Indigo",
+                       "subject_direction": "Use an interruption in two waves as the visual subject."}
+        staged = client.put(path + "/draft/recipe", headers=auth, json=recipe_edit)
+        self.assertEqual(200, staged.status_code, staged.text)
+        self.assertEqual("Layered Indigo", staged.json()["draft_settings"]["name"])
+        public_before = client.get(public).json()["templates"][0]
+        self.assertNotIn("draft_settings", public_before)
+        self.assertEqual("Prismatic Ink Wash", public_before["settings"]["name"])
+        self.assertEqual(third, public_before["published"])
+        self.assertEqual(409, approve(fourth, version=2).status_code)
+        bulk = client.post(admin + "/approve", headers=auth, json={"templates":[
+            {"template": template, "version": 3, "digest": fourth, "reviewed": True},
+        ]})
+        self.assertEqual(200, bulk.status_code, bulk.text)
+        refreshed = bulk.json()["templates"][0]
+        self.assertEqual((fourth, third), (refreshed["published"], refreshed["previous_published"]))
+        self.assertEqual("Layered Indigo", refreshed["settings"]["name"])
+        self.assertNotIn("digest", refreshed["settings"])
+        self.assertIsNone(refreshed["draft_settings"])
+        self.assertEqual(200, client.get(old_image).status_code)
+        self.assertEqual(404, client.get(second_url).status_code)
+        self.assertEqual(404, client.get(first_url).status_code)
+        fifth, _ = upload(b"def", version=4)
+        self.assertEqual(200, client.put(path + "/draft/recipe", headers=auth,
+                                        json={**recipe_edit, "version": 4, "digest": fifth, "name": "Abandoned"}).status_code)
+        dropped = client.post(admin + "/discard-all", headers=auth, json={"run": None})
+        self.assertEqual(200, dropped.status_code, dropped.text)
+        self.assertIsNone(dropped.json()["templates"][0]["draft_settings"])
+        public_after = client.get(public).json()["templates"][0]
+        self.assertEqual((fourth, "Layered Indigo"), (public_after["published"], public_after["settings"]["name"]))
+        self.assertEqual(404, client.get(path + "/draft/" + fifth, headers=auth).status_code)

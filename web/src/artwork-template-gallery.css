@@ -41,3 +41,13 @@
   .artwork-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .artwork-template-search label { flex: 1 1 10rem; }
 }
+
+.artwork-template-image-pending {
+  display: grid;
+  place-items: center;
+  min-height: 4rem;
+  aspect-ratio: 63 / 88;
+  background: var(--template-placeholder, var(--surface-soft));
+  color: var(--muted);
+  text-align: center;
+}

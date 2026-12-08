@@ -57,6 +57,7 @@ class Recipe(StrictModel):
     override: Annotated[str, StringConstraints(max_length=1800)] = ""
     creativeDistance: Literal["restyle", "recompose", "new-scene", "interpretive"] | None = None
     letteringIntegration: Integration | None = None
+    subjectDirection: _DIRECTION | None = None
     deckStyle: _DIRECTION | None = None
     blend: StyleBlend | None = None
     effects: list[OverartEffect] | None = Field(default=None, max_length=3)
@@ -155,6 +156,9 @@ def artwork_recipe_brief(preset: Preset, ingredients: dict[tuple[str, str], str]
     lines = ["Template recipe:"]
     if recipe.deckStyle and not overrides:
         lines.append("Deck style: " + recipe.deckStyle)
+    subject = settings.get("subject_direction", recipe.subjectDirection)
+    if subject:
+        lines.append("Subject direction: " + subject)
     for group, label in _GROUP_LABELS.items():
         choice = choices.get(group)
         if choice and group != "overlap":

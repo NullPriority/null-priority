@@ -71,7 +71,8 @@ export default function ArtworkPublicGallery() {
           <button type="button" onClick={() => dialog.current?.close()} autoFocus>Close</button>
         </div>
         <div className="public-artwork-detail">
-          <img src={templateImage(active.id, rows.get(active.id)?.published)} alt={activeExample + " rendered as " + active.name} />
+          <ArtworkTemplateImage src={templateImage(active.id, rows.get(active.id)?.published)}
+            alt={activeExample + " rendered as " + active.name} />
           <div>
             <h2 id="public-artwork-active">{active.name}</h2>
             <p>Card example · {activeExample}</p>

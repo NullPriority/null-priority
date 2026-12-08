@@ -716,15 +716,20 @@ approved preview hashes. The administration routes require `artwork.manage_templ
 `POST /api/v1/admin/artwork/templates/queue` queues the collection or retries one
 template using its versioned recipe and exact source printing. Codex rendering also
 requires `deck.codex_artwork` and uses the shared artwork worker pool. The admin
-catalog reports per-template progress, and `POST /queue/stop` cancels outstanding
+catalog reports per-template progress. A queue submission with `failed_run`
+accepts only failed templates from the matching run. `POST /queue/stop` cancels outstanding
 work under the same admin prefix. Generated and uploaded previews stay in private
 draft storage. The authenticated admin thumbnail route
 `GET /{template}/draft/{digest}/thumbnail` serves a bounded WebP for the current
 draft with a private, no-store cache policy. `POST /{template}/discard` requires
 the current template version and exact draft hash. The admin source endpoint
 returns the canonical fields for the reviewed face. Approval requires the exact current image hash and recipe revision
-before the gallery switches its image URL. Collection approval checks all supplied
-hashes and recipe revisions in one transaction.
+before the gallery switches its image URL. `PUT /{template}/draft/recipe` stages
+edits for the exact draft and advances its version. Collection approval checks
+all supplied hashes and recipe revisions in one transaction and saves the staged
+edits as the templates' settings. The gallery retains the immediate previous
+approval. `POST /discard-all` stops the selected run and removes private drafts
+and staged edits under the same admin prefix.
 
 Complete-card generation can use an original printing fetched through the
 card-image cache. The candidate pins the first successful source image for its

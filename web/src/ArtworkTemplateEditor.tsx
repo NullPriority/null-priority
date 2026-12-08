@@ -44,17 +44,20 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
   onGenerate: () => void; onSave: (row: ManagedTemplate, notice: string) => void; onExport: () => void;
   onEditingChange: (state: {dirty: boolean; busy: boolean}) => void;
 }) {
-  const current = customizeArtworkTemplate(preset, row);
+  const settings = row?.draft_settings ?? row?.settings;
+  const current = customizeArtworkTemplate(preset, row && {...row, settings:settings ?? {}});
+  const publishedTemplate = customizeArtworkTemplate(preset, row);
   const initial = {
     name: current.name, direction: current.recipe.override, distance: current.recipe.creativeDistance ?? "new-scene",
-    lettering: current.recipe.letteringIntegration,
-    source: row?.settings.source ?? defaultTemplateSource(preset), ingredients: row?.settings.ingredients ?? {},
+    lettering: current.recipe.letteringIntegration, subject: current.recipe.subjectDirection ?? "",
+    source: settings?.source ?? defaultTemplateSource(preset), ingredients: settings?.ingredients ?? {},
   };
   const [name, setName] = useState(initial.name);
   const [direction, setDirection] = useState(initial.direction);
   const [distance, setDistance] = useState(initial.distance);
   const [source, setSource] = useState(initial.source);
   const [lettering, setLettering] = useState(initial.lettering);
+  const [subject, setSubject] = useState(initial.subject);
   const [ingredients, setIngredients] = useState<TemplateIngredients>(initial.ingredients);
   const [draftImage, setDraftImage] = useState<{digest: string; src: string}>();
   const [busy, setBusy] = useState(false);
@@ -66,7 +69,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
   const endpoint = adminTemplatesPath + "/" + preset.id;
   const version = row?.version ?? 0;
   const draft = row?.draft;
-  const dirty = name.trim() !== initial.name || direction.trim() !== initial.direction || distance !== initial.distance || lettering !== initial.lettering
+  const dirty = subject.trim() !== initial.subject || name.trim() !== initial.name || direction.trim() !== initial.direction || distance !== initial.distance || lettering !== initial.lettering
     || source.oracle !== initial.source.oracle || source.face !== initial.source.face
     || source.printing.scryfall_id !== initial.source.printing.scryfall_id
     || artworkTemplateGroups.some(([group]) => group !== "overlap" && ingredients[group] !== initial.ingredients[group]);
@@ -154,9 +157,14 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
     </div>
     <form className="artwork-template-management-settings" hidden={view !== "recipe"} onSubmit={event => {
       event.preventDefault();
-      const settings = {name, direction, creative_distance:distance, lettering_integration:lettering, source, ingredients};
+      const settings = {name, direction, creative_distance:distance, lettering_integration:lettering, subject_direction:subject, source, ingredients};
       const recipe = combineArtworkBrief("", customizeArtworkTemplate(preset, {template:preset.id,published:null,settings}).recipe);
-      void update("PUT", "", () => ({version, ...settings, recipe}), "Template saved.");
+      if (draft && draftCurrent) {
+        void update("PUT", "/draft/recipe", () => ({version, digest:draft, ...settings, recipe}),
+          "Recipe saved with this draft. Approval saves it as the template.");
+      } else {
+        void update("PUT", "", () => ({version, ...settings, recipe}), "Template saved.");
+      }
     }}>
       <label>Template name<input value={name} maxLength={120} required disabled={busy}
         onChange={event => setName(event.currentTarget.value)} /></label>
@@ -164,6 +172,8 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
         onChange={event => setDistance(event.currentTarget.value as typeof distance)}>
         {artworkCreativeDistances.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
       </select></label>
+      <label>Focal subject<input value={subject} maxLength={800} disabled={busy}
+        onChange={event => setSubject(event.currentTarget.value)} /></label>
       <label>Visual direction<textarea rows={4} value={direction} maxLength={1800} disabled={busy}
         onChange={event => setDirection(event.currentTarget.value)} /></label>
       <ArtworkLetteringSlider value={lettering} disabled={busy} onChange={setLettering} />
@@ -212,10 +222,12 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
           })}
         </div>
         <ul>{recipeDirections(customizeArtworkTemplate(preset, {template:preset.id,published:null,
-          settings:{ingredients,creative_distance:distance,lettering_integration:lettering}}).recipe).map((line,index) => <li key={index}>{line}</li>)}</ul>
+          settings:{ingredients,creative_distance:distance,lettering_integration:lettering,subject_direction:subject}}).recipe).map((line,index) => <li key={index}>{line}</li>)}</ul>
       </details>
       <div className="admin-actions">
-        <button type="submit" disabled={busy || !name.trim() || !dirty}>Save recipe</button>
+        <button type="submit" disabled={busy || jobPending || !name.trim() || !dirty}>
+          {draft && draftCurrent ? "Save recipe with draft" : "Save recipe"}
+        </button>
         <button type="button" className="secondary-button" disabled={busy || dirty} onClick={onExport}>Download this template JSON</button>
       </div>
     </form>
@@ -237,7 +249,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
         {(jobPending || retry) && job && <span role="status">{jobLabels[job]}</span>}
       </div>
       <div className="artwork-template-management-comparison">
-        <ArtworkSourceImage label="Public preview" name={current.name + " on " + publishedName} src={templateImage(preset.id,row?.published)} />
+        <ArtworkSourceImage label="Public preview" name={publishedTemplate.name + " on " + publishedName} src={templateImage(preset.id,row?.published)} />
         {draft && <ArtworkSourceImage label="Draft preview" name={current.name + " on " + reviewName} src={visibleDraft}
           onLoad={() => setLoadedDraft(draft)} />}
         <div>
@@ -253,6 +265,8 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
           event.currentTarget.value = "";
           if (file) void update("PUT","/draft",async () => ({version,source:initial.source,png:await pngFile(file)}),"Draft ready for review.");
         }} /></label>
+      {row?.draft_settings && <p>Approval saves the recipe edits as the template. Regenerate to see how the edits render.</p>}
+      {row?.previous_published && <a href={templateImage(preset.id,row.previous_published)} target="_blank" rel="noreferrer">View previous approved preview</a>}
       {dirty && <p>Save the recipe before generating or changing its preview.</p>}
       {!draft && <p className="artwork-template-muted">Generate or upload a draft to compare it with the public preview.</p>}
       {draft && !draftCurrent && <p>The recipe has changed since this draft was added. Generate or upload a new preview to review.</p>}

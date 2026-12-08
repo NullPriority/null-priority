@@ -321,7 +321,7 @@ test("mobile template administration dispatches every source and approves an upl
   let discarded: unknown;
   let uploaded = false;
   let savedSettings: Record<string, unknown> | undefined;
-  const submissions: {collection: boolean; templates: Job[]}[] = [];
+  const submissions: {collection: boolean; failed_run?: string; templates: Job[]}[] = [];
   let run: object | null = null;
   let approval: unknown;
   const catalogFile = new URL("../src/artworkTemplateSources.json", import.meta.url);
@@ -339,6 +339,7 @@ test("mobile template administration dispatches every source and approves an upl
     if (path === admin + "/queue") {
       const submission = req.postDataJSON() as typeof submissions[number];
       submissions.push(submission);
+      if (submission.failed_run) return route.fulfill({status:202, json:{run}});
       const state = submission.collection ? "waiting" : "failed";
       run = {id:"shared-run", active:submission.collection, stopping:false, counts:{[state]:submission.templates.length},
         templates:submission.templates.map(job => ({template:job.template, state}))};
@@ -379,7 +380,7 @@ test("mobile template administration dispatches every source and approves an upl
           batchReady = false;
           row = {...row, draft:draftDigest, draft_version:0};
           secondRow = {...secondRow, draft:draftDigest, draft_version:0};
-          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, failed:158},
+          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, failed:selectableArtworkRecipes.length - 2},
             templates:selectableArtworkRecipes.map((preset,index) => ({template:preset.id, state:index < 2 ? "ready" : "failed"}))};
         }
         return route.fulfill({json:{templates:[row, secondRow], run, generation_available:true}});
@@ -395,7 +396,7 @@ test("mobile template administration dispatches every source and approves an upl
   await page.goto("/#/admin/artwork");
   const panel = page.getByRole("region", {name:"Artwork templates"});
   const firstTile = panel.getByRole("button", {name:"View " + first.name, exact:true});
-  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(160);
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(180);
   await panel.getByRole("searchbox", {name:"Search templates"}).fill(first.name);
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(1);
   await firstTile.click();
@@ -406,8 +407,8 @@ test("mobile template administration dispatches every source and approves an upl
   await dialog.getByRole("button", {name:"Close", exact:true}).click();
   await panel.getByRole("button", {name:"Generate all drafts", exact:true}).click();
   expect(submissions[1].collection).toBe(true);
-  expect(submissions[1].templates).toHaveLength(160);
-  expect(new Set(submissions[1].templates.map(job => job.template)).size).toBe(160);
+  expect(submissions[1].templates).toHaveLength(180);
+  expect(new Set(submissions[1].templates.map(job => job.template)).size).toBe(180);
   for (const [index, preset] of selectableArtworkRecipes.entries()) {
     const pinned = templateSources[preset.card];
     expect(pinned, preset.id).toBeDefined();
@@ -415,10 +416,14 @@ test("mobile template administration dispatches every source and approves an upl
       template:preset.id, version:0, source:{...pinned, card_name:preset.card}, recipe:combineArtworkBrief("", preset.recipe),
     });
   }
-  await expect(panel.getByText(/0 of 160 processed/)).toBeVisible();
+  await expect(panel.getByText(/0 of 180 processed/)).toBeVisible();
   await panel.getByRole("button", {name:"Drafts", exact:true}).click();
   await expect(panel.getByText(/No drafts yet/)).toBeVisible();
   batchReady = true;
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
+  await panel.getByRole("button", {name:"Retry failed (178)", exact:true}).click();
+  await expect.poll(() => submissions[2]?.failed_run).toBe("shared-run");
+  expect(submissions[2].templates.map(job => job.template)).toEqual(selectableArtworkRecipes.slice(2).map(preset => preset.id));
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
   await expect(firstTile.getByRole("img", {name:/Draft preview/})).toBeVisible();
   await firstTile.click();
@@ -480,7 +485,7 @@ test("the public template gallery works without signing in", async ({ page }) =>
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.getByRole("combobox", { name: "Collection", exact: true }).selectOption("");
-  await expect(page.locator("figure")).toHaveCount(160);
+  await expect(page.locator("figure")).toHaveCount(180);
   await page.getByRole("combobox", { name: "Collection", exact: true }).selectOption("Poster editions");
   await expect(page.getByRole("region", { name: "Poster editions" }).getByRole("img")).toHaveCount(20);
 });

@@ -8,14 +8,17 @@ import sources from "./artworkTemplateSources.json";
 
 export type TemplateSource = { oracle: string; face: number; printing: DeckPrinting; card_name?: string };
 export type TemplateIngredients = Partial<Record<Exclude<ArtworkTemplateGroup,"overlap">, string | null>>;
+export type TemplateSettings = { name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; lettering_integration?: number; subject_direction?: string; source?: TemplateSource; ingredients?: TemplateIngredients };
 export type ManagedTemplate = {
   template: string;
-  settings: { name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; lettering_integration?: number; source?: TemplateSource; ingredients?: TemplateIngredients };
+  settings: TemplateSettings;
   published: string | null;
   published_card?: string | null;
   draft?: string | null;
   draft_version?: number | null;
   draft_source?: TemplateSource | null;
+  draft_settings?: TemplateSettings | null;
+  previous_published?: string | null;
   version?: number;
 };
 export type TemplateCatalog = { templates: ManagedTemplate[] };
@@ -62,6 +65,7 @@ export function customizeArtworkTemplate(preset: typeof selectableArtworkRecipes
     override: settings.direction ?? preset.recipe.override,
     creativeDistance: settings.creative_distance ?? preset.recipe.creativeDistance,
     letteringIntegration: settings.lettering_integration ?? preset.recipe.letteringIntegration,
+    subjectDirection: settings.subject_direction ?? preset.recipe.subjectDirection,
   };
   const title = (group: ArtworkTemplateGroup) => artworkTemplates.find(item => item.group === group && item.id === choices[group])?.title;
   const art = [title("medium"), title("palette")].filter(Boolean).join(" · ");

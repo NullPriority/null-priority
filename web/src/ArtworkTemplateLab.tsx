@@ -211,7 +211,8 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
               onPointerLeave={() => { mouseTile.current = null; setHover(undefined); }}
               onFocus={event => { const box=event.currentTarget.getBoundingClientRect(); movePreview(box.right,box.top); setHover(image); }}
               onBlur={() => setHover(undefined)}>
-              <img src={image} loading="lazy" alt={preset.card + " rendered as " + preset.name} />
+              {image ? <img src={image} loading="lazy" alt={preset.card + " rendered as " + preset.name} />
+                : <span className="artwork-template-image-pending">Preview pending</span>}
               <strong>{preset.name}</strong>
               {!compact && <small>{preset.caption ?? thaliaStudyCaptions.get(preset.id) ?? "Example: " + preset.card}</small>}
             </button>;

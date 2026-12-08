@@ -36,8 +36,9 @@ export type ArtworkTemplateTile = {
   status?: ReactNode;
 };
 
-export function ArtworkTemplateImage({ src, alt }: { src: string; alt: string }) {
-  return <img src={src} alt={alt} loading="lazy" decoding="async" width={441} height={616} />;
+export function ArtworkTemplateImage({ src, alt }: { src?: string; alt: string }) {
+  return src ? <img src={src} alt={alt} loading="lazy" decoding="async" width={441} height={616} />
+    : <span className="artwork-template-image-pending">Preview pending</span>;
 }
 
 export function ArtworkTemplateGrid({ tiles, onOpen }: {

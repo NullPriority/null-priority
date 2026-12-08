@@ -21,7 +21,7 @@ function downloadTemplates(presets: readonly Preset[], rows: ReadonlyMap<string,
     const current = customizeArtworkTemplate(preset, row);
     return {
       id: preset.id, name: current.name, collection: preset.family, example: row?.settings.source?.card_name ?? preset.card,
-      source: row?.settings.source ?? defaultTemplateSource(preset),
+      source: row?.draft_settings?.source ?? row?.settings.source ?? defaultTemplateSource(preset),
       recipe: combineArtworkBrief("", current.recipe),
     };
   });
@@ -91,7 +91,7 @@ function templateStatusLabel(row?: ManagedTemplate, job?: TemplateJobState) {
   if (row?.draft && row.draft_version !== row.version) return "Recipe changed";
   if (status === "attention" && job) return jobLabels[job];
   if (row?.draft) return "Draft ready";
-  return row?.published ? "Published" : "Gallery preview";
+  return row?.published ? "Published" : "Awaiting draft";
 }
 
 export default function ArtworkTemplateManagement() {
@@ -130,8 +130,12 @@ export default function ArtworkTemplateManagement() {
         if (!control.signal.aborted && active) timer = setTimeout(refresh, 1500);
       }
     }
+    function onFocus() {
+      if (!active) void refresh();
+    }
     void refresh();
-    return () => { control.abort(); clearTimeout(timer); };
+    window.addEventListener("focus", onFocus);
+    return () => { control.abort(); clearTimeout(timer); window.removeEventListener("focus", onFocus); };
   }, [active, refreshKey]);
 
   useEffect(() => {
@@ -144,7 +148,7 @@ export default function ArtworkTemplateManagement() {
     setNotice(message);
   }
 
-  async function dispatch(presets?: readonly Preset[], all = false) {
+  async function dispatch(presets?: readonly Preset[], all = false, failedRun?: string) {
     if (!rows || writing.current) return;
     writing.current = true;
     setDispatching(true);
@@ -156,12 +160,12 @@ export default function ArtworkTemplateManagement() {
         const row = rows.get(preset.id);
         return {
           template: preset.id, version: row?.version ?? 0,
-          source: row?.settings.source ?? defaultTemplateSource(preset),
+          source: row?.draft_settings?.source ?? row?.settings.source ?? defaultTemplateSource(preset),
           recipe: combineArtworkBrief("", customizeArtworkTemplate(preset, row).recipe),
         };
       });
       const result = await request<{run: TemplateRun | null}>(adminTemplatesPath + "/queue" + (templates ? "" : "/stop"),
-        { method: "POST", body: templates ? JSON.stringify({templates, collection:all}) : undefined });
+        { method: "POST", body: templates ? JSON.stringify({templates, collection:all, failed_run:failedRun}) : undefined });
       changes.current += 1;
       setRun(result.run);
       if (all) {
@@ -171,6 +175,30 @@ export default function ArtworkTemplateManagement() {
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Couldn’t update the draft queue.");
+    } finally {
+      writing.current = false;
+      setDispatching(false);
+      setRefreshKey(key => key + 1);
+    }
+  }
+
+  async function discardAllDrafts() {
+    if (writing.current || !window.confirm("Stop generation and discard every draft? Current and previous approvals are kept.")) return;
+    writing.current = true;
+    setDispatching(true);
+    setError("");
+    setNotice("");
+    changes.current += 1;
+    try {
+      const result = await request<{run: TemplateRun | null; templates: ManagedTemplate[]}>(adminTemplatesPath + "/discard-all",
+        { method:"POST", body:JSON.stringify({run:run?.id ?? null}) });
+      changes.current += 1;
+      setRows(new Map(result.templates.map(row => [row.template, row])));
+      setRun(result.run);
+      setFilter("all");
+      setNotice("All drafts discarded.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Couldn’t discard the drafts.");
     } finally {
       writing.current = false;
       setDispatching(false);
@@ -210,6 +238,8 @@ export default function ArtworkTemplateManagement() {
     preset, display: customizeArtworkTemplate(preset, rows?.get(preset.id)),
   })), [rows, catalog]);
   const states = new Map(run?.templates.map(item => [item.template, item.state]));
+  const failed = selectableArtworkRecipes.filter(preset => states.get(preset.id) === "failed");
+  const hasDrafts = [...(rows?.values() ?? [])].some(row => row.draft);
   const matching = presets.filter(({display}) => (!collection || display.family === collection)
     && matchesTemplate(display.searchText, query));
   const visible = matching.filter(({preset}) => {
@@ -241,8 +271,13 @@ export default function ArtworkTemplateManagement() {
       <div className="artwork-template-batch-actions" role="group" aria-label="Batch actions">
         <button type="button" disabled={!available || active || dispatching || !rows}
           onClick={() => void dispatch(selectableArtworkRecipes, true)}>Generate all drafts</button>
+        {run && failed.length > 0 && <button type="button" className="secondary-button"
+          disabled={!available || dispatching || run.stopping}
+          onClick={() => void dispatch(failed, false, run.id)}>Retry failed ({failed.length})</button>}
         {active && <button type="button" className="secondary-button" disabled={dispatching || run?.stopping}
           onClick={() => void dispatch()}>Cancel generation</button>}
+        {(hasDrafts || active) && <button type="button" className="secondary-button" disabled={dispatching}
+          onClick={() => void discardAllDrafts()}>Abandon and discard all drafts</button>}
         {pendingApproval.length > 0 && <button type="button" className="secondary-button" disabled={active || dispatching}
           onClick={() => void approveAllDrafts()}>Approve all drafts ({pendingApproval.length})</button>}
         <button type="button" className="secondary-button" disabled={!rows}
@@ -281,7 +316,8 @@ export default function ArtworkTemplateManagement() {
           image: row?.draft ? <DraftThumbnail key={row.draft} id={preset.id} digest={row.draft} name={display.name} />
             : <ArtworkTemplateImage src={templateImage(preset.id, row?.published)}
                 alt={publicExample + " rendered as " + display.name} />,
-          status: <span className="artwork-template-status" data-status={status}>{templateStatusLabel(row, job)}</span>,
+          status: <span className="artwork-template-status" data-status={status}>{status === "all" && !row?.published && templateImage(preset.id)
+              ? "Gallery preview" : templateStatusLabel(row, job)}</span>,
         };
       })} /> : <p className="artwork-template-empty" role="status">
         {filter === "drafts" && !query && !collection ? "No drafts yet. Generated and uploaded previews will appear here."

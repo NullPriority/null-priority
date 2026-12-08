@@ -57,6 +57,17 @@
     },
     {
       "method": "POST",
+      "operation_id": "discard_collection_api_v1_admin_artwork_templates_discard_all_post",
+      "path": "/api/v1/admin/artwork/templates/discard-all",
+      "request_schema": "#/components/schemas/DiscardCollection",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Discard Collection"
+    },
+    {
+      "method": "POST",
       "operation_id": "generate_drafts_api_v1_admin_artwork_templates_queue_post",
       "path": "/api/v1/admin/artwork/templates/queue",
       "request_schema": "#/components/schemas/GenerateTemplates",
@@ -131,6 +142,17 @@
         "422"
       ],
       "summary": "Replace Draft"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "stage_draft_recipe_api_v1_admin_artwork_templates__template__draft_recipe_put",
+      "path": "/api/v1/admin/artwork/templates/{template}/draft/recipe",
+      "request_schema": "#/components/schemas/DraftRecipeEdit",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Stage Draft Recipe"
     },
     {
       "method": "GET",
@@ -3126,7 +3148,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "259b720f8273db4d491639e4ea2692683e858d15fe16496db940368ec7ea840f",
+  "source_fingerprint": "9f18474962cd8ac4e3cc69a55e7ee9cd570fe44d783104a1f08f17d3da238a07",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

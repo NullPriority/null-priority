@@ -93,6 +93,7 @@ class ArtworkDirection:
     creative_distance: str | None = None
     deck_style: str = ""
     lettering_integration: int | None = None
+    subject_direction: str = ""
 
     @property
     def composition_guidance(self) -> str:
@@ -113,7 +114,11 @@ class ArtworkDirection:
         distance = None
         deck_style = ""
         lettering_integration = None
+        subject_direction = ""
         for line in recipe.splitlines():
+            if line.startswith("Subject direction: "):
+                subject_direction = line.removeprefix("Subject direction: ").strip()
+                continue
             if integration := re.fullmatch(r"Lettering integration: ([0-9]|[1-9][0-9]|100)", line):
                 lettering_integration = int(integration[1])
                 continue
@@ -133,7 +138,7 @@ class ArtworkDirection:
                     parts[key] = (label, identifier or "", text)
             elif line.strip():
                 general.append(line.strip())
-        return cls("\n".join(general), tuple(parts.values()), override, distance, deck_style, lettering_integration)
+        return cls("\n".join(general), tuple(parts.values()), override, distance, deck_style, lettering_integration, subject_direction)
 
     @property
     def borderless(self) -> bool:
@@ -152,6 +157,7 @@ class ArtworkDirection:
     def art_led_panel(self) -> bool:
         return any(label == "Rules panel" and identifier in {
             "bare-inscription", "side-caption", "luminous-baseline", "negative-space",
+            "panel-veil-continuous", "panel-clear-seamless", "panel-matte-continuous",
         } for label, identifier, _ in self.parts)
 
     @property
@@ -160,6 +166,12 @@ class ArtworkDirection:
             return None
         for label, identifier, text in self.parts:
             if label == "Rules panel":
+                if identifier == "panel-veil-continuous":
+                    return 96
+                if identifier == "panel-clear-seamless":
+                    return 24
+                if identifier == "panel-matte-continuous":
+                    return 72
                 if identifier == "smoked-glass" or text.startswith("Use a smoked translucent rules panel."):
                     return 204
                 if identifier == "frosted-glass" or text.startswith("Use pale frosted glass"):
@@ -183,6 +195,8 @@ class ArtworkDirection:
             notes.append(self.base)
         if include_base and self.deck_style and (not groups or "Illustration" in groups):
             notes.append("Deck style: " + self.deck_style)
+        if self.subject_direction and (not groups or {"Illustration", "Composition"}.intersection(groups)):
+            notes.append("Focal subject (controls what to depict): " + self.subject_direction)
         for label, _, text in self.parts:
             if groups and label not in groups:
                 continue

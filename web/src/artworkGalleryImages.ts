@@ -2,6 +2,6 @@ const previews = import.meta.glob<string>("./assets/artwork-recipe-previews/*.we
   eager: true, query: "?url", import: "default",
 });
 
-export function artworkGalleryImage(id: string) {
+export function artworkGalleryImage(id: string): string | undefined {
   return previews["./assets/artwork-recipe-previews/" + id + ".webp"];
 }

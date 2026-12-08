@@ -801,7 +801,7 @@
   },
   "Tovolar, Dire Overlord // Tovolar, the Midnight Scourge": {
     "oracle": "45d49831-548a-4a0e-9a18-9f7397913895",
-    "face": 0,
+    "face": 1,
     "printing": {
       "scryfall_id": "f953fad3-0cd1-48aa-8ed9-d7d2e293e6e2",
       "set_code": "mid",
@@ -810,18 +810,15 @@
     }
   },
   "Treasure": {
-    "oracle": "3365a79e-3e2d-4f4b-861c-a970ae23345b",
+    "oracle": "3c549374-6c37-42e0-8d88-a8555d46732d",
     "face": 0,
     "printing": {
-      "scryfall_id": "5e138adb-32ba-4b63-8964-5447bc353161",
-      "set_code": "fj22",
-      "collector_number": "36",
-      "language": "en"
+      "scryfall_id": "b8e8c3b4-3b8d-48a4-b427-a2b8ac3e2f8b"
     }
   },
   "Valakut Awakening // Valakut Stoneforge": {
     "oracle": "ff0ab867-b710-4b1a-baed-95fc3cf68f79",
-    "face": 0,
+    "face": 1,
     "printing": {
       "scryfall_id": "228e551e-023a-4c9a-8f32-58dae6ffdf7f",
       "set_code": "znr",

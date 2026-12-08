@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "86f00b20250b8fc59af87676b92ab690a75aab7351c50574fad79939364fbd9e"
+verified: "3bcc233ceab4d525f94566c0ac9beff3aeda224021831955016ce73b2cf40787"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `259b720f8273db4d491639e4ea2692683e858d15fe16496db940368ec7ea840f`
+Source fingerprint: `9f18474962cd8ac4e3cc69a55e7ee9cd570fe44d783104a1f08f17d3da238a07`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `228`
+- HTTP operations: `230`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -34,6 +34,7 @@ Source fingerprint: `259b720f8273db4d491639e4ea2692683e858d15fe16496db940368ec7e
 | `POST` | `/api/v1/admin/accounts/{account_id}/{action}` | `administer_account_api_v1_admin_accounts__account_id___action__post` |
 | `GET` | `/api/v1/admin/artwork/templates` | `list_managed_templates_api_v1_admin_artwork_templates_get` |
 | `POST` | `/api/v1/admin/artwork/templates/approve` | `approve_collection_api_v1_admin_artwork_templates_approve_post` |
+| `POST` | `/api/v1/admin/artwork/templates/discard-all` | `discard_collection_api_v1_admin_artwork_templates_discard_all_post` |
 | `POST` | `/api/v1/admin/artwork/templates/queue` | `generate_drafts_api_v1_admin_artwork_templates_queue_post` |
 | `POST` | `/api/v1/admin/artwork/templates/queue/stop` | `stop_generation_api_v1_admin_artwork_templates_queue_stop_post` |
 | `GET` | `/api/v1/admin/artwork/templates/source/{oracle}/{face}` | `source_fields_api_v1_admin_artwork_templates_source__oracle___face__get` |
@@ -41,6 +42,7 @@ Source fingerprint: `259b720f8273db4d491639e4ea2692683e858d15fe16496db940368ec7e
 | `POST` | `/api/v1/admin/artwork/templates/{template}/approve` | `approve_template_api_v1_admin_artwork_templates__template__approve_post` |
 | `POST` | `/api/v1/admin/artwork/templates/{template}/discard` | `discard_template_api_v1_admin_artwork_templates__template__discard_post` |
 | `PUT` | `/api/v1/admin/artwork/templates/{template}/draft` | `replace_draft_api_v1_admin_artwork_templates__template__draft_put` |
+| `PUT` | `/api/v1/admin/artwork/templates/{template}/draft/recipe` | `stage_draft_recipe_api_v1_admin_artwork_templates__template__draft_recipe_put` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}` | `draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}/thumbnail` | `draft_thumbnail_api_v1_admin_artwork_templates__template__draft__digest__thumbnail_get` |
 | `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |

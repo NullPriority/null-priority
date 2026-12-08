@@ -47,6 +47,7 @@ export type ArtworkRecipe = {
   override: string;
   creativeDistance?: ArtworkCreativeDistance;
   letteringIntegration?: number;
+  subjectDirection?: string;
   deckStyle?: string;
   blend?: ArtworkBlend;
   effects?: ArtworkEffect[];
@@ -120,6 +121,7 @@ export function recipeDirections(recipe: ArtworkRecipe, persistIds = false) {
     result.push(persistIds ? `${label}: ${effect.depth}/${effect.strength}/${effect.edge}; ${template.direction}`
       : `${template.title} · ${effectDepths[effect.depth]}, ${effectStrengths[effect.strength]}, ${effectEdges[effect.edge]}: ${template.direction}`);
   }
+  if (recipe.subjectDirection?.trim()) result.unshift("Subject direction: " + recipe.subjectDirection.trim());
   if (recipe.deckStyle) result.unshift("Deck style: " + recipe.deckStyle);
   if (recipe.letteringIntegration !== undefined) result.push("Lettering integration: " + recipe.letteringIntegration);
   if (recipe.creativeDistance) {
@@ -177,11 +179,12 @@ export function readArtworkRecipe(brief: string): ArtworkRecipe {
   if (effects.length) delete choices.overlap;
   const distance = artworkCreativeDistances.find(option => lines.includes("Creative distance: " + option.id));
   const deckStyle = lines.find(line => line.startsWith("Deck style: "))?.slice("Deck style: ".length).trim();
+  const subjectDirection = lines.find(line => line.startsWith("Subject direction: "))?.slice("Subject direction: ".length).trim();
   const integration = lines.find(line => /^Lettering integration: (?:[0-9]|[1-9][0-9]|100)$/.test(line));
   const letteringIntegration = integration === undefined ? undefined : Number(integration.split(": ")[1]);
   return { choices, override, ...(distance ? { creativeDistance: distance.id } : {}), ...(deckStyle ? { deckStyle } : {}),
     ...(effects.length ? { effects } : {}), ...(blend ? { blend } : {}), ...(ingredients.length ? { ingredients } : {}),
-    ...(letteringIntegration !== undefined ? { letteringIntegration } : {}) };
+    ...(letteringIntegration !== undefined ? { letteringIntegration } : {}), ...(subjectDirection ? { subjectDirection } : {}) };
 }
 
 export function artworkBriefBase(brief: string) {

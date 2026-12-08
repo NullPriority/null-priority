@@ -10,6 +10,8 @@ export function ArtworkTemplateRecipe({ template }: { template: ReturnType<typeo
     </dl>
     {template.recipe.deckStyle && <p>{template.recipe.deckStyle}</p>}
     {template.caption && <p>{template.caption}</p>}
+    {template.recipe.subjectDirection && template.recipe.subjectDirection !== template.caption &&
+      <p><strong>Focal subject</strong> · {template.recipe.subjectDirection}</p>}
     {template.recipe.letteringIntegration !== undefined && <p>Lettering integration · {template.recipe.letteringIntegration}%</p>}
     <dl>
       {artworkTemplateGroups.map(([group, label]) => {
