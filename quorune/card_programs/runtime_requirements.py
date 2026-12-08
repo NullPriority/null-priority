@@ -1536,6 +1536,12 @@ def _collect_dynamic_runtime_requirements(program):
 
 
 def _cost_and_resolution_runtime_requirements(program, required, blockers):
+    from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
+
+    try:
+        required.update(paid_graveyard_copy_program_dependencies(program))
+    except (ValueError, TypeError, KeyError) as exc:
+        blockers.add(str(exc))
     _paid_effect_runtime_requirements(program, required, blockers)
     cost_required, cost_blockers = _cost_metric_runtime_requirements(program)
     required.update(cost_required)

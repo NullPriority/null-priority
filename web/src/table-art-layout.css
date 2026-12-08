@@ -65,7 +65,7 @@
   width: var(--frame-width);
   height: var(--frame-height);
 }
-:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-card.tapped .battlefield-printed-face {
+:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-card:is(.tapped, [data-staged-attack="true"]) .battlefield-printed-face {
   width: var(--frame-height);
   height: var(--frame-width);
 }
@@ -202,23 +202,24 @@
 }
 
 @media (min-width: 1160px) and (min-height: 650px) {
-  @container battlefield (min-width: 800px) {
-    .battlefield-lanes[data-lane-layout="side-by-side"] {
-      --creature-weight: calc(1.45 * var(--creatures-lane-scale, 1));
-      --secondary-weight: calc((var(--support-lane-scale, 1) + var(--lands-lane-scale, 1)) / 2);
-      --creature-share: clamp(42%, calc(100% * var(--creature-weight) / (var(--creature-weight) + var(--secondary-weight))), 75%);
-      --support-share: clamp(35%, calc(100% * var(--support-lane-scale, 1) / (var(--support-lane-scale, 1) + var(--lands-lane-scale, 1))), 68%);
+  @container battlefield (min-width: 850px) {
+    .battlefield-lanes[data-lane-layout="combined"] {
       display: grid;
-      grid-template: "creatures support" minmax(106px, var(--support-share)) "creatures lands" minmax(62px, 1fr)
-        / minmax(0, var(--creature-share)) minmax(0, 1fr);
+      grid-template-columns: var(--combined-lane-columns);
+      grid-template-rows: minmax(0, 1.65fr);
     }
-    .battlefield-lanes[data-lane-layout="side-by-side"] > .battlefield-lane {
+    .battlefield-lanes[data-lane-layout="combined"]:has(> .lane-lands) {
+      grid-template-rows: minmax(0, 1.65fr) minmax(0, 1fr);
+    }
+    .battlefield-lanes[data-lane-layout="combined"][data-reserved-battlefield] { gap: 4px 12px; }
+    .battlefield-lanes[data-lane-layout="combined"] > .battlefield-lane {
       display: flex;
       flex-direction: column;
+      grid-row: 1;
+      min-block-size: 0;
     }
-    .battlefield-lanes[data-lane-layout="side-by-side"] > .lane-creatures { grid-area: creatures; }
-    .battlefield-lanes[data-lane-layout="side-by-side"] > .lane-support { grid-area: support; border-block-start: 0; }
-    .battlefield-lanes[data-lane-layout="side-by-side"] > .lane-lands { grid-area: lands; }
+    .battlefield-lanes[data-lane-layout="combined"] > :is(.lane-planeswalkers, .lane-support) { border-block-start: 0; }
+    .battlefield-lanes[data-lane-layout="combined"] > .lane-lands { grid-column: 1 / -1; grid-row: 2; }
   }
 }
 

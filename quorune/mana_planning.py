@@ -249,6 +249,8 @@ def ordered_mana_selection(
     sacrificed_sources = {source.object_id for source in sources if any(mode.consumes_source for mode in source.modes)}
     order_matters = triggered or any(provider in sacrificed_sources for source in sources for mode in source.modes
                                     for provider, _ in mode.tap_mana_multipliers)
+    order_matters = order_matters or any(provider in sacrificed_sources for source in sources for mode in source.modes
+                                        for provider in mode.land_mana_replacement_providers)
     life_budget = funding.life_budget
     if not contexts and not order_matters and life_budget is None:
         return None

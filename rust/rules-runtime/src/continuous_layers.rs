@@ -567,6 +567,31 @@ pub fn evaluate_scoped_layers<'py>(
 
 #[cfg(feature = "python")]
 #[pyfunction]
+pub fn scoped_layer_fragment_batch(
+    rows: Vec<(Bound<'_, PyAny>, String, String)>,
+    program: PyRef<'_, LayerProgram>,
+    vocab: PyRef<'_, Vocabulary>,
+    legacy: bool,
+) -> Vec<Option<Vec<usize>>> {
+    let Some(recipients) = &program.recipients else {
+        return vec![None; rows.len()];
+    };
+    rows.into_iter()
+        .map(|(input, object, incarnation)| {
+            let (base, positions_only) = decode_scoped_base(&input).ok()?;
+            if positions_only && program.individual_fragments {
+                return None;
+            }
+            let active = recipients.active_mask(&object, &incarnation);
+            cached_mask(base, &program, active, &vocab, legacy, false)
+                .0
+                .map(|result| result.row.2.clone())
+        })
+        .collect()
+}
+
+#[cfg(feature = "python")]
+#[pyfunction]
 pub fn evaluate_layer_fragments(
     base: Base,
     program: PyRef<'_, LayerProgram>,

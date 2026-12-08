@@ -463,7 +463,7 @@ class TurnPriorityDecisionOwner:
         telemetry[key] = int(telemetry.get(key, 0)) + 1
 
     def yield_stop_reason(
-        self, seat: str, action_signature: str | None = None
+        self, seat: str, action_signature: str | None = None, *, has_actions: bool | None = None,
     ) -> YieldInvalidationReason | None:
         policy = self.state.players[seat].yield_policy
         if policy.mode == "none":
@@ -519,10 +519,11 @@ class TurnPriorityDecisionOwner:
         )
         if policy.action_signature != current_signature:
             return "action_change"
-        if policy.mode == "auto_if_no_response" and self.signature_has_actions(
-            seat
-        ):
-            return "action_change"
+        if policy.mode == "auto_if_no_response":
+            if has_actions is None:
+                has_actions = self.signature_has_actions(seat)
+            if has_actions:
+                return "action_change"
         return None
 
     def can_auto_pass(
@@ -535,7 +536,7 @@ class TurnPriorityDecisionOwner:
         policy = self.state.players[seat].yield_policy
         if policy.mode == "none":
             return False, None
-        reason = self.yield_stop_reason(seat, action_signature)
+        reason = self.yield_stop_reason(seat, action_signature, has_actions=meaningful)
         if reason is not None:
             self.state.players[seat].yield_policy = YieldPolicy()
             if reason != "none":
@@ -543,12 +544,6 @@ class TurnPriorityDecisionOwner:
                     seat, f"yields_invalidated_by_{reason}"
                 )
             return False, reason
-        if policy.mode == "auto_if_no_response" and meaningful:
-            self.state.players[seat].yield_policy = YieldPolicy()
-            self.increment_optimization(
-                seat, "yields_invalidated_by_action_change"
-            )
-            return False, "action_change"
         return True, None
 
     def signature_has_actions(

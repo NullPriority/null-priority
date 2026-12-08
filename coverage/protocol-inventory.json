@@ -381,6 +381,17 @@
       "summary": "Mine"
     },
     {
+      "method": "GET",
+      "operation_id": "preload_api_v1_games__game_id__artwork_preload_get",
+      "path": "/api/v1/games/{game_id}/artwork/preload",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Preload"
+    },
+    {
       "method": "PUT",
       "operation_id": "select_api_v1_games__game_id__artwork_selection_put",
       "path": "/api/v1/games/{game_id}/artwork/selection",
@@ -3148,7 +3159,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "f234f060709a68c80b84e07ae7741222d68e404c14bfd12daf3192904003f65a",
+  "source_fingerprint": "0fe7ce82796421cb0a596aaa2280e33050582576747559f85837c50275fe60f2",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

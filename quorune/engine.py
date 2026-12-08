@@ -381,6 +381,7 @@ from .state_based_execution import (
     commit_game_draw,
     commit_game_win,
     synchronize_state_based_observers,
+    invalidate_state_based_object_candidates, state_based_object_candidates, state_based_object_read_scope,
     commit_state_based_principal_changes,
     commit_state_based_counter_removals,
     commit_state_based_zone_and_attachment_changes,
@@ -476,9 +477,8 @@ class CommanderEngine(
         self.turn_priority = TurnPriorityDecisionOwner(self)
         self.turn_steps = TurnStepOwner(self)
         self._semantic_trust_cache: dict[tuple[str, str, str], bool] = {}
-        self._current_semantic_trust_cache: dict[
-            tuple[int, tuple[tuple[str, int], ...], str], bool
-        ] = {}
+        self._current_semantic_trust_cache: dict[tuple[object, ...], bool] = {}
+        self._semantic_trust_catalog_version: tuple | None = None
         self._assert_invariants()
 
     def semantic_program_is_current_trusted(
@@ -493,29 +493,24 @@ class CommanderEngine(
         from .spell_resolution_name_codec import has_required_spell_name_history
         if not has_required_spell_name_history(self.state, program.capability_dependencies):
             return False
-        current_programs = self.semantics.programs_for_oracle(
-            program.oracle_id or ""
-        )
-        current_signature = tuple(
-            sorted(
-                (candidate.key, id(candidate))
-                for candidate in current_programs
-            )
-        )
-        current_cache_key = (
-            id(self.semantics),
-            current_signature,
-            program.key,
-        )
-        current_program = next(
-            (
-                candidate
-                for candidate in current_programs
-                if candidate.key == program.key
-            ),
-            None,
-        )
-        if current_program is program:
+        catalog_version = self.card_db.trust_cache_version() if type(self.card_db) is CardDatabase else None
+        if catalog_version != self._semantic_trust_catalog_version:
+            self._semantic_trust_catalog_version = catalog_version
+            self._current_semantic_trust_cache.clear()
+            self._semantic_trust_cache.clear()
+        membership = getattr(self.semantics, "indexed_program_identity", None)
+        indexed = membership(program) if membership is not None else None
+        current_cache_key = None
+        if indexed is not None:
+            current_cache_key = (indexed, id(self.card_db), program.oracle_id, program.key)
+        else:
+            current_programs = self.semantics.programs_for_oracle(program.oracle_id or "")
+            if next((row for row in current_programs if row.key == program.key), None) is program:
+                current_cache_key = (id(self.semantics), id(self.card_db), program.key,
+                                     tuple(sorted((row.key, id(row)) for row in current_programs)))
+        if catalog_version is None:
+            current_cache_key = None
+        if current_cache_key is not None:
             cached = self._current_semantic_trust_cache.get(current_cache_key)
             if cached is not None:
                 return cached
@@ -532,14 +527,15 @@ class CommanderEngine(
                 return False
             card_fingerprint = f"runtime-compatibility:{program.key}"
         cache_key = (program.key, program_hash, card_fingerprint)
-        cached = self._semantic_trust_cache.get(cache_key)
+        cached = self._semantic_trust_cache.get(cache_key) if catalog_version is not None else None
         if cached is not None:
-            if current_program is program:
+            if current_cache_key is not None:
                 self._current_semantic_trust_cache[current_cache_key] = cached
             return cached
         result = program_source_is_current(self.card_db, program)
-        self._semantic_trust_cache[cache_key] = result
-        if current_program is program:
+        if catalog_version is not None:
+            self._semantic_trust_cache[cache_key] = result
+        if current_cache_key is not None:
             self._current_semantic_trust_cache[current_cache_key] = result
         return result
 
@@ -3361,7 +3357,7 @@ class CommanderEngine(
         target_announcement_subtypes: tuple[str, ...] | None = None,
     ) -> list[str]:
         from .rules.city_blessing import synchronize_citys_blessing
-        synchronize_citys_blessing(self,reason='before semantic trigger discovery')
+        synchronize_citys_blessing(self, reason='before semantic trigger discovery')
         from .rules.state_triggers import observe_public_state_triggers
         from .state_trigger_model import STATE_TRIGGER_EVENT
 
@@ -6387,7 +6383,7 @@ class CommanderEngine(
                 is_card_copy=card.is_card_copy,
                 retained_prepare_spell=preparation_copy_retained(self,card),
             )
-            for card in self.state.cards.values()
+            for card in state_based_object_candidates(self)
             if card.zone != "outside"
         ]
 
@@ -6486,6 +6482,7 @@ class CommanderEngine(
         self._begin_battle_protector_repair_choice(battle, candidates)
         return "waiting"
 
+    @state_based_object_read_scope
     def _stabilize(self) -> bool:
         """Perform state-based actions until stable.
 
@@ -6544,6 +6541,8 @@ class CommanderEngine(
                     and card.world_supertype_timestamp is not None
                     and card.object_id not in world_rule_ids
                 ]
+                if execution.composition_departure_batch is not None:
+                    invalidate_state_based_object_candidates(self)
                 detached = commit_state_based_zone_and_attachment_changes(self, execution, sba_batch.detach)
                 counter_result = commit_state_based_counter_removals(
                     self, execution.counter_removals

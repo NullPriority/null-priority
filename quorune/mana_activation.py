@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Mapping, Protocol, Sequence
+from .zone_trigger_processing import ordered_trigger_source_method
 
 from .abilities import ActivatedAbility
 from .characteristic_read_frames import characteristic_read_frame
@@ -112,7 +113,7 @@ def complete_mana_activation(
 ) -> None:
     """Commit one activated mana ability and its reversible UI boundary."""
 
-    from .mana_ability_runtime import tap_mana_production_factor
+    from .mana_ability_runtime import LAND_MANA_REPLACEMENT_OUTPUT, select_tap_mana_output
     from .rules.exert_mana import apply_mana_exert, is_exert_mana
 
     observed = publish_creature_ability_activation(host, creature_activation)
@@ -131,8 +132,9 @@ def complete_mana_activation(
     else:
         base_bundle = mana_output_for_ability(host, seat, source, ability, triggered_mana_base_response(response),
             source_information=source_information)
-    factor = tap_mana_production_factor(host, seat, trigger_source)
-    bundle = {color: amount * factor for color, amount in base_bundle.items()}
+    bundle = select_tap_mana_output(
+        host, seat, trigger_source, base_bundle, selected_output=response.get(LAND_MANA_REPLACEMENT_OUTPUT),
+    )
     restriction = activated_mana_spending_rule(ability, source, seat)
     host._add_mana_to_pool(
         seat,
@@ -441,10 +443,9 @@ def _commit_plan_mode(
         from .rules.hand_artifact_mana import commit_artifact_hand_mana_reveal
 
         bundle = commit_artifact_hand_mana_reveal(host, artifact_selection, card.ref)
-    from .mana_ability_runtime import tap_mana_production_factor
+    from .mana_ability_runtime import select_tap_mana_output
 
-    factor = tap_mana_production_factor(host, seat, trigger_source)
-    bundle = {color: amount * factor for color, amount in bundle.items()}
+    bundle = select_tap_mana_output(host, seat, trigger_source, bundle, planned=True)
     host._add_mana_to_pool(
         seat,
         bundle,
@@ -475,6 +476,7 @@ def _commit_plan_mode(
     queue_mana_tap_triggers(host, seat, trigger_source, bundle)
 
 
+@ordered_trigger_source_method
 def complete_mana_plan_activations(
     host: ManaActivationHost,
     seat: str,

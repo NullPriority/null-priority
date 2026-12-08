@@ -77,6 +77,7 @@ from .zone_trigger_events import (
     validate_zone_transition_request,
 )
 from .zone_trigger_processing import (
+    capture_batch_occurrences,
     build_zone_change_occurrence,
     dispatch_committed_batch_zone_events,
     dispatch_committed_discard_groups,
@@ -90,7 +91,7 @@ from .day_night import synchronize_day_night
 from .permanent_transform import trusted_daybound_entry_face
 from .zone_transition_model import (
     library_insertion_index, replacement_library_position,
-    batch_putting_players, capture_simultaneous_departure, entry_putting_player,
+    batch_putting_players, capture_simultaneous_departures, entry_putting_player,
     filter_prohibited_zone_transitions, zone_transition_is_prohibited, validate_simultaneous_controllers,
     prepare_entry_replacement_for_move, prepare_move_entry_characteristics, prepare_move_entry_life_payment,
     EXILE_ZONE,
@@ -1230,13 +1231,8 @@ class ZoneTransitionOwner:
     def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,equipment_entry_targets=None):
         """Commit an already validated group without publishing partial facts."""
         reveals = prepare_zone_side_effects(self.host, prepared.values())
-        snapshots = tuple(
-            capture_simultaneous_departure(
-                self.host, self.state.cards[object_id],
-                source_snapshot=source_snapshot,
-                putting_player=(entry_players or {}).get(object_id),
-            )
-            for object_id, _destination in changes
+        snapshots = capture_simultaneous_departures(
+            self.host, changes, source_snapshot=source_snapshot, putting_players=entry_players,
         )
         self.pin_characteristic_departures(
             tuple(snapshot[0] for snapshot in snapshots)
@@ -1308,26 +1304,8 @@ class ZoneTransitionOwner:
             for card, _departure in snapshots:
                 if card.object_id in attacking_entries:
                     commit_attacking_entry(self.host, card, attacking_entries[card.object_id])
-        occurrences = tuple(
-            self._zone_change_occurrence(
-                card,
-                departure=departure,
-                destination=card.zone,
-                reason=reason,
-                transition_kind=kinds.get(
-                    card.object_id,
-                    ZoneTransitionKind.ORDINARY,
-                ),
-                read_ahead_chapter=prepared[
-                    card.object_id
-                ].read_ahead_chapter,
-                discard_effect_origin=(discard_effect_origin
-                    if kinds.get(card.object_id) is ZoneTransitionKind.DISCARD else None),
-                discard_was_revealed=committed_discard_was_revealed(
-                    committed_reveals, object_id=card.object_id, departure=departure, transition_kind=kinds.get(card.object_id),
-                ),
-            )
-            for card, departure in snapshots
+        occurrences = capture_batch_occurrences(
+            self, snapshots, prepared, kinds, reason, discard_effect_origin, committed_reveals,
         )
         for occurrence in occurrences:
             record_zone_change_history(self.host, occurrence)
@@ -1366,7 +1344,10 @@ class ZoneTransitionOwner:
             for object_id, destination in changes
             if destination == "battlefield"
         }
-        source_snapshot = capture_zone_trigger_snapshot(self.host, self.semantic_event_sources())
+        from .zone_trigger_processing import batch_needs_departure_observer_facts
+
+        capture_lki = batch_needs_departure_observer_facts(self.host, changes)
+        source_snapshot = capture_zone_trigger_snapshot(self.host, self.semantic_event_sources(), capture_lki=capture_lki)
         sources = source_snapshot.sources
         prepared = prepare_zone_change_replacement_batch(
             self.host,
@@ -1414,6 +1395,9 @@ class ZoneTransitionOwner:
         from .semantic_runtime.zone_life_followup import validate_zone_life_batches
 
         validate_zone_life_batches(self.host, prepared.values())
+        if not capture_lki and batch_needs_departure_observer_facts(self.host, changes):
+            # Expanded entry payments can introduce battlefield departures.
+            source_snapshot = capture_zone_trigger_snapshot(self.host, sources)
         return changes,prepared,kinds,source_snapshot
 
     def move_exiled_cards_to_library_bottom_random(

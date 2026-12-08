@@ -84,6 +84,31 @@ def _maximum_affordable_x_with_mechanics(
     mana_floor = active_spell_mana_floor(host)
     credit_sources = set(reserved_credit_sources)
     can_pay = quote_cast_affordability(host, seat, spend_context)
+    if (quoted_price is not None and set(quoted_price[0]) == {"requirements"} and not mechanics
+            and targeted_cost is None and not generic_credit and not reserved_cards and not credit_sources
+            and minimum < limit):
+        base, units = quoted_price
+
+        def demands(start, end):
+            for value in range(start, end):
+                requirements = host._mana_vector(base["requirements"])
+                requirements["GENERIC"] += units * value
+                option = {"requirements": requirements}
+                apply_cast_static_reductions(host, seat, card, option, program=program)
+                apply_final_spell_mana_floor(option, mana_floor)
+                yield option["requirements"]
+
+        maximum = -1
+        for start in range(minimum, limit + 1, 4):
+            results = can_pay.batch_for_plain_costs(demands(start, min(start + 4, limit + 1)))
+            if results is None:
+                break
+            for value, payable in enumerate(results, start):
+                if not payable:
+                    return maximum
+                maximum = value
+        else:
+            return maximum
     maximum = -1
     for value in range(minimum, limit + generic_credit + 1):
         if quoted_price is None:

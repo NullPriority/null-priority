@@ -2122,7 +2122,7 @@ class ServerApplicationTests(unittest.TestCase):
         from types import SimpleNamespace
 
         from quorune.match_artwork_subject import MatchArtworkSubject, visible_match_artwork_subject
-        from quorune.model import CardInstance
+        from quorune.model import CardInstance, StackItem
         from quorune.projection import StateProjector
         from scripts.build_test_database import build_fixture_database
 
@@ -2134,7 +2134,7 @@ class ServerApplicationTests(unittest.TestCase):
                 object_id="original", ref="public-card", oracle_id=definition.oracle_id,
                 printed_name=definition.name, owner="A", controller="B", zone="battlefield",
             )
-            state = SimpleNamespace(cards={card.object_id: card}, continuous_effects=[])
+            state = SimpleNamespace(cards={card.object_id: card}, continuous_effects=[], stack=[])
             session = SimpleNamespace(
                 state=state, initial_checkpoint={"state": {"cards": {
                     card.object_id: {"owner": "A", "oracle_id": definition.oracle_id, "zone": "library"},
@@ -2158,6 +2158,15 @@ class ServerApplicationTests(unittest.TestCase):
             card.face_down = True
             self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "A"))
             card.face_down = False
+            card.zone = "stack"
+            state.stack.append(StackItem("spell", "S1", "spell", "B", card.printed_name, card_object_id=card.object_id))
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1), subject("S1", 1))
+            card.face_down = True
+            self.assertIsNone(subject("S1", 1))
+            card.face_down = False
+            state.stack.clear()
+            card.zone = "graveyard"
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1), subject(card.ref, 1))
             card.zone = "battlefield"
             card.ref = "new-public-card"
             self.assertIsNone(subject("public-card", 1))

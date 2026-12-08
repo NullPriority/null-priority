@@ -806,9 +806,12 @@ def _compiled_source_template(body, *, record, node, face_index, face_name):
         or (None, (), None, ()))
     from ..activation_x import has_controlled_land_return_x_price
 
+    from ..rules.announced_artifact_copy import paid_graveyard_copy_ability
+
     cost_capabilities = activation_x_capabilities(symbols=ability.announced_x_symbols,
         sacrifice_source=ability.sacrifice_source,
-        discard_cards=bool(ability.choices) and not has_controlled_land_return_x_price(ability),
+        discard_cards=bool(ability.choices) and not has_controlled_land_return_x_price(ability)
+        and not paid_graveyard_copy_ability(ability),
         discard_source=ability.discard_source)
     if ability.variable_colored_reveal_price is not None:
         try:

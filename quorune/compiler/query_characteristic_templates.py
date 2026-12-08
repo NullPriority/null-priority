@@ -565,6 +565,16 @@ def query_power_toughness_definition_handler(
 ) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
     """Compile one closed all-zone query-derived characteristic definition."""
 
+    from ..characteristic_fragments import LINKED_GRAVEYARD_CHARACTERISTIC_VERSION
+    from ..native_rules import native
+
+    if native.is_linked_graveyard_count_definition(oracle_line, source_name):
+        quantity = CharacteristicQuantitySpec(CharacteristicQuantityScope.LINKED_GRAVEYARD_CHARACTERISTIC_COUNT,
+            schema_version=LINKED_GRAVEYARD_CHARACTERISTIC_VERSION)
+        definition = QueryPowerToughnessDefinitionSpec(quantity, define_power=True, define_toughness=True)
+        return ("continuous-linked-graveyard-exile-definition-v1", _query_definition_descriptor(definition),
+                ("continuous.characteristics.query_power_toughness_definition", "zone.exile.linked_ability_pair"))
+
     if _DEFINITION_QUERY_MARKER.search(oracle_line) is None:
         return None
     text = _TRAILING_REMINDER.sub("", oracle_line.strip()).strip()

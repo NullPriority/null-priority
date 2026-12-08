@@ -363,12 +363,39 @@ def _room_unlock_offers(host: ActionCatalogHost, seat: str) -> list[dict[str, An
     ]
 
 
+def _pass_only_actions(host, seat, companion):
+    """Prove there are no candidate actions or diagnostic rows to discover."""
+    state = host.state
+    if type(state) is not GameState or seat not in state.players:
+        return None
+    zones = state.players[seat].zones
+    if (companion is not None or any(zones[name] for name in ("hand", "command", "battlefield"))
+            or any(state.players[owner].zones[name] for owner in host.active_seats
+                   for name in ("graveyard", "exile", "battlefield"))):
+        return None
+    if zones["library"]:
+        card = state.cards[zones["library"][-1]]
+        if candidate_zone_cast_permission(host, seat, card) or host._compiled_land_play_permission(seat, card):
+            return None
+    return {
+        "cast": [], "lands": [], "abilities": [], "mana_abilities": [], "special_actions": [],
+        "actions": [*priority_actions_with_mana_undo(state, seat), _concede_offer(host, seat)],
+        "diagnostic": {"unpayable": [], "unresolved_cost_semantics": []},
+    }
+
+
 @characteristic_read_method
 def build_priority_action_catalog(
     host: ActionCatalogHost, seat: str
 ) -> dict[str, Any]:
     """Project executable offers without reimplementing action legality."""
 
+    from .activated_companion_action import companion_action_offer
+
+    companion = companion_action_offer(host, seat)
+    pass_only = _pass_only_actions(host, seat, companion)
+    if pass_only is not None:
+        return pass_only
     castable, cast_offers, cast_diagnostics = _cast_offers(host, seat)
     lands, land_offers = _land_offers(host, seat)
     abilities, mana_abilities, activation_offers, activation_diagnostics = (
@@ -378,8 +405,6 @@ def build_priority_action_catalog(
     suspend, suspend_offers = _suspend_offers(host, seat)
     staged_cast, staged_cast_offers = _staged_cast_offers(host, seat)
     room_unlocks = _room_unlock_offers(host, seat)
-    from .activated_companion_action import companion_action_offer
-    companion = companion_action_offer(host,seat)
     actions = priority_actions_with_mana_undo(host.state, seat)
     actions.extend(land_offers)
     actions.extend(cast_offers)

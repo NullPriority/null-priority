@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Protocol
+from urllib.parse import urlencode
+import json
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from pydantic import model_validator
@@ -14,7 +17,9 @@ from .deck_artwork import ArtworkDeck
 from .deck_artwork_media import FULL_CARD_KIND, artwork_pixels
 from .deck_artwork_publication import public_artwork_version, published_match_revision
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
-from .match_artwork import MatchArtworkStore
+from .match_artwork import MatchArtworkStore, match_artwork_decks
+from .match_artwork_tokens import catalog_token_art_key, match_token_artwork
+from .deck_tokens import resolve_saved_deck_card
 from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
 from .spectator_delay import game_spectator_delay
 from .store import StoreConflict, StoreForbidden, StoreNotFound
@@ -38,6 +43,135 @@ class ArtworkChoice(StrictModel):
         return self
 
 
+def saved_artwork_version(revisions: dict[str, str]) -> str | None:
+    return sha256(json.dumps(revisions, sort_keys=True).encode("ascii")).hexdigest() if revisions else None
+
+
+def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_id: str, owner: str):
+    decks = match_artwork_decks(runtime.store, game_id)
+    revisions = store.selected_revisions(game_id, decks)
+    faces = store.preload_faces(decks, revisions, owner)
+    alternate_faces = {(face["seat"], face["oracle"], face["face"]) for face in faces}
+    originals = set()
+    catalog = runtime.card_db
+    for face in faces:
+        try:
+            record = catalog.by_oracle_id(face["oracle"])
+        except KeyError:
+            continue
+        if record.layout == "token":
+            face["token_key"] = catalog_token_art_key(record)
+    for seat, deck in decks.items():
+        if deck.owner != owner:
+            continue
+        try:
+            definition = runtime.store.saved_deck(owner, deck.deck_id)
+        except StoreNotFound:
+            continue
+        for entry in definition.entries:
+            try:
+                record = (resolve_saved_deck_card(catalog, entry) if entry.board == "tokens"
+                          else catalog.lookup(entry.name, fuzzy=False))
+            except KeyError:
+                continue
+            if record is None:
+                continue
+            for face in range(len(record.faces) or 1):
+                if (seat, record.oracle_id, face) in alternate_faces:
+                    continue
+                query = {"size": "small", "face": str(face)}
+                if entry.printing and entry.printing.set_code and entry.printing.collector_number:
+                    query.update(edition=entry.printing.set_code, collector=entry.printing.collector_number)
+                    if entry.printing.language:
+                        query["language"] = entry.printing.language
+                    query["fallback"] = "true"
+                elif entry.printing and entry.printing.scryfall_id:
+                    query.update(printing=entry.printing.scryfall_id, fallback="true")
+                originals.add(f"/api/v1/cards/{record.oracle_id[:8]}/image?{urlencode(query)}")
+    return _private({"version": saved_artwork_version(revisions), "faces": faces, "originals": sorted(originals)})
+
+async def _match_artwork_image(store, runtime, member, game_id, owner, reference, face, known, preview, preview_width):
+    membership = member(runtime, game_id, owner)
+    policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
+    if policy is not None and policy.holds(owner, membership):
+        return _private({"png": None})
+    seat = membership["seat"] if not membership["spectator"] else None
+    try:
+        actor = await runtime.actor(game_id)
+        subject = await actor.artwork_subject(reference, face, seat)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(404, "The requested match is unavailable.") from exc
+    if member(runtime, game_id, owner) != membership:
+        raise HTTPException(403, "Game membership changed during the artwork request.")
+    if subject is None:
+        return _private({"png": None})
+    cards = actor.service.session.card_db
+    deck = match_artwork_decks(runtime.store, game_id).get(subject.seat)
+    if not subject.public and (deck is None or deck.owner != owner or seat != subject.seat):
+        return _private({"png": None})
+
+    def matching_image(visible_subject):
+        image = store.public_image(
+            game_id, visible_subject, known, own_deck=deck,
+        )
+        if image is None and visible_subject.public:
+            shared = published_match_revision(
+                runtime.store, cards, game_id, visible_subject.seat, visible_subject.oracle, visible_subject.face,
+            )
+            if shared:
+                image = store.public_image(game_id, visible_subject, known, shared_revision=shared)
+        return image
+
+    if subject.token_key:
+        match = match_token_artwork(runtime.store, store, cards, game_id, subject, deck, matching_image)
+        if match is None:
+            return _private({"png": None})
+        record, image = match
+    else:
+        try:
+            record = cards.by_oracle_id(subject.oracle)
+        except KeyError:
+            return _private({"png": None})
+        image = matching_image(subject)
+    try:
+        card = record.presentation_face(subject.face)
+    except IndexError:
+        return _private({"png": None})
+    if image is None and record.layout == "flip" and len(record.faces) == 2:
+        # A verified complete flip print can serve its other visible orientation.
+        alternate = replace(subject, face=1 - subject.face)
+        image = matching_image(alternate)
+        if (image is None or image.presentation is None or image.presentation.kind != FULL_CARD_KIND
+                or not apply_artwork_presentation(subject.oracle, record.presentation_face(alternate.face), image.presentation)):
+            return _private({"png": None})
+        card["artwork_kind"] = FULL_CARD_KIND
+    elif image is None:
+        return _private({"png": None})
+    elif image.presentation and not apply_artwork_presentation(record.oracle_id, card, image.presentation):
+        return _private({"png": None})
+    if image.png is None:
+        return _private({"asset": image.cache_key, "png": None})
+    if preview:
+        pixels = await run_in_threadpool(artwork_pixels, image.png, True,
+                                         width=488 if preview_width == 488 else 976)
+        try:
+            current = await actor.artwork_subject(reference, face, seat)
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(404, "The requested match is unavailable.") from exc
+        if member(runtime, game_id, owner) != membership:
+            raise HTTPException(403, "Game membership changed during the artwork request.")
+        if current != subject or (policy is not None and policy.holds(owner, membership)):
+            return _private({"png": None})
+    else:
+        pixels = artwork_pixels(image.png, False)
+    result = {"asset": image.cache_key, **pixels, "card": card}
+    if image.frame is not None:
+        result["frame"] = image.frame.payload()
+    if image.crop is not None:
+        result["crop"] = image.crop.payload()
+    return _private(result)
+
+
 def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
     router = APIRouter(prefix="/api/v1/games/{game_id}/artwork")
     store = MatchArtworkStore(storage)
@@ -50,26 +184,22 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
 
     def submitted(runtime: MatchArtworkRuntime, game: str, guest: str) -> tuple[str, ArtworkDeck]:
         try:
-            seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest, prefer_saved_source=True)
+            seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
-        return seat, ArtworkDeck.from_deck(guest, deck_id, deck)
-
-    def owner_deck(runtime: MatchArtworkRuntime, game: str, guest: str) -> ArtworkDeck | None:
-        try:
-            _, deck_id, deck = runtime.store.game_submitted_deck(game, guest, prefer_saved_source=True)
-        except (StoreForbidden, StoreNotFound):
-            return None
-        return ArtworkDeck.from_deck(guest, deck_id, deck)
+        attached = match_artwork_decks(runtime.store, game).get(seat)
+        return seat, attached or ArtworkDeck.from_deck(guest, deck_id, deck)
 
     def artwork_status(runtime: MatchArtworkRuntime, game: str, guest: str, membership: dict) -> dict:
         result = store.status(game)
+        decks = match_artwork_decks(runtime.store, game)
+        revisions = store.selected_revisions(game, decks)
+        if version := saved_artwork_version(revisions):
+            result.update(active=True, saved_version=version, approved_seats=sorted(revisions))
         if version := public_artwork_version(runtime.store):
             result.update(active=True, public_version=version)
-        if not membership["spectator"] and (deck := owner_deck(runtime, game, guest)):
-            preference = store.own_preference(game, membership["seat"], deck)
-            if not preference["original"] and (revision := preference["default_revision"]):
-                result.update(active=True, owner_revision=revision)
+        if not membership["spectator"] and (revision := revisions.get(membership["seat"])):
+            result.update(owner_revision=revision)
         return result
 
     @router.get("/status")
@@ -93,6 +223,15 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             choices.append(option)
         return _private({"choices": choices, "selected": store.current(game_id, seat),
                          **store.own_preference(game_id, seat, attached)})
+
+    @router.get("/preload")
+    def preload(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
+        owner = guest["guest_id"]
+        membership = member(runtime, game_id, owner)
+        policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
+        if policy is not None and policy.holds(owner, membership):
+            return _private({"version": None, "faces": [], "originals": []})
+        return _match_preload(runtime, store, game_id, owner)
 
     @router.put("/selection", dependencies=[Depends(_csrf)])
     def select(game_id: _ID, choice: ArtworkChoice, guest: dict = Depends(_guest),
@@ -118,74 +257,10 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         runtime: MatchArtworkRuntime = Depends(_runtime),
         known: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None,
         preview: bool = False,
+        preview_width: Annotated[int, Query(ge=488, le=976)] = 976,
     ):
-        owner = guest["guest_id"]
-        membership = member(runtime, game_id, owner)
-        policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
-        if policy is not None and policy.holds(owner, membership):
-            return _private({"png": None})
-        seat = membership["seat"] if not membership["spectator"] else None
-        own_deck = owner_deck(runtime, game_id, owner) if seat is not None else None
-        try:
-            actor = await runtime.actor(game_id)
-            subject = await actor.artwork_subject(reference, face, seat)
-        except (KeyError, ValueError) as exc:
-            raise HTTPException(404, "The requested match is unavailable.") from exc
-        if member(runtime, game_id, owner) != membership:
-            raise HTTPException(403, "Game membership changed during the artwork request.")
-        if subject is None:
-            return _private({"png": None})
-        cards = actor.service.session.card_db
-
-        def matching_image(visible_subject):
-            image = store.public_image(
-                game_id, visible_subject, known, own_deck=own_deck if seat == subject.seat else None,
-            )
-            if image is None and visible_subject.public:
-                shared = published_match_revision(
-                    runtime.store, cards, game_id, visible_subject.seat, visible_subject.oracle, visible_subject.face,
-                )
-                if shared:
-                    image = store.public_image(game_id, visible_subject, known, shared_revision=shared)
-            return image
-
-        try:
-            record = cards.by_oracle_id(subject.oracle)
-            card = record.presentation_face(subject.face)
-        except (KeyError, IndexError):
-            return _private({"png": None})
-        image = matching_image(subject)
-        if image is None and record.layout == "flip" and len(record.faces) == 2:
-            # A verified complete flip print can serve its other visible orientation.
-            alternate = replace(subject, face=1 - subject.face)
-            image = matching_image(alternate)
-            if (image is None or image.presentation is None or image.presentation.kind != FULL_CARD_KIND
-                    or not apply_artwork_presentation(subject.oracle, record.presentation_face(alternate.face), image.presentation)):
-                return _private({"png": None})
-            card["artwork_kind"] = FULL_CARD_KIND
-        elif image is None:
-            return _private({"png": None})
-        elif image.presentation and not apply_artwork_presentation(subject.oracle, card, image.presentation):
-            return _private({"png": None})
-        if image.png is None:
-            return _private({"asset": image.cache_key, "png": None})
-        if preview:
-            pixels = await run_in_threadpool(artwork_pixels, image.png, True)
-            try:
-                current = await actor.artwork_subject(reference, face, seat)
-            except (KeyError, ValueError) as exc:
-                raise HTTPException(404, "The requested match is unavailable.") from exc
-            if member(runtime, game_id, owner) != membership:
-                raise HTTPException(403, "Game membership changed during the artwork request.")
-            if current != subject or (policy is not None and policy.holds(owner, membership)):
-                return _private({"png": None})
-        else:
-            pixels = artwork_pixels(image.png, False)
-        result = {"asset": image.cache_key, **pixels, "card": card}
-        if image.frame is not None:
-            result["frame"] = image.frame.payload()
-        if image.crop is not None:
-            result["crop"] = image.crop.payload()
-        return _private(result)
+        return await _match_artwork_image(
+            store, runtime, member, game_id, guest["guest_id"], reference, face, known, preview, preview_width,
+        )
 
     app.include_router(router)

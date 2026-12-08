@@ -3,6 +3,7 @@ from __future__ import annotations
 """Imperative CR 502 shell over the immutable participation planner."""
 
 from typing import Any, Mapping, Protocol, Sequence
+from .zone_trigger_processing import ordered_trigger_source_method
 
 from .model import CardInstance, StackItem
 from .day_night import apply_untap_day_night_transition
@@ -146,6 +147,7 @@ def coordinate_untap_step(
     commit_untap_step(host, plan, waiting_triggers, selected_optional_ids=())
 
 
+@ordered_trigger_source_method
 def commit_untap_step(
     host: UntapStepCoordinationHost, plan: Any, waiting_triggers: Sequence[StackItem],
     *, selected_optional_ids: Sequence[str], selected_limit_ids: Sequence[str] = (),

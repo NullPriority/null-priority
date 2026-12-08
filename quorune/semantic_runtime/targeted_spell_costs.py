@@ -1,5 +1,5 @@
 from __future__ import annotations
-from ..characteristic_read_frames import read_characteristic_field
+from ..characteristic_read_frames import memoized_characteristic_read, read_characteristic_field
 
 """Captured battlefield taxes and selected-face intrinsic cost reductions."""
 
@@ -59,14 +59,23 @@ def _self_targeted_reduction_sources(host,caster,card,spell_program):
 
 
 def targeted_spell_cost_sources(host,caster,*,card=None,spell_program=None):
+    registry = host.semantics
+    by_handler = getattr(registry, "programs_for_handler", None)
+    indexed = None
+    if callable(by_handler) and not getattr(registry, "runtime_handler_compatibility_enabled", True):
+        indexed = frozenset(program.oracle_id for program in by_handler(TARGETED_SPELL_COST_HANDLER)
+                            if program.active_zone == "battlefield" and program.event == TARGETED_SPELL_COST_EVENT)
     from .self_entry_counters import program_static_component_is_applicable
     sources=[];handler=TargetedSpellCostHandler()
     battlefield=tuple(sorted((card for card in host._semantic_event_sources(zones={'battlefield'})
         if not card.phased_out and card.controller in host.active_seats),key=lambda card:card.ref))
     for source in battlefield:
+        oracle_id = copiable_oracle_id(source)
+        if indexed is not None and oracle_id not in indexed:
+            continue
         record=host.card_record(source)
         if record is None:continue
-        for program in host.semantics.runtime_handler_programs_for_oracle(copiable_oracle_id(source),active_zone='battlefield',event=TARGETED_SPELL_COST_EVENT):
+        for program in host.semantics.runtime_handler_programs_for_oracle(oracle_id,active_zone='battlefield',event=TARGETED_SPELL_COST_EVENT):
             if (not host.semantic_program_is_current_trusted(program) or not program_matches_face(record,program,source)
                     or program.provenance.get('granted_only')
                     or not program_static_component_is_applicable(host,program,source)):continue
@@ -93,8 +102,16 @@ def targeted_spell_cost_sources(host,caster,*,card=None,spell_program=None):
                     if card.controller==source.controller and card.is_commander
                     and 'creature' in host._type_parts(str(read_characteristic_field(host, card, 'type_line') or ''))[0])
                 sources.append(TargetedSpellCostSource(source.ref,source.logical_object_id,source.controller,f'{source.logical_object_id}:{program.key}:{index}',spec,refs))
+    from ..rules.casting.source_placement import _CastAffordabilityHost
     from ..rules.granted_static_costs import granted_static_cost_sources
-    sources.extend(granted_static_cost_sources(host,caster,battlefield))
+
+    # A cast affordability adapter retains the live battlefield reads on its
+    # original engine. Use that frame for cast-independent grant discovery.
+    grant_host = host.original if type(host) is _CastAffordabilityHost else host
+    sources.extend(memoized_characteristic_read(
+        grant_host, ("granted-target-cost-sources", caster),
+        lambda: granted_static_cost_sources(grant_host, caster, battlefield), immutable=True,
+    ))
     if card is not None:sources.extend(_self_targeted_reduction_sources(host,caster,card,spell_program))
     return tuple(sources)
 

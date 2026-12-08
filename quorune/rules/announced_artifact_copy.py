@@ -7,6 +7,73 @@ from collections.abc import Mapping
 from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from ..replacement.immutable import thaw_value
+from ..native_rules import native
+
+
+PAID_GRAVEYARD_COPY_FIELD = "paid_graveyard_artifact_copy"
+PAID_GRAVEYARD_COPY_TEMPLATE = "paid-graveyard-artifact-copy-v1"
+PAID_GRAVEYARD_COPY_DEPENDENCIES = (
+    ANNOUNCED_ACTIVATION_X_CAPABILITY, "activation.selected_zone_change.fixed",
+    "token.creation.fixed_copy", "zone.change.destination_replacement",
+)
+
+
+def paid_graveyard_copy_choice():
+    from ..activation_cost_choice import CostChoice
+    from ..additional_cost_vocabulary import EXILE_ONE_FROM_GRAVEYARD_COST
+    from ..object_predicate import ObjectQuerySpec
+    from ..replacement.immutable import FrozenMap
+
+    query = ObjectQuerySpec(zones=("graveyard",), owner="$actor", types_all=("artifact",), known_to_actor=True)
+    return CostChoice(EXILE_ONE_FROM_GRAVEYARD_COST, zone="graveyard", predicate=FrozenMap(query.to_dict()))
+
+
+def paid_graveyard_copy_ability(ability):
+    return (native.is_graveyard_artifact_copy_price(ability.cost_text)
+            and native.is_paid_graveyard_artifact_copy_result(ability.effect_text)
+            and ability.announced_x_symbols == 1 and ability.tap_source and ability.sorcery_speed
+            and ability.choices == (paid_graveyard_copy_choice(),)
+            and ability.zones == ("battlefield",) and not ability.activation_conditions
+            and ability.target_schema is None)
+
+
+def paid_graveyard_copy_effect():
+    return {"op": "create_token", "controller": "$controller", "quantity": 2, PAID_GRAVEYARD_COPY_FIELD: 1}
+
+
+def paid_graveyard_copy_program_dependencies(program):
+    if not any(PAID_GRAVEYARD_COPY_FIELD in effect for effect in program.effects):
+        return ()
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if (program.event != "activate" or program.active_zone != "battlefield" or program.target_schema is not None
+            or tuple(map(thaw_value, program.effects)) != (paid_graveyard_copy_effect(),)
+            or len(abilities) != 1 or not paid_graveyard_copy_ability(abilities[0])):
+        raise ValueError("The copy tokens require the registered sorcery-speed graveyard cost")
+    return PAID_GRAVEYARD_COPY_DEPENDENCIES
+
+
+def create_paid_graveyard_artifact_copies(host, effect, *, actor, reason):
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..errors import GameRuleError
+
+    source = ResolutionEffectSource.from_effect(effect)
+    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if (item is None or item.controller != actor or not item.context.get("currently_resolving")
+            or item.kind not in {"activated_ability", "activated_ability_copy"} or program is None
+            or not host.semantic_program_is_current_trusted(program)
+            or not paid_graveyard_copy_program_dependencies(program)
+            or type(effect.get(PAID_GRAVEYARD_COPY_FIELD)) is not int or effect[PAID_GRAVEYARD_COPY_FIELD] != 1
+            or effect.get("quantity") != 2 or effect.get("controller") != actor):
+        raise GameRuleError("Copy tokens require their original paid graveyard activation")
+    receipt = item.context.get(PAID_GRAVEYARD_COPY_FIELD)
+    if not isinstance(receipt, Mapping) or set(receipt) != {"object_id", "ref", "snapshot"}:
+        raise GameRuleError("The activation is missing its paid artifact snapshot")
+    return host.create_token(actor, name="", quantity=2, copy_of=receipt["ref"],
+        copy_snapshot=receipt["snapshot"], copy_source_zone="graveyard", reason=reason,
+        replacement_selections=tuple(effect.get("_replacement_selections", ())))
 
 
 ANNOUNCED_ARTIFACT_COPY_VERSION = "announced_artifact_copy_version"

@@ -313,7 +313,15 @@ fn native_player_turn_life_sum(player: &str, rows: Vec<(String, i64)>) -> Option
     Some(sum)
 }
 
+#[pyfunction]
+fn is_prior_spell_cast_surcharge(text: &str) -> bool {
+    text.eq_ignore_ascii_case(
+        "Each spell a player casts costs {1} more to cast for each other spell that player has cast this turn.",
+    )
+}
+
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(is_prior_spell_cast_surcharge, module)?)?;
     module.add_function(wrap_pyfunction!(native_blocking_requirement_wire, module)?)?;
     module.add_function(wrap_pyfunction!(native_hybrid_combat_child, module)?)?;
     module.add_function(wrap_pyfunction!(native_fight_or_block_draw_text, module)?)?;

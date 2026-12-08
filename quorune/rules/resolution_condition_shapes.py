@@ -288,6 +288,26 @@ def resolution_condition_node_capabilities(
     mechanic_ids: Iterable[str],
     cost_schema: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
+    if effects and "end_step_reward_counter_threshold" in effects[-1]:
+        from ..native_rules import native
+        from ..replacement.immutable import thaw_value
+
+        if target_schema is not None or cost_schema is not None or thaw_value(tuple(effects)) != thaw_value(
+            native.end_step_counter_reward_effects()
+        ):
+            return ()
+        dependencies = resolution_condition_node_capabilities(
+            effects=effects[:-1], target_schema=None, mechanic_ids=set(mechanic_ids) - {"cr-701-transform"},
+        )
+        from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        token_dependencies = fixed_token_creation_node_capabilities(
+            effects=effects[1]["otherwise_effects"], target_schema=None,
+            mechanic_ids=set(effects[1]["otherwise_mechanic_ids"]),
+        )
+        return tuple(sorted({*dependencies, *token_dependencies, "permanent.transform.face_change"})) if (
+            dependencies and token_dependencies
+        ) else ()
     from .ordered_upkeep_power_results import is_ordered_upkeep_power_sequence, ordered_upkeep_power_capabilities
 
     if is_ordered_upkeep_power_sequence(effects):
@@ -617,6 +637,19 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
 
 
 def bound_resolution_condition_runtime_dependencies(program):
+    if program.effects and "end_step_reward_counter_threshold" in program.effects[-1]:
+        from .event_optional_draw_shapes import controller_end_step_condition
+        from ..replacement.immutable import FrozenMap
+
+        dependencies = resolution_condition_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema,
+            mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+        )
+        if (not dependencies or (program.event, program.active_zone) != ("step.begin", "battlefield")
+                or program.handlers or program.trigger_limit is not None
+                or FrozenMap(program.event_condition or {}) != FrozenMap(controller_end_step_condition())):
+            raise ValueError("Counter reward requires its original controller's end step")
+        return dependencies
     from .ordered_upkeep_power_results import ordered_upkeep_power_program_dependencies
 
     if ordered_upkeep := ordered_upkeep_power_program_dependencies(program):

@@ -35,10 +35,14 @@ def prospective_cost_condition_view(host,seat,source):
     spell=replace(source,owner=actual.owner,controller=seat,zone='stack')
     players={}
     for player_seat,player in host.state.players.items():
-        if actual.zone=='stack':players[player_seat]=player;continue
-        zones={zone:[oid for oid in ids if oid!=source.object_id] for zone,ids in player.zones.items()}
-        if player_seat==actual.owner and 'stack' in zones:zones['stack'].append(source.object_id)
-        players[player_seat]=replace(player,zones=zones)
+        if actual.zone == "stack":
+            players[player_seat] = player
+            continue
+        changed = {zone: [oid for oid in ids if oid != source.object_id]
+                   for zone, ids in player.zones.items() if source.object_id in ids}
+        if player_seat == actual.owner and "stack" in player.zones:
+            changed["stack"] = [*changed.get("stack", player.zones["stack"]), source.object_id]
+        players[player_seat] = replace(player, zones={**player.zones, **changed}) if changed else player
     from ...turn_history import prospective_cast_history
     state = _CastConditionStateView(
         host.state,

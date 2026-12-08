@@ -92,6 +92,7 @@ class ManaMode:
     artifact_hand_mana: str | None = None
     double_unspent: bool = False
     devotion_color: str | None = None
+    land_mana_replacement_providers: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.double_unspent) is not bool or self.double_unspent and (
@@ -138,13 +139,19 @@ class ManaMode:
     def production_output(self, departed: frozenset[str] = frozenset()) -> dict[str, int]:
         from math import prod
 
-        factor = prod(value for provider, value in self.tap_mana_multipliers if provider not in departed)
+        factors = tuple(value for provider, value in self.tap_mana_multipliers if provider not in departed)
+        active_replacements = sum(provider not in departed for provider in self.land_mana_replacement_providers)
+        if active_replacements:
+            from .mana_ability_runtime import land_mana_outputs
+
+            return max(land_mana_outputs(self.bundle, factors, active_replacements), key=lambda output: sum(output.values()))
+        factor = prod(factors)
         return {color: amount * factor for color, amount in self.bundle.items()} if factor != 1 else self.bundle
 
     def funding_output(self, *, base_snow: bool = False, departed: frozenset[str] = frozenset(),
                        base_fundable: bool | None = None) -> tuple[dict[str, int], dict[str, int]]:
         base_fundable = self.base_fundable if base_fundable is None else base_fundable
-        if base_fundable and not (self.triggered_mana or self.tap_mana_multipliers):
+        if base_fundable and not (self.triggered_mana or self.tap_mana_multipliers or self.land_mana_replacement_providers):
             return self.bundle, self.bundle if base_snow else {}
         pool = normalize_mana_bundle(self.production_output(departed) if base_fundable else None)
         snow = dict(pool) if base_snow else normalize_mana_bundle(None)
@@ -589,7 +596,7 @@ def _unit_mana_colors(
         if len(modes) != 1:
             return None
         mode = modes[0]
-        if (mode.side_effects or mode.triggered_mana or mode.tap_mana_multipliers
+        if (mode.side_effects or mode.triggered_mana or mode.tap_mana_multipliers or mode.land_mana_replacement_providers
                 or not mode.base_fundable or mode.double_unspent or mode.devotion_color is not None):
             return None
         if any(color not in MANA_COLORS or type(amount) is not int or amount not in (0, 1)
@@ -676,6 +683,7 @@ def _native_mana_sources(grouped, starting_pool, starting_snow_pool, fixed_need,
             modes = []
             for mode in choices:
                 if (type(mode) is not ManaMode or type(mode.conditional) is not bool
+                        or mode.land_mana_replacement_providers
                         or any(type(output) is not TriggeredManaOutput for output in mode.triggered_mana)):
                     return None
                 life = mode.projected_controller_life_cost() if prefer_lower_life_cost else 0
@@ -737,9 +745,15 @@ def _select_payment_sources(
 
     suffix_capacity = [0] * (len(grouped) + 1)
     for index in range(len(grouped) - 1, -1, -1):
-        suffix_capacity[index] = suffix_capacity[index + 1] + max(
-            sum(mode.funding_output()[0].values()) for mode in grouped[index][1]
-        )
+        capacities = []
+        for mode in grouped[index][1]:
+            output, _ = mode.funding_output()
+            capacity = sum(output.values())
+            if mode.land_mana_replacement_providers:
+                uncapped = mode.production_output(frozenset(mode.land_mana_replacement_providers))
+                capacity += max(0, sum(uncapped.values()) - sum(mode.production_output().values()))
+            capacities.append(capacity)
+        suffix_capacity[index] = suffix_capacity[index + 1] + max(capacities)
     best: list[tuple[ManaSource, ManaMode]] | None = None
     best_score: tuple[int, int] | None = None
     # The remaining search only reads the pools, the source index and departed

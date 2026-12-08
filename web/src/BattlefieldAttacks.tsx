@@ -72,6 +72,7 @@ type Draft = {
   staged: Record<string, JsonValue>;
   values: ChoiceValues;
   source: string;
+  bulk?: "choose" | "staged";
 };
 
 export function useBattlefieldAttacks(
@@ -106,9 +107,29 @@ export function useBattlefieldAttacks(
   const pendingDefender = count !== Object.keys(assigned).length;
   const canPass = decision.ctx.allows_empty_attack !== false;
 
-  function stage(next: AttackAssignments, source: string) {
+  function stage(next: AttackAssignments, source: string, bulk = current.bulk) {
     setProblem(undefined);
-    setDraft({ scope, staged: next, values: attackExtras(form!, decision!.ctx, next, current.values).values, source });
+    setDraft({ scope, staged: next, values: attackExtras(form!, decision!.ctx, next, current.values).values, source, bulk });
+  }
+
+  function attackWithAll() {
+    if (!enabled || !rows.size) return;
+    stage(Object.fromEntries([...rows.keys()].map((ref) => [ref, ""])), "", "choose");
+  }
+
+  const canAssignBulk = (target: string) => Object.keys(staged).some((ref) => rows.get(ref)?.includes(target));
+  const canChooseTarget = (target: string) => enabled && (current.bulk === "choose"
+    ? canAssignBulk(target) : Boolean(rows.get(selected)?.includes(target)));
+
+  function assignTo(target: string) {
+    if (current.bulk !== "choose") {
+      assign(selected, target);
+      return;
+    }
+    if (!canChooseTarget(target)) return;
+    stage(Object.fromEntries(Object.entries(staged).map(([ref, prior]) =>
+      [ref, rows.get(ref)?.includes(target) ? target : prior],
+    )), "", "staged");
   }
 
   function choose(ref: string, keyboard = false) {
@@ -195,21 +216,24 @@ export function useBattlefieldAttacks(
     enabled,
     canPass,
     pendingDefender,
+    bulk: current.bulk,
+    attackWithAll,
+    canAttackWithAll: enabled && rows.size > 0,
     problem: problem?.scope === scope ? problem.text : "",
     extras,
     source: selected,
     isSource: (ref: string) => rows.has(ref),
     isTarget: (ref: string) => targetSet.has(ref),
-    canChooseTarget: (target: string) => enabled && Boolean(rows.get(selected)?.includes(target)),
-    highlights: (target: string) => enabled && Boolean(rows.get(dragRef || selected)?.includes(target)),
+    canChooseTarget,
+    highlights: (target: string) => dragRef ? enabled && Boolean(rows.get(dragRef)?.includes(target)) : canChooseTarget(target),
     choose,
-    assignTo: (target: string) => assign(selected, target),
+    assignTo,
     dropHandlers,
     startDrag,
     finishDrag,
     setExtra: (values: ChoiceValues) => {
       setProblem(undefined);
-      setDraft({ scope, staged, values, source: selected });
+      setDraft({ scope, staged, values, source: selected, bulk: current.bulk });
     },
     clear: () => {
       finishDrag();
@@ -235,11 +259,12 @@ export function BattlefieldAttackControls({ attack, view, labelFor, detached, on
   const stagedCard = list(record(players[attack.actor]).bf).find((card) => record(card).id === stagedSource);
   const unblockable = list(view.decision?.ctx.unblockable_attackers).includes(stagedSource);
   const traits = combatKeywords(stagedCard, view.definitions, unblockable).join(" · ");
-  const submitLabel = `Declare ${attack.count} ${attack.count === 1 ? "attacker" : "attackers"}`;
+  const submitLabel = `${attack.bulk ? "Confirm" : "Declare"} ${attack.count} ${attack.count === 1 ? "attacker" : "attackers"}`;
   return <form ref={attack.controlsRef} className="combat-decision battlefield-attack-controls" aria-label="Declare attackers"
     onSubmit={(event) => { event.preventDefault(); attack.confirm(false); }}>
     <span id={messageId} className="battlefield-attack-instruction" role="status">
-      {attack.pendingDefender ? `Choose a defender for ${labelFor(attack.source)}.`
+      {attack.pendingDefender ? attack.bulk === "choose" ? "Choose a defender for the staged creatures."
+        : `Choose a defender for ${labelFor(attack.source)}.`
         : attack.count ? `${attack.count} staged.` : "Select attackers on the battlefield."}
     </span>
     {traits && <small className="combat-keywords">{labelFor(stagedSource)} · {traits}</small>}
@@ -264,6 +289,8 @@ export function BattlefieldAttackControls({ attack, view, labelFor, detached, on
     </div>}
     {attack.problem && <p className="choice-warning" role="alert">{attack.problem}</p>}
     <div className="battlefield-attack-confirm">
+      <button type="button" className="secondary-button" disabled={!attack.canAttackWithAll}
+        onClick={attack.attackWithAll}>Attack with all creatures</button>
       {attack.count > 0 && <button type="button" className="link-button" disabled={!attack.enabled} onClick={attack.clear}>Clear</button>}
       <button type="button" className="secondary-button" disabled={!attack.enabled || !attack.canPass}
         title={attack.canPass ? undefined : "An attack is required."}

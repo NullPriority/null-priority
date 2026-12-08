@@ -22,6 +22,7 @@ from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.carddb import PrintedCardFace, build_card_database
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckEntry
+from quorune.match_artwork_subject import MatchArtworkSubject
 from scripts.build_test_database import build_fixture_database
 from server.artwork_template_management import register_artwork_template_management
 from server.deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkStore
@@ -30,6 +31,7 @@ from server.deck_artwork_queue import ArtworkRenderQueue
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
 from server.deck_workspace import _register_public_deck_routes
+from server.match_artwork_routes import register_match_artwork_routes
 from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME
 from server.store import ServerStore
 
@@ -40,6 +42,36 @@ def _png(color: bytes, width: int = 1, height: int = 1) -> bytes:
 
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress((b"\x00" + color * width) * height)) + chunk(b"IEND", b""))
+
+
+class MatchTokenArtworkTests(unittest.TestCase):
+    def test_visible_wurm_matches_deck_art_only_for_its_own_ability(self):
+        from quorune.carddb import token_art_key
+        from server.match_artwork_tokens import match_token_artwork
+
+        def token(oracle, keyword):
+            return SimpleNamespace(
+                oracle_id=oracle, layout="token", type_line="Token Artifact Creature — Wurm", power="3",
+                toughness="3", colors=(), keywords=(keyword,),
+            )
+
+        cards = {"deathtouch": token("deathtouch", "Deathtouch"), "lifelink": token("lifelink", "Lifelink")}
+        catalog = SimpleNamespace(by_oracle_id=cards.__getitem__)
+        game = SimpleNamespace(saved_deck=lambda *_: SimpleNamespace(entries=()))
+        artwork = SimpleNamespace(
+            selected_revisions=lambda *_: {"A": "approved"},
+            preload_faces=lambda *_: [{"oracle": oracle, "face": 0} for oracle in cards],
+        )
+        deck = SimpleNamespace(owner="owner", deck_id="deck")
+        key = token_art_key("Artifact Creature — Wurm", 3, 3, (), ("lifelink",))
+        subject = MatchArtworkSubject("A", "custom-token:wurm", 0, token_key=key)
+        seen = []
+        result = match_token_artwork(game, artwork, catalog, "game", subject, deck,
+                                     lambda candidate: seen.append(candidate.oracle) or "approved-pixels")
+        self.assertEqual((cards["lifelink"], "approved-pixels"), result)
+        self.assertEqual(["lifelink"], seen)
+        self.assertIsNone(match_token_artwork(game, artwork, catalog, "game", subject, None,
+                                            lambda _: self.fail("Unbound seat artwork lookup")))
 
 
 class ArtworkPrintTrimTests(unittest.TestCase):
@@ -212,6 +244,8 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.private = f"/api/v1/me/decks/{self.id}/artwork"
         self.public = f"/api/v1/public/decks/{self.id}/artwork"
         self.digest = ArtworkDeck.from_deck(self.owner_id, self.id, self.deck).digest
+        self.app = app
+        self.artwork_store_path = root / "deck-artwork.sqlite3"
 
     def _save(self, owner, deck, *, previous=None, public=None, artwork=None):
         return self.store.save_library_deck(owner, deck, fingerprint=deck_list_fingerprint(deck),
@@ -248,6 +282,58 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "private, no-store")
         self.assertEqual(set(response.json()), {"faces"})
         return response.json()["faces"]
+
+    def test_match_reads_and_preloads_latest_approved_artwork_from_the_saved_deck(self):
+        register_match_artwork_routes(self.app, self.artwork_store_path)
+        first_png = _png(b"\x01\x02\x03")
+        oracle, candidate = self._candidate("Forest", first_png, approved=True)
+        revision = self._revision("First approved art", candidate)
+        self._write("PUT", "/selection", revision=revision).raise_for_status()
+        room, invite = self.store.create_room(self.owner_id, seed=42, player_count=2)
+        room_id = room["room_id"]
+        self.store.join_room(self.visitor_id, invite_code=invite, seat="B")
+        frozen = DeckDefinition("Frozen seat", self.deck.entries, self.deck.commanders)
+        self.store.save_deck(self.owner_id, room_id, frozen, fingerprint=deck_list_fingerprint(frozen),
+                             preflight={}, saved_source_id=self.id)
+        game = "a" * 32
+        with self.store._connection(write=True) as db:
+            db.execute("""INSERT INTO games(game_id, room_id, status, record_path, state_revision, created_at, updated_at)
+                          VALUES (?, ?, 'active', 'record.json', 1, '2026-12-08', '2026-12-08')""", (game, room_id))
+
+        def subject(reference, face, seat):
+            if reference == "hand" and seat != "A":
+                return None
+            return MatchArtworkSubject("A", oracle, face, public=reference != "hand")
+
+        self.app.state.runtime.actor = AsyncMock(return_value=SimpleNamespace(
+            service=SimpleNamespace(session=SimpleNamespace(card_db=self.catalog)), artwork_subject=AsyncMock(side_effect=subject),
+        ))
+        path = f"/api/v1/games/{game}/artwork"
+
+        def image(client, reference="hand", **params):
+            return client.get(path + "/image", params={"reference": reference, "face": 0, **params}).raise_for_status().json()
+
+        self.assertEqual(first_png, base64.b64decode(image(self.owner)["png"]))
+        self.assertEqual(first_png, base64.b64decode(image(self.visitor, "battlefield")["png"]))
+        self.assertIsNone(image(self.visitor)["png"])
+        status = self.owner.get(path + "/status").raise_for_status().json()
+        manifest = self.owner.get(path + "/preload").raise_for_status().json()
+        self.assertEqual(status["saved_version"], manifest["version"])
+        self.assertEqual(["A"], status["approved_seats"])
+        self.assertEqual(3, len(manifest["originals"]))
+        self.assertFalse(any(oracle[:8] in path for path in manifest["originals"]))
+        [preview] = manifest["faces"]
+        self.assertEqual(oracle, preview["oracle"])
+        self.assertIn(revision, preview["path"])
+        self.assertEqual(image(self.owner, known=preview["asset"]), {"asset": preview["asset"], "png": None})
+        self.assertEqual([], self.visitor.get(path + "/preload").raise_for_status().json()["faces"])
+
+        replacement = _png(b"\x04\x05\x06")
+        _, candidate = self._candidate("Forest", replacement, approved=True)
+        revision = self._revision("Replacement approved art", candidate)
+        self._write("PUT", "/selection", revision=revision).raise_for_status()
+        self.assertNotEqual(status["saved_version"], self.owner.get(path + "/status").raise_for_status().json()["saved_version"])
+        self.assertEqual(replacement, base64.b64decode(image(self.owner, known=preview["asset"])["png"]))
 
     def test_one_copy_can_use_distinct_artwork_without_replacing_default_or_other_copies(self):
         oracle, default = self._candidate("Forest", _png(b"\x01\x02\x03"), approved=True)

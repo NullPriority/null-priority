@@ -52,6 +52,14 @@ def has_controlled_land_return_x_price(ability):
 
 
 def validate_activation_x_selected_cost(ability):
+    from .native_rules import native
+
+    if native.is_graveyard_artifact_copy_price(ability.cost_text):
+        from .rules.announced_artifact_copy import paid_graveyard_copy_ability
+
+        if not paid_graveyard_copy_ability(ability):
+            raise ValueError("The announced graveyard exile requires its exact cost and token result")
+        return
     if ability.cost_text == CONTROLLED_LAND_RETURN_X_COST:
         if not has_controlled_land_return_x_price(ability):
             raise ValueError("Activation X requires its exact controlled land return")
@@ -63,6 +71,10 @@ def validate_activation_x_selected_cost(ability):
 def activation_x_symbols(cost_text: str, *, allow_source_sacrifice: bool = False,
         allow_fixed_discard: bool = False, allow_source_discard: bool = False,
         allow_controlled_land_return: bool = False) -> int | None:
+    from .native_rules import native
+
+    if native.is_graveyard_artifact_copy_price(cost_text):
+        return 1
     if allow_controlled_land_return and cost_text == CONTROLLED_LAND_RETURN_X_COST:
         return 1
     if allow_source_discard:

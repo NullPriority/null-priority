@@ -460,9 +460,10 @@ class LibrarySearchRuleSpec:
     top_count:int|None=None
 
     def __post_init__(self):
-        if (self.mode not in {'prohibit','top','control_opponent','exile_opponent_found'}
+        if (self.mode not in {'prohibit','top','prohibit_controller_effect','control_opponent','exile_opponent_found'}
                 or self.player_scope not in {'all','opponents'}
-                or self.mode in {'control_opponent','exile_opponent_found'} and self.player_scope != 'opponents'):
+                or self.mode in {'prohibit_controller_effect','control_opponent','exile_opponent_found'}
+                and self.player_scope != 'opponents'):
             raise ValueError('Library search rule mode or player scope is unsupported')
         if self.mode=='top':
             if type(self.top_count) is not int or self.top_count<1:raise ValueError('Library search window must be a positive fixed integer')

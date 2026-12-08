@@ -57,6 +57,20 @@ def fixed_loyalty_discard_round_result(ability, text, *, public_timing):
 
 
 def _copy_activation_result(ability, *, source_name, text, public_timing):
+    from ..native_rules import native
+    from ..rules.linked_graveyard_mana import linked_graveyard_count_effect, linked_graveyard_count_schema
+
+    if (public_timing is None and ability.zones == ("battlefield",)
+            and native.is_linked_graveyard_count_producer(ability.cost_text, ability.effect_text)):
+        return ("linked-graveyard-exile-activation-v1", (linked_graveyard_count_effect(),),
+                linked_graveyard_count_schema(),
+                ("exile", "fixed-public-zone-move", "cr-115-targets", "fixed-homogeneous-target-set"))
+    from ..rules.announced_artifact_copy import (
+        PAID_GRAVEYARD_COPY_TEMPLATE, paid_graveyard_copy_ability, paid_graveyard_copy_effect,
+    )
+
+    if paid_graveyard_copy_ability(ability):
+        return PAID_GRAVEYARD_COPY_TEMPLATE, (paid_graveyard_copy_effect(),), None, ("fixed-token-copy",)
     from .graveyard_exile_copy import graveyard_exile_self_copy_template
     from .land_self_copy import land_self_copy_template
     from .persistent_public_copy import controlled_artifact_copy_activation_template

@@ -132,7 +132,10 @@ def synchronize_day_night(
     if type(reason) is not str or not reason:
         raise DayNightError("Day/night synchronization requires a reason")
     bounds = _bound_permanents(host)
-    designation = _target_designation(host.state.day_night, _bound_ability_presence(host,bounds))
+    current = host.state.day_night
+    # Inherited abilities can establish the designation. Once established,
+    # only the physical bound faces need to be kept in sync.
+    designation = _target_designation(current, _bound_ability_presence(host, bounds) if current is None else bounds)
     if designation is None:
         return None, ()
     _commit_designation(host, designation, reason=reason)

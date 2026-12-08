@@ -98,6 +98,20 @@ class PriorityWindowScheduleTests(unittest.TestCase):
 
 
 class GamePerformanceSamplerTests(unittest.TestCase):
+    def test_deep_work_samples_keep_the_entry_and_busy_leaf(self):
+        from quorune.game_performance import _MAX_DEPTH, _stack
+
+        boundary = SimpleNamespace()
+        frame = boundary
+        for depth in range(_MAX_DEPTH * 2):
+            frame = SimpleNamespace(f_code=f"quorune.fixture:call_{depth}:1", f_back=frame)
+        with patch("quorune.game_performance._label", side_effect=lambda label: label):
+            frames = _stack(frame, boundary)
+        self.assertEqual(_MAX_DEPTH, len(frames))
+        self.assertEqual("quorune.fixture:call_0:1", frames[0])
+        self.assertEqual(f"quorune.fixture:call_{_MAX_DEPTH * 2 - 1}:1", frames[-1])
+        self.assertIn("[intermediate frames omitted]", frames)
+
     def test_profiles_exact_nested_wait_and_samples_only_code_labels(self):
         from time import perf_counter
 

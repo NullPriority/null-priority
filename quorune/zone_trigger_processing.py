@@ -4,10 +4,12 @@ from .death_history_names import occurrence_death_name_fields
 import copy
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from .characteristic_read_frames import characteristic_read_method
+from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
 from .model import CardInstance, StackItem
 from .discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_EVENT, OPPONENT_SOURCE_DISCARD_EVENT, opponent_discard_origin
 from .creature_power_damage_model import OCCURRENCE_POWER_DAMAGE_CONTEXT
@@ -141,6 +143,24 @@ def build_zone_change_occurrence(
     )
 
 
+def capture_batch_occurrences(owner, snapshots, prepared, kinds, reason, discard_effect_origin, committed_reveals):
+    from .zone_transition_journal import committed_discard_was_revealed
+
+    with characteristic_read_frame(owner.host):
+        return tuple(owner._zone_change_occurrence(
+            card,
+            departure=departure,
+            destination=card.zone,
+            reason=reason,
+            transition_kind=kinds.get(card.object_id, ZoneTransitionKind.ORDINARY),
+            read_ahead_chapter=prepared[card.object_id].read_ahead_chapter,
+            discard_effect_origin=discard_effect_origin if kinds.get(card.object_id) is ZoneTransitionKind.DISCARD else None,
+            discard_was_revealed=committed_discard_was_revealed(
+                committed_reveals, object_id=card.object_id, departure=departure, transition_kind=kinds.get(card.object_id),
+            ),
+        ) for card, departure in snapshots)
+
+
 def semantic_event_sources(
     cards: Iterable[CardInstance],
     *,
@@ -158,10 +178,44 @@ def semantic_event_sources(
     ]
 
 
+_ORDERED_DEPARTURE_ROSTER = ContextVar("ordered_departure_trigger_roster", default=None)
+_LIVE_EVENT_ROSTER = ContextVar("live_event_trigger_roster", default=None)
+
+
+@contextmanager
+def ordered_trigger_source_reads(host):
+    """Retain ordering only while consecutive occurrences share the same live roster."""
+    existing = _LIVE_EVENT_ROSTER.get()
+    if existing is not None and existing[0] is host:
+        yield
+        return
+    token = _LIVE_EVENT_ROSTER.set((host, {}))
+    try:
+        yield
+    finally:
+        _LIVE_EVENT_ROSTER.reset(token)
+
+
+def ordered_trigger_source_method(owner):
+    from functools import wraps
+
+    @wraps(owner)
+    def ordered(host, *args, **kwargs):
+        with ordered_trigger_source_reads(host):
+            return owner(host, *args, **kwargs)
+    return ordered
+
+
+
 def order_observing_trigger_sources(host, sources, source_zones):
     """Order the represented source snapshots that were present for this occurrence."""
     from .phasing_model import PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION
 
+    retained = _ORDERED_DEPARTURE_ROSTER.get()
+    if retained is not None:
+        owner, roster, ordered = retained
+        if host is owner and sources is roster.sources and source_zones == roster.source_zones:
+            return ordered
     candidates = sources if sources is not None else host._semantic_event_sources()
     zones = source_zones or {}
     if getattr(host.state, "phasing_lifecycle_version", None) == PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION:
@@ -169,7 +223,22 @@ def order_observing_trigger_sources(host, sources, source_zones):
             source for source in candidates
             if zones.get(source.object_id, source.zone) != "battlefield" or not source.phased_out
         ]
-    return sorted(candidates, key=lambda source: (source.zone_timestamp, source.object_id, source.logical_object_id))
+    live = _LIVE_EVENT_ROSTER.get()
+    if live is None or host is not live[0]:
+        return sorted(candidates, key=_observing_source_order)
+    if not isinstance(candidates, (list, tuple)):
+        candidates = tuple(candidates)
+    mode = sources is None, source_zones is None
+    signature = tuple((id(source), source.zone_timestamp, source.zone_change_counter) for source in candidates)
+    stored = live[1].get(mode)
+    if stored is None or stored[0] != signature:
+        stored = signature, tuple(sorted(candidates, key=_observing_source_order))
+        live[1][mode] = stored
+    return stored[1]
+
+
+def _observing_source_order(source):
+    return source.zone_timestamp, source.object_id, source.logical_object_id
 
 
 def plain_hand_card_has_no_trigger_program(host, source) -> bool:
@@ -220,6 +289,7 @@ def capture_departure_trigger_sources(
 def capture_zone_trigger_snapshot(
     host: ZoneTriggerProcessingHost,
     candidates: Iterable[CardInstance],
+    *, capture_lki: bool = True,
 ) -> DepartureTriggerSnapshot:
     """Detach the sources with one consistent pre-move characteristic read."""
 
@@ -230,7 +300,7 @@ def capture_zone_trigger_snapshot(
         source_characteristics={
             source.object_id: _damage_source_characteristics(host, source)
             for source in sources
-        },
+        } if capture_lki else {},
     )
 
 
@@ -242,6 +312,14 @@ def _has_graveyard_departure_lookback(host):
 
 def _has_owned_zone_exile_subscriber(host):
     return event_has_capability_subscriber(host, OWNED_ZONE_EXILE_EVENT, OWNED_ZONE_EXILE_CAPABILITY)
+
+
+def batch_needs_departure_observer_facts(host, changes) -> bool:
+    origins = {host.state.cards[object_id].zone for object_id, _ in changes}
+    return bool(origins.intersection(("battlefield", "stack"))) or (
+        "graveyard" in origins
+        and (_has_graveyard_departure_lookback(host) or _has_owned_zone_exile_subscriber(host))
+    )
 
 
 def _dispatch_graveyard_departure_lookback(host, occurrence, context, departure, pending):
@@ -278,8 +356,26 @@ def dispatch_committed_batch_zone_events(host, snapshots, occurrences, *, trigge
     """Dispatch each committed batch member against its sealed departure inputs."""
     from .rules.unpaid_creature_entry import capture_batch
 
-    with capture_batch(host, occurrences):
-        _dispatch_batch_zone_members(host, snapshots, occurrences, trigger_batch=trigger_batch)
+    retained = None
+    if snapshots:
+        roster = snapshots[0][1].trigger_sources
+        retained = host, roster, order_observing_trigger_sources(host, roster.sources, roster.source_zones)
+    token = _ORDERED_DEPARTURE_ROSTER.set(retained)
+    try:
+        share_post_move_reads = all(
+            (occurrence.origin, occurrence.destination) in {("library", "graveyard"), ("graveyard", "exile")}
+            and occurrence.transition_kind is ZoneTransitionKind.ORDINARY
+            and occurrence.composition is None
+            for occurrence in occurrences
+        )
+        with (
+            characteristic_read_frame(host) if share_post_move_reads else nullcontext(),
+            ordered_trigger_source_reads(host),
+            capture_batch(host, occurrences),
+        ):
+            _dispatch_batch_zone_members(host, snapshots, occurrences, trigger_batch=trigger_batch)
+    finally:
+        _ORDERED_DEPARTURE_ROSTER.reset(token)
     dispatch_committed_discard_groups(host, occurrences, trigger_batch=trigger_batch)
     from .rules.library_creature_arrival import dispatch_grouped_library_arrivals, dispatch_grouped_owned_land_arrivals
 
@@ -539,7 +635,12 @@ def record_zone_change_history(
         types=set(sealed_public_characteristic_facts(occurrence.current_characteristics)['types']) if history.graveyard_type_history_version==1 else set()
         host._record_turn_history('card_arrived_graveyard',actor=occurrence.owner,
             object_incarnation=occurrence.current_logical_object_id,types=types,origin=occurrence.origin)
-    normalized = tuple(events or normalized_zone_trigger_events(occurrence))
+    if occurrence.origin == "battlefield" or occurrence.destination == "battlefield":
+        normalized = normalized_zone_trigger_events(occurrence) if events is None else events
+    else:
+        # Graveyard entry, exile arrival, and discard history use the sealed
+        # movement directly. Only battlefield history consumes trigger facts.
+        normalized = ()
     if getattr(history, "permanent_death_history_version", None) == 1:
         for event in normalized:
             if event.kind == "permanent.graveyard":

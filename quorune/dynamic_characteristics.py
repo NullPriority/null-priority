@@ -123,6 +123,11 @@ def query_characteristic_count(
     _maximum_layer: Layer | None = Layer.COLOR,
 ) -> int:
     """Resolve a public quantity, using layer 5 unless a full view is requested."""
+    if quantity.scope is CharacteristicQuantityScope.LINKED_GRAVEYARD_CHARACTERISTIC_COUNT:
+        from .native_rules import native
+        from .rules.linked_graveyard_mana import LINKED_GRAVEYARD_COUNT_PAIR
+
+        return native.linked_graveyard_characteristic_count(host, source, LINKED_GRAVEYARD_COUNT_PAIR)
     linked_seat = None
     if quantity.scope in {CharacteristicQuantityScope.LINKED_OPPONENT_HAND, CharacteristicQuantityScope.LINKED_OPPONENT_DEFINITION}:
         from .rules.linked_entry_opponent import current_linked_entry_opponent

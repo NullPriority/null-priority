@@ -1,13 +1,14 @@
 import { CardSearchField } from "./CardSearchFields";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, request, type DeckBoard, type DeckCardSummary, type DeckPrinting, type OpposingDeckPrimer } from "./api";
-import { asList, asRecord, cardImageUrl, printingLabel } from "./CardSurface";
+import { asList, asRecord, CardArtworkThumbnail, cardImageUrl, printingLabel } from "./CardSurface";
 import { ManaText } from "./ManaText";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { DeckPrimerReader } from "./DeckPrimer";
 import type { ProjectedView } from "./protocol";
 import { useCompanionWindow } from "./useCompanionWindow";
+import { type LibraryPileButton, type ZoneBrowserCardsProps, ZoneBrowserCards } from "./TableZones";
 import "./submitted-deck-viewer.css";
 
 const boards = [
@@ -29,18 +30,15 @@ export type SubmittedDeck = {
   primer?: string;
 };
 
-function SelectedDeckCard({ entry, detail }: { entry: SubmittedDeckEntry; detail?: DeckCardSummary }) {
-  const [failedImage, setFailedImage] = useState(false);
+function SelectedDeckCard({ entry, detail, preloadSeat }: { entry: SubmittedDeckEntry; detail?: DeckCardSummary; preloadSeat?: string }) {
   const card = { n: entry.name, cid: detail?.cid ?? "", printing: entry.printing };
-  const imagePath = cardImageUrl(card, "normal");
-  const art = imagePath && new URL(imagePath, window.location.origin).href;
   const printing = printingLabel(card);
   return <section className="submitted-deck-card" aria-label="Selected card">
     <h3>{entry.name}</h3>
     {detail?.mana_cost && <ManaText text={detail.mana_cost} />}
     {detail?.type_line && <p>{detail.type_line}</p>}
     {printing && <p>{printing}</p>}
-    {art && !failedImage && <img src={art} alt="" onError={() => setFailedImage(true)} />}
+    <CardArtworkThumbnail value={card} size="normal" preloadSeat={preloadSeat} absolute />
   </section>;
 }
 
@@ -89,9 +87,10 @@ function tutorGroup(typeLine: string) {
   return tutorGroups.find(([type]) => types.includes(type))?.[1] ?? "Other";
 }
 
-export function SubmittedDeckList({ result, library }: {
+export function SubmittedDeckList({ result, library, preloadSeat }: {
   result: SubmittedDeck;
   library?: ReturnType<typeof libraryCandidates>;
+  preloadSeat?: string;
 }) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<number | string>();
@@ -130,7 +129,7 @@ export function SubmittedDeckList({ result, library }: {
     ? result.card_details[selected.entry.name] : undefined;
 
   const readingOrder = groups.flatMap(({ rows }) => rows);
-  useArtworkPreload(readingOrder.slice(0, 12).map(({ entry }) => cardImageUrl(
+  useArtworkPreload(preloadSeat ? [] : readingOrder.slice(0, 12).map(({ entry }) => cardImageUrl(
     { n: entry.name, cid: result.card_details[entry.name]?.cid ?? "", printing: entry.printing },
     display === "grid" ? "small" : "normal",
   )), "nearby");
@@ -188,13 +187,13 @@ export function SubmittedDeckList({ result, library }: {
           <ul>{rows.map(({ entry, index }) => {
             const printing = printingLabel({ printing: entry.printing });
             const rowDetails = result.card_details[entry.name];
-            const image = display === "grid" && rowDetails?.cid
-              ? cardImageUrl({ n: entry.name, cid: rowDetails.cid, printing: entry.printing }, "small") : undefined;
+            const card = display === "grid" && rowDetails?.cid
+              ? { n: entry.name, cid: rowDetails.cid, printing: entry.printing } : undefined;
             return <li key={index}>
               <button type="button" aria-pressed={index === selected.index}
                 ref={(button) => { if (button) cardButtons.current.set(index, button); else cardButtons.current.delete(index); }}
                 onClick={() => setSelection(library ? entry.name : index)}>
-                {image && <img src={new URL(image, window.location.origin).href} alt="" loading="lazy" />}
+                {card && <CardArtworkThumbnail value={card} preloadSeat={preloadSeat} absolute />}
                 <span>{entry.quantity} ×</span><span>{entry.name}{printing && display === "list" && <small>{printing}</small>}</span>
                 {display === "list" && rowDetails?.mana_cost && <ManaText text={rowDetails.mana_cost} />}
               </button>
@@ -202,14 +201,16 @@ export function SubmittedDeckList({ result, library }: {
           })}</ul>
         </section>)}
       </div>
-      <SelectedDeckCard key={library ? selected.entry.name : selected.index} entry={selected.entry} detail={detail} />
+      <SelectedDeckCard key={library ? selected.entry.name : selected.index} entry={selected.entry} detail={detail} preloadSeat={preloadSeat} />
     </div> : <p role="status">No matching cards.</p>}
   </>;
 }
 
-function SubmittedDeckContents({ gameId, titleId, view, seat, initialTab, onClose, onPopout }: {
-  gameId: string; titleId: string; view: ProjectedView; seat: string; initialTab: "cards" | "primer";
-  onClose: () => void; onPopout?: () => void;
+type LibraryTab = "cards" | "top" | "primer";
+
+function SubmittedDeckContents({ gameId, titleId, library, initialTab, onClose, onPopout }: {
+  gameId: string; titleId: string; library: ZoneBrowserCardsProps; initialTab: LibraryTab;
+  onClose: () => void; onPopout?: (tab: LibraryTab) => void;
 }) {
   const [result, setResult] = useState<SubmittedDeck>();
   const [failed, setFailed] = useState(false);
@@ -217,6 +218,7 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, initialTab, onClos
   const [opposingPrimers, setOpposingPrimers] = useState<OpposingDeckPrimer[]>([]);
   const [tab, setTab] = useState(initialTab);
   const [primerSeat, setPrimerSeat] = useState("");
+  const hasKnownTop = asList(library.player.known_top).length > 0;
   const selectedPrimer = primerSeat ? opposingPrimers.find(({ seat }) => seat === primerSeat)?.markdown : result?.primer;
 
   useEffect(() => {
@@ -236,17 +238,22 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, initialTab, onClos
 
   return <div className="submitted-deck-content">
     <header>
-      <h2 id={titleId}>{tab === "primer" ? "Deck primer" : "Your library"}</h2>
+      <h2 id={titleId}>Your library</h2>
       <div className="submitted-deck-actions">
-        {onPopout && <button type="button" className="secondary-button" onClick={onPopout}>Open in window</button>}
+        {onPopout && <button type="button" className="secondary-button" onClick={() => onPopout(tab)}>Open in window</button>}
         <button type="button" className="secondary-button" onClick={onClose}>Close</button>
       </div>
     </header>
     <div className="submitted-deck-display" role="group" aria-label="Deck reference">
       <button type="button" className="secondary-button" aria-pressed={tab === "cards"} onClick={() => setTab("cards")}>Cards</button>
-      <button type="button" className="secondary-button" aria-pressed={tab === "primer"} onClick={() => setTab("primer")}>Primers</button>
+      {(hasKnownTop || tab === "top") && <button type="button" className="secondary-button" aria-pressed={tab === "top"}
+        onClick={() => setTab("top")}>Visible top cards</button>}
+      <button type="button" className="secondary-button" aria-pressed={tab === "primer"} onClick={() => setTab("primer")}>Primer</button>
     </div>
-    {tab === "primer" ? <section className="deck-primer-panel" aria-label="Match deck primers">
+    {tab === "top" ? hasKnownTop ? <ZoneBrowserCards {...library} onIntent={(actions, card) => {
+      onClose(); library.onIntent(actions, card);
+    }} /> : <p role="status">No top cards are currently visible.</p>
+      : tab === "primer" ? <section className="deck-primer-panel" aria-label="Match deck primers">
       {opposingPrimers.length > 0 && <label>Deck<select value={primerSeat} onChange={(event) => setPrimerSeat(event.target.value)}>
         <option value="">Your deck primer</option>
         {opposingPrimers.map(({ seat, deck_name }) => <option key={seat} value={seat}>{deck_name} · Seat {seat}</option>)}
@@ -259,21 +266,22 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, initialTab, onClos
         <input type="checkbox" checked={startingDeck} onChange={(event) => setStartingDeck(event.target.checked)} />
         Show submitted deck
       </label>
-      <SubmittedDeckList key={String(startingDeck)} result={result}
-        library={startingDeck ? undefined : libraryCandidates(result, view, seat)} />
+      <SubmittedDeckList key={String(startingDeck)} result={result} preloadSeat={library.opened.seat}
+        library={startingDeck ? undefined : libraryCandidates(result, library.view, library.opened.seat)} />
     </> : failed
       ? <p className="error-banner" role="alert">Your submitted deck is unavailable.</p>
       : <p role="status">Loading deck…</p>}
   </div>;
 }
 
-export function SubmittedDeckViewer({ gameId, view, seat }: { gameId: string; view: ProjectedView; seat: string }) {
+export function SubmittedDeckViewer({ gameId, trigger, library }: {
+  gameId: string; trigger: LibraryPileButton; library: ZoneBrowserCardsProps;
+}) {
   const titleId = useId();
   const opener = useRef<HTMLButtonElement>(null);
-  const primerOpener = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [inline, setInline] = useState<"cards" | "primer">();
-  const [popoutTab, setPopoutTab] = useState<"cards" | "primer">("cards");
+  const [inline, setInline] = useState(false);
+  const [popoutTab, setPopoutTab] = useState<LibraryTab>("cards");
   const { host, open } = useCompanionWindow("Null Priority — Your library", "width=860,height=740");
 
   useLayoutEffect(() => {
@@ -281,15 +289,10 @@ export function SubmittedDeckViewer({ gameId, view, seat }: { gameId: string; vi
   }, [inline]);
 
   return <>
-    <button ref={opener} type="button" className="submitted-deck-open"
-      aria-label="Browse your library" aria-haspopup="dialog" title="Browse your library"
-      onClick={() => setInline("cards")}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
-        <path d="M10 4H4.5A1.5 1.5 0 0 0 3 5.5v10A1.5 1.5 0 0 0 4.5 17h10a1.5 1.5 0 0 0 1.5-1.5V10M11 3h6v6m0-6-8 8" />
-      </svg>
-    </button>
-    <button ref={primerOpener} type="button" className="submitted-deck-open submitted-primer-open"
-      aria-haspopup="dialog" title="Open your deck primer" onClick={() => setInline("primer")}>Primer</button>
+    {cloneElement(trigger, { ref: opener, onClick: (event) => {
+      trigger.props.onClick?.(event);
+      setInline(true);
+    } })}
     {inline && <dialog ref={dialog} className="submitted-deck-dialog" aria-labelledby={titleId}
       onKeyDown={(event) => {
         if (event.key === "Tab") event.stopPropagation();
@@ -299,15 +302,15 @@ export function SubmittedDeckViewer({ gameId, view, seat }: { gameId: string; vi
           event.currentTarget.close();
         }
       }} onClose={() => {
-        setInline(undefined);
-        (inline === "primer" ? primerOpener : opener).current?.focus({ preventScroll: true });
+        setInline(false);
+        opener.current?.focus({ preventScroll: true });
       }}>
-      <SubmittedDeckContents gameId={gameId} titleId={titleId} view={view} seat={seat} initialTab={inline}
+      <SubmittedDeckContents gameId={gameId} titleId={titleId} library={library} initialTab="cards"
         onClose={() => dialog.current?.close()}
-        onPopout={() => { setPopoutTab(inline); if (open()) dialog.current?.close(); }} />
+        onPopout={(tab) => { if (open()) { setPopoutTab(tab); dialog.current?.close(); } }} />
     </dialog>}
     {host && createPortal(<main className="submitted-deck-window" aria-labelledby={titleId}>
-      <SubmittedDeckContents gameId={gameId} titleId={titleId} view={view} seat={seat} initialTab={popoutTab}
+      <SubmittedDeckContents key={popoutTab} gameId={gameId} titleId={titleId} library={library} initialTab={popoutTab}
         onClose={() => host.ownerDocument.defaultView?.close()} />
     </main>, host)}
   </>;

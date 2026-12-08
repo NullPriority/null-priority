@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "a48541fb2e2baa6b76415bae604ebfdfc1f76bc13b500b4a7b2e99cfd51aa45d"
+verified: "123ea767f26dd5707433025c8d2060718b29209bbb8acd06d4039502f53c239e"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `f234f060709a68c80b84e07ae7741222d68e404c14bfd12daf3192904003f65a`
+Source fingerprint: `0fe7ce82796421cb0a596aaa2280e33050582576747559f85837c50275fe60f2`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `230`
+- HTTP operations: `231`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -64,6 +64,7 @@ Source fingerprint: `f234f060709a68c80b84e07ae7741222d68e404c14bfd12daf319290400
 | `POST` | `/api/v1/games/{game_id}/abandon` | `abandon_game_api_v1_games__game_id__abandon_post` |
 | `GET` | `/api/v1/games/{game_id}/artwork/image` | `image_api_v1_games__game_id__artwork_image_get` |
 | `GET` | `/api/v1/games/{game_id}/artwork/mine` | `mine_api_v1_games__game_id__artwork_mine_get` |
+| `GET` | `/api/v1/games/{game_id}/artwork/preload` | `preload_api_v1_games__game_id__artwork_preload_get` |
 | `PUT` | `/api/v1/games/{game_id}/artwork/selection` | `select_api_v1_games__game_id__artwork_selection_put` |
 | `GET` | `/api/v1/games/{game_id}/artwork/status` | `status_api_v1_games__game_id__artwork_status_get` |
 | `PATCH` | `/api/v1/games/{game_id}/codex-seats/{seat}/speed` | `game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch` |

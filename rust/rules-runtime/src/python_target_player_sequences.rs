@@ -13,6 +13,16 @@ const ORDERED_CAPABILITY: &str = "resolution.effect.opponent_sacrifice_discard_l
 const INSPECTION: &str = "fixed_hand_inspection";
 const REVALIDATE: &str = "target.revalidate_resolution";
 
+#[pyfunction]
+pub fn fixed_clause_mechanics(mechanics: Vec<String>, targeted: bool) -> Vec<String> {
+    mechanics
+        .into_iter()
+        .filter(|mechanic| {
+            mechanic != "fixed-effect-clause-sequence" && (targeted || mechanic != "cr-115-targets")
+        })
+        .collect()
+}
+
 fn pair_draw(py: Python<'_>) -> PyResult<(Bound<'_, PyTuple>, Bound<'_, PyDict>)> {
     let draw = PyDict::new(py);
     draw.set_item("op", "draw_each_player")?;

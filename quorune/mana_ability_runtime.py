@@ -390,6 +390,84 @@ def tap_mana_production_factor(host, seat, source):
     return prod(factor for _, factor in _current_tap_mana_multipliers(host, seat, source, current_source=True))
 
 
+LAND_MANA_REPLACEMENT_OUTPUT = "land_mana_replacement_output"
+
+
+def tap_mana_replacement_providers(host, seat, source):
+    from .semantic_runtime.action_permissions import ActionPermissionKind, controller_action_permissions
+    from .semantic_runtime.mana_spending import has_tap_mana_multiplier_program
+
+    if source is None or "land" not in source.types or not has_tap_mana_multiplier_program(host):
+        return ()
+    providers = {card.logical_object_id: card.object_id for card in host.state.cards.values()
+                 if card.zone == "battlefield" and not card.phased_out}
+    return tuple(
+        providers[permission.source_logical_object_id]
+        for permission in controller_action_permissions(host, seat)
+        if permission.kind is ActionPermissionKind.LAND_MANA_REPLACEMENT
+        and permission.source_logical_object_id in providers
+    )
+
+
+def land_mana_outputs(bundle, factors, replacement_count):
+    from .mana import MANA_COLORS
+    from .native_rules import native
+
+    amounts = tuple(bundle.get(color, 0) for color in MANA_COLORS)
+    raw = native.land_mana_replacement_outputs(
+        amounts, factors.count(2), factors.count(3), replacement_count,
+    )
+    return tuple(dict(zip(MANA_COLORS, value, strict=True)) for value in raw)
+
+
+def select_tap_mana_output(host, seat, source, bundle, *, selected_output=None, planned=False):
+    providers = tap_mana_replacement_providers(host, seat, source)
+    if not providers:
+        if selected_output is not None:
+            raise GameRuleError("No land-mana replacement is available for this activation")
+        factor = tap_mana_production_factor(host, seat, source)
+        return {color: amount * factor for color, amount in bundle.items()}
+    factors = tuple(factor for _, factor in _current_tap_mana_multipliers(host, seat, source, current_source=True))
+    outputs = land_mana_outputs(bundle, factors, len(providers))
+    if planned or (len(outputs) == 1 and selected_output is None):
+        return max(outputs, key=lambda output: sum(output.values()))
+    if not isinstance(selected_output, Mapping) or any(
+        key not in {"W", "U", "B", "R", "G", "C"} or type(value) is not int or value < 0
+        for key, value in selected_output.items()
+    ):
+        raise GameRuleError("Choose the mana produced after applying the land's replacement effects")
+    selected = normalize_mana_bundle(selected_output)
+    if selected not in outputs:
+        raise GameRuleError("Choose the mana produced after applying the land's replacement effects")
+    return selected
+
+
+def land_mana_replacement_choice_schema(host, seat, source, ability):
+    from .triggered_mana import tap_mana_source
+
+    snapshot = tap_mana_source(host, source, tap_source=ability.tap_source)
+    providers = tap_mana_replacement_providers(host, seat, snapshot)
+    if not providers:
+        return None
+    factors = tuple(factor for _, factor in _current_tap_mana_multipliers(host, seat, snapshot, current_source=False))
+    if not factors:
+        return None
+    choices = {}
+    for mode in mana_modes_for_ability(host, seat, source, ability):
+        outputs = land_mana_outputs(mode.bundle, factors, len(providers))
+        if len(outputs) > 1:
+            for output in outputs:
+                bundle = {color: count for color, count in output.items() if count}
+                choices[tuple(bundle.items())] = {
+                    "value": bundle,
+                    "label": "Add " + "".join(f"{{{color}}}" * count for color, count in bundle.items()),
+                }
+    return {
+        "type": "mana_bundle", "label": "Choose the output after mana replacements",
+        "options": list(choices.values()),
+    } if choices else None
+
+
 def typed_mana_modes_for_abilities(
     host: ManaAbilityRuntimeHost,
     seat: str,
@@ -405,14 +483,18 @@ def typed_mana_modes_for_abilities(
     source_snapshot = (tap_mana_source(host, source, tap_source=True)
                        if has_tap_mana_multiplier_program(host) else None)
     multipliers = _current_tap_mana_multipliers(host, seat, source_snapshot, current_source=False)
+    replacements = tap_mana_replacement_providers(host, seat, source_snapshot)
     for ability in abilities:
         if not ability.mana_ability:
             continue
         modes = mana_modes_for_ability(host, seat, source, ability)
-        if ability.tap_source and multipliers:
+        if ability.tap_source and (multipliers or replacements):
             surviving = tuple((provider, factor) for provider, factor in multipliers
                               if not ability.sacrifice_source or provider != source.object_id)
-            modes = tuple(replace(mode, tap_mana_multipliers=surviving) for mode in modes)
+            surviving_replacements = tuple(provider for provider in replacements
+                                          if not ability.sacrifice_source or provider != source.object_id)
+            modes = tuple(replace(mode, tap_mana_multipliers=surviving,
+                                  land_mana_replacement_providers=surviving_replacements) for mode in modes)
         if ability.mana_cost_options or has_ordinary_mana_mode_price(ability):
             modes = _priced_mana_modes(host, seat, source, ability, modes)
         for mode in modes:
@@ -422,7 +504,7 @@ def typed_mana_modes_for_abilities(
                 if int(mode.bundle.get(color, 0))
             )
             result.setdefault((key, mode.tap_source, mode.price.key if mode.price else None,
-                               mode.tap_mana_multipliers, mode.artifact_hand_mana,
+                               mode.tap_mana_multipliers, mode.land_mana_replacement_providers, mode.artifact_hand_mana,
                                mode.restriction if is_source_bound_cast_mana(mode.restriction) else None), mode)
     return tuple(result.values())
 

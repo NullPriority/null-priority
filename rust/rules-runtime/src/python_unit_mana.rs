@@ -148,14 +148,30 @@ impl PreparedUnitManaQuote {
                 }
             }
         })?;
-        let excess = std::array::from_fn::<_, 6, _>(|color| {
-            i128::from(starting[color]) + i128::from(capacity[color]) - i128::from(fixed[color])
-        });
-        Some(
-            excess.iter().all(|&amount| amount >= 0)
-                && excess.iter().sum::<i128>() >= i128::from(generic),
-        )
+        Some(unit_capacity_pays(capacity, starting, fixed, generic))
     }
+
+    fn payable_batch(
+        &self,
+        demands: &Bound<'_, PyTuple>,
+        starting_pool: &Bound<'_, PyAny>,
+    ) -> Option<Vec<bool>> {
+        let (starting, _) = exact_payment_fields(starting_pool, false)?;
+        demands
+            .iter()
+            .map(|demand| {
+                let (fixed, generic) = exact_payment_fields(&demand, true)?;
+                Some(unit_capacity_pays(self.capacity, starting, fixed, generic))
+            })
+            .collect()
+    }
+}
+
+fn unit_capacity_pays(capacity: Pool, starting: Pool, fixed: Pool, generic: i64) -> bool {
+    let excess = std::array::from_fn::<_, 6, _>(|color| {
+        i128::from(starting[color]) + i128::from(capacity[color]) - i128::from(fixed[color])
+    });
+    excess.iter().all(|&amount| amount >= 0) && excess.iter().sum::<i128>() >= i128::from(generic)
 }
 
 #[pyfunction]

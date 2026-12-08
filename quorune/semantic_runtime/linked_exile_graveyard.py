@@ -37,7 +37,9 @@ def lower_linked_graveyard_exile(handler, effect, context):
 
 
 def lower_linked_graveyard_mana_exile(handler, effect, context):
-    from ..rules.linked_graveyard_mana import PAIR_FIELD, SOURCE_FIELD, bound_linked_graveyard_mana_pair
+    from ..rules.linked_graveyard_mana import (
+        PAIR_FIELD, SOURCE_FIELD, bound_linked_graveyard_mana_pair, is_count_producer,
+    )
     from .zone_move_intent import LinkedGraveyardManaExileIntent
 
     cards, maximum, reason, selections = _fixed_target_fields(
@@ -46,7 +48,7 @@ def lower_linked_graveyard_mana_exile(handler, effect, context):
     )
     try:
         source, pair = bound_linked_graveyard_mana_pair(effect)
-        if (maximum != 3 or context.source is None
+        if (maximum != (2 if is_count_producer(effect) else 3) or context.source is None
                 or context.source.object_id is not None and source != ContinuousObjectIdentity(
                     context.source.object_id, context.source.logical_object_id,
                 )):

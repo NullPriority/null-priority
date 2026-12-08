@@ -71,14 +71,15 @@ export function ManaHelp({
 }
 
 
-export function ManaPoolStatus({ pool }: { pool: JsonValue | undefined }) {
+export function ManaPoolStatus({ pool, showEmpty = true }: { pool: JsonValue | undefined; showEmpty?: boolean }) {
   const values = asRecord(pool ?? {});
   const mana = ["W", "U", "B", "R", "G", "C"].flatMap((type) => {
     const amount = Number(values[type] ?? 0);
     return amount > 0 ? [{ type, amount }] : [];
   });
+  if (!mana.length && !showEmpty) return null;
   return <div className="mana-pool-status" aria-live="polite" aria-label="Your mana pool">
-    <strong>Mana pool</strong>
+    <strong>{mana.length ? "Floating mana" : "Mana pool"}</strong>
     {mana.length ? mana.map(({ type, amount }) => <span key={type} className="mana-pool-amount">
       <ManaText text={`{${type}}`} /><span>×{amount}</span>
     </span>) : <span>Empty</span>}

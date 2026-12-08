@@ -172,6 +172,29 @@ class PilotRunnerTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def test_shared_projection_reuses_public_display_and_redacts_other_hands(self):
+        import json
+
+        session = make_session(self.db, self.mishra, self.zimone, seed=698)
+        seat = session.state.players["A"]
+        private = session.state.cards[seat.zones["hand"][0]]
+        commander = session.state.cards[seat.zones["command"][0]]
+        epoch = object()
+        projector = session.projector
+        with (
+            patch.object(projector, "_read_effective_display", wraps=projector._read_effective_display) as display,
+            patch.object(projector, "land_play_count_resolver", wraps=projector.land_play_count_resolver) as land_quota,
+        ):
+            pilot = session.packet("pilot:A", full=True, observation_epoch=epoch)
+            other = session.packet("pilot:B", full=True, observation_epoch=epoch)
+            spectator = session.packet("spectator", full=True, observation_epoch=epoch)
+        self.assertIn(private.ref, {card["id"] for card in pilot["state"]["players"]["A"]["hand"]})
+        for packet in (other, spectator):
+            self.assertNotIn("hand", packet["state"]["players"]["A"])
+            self.assertNotIn(f'"id": "{private.ref}"', json.dumps(packet))
+        self.assertEqual(1, sum(call.args[0] is commander for call in display.call_args_list))
+        self.assertEqual(list(session.state.turn_order), [call.args[0] for call in land_quota.call_args_list])
+
     def test_runner_retries_rejected_action_on_same_capability(self):
         from quorune import SequentialPilotRunner
 

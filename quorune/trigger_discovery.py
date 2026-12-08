@@ -1077,7 +1077,9 @@ def _semantic_trigger_context(
             )
         except ModularError as exc:
             raise GameRuleError(str(exc)) from exc
-    if SPELL_HISTORY_TRANSFORM_COVERAGE in program.coverage:
+    if SPELL_HISTORY_TRANSFORM_COVERAGE in program.coverage or any(
+        "end_step_reward_counter_threshold" in effect for effect in program.effects
+    ):
         stack_context["source_transform_count"] = source.transform_count
     if "identity_pinned_exile_cast_choice" in program.coverage:
         stack_context["source_logical_object_id"] = source.logical_object_id
@@ -1427,8 +1429,20 @@ def _event_source_reader(host, event, discovery_context, *, source_zones, source
                 and skip_live_tap_observer(host, source, event))
         ):
             return source.zone, {}, []
-        return _event_programs_for_source(
-            host,source,event,source_zones=source_zones,source_characteristics=source_characteristics)
+        def read():
+            return _event_programs_for_source(
+                host, source, event, source_zones=source_zones, source_characteristics=source_characteristics,
+            )
+
+        if (event in {"card.leave_graveyard", "card.enter_graveyard", STATE_TRIGGER_EVENT}
+                and source_zones is None and source_characteristics is None
+                and _event_programs_for_source is _STANDARD_TRIGGER_SOURCE_READ):
+            from .characteristic_read_frames import memoized_characteristic_read
+
+            return memoized_characteristic_read(
+                host, ("zone-event-programs", id(source), event), read, identity=source, immutable=True,
+            )
+        return read()
 
     return read_programs
 

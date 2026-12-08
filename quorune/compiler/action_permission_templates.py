@@ -322,10 +322,15 @@ def _static_hand_visibility_handler(normalized: str) -> ActionPermissionHandlerT
 
 
 def _tap_mana_production_handler(normalized: str) -> ActionPermissionHandlerTemplate | None:
+    from ..native_rules import native
     from ..semantic_runtime.mana_spending import (
-        TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY, TAP_MANA_PRODUCTION_MULTIPLIERS,
+        LAND_MANA_REPLACEMENT_HANDLER, TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY, TAP_MANA_PRODUCTION_MULTIPLIERS,
     )
 
+    if native.is_land_mana_replacement(" ".join(normalized.strip().split())):
+        return ("land-tap-mana-replacement-v1",
+                _descriptor(handler_id=LAND_MANA_REPLACEMENT_HANDLER, permission=ActionPermissionKind.LAND_MANA_REPLACEMENT),
+                TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY)
     clauses = {
         "if you tap a permanent for mana, it produces twice as much of that mana instead.": ActionPermissionKind.DOUBLE_TAP_MANA,
         "if you tap a permanent for mana, it produces three times as much of that mana instead.": ActionPermissionKind.TRIPLE_TAP_MANA,

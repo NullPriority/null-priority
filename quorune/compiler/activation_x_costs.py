@@ -85,6 +85,13 @@ def _announced_x_hybrid_sacrifice_cost(ability):
 
 
 def announced_x_activation_cost(ability):
+    from ..native_rules import native
+    from ..rules.announced_artifact_copy import paid_graveyard_copy_choice
+
+    if (native.is_graveyard_artifact_copy_price(ability.cost_text)
+            and native.is_paid_graveyard_artifact_copy_result(ability.effect_text)):
+        return replace(ability, choices=(paid_graveyard_copy_choice(),), uncompiled_costs=(),
+                       complex_symbols=(), announced_x_symbols=1)
     from .named_counter_bounce import specialize_named_counter_bounce
 
     if named_counter := specialize_named_counter_bounce(ability):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import copy
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 import time
@@ -9,7 +10,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from .permissions import decision_context_for_capability
 from .carddb import CardDatabase
-from .characteristic_read_frames import characteristic_read_frame
+from .characteristic_read_frames import characteristic_read_frame, pinned_engine_program_reads
 from .deck import DeckDefinition, DeckLoader
 from .engine import ActionResult, CommanderEngine
 from .errors import GameRuleError
@@ -45,7 +46,7 @@ from .record import (
     write_record,
     write_record_privacy_audit,
 )
-from .record_checkpoint import VerifiedJournalWriter, _RECOVERABLE_JOURNAL_DIRECTORY
+from .record_checkpoint import CheckpointEncoding, VerifiedJournalWriter, _RECOVERABLE_JOURNAL_DIRECTORY
 from .record_telemetry import RecordTelemetry
 from .sealed_journal import SealedJournal
 from .record_trust import (
@@ -108,10 +109,16 @@ def _state_projector(
         program = engine.semantics.get(key)
         return () if program is None else program.effects
 
+    @contextmanager
+    def read_scope():
+        with pinned_engine_program_reads(engine), characteristic_read_frame(engine):
+            yield
+
     return StateProjector(
         card_db,
         engine.state,
         characteristic_resolver=engine._effective_card_evaluation,
+        read_scope=read_scope,
         action_explanation_resolver=lambda seat: (
             projected_action_explanations(engine, seat)
         ),
@@ -354,6 +361,9 @@ class CommanderSession:
         default_factory=VerifiedJournalWriter, init=False, repr=False, compare=False,
     )
     _record_telemetry: RecordTelemetry = field(default_factory=RecordTelemetry, init=False, repr=False, compare=False)
+    _checkpoint_encoding: CheckpointEncoding = field(
+        default_factory=CheckpointEncoding, init=False, repr=False, compare=False,
+    )
     _prior_manifest_snapshot: _PriorManifestSnapshot = field(
         default_factory=_PriorManifestSnapshot, init=False, repr=False, compare=False,
     )
@@ -1274,6 +1284,7 @@ class CommanderSession:
                 and _RECOVERABLE_JOURNAL_DIRECTORY.get() == directory
                 and writer is _STOCK_WRITE_RECORD and writer.__code__ is _STOCK_WRITE_RECORD_CODE):
             writer_options["_prior_manifest"] = self._prior_manifest_snapshot
+            writer_options["_checkpoint_encoding"] = self._checkpoint_encoding
         manifest = writer(
             directory,
             state=self.state,

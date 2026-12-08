@@ -849,12 +849,8 @@ class FixedZoneCastDesignation:
         )
 
 
-def fixed_zone_cast_designation(
-    state: Any,
-    card: CardInstance,
-    *,
-    actor: str,
-) -> FixedZoneCastDesignation | None:
+def current_fixed_zone_cast_designation(card: CardInstance) -> FixedZoneCastDesignation | None:
+    """Read the current exile designation, including during the turn it was created."""
     raw = card.annotations.get(FIXED_ZONE_CAST_DESIGNATION_FIELD)
     if not isinstance(raw, Mapping):
         return None
@@ -865,9 +861,7 @@ def fixed_zone_cast_designation(
     if (
         card.zone != "exile"
         or card.object_kind != "card"
-        or card.owner != actor
         or designation.logical_object_id != card.logical_object_id
-        or state.turn_sequence <= designation.created_turn_sequence
         or (
             designation.lifecycle.kind is FixedCastLifecycleKind.FORETELL
             and (not card.face_down or card.known_to != [card.owner])
@@ -877,6 +871,18 @@ def fixed_zone_cast_designation(
             and card.face_down
         )
     ):
+        return None
+    return designation
+
+
+def fixed_zone_cast_designation(
+    state: Any,
+    card: CardInstance,
+    *,
+    actor: str,
+) -> FixedZoneCastDesignation | None:
+    designation = current_fixed_zone_cast_designation(card)
+    if designation is None or card.owner != actor or state.turn_sequence <= designation.created_turn_sequence:
         return None
     return designation
 
@@ -1410,6 +1416,7 @@ __all__ = [
     "combat_return_cost_descriptor",
     "compile_fixed_cast_lifecycle",
     "complete_fixed_cast_lifecycle_resolution",
+    "current_fixed_zone_cast_designation",
     "FixedCastLifecycleError",
     "FixedCastLifecycleHost",
     "FixedCastLifecycleKind",

@@ -444,6 +444,7 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
 
 
 def source_and_selection_recognizers():
+    from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
     from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
     from ..rules.attack_token_count_damage import program_dependencies as attack_token_damage_dependencies
     from ..rules.upkeep_other_subtype import program_dependencies as upkeep_subtype_dependencies
@@ -506,6 +507,7 @@ def source_and_selection_recognizers():
         is_closed_target_player_sequence_program,
         is_closed_target_set_result_sequence_program,
         is_closed_reanimation_entry_counter_program,
+        paid_graveyard_copy_program_dependencies,
         is_closed_public_library_top_result,
         is_closed_target_permanent_shuffle_reveal_program,
         is_closed_token_mill_repeat_program,

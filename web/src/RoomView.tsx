@@ -351,6 +351,8 @@ export function RoomView({
     setBusy(true);
     if (!legalityConfirmation) setLegalityReview(null);
     const submittedFollow = selectedRevision?.followed ? selectedRevision.id : followedDeckId;
+    const savedSource = submittedFollow ? undefined : selectedRevision?.id ?? (savedDeckId || undefined);
+    const imported = !submittedFollow && !savedSource && !(visualEditor && editor?.id);
     try {
       const result = await api.deck(
         room.room_id,
@@ -359,19 +361,18 @@ export function RoomView({
         visualEditor || savedDeckId || sourceUrl.trim() ? "" : decklist,
         visualEditor || savedDeckId ? undefined : sourceUrl.trim() || undefined,
         legalityConfirmation,
-        submittedFollow ? undefined : selectedRevision?.id ?? (savedDeckId || undefined),
+        savedSource,
         visualEditor && editor ? { entries: editor.entries, edited_deck_id: editor.id } : undefined,
         submittedFollow,
       );
       setLegalityReview(null);
-      if (selectedRevision && !submittedFollow) setSavedDeckId(result.deck.deck_id);
+      if (imported) {
+        const { deck_id: id, name, commanders } = result.deck;
+        setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
+      }
       if (result.preflight.data_integrity_issue) {
-        if (!submittedFollow) {
-          const { deck_id: id, name, commanders } = result.deck;
-          setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
-        }
-        setMessage(submittedFollow ? "Review the card data before starting a game with this deck."
-          : "Draft saved. Review the card data before starting a game with this deck.");
+        setMessage(imported ? "Draft saved. Review the card data before starting a game with this deck."
+          : "Review the card data before starting a game with this deck.");
         setMessageKind("warning");
       } else {
         const notice = deckSubmissionNotice(result);
@@ -414,8 +415,6 @@ export function RoomView({
         chooseSavedDeck("");
         setName(DEFAULT_DECK_NAME);
       } else if (previous) {
-        setSavedDecks((decks) => decks.some((deck) => deck.id === previous.deck_id)
-          ? decks : [{ id: previous.deck_id, name: previous.name, commanders: [] }, ...decks]);
         await editSavedDeck(previous.deck_id);
       }
       setLegalityReview(null);

@@ -258,7 +258,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       target instanceof Element && Boolean(target.closest("[data-own-battlefield='true']"));
     const beginCardDrag = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return;
-      const card = target.closest<HTMLElement>("[data-card-ref][draggable='true']");
+      const card = target.closest<HTMLElement>("[data-card-ref][draggable='true']:not([data-attack-source='true'])");
       if (card?.dataset.cardRef) {
         draggedCardRef.current = card.dataset.cardRef;
       }
@@ -634,7 +634,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   }
 
   function handleCardDrop(ref: string) {
-    if (lastDroppedCardRef.current === ref) return;
+    if (battlefieldAttacks || lastDroppedCardRef.current === ref) return;
     lastDroppedCardRef.current = ref;
     window.setTimeout(() => {
       if (lastDroppedCardRef.current === ref) lastDroppedCardRef.current = "";
@@ -733,7 +733,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const ownSeat = isSpectator ? "" : view.principal.split(":").at(-1) ?? "?";
   const ownPlayer = asRecord(players[ownSeat]);
   const hand = asList(ownPlayer.hand);
-  const ownCommand = asList(ownPlayer.cmd);
   const zoneOffers = !isSpectator && connection === "LIVE" && lifecycle?.status === "active"
     ? handZoneOffers(view) : new Map<string, HandZoneOffer>();
   const choiceRef = choicePreview?.decision === view.decision?.id ? choicePreview?.ref : undefined;
@@ -765,7 +764,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const stackSource = String(tracedStackItem.id ?? "");
   const stackTargets = tracedStackItem.targets
     ? asList(tracedStackItem.targets).map(String) : noStackTargets;
-  const stackCountLabel = `${stack.length} ${stack.length === 1 ? "item" : "items"}`;
   const labelFor = (ref: string) => {
     const name = labels.get(ref) ?? "Unavailable object";
     const position = stackPositions.get(ref);
@@ -823,7 +821,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     String(action.card ?? action.source ?? "") === ref
     && (action.mana_ability !== true || manualMana),
   );
-  const dropEnabled = !showPublicDraft && !isSpectator && [...hand, ...ownCommand, ...Array.from(zoneOffers.values(), (offer) => offer.card)].some((card) =>
+  const dropEnabled = !battlefieldAttacks && !showPublicDraft && !isSpectator && [...hand, ...asList(ownPlayer.cmd), ...Array.from(zoneOffers.values(), (offer) => offer.card)].some((card) =>
     actionsForCard(String(asRecord(card).id ?? "")).some(isCardDropAction),
   );
   const activeSeat = String(turn.active ?? "");
@@ -1338,7 +1336,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           {tableSizeControl}
           <button ref={stackToggleRef} type="button" className="table-control-toggle stack-toggle" aria-expanded={showRail} data-testid="stack-toggle"
             aria-controls={showRail ? "match-stack" : undefined}
-            aria-label={hasStack ? `${showRail ? "Minimize" : "Expand"} stack (${stackCountLabel})` : undefined}
+            aria-label={hasStack ? `${showRail ? "Minimize" : "Expand"} stack (${stack.length} ${stack.length === 1 ? "item" : "items"})` : undefined}
             onClick={toggleStackRail}>{showRail ? "Hide stack" : hasStack ? `Show stack (${stack.length})` : "Show stack"}</button>
         </div>
         <section className={`boards-grid${isSpectator ? " watching" : ""}${singleOpponent || showOwnOnly ? " one-opponent" : ""}${showOwnOnly || showOpponentsOnly ? " compact-board-row" : ""}`}
@@ -1433,8 +1431,10 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
       <ZonePiles localDock seat={ownSeat} player={boardPlayer(ownSeat, ownPlayer)} view={view} hidden={false} selection={publicSelection}
         highlightedTargets={choiceRef ? [...stackTargets, choiceRef] : stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })}
-        yourDeck={view.principal.startsWith("pilot:") && connection !== "STOPPED" && (!lifecycle || lifecycle.seat === ownSeat)
-          ? <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} view={view} seat={ownSeat} /> : undefined} />
+        renderLibrary={view.principal.startsWith("pilot:") && connection !== "STOPPED" && (!lifecycle || lifecycle.seat === ownSeat)
+          ? (trigger) => <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} trigger={trigger}
+            library={{ opened: { seat: ownSeat, zone: "known_top" }, player: boardPlayer(ownSeat, ownPlayer), view,
+              selection: publicSelection, selectedCardRef, actionDisabled, actionsForCard, onIntent: selectCardActions }} /> : undefined} />
       </div>}
       {!isSpectator && pendingRetry && (
         <section className="retry-panel" role="alert" data-testid="command-retry">
@@ -1447,7 +1447,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         <button type="button" disabled={!canResumeDraft} onClick={resumeDraft}>Resume cast</button>
         <button type="button" className="secondary-button" onClick={dismissParkedDraft}>Discard draft</button>
       </aside>}
-      {manualMana && !isSpectator && <ManaPoolStatus pool={ownPlayer.mana} />}
+      {!isSpectator && <ManaPoolStatus pool={ownPlayer.mana} showEmpty={manualMana} />}
       {!isSpectator && manualMana && (manaActions.length > 0 || manaUndoActions.length > 0) && (
         <ManaHelp
           actions={manaUndoActions}
@@ -1554,7 +1554,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               </div>}
             </>
           ) : <div className="waiting-decision"><span className="status-dot muted" /><div><strong>Waiting for the table</strong><p>Waiting for another player’s decision.</p></div></div>}
-          {presentation.expanded && choiceCard && choicePreview?.anchor?.isConnected &&
+          {choiceCard && choicePreview?.anchor?.isConnected &&
             <FloatingTablePreview anchor={choicePreview.anchor}>
               <CardInspector value={choiceCard} view={view} previewOnly />
             </FloatingTablePreview>}

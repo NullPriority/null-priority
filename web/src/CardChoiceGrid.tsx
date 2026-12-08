@@ -1,10 +1,13 @@
-import { useDeferredValue, useMemo, useState } from "react";
-import { asList, asRecord, cardName, CardInspector, CardTile, printingLabel, visibleCardImageUrl } from "./CardSurface";
+import { memo, useDeferredValue, useMemo, useState } from "react";
+import { asList, asRecord, cardName, CardInspector, CardTile, printingLabel, useCardArtworkWarmup } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { list, record, type ChoiceField } from "./choices";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
+import { visibleObjectLabel } from "./tablePresentation";
+
+const ChoiceCardTile = memo(CardTile);
 
 export function projectedLabels(view: ProjectedView): Map<string, string> {
   const labels = new Map<string, string>();
@@ -92,6 +95,7 @@ export function CardChoiceGrid({
   const max = singleChoice ? 1 : Number(field.maximum ?? options.length);
   const min = singleChoice ? Number(Boolean(field.required)) : Number(field.minimum ?? 0);
   const [previewed, setPreviewed] = useState("");
+  const deferredPreview = useDeferredValue(previewed);
   const [query, setQuery] = useState("");
   const [color, setColor] = useState("");
   const [type, setType] = useState("");
@@ -142,8 +146,10 @@ export function CardChoiceGrid({
     return result;
   }, [rows, search, filter, color, type, manaValue, sort]);
   const filtering = Boolean(filter || color || type || manaValue);
-  useArtworkPreload(results.slice(0, 6).map(({ card }) => visibleCardImageUrl(card, search ? "large" : "small", view)), "nearby");
-  const displayedPreview = results.find((row) => row.ref === previewed)?.card
+  const warmArtwork = useCardArtworkWarmup(view);
+  const previewOriginal = (card?: JsonValue) => warmArtwork(card, search ? "large" : "small");
+  useArtworkPreload(results.slice(0, 6).map(({ card }) => previewOriginal(card)), "nearby");
+  const displayedPreview = results.find((row) => row.ref === deferredPreview)?.card
     ?? cards.get(selected[0]) ?? results[0]?.card;
 
   return (
@@ -179,10 +185,10 @@ export function CardChoiceGrid({
         {results.length > 0 ? <CardPages focusKey={JSON.stringify([filter, color, type, manaValue, sort])}
           items={results} label={search ? "Search results" : "Card choices"}
           className={`card-choice-pages from-${source}`} trackClassName="card-choice-options" layout="grid"
-          artwork={({ card }) => visibleCardImageUrl(card, search ? "large" : "small", view)}
+          artwork={({ card }) => previewOriginal(card)}
           render={({ option, ref, card, metadata, copy: number }) => {
             const active = selected.includes(ref);
-            const name = metadata.name === ref ? labelFor(ref) : metadata.name;
+            const name = visibleObjectLabel(metadata.name === ref ? labelFor(ref) : metadata.name, labelFor);
             const copies = counts.get(metadata.name) ?? 1;
             const copy = copies > 1 ? `Copy ${number} of ${copies}` : "";
             const printing = card ? printingLabel(card) : "";
@@ -205,7 +211,7 @@ export function CardChoiceGrid({
                 }}>
                 {designation && <small>{designation}</small>}
                 {card
-                  ? <CardTile value={card} view={view} table highResolution={search} showPrintedCost={!search} />
+                  ? <ChoiceCardTile value={card} view={view} table highResolution={search} showPrintedCost={!search} />
                   : <strong>{name}</strong>}
                 {copy && <small>{copy}</small>}
                 {printing && <small>{printing}</small>}

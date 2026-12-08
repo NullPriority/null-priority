@@ -385,6 +385,7 @@ def cost_affordability_quote(host, seat, *, spend_context):
     """Discover legal sources once within a fixed, read-only payment view."""
 
     cached = None
+    immutable_sources = _UNPREPARED_MANA_QUOTE
     unit_sources = fixed_sources = _UNPREPARED_MANA_QUOTE
 
     def sources():
@@ -394,8 +395,10 @@ def cost_affordability_quote(host, seat, *, spend_context):
         return cached
 
     def discover():
-        # Each probe still owns its mode bundles and other nested data.
-        return deepcopy(sources())
+        nonlocal immutable_sources
+        if immutable_sources is _UNPREPARED_MANA_QUOTE:
+            immutable_sources = _immutable_affordability_modes(sources()) if _uses_stock_fixed_mana_quote() else None
+        return deepcopy(sources()) if immutable_sources is None else immutable_sources
 
     def prepared_quote(demand, pool, excluded):
         nonlocal unit_sources, fixed_sources
@@ -425,7 +428,42 @@ def cost_affordability_quote(host, seat, *, spend_context):
             prepared_quote=prepared_quote, life_budget=life_budget,
         )
 
+    def batch_for_plain_costs(demands):
+        nonlocal unit_sources
+        native = mana._quorune_rules_native
+        if (native is None or native.MANA_SEARCH_COLORS != mana.MANA_COLORS
+                or current_mana_spending_policy(host, seat, spend_context) is not None):
+            return None
+        pool = host._spendable_mana_pool(seat, spend_context)
+        snow = host._snow_mana_pool(seat, spend_context)
+        if (type(pool) is not dict or type(snow) is not dict or len(snow) != len(mana.MANA_COLORS)
+                or not all(type(snow.get(key)) is int and type(pool.get(key)) is int and 0 <= snow[key] <= pool[key]
+                           for key in mana.MANA_COLORS)):
+            return None
+        if unit_sources is _UNPREPARED_MANA_QUOTE:
+            unit_sources = _prepare_unit_quote(sources())
+        return None if unit_sources is None else unit_sources.payable_batch(tuple(demands), pool)
+
+    can_pay.batch_for_plain_costs = batch_for_plain_costs
     return can_pay
+
+
+def _immutable_affordability_modes(sources):
+    from .replacement.immutable import FrozenMap
+
+    prepared = []
+    for source in sources:
+        if type(source) is not mana.ManaSource or type(source.modes) is not tuple:
+            return None
+        modes = []
+        for mode in source.modes:
+            if (type(mode) is not mana.ManaMode or mode.price is not None
+                    or mode.side_effects or mode.triggered_mana or type(mode.bundle) is not dict
+                    or any(type(key) is not str or type(value) is not int for key, value in mode.bundle.items())):
+                return None
+            modes.append(replace(mode, bundle=FrozenMap(mode.bundle)))
+        prepared.append(replace(source, modes=tuple(modes)))
+    return tuple(prepared)
 
 
 def _prepare_unit_quote(sources):

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from ..target_source import TargetingSource, stack_targeting_source
-from ..characteristic_read_frames import characteristic_read_method, read_characteristic_field
+from ..characteristic_read_frames import characteristic_read_method, memoized_characteristic_read, read_characteristic_field
 from ..continuous_effect_state import fixed_target_color_effects
 
 import copy
+from dataclasses import fields
 from typing import Any, Mapping, Protocol, Sequence
 
 from ..announced_counter_allocation import announce_target_allocations
@@ -246,6 +247,24 @@ def _target_group_object_facts_match(
             or bool(card and card.face_down) == group.face_down
         )
     )
+
+
+_CANDIDATE_GROUP_FIELDS = tuple(
+    field.name for field in fields(TargetGroup) if field.name not in {"resolution_condition", "graveyard_attachment_entry"}
+)
+
+
+def _target_candidate_key(controller, group, source_ref, acting_source):
+    if (type(group) is not TargetGroup or group.resolution_condition or group.graveyard_attachment_entry is not None
+            or (acting_source is not None and type(acting_source) is not TargetingSource)):
+        return None
+    key = ("target-candidate-refs", controller, source_ref, acting_source,
+           tuple(getattr(group, name) for name in _CANDIDATE_GROUP_FIELDS))
+    try:
+        hash(key)
+    except TypeError:
+        return None
+    return key
 
 
 class TargetSelectionOwnerMixin:
@@ -649,23 +668,26 @@ class TargetSelectionOwnerMixin:
         acting_source: TargetingSource | None = None,
         record_optimization: bool = True,
     ) -> list[str]:
-        from ..target_restrictions import current_target_prohibitions
-        prohibitions=current_target_prohibitions(self)
-        values = [
-            str(row["ref"])
-            for row in self._target_candidate_rows(controller, group)
-            if self._target_row_matches(
-                controller,
-                group,
-                row,
-                source_ref=source_ref,
-                acting_source=acting_source, prohibitions=prohibitions,
-            )
-        ]
-        values = unique_preserving_order(values)
+        def read():
+            from ..target_restrictions import current_target_prohibitions
+
+            prohibitions = current_target_prohibitions(self)
+            return tuple(unique_preserving_order([
+                str(row["ref"])
+                for row in self._target_candidate_rows(controller, group)
+                if self._target_row_matches(
+                    controller, group, row, source_ref=source_ref,
+                    acting_source=acting_source, prohibitions=prohibitions,
+                )
+            ]))
+
+        key = _target_candidate_key(controller, group, source_ref, acting_source)
+        refs = read() if key is None else memoized_characteristic_read(self, key, read, immutable=True)
+        # Optimization telemetry is part of the v3 checkpoint. Account for each
+        # logical target query even when its candidates have already been read.
         if record_optimization:
-            self._optimization_stats(controller)["target_candidates_generated"] += len(values)
-        return values
+            self._optimization_stats(controller)["target_candidates_generated"] += len(refs)
+        return list(refs)
 
     def _target_snapshot(self, ref: str) -> dict[str, Any]:
         return target_snapshot(self, ref)
@@ -740,14 +762,8 @@ class TargetSelectionOwnerMixin:
         except (GameRuleError, KeyError, TypeError, UnicodeError):
             return None
 
-    def _target_plan_feasible(
-        self,
-        plan: TargetPlan,
-        candidates: Mapping[str, Sequence[str]],
-    ) -> bool:
-        for group in plan.groups:
-            if len(candidates.get(group.group_id, ())) < group.min_targets:
-                return False
+    @staticmethod
+    def _native_target_assignment(plan, candidates):
         if (
             _quorune_rules_native is not None and type(plan) is TargetPlan and plan.globally_distinct is True
             and type(candidates) is dict and not plan.same_player_groups and plan.shared_permanent_type_pair is None
@@ -756,9 +772,20 @@ class TargetSelectionOwnerMixin:
                 group.distinct_controllers or group.distinct_mana_values or group.different_from_groups or group.same_owner
             ) for group in plan.groups)
         ):
-            feasible = _quorune_rules_native.target_assignment_feasible(tuple(
-                (group.min_targets, candidates.get(group.group_id, ())) for group in plan.groups
-            ))
+            return tuple((group.min_targets, candidates.get(group.group_id, ())) for group in plan.groups)
+        return None
+
+    def _target_plan_feasible(
+        self,
+        plan: TargetPlan,
+        candidates: Mapping[str, Sequence[str]],
+    ) -> bool:
+        for group in plan.groups:
+            if len(candidates.get(group.group_id, ())) < group.min_targets:
+                return False
+        prepared = self._native_target_assignment(plan, candidates)
+        if prepared is not None:
+            feasible = _quorune_rules_native.target_assignment_feasible(prepared)
             if feasible is not None:
                 return feasible
         slots = [
@@ -867,6 +894,16 @@ class TargetSelectionOwnerMixin:
             }
         return public
 
+    def _mode_feasibility_batch(self, options):
+        read = getattr(self._target_plan_feasible, "__func__", None)
+        if (len(options) < 2 or read is not TargetSelectionOwnerMixin._target_plan_feasible
+                or _quorune_rules_native is None):
+            return (None,) * len(options)
+        inputs = tuple(self._native_target_assignment(plan, candidates) for _, plan, candidates in options)
+        if any(row is not None for row in inputs):
+            return _quorune_rules_native.target_assignments_feasible(inputs)
+        return (None,) * len(options)
+
     @characteristic_read_method
     def _public_target_schema(
         self,
@@ -890,6 +927,7 @@ class TargetSelectionOwnerMixin:
             maximum_modes = int(schema.get("max_modes", schema.get("mode_count", 1)))
             legal_modes: list[str] = []
             mode_schemas: dict[str, Any] = {}
+            options = []
             for mode in modes:
                 try:
                     plan = target_plan(schema, [mode], require_modes=False)
@@ -901,7 +939,12 @@ class TargetSelectionOwnerMixin:
                     source_ref=source_ref,
                     acting_source=acting_source,
                 )
-                if not self._target_plan_feasible(plan, candidates):
+                options.append((mode, plan, candidates))
+            native_feasibility = self._mode_feasibility_batch(options)
+            for (mode, plan, candidates), feasible in zip(options, native_feasibility, strict=True):
+                if feasible is None:
+                    feasible = self._target_plan_feasible(plan, candidates)
+                if not feasible:
                     continue
                 if maximum_modes == 1:
                     candidates = single_choice_required_target_candidates(plan, candidates, flagbearers)

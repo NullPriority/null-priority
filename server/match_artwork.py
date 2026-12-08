@@ -3,12 +3,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from typing import TYPE_CHECKING
+import json
 
+from quorune.deck import DeckDefinition
 from quorune.match_artwork_subject import MatchArtworkSubject
 
 from .artwork_frames import ArtworkCrop, ArtworkFrame
 from .deck_artwork import ArtworkDeck, ArtworkPresentation, ArtworkStore
 from .deck_artwork_media import portrait_cache_key
+
+if TYPE_CHECKING:
+    from .store import ServerStore
 
 
 _SCHEMA = """
@@ -33,6 +39,56 @@ class PublicArtwork:
     presentation: ArtworkPresentation | None
     frame: ArtworkFrame | None = None
     crop: ArtworkCrop | None = None
+
+
+def match_artwork_decks(store: ServerStore, game: str) -> dict[str, ArtworkDeck]:
+    """Find the approved-artwork source for each frozen seat without exposing a deck list."""
+    with store._connection() as db:
+        rows = db.execute("""
+            SELECT seat.seat,
+                   COALESCE(source.owner_guest_id, submitted.owner_guest_id) AS owner,
+                   COALESCE(source.deck_id, submitted.deck_id) AS deck_id,
+                   COALESCE(source.definition_json, submitted.definition_json) AS definition_json
+            FROM games game
+            JOIN rooms room ON room.room_id = game.room_id
+            JOIN room_seats seat ON seat.room_id = room.room_id
+            JOIN decks submitted ON submitted.deck_id = seat.deck_id
+                AND submitted.owner_guest_id = seat.guest_id
+            LEFT JOIN room_codex_seats codex ON (codex.room_id, codex.seat) = (room.room_id, seat.seat)
+            LEFT JOIN practice_rooms practice ON practice.room_id = room.room_id
+                AND practice.owner_guest_id = seat.guest_id
+            LEFT JOIN practice_setups setup ON setup.setup_id = practice.setup_id
+                AND setup.owner_guest_id = seat.guest_id
+            LEFT JOIN decks source ON source.deck_id = COALESCE(
+                codex.source_deck_id, setup.source_deck_id,
+                json_extract(submitted.preflight_json, '$.primer_source_deck_id')
+            ) AND source.owner_guest_id = CASE WHEN codex.source_deck_id IS NOT NULL
+                THEN room.owner_guest_id ELSE seat.guest_id END
+                AND source.deck_list_fingerprint = submitted.deck_list_fingerprint
+                AND source.library_removed_at IS NULL
+            WHERE game.game_id = ?
+            ORDER BY seat.seat
+        """, (game,)).fetchall()
+    return {
+        row["seat"]: ArtworkDeck.from_deck(
+            row["owner"], row["deck_id"], DeckDefinition.from_dict(json.loads(row["definition_json"])),
+        )
+        for row in rows
+    }
+
+
+def _appearance(row):
+    asset = row["asset"]
+    presentation = ArtworkPresentation.from_row(row)
+    key = (portrait_cache_key(asset, presentation.face_digest, presentation.kind, presentation.display_name)
+           if presentation else asset)
+    illustration = presentation is None or presentation.kind == "illustration"
+    frame = ArtworkFrame.from_storage(row["revision_frame"]) if illustration else None
+    crop = ArtworkCrop.from_storage(row["crop_specification"]) if illustration else None
+    variant = [settings.serialized() for settings in (frame, crop) if settings is not None]
+    if variant:
+        key = sha256("\n".join((key, *variant)).encode("ascii")).hexdigest()
+    return key, presentation, frame, crop
 
 
 class MatchArtworkStore(ArtworkStore):
@@ -98,6 +154,61 @@ class MatchArtworkStore(ArtworkStore):
             ).fetchone()
             return {"default_revision": row["default_revision"], "original": bool(row["original"])}
 
+    def selected_revisions(self, game: str, decks: dict[str, ArtworkDeck]) -> dict[str, str]:
+        """Resolve approved match overrides and current saved selections, skipping originals."""
+        with self.connection() as db:
+            rows = db.execute(
+                """SELECT seat, revision FROM match_artwork_choices WHERE game=?""", (game,),
+            ).fetchall()
+            explicit = {row["seat"]: row["revision"] for row in rows}
+            originals = {
+                row["seat"] for row in db.execute(
+                    "SELECT seat FROM match_artwork_original_choices WHERE game=?", (game,),
+                )
+            }
+            result = {}
+            for seat, deck in decks.items():
+                if seat in originals:
+                    continue
+                if seat in explicit:
+                    result[seat] = explicit[seat]
+                    continue
+                profile = db.execute(
+                    "SELECT selected FROM art_profiles WHERE (owner,deck,digest)=(?,?,?)", deck.key,
+                ).fetchone()
+                if profile is not None and profile["selected"]:
+                    result[seat] = profile["selected"]
+            return result
+
+    def preload_faces(
+        self, decks: dict[str, ArtworkDeck], revisions: dict[str, str], owner: str,
+    ) -> list[dict]:
+        """Only the artwork author may preload faces before they are revealed in the match."""
+        faces = []
+        with self.connection() as db:
+            for seat, revision in revisions.items():
+                if decks[seat].owner != owner:
+                    continue
+                rows = db.execute("""
+                    SELECT revision.deck, face.oracle, face.face, face.asset,
+                        portrait.kind AS presentation_kind, portrait.face_digest AS presentation_digest,
+                        portrait.display_name, frame.specification AS revision_frame, crop.specification AS crop_specification
+                    FROM art_revisions revision JOIN art_revision_faces face ON face.revision = revision.id
+                    LEFT JOIN art_revision_face_presentations portrait
+                      ON (portrait.revision, portrait.oracle, portrait.face) = (face.revision, face.oracle, face.face)
+                    LEFT JOIN art_revision_frames frame ON frame.revision = face.revision
+                    LEFT JOIN art_revision_face_crops crop
+                      ON (crop.revision,crop.oracle,crop.face) = (face.revision,face.oracle,face.face)
+                    WHERE revision.id = ? AND revision.owner = ?
+                    ORDER BY face.oracle, face.face
+                """, (revision, owner)).fetchall()
+                faces.extend(
+                    {"seat": seat, "oracle": row["oracle"], "face": row["face"], "asset": _appearance(row)[0],
+                     "path": f"/api/v1/me/decks/{row['deck']}/artwork/revisions/{revision}/faces/{row['oracle']}/{row['face']}/image"}
+                    for row in rows
+                )
+        return faces
+
     def public_image(
         self, game: str, subject: MatchArtworkSubject, known: str | None = None, *,
         own_deck: ArtworkDeck | None = None, shared_revision: str | None = None,
@@ -125,19 +236,8 @@ class MatchArtworkStore(ArtworkStore):
             ).fetchone()
             if row is None:
                 return None
-            asset = row["asset"]
-            presentation = ArtworkPresentation.from_row(row)
-            cache_key = (
-                portrait_cache_key(asset, presentation.face_digest, presentation.kind, presentation.display_name)
-                if presentation else asset
-            )
-            illustration = presentation is None or presentation.kind == "illustration"
-            frame = ArtworkFrame.from_storage(row["revision_frame"]) if illustration else None
-            crop = ArtworkCrop.from_storage(row["crop_specification"]) if illustration else None
-            variant = [settings.serialized() for settings in (frame, crop) if settings is not None]
-            if variant:
-                cache_key = sha256("\n".join((cache_key, *variant)).encode("ascii")).hexdigest()
+            cache_key, presentation, frame, crop = _appearance(row)
             png = None if cache_key == known else db.execute(
-                "SELECT png FROM art_assets WHERE hash=?", (asset,),
+                "SELECT png FROM art_assets WHERE hash=?", (row["asset"],),
             ).fetchone()["png"]
             return PublicArtwork(cache_key, png, presentation, frame, crop)

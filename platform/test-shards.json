@@ -2305,6 +2305,7 @@
       "test_ring_legendary_color_search",
       "test_rounded_entry_food",
       "test_saga_controlled_source_untap",
+      "test_saved_deck_rules",
       "test_scaled_cast_x_amounts",
       "test_scheduled_draw_outcome_native",
       "test_scheduled_public_return",

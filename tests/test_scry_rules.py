@@ -330,7 +330,13 @@ class ScryRuntimeTests(unittest.TestCase):
 
     def test_four_player_scry_is_private_and_seat_scoped(self):
         session = self.session(73007, players=4)
-        expected = self.begin_scry(session, seat="C", count=2)
+        expected = self.begin_scry(session, seat="C", count=7)
+        owner = session.packet("pilot:C", full=True)
+        previews = {row["id"]: row for row in owner["decision"]["ctx"]["preview_cards"]}
+        self.assertEqual(set(expected), set(previews))
+        self.assertTrue(all(row.get("cid") and row.get("artwork_seat") == "C" for row in previews.values()))
+        self.assertEqual(5, len(owner["state"]["players"]["C"]["known_top"]))
+        self.assertTrue(all(ref not in str(session.packet("spectator", full=True)) for ref in expected))
         for seat in "ABD":
             packet = str(session.packet(f"pilot:{seat}", full=True))
             self.assertTrue(all(ref not in packet for ref in expected))
@@ -339,7 +345,7 @@ class ScryRuntimeTests(unittest.TestCase):
             "pilot:C",
             {
                 "action_id": "choose",
-                "cards": {"top": [expected[1]], "bottom": [expected[0]]},
+                "cards": {"top": [expected[1]], "bottom": [expected[0], *expected[2:]]},
             },
         )
         self.assertTrue(accepted.ok, accepted.summary)

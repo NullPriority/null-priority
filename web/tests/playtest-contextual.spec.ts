@@ -258,9 +258,9 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     const attack = attacker.getByRole("form", { name: "Declare attackers" });
     const goblin = attacker.getByRole("button", { name: "Stage attacker Raging Goblin", exact: true });
     await driveTo(pages, goblin, info, "Reach the attacking seat's declaration");
-    await goblin.click();
-    await attack.getByTestId("attack-target-A").click();
+    await goblin.dragTo(attacker.getByTestId("player-A").locator("header"));
     await expect(goblin).toHaveAttribute("data-staged-attack", "true");
+    await expect(attacker.getByText("No server-authorized action is available for this card in the current decision window.")).toHaveCount(0);
     await expect(goblin).toHaveAttribute("data-tapped", "false");
     await expect(goblin).toHaveAccessibleDescription(/Staged to attack Seat A/);
     await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-staged-combat-arrow-count", "1");

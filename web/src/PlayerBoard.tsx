@@ -1,7 +1,7 @@
-import { type CSSProperties, type DragEvent, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
-import { BattlefieldCardPages } from "./BattlefieldCardPages";
+import { BattlefieldCardPages, sharedBattlefieldPacking } from "./BattlefieldCardPages";
 import { type TableZone, ZonePiles } from "./TableZones";
 import { CommanderDamage } from "./TableStatus";
 import type { JsonValue, LegalAction } from "./generated/protocol";
@@ -10,7 +10,9 @@ import type { TableObjectSelection } from "./PublicActionDraft";
 import type { BattlefieldAttackDraft } from "./BattlefieldAttacks";
 
 import { BATTLEFIELD_LANES, type BattlefieldLane } from "./tablePreferences";
+import { battlefieldStackShape } from "./tablePresentation";
 type BattlefieldStack = { key: string; cards: JsonValue[] };
+const nonlandLabels = { creatures: "Creatures", support: "Other permanents", planeswalkers: "Planeswalkers" } as const;
 
 export function attachedBattlefieldCards(players: Record<string, JsonValue>) {
   const cards = Object.values(players).flatMap((player) => asList(asRecord(player).bf));
@@ -111,6 +113,27 @@ export function PlayerBoard({
   useEffect(() => setDragActive(false), [dragRelease]);
   const battlefield = useMemo(() => asList(player.bf), [player.bf]);
   const battlefieldRefs = useMemo(() => battlefield.map((card) => String(asRecord(card).id ?? "")).join(","), [battlefield]);
+  const battlefieldRef = useRef<HTMLDivElement>(null);
+  const [sharedSpace, setSharedSpace] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const field = battlefieldRef.current;
+    const window = field?.ownerDocument.defaultView;
+    if (!mine || !field || !window) return;
+    function measure() {
+      if (!field || !window) return;
+      const css = window.getComputedStyle(field);
+      const number = (value: string) => Number.parseFloat(value) || 0;
+      const width = Math.floor(field.clientWidth - number(css.paddingLeft) - number(css.paddingRight));
+      const height = Math.floor(field.clientHeight - number(css.paddingTop) - number(css.paddingBottom));
+      const next = window.innerWidth >= 1160 && window.innerHeight >= 650 && width >= 850 ? { width, height } : { width: 0, height: 0 };
+      setSharedSpace((previous) => previous.width === next.width && previous.height === next.height ? previous : next);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(field);
+    window.addEventListener("resize", measure);
+    measure();
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, [mine]);
   useEffect(() => {
     const current = new Set(battlefieldRefs.split(","));
     setArrangement((prior) => {
@@ -155,21 +178,26 @@ export function PlayerBoard({
   const landPlays = Number(player.lands ?? 0);
   const selectableRefs = useMemo(() => new Set(selection?.refs), [selection?.refs]);
   const highlighted = useMemo(() => new Set(highlightedTargets), [highlightedTargets]);
-  const stackGroups = useMemo(() => Object.fromEntries(Object.entries(groups).map(([group, cards]) => {
+  const groupedLanes = useMemo(() => Object.fromEntries(Object.entries(groups).map(([group, cards]) => {
     const stacks = new Map<string, BattlefieldStack>();
+    const copiesByShape = new Map<string, number>();
     for (const card of cards) {
       const row = asRecord(card);
       const ref = String(row.id);
       const canStack = !arranging && row.cid && row.n !== "?" && (row.tok || group === "lands")
-        && !row.cmd && !row.at && !row.atk && !row.ctr && !row.dmg && !attachments.byTarget.has(ref)
+        && !row.fd && !row.cmd && !row.at && !row.atk && !row.ctr && !row.dmg && !attachments.byTarget.has(ref)
         && !combatPriorityRefs?.has(ref) && !selectableRefs.has(ref) && !highlighted.has(ref) && selectedCardRef !== ref
         && !(attack?.actor === seat && attack.isSource(ref)) && !attack?.isTarget(ref);
-      const key = canStack ? JSON.stringify([row.cid, row.face, row.tap, row.t, row.n, row.p, row.q, row.ctl]) : ref;
+      const shape = canStack ? battlefieldStackShape(row) : ref;
+      // A stack of identical permanents can split into a tapped and an untapped stack.
+      copiesByShape.set(shape, (copiesByShape.get(shape) ?? 0) + 1);
+      const key = canStack ? JSON.stringify([shape, Boolean(row.tap)]) : ref;
       if (!stacks.has(key)) stacks.set(key, { key, cards: [] });
       stacks.get(key)!.cards.push(card);
     }
-    return [group, stacks];
-  })) as Record<BattlefieldLane, Map<string, BattlefieldStack>>,
+    const capacity = [...copiesByShape.values()].reduce((count, copies) => count + Math.min(copies, 2), 0);
+    return [group, { stacks, capacity }];
+  })) as Record<BattlefieldLane, { stacks: Map<string, BattlefieldStack>; capacity: number }>,
   [arranging, attack, attachments, combatPriorityRefs, groups, highlighted, seat, selectedCardRef, selectableRefs]);
   const isZoneTarget = (cards: JsonValue[]) => cards.some((card) => {
     const ref = String(asRecord(card).id ?? "");
@@ -213,7 +241,7 @@ export function PlayerBoard({
     const attachedCards = attachments.byTarget.get(ref) ?? [];
     const combat = attackProps(ref);
     return <div className={`battlefield-card-slot${attachedCards.length ? " has-attached-cards" : ""}${stack.cards.length > 1 ? " stacked-cards" : ""}`}
-      key={stack.key}>
+      key={ref}>
       <CardTile value={card} view={view} table="battlefield" actions={actions} onOpenInspector={onOpenInspector}
         showPrintedCost={false}
         inspectOnActivate={!selection && !arranging}
@@ -261,9 +289,22 @@ export function PlayerBoard({
         : null}
     </div>;
   }
+  const nonlandLanes = (["creatures", "support", "planeswalkers"] as const).filter((group) => groupedLanes[group].capacity > 0);
+  const combineLanes = mine && nonlandLanes.length > 0;
+  const preferHeight = (group: BattlefieldLane) => (group === "support" ? 154 : 190)
+    * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1);
+  const reserved = combineLanes && sharedSpace.width > 0 && !expandedGroup ? sharedBattlefieldPacking(nonlandLanes.map((group) => ({
+    id: group, label: nonlandLabels[group], preferredHeight: preferHeight(group),
+    count: groupedLanes[group].capacity,
+    attachments: groups[group].filter((card) => attachments.byTarget.has(String(asRecord(card).id))).length,
+  })), sharedSpace.width, sharedSpace.height, groups.lands.length > 0) : undefined;
+  const laneColumns = nonlandLanes.map((group) => reserved
+    ? `${reserved.get(group)!.width}px`
+    : `minmax(112px, ${groupedLanes[group].capacity * (battlefieldLaneScale?.[group] ?? 1)}fr)`).join(" ");
+
   function lane(group: keyof typeof groups, label: string) {
     const cards = groups[group];
-    const stacks = stackGroups[group];
+    const { stacks, capacity } = groupedLanes[group];
     const combatFocus = cards.filter((card) => combatPriorityRefs?.has(String(asRecord(card).id)))
       .map((card) => String(asRecord(card).id)).join(",");
     const expanded = combatFocus ? undefined : stacks.get(expandedGroup);
@@ -290,29 +331,28 @@ export function PlayerBoard({
     }
     if (cards.length === 0) return null;
     if (group === "lands") {
+      const landSlots = mine && !expanded ? capacity : items.length;
       return <div className="card-pages battlefield-lane lane-lands" role="group" aria-label={label} style={style}>
         <div className="card-page-heading">{heading}</div>
         <div className={`card-page-track ${trackClass} battlefield-land-grid`} style={{
-          "--land-card-count": items.length,
-          "--land-card-gaps": Math.max(0, items.length - 1),
-          "--land-width-weight": items.reduce((weight, stack) => weight
+          "--land-card-count": landSlots,
+          "--land-card-gaps": Math.max(0, landSlots - 1),
+          "--land-width-weight": mine ? landSlots : items.reduce((weight, stack) => weight
             + (stack.cards.some((card) => Boolean(asRecord(card).tap)) ? 1 : 63 / 88), 0),
         } as CSSProperties}>{items.map(render)}</div>
       </div>;
     }
-    return <BattlefieldCardPages items={items} label={label} heading={heading} className={`battlefield-lane lane-${group}`}
+    return <BattlefieldCardPages key={group} items={items} label={label} heading={heading} className={`battlefield-lane lane-${group}`}
       footprints={items.map((stack) => {
         const card = asRecord(representative(stack));
         const ref = String(card.id);
         const staged = attack?.actor === seat && attack.isSource(ref) && Object.hasOwn(attack.staged, ref);
         return { tapped: Boolean(card.tap || staged), attached: attachments.byTarget.has(ref) };
       })}
-      preferredHeight={(attackable ? 190 : 154) * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1)}
+      preferredHeight={preferHeight(group)} reserved={reserved?.get(group)} reserveTapWidth={Boolean(combineLanes && sharedSpace.width)}
       style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
   }
   const lands = lane("lands", "Lands");
-  const sideBySide = mine && groups.planeswalkers.length === 0 && groups.creatures.length > 0 && groups.creatures.length <= 4
-    && groups.support.length > 0 && groups.support.length <= 3 && groups.lands.length > 0;
   return (
     <article className={`player-board${active ? " active-player" : ""}${priority ? " has-priority" : ""}${mine ? " own-board" : ""}`}
       hidden={hidden} data-seat={seat} data-testid={`player-${seat}`}
@@ -354,6 +394,7 @@ export function PlayerBoard({
         {!command.length && <em>Empty</em>}
       </div>
       <div
+        ref={battlefieldRef}
         className={`card-strip battlefield${mine && dropEnabled ? " drop-target" : ""}${dragActive ? " drag-active" : ""}`}
         data-testid={mine ? "own-battlefield" : undefined}
         data-own-battlefield={mine ? "true" : undefined}
@@ -385,11 +426,15 @@ export function PlayerBoard({
           if (ref) onCardDrop?.(ref);
         }}
       >
-        {battlefield.length ? <div className="battlefield-lanes" data-lane-layout={sideBySide ? "side-by-side" : undefined}>
+        {battlefield.length ? <div className="battlefield-lanes" data-lane-layout={combineLanes ? "combined" : undefined}
+          data-reserved-battlefield={reserved ? "true" : undefined}
+          style={combineLanes ? { "--combined-lane-columns": reserved ? laneColumns + " minmax(0, 1fr)" : laneColumns } as CSSProperties : undefined}>
           {!mine && lands}
-          {lane("creatures", "Creatures")}
-          {lane("planeswalkers", "Planeswalkers")}
-          {lane("support", "Other permanents")}
+          {mine ? nonlandLanes.map((group) => lane(group, nonlandLabels[group])) : <>
+            {lane("creatures", nonlandLabels.creatures)}
+            {lane("planeswalkers", nonlandLabels.planeswalkers)}
+            {lane("support", nonlandLabels.support)}
+          </>}
           {mine && lands}
         </div> : <em>{mine && dropEnabled ? "Drop a playable card here" : "Empty battlefield"}</em>}
       </div>

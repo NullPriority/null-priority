@@ -110,7 +110,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 fingerprint=deck_fingerprint,
                 preflight=preflight,
                 followed_source=followed_source,
-                saved_source_id=body.saved_deck_id,
+                saved_source_id=body.saved_deck_id or body.edited_deck_id,
             )
             runtime.room_rules.remember_deck(saved["deck_id"], prepared)
             if not has_integrity_blocker(preflight):

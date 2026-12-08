@@ -2,32 +2,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.library-pile-group {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 1.75rem auto;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-}
-.game-shell .local-zone-dock .library-pile-group > .zone-pile {
-  border: 0;
-  background: transparent;
-}
-.submitted-deck-open {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  padding: .15rem;
-  border: 0;
-  border-inline-start: 1px solid var(--line);
-  background: transparent;
-  color: var(--accent);
-}
-.submitted-deck-open svg { inline-size: 1.1rem; }
-.submitted-deck-open.submitted-primer-open { padding-inline: .35rem; font-size: .68rem; }
 .submitted-deck-content > .submitted-deck-display { margin-block: .55rem; }
-.submitted-deck-open:is(:hover, :focus-visible) { background: var(--surface-raised); }
 .submitted-deck-actions, .submitted-deck-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
 .submitted-deck-filters { align-items: start; margin-bottom: .75rem; }
 .submitted-deck-sort { display: grid; gap: .3rem; }

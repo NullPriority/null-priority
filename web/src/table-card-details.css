@@ -184,7 +184,7 @@
 }
 
 /* The battlefield packer measures printable footprints before deciding to paginate. */
-.game-shell .battlefield-row[data-packed-battlefield] > .battlefield-card-slot {
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card-slot {
   --battlefield-card-height: var(--packed-card-height, 58px);
   --packed-face-width: var(--battlefield-print-width);
   --packed-face-height: var(--battlefield-card-height);
@@ -197,14 +197,29 @@
   padding-inline: 2px;
   overflow: visible;
 }
-.game-shell .battlefield-row[data-packed-battlefield] > .battlefield-card-slot:has(> .battlefield-card:is(.tapped, [data-staged-attack="true"])) {
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card-slot:has(> .battlefield-card:is(.tapped, [data-staged-attack="true"])) {
   --packed-face-width: var(--battlefield-card-height);
   --packed-face-height: var(--battlefield-print-width);
 }
-.game-shell .battlefield-row[data-packed-battlefield] > .battlefield-card-slot.has-attached-cards {
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card-slot.has-attached-cards {
   --attachment-rail-width: var(--packed-attachment-width, 36px);
   --attachment-gap: 6px;
   flex-basis: calc(var(--battlefield-slot-width) + var(--attachment-rail-width) + var(--attachment-gap) + 4px);
+}
+
+.game-shell .battlefield-row[data-reserved-battlefield] {
+  flex-flow: column nowrap;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0;
+  scrollbar-gutter: auto;
+  overflow: hidden;
+}
+.battlefield-packed-line {
+  display: flex;
+  align-items: start;
+  gap: 4px;
+  block-size: calc(var(--packed-card-height) + 24px);
 }
 
 .battlefield-loyalty {

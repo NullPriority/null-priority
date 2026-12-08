@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import wraps
 from typing import Any, Mapping, Protocol, Sequence, TYPE_CHECKING
 from .characteristic_read_frames import (
     characteristic_read_frame, characteristic_read_method, read_characteristic_fields,
@@ -43,6 +45,46 @@ if TYPE_CHECKING:
     from .composition_departure_batch import PreparedCompositionDepartureBatch
     from .dungeon_runtime import DungeonCompletion
     from .state_based_legend_model import LegendChoicePlan, LegendConflictSnapshot
+
+
+@dataclass(slots=True)
+class _ObjectStateBasedFrontier:
+    host: Any
+    table: Any = None
+    candidates: tuple = ()
+
+
+_OBJECT_FRONTIER = ContextVar("state_based_object_frontier", default=None)
+
+
+def state_based_object_read_scope(stabilize):
+    @wraps(stabilize)
+    def scoped(host, *args, **kwargs):
+        token = _OBJECT_FRONTIER.set(_ObjectStateBasedFrontier(host))
+        try:
+            return stabilize(host, *args, **kwargs)
+        finally:
+            _OBJECT_FRONTIER.reset(token)
+    return scoped
+
+
+def invalidate_state_based_object_candidates(host):
+    frontier = _OBJECT_FRONTIER.get()
+    if frontier is not None and frontier.host is host:
+        frontier.table = None
+
+
+def state_based_object_candidates(host):
+    """Read only the copy/token frontier, retaining live zones across SBA passes."""
+    table = host.state.cards
+    frontier = _OBJECT_FRONTIER.get()
+    if frontier is not None and frontier.host is host and frontier.table is table:
+        return frontier.candidates
+    candidates = tuple(card for card in table.values() if card.is_token or not card.is_card_object)
+    if frontier is not None and frontier.host is host:
+        frontier.table = table
+        frontier.candidates = candidates
+    return candidates
 
 
 @dataclass(frozen=True, slots=True)

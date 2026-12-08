@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from functools import wraps
 from inspect import getattr_static
 from types import GetSetDescriptorType, MemberDescriptorType
+from weakref import WeakKeyDictionary
 
 from .native_rules import native as _quorune_rules_native
 from .native_rules import same_ordered_objects
@@ -240,9 +241,23 @@ def characteristic_source_rulings_cache(database):
     return frame.source_rulings_hashes
 
 
+_REGISTRY_DESCRIPTORS = WeakKeyDictionary()
+
+
 def _compiled_descriptor_cache(frame):
     batch = _ORACLE_BATCH.get()
     if batch is not None and getattr(frame.host, "semantics", None) is batch.registry:
+        from .semantics import SemanticRegistry
+
+        if type(batch.registry) is SemanticRegistry:
+            # The native reader admits immutable descriptor shapes and keys by value.
+            # Keep them outside registry snapshots and retire them on program changes.
+            identity = batch.registry._oracle_lookup_identity
+            current = _REGISTRY_DESCRIPTORS.get(batch.registry)
+            if current is None or current[0] is not identity:
+                current = identity, {}
+                _REGISTRY_DESCRIPTORS[batch.registry] = current
+            return current[1]
         return batch.compiled_descriptors
     if frame.compiled_descriptors is None:
         frame.compiled_descriptors = {}
@@ -288,7 +303,13 @@ def _fragment_descriptor_memo_unobserved(read, decode) -> bool:
     elif (type(frame.host).__getattribute__ is object.__getattribute__
           and getattr_static(frame.host, "semantics", None) is batch.registry
           and getattr_static(type(batch.registry), "__get__", None) is None):
-        cache = batch.compiled_descriptors
+        from .semantics import SemanticRegistry
+
+        if type(batch.registry) is SemanticRegistry:
+            retained = _REGISTRY_DESCRIPTORS.get(batch.registry)
+            cache = retained[1] if retained is not None and retained[0] is batch.registry._oracle_lookup_identity else None
+        else:
+            cache = batch.compiled_descriptors
     else:
         # Choosing the live memo can invoke a semantics descriptor.
         return False
@@ -346,6 +367,13 @@ def characteristic_read_frame(host):
         _FRAME.reset(token)
 
 
+def invalidate_characteristic_reads(host):
+    frame = _FRAME.get()
+    if frame is not None and frame.host is host:
+        frame.values.clear()
+        frame.object_table = None
+
+
 @contextmanager
 def release_characteristic_reads(host):
     """Suspend clockless read reuse before exposing a possibly mutating observer."""
@@ -358,8 +386,7 @@ def release_characteristic_reads(host):
         yield
     finally:
         _FRAME.reset(token)
-        current.values.clear()
-        current.object_table = None
+        invalidate_characteristic_reads(host)
 
 
 def _copy_root_read(value, *, deepcopy_compatible=False):

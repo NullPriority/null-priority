@@ -263,6 +263,24 @@ def available_mana_sources(
     """Discover legal mana modes, optionally including typed outputs that cannot fund this payment."""
     state = host.state
     boundary = (id(state), getattr(state, "revision", None))
+    hand_window = _hand_mana_window.get()
+    hand_scope = None if hand_window is None else (hand_window[0], tuple(hand_window[1].items()))
+    sources, intermediate = memoized_characteristic_read(
+        host, ("funding-mana-sources", boundary, seat, hand_scope), lambda: _funding_sources(host, seat, boundary),
+    )
+    result = []
+    for source, legacy_recordless in sources:
+        modes = source.modes if legacy_recordless else _unrestricted_when_payable(
+            host, source.modes, spend_context=spend_context, intermediate_contexts=intermediate,
+            include_unspendable=include_unspendable,
+        )
+        if modes:
+            result.append(replace(source, modes=modes))
+    return result
+
+
+def _funding_sources(host, seat, boundary):
+    state = host.state
     providers = memoized_characteristic_read(
         host, ("fixed-mana-providers", boundary), lambda: fixed_mana_providers(host),
     )
@@ -280,13 +298,8 @@ def available_mana_sources(
             host, seat, state.cards[source.object_id], source.modes, providers, departures=departures,
         )
         legacy_recordless = source.object_id in recordless_sources and not any(mode.triggered_mana for mode in with_triggers)
-        modes = with_triggers if legacy_recordless else _unrestricted_when_payable(
-            host, with_triggers, spend_context=spend_context, intermediate_contexts=intermediate,
-            include_unspendable=include_unspendable,
-        )
-        if modes:
-            result.append(replace(source, modes=modes))
-    return result
+        result.append((replace(source, modes=with_triggers), legacy_recordless))
+    return tuple(result), intermediate
 
 
 __all__ = ["ManaSourceDiscoveryHost", "available_mana_sources"]

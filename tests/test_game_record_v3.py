@@ -730,6 +730,25 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 self.assertEqual(stable_json(expected).encode("utf-8"), encoded)
                 self.assertNotIn(b"raw-credential", encoded)
 
+    def test_checkpoint_setup_encodings_are_reused_and_invalidated_by_value(self):
+        from dataclasses import replace
+        from quorune import record_checkpoint as owner
+
+        state = self.state()
+        encoding = owner.CheckpointEncoding()
+        first_hash, first_parts = owner._encode_record_checkpoint(state, encoding=encoding)
+        untouched = encoding._bytes["config"][1]
+        repeated_hash, repeated_parts = owner._encode_record_checkpoint(state, encoding=encoding)
+        self.assertEqual((first_hash, first_parts), (repeated_hash, repeated_parts))
+        self.assertIs(untouched, encoding._bytes["config"][1])
+
+        state.config = replace(state.config, seed=5)
+        edited_hash, edited_parts = owner._encode_record_checkpoint(state, encoding=encoding)
+        self.assertNotEqual(first_hash, edited_hash)
+        expected_hash, expected_parts = owner._encode_record_checkpoint(state)
+        self.assertEqual(expected_hash, edited_hash)
+        self.assertEqual(b"".join(expected_parts), b"".join(edited_parts))
+
     def test_checkpoint_batches_common_members_around_the_opportunity_prefix(self):
         from hashlib import sha256
         from quorune import record_checkpoint as owner

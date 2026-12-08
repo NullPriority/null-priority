@@ -23,6 +23,7 @@ MANA_SPENDING_HANDLERS = (
 
 TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY = "mana.production.tap_multiplier"
 TAP_MANA_PRODUCTION_MULTIPLIER_RULES = ("106.6a", "106.12", "106.12b", "605.1a", "614.1a", "614.5")
+LAND_MANA_REPLACEMENT_HANDLER = "permission.action.land-mana-replacement.v1"
 TAP_MANA_PRODUCTION_MULTIPLIERS = {
     ActionPermissionKind.DOUBLE_TAP_MANA: ("permission.action.double-tap-mana.v1", 2, False),
     ActionPermissionKind.TRIPLE_TAP_MANA: ("permission.action.triple-tap-mana.v1", 3, False),
@@ -31,18 +32,26 @@ TAP_MANA_PRODUCTION_MULTIPLIERS = {
 
 
 def tap_mana_multiplier_handlers():
-    return tuple(
+    multipliers = tuple(
         StaticActionPermissionHandler(
             handler_id=handler_id, permission=kind, rule_references=TAP_MANA_PRODUCTION_MULTIPLIER_RULES,
             capability_dependencies=(TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY,),
         )
         for kind, (handler_id, _factor, _basics_only) in TAP_MANA_PRODUCTION_MULTIPLIERS.items()
     )
+    return (*multipliers, StaticActionPermissionHandler(
+        handler_id=LAND_MANA_REPLACEMENT_HANDLER, permission=ActionPermissionKind.LAND_MANA_REPLACEMENT,
+        rule_references=(*TAP_MANA_PRODUCTION_MULTIPLIER_RULES, "616.1"),
+        capability_dependencies=(TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY,),
+        scope=ActionPermissionScope.ALL_PLAYERS,
+    ))
 
 
 def _is_tap_mana_multiplier_descriptor(descriptor):
     permission = descriptor.get("permission")
-    return type(permission) is str and permission in TAP_MANA_PRODUCTION_MULTIPLIERS
+    return type(permission) is str and (
+        permission in TAP_MANA_PRODUCTION_MULTIPLIERS or permission == ActionPermissionKind.LAND_MANA_REPLACEMENT
+    )
 
 
 def has_tap_mana_multiplier_program(host):
@@ -67,7 +76,9 @@ def tap_mana_multiplier_runtime_dependencies(program):
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
         raise ValueError("Tap-for-mana multipliers require their original battlefield permission")
     for descriptor in candidates:
-        expected_id = TAP_MANA_PRODUCTION_MULTIPLIERS[descriptor["permission"]][0]
+        kind = descriptor["permission"]
+        expected_id = (LAND_MANA_REPLACEMENT_HANDLER if kind == ActionPermissionKind.LAND_MANA_REPLACEMENT
+            else TAP_MANA_PRODUCTION_MULTIPLIERS[kind][0])
         if descriptor.get("handler_id") != expected_id:
             raise ValueError("Tap-for-mana multiplier kind must match its exact handler")
         handler = next(entry for entry in tap_mana_multiplier_handlers() if entry.handler_id == expected_id)

@@ -78,22 +78,28 @@ class OwnerControlDependencyTests(unittest.TestCase):
                 self.assertEqual(expected,layer_two_controller_map(host,tuple(reversed(journal)),static))
 
     def test_fresh_dependency_witness_kills_unchanged_source_controller_dependencies(self):
-        from quorune.continuous_effect_model import ContinuousEffectOrigin
-        def wrong(effects,**_context):
-            result=[]
-            for effect in effects:
-                if effect.origin is not ContinuousEffectOrigin.STATIC_ABILITY:
-                    result.append(effect);continue
-                required=set(effect.depends_on)
-                for other in effects:
-                    identities=(*other.locked_objects,*((other.related_object,) if other.related_object else ()))
-                    if other.effect_id!=effect.effect_id and any(i.object_id==effect.source_id for i in identities):required.add(other.effect_id)
-                result.append(replace(effect,depends_on=tuple(sorted(required))))
-            return tuple(result)
-        method='test_source_dependencies_recheck_real_changes_and_keep_one_restoration_atomic'
-        getattr(type(self)(method),method)()
-        with patch('quorune.attached_control.control_source_dependencies',wrong):
-            with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+        from quorune.native_rules import native
+
+        evaluate = native.evaluate_controller_map
+
+        def wrong(cards, effects, legacy):
+            revised = []
+            for order, source, static, controller, locked, related in effects:
+                if static:
+                    required = set(order[5])
+                    for other, _, _, _, other_locked, other_related in effects:
+                        recipients = (*other_locked, *((other_related,) if other_related else ()))
+                        if other[4] != order[4] and any(object_id == source for object_id, _ in recipients):
+                            required.add(other[4])
+                    order = (*order[:5], tuple(sorted(required)))
+                revised.append((order, source, static, controller, locked, related))
+            return evaluate(cards, revised, legacy)
+
+        method = "test_source_dependencies_recheck_real_changes_and_keep_one_restoration_atomic"
+        getattr(type(self)(method), method)()
+        with patch.object(native, "evaluate_controller_map", side_effect=wrong):
+            with self.assertRaises(AssertionError):
+                getattr(type(self)(method), method)()
 
     def test_duplicate_custody_origins_still_fail_closed_before_ordering(self):
         from quorune.attached_control import layer_two_controller_map

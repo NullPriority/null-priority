@@ -4,7 +4,7 @@ import { activityAction, activityRowSummary, activityTurns } from "../src/activi
 import { deckSubmissionNotice } from "../src/deckSubmissionNotice.ts";
 import type { LegalAction } from "../src/generated/protocol.ts";
 
-import { actionTitle, activationCostLabel, cardActionCost, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleStackLabel } from "../src/tablePresentation.ts";
+import { actionTitle, activationCostLabel, battlefieldStackShape, cardActionCost, projectedKeywords, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleObjectLabel } from "../src/tablePresentation.ts";
 
 const pass = { id: "pass", action: "pass", label: "Pass priority" };
 
@@ -17,6 +17,21 @@ test("verified deck cards get the green success message independently of the for
     preflight: { ...preflight, card_rules_ready: false }, format_legality: { status: "legal" },
   }).kind, "warning");
   assert.equal(deckSubmissionNotice({ preflight, format_legality: { status: "preview_override_confirmed" } }).kind, "warning");
+});
+
+test("Wurm tokens with different current abilities have separate battlefield stacks", () => {
+  const wurm = { cid: "same-wurm", n: "Wurm", t: "Token Artifact Creature — Wurm", p: 3, q: 3, tok: 1 };
+  const deathtouch = { ...wurm, id: "T1", k: ["Deathtouch"] };
+  const lifelink = { ...wurm, id: "T2", k: ["Lifelink"] };
+  assert.notEqual(battlefieldStackShape(deathtouch), battlefieldStackShape(lifelink));
+  assert.notEqual(battlefieldStackShape(deathtouch), battlefieldStackShape(wurm));
+  assert.equal(battlefieldStackShape(lifelink), battlefieldStackShape({ ...lifelink, id: "T3" }));
+  assert.equal(
+    battlefieldStackShape({ ...wurm, k: ["Deathtouch", "Lifelink"] }),
+    battlefieldStackShape({ ...wurm, k: ["lifelink", "Deathtouch", "lifelink"] }),
+  );
+  assert.deepEqual(projectedKeywords(deathtouch.k), ["Deathtouch"]);
+  assert.deepEqual(projectedKeywords(lifelink.k), ["Lifelink"]);
 });
 
 test("table seating rotates from the viewer independently of the starting player", () => {
@@ -110,9 +125,11 @@ test("printed Phyrexian choices label the mana and life from the offer", () => {
 });
 
 test("stack trigger captions replace visible references and keep unavailable cards generic", () => {
-  assert.equal(visibleStackLabel("Blitz — sacrifice D87", (ref) => ref === "D87" ? "Etali, Primal Conqueror" : undefined),
+  assert.equal(visibleObjectLabel("Blitz — sacrifice D87", (ref) => ref === "D87" ? "Etali, Primal Conqueror" : undefined),
     "Blitz — sacrifice Etali, Primal Conqueror");
-  assert.equal(visibleStackLabel("Sacrifice D87", () => undefined), "Sacrifice an unavailable card");
+  assert.equal(visibleObjectLabel("Sacrifice D87", () => undefined), "Sacrifice an unavailable card");
+  assert.equal(visibleObjectLabel("A56: enter as a copy of A98", (ref) => ref === "A98" ? "Bitterblossom" : "Estrid's Invocation"),
+    "Estrid's Invocation: enter as a copy of Bitterblossom");
 });
 
 test("hybrid mana choices show precisely what each option spends", () => {

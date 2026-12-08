@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySlice, PyString, PyTuple};
 
 const INSTANT_SORCERY_OR_TRIGGERED: &str = "instant_sorcery_or_triggered_ability";
+const SPELL_FROM_OUTSIDE_HAND: &str = "spell_from_outside_hand";
 const OTHER_ABILITY: &str = "activated or triggered ability you don't control";
 const DESTINATION: &str =
     r"(Counter target [^.\n]+\.) If (?:that|the) spell is countered this way, ([^.\n]+)\.";
@@ -42,6 +43,11 @@ const DOMAINS: &[Domain] = &[
         text: "spell",
         categories: Spell,
         filter: Any,
+    },
+    Domain {
+        text: "spell that wasn't cast from its owner's hand",
+        categories: Spell,
+        filter: Predicate(SPELL_FROM_OUTSIDE_HAND),
     },
     Domain {
         text: "noncreature spell",
@@ -621,6 +627,7 @@ fn native_mixed_stack_counter_matches<'py>(
                 | "ability_or_noncreature_spell"
                 | "ability_or_legendary_spell"
                 | "blue_instant_spell"
+                | SPELL_FROM_OUTSIDE_HAND
                 | INSTANT_SORCERY_OR_TRIGGERED
         )
     {
@@ -641,6 +648,10 @@ fn native_mixed_stack_counter_matches<'py>(
     let triggered = category.eq("ability")? && kind.eq("triggered_ability")?;
     let ability = triggered || category.eq("ability")? && kind.eq("activated_ability")?;
     let accepted = match predicate {
+        SPELL_FROM_OUTSIDE_HAND => {
+            let origin = option(&item.getattr("context")?, "cast_origin")?;
+            spell && (kind.eq("spell_copy")? || (!origin.is_none() && !origin.eq("hand")?))
+        }
         "triggered_ability_or_colorless_spell" => triggered || (spell && !colors.is_truthy()?),
         "ability_or_noncreature_spell" => ability || (spell && !types.contains("creature")?),
         "ability_or_legendary_spell" => ability || (spell && supertypes.contains("legendary")?),

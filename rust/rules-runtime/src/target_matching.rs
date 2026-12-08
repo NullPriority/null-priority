@@ -100,6 +100,13 @@ pub(crate) mod python {
         })
     }
 
+    #[pyfunction]
+    pub fn target_assignments_feasible(rows: &Bound<'_, PyTuple>) -> Vec<Option<bool>> {
+        rows.iter()
+            .map(|row| target_assignment_feasible(row.cast_exact::<PyTuple>().ok()?))
+            .collect()
+    }
+
     struct Offer<'py> {
         minimum: usize,
         count: usize,

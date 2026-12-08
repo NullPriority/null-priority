@@ -8,7 +8,7 @@ const active = new Map<string, number>();
 const warmed = new Map<string, number>();
 const retryAfter = new Map<string, number>();
 const concurrency = 4;
-const pendingLimit = 256;
+const pendingLimit = 1024;
 const warmLifetime = 2 * 60_000;
 let scheduled = false;
 
@@ -17,10 +17,10 @@ function pump() {
   while (active.size < concurrency && pending.size) {
     let next = "";
     let rank = -1;
-    const backgroundActive = [...active.values()].includes(priorities.background);
+    const backgroundActive = [...active.values()].filter((priority) => priority === priorities.background).length;
     for (const [url, job] of pending) {
       const priority = Math.max(...Array.from(job.sources.values(), (level) => priorities[level]));
-      if (priority === priorities.background && backgroundActive) continue;
+      if (priority === priorities.background && backgroundActive >= 2) continue;
       if (priority > rank) { next = url; rank = priority; }
       if (rank === priorities.intent) break;
     }
@@ -34,7 +34,7 @@ function pump() {
     void image.decode().then(() => {
       warmed.delete(url);
       warmed.set(url, Date.now() + warmLifetime);
-      if (warmed.size > 256) warmed.delete(warmed.keys().next().value!);
+      if (warmed.size > pendingLimit) warmed.delete(warmed.keys().next().value!);
     }).catch(() => {
       // Only delay speculative retry. A visible image gets its ordinary fallback.
       retryAfter.set(url, Date.now() + 15_000);

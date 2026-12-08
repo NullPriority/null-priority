@@ -57,7 +57,11 @@ class _CastAffordabilityHost:
         from ...cost_payments import cost_affordability_quote
 
         def prepare():
-            read_host = prospective_characteristic_read_host(self.original, seat, self.source)
+            read_host = memoized_characteristic_read(
+                self.original, ("cast-payment-inputs", id(self.source), seat),
+                lambda: prospective_characteristic_read_host(self.original, seat, self.source),
+                identity=self.source, immutable=True,
+            )
             return cost_affordability_quote(read_host, seat, spend_context=spend_context)
 
         # The quote retains a single exact prospective source and seat. A
@@ -134,6 +138,15 @@ def quote_cast_affordability(host, caster, spend_context):
             quote = host._mana_quote(caster, spend_context)
         return quote(requirements, exclude_sources=exclude_sources, snow_required=snow_required, **budget)
 
+    def batch_for_plain_costs(demands):
+        nonlocal quote
+        if not isinstance(host, _CastAffordabilityHost):
+            return None
+        if quote is None:
+            quote = host._mana_quote(caster, spend_context)
+        return quote.batch_for_plain_costs(demands)
+
+    can_pay.batch_for_plain_costs = batch_for_plain_costs
     return can_pay
 
 

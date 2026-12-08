@@ -33,4 +33,8 @@ class GameObjectStore:
         removed=tuple(self.state.cards[object_id] for object_id in removals)
         for object_id in removals:self.state.cards.pop(object_id)
         self.state.cards.update(additions)
+        if additions or removals:
+            from .state_based_execution import invalidate_state_based_object_candidates
+
+            invalidate_state_based_object_candidates(self.host)
         return removed
