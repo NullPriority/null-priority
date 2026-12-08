@@ -14,6 +14,7 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore, Event, Lock, Timer
+from typing import Literal
 import unicodedata
 import zlib
 
@@ -21,9 +22,9 @@ from quorune.carddb import PrintedCardFace
 
 
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
-_PREVIEW_SIZE = (976, 1363)
+ArtworkPreviewWidth = Literal[488, 976]
 _PREVIEW_CACHE_LIMIT = 96 * 1024 * 1024
-_preview_cache: OrderedDict[str, bytes] = OrderedDict()
+_preview_cache: OrderedDict[tuple[str, ArtworkPreviewWidth], bytes] = OrderedDict()
 _preview_cache_size = 0
 _preview_cache_lock = Lock()
 _preview_encoders = tuple(Lock() for _ in range(4))
@@ -36,13 +37,14 @@ PRINT_TRIM_PROMPT = (
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def artwork_preview_webp(png: bytes, digest: str | None = None) -> bytes:
+def artwork_preview_webp(png: bytes, digest: str | None = None, *, width: ArtworkPreviewWidth = 976) -> bytes:
     """Encode a display preview after the caller authorizes access to the original."""
     from PIL import Image
 
     global _preview_cache_size
-    key = digest or sha256(png).hexdigest()
-    with _preview_encoders[int(key[0], 16) % len(_preview_encoders)]:
+    asset = digest or sha256(png).hexdigest()
+    key = (asset, width)
+    with _preview_encoders[int(asset[0], 16) % len(_preview_encoders)]:
         with _preview_cache_lock:
             cached = _preview_cache.get(key)
             if cached is not None:
@@ -50,7 +52,7 @@ def artwork_preview_webp(png: bytes, digest: str | None = None) -> bytes:
                 return cached
         output = BytesIO()
         with Image.open(BytesIO(png)) as image:
-            image.thumbnail(_PREVIEW_SIZE, Image.Resampling.LANCZOS)
+            image.thumbnail((width, round(width * 88 / 63)), Image.Resampling.LANCZOS)
             image.save(output, "WEBP", quality=90)
         preview = output.getvalue()
         with _preview_cache_lock:
@@ -62,9 +64,9 @@ def artwork_preview_webp(png: bytes, digest: str | None = None) -> bytes:
         return preview
 
 
-def artwork_pixels(png: bytes, preview: bool, digest: str | None = None) -> dict[str, str]:
+def artwork_pixels(png: bytes, preview: bool, digest: str | None = None, *, width: ArtworkPreviewWidth = 976) -> dict[str, str]:
     if preview:
-        return {"webp": base64.b64encode(artwork_preview_webp(png, digest)).decode("ascii")}
+        return {"webp": base64.b64encode(artwork_preview_webp(png, digest, width=width)).decode("ascii")}
     return {"png": base64.b64encode(png).decode("ascii")}
 
 

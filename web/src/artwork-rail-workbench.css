@@ -28,7 +28,7 @@
 .workbench-deck-toolbar > .workbench-card-order { flex-basis: 11rem; }
 .workbench-deck-toolbar :is(input, select) { inline-size: 100%; min-inline-size: 0; }
 .workbench-deck-toolbar > .workbench-card-actions { flex: 1 1 25rem; justify-content: flex-end; }
-.workbench-card-rail, .artwork-template-rail, .workbench-rail-group {
+.workbench-card-rail, .artwork-template-rail {
   display: flex;
   gap: .7rem;
   overflow-x: auto;
@@ -36,12 +36,13 @@
   padding: .2rem .2rem .45rem;
   overscroll-behavior-inline: contain;
 }
-.workbench-rail-section { flex: 0 0 auto; }
+.workbench-card-rail { --workbench-card-width: calc(var(--workbench-art-height, 218px) * 63 / 88 + 16px); }
+.workbench-rail-section { flex: none; inline-size: max-content; }
 .workbench-rail-section + .workbench-rail-section { border-inline-start: 1px solid var(--line); padding-inline-start: .7rem; }
 .workbench-rail-section h4 { margin: .1rem .2rem .35rem; font-size: .8rem; }
-.workbench-rail-group { overflow: visible; }
+.workbench-rail-group { display: grid; grid-auto-flow: column; grid-auto-columns: var(--workbench-card-width); gap: .7rem; }
 .workbench-card-tile {
-  flex: 0 0 calc(var(--workbench-art-height, 218px) * 63 / 88 + 16px);
+  min-inline-size: 0;
   padding: .4rem;
   background: var(--panel);
   border: 1px solid var(--line);

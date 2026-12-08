@@ -60,8 +60,12 @@ class ArtworkPrintTrimTests(unittest.TestCase):
     def test_webp_preview_preserves_aspect_and_keeps_the_original_pixels_available(self):
         original = _png(b"\x12\x34\x56", 1512, 2112)
         preview = artwork_preview_webp(original)
+        thumbnail = artwork_preview_webp(original, width=488)
         with Image.open(BytesIO(preview)) as image:
             self.assertEqual(("WEBP", (976, 1363)), (image.format, image.size))
+        with Image.open(BytesIO(thumbnail)) as image:
+            self.assertEqual(("WEBP", (488, 682)), (image.format, image.size))
+        self.assertIs(preview, artwork_preview_webp(original))
         with Image.open(BytesIO(original)) as image:
             self.assertEqual(("PNG", (1512, 2112)), (image.format, image.size))
 
@@ -270,6 +274,10 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertNotIn("png", preview)
         with Image.open(BytesIO(base64.b64decode(preview["webp"]))) as image:
             self.assertEqual("WEBP", image.format)
+        thumbnail = self.owner.get(endpoint + "?copy_number=2&preview=true&preview_width=488")
+        self.assertEqual(200, thumbnail.status_code, thumbnail.text)
+        self.assertEqual(hashes[1], thumbnail.json()["image_sha256"])
+        self.assertIn("webp", thumbnail.json())
         self.assertEqual(404, self.owner.get(endpoint + "?copy_number=7").status_code)
         self.assertEqual(404, self.visitor.get(endpoint + "?copy_number=2").status_code)
         self.assertEqual(404, self.visitor.get(endpoint + "?copy_number=2&preview=true").status_code)

@@ -40,7 +40,7 @@ export function useArtworkHover(src?: string) {
   }, [shown]);
 
   return {
-    show, hide, move,
+    show, hide, move, active: Boolean(shown),
     pointerHandlers: {
       onPointerEnter(event: PointerEvent) {
         if (event.pointerType !== "mouse") return;

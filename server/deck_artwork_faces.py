@@ -6,7 +6,7 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 
 from .deck_artwork import ArtworkConflict, ArtworkImage, ArtworkNotFound, ArtworkPresentation
 from .deck_artwork_media import (
-    FULL_CARD_KIND, artwork_pixels, portrait_face_digest, portrait_review_faces, portrait_shared_rules, printed_layout,
+    FULL_CARD_KIND, ArtworkPreviewWidth, artwork_pixels, portrait_face_digest, portrait_review_faces, portrait_shared_rules, printed_layout,
 )
 
 
@@ -44,12 +44,13 @@ def apply_artwork_presentation(oracle: str, fields: dict, presentation: ArtworkP
     return True
 
 
-def _artwork_image(cards: CardDatabase, image: ArtworkImage, *, preview: bool = False) -> dict:
+def _artwork_image(cards: CardDatabase, image: ArtworkImage, *, preview: bool = False,
+                   preview_width: ArtworkPreviewWidth = 976) -> dict:
     fields = _face_fields(cards, image.oracle, image.face)
     if image.presentation is not None:
         if not apply_artwork_presentation(image.oracle, fields, image.presentation):
             raise ArtworkConflict("The canonical face changed. Import and review this artwork again.")
-    payload = {"card": fields, **artwork_pixels(image.png, preview, image.asset), "image_sha256": image.asset}
+    payload = {"card": fields, **artwork_pixels(image.png, preview, image.asset, width=preview_width), "image_sha256": image.asset}
     if fields.get("artwork_kind") != FULL_CARD_KIND:
         if image.frame is not None:
             payload["frame"] = image.frame.payload()

@@ -769,6 +769,8 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   let selection = existingRevision;
   let applyRequests = 0;
   const unchangedImageRequests: string[] = [];
+  const thumbnailWebp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
+  const hoverWebp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAEAAUAmJaACdLoB+AADsAD+8Skv/M0THMftX//TZv02b9Nm/9MWAAA=";
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/v1/**", route => {
     const request = route.request();
@@ -776,9 +778,10 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
     const endpoint = url.pathname;
     const reply = (json: object, status = 200) => route.fulfill({ json, status });
     if (endpoint.endsWith("/faces/" + vivi.oracle + "/0/image")) {
-      unchangedImageRequests.push(endpoint);
+      const width = url.searchParams.get("preview_width") ?? "976";
+      unchangedImageRequests.push(width);
       expect(url.searchParams.get("preview")).toBe("true");
-      return reply({ webp: "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA", image_sha256: revision, card: {
+      return reply({ webp: width === "488" ? thumbnailWebp : hoverWebp, image_sha256: revision, card: {
         name: vivi.name, index: 0, count: 1, artwork_kind: "full_card",
         mana_cost: "{1}", type_line: "Creature", oracle_text: "", colors: [],
       } });
@@ -838,6 +841,13 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   const panel = page.getByTestId("deck-artwork");
   const rail = panel.getByRole("region", { name: "Deck cards", exact: true });
   await expect(rail.getByRole("heading", { name: "Deck cards", exact: true })).toHaveCount(0);
+  const lastCard = rail.getByRole("region", { name: "Cards", exact: true }).locator("article").last();
+  const firstToken = rail.getByRole("region", { name: "Tokens", exact: true }).locator("article").first();
+  const lastCardRight = await lastCard.evaluate(tile => tile.getBoundingClientRect().right);
+  const firstTokenLeft = await firstToken.evaluate(tile => tile.getBoundingClientRect().left);
+  const sectionGap = firstTokenLeft - lastCardRight;
+  expect(sectionGap).toBeGreaterThanOrEqual(0);
+  expect(sectionGap).toBeLessThan(28);
   await expect(rail.getByRole("button", { name: "Select " + split.name, exact: true })).toHaveCount(1);
   await expect(rail.getByRole("button", { name: "Select Indigo Lane", exact: true })).toHaveCount(0);
   const sharedDraft = rail.getByRole("button", { name: "Review and apply " + split.name, exact: true });
@@ -848,10 +858,12 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   const boardRect = await rail.getByRole("combobox", { name: "Show board" }).boundingBox();
   expect(Math.abs(actionRect!.y + actionRect!.height - boardRect!.y - boardRect!.height)).toBeLessThan(4);
   const unaffected = rail.locator("article").filter({ has: page.getByRole("button", { name: "Select " + vivi.name, exact: true }) });
-  await expect(unaffected.locator("img")).toBeVisible();
+  await expect(unaffected.locator("img")).toHaveAttribute("src", `data:image/webp;base64,${thumbnailWebp}`);
+  await expect.poll(() => unchangedImageRequests).toEqual(["488"]);
   await unaffected.locator("img").hover();
   const artworkHover = page.getByTestId("artwork-hover-preview");
-  await expect(artworkHover).toHaveAttribute("src", /^data:image\/webp;base64,/);
+  await expect(artworkHover).toHaveAttribute("src", `data:image/webp;base64,${hoverWebp}`);
+  await expect.poll(() => unchangedImageRequests).toEqual(["488", "976"]);
   await page.keyboard.press("Escape");
   await expect(artworkHover).toHaveCount(0);
   await bulk.getByRole("button", { name: "Apply all", exact: true }).click();
@@ -863,7 +875,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await expect(unaffected.locator("img")).toBeVisible();
-  expect(unchangedImageRequests).toHaveLength(1);
+  expect(unchangedImageRequests).toEqual(["488", "976"]);
   expect(applyRequests).toBe(2);
   const board = rail.getByRole("combobox", { name: "Show board", exact: true });
   await board.selectOption("tokens");

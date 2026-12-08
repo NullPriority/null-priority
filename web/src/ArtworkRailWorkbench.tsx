@@ -5,7 +5,7 @@ import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from 
 import type { RecipeSourcePrinting, SaveArtworkIngredient } from "./ArtworkRecipeShelf";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { useArtworkHover } from "./ArtworkHover";
-import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
+import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels, type ArtworkPreviewWidth } from "./artworkPreview";
 import { findArtworkPreset } from "./artworkCuratedRecipes";
 import { ManaText } from "./ManaText";
 import { request, type DeckBoard, type DeckPrinting } from "./api";
@@ -103,7 +103,8 @@ function copyArtwork(revision: ArtworkRevision | undefined, face: WorkFace | und
   return revision?.copy_faces?.filter(row => row.oracle === face.oracle && (face.card.shared_print || row.face === face.index)) ?? [];
 }
 
-function usePortrait(url: string | undefined, known?: Portrait, previousSource?: string, imageKey?: string) {
+function usePortrait(url: string | undefined, known?: Portrait, previousSource?: string, imageKey?: string,
+    width: ArtworkPreviewWidth = 976) {
   const identity = url ? imageKey ?? url : undefined;
   const [record, setRecord] = useState<{ identity: string; url: string; portrait?: Portrait }>();
   useEffect(() => {
@@ -114,11 +115,11 @@ function usePortrait(url: string | undefined, known?: Portrait, previousSource?:
     }
     if (record?.identity === identity && record.portrait) return;
     const controller = new AbortController();
-    void readArtworkPreview<Portrait>(url, controller.signal).then(portrait => {
+    void readArtworkPreview<Portrait>(url, controller.signal, width).then(portrait => {
       if (!controller.signal.aborted) setRecord({ identity, url, portrait });
     }).catch(() => { if (!controller.signal.aborted) setRecord({ identity, url }); });
     return () => controller.abort();
-  }, [url, known, identity]);
+  }, [url, known, identity, width]);
   if (known && url) return { url, portrait: known };
   if (record?.identity === identity || (previousSource && record?.url === previousSource)) return record;
 }
@@ -133,6 +134,7 @@ function RailFaceImage({ face, source, printing, known, previousSource, imageKey
 }) {
   const tile = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  const [detail, setDetail] = useState<{ key: string; src: string }>();
   useEffect(() => {
     if (!tile.current || visible) return;
     const observer = new IntersectionObserver(entries => {
@@ -144,9 +146,24 @@ function RailFaceImage({ face, source, printing, known, previousSource, imageKey
     observer.observe(tile.current);
     return () => observer.disconnect();
   }, [visible]);
-  const image = usePortrait(visible || known ? source : undefined, known, previousSource, imageKey);
+  const image = usePortrait(visible || known ? source : undefined, known, previousSource, imageKey, 488);
   const original = studioPrintingSource(face.name, face.oracle, face.index, printing ?? face.card.printing);
-  const hover = useArtworkHover(image?.portrait ? artworkPreviewSource(image.portrait) : original);
+  const detailKey = source ? imageKey ?? source : undefined;
+  const large = detail && detail.key === detailKey ? detail.src : undefined;
+  const thumbnail = image?.portrait && artworkPreviewSource(image.portrait);
+  const hover = useArtworkHover(thumbnail ? large ?? thumbnail : source && !image ? undefined : original);
+  const canEnlarge = Boolean(thumbnail && hover.active && !known && !large);
+  useEffect(() => {
+    if (!canEnlarge || !source || !detailKey) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void readArtworkPreview<Portrait>(source, controller.signal).then(portrait => {
+        const src = artworkPreviewSource(portrait);
+        if (src && !controller.signal.aborted) setDetail({ key: detailKey, src });
+      }).catch(() => undefined);
+    }, 150);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [canEnlarge, source, detailKey]);
   return <div className="workbench-card-image" ref={tile} {...hover.pointerHandlers}>
     {hover.preview}
     {image?.portrait ? <PortraitImage portrait={image.portrait} />

@@ -1395,8 +1395,10 @@ def _register_candidate_routes(
 
     @router.get("/candidates/{candidate}/image")
     def candidate_image(candidate: _ID, include_recipe: bool = False, preview: bool = False,
+                        preview_width: Literal["488", "976"] = "976",
                         owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        payload = _artwork_image(owned.cards, store.image(owned.key, candidate), preview=preview)
+        payload = _artwork_image(owned.cards, store.image(owned.key, candidate), preview=preview,
+                                 preview_width=488 if preview_width == "488" else 976)
         theme = store.candidate_theme(owned.key, candidate)
         direction = ArtworkDirection.from_brief(theme)
         if include_recipe:
@@ -1425,11 +1427,12 @@ def _register_storage_routes(router: APIRouter, store: ArtworkStore, owned_deck,
 
     @router.get("/revisions/{revision}/faces/{oracle}/{face}/image")
     def revision_image(revision: _ID, oracle: _ORACLE, face: int, include_recipe: bool = False, preview: bool = False,
+                       preview_width: Literal["488", "976"] = "976",
                        copy_number: Annotated[int | None, Query(ge=1)] = None,
                        owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         owned.require_face(oracle, face, copy_number)
         image = store.image(owned.key, revision, face=(oracle, face), copy_number=copy_number)
-        payload = _artwork_image(owned.cards, image, preview=preview)
+        payload = _artwork_image(owned.cards, image, preview=preview, preview_width=488 if preview_width == "488" else 976)
         if include_recipe:
             payload["recipe_sha256"] = sha256((store.applied_recipe(owned.key, image) or "").encode()).hexdigest()
         return _private(payload)
