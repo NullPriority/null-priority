@@ -363,19 +363,29 @@ the complete image gallery in collection groups. Hover a tile to enlarge it and 
 the public gallery. Visitors can also open it from the sign-in page or directly
 at `/artwork/templates/`. Null Priority Local also serves the public
 showcase at `/proxies/artwork-templates/`.
-Under **Administration → Artwork templates**, each recipe starts with its example
-card and pinned Scryfall printing. Save any recipe, card, or printing changes
-before generating. **Generate draft** queues one template and **Generate all
-drafts** queues the collection. Progress appears beside each template. **Cancel
-generation** stops queued work and keeps finished drafts. Use **Retry draft** to
-queue an individual template again, including while the rest of a batch runs.
+Under **Administration → Artwork templates**, browse a scrollable gallery by
+template name, example card, ingredient, collection, or draft status.
+**Generate all drafts** queues the whole collection and shows progress above
+the gallery. Thumbnails and statuses update as work finishes. **Drafts** shows
+generated and uploaded previews, and **Needs attention** surfaces failed jobs
+and drafts whose recipes changed. **Cancel generation** stops queued work
+and keeps finished drafts.
 
-Upload a complete preview PNG to use an image you prepared separately. Review
-the draft alongside its source printing and exact canonical card fields before
-selecting **Approve and publish preview**. **Approve all drafts** publishes the
-current drafts together. The public gallery uses the most
-recently approved preview and example card. Each template starts with its bundled
-preview.
+Open a card to compare its public preview, draft, and source printing alongside
+the canonical card fields. Use **Previous** and **Next** to work through the
+filtered gallery. **Edit recipe** changes the example card, exact printing,
+ingredients, and visual direction. **Lettering integration** controls how
+closely the title and rules follow the artwork. At lower settings they use
+defined panels, while higher settings place lettering on quiet surfaces
+within the art. Save edits before generating. Draft generation
+uses the latest published preview or the bundled example as a visual reference
+for the recipe’s treatment.
+
+Choose **Generate draft** or **Retry draft** for an individual template, or
+upload a complete preview PNG. **Approve and publish preview** publishes the
+displayed draft. **Discard draft** removes it from the review gallery. **Approve
+all drafts** publishes all current drafts together. The public gallery displays
+the latest approved preview or the bundled example.
 
 **Inscribed legends** combines
 lettering with surfaces such as tapestry, carved stone, or printed banners.

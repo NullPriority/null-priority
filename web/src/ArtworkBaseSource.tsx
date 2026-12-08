@@ -103,10 +103,10 @@ export function ArtworkSourceImage({ src, name, label = "Source artwork", onLoad
 }
 
 export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy = false, onChoose, onUpload, onUseApplied, onReset,
-  baseInput, face, tokenOracleId, onDismiss }: {
+  baseInput, face, tokenOracleId, onDismiss, resetLabel = "Use saved printing" }: {
   name: string; oracle: string; printing?: DeckPrinting; allowUpload?: boolean; busy?: boolean;
   onChoose: (printing: DeckPrinting | undefined) => void; onUpload?: (file: File) => void; onUseApplied?: () => void; onReset?: () => void;
-  baseInput?: boolean; face?: number; tokenOracleId?: string; onDismiss?: () => void;
+  baseInput?: boolean; face?: number; tokenOracleId?: string; onDismiss?: () => void; resetLabel?: string;
 }) {
   const [started, setStarted] = useState(false);
   const [page, setPage] = useState(1);
@@ -143,6 +143,6 @@ export function ArtworkBaseControls({ name, oracle, printing, allowUpload, busy 
       }} />
     </label>}
     {onUseApplied && <button type="button" className="quiet-button" disabled={busy} onClick={onUseApplied}>Use applied artwork</button>}
-    {onReset && <button type="button" className="quiet-button" disabled={busy} onClick={onReset}>Use saved printing</button>}
+    {onReset && <button type="button" className="quiet-button" disabled={busy} onClick={onReset}>{resetLabel}</button>}
   </div>;
 }

@@ -111,6 +111,17 @@
       "summary": "Approve Template"
     },
     {
+      "method": "POST",
+      "operation_id": "discard_template_api_v1_admin_artwork_templates__template__discard_post",
+      "path": "/api/v1/admin/artwork/templates/{template}/discard",
+      "request_schema": "#/components/schemas/DraftRevision",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Discard Template"
+    },
+    {
       "method": "PUT",
       "operation_id": "replace_draft_api_v1_admin_artwork_templates__template__draft_put",
       "path": "/api/v1/admin/artwork/templates/{template}/draft",
@@ -131,6 +142,17 @@
         "422"
       ],
       "summary": "Draft Preview"
+    },
+    {
+      "method": "GET",
+      "operation_id": "draft_thumbnail_api_v1_admin_artwork_templates__template__draft__digest__thumbnail_get",
+      "path": "/api/v1/admin/artwork/templates/{template}/draft/{digest}/thumbnail",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Draft Thumbnail"
     },
     {
       "method": "PUT",
@@ -206,6 +228,16 @@
         "200"
       ],
       "summary": "List Public Templates"
+    },
+    {
+      "method": "GET",
+      "operation_id": "recipe_catalog_api_v1_artwork_templates_recipe_catalog_get",
+      "path": "/api/v1/artwork/templates/recipe-catalog",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Recipe Catalog"
     },
     {
       "method": "GET",
@@ -3094,7 +3126,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "3c052ba3bd03af174c2cb1d140f0f9ec4e66cc5156560abbd507e654b4d28f24",
+  "source_fingerprint": "259b720f8273db4d491639e4ea2692683e858d15fe16496db940368ec7ea840f",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

@@ -2,6 +2,10 @@
   --gallery-ink: #242723;
   --gallery-muted: #555b51;
   --gallery-rule: #c5c3b6;
+  --template-tile-width: 11rem;
+  --template-grid-gap: 1.5rem .8rem;
+  --template-focus: #365449;
+  --template-image-bg: #292e29;
   min-height: 100vh;
   margin: 0;
   padding: clamp(1rem, 4vw, 4rem);
@@ -21,8 +25,8 @@
 .public-artwork-gallery h1 { margin: .4rem 0; font-size: clamp(2.4rem, 5vw, 4.4rem); }
 .public-artwork-gallery h2 { margin: 0 0 .8rem; font-size: clamp(1.6rem, 3vw, 2.35rem); }
 .public-artwork-gallery p, .public-artwork-gallery small { color: var(--gallery-muted); }
-.public-artwork-filters { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; }
-.public-artwork-filters label { display: grid; width: min(100%, 18rem); gap: .35rem; color: var(--gallery-ink); }
+.public-artwork-filters label { color: var(--gallery-ink); }
+.public-artwork-filters label:first-child { flex: 0 1 18rem; }
 .public-artwork-filters input, .public-artwork-filters select {
   min-width: 0;
   border: 1px solid var(--gallery-rule);
@@ -31,23 +35,6 @@
 }
 .public-artwork-filters [role="status"] { align-self: center; color: var(--gallery-muted); font-size: .85rem; }
 .public-artwork-gallery section { margin-block-start: 2.3rem; }
-.public-artwork-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem),1fr)); gap: 1.5rem .8rem; }
-.public-artwork-grid figure { margin: 0; min-width: 0; }
-.public-artwork-grid button {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: #292e29;
-  border-radius: .3rem;
-  overflow: hidden;
-  cursor: zoom-in;
-  transform: none;
-}
-.public-artwork-grid button:hover, .public-artwork-grid button:focus-visible { transform: none; outline: 2px solid #365449; }
-.public-artwork-grid img { display: block; width: 100%; height: auto; aspect-ratio: 63 / 88; }
-.public-artwork-grid figcaption { padding-top: .4rem; line-height: 1.25; }
-.public-artwork-grid figcaption > * { display: block; }
 .public-artwork-gallery dialog {
   position: fixed;
   inset: 0;
@@ -71,7 +58,6 @@
 .public-artwork-detail dd { margin: 0; }
 .public-artwork-detail .artwork-gallery-style-summary { margin-block: .8rem; }
 @media (max-width: 37rem) {
-  .public-artwork-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .public-artwork-detail { grid-template-columns: minmax(0,1fr); }
   .public-artwork-detail img { max-height: 58dvh; }
 }

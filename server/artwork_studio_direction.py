@@ -92,6 +92,7 @@ class ArtworkDirection:
     override: str = ""
     creative_distance: str | None = None
     deck_style: str = ""
+    lettering_integration: int | None = None
 
     @property
     def composition_guidance(self) -> str:
@@ -111,7 +112,11 @@ class ArtworkDirection:
         parts = {}
         distance = None
         deck_style = ""
+        lettering_integration = None
         for line in recipe.splitlines():
+            if integration := re.fullmatch(r"Lettering integration: ([0-9]|[1-9][0-9]|100)", line):
+                lettering_integration = int(integration[1])
+                continue
             if line.startswith("Deck style: "):
                 deck_style = line.removeprefix("Deck style: ").strip()
                 continue
@@ -128,7 +133,7 @@ class ArtworkDirection:
                     parts[key] = (label, identifier or "", text)
             elif line.strip():
                 general.append(line.strip())
-        return cls("\n".join(general), tuple(parts.values()), override, distance, deck_style)
+        return cls("\n".join(general), tuple(parts.values()), override, distance, deck_style, lettering_integration)
 
     @property
     def borderless(self) -> bool:
@@ -138,6 +143,8 @@ class ArtworkDirection:
 
     @property
     def integrated_lettering(self) -> bool:
+        if self.lettering_integration is not None:
+            return self.lettering_integration >= 75
         return any(label == "Lettering" and identifier.startswith("inscribed-")
                    and identifier.endswith("-lettering") for label, identifier, _ in self.parts)
 
@@ -182,6 +189,17 @@ class ArtworkDirection:
             if foreground_only and label == "Overart effects" and _effect_depth(text) == "behind":
                 continue
             notes.append(f"{label}: {_describe_direction(label, text)}")
+        if self.lettering_integration is not None and (not groups or {"Lettering", "Rules panel", "Frame"}.intersection(groups)):
+            level = self.lettering_integration
+            if level < 25:
+                treatment = "Use clearly separate, calm title and rules fields with crisp boundaries."
+            elif level < 75:
+                treatment = ("Shape the title and rules fields from the artwork's own material. Continue its grain and "
+                             "ornament across their edges while keeping the reading areas quiet.")
+            else:
+                treatment = ("Set the title and rules into quiet surfaces in the scene. Let the surrounding forms shape the "
+                             "reading areas and carry the artwork continuously to trim. Keep every glyph clear.")
+            notes.append(f"Lettering integration ({level}/100): {treatment} Preserve all canonical text and symbols.")
         if self.override:
             notes.append("Custom styling override for relevant portions of this pass: " + self.override)
         return "\n".join(notes)

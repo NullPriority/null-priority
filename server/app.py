@@ -268,7 +268,8 @@ def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> ArtworkS
                                  batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed,
                                  render_queue=queue)
     register_artwork_template_management(app, store, queue=queue,
-                                         edit_portrait=getattr(provider, "edit_full_card", None), pairing=pairing)
+                                         edit_portrait=getattr(provider, "edit_full_card", None), pairing=pairing,
+                                         edit_styled_portrait=getattr(provider, "edit_template_card", None))
     register_match_artwork_routes(app, storage)
     return store
 

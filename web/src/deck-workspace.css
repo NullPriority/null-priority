@@ -94,37 +94,6 @@
 .workspace-row-quantity { display: flex; gap: .15rem; }
 .workspace-row-quantity button { min-width: 2.1rem; min-height: 2.1rem; padding: .1rem .25rem; }
 
-.deck-catalog-search {
-  display: grid;
-  gap: .42rem;
-  padding: .65rem;
-  background: var(--surface-raised);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-}
-
-.deck-catalog-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7.25rem, auto); gap: .55rem; }
-.deck-catalog-fields label { min-width: 0; }
-.deck-catalog-results { display: grid; gap: .25rem; max-height: 15rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
-.deck-catalog-results button {
-  display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: .4rem;
-  width: 100%;
-  padding: .38rem .5rem;
-  text-align: start;
-  text-transform: none;
-  letter-spacing: 0;
-}
-.deck-catalog-results .deck-result-thumbnail { display: block; inline-size: 2rem; aspect-ratio: 63 / 88; background: var(--surface, #11181c); border-radius: .18rem; overflow: hidden; }
-.deck-result-thumbnail img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
-.deck-result-thumbnail img[hidden] { display: none; }
-.deck-catalog-results .deck-result-name { display: grid; gap: .12rem; min-width: 0; overflow-wrap: anywhere; }
-.deck-catalog-results small { font-size: .7rem; color: var(--muted); }
-.deck-catalog-results .mana-cost { grid-column: 3; }
-.deck-result-plus { grid-column: 4; color: var(--accent); }
-
 .deck-workspace-overview,
 .deck-workspace-transfer {
   display: grid;
@@ -205,7 +174,6 @@
     flex-wrap: wrap;
   }
   .deck-editor-list:not(.deck-editor-card-grid) .workspace-row-artwork { min-block-size: 2.75rem; margin-inline-end: auto; }
-  .deck-catalog-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (min-width: 90rem) {

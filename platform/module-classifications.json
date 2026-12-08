@@ -54447,6 +54447,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/artwork_template_catalog.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/artwork_template_management.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -55909,5 +55926,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "b5f233f9fe755456b380f07135ee8fc44bcd26bd191c0d934943f691526a995c"
+  "fingerprint": "e0ace7981438fd0db8965a420924647b4d65d9f4a745f72313bc8d830e41175f"
 }

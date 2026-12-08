@@ -1,0 +1,9 @@
+.artwork-lettering-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .25rem .8rem;
+}
+.artwork-lettering-slider input, .artwork-lettering-slider small { grid-column: 1 / -1; }
+.artwork-lettering-slider input { width: 100%; accent-color: var(--accent); }
+.artwork-lettering-slider :is(output, small) { color: var(--muted); font-size: .8rem; }

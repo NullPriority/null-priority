@@ -1,3 +1,4 @@
+import { ArtworkLetteringSlider } from "./ArtworkLetteringSlider";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
@@ -154,6 +155,8 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
       <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Browse the public gallery</a>
       <span>{selectableArtworkRecipes.length} presets</span>
     </div>
+    <ArtworkLetteringSlider value={recipe.letteringIntegration} disabled={disabled}
+      onChange={letteringIntegration => onChange({...recipe, letteringIntegration})} />
     <fieldset className="artwork-recipe-finder" disabled={disabled}>
       <legend>Find a starting template</legend>
       <div className="artwork-template-finder-fields">

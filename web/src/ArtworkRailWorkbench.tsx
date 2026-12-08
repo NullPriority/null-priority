@@ -1,3 +1,4 @@
+import { CardSearchField } from "./CardSearchFields";
 import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
@@ -619,7 +620,7 @@ export function ArtworkRailWorkbench({
     <section className="workbench-box" aria-label="Deck cards">
       <div className="workbench-toolbar">
         <h3>Deck cards</h3>
-        <label>Find a card<input type="search" value={search} onChange={event => setSearch(event.currentTarget.value)} /></label>
+        <CardSearchField label="Find a card" value={search} onQueryChange={setSearch} />
         <label>Show board<select value={boardFilter} onChange={event => setBoardFilter(event.currentTarget.value as DeckBoard | "")}>
           <option value="">All boards</option>
           {boardOrder.filter(board => faces.some(face => face.boards.includes(board))).map(board => <option key={board} value={board}>{deckBoardLabels[board]}</option>)}

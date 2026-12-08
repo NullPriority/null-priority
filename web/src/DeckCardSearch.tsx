@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { api, type CatalogDeckCard, type DeckBoard } from "./api";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { cardImageUrl } from "./CardSurface";
+import { CardSearchField, CardSearchFields } from "./CardSearchFields";
 import { catalogCache } from "./catalogCache";
 import { ManaText } from "./ManaText";
+import "./deck-card-search.css";
 
 type Search = { query: string; cards?: CatalogDeckCard[]; error?: string };
 const queries = catalogCache<CatalogDeckCard[]>(48);
@@ -51,10 +53,10 @@ export function DeckCardSearch(props: PickerProps) {
   }
 
   return <section className="deck-catalog-search" aria-label={boardPicker ? "Find and add cards" : "Choose a source card"}>
-    <div className="deck-catalog-fields">
-      <label>{boardPicker ? "Find a card" : "Find a source card"}<input ref={input} data-deck-catalog-search type="search"
-        value={text} disabled={disabled} onChange={(event) => setText(event.target.value)}
-        maxLength={200} autoComplete="off" placeholder="Card name or alternate face"
+    <CardSearchFields className="deck-catalog-fields">
+      <CardSearchField label={boardPicker ? "Find a card" : "Find a source card"}
+        ref={input} data-deck-catalog-search value={text} disabled={disabled} onQueryChange={setText}
+        maxLength={200} placeholder="Card name or alternate face"
         onKeyDown={(event) => {
           const cards = result?.cards;
           if (event.key === "Escape" && text) {
@@ -72,11 +74,11 @@ export function DeckCardSearch(props: PickerProps) {
             event.preventDefault();
             add(cards[Math.max(0, active)]);
           }
-        }} /></label>
+        }} />
       {boardPicker && <label>Add to section<select value={board} onChange={(event) => setBoard(event.target.value as DeckBoard)}>
         {Object.entries(props.boards).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
       </select></label>}
-    </div>
+    </CardSearchFields>
     {query.length >= 2 && !result && <small role="status">Searching catalog…</small>}
     {result?.error && <small role="alert">{result.error}</small>}
     {result?.cards && (result.cards.length ? <ul ref={choices} className="deck-catalog-results" aria-label="Matching cards">
@@ -90,7 +92,7 @@ export function DeckCardSearch(props: PickerProps) {
             alt="" loading="lazy" decoding="async" onError={({ currentTarget }) => { currentTarget.hidden = true; }} />}</span>
           <span className="deck-result-name"><strong>{card.name}</strong><small>{card.type_line}</small></span>
           {card.mana_cost && <ManaText text={card.mana_cost} className="mana-cost" />}
-          <span aria-hidden="true" className="deck-result-plus">+</span>
+          <span aria-hidden="true" className="deck-result-action">{boardPicker ? "+" : "Use card"}</span>
         </button>
       </li>; })}
     </ul> : <small role="status">No cards match.</small>)}

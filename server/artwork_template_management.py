@@ -7,12 +7,15 @@ import binascii
 from collections import Counter
 from functools import partial
 from hashlib import sha256
+from io import BytesIO
 import json
 import logging
+from pathlib import Path
 from typing import Annotated, Callable, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from PIL import Image
 from pydantic import Field, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
@@ -21,6 +24,7 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 
 from .artwork_recipe_library import ArtworkRecipeLibrary
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection
+from .artwork_template_catalog import Integration, artwork_recipe_brief, load_artwork_recipes, register_artwork_recipe_catalog
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
 from .deck_artwork_faces import artwork_creation_fields
@@ -43,6 +47,7 @@ _INGREDIENT_GROUP = Literal["medium", "composition", "frame", "panel", "letterin
 _QUEUE_KEY = ArtworkDeck("artwork-template-management", "collection", "gallery-previews")
 _RECIPE = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
 _LOG = logging.getLogger(__name__)
+_STYLE_PREVIEWS = Path(__file__).resolve().parents[1] / "web/src/assets/artwork-recipe-previews"
 _PNG_LIMIT = 4 * ((MAX_ARTWORK_BYTES + 2) // 3)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS art_gallery_templates (
@@ -76,6 +81,7 @@ class TemplateEdit(StrictModel):
     name: _NAME
     direction: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1800)] = ""
     creative_distance: Literal["restyle", "recompose", "new-scene", "interpretive"]
+    lettering_integration: Integration | None = None
     source: Source | None = None
     recipe: _RECIPE | None = None
     ingredients: dict[_INGREDIENT_GROUP, _ID | None] = Field(default_factory=dict)
@@ -99,9 +105,12 @@ class DraftImage(StrictModel):
     png: Annotated[str, StringConstraints(min_length=1, max_length=_PNG_LIMIT)]
 
 
-class Approval(StrictModel):
+class DraftRevision(StrictModel):
     version: _VERSION
     digest: _DIGEST
+
+
+class Approval(DraftRevision):
     reviewed: Literal[True]
 
 
@@ -182,11 +191,36 @@ def _approve_draft(db, template: str, body: Approval) -> dict:
     return _payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone(), private=True)
 
 
-def _template_prompt(printed: PrintedCardFace, brief: str) -> str:
+def _style_reference(artwork: ArtworkStore, template: str, published: str | None) -> bytes | None:
+    if published:
+        with artwork.connection() as db:
+            row = db.execute(
+                "SELECT png FROM art_gallery_template_images WHERE template=? AND digest=? AND was_published=1",
+                (template, published),
+            ).fetchone()
+        if row is None:
+            return None
+        source = BytesIO(row["png"])
+    else:
+        source = _STYLE_PREVIEWS / (template + ".webp")
+        if not source.is_file():
+            return None
+    output = BytesIO()
+    with Image.open(source) as image:
+        image.thumbnail((630, 880), Image.Resampling.LANCZOS)
+        image.convert("RGB").save(output, format="PNG")
+    return output.getvalue()
+
+
+def _template_prompt(printed: PrintedCardFace, brief: str, *, has_style_reference: bool = False) -> str:
     direction = ArtworkDirection.from_brief(brief)
     return "\n\n".join(part for part in (
         "Use the attached Scryfall printing as the image reference for this artwork transformation. "
         "Return one complete, straight-on card PNG with legible printed fields.",
+        "Use the second image to match the gallery example’s card-wide treatment: how the medium forms the "
+        "subject, border, lower reading area, and stat badge. Follow the saved recipe for any changes. "
+        "Use the selected card for its identity and printed fields, with new scene geometry where the recipe asks for it."
+        if has_style_reference else "",
         ARTWORK_DIRECTION_PRIORITY if direction.parts else "",
         direction.composition_guidance,
         portrait_prompt(printed, direction.for_pass(), borderless=direction.borderless,
@@ -211,6 +245,7 @@ def _queue_status(library: ArtworkRecipeLibrary) -> dict | None:
 async def _generate_drafts(
     request: Request, cards: CardDatabase, queue: ArtworkRenderQueue, library: ArtworkRecipeLibrary,
     run: str, lease: str, edit_portrait: Callable[..., bytes], authorize: Callable[[], None],
+    edit_styled_portrait: Callable[..., bytes] | None,
 ) -> None:
     def current(db, template, inputs) -> bool:
         row = db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone()
@@ -249,8 +284,11 @@ async def _generate_drafts(
                 return None
             with path.open("rb") as stream:
                 original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1))
-            prompt = _template_prompt(PrintedCardFace.from_view(fields), inputs["recipe"])
-            return fit_generated_portrait(clean_artwork_png(edit_portrait(image=original, prompt=prompt)))
+            style = _style_reference(library.store, template, inputs["prior_published"]) if edit_styled_portrait else None
+            prompt = _template_prompt(PrintedCardFace.from_view(fields), inputs["recipe"], has_style_reference=style is not None)
+            edited = (edit_styled_portrait(image=original, style=style, prompt=prompt)
+                      if edit_styled_portrait and style else edit_portrait(image=original, prompt=prompt))
+            return fit_generated_portrait(clean_artwork_png(edited))
 
         return await queue.run_provider(transform)
 
@@ -282,6 +320,7 @@ async def _generate_drafts(
 def _register_template_queue(
     admin: APIRouter, artwork: ArtworkStore, library: ArtworkRecipeLibrary,
     queue: ArtworkRenderQueue | None, edit_portrait: Callable[..., bytes] | None,
+    edit_styled_portrait: Callable[..., bytes] | None,
     pairing: CodexArtworkPairing | None,
 ) -> None:
     write = [Depends(_csrf)]
@@ -297,6 +336,9 @@ def _register_template_queue(
             not body.collection and len(body.templates) != 1
         ):
             raise HTTPException(422, "Choose each template once.")
+        catalog = load_artwork_recipes(artwork.path.parent)
+        presets = {preset.id: preset for preset in catalog.presets} if catalog else {}
+        ingredients = {(item.group, item.id): item.direction for item in catalog.ingredients} if catalog else {}
         inputs = {}
         with artwork.connection(write=True) as db:
             for job in body.templates:
@@ -308,8 +350,12 @@ def _register_template_queue(
                         source = _canonical_source(runtime.card_db, job.source)
                     except (KeyError, IndexError, ValueError) as exc:
                         raise HTTPException(422, f"Choose a source card and face for {job.template}.") from exc
+                preset = presets.get(job.template)
+                brief = artwork_recipe_brief(preset, ingredients, settings) if preset else settings.get("recipe", job.recipe)
+                if len(brief) > 6000:
+                    raise HTTPException(422, f"The recipe for {job.template} is too long. Shorten its direction.")
                 inputs[job.template] = json.dumps({
-                    "version": job.version, "source": source, "recipe": settings.get("recipe", job.recipe),
+                    "version": job.version, "source": source, "recipe": brief,
                     "prior_draft": row["draft"] if row else None, "prior_published": row["published"] if row else None,
                 })
             try:
@@ -322,7 +368,7 @@ def _register_template_queue(
                 authorize_provider()
 
             background.add_task(_generate_drafts, request, runtime.card_db, queue, library,
-                                run, lease, edit_portrait, authorize)
+                                run, lease, edit_portrait, authorize, edit_styled_portrait)
         return _private({"run": _queue_status(library)}, status=202)
 
     @admin.post("/queue/stop", dependencies=write)
@@ -411,6 +457,21 @@ def _register_template_revisions(admin: APIRouter, artwork: ArtworkStore) -> Non
         with artwork.connection(write=True) as db:
             return _private(_approve_draft(db, template, body))
 
+    @admin.post("/{template}/discard", dependencies=write)
+    def discard_template(template: _ID, body: DraftRevision, request: Request, guest: dict = Depends(_guest),
+                         runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        with artwork.connection(write=True) as db:
+            row = _require_version(db, template, body.version)
+            if not row or row["draft"] != body.digest:
+                raise _changed()
+            db.execute("UPDATE art_gallery_templates SET draft=NULL,draft_version=NULL,draft_source=NULL WHERE template=?",
+                       (template,))
+            db.execute("DELETE FROM art_gallery_template_images WHERE template=? AND digest=? AND was_published=0",
+                       (template, body.digest))
+            return _private(_payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?",
+                                               (template,)).fetchone(), private=True))
+
     @admin.post("/approve", dependencies=write)
     def approve_collection(body: CollectionApproval, request: Request, guest: dict = Depends(_guest),
                            runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
@@ -452,11 +513,26 @@ def _register_template_images(public: APIRouter, admin: APIRouter, artwork: Artw
         preview = image_response(template, digest, private=True)
         return _private({"png": base64.b64encode(preview.body).decode("ascii")})
 
+    @admin.get("/{template}/draft/{digest}/thumbnail", response_class=Response,
+               responses={200: {"content": {"image/webp": {}}}})
+    def draft_thumbnail(template: _ID, digest: _DIGEST, request: Request, guest: dict = Depends(_guest),
+                        runtime: RequestRuntime = Depends(_runtime)) -> Response:
+        _manager(request, guest, runtime)
+        preview = image_response(template, digest, private=True)
+        output = BytesIO()
+        with Image.open(BytesIO(preview.body)) as image:
+            image.thumbnail((252, 352), Image.Resampling.LANCZOS)
+            image.save(output, format="WEBP", quality=82)
+        return Response(output.getvalue(), media_type="image/webp", headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        })
 
 
 def register_artwork_template_management(
     app: FastAPI, artwork: ArtworkStore, *, queue: ArtworkRenderQueue | None = None,
     edit_portrait: Callable[..., bytes] | None = None, pairing: CodexArtworkPairing | None = None,
+    edit_styled_portrait: Callable[..., bytes] | None = None,
 ) -> None:
     library = ArtworkRecipeLibrary(artwork)
     with artwork.connection(write=True) as db:
@@ -489,7 +565,8 @@ def register_artwork_template_management(
             available = has_permission(runtime.store, guest["guest_id"], "deck.codex_artwork")
         return _private({"run": _queue_status(library), **templates(True), "generation_available": available})
 
-    _register_template_queue(admin, artwork, library, queue, edit_portrait, pairing)
+    register_artwork_recipe_catalog(public, artwork.path.parent)
+    _register_template_queue(admin, artwork, library, queue, edit_portrait, edit_styled_portrait, pairing)
     _register_template_revisions(admin, artwork)
     _register_template_images(public, admin, artwork)
     app.include_router(public)

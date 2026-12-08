@@ -703,6 +703,14 @@ an exact image and presentation match with a unique saved recipe.
 Cleanup checks references in the
 artwork transaction before removing candidates or media. Public callers
 cannot read the storage inventory, archive, or decisions.
+`GET /api/v1/artwork/templates/recipe-catalog` returns the versioned JSON catalog
+of collections, recipes, and ingredients with an ETag. The server loads
+`artwork-recipe-catalog.json` next to its durable SQLite store when present
+and uses the bundled `web/src/artwork-recipe-catalog.json` otherwise. Replace a
+runtime file atomically with valid catalog JSON to update open artwork screens
+without restarting the server. Matching template jobs compile current catalog
+directions and saved template settings when queued.
+
 The public template gallery reads `GET /api/v1/artwork/templates` for recipe edits and
 approved preview hashes. The administration routes require `artwork.manage_templates`.
 `POST /api/v1/admin/artwork/templates/queue` queues the collection or retries one
@@ -710,8 +718,11 @@ template using its versioned recipe and exact source printing. Codex rendering a
 requires `deck.codex_artwork` and uses the shared artwork worker pool. The admin
 catalog reports per-template progress, and `POST /queue/stop` cancels outstanding
 work under the same admin prefix. Generated and uploaded previews stay in private
-draft storage. The admin source endpoint returns the canonical fields for the
-reviewed face. Approval requires the exact current image hash and recipe revision
+draft storage. The authenticated admin thumbnail route
+`GET /{template}/draft/{digest}/thumbnail` serves a bounded WebP for the current
+draft with a private, no-store cache policy. `POST /{template}/discard` requires
+the current template version and exact draft hash. The admin source endpoint
+returns the canonical fields for the reviewed face. Approval requires the exact current image hash and recipe revision
 before the gallery switches its image URL. Collection approval checks all supplied
 hashes and recipe revisions in one transaction.
 

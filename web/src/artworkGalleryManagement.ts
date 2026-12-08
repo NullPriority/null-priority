@@ -3,13 +3,14 @@ import { request, type DeckPrinting } from "./api";
 import { artworkGalleryImage } from "./artworkGalleryImages";
 import { normalizeRecipeSearch, selectableArtworkRecipes } from "./artworkCuratedRecipes";
 import { artworkTemplates, type ArtworkCreativeDistance, type ArtworkTemplateGroup } from "./artworkTemplates";
+import { useArtworkRecipeCatalog } from "./useArtworkRecipeCatalog";
 import sources from "./artworkTemplateSources.json";
 
 export type TemplateSource = { oracle: string; face: number; printing: DeckPrinting; card_name?: string };
 export type TemplateIngredients = Partial<Record<Exclude<ArtworkTemplateGroup,"overlap">, string | null>>;
 export type ManagedTemplate = {
   template: string;
-  settings: { name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; source?: TemplateSource; ingredients?: TemplateIngredients };
+  settings: { name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; lettering_integration?: number; source?: TemplateSource; ingredients?: TemplateIngredients };
   published: string | null;
   published_card?: string | null;
   draft?: string | null;
@@ -19,6 +20,11 @@ export type ManagedTemplate = {
 };
 export type TemplateCatalog = { templates: ManagedTemplate[] };
 export type TemplateJobState = "waiting" | "working" | "ready" | "failed" | "cancelled" | "superseded";
+export const jobLabels: Record<TemplateJobState, string> = {
+  waiting: "Queued", working: "Generating", ready: "Draft generated", failed: "Generation failed",
+  cancelled: "Cancelled", superseded: "Template changed during generation",
+};
+
 export type TemplateRun = {
   id: string;
   active: boolean;
@@ -55,6 +61,7 @@ export function customizeArtworkTemplate(preset: typeof selectableArtworkRecipes
     ...(Object.keys(settings.ingredients ?? {}).length ? {deckStyle: undefined} : {}),
     override: settings.direction ?? preset.recipe.override,
     creativeDistance: settings.creative_distance ?? preset.recipe.creativeDistance,
+    letteringIntegration: settings.lettering_integration ?? preset.recipe.letteringIntegration,
   };
   const title = (group: ArtworkTemplateGroup) => artworkTemplates.find(item => item.group === group && item.id === choices[group])?.title;
   const art = [title("medium"), title("palette")].filter(Boolean).join(" · ");
@@ -64,6 +71,7 @@ export function customizeArtworkTemplate(preset: typeof selectableArtworkRecipes
 
 export function useArtworkGalleryCatalog() {
   const [catalog, setCatalog] = useState<TemplateCatalog>();
+  const recipeCatalog = useArtworkRecipeCatalog();
   useEffect(() => {
     const control = new AbortController();
     void request<TemplateCatalog>(publicTemplatesPath, { signal: control.signal, cache: "no-cache" })
@@ -76,5 +84,5 @@ export function useArtworkGalleryCatalog() {
       presets: selectableArtworkRecipes.map(preset => customizeArtworkTemplate(preset, rows.get(preset.id))),
       rows,
     };
-  }, [catalog]);
+  }, [catalog, recipeCatalog]);
 }

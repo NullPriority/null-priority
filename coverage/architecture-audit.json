@@ -17588,72 +17588,72 @@
           "classification": "display_metadata",
           "file": "server/artwork_template_management.py",
           "flow_id": "card-identity-flow:8053f6468e7abc8a1a31",
-          "line": 148,
+          "line": 157,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "attribute",
-          "source_line": 148,
+          "source_line": 157,
           "symbol": "_canonical_source"
         },
         {
           "classification": "display_metadata",
           "file": "server/artwork_template_management.py",
           "flow_id": "card-identity-flow:a4e22732273f738ab70b",
-          "line": 149,
+          "line": 158,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "attribute",
-          "source_line": 149,
+          "source_line": 158,
           "symbol": "_canonical_source"
         },
         {
           "classification": "display_metadata",
           "file": "server/artwork_template_management.py",
           "flow_id": "card-identity-flow:2b220b05c357866c7476",
-          "line": 150,
+          "line": 159,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 150,
+          "source_line": 159,
           "symbol": "_canonical_source"
         },
         {
           "classification": "display_metadata",
           "file": "server/artwork_template_management.py",
           "flow_id": "card-identity-flow:44f5b9f639126552ede6",
-          "line": 155,
+          "line": 164,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 155,
+          "source_line": 164,
           "symbol": "_canonical_source"
         },
         {
           "classification": "display_metadata",
           "file": "server/artwork_template_management.py",
           "flow_id": "card-identity-flow:62d5f298fe9153076ee0",
-          "line": 155,
+          "line": 164,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 155,
+          "source_line": 164,
           "symbol": "_canonical_source"
         },
         {
           "classification": "display_metadata",
           "file": "server/artwork_template_management.py",
           "flow_id": "card-identity-flow:6aee94cc258eef4bb87a",
-          "line": 180,
+          "line": 189,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "mapping_get",
-          "source_line": 180,
+          "source_line": 189,
           "symbol": "_approve_draft"
         },
         {
@@ -20864,7 +20864,7 @@
           "module": "quorune.compiler.effect_template_composition"
         }
       ],
-      "internal_edges": 30686,
+      "internal_edges": 30688,
       "modules": [
         {
           "fan_in": 16,
@@ -39913,7 +39913,12 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 11,
+          "fan_out": 1,
+          "module": "server.artwork_template_catalog"
+        },
+        {
+          "fan_in": 1,
+          "fan_out": 12,
           "module": "server.artwork_template_management"
         },
         {
@@ -40232,7 +40237,7 @@
           "module": "server.replay_playlists"
         },
         {
-          "fan_in": 38,
+          "fan_in": 39,
           "fan_out": 1,
           "module": "server.request_auth"
         },
@@ -40406,7 +40411,7 @@
       ]
     },
     "production": {
-      "file_count": 4107,
+      "file_count": 4112,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -40442,10 +40447,10 @@
           "visibility": "public"
         },
         {
-          "end_line": 1765,
+          "end_line": 1766,
           "file": "server/app.py",
           "kind": "function",
-          "line": 1245,
+          "line": 1246,
           "logical_lines": 482,
           "name": "create_app",
           "physical_lines": 521,
@@ -40739,12 +40744,12 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 647185,
+      "logical_lines": 645907,
       "methods": {
         "dunder": 1586,
         "private": 1460,
-        "public": 6368,
-        "total": 9414
+        "public": 6370,
+        "total": 9416
       },
       "modules": [
         {
@@ -40793,8 +40798,8 @@
           "file": "server/app.py",
           "functions_and_methods": 93,
           "language": "python",
-          "logical_lines": 1600,
-          "physical_lines": 1765
+          "logical_lines": 1601,
+          "physical_lines": 1766
         },
         {
           "file": "server/store.py",
@@ -41395,8 +41400,8 @@
           "file": "web/src/api.ts",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1000,
-          "physical_lines": 1065
+          "logical_lines": 1010,
+          "physical_lines": 1077
         },
         {
           "file": "server/deck_artwork.py",
@@ -41822,8 +41827,8 @@
           "file": "web/src/ArtworkRailWorkbench.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 770,
-          "physical_lines": 809
+          "logical_lines": 771,
+          "physical_lines": 810
         },
         {
           "file": "quorune/compiler/draw_templates.py",
@@ -42505,6 +42510,13 @@
           "physical_lines": 557
         },
         {
+          "file": "server/codex_artwork_provider.py",
+          "functions_and_methods": 32,
+          "language": "python",
+          "logical_lines": 519,
+          "physical_lines": 573
+        },
+        {
           "file": "quorune/delayed_object_model.py",
           "functions_and_methods": 43,
           "language": "python",
@@ -42552,13 +42564,6 @@
           "language": "python",
           "logical_lines": 511,
           "physical_lines": 551
-        },
-        {
-          "file": "server/codex_artwork_provider.py",
-          "functions_and_methods": 31,
-          "language": "python",
-          "logical_lines": 510,
-          "physical_lines": 563
         },
         {
           "file": "quorune/zone_object_state.py",
@@ -42811,6 +42816,13 @@
           "language": "python",
           "logical_lines": 476,
           "physical_lines": 516
+        },
+        {
+          "file": "server/artwork_template_management.py",
+          "functions_and_methods": 41,
+          "language": "python",
+          "logical_lines": 476,
+          "physical_lines": 573
         },
         {
           "file": "quorune/declaration_rule_effects.py",
@@ -43135,13 +43147,6 @@
           "physical_lines": 439
         },
         {
-          "file": "web/src/artworkConceptDesigns.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 415,
-          "physical_lines": 417
-        },
-        {
           "file": "quorune/rules/resolution_characteristic_shapes.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -43161,13 +43166,6 @@
           "language": "python",
           "logical_lines": 410,
           "physical_lines": 477
-        },
-        {
-          "file": "web/src/ArtworkTemplateManagement.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 410,
-          "physical_lines": 430
         },
         {
           "file": "quorune/rules/temporary_ability_grant.py",
@@ -43196,13 +43194,6 @@
           "language": "python",
           "logical_lines": 404,
           "physical_lines": 480
-        },
-        {
-          "file": "server/artwork_template_management.py",
-          "functions_and_methods": 38,
-          "language": "python",
-          "logical_lines": 404,
-          "physical_lines": 496
         },
         {
           "file": "web/src/CodexDeckTools.tsx",
@@ -43520,6 +43511,13 @@
           "physical_lines": 430
         },
         {
+          "file": "web/src/ArtworkTemplateLab.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 363,
+          "physical_lines": 372
+        },
+        {
           "file": "quorune/loop_sacrifice_tokens.py",
           "functions_and_methods": 9,
           "language": "python",
@@ -43546,13 +43544,6 @@
           "language": "python",
           "logical_lines": 360,
           "physical_lines": 429
-        },
-        {
-          "file": "web/src/ArtworkTemplateLab.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 360,
-          "physical_lines": 369
         },
         {
           "file": "quorune/discover_casting.py",
@@ -43828,13 +43819,6 @@
           "physical_lines": 360
         },
         {
-          "file": "web/src/artworkTemplates.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 325,
-          "physical_lines": 345
-        },
-        {
           "file": "quorune/semantic_runtime/draw_reveals.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -43924,13 +43908,6 @@
           "language": "python",
           "logical_lines": 316,
           "physical_lines": 353
-        },
-        {
-          "file": "web/src/artworkPreviewRecipes.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 316,
-          "physical_lines": 322
         },
         {
           "file": "quorune/compiler/modal_templates.py",
@@ -44101,27 +44078,6 @@
           "physical_lines": 340
         },
         {
-          "file": "web/src/artworkInscribedDesigns.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 303,
-          "physical_lines": 304
-        },
-        {
-          "file": "web/src/artworkLayoutDesigns.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 303,
-          "physical_lines": 304
-        },
-        {
-          "file": "web/src/artworkPosterDesigns.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 303,
-          "physical_lines": 304
-        },
-        {
           "file": "web/src/RoomSocial.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -44136,11 +44092,11 @@
           "physical_lines": 333
         },
         {
-          "file": "web/src/SubmittedDeckViewer.tsx",
+          "file": "web/src/ArtworkTemplateManagement.tsx",
           "functions_and_methods": null,
           "language": "web",
           "logical_lines": 300,
-          "physical_lines": 316
+          "physical_lines": 320
         },
         {
           "file": "quorune/bounded_hand_cast_model.py",
@@ -44162,6 +44118,13 @@
           "language": "python",
           "logical_lines": 298,
           "physical_lines": 340
+        },
+        {
+          "file": "web/src/SubmittedDeckViewer.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 298,
+          "physical_lines": 314
         },
         {
           "file": "quorune/compiler/temporary_declaration_templates.py",
@@ -44610,6 +44573,13 @@
           "language": "python",
           "logical_lines": 269,
           "physical_lines": 353
+        },
+        {
+          "file": "web/src/ArtworkTemplateEditor.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 269,
+          "physical_lines": 281
         },
         {
           "file": "quorune/compiler/fixed_instruction_program_closure.py",
@@ -45228,13 +45198,6 @@
           "physical_lines": 247
         },
         {
-          "file": "web/src/deck-workspace.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 233,
-          "physical_lines": 245
-        },
-        {
           "file": "quorune/ability_resolution_ordinal.py",
           "functions_and_methods": 18,
           "language": "python",
@@ -45569,6 +45532,13 @@
           "language": "python",
           "logical_lines": 219,
           "physical_lines": 247
+        },
+        {
+          "file": "web/src/artworkTemplates.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 219,
+          "physical_lines": 237
         },
         {
           "file": "web/src/table-card-details.css",
@@ -46026,6 +45996,13 @@
           "physical_lines": 221
         },
         {
+          "file": "web/src/deck-workspace.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 203,
+          "physical_lines": 213
+        },
+        {
           "file": "quorune/cumulative_upkeep.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -46171,6 +46148,13 @@
           "language": "python",
           "logical_lines": 197,
           "physical_lines": 237
+        },
+        {
+          "file": "server/artwork_studio_direction.py",
+          "functions_and_methods": 13,
+          "language": "python",
+          "logical_lines": 197,
+          "physical_lines": 222
         },
         {
           "file": "server/community_games.py",
@@ -46733,25 +46717,11 @@
           "physical_lines": 197
         },
         {
-          "file": "server/artwork_studio_direction.py",
-          "functions_and_methods": 13,
-          "language": "python",
-          "logical_lines": 179,
-          "physical_lines": 204
-        },
-        {
           "file": "web/src/HandRail.tsx",
           "functions_and_methods": null,
           "language": "web",
           "logical_lines": 179,
           "physical_lines": 186
-        },
-        {
-          "file": "web/src/artworkRecipeEditorial.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 179,
-          "physical_lines": 182
         },
         {
           "file": "quorune/rules/casting/target_cardinality.py",
@@ -47902,6 +47872,13 @@
           "physical_lines": 191
         },
         {
+          "file": "server/artwork_template_catalog.py",
+          "functions_and_methods": 7,
+          "language": "python",
+          "logical_lines": 154,
+          "physical_lines": 182
+        },
+        {
           "file": "quorune/next_draw_replacement_model.py",
           "functions_and_methods": 10,
           "language": "python",
@@ -48124,6 +48101,13 @@
           "language": "web",
           "logical_lines": 149,
           "physical_lines": 157
+        },
+        {
+          "file": "web/src/artwork-template-management.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 149,
+          "physical_lines": 151
         },
         {
           "file": "quorune/class_levels.py",
@@ -48789,13 +48773,6 @@
           "language": "web",
           "logical_lines": 137,
           "physical_lines": 148
-        },
-        {
-          "file": "web/src/artworkCuratedRecipes.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 137,
-          "physical_lines": 145
         },
         {
           "file": "quorune/compiler/reflexive_payment_templates.py",
@@ -50471,13 +50448,6 @@
           "physical_lines": 136
         },
         {
-          "file": "web/src/deck-editor-browse.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 115,
-          "physical_lines": 115
-        },
-        {
           "file": "quorune/compiler/fixed_source_effect_sequences.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -50542,6 +50512,13 @@
         },
         {
           "file": "web/src/codex-deck-review.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 114,
+          "physical_lines": 114
+        },
+        {
+          "file": "web/src/deck-editor-browse.css",
           "functions_and_methods": null,
           "language": "web",
           "logical_lines": 114,
@@ -51652,13 +51629,6 @@
           "language": "python",
           "logical_lines": 103,
           "physical_lines": 117
-        },
-        {
-          "file": "web/src/ArtworkPublicGallery.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 103,
-          "physical_lines": 108
         },
         {
           "file": "quorune/combat_damage_values.py",
@@ -52844,6 +52814,13 @@
           "physical_lines": 114
         },
         {
+          "file": "web/src/DeckCardSearch.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 93,
+          "physical_lines": 100
+        },
+        {
           "file": "quorune/combat_damage_events.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -53066,13 +53043,6 @@
           "language": "web",
           "logical_lines": 91,
           "physical_lines": 97
-        },
-        {
-          "file": "web/src/DeckCardSearch.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 91,
-          "physical_lines": 98
         },
         {
           "file": "quorune/aura/grammar.py",
@@ -54818,6 +54788,20 @@
           "physical_lines": 91
         },
         {
+          "file": "web/src/ArtworkPublicGallery.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 80,
+          "physical_lines": 84
+        },
+        {
+          "file": "web/src/artworkGalleryManagement.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 80,
+          "physical_lines": 88
+        },
+        {
           "file": "web/src/cardArtworkPreload.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -55299,13 +55283,6 @@
           "language": "python",
           "logical_lines": 77,
           "physical_lines": 92
-        },
-        {
-          "file": "web/src/artwork-public-gallery.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 77,
-          "physical_lines": 77
         },
         {
           "file": "quorune/compiler/controlled_subtype_damage_batch.py",
@@ -55908,13 +55885,6 @@
           "language": "web",
           "logical_lines": 73,
           "physical_lines": 88
-        },
-        {
-          "file": "web/src/artworkGalleryManagement.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 73,
-          "physical_lines": 80
         },
         {
           "file": "web/src/table-command-palette.css",
@@ -57875,6 +57845,13 @@
           "language": "python",
           "logical_lines": 63,
           "physical_lines": 79
+        },
+        {
+          "file": "web/src/artwork-public-gallery.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 63,
+          "physical_lines": 63
         },
         {
           "file": "quorune/compiler/blocked_damage_grant_nodes.py",
@@ -60096,6 +60073,13 @@
           "physical_lines": 68
         },
         {
+          "file": "web/src/ArtworkTemplateGallery.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 52,
+          "physical_lines": 58
+        },
+        {
           "file": "web/src/SetupScreen.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -62161,6 +62145,13 @@
           "physical_lines": 50
         },
         {
+          "file": "web/src/artwork-template-gallery.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 43,
+          "physical_lines": 43
+        },
+        {
           "file": "quorune/compiler/battlefield_activation_grant_nodes.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -63421,6 +63412,20 @@
           "physical_lines": 48
         },
         {
+          "file": "web/src/artworkRecipeCatalog.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 37,
+          "physical_lines": 44
+        },
+        {
+          "file": "web/src/useArtworkRecipeCatalog.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 37,
+          "physical_lines": 42
+        },
+        {
           "file": "quorune/activation_target_values.py",
           "functions_and_methods": 4,
           "language": "python",
@@ -64399,6 +64404,13 @@
           "language": "web",
           "logical_lines": 33,
           "physical_lines": 36
+        },
+        {
+          "file": "web/src/deck-card-search.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 33,
+          "physical_lines": 35
         },
         {
           "file": "quorune/basic_type_setting_model.py",
@@ -65969,6 +65981,13 @@
           "physical_lines": 34
         },
         {
+          "file": "web/src/artworkCuratedRecipes.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 27,
+          "physical_lines": 32
+        },
+        {
           "file": "quorune/activation_restriction_composition.py",
           "functions_and_methods": 2,
           "language": "python",
@@ -66886,13 +66905,6 @@
           "physical_lines": 31
         },
         {
-          "file": "web/src/artwork-template-management.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 23,
-          "physical_lines": 24
-        },
-        {
           "file": "web/src/catalogCache.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -67087,6 +67099,13 @@
           "language": "python",
           "logical_lines": 22,
           "physical_lines": 33
+        },
+        {
+          "file": "web/src/ArtworkTemplateRecipe.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 22,
+          "physical_lines": 23
         },
         {
           "file": "web/src/solo-practice.css",
@@ -67950,6 +67969,13 @@
           "physical_lines": 20
         },
         {
+          "file": "web/src/ArtworkLetteringSlider.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 18,
+          "physical_lines": 19
+        },
+        {
           "file": "web/src/main.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -68601,6 +68627,13 @@
           "physical_lines": 21
         },
         {
+          "file": "web/src/CardSearchFields.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 14,
+          "physical_lines": 17
+        },
+        {
           "file": "quorune/aura/compiler.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -69210,6 +69243,13 @@
           "physical_lines": 17
         },
         {
+          "file": "web/src/artwork-lettering-slider.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 9,
+          "physical_lines": 9
+        },
+        {
           "file": "web/src/combat-presentation.css",
           "functions_and_methods": null,
           "language": "web",
@@ -69533,10 +69573,10 @@
           "visibility": "public"
         },
         {
-          "end_line": 1765,
+          "end_line": 1766,
           "file": "server/app.py",
           "kind": "function",
-          "line": 1245,
+          "line": 1246,
           "logical_lines": 482,
           "name": "create_app",
           "physical_lines": 521,
@@ -69900,8 +69940,8 @@
           "file": "server/app.py",
           "functions_and_methods": 93,
           "language": "python",
-          "logical_lines": 1600,
-          "physical_lines": 1765
+          "logical_lines": 1601,
+          "physical_lines": 1766
         },
         {
           "file": "server/store.py",
@@ -69925,8 +69965,8 @@
           "physical_lines": 1582
         }
       ],
-      "physical_lines": 737560,
-      "python_file_count": 3895,
+      "physical_lines": 736335,
+      "python_file_count": 3896,
       "review_thresholds": {
         "function_logical_lines_review": 150,
         "module_logical_lines_review": 1500
@@ -69943,8 +69983,8 @@
           "web/src"
         ]
       },
-      "top_level_functions": 21264,
-      "web_file_count": 212
+      "top_level_functions": 21273,
+      "web_file_count": 216
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -125966,7 +126006,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "081f15b75b76fe4814a6a427084dfc93a0d7af072a5d28333b0d9b3795254ffa",
+      "fingerprint": "e84aad02d4691b3d19068dbfc6c96bb9b0e3fe5c16499937e2a8879e8f5891bf",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -126825,8 +126865,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 24368,
-      "discovered_total": 27677,
+      "conventional_ast_cases": 24369,
+      "discovered_total": 27678,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 525,

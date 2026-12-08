@@ -308,6 +308,7 @@ test("mobile template administration dispatches every source and approves an upl
   await page.setViewportSize({ width: 390, height: 844 });
   const admin = "/api/v1/admin/artwork/templates";
   const first = selectableArtworkRecipes[0];
+  const second = selectableArtworkRecipes[1];
   const approvedDigest = "a".repeat(64);
   const draftDigest = "b".repeat(64);
   type Job = { template: string; version: number; source: {card_name: string; oracle: string; face: number;
@@ -315,6 +316,11 @@ test("mobile template administration dispatches every source and approves an upl
   type Row = { template: string; settings: object; version: number; published: string; draft: string | null;
     draft_version: number | null };
   let row: Row = {template:first.id, settings:{}, version:0, published:approvedDigest, draft:null, draft_version:null};
+  let secondRow: Row = {...row, template:second.id};
+  let batchReady = false;
+  let discarded: unknown;
+  let uploaded = false;
+  let savedSettings: Record<string, unknown> | undefined;
   const submissions: {collection: boolean; templates: Job[]}[] = [];
   let run: object | null = null;
   let approval: unknown;
@@ -333,23 +339,34 @@ test("mobile template administration dispatches every source and approves an upl
     if (path === admin + "/queue") {
       const submission = req.postDataJSON() as typeof submissions[number];
       submissions.push(submission);
-      run = {id:"shared-run", active:false, stopping:false, counts:{failed:submission.templates.length},
-        templates:submission.templates.map(job => ({template:job.template, state:"failed"}))};
+      const state = submission.collection ? "waiting" : "failed";
+      run = {id:"shared-run", active:submission.collection, stopping:false, counts:{[state]:submission.templates.length},
+        templates:submission.templates.map(job => ({template:job.template, state}))};
       return route.fulfill({status:202, json:{run}});
     }
     if (path === admin + "/" + first.id + "/draft" && req.method() === "PUT") {
       const upload = req.postDataJSON();
       expect(upload.source.printing.scryfall_id).toBe(original?.printing.scryfall_id);
       expect(upload.png).toBe(ink);
+      uploaded = true;
       row = {...row, draft:draftDigest, draft_version:0};
       return route.fulfill({json:row});
     }
-    if (path === admin + "/" + first.id + "/draft/" + draftDigest) {
-      return route.fulfill({json:{png:ink}});
+    if (path.endsWith("/thumbnail")) return route.fulfill({contentType:"image/png", body:Buffer.from(ink, "base64")});
+    if (path.endsWith("/draft/" + draftDigest)) return route.fulfill({json:{png:ink}});
+    if (path === admin + "/" + second.id + "/discard") {
+      discarded = req.postDataJSON();
+      secondRow = {...secondRow, draft:null, draft_version:null};
+      return route.fulfill({json:secondRow});
     }
     if (path === admin + "/source/" + original?.oracle + "/" + original?.face) {
       return route.fulfill({json:{card:{name:first.card, mana_cost:"{2}{W}", type_line:"Legendary Creature — Human",
         oracle_text:"Vigilance.\nExact catalog line with {T}.", power:"2", toughness:"3", index:0, count:1}}});
+    }
+    if (path === admin + "/" + first.id && req.method() === "PUT") {
+      savedSettings = req.postDataJSON();
+      row = {...row, version:1, settings:savedSettings!};
+      return route.fulfill({json:row});
     }
     if (path === admin + "/" + first.id + "/approve") {
       approval = req.postDataJSON();
@@ -357,7 +374,16 @@ test("mobile template administration dispatches every source and approves an upl
       return route.fulfill({json:row});
     }
     switch (path) {
-      case admin: return route.fulfill({json:{templates:[row], run, generation_available:true}});
+      case admin: {
+        if (batchReady) {
+          batchReady = false;
+          row = {...row, draft:draftDigest, draft_version:0};
+          secondRow = {...secondRow, draft:draftDigest, draft_version:0};
+          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, failed:158},
+            templates:selectableArtworkRecipes.map((preset,index) => ({template:preset.id, state:index < 2 ? "ready" : "failed"}))};
+        }
+        return route.fulfill({json:{templates:[row, secondRow], run, generation_available:true}});
+      }
       case "/api/v1/system": return route.fulfill({json:{card_data:{ready:true}}});
       case "/api/v1/me": return route.fulfill({json:{guest:{guest_id:"c".repeat(32), display_name:"Template manager", expires_at:"2099-01-01"}}});
       case "/api/v1/me/permissions": return route.fulfill({json:{permissions:["artwork.manage_templates"], has_match_roles:false}});
@@ -368,8 +394,16 @@ test("mobile template administration dispatches every source and approves an upl
 
   await page.goto("/#/admin/artwork");
   const panel = page.getByRole("region", {name:"Artwork templates"});
-  await panel.getByRole("button", {name:"Generate draft", exact:true}).click();
+  const firstTile = panel.getByRole("button", {name:"View " + first.name, exact:true});
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(160);
+  await panel.getByRole("searchbox", {name:"Search templates"}).fill(first.name);
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(1);
+  await firstTile.click();
+  const dialog = page.getByRole("dialog", {name:first.name, exact:true});
+  await dialog.getByRole("button", {name:"Generate draft", exact:true}).click();
   expect(submissions[0].templates.map(job => job.template)).toEqual([first.id]);
+  await expect(dialog.getByRole("button", {name:"Retry draft", exact:true})).toBeEnabled();
+  await dialog.getByRole("button", {name:"Close", exact:true}).click();
   await panel.getByRole("button", {name:"Generate all drafts", exact:true}).click();
   expect(submissions[1].collection).toBe(true);
   expect(submissions[1].templates).toHaveLength(160);
@@ -381,10 +415,21 @@ test("mobile template administration dispatches every source and approves an upl
       template:preset.id, version:0, source:{...pinned, card_name:preset.card}, recipe:combineArtworkBrief("", preset.recipe),
     });
   }
-  await panel.getByRole("button", {name:"Retry draft", exact:true}).click();
-  expect(submissions[2].templates.map(job => job.template)).toEqual([first.id]);
-  const review = panel.getByRole("region", {name:"Preview approval"});
-  await review.getByLabel("Upload preview PNG").setInputFiles({
+  await expect(panel.getByText(/0 of 160 processed/)).toBeVisible();
+  await panel.getByRole("button", {name:"Drafts", exact:true}).click();
+  await expect(panel.getByText(/No drafts yet/)).toBeVisible();
+  batchReady = true;
+  await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
+  await expect(firstTile.getByRole("img", {name:/Draft preview/})).toBeVisible();
+  await firstTile.click();
+  await dialog.getByRole("button", {name:"Next", exact:true}).click();
+  const secondDialog = page.getByRole("dialog", {name:second.name, exact:true});
+  await secondDialog.getByRole("button", {name:"Discard draft", exact:true}).click();
+  await expect.poll(() => discarded).toEqual({version:0, digest:draftDigest});
+  await expect(secondDialog.getByText("Draft discarded.")).toBeVisible();
+  await secondDialog.getByRole("button", {name:"Previous", exact:true}).click();
+  const review = dialog.getByRole("region", {name:"Preview approval"});
+  await review.getByLabel("Replace draft with PNG").setInputFiles({
     name:"complete-preview.png", mimeType:"image/png", buffer:Buffer.from(ink, "base64"),
   });
   await expect(review.getByRole("img", {name:/Public preview/})).toHaveAttribute("src", new RegExp(approvedDigest));
@@ -395,10 +440,27 @@ test("mobile template administration dispatches every source and approves an upl
   await expect(canonical).toContainText("{2}{W}");
   await expect(canonical).toContainText("2/3");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await review.getByRole("checkbox", {name:/reviewed this draft/}).check();
+  await expect.poll(() => uploaded).toBe(true);
+  await expect(review.getByRole("checkbox")).toHaveCount(0);
   await review.getByRole("button", {name:"Approve and publish preview"}).click();
   expect(approval).toEqual({version:0, digest:draftDigest, reviewed:true});
   await expect(review.getByRole("img", {name:/Public preview/})).toHaveAttribute("src", new RegExp(draftDigest));
+  await dialog.getByRole("button", {name:"Close", exact:true}).click();
+  await expect(panel.getByText(/No drafts yet/)).toBeVisible();
+  await panel.getByRole("button", {name:"All templates", exact:true}).click();
+  await firstTile.click();
+  await dialog.getByRole("button", {name:"Edit recipe", exact:true}).click();
+  await dialog.getByRole("slider", {name:"Lettering integration"}).press("End");
+  await dialog.getByRole("button", {name:"Save recipe"}).click();
+  await expect.poll(() => savedSettings?.lettering_integration).toBe(100);
+  expect(savedSettings?.recipe).toContain("Lettering integration: 100");
+
+  await dialog.getByRole("button", {name:"Close", exact:true}).click();
+  const recipeCatalog = JSON.parse(readFileSync(new URL("../src/artwork-recipe-catalog.json", import.meta.url), "utf8"));
+  recipeCatalog.presets[1].name = "Updated Cyanotype Atlas";
+  await page.route("**/api/v1/artwork/templates/recipe-catalog", route => route.fulfill({json:recipeCatalog}));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(panel.getByRole("button", {name:"View Updated Cyanotype Atlas", exact:true})).toBeVisible();
 });
 
 test("the public template gallery works without signing in", async ({ page }) => {

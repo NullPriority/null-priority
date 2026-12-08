@@ -520,6 +520,10 @@ class GalleryArtworkReviewTests(unittest.TestCase):
             path.write_bytes(_png(color, 63, 88))
             reference_paths[card.oracle_id] = path
         finished = _png(b"xyz", 63, 88)
+        style = root / "single.webp"
+        with Image.new("RGB", (63, 88), (31, 46, 57)) as example:
+            example.save(style, format="WEBP", lossless=True)
+        style_calls = []
         reached_limit, release, failure = Event(), Event(), Event()
         lock = Lock()
         calls = []
@@ -544,6 +548,12 @@ class GalleryArtworkReviewTests(unittest.TestCase):
                 with lock:
                     active -= 1
 
+        def fake_styled_editor(*, image, style, prompt):
+            with Image.open(BytesIO(style)) as exemplar:
+                style_calls.append(exemplar.getpixel((0, 0)))
+            self.assertIn("gallery example’s card-wide treatment", prompt)
+            return fake_editor(image=image, prompt=prompt)
+
         async def image(oracle, *, face, size, printing):
             self.assertEqual(0, face)
             self.assertEqual("png", size)
@@ -556,7 +566,8 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
         app.state.images = SimpleNamespace(get=image)
         register_artwork_template_management(app, artwork, queue=ArtworkRenderQueue(artwork, workers=100),
-                                             edit_portrait=fake_editor)
+                                             edit_portrait=fake_editor, edit_styled_portrait=fake_styled_editor)
+        self.enterContext(patch("server.artwork_template_management._STYLE_PREVIEWS", root))
         client = self.enterContext(TestClient(app))
         pool = self.enterContext(ThreadPoolExecutor(max_workers=1))
         self.addCleanup(release.set)
@@ -584,6 +595,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual("Forest", single_row["draft_source"]["card_name"])
         self.assertEqual(reference_paths[forest.oracle_id].read_bytes(), calls[0][0])
         self.assertIn("Title: Forest", calls[0][1])
+        self.assertEqual([(31, 46, 57)], style_calls)
 
         jobs = [job(f"template-{index}", forest, f"Bulk fixture {index}") for index in range(160)]
         jobs[0]["recipe"] = "Fail this render"
@@ -649,6 +661,42 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual(202, cancelled.result(timeout=30).status_code)
         self.assertFalse(client.get(admin, headers=auth).json()["run"]["active"])
         self.assertEqual(rows, client.get(public).json()["templates"])
+
+    def test_recipe_catalog_reloads_runtime_json_and_preserves_lettering_level(self):
+        from server.artwork_studio_direction import ArtworkDirection
+        from server.artwork_template_catalog import artwork_recipe_brief, load_artwork_recipes
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        app = FastAPI()
+        register_artwork_template_management(app, ArtworkStore(root / "artwork.sqlite3"))
+        client = self.enterContext(TestClient(app))
+        url = "/api/v1/artwork/templates/recipe-catalog"
+        bundled = client.get(url)
+        self.assertEqual(200, bundled.status_code)
+        data = bundled.json()
+        preset = next(item for item in data["presets"] if item["id"] == "woven-battle-standard")
+        preset["name"] = "New tapestry name"
+        preset["recipe"]["letteringIntegration"] = 90
+        ingredient = next(item for item in data["ingredients"] if item["id"] == preset["recipe"]["choices"]["panel"])
+        ingredient["direction"] = "A scalloped rules band shares the weave."
+        (root / "artwork-recipe-catalog.json").write_text(json.dumps(data), encoding="utf-8")
+        updated = client.get(url, headers={"If-None-Match": bundled.headers["etag"]})
+        self.assertEqual(200, updated.status_code)
+        self.assertEqual("New tapestry name", next(item["name"] for item in updated.json()["presets"]
+                                                   if item["id"] == preset["id"]))
+        self.assertEqual(304, client.get(url, headers={"If-None-Match": updated.headers["etag"]}).status_code)
+        catalog = load_artwork_recipes(root)
+        entry = next(item for item in catalog.presets if item.id == preset["id"])
+        ingredients = {(item.group, item.id): item.direction for item in catalog.ingredients}
+        brief = artwork_recipe_brief(entry, ingredients, {})
+        direction = ArtworkDirection.from_brief(brief)
+        self.assertTrue(direction.integrated_lettering)
+        self.assertIn("A scalloped rules band shares the weave.", direction.for_pass())
+        separated = ArtworkDirection.from_brief(artwork_recipe_brief(entry, ingredients, {"lettering_integration": 0}))
+        self.assertFalse(separated.integrated_lettering)
+        self.assertIn("separate, calm title and rules fields", separated.for_pass())
+        (root / "artwork-recipe-catalog.json").write_text('{"schema_version":1}', encoding="utf-8")
+        self.assertEqual(503, client.get(url).status_code)
 
     def test_public_gallery_keeps_last_approval_while_an_individual_draft_changes(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -743,3 +791,28 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         current = client.get(public).json()["templates"][0]
         self.assertEqual(third, current["published"])
         self.assertEqual(forest.name, current["published_card"])
+
+        discard = path + "/discard"
+        old_image = public + "/" + template + "/" + third + ".png"
+        self.assertEqual(404, client.get(path + "/draft/" + third + "/thumbnail", headers=auth).status_code)
+        png = _png(b"new", 504, 704)
+        uploaded = client.put(path + "/draft", headers=auth, json={
+            "version": 2, "png": base64.b64encode(png).decode(),
+        })
+        fresh = uploaded.json()["draft"]
+        thumb = path + "/draft/" + fresh + "/thumbnail"
+        self.assertEqual(401, client.get(thumb).status_code)
+        self.assertEqual(403, client.get(thumb, headers=viewer).status_code)
+        response = client.get(thumb, headers=auth)
+        self.assertEqual("image/webp", response.headers["content-type"])
+        self.assertEqual("private, no-store", response.headers["cache-control"])
+        with Image.open(BytesIO(response.content)) as thumbnail:
+            self.assertEqual((252, 352), thumbnail.size)
+        self.assertEqual(409, client.post(discard, headers=auth, json={"version": 2, "digest": third}).status_code)
+        self.assertEqual(403, client.post(discard, headers=viewer, json={"version": 2, "digest": fresh}).status_code)
+        dropped = client.post(discard, headers=auth, json={"version": 2, "digest": fresh})
+        self.assertEqual(200, dropped.status_code, dropped.text)
+        self.assertIsNone(dropped.json()["draft"])
+        self.assertEqual(404, client.get(thumb, headers=auth).status_code)
+        self.assertEqual(200, client.get(old_image).status_code)
+        self.assertEqual(third, client.get(public).json()["templates"][0]["published"])

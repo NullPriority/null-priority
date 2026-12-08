@@ -72,9 +72,9 @@ export function roomJoinRequestPending(error: unknown): error is ApiError {
     && typeof error.detail === "object" && "code" in error.detail && error.detail.code === "room_join_approval_requested";
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+function requestResponse(path: string, init: RequestInit) {
   const method = (init.method ?? "GET").toUpperCase();
-  const response = await fetch(path, {
+  return fetch(path, {
     ...init,
     credentials: "include",
     headers: {
@@ -84,6 +84,18 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       ...(init.headers ?? {}),
     },
   });
+}
+
+export async function requestImage(path: string, signal: AbortSignal): Promise<Blob> {
+  const response = await requestResponse(path, { signal, cache: "no-store" });
+  if (!response.ok || !response.headers.get("Content-Type")?.startsWith("image/")) {
+    throw new ApiError("Couldn’t load the preview.", response.status, null);
+  }
+  return response.blob();
+}
+
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await requestResponse(path, init);
   let payload: { detail?: unknown };
   try {
     payload = (await response.json()) as { detail?: unknown };

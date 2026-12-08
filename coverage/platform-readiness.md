@@ -2,7 +2,7 @@
 title: "Platform readiness"
 status: "generated"
 authoritative_source: "platform/readiness-source.json"
-verified: "55544d5389468f8129175b2681e5080ad8e1d0aec8a6cbf4adde08b4c63310e8"
+verified: "f8f7e57b2414fff5fa51c1e990169a81339377d9804c9acd4444634874674f93"
 audience: "maintainers, operators, and contributors"
 maintenance: "generated"
 generated_source: "coverage/platform-readiness.json"
@@ -11,7 +11,7 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_platform_status.p
 
 # Platform readiness
 
-Source fingerprint: `55544d5389468f8129175b2681e5080ad8e1d0aec8a6cbf4adde08b4c63310e8`
+Source fingerprint: `f8f7e57b2414fff5fa51c1e990169a81339377d9804c9acd4444634874674f93`
 
 ## Current top-level state
 

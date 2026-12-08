@@ -1,3 +1,4 @@
+import { CardSearchField } from "./CardSearchFields";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, request, type DeckBoard, type DeckCardSummary, type DeckPrinting, type OpposingDeckPrimer } from "./api";
@@ -152,10 +153,7 @@ export function SubmittedDeckList({ result, library }: {
         && " The possible cards do not add up to the current library count."}
     </p>}
     <div className="submitted-deck-filters">
-      <label className="submitted-deck-search">
-        <span>Search cards</span>
-        <input type="search" value={query} autoComplete="off" onChange={(event) => setQuery(event.target.value)} />
-      </label>
+      <CardSearchField className="submitted-deck-search" label="Search cards" value={query} onQueryChange={setQuery} />
       <label>Card type<select value={cardType} onChange={(event) => setCardType(event.target.value)}>
         <option value="">Any type</option>
         {tutorGroups.map(([type, label]) => <option key={type} value={type}>{label}</option>)}

@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "cc13514be348b85e8717027518a4d6fd4b34e8b80c4f289f504edbdb9def84ff"
+verified: "86f00b20250b8fc59af87676b92ab690a75aab7351c50574fad79939364fbd9e"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `3c052ba3bd03af174c2cb1d140f0f9ec4e66cc5156560abbd507e654b4d28f24`
+Source fingerprint: `259b720f8273db4d491639e4ea2692683e858d15fe16496db940368ec7ea840f`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `225`
+- HTTP operations: `228`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -39,8 +39,10 @@ Source fingerprint: `3c052ba3bd03af174c2cb1d140f0f9ec4e66cc5156560abbd507e654b4d
 | `GET` | `/api/v1/admin/artwork/templates/source/{oracle}/{face}` | `source_fields_api_v1_admin_artwork_templates_source__oracle___face__get` |
 | `PUT` | `/api/v1/admin/artwork/templates/{template}` | `save_template_api_v1_admin_artwork_templates__template__put` |
 | `POST` | `/api/v1/admin/artwork/templates/{template}/approve` | `approve_template_api_v1_admin_artwork_templates__template__approve_post` |
+| `POST` | `/api/v1/admin/artwork/templates/{template}/discard` | `discard_template_api_v1_admin_artwork_templates__template__discard_post` |
 | `PUT` | `/api/v1/admin/artwork/templates/{template}/draft` | `replace_draft_api_v1_admin_artwork_templates__template__draft_put` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}` | `draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get` |
+| `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}/thumbnail` | `draft_thumbnail_api_v1_admin_artwork_templates__template__draft__digest__thumbnail_get` |
 | `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |
 | `GET` | `/api/v1/admin/matches` | `matches_api_v1_admin_matches_get` |
 | `GET` | `/api/v1/admin/matches/{game_id}` | `read_match_api_v1_admin_matches__game_id__get` |
@@ -48,6 +50,7 @@ Source fingerprint: `3c052ba3bd03af174c2cb1d140f0f9ec4e66cc5156560abbd507e654b4d
 | `PUT` | `/api/v1/admin/roles/{role_id}` | `edit_role_api_v1_admin_roles__role_id__put` |
 | `GET` | `/api/v1/ai-games` | `ai_games_api_v1_ai_games_get` |
 | `GET` | `/api/v1/artwork/templates` | `list_public_templates_api_v1_artwork_templates_get` |
+| `GET` | `/api/v1/artwork/templates/recipe-catalog` | `recipe_catalog_api_v1_artwork_templates_recipe_catalog_get` |
 | `GET` | `/api/v1/artwork/templates/{template}/{digest}.png` | `public_preview_api_v1_artwork_templates__template___digest__png_get` |
 | `GET` | `/api/v1/auth/discord/callback` | `complete_discord_sign_in_api_v1_auth_discord_callback_get` |
 | `POST` | `/api/v1/auth/discord/start` | `begin_discord_sign_in_api_v1_auth_discord_start_post` |
