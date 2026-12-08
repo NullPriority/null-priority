@@ -14,13 +14,28 @@ export type ManagedTemplate = {
   published_card?: string | null;
   draft?: string | null;
   draft_version?: number | null;
+  draft_source?: TemplateSource | null;
   version?: number;
 };
 export type TemplateCatalog = { templates: ManagedTemplate[] };
+export type TemplateJobState = "waiting" | "working" | "ready" | "failed" | "cancelled" | "superseded";
+export type TemplateRun = {
+  id: string;
+  active: boolean;
+  stopping: boolean;
+  counts: Partial<Record<TemplateJobState, number>>;
+  templates: {template: string; state: TemplateJobState}[];
+};
+export type ManagedTemplateCatalog = TemplateCatalog & { run: TemplateRun | null; generation_available: boolean };
 
 export const publicTemplatesPath = "/api/v1/artwork/templates";
 export const adminTemplatesPath = "/api/v1/admin/artwork/templates";
 export const templateSources: Readonly<Record<string, TemplateSource>> = sources;
+
+export function defaultTemplateSource(preset: typeof selectableArtworkRecipes[number]): TemplateSource {
+  // Every curated example has a pinned printing in the source catalog.
+  return { ...templateSources[preset.card], card_name: preset.card };
+}
 
 export function templateImage(id: string, published?: string | null) {
   return published ? publicTemplatesPath + "/" + id + "/" + published + ".png" : artworkGalleryImage(id);

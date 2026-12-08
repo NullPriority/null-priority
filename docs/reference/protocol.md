@@ -705,8 +705,15 @@ artwork transaction before removing candidates or media. Public callers
 cannot read the storage inventory, archive, or decisions.
 The public template gallery reads `GET /api/v1/artwork/templates` for recipe edits and
 approved preview hashes. The administration routes require `artwork.manage_templates`.
-They store a per-template draft separately. Approval requires the exact current image
-hash and recipe revision before the gallery switches its image URL.
+`POST /api/v1/admin/artwork/templates/queue` queues the collection or retries one
+template using its versioned recipe and exact source printing. Codex rendering also
+requires `deck.codex_artwork` and uses the shared artwork worker pool. The admin
+catalog reports per-template progress, and `POST /queue/stop` cancels outstanding
+work under the same admin prefix. Generated and uploaded previews stay in private
+draft storage. The admin source endpoint returns the canonical fields for the
+reviewed face. Approval requires the exact current image hash and recipe revision
+before the gallery switches its image URL. Collection approval checks all supplied
+hashes and recipe revisions in one transaction.
 
 Complete-card generation can use an original printing fetched through the
 card-image cache. The candidate pins the first successful source image for its

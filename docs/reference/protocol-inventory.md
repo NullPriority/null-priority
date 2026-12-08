@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "2479ce01fdda62da76391be5a7059ca84fa80b4ab8b6cbd008d2abac5e965e14"
+verified: "cc13514be348b85e8717027518a4d6fd4b34e8b80c4f289f504edbdb9def84ff"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `867f4f4e4b094459f22200fb2f67858a95590f2ef859fc968b4b05dfa9f6f1ed`
+Source fingerprint: `3c052ba3bd03af174c2cb1d140f0f9ec4e66cc5156560abbd507e654b4d28f24`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `221`
+- HTTP operations: `225`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -33,6 +33,10 @@ Source fingerprint: `867f4f4e4b094459f22200fb2f67858a95590f2ef859fc968b4b05dfa9f
 | `GET` | `/api/v1/admin/accounts/{account_id}/grants` | `read_grants_api_v1_admin_accounts__account_id__grants_get` |
 | `POST` | `/api/v1/admin/accounts/{account_id}/{action}` | `administer_account_api_v1_admin_accounts__account_id___action__post` |
 | `GET` | `/api/v1/admin/artwork/templates` | `list_managed_templates_api_v1_admin_artwork_templates_get` |
+| `POST` | `/api/v1/admin/artwork/templates/approve` | `approve_collection_api_v1_admin_artwork_templates_approve_post` |
+| `POST` | `/api/v1/admin/artwork/templates/queue` | `generate_drafts_api_v1_admin_artwork_templates_queue_post` |
+| `POST` | `/api/v1/admin/artwork/templates/queue/stop` | `stop_generation_api_v1_admin_artwork_templates_queue_stop_post` |
+| `GET` | `/api/v1/admin/artwork/templates/source/{oracle}/{face}` | `source_fields_api_v1_admin_artwork_templates_source__oracle___face__get` |
 | `PUT` | `/api/v1/admin/artwork/templates/{template}` | `save_template_api_v1_admin_artwork_templates__template__put` |
 | `POST` | `/api/v1/admin/artwork/templates/{template}/approve` | `approve_template_api_v1_admin_artwork_templates__template__approve_post` |
 | `PUT` | `/api/v1/admin/artwork/templates/{template}/draft` | `replace_draft_api_v1_admin_artwork_templates__template__draft_put` |

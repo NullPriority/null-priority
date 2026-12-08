@@ -4,20 +4,31 @@ from __future__ import annotations
 
 import base64
 import binascii
+from collections import Counter
+from functools import partial
 from hashlib import sha256
 import json
-from typing import Annotated, Literal
+import logging
+from typing import Annotated, Callable, Literal
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field, StringConstraints, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from quorune.card_printing import CardPrinting
+from quorune.carddb import CardDatabase, PrintedCardFace
 
-from .deck_artwork import ArtworkStore
-from .deck_artwork_media import MAX_ARTWORK_BYTES, clean_artwork_png, portrait_size
-from .permissions import require_live_permission
+from .artwork_recipe_library import ArtworkRecipeLibrary
+from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection
+from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
+from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
+from .deck_artwork_faces import artwork_creation_fields
+from .deck_artwork_media import (
+    MAX_ARTWORK_BYTES, clean_artwork_png, fit_generated_portrait, portrait_prompt, portrait_size,
+)
+from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
+from .permissions import has_permission, require_live_permission
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
 
 _PERMISSION = "artwork.manage_templates"
@@ -29,11 +40,14 @@ _CARD_NAME = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 _ORACLE = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$")]
 _VERSION = Annotated[int, Field(ge=0)]
 _INGREDIENT_GROUP = Literal["medium", "composition", "frame", "panel", "lettering", "palette", "lighting", "surface"]
+_QUEUE_KEY = ArtworkDeck("artwork-template-management", "collection", "gallery-previews")
+_RECIPE = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
+_LOG = logging.getLogger(__name__)
 _PNG_LIMIT = 4 * ((MAX_ARTWORK_BYTES + 2) // 3)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS art_gallery_templates (
     template TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0, settings TEXT NOT NULL DEFAULT '{}',
-    draft TEXT, draft_version INTEGER, published TEXT, published_card TEXT
+    draft TEXT, draft_version INTEGER, draft_source TEXT, published TEXT, published_card TEXT
 );
 CREATE TABLE IF NOT EXISTS art_gallery_template_images (
     template TEXT NOT NULL REFERENCES art_gallery_templates(template),
@@ -63,11 +77,25 @@ class TemplateEdit(StrictModel):
     direction: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1800)] = ""
     creative_distance: Literal["restyle", "recompose", "new-scene", "interpretive"]
     source: Source | None = None
+    recipe: _RECIPE | None = None
     ingredients: dict[_INGREDIENT_GROUP, _ID | None] = Field(default_factory=dict)
+
+
+class GenerateTemplate(StrictModel):
+    template: _ID
+    version: _VERSION
+    recipe: _RECIPE
+    source: Source
+
+
+class GenerateTemplates(StrictModel):
+    templates: list[GenerateTemplate] = Field(min_length=1, max_length=512)
+    collection: bool = False
 
 
 class DraftImage(StrictModel):
     version: _VERSION
+    source: Source | None = None
     png: Annotated[str, StringConstraints(min_length=1, max_length=_PNG_LIMIT)]
 
 
@@ -77,12 +105,20 @@ class Approval(StrictModel):
     reviewed: Literal[True]
 
 
+class TemplateApproval(Approval):
+    template: _ID
+
+
+class CollectionApproval(StrictModel):
+    templates: list[TemplateApproval] = Field(min_length=1, max_length=512)
+
+
 def _manager(request: Request, guest: dict, runtime: RequestRuntime) -> None:
     require_live_permission(runtime.store, guest["guest_id"], _bearer(request) or "", _PERMISSION)
 
 
-def _private(result: dict) -> JSONResponse:
-    return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
+def _private(result: dict, *, status: int = 200) -> JSONResponse:
+    return JSONResponse(result, status_code=status, headers={"Cache-Control": "private, no-store"})
 
 
 def _changed() -> HTTPException:
@@ -97,38 +133,218 @@ def _require_version(db, template: str, version: int):
 
 
 def _payload(row, *, private: bool) -> dict:
-    value = dict(template=row["template"], settings=json.loads(row["settings"]),
+    settings = json.loads(row["settings"])
+    if not private:
+        settings.pop("recipe", None)
+    value = dict(template=row["template"], settings=settings,
                  published=row["published"], published_card=row["published_card"])
     if private:
-        value.update(version=row["version"], draft=row["draft"], draft_version=row["draft_version"])
+        value.update(version=row["version"], draft=row["draft"], draft_version=row["draft_version"],
+                     draft_source=json.loads(row["draft_source"]) if row["draft_source"] else None)
     return value
 
 
-def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) -> None:
-    with artwork.connection(write=True) as db:
-        db.executescript(_SCHEMA)
-        if not any(row["name"] == "published_card" for row in db.execute("PRAGMA table_info(art_gallery_templates)")):
-            db.execute("ALTER TABLE art_gallery_templates ADD COLUMN published_card TEXT")
+def _canonical_source(cards: CardDatabase, source: Source) -> dict:
+    if source.card_name:
+        card = cards.lookup(source.card_name, fuzzy=False, nameable_only=True)
+        if not card.oracle_id.startswith(source.oracle):
+            raise ValueError("The source Oracle identity changed.")
+    else:
+        card = cards.by_oracle_id(source.oracle)
+    card.presentation_face(source.face)
+    return {**source.model_dump(exclude_none=True), "oracle": card.oracle_id, "card_name": card.name}
 
-    public = APIRouter(prefix="/api/v1/artwork/templates")
-    admin = APIRouter(prefix="/api/v1/admin/artwork/templates")
+
+def _store_draft(db, template: str, existing, image: bytes, source: dict | None) -> str:
+    digest = sha256(image).hexdigest()
+    db.execute("INSERT OR IGNORE INTO art_gallery_templates (template) VALUES (?)", (template,))
+    db.execute("INSERT OR IGNORE INTO art_gallery_template_images (template,digest,png) VALUES (?,?,?)",
+               (template, digest, image))
+    db.execute("UPDATE art_gallery_templates SET draft=?,draft_version=version,draft_source=? WHERE template=?",
+               (digest, json.dumps(source) if source else None, template))
+    if existing and existing["draft"] != digest:
+        db.execute("DELETE FROM art_gallery_template_images WHERE template=? AND digest=? AND was_published=0",
+                   (template, existing["draft"]))
+    return digest
+
+
+def _approve_draft(db, template: str, body: Approval) -> dict:
+    row = _require_version(db, template, body.version)
+    if not row or row["draft"] != body.digest or row["draft_version"] != body.version:
+        raise _changed()
+    db.execute("UPDATE art_gallery_template_images SET was_published=1 WHERE template=? AND digest=?", (template, body.digest))
+    source = json.loads(row["draft_source"]) if row["draft_source"] else json.loads(row["settings"]).get("source", {})
+    db.execute(
+        "UPDATE art_gallery_templates SET published=draft,published_card=?,draft=NULL,draft_version=NULL,"
+        "draft_source=NULL WHERE template=?",
+        (source.get("card_name"), template),
+    )
+    return _payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone(), private=True)
+
+
+def _template_prompt(printed: PrintedCardFace, brief: str) -> str:
+    direction = ArtworkDirection.from_brief(brief)
+    return "\n\n".join(part for part in (
+        "Use the attached Scryfall printing as the image reference for this artwork transformation. "
+        "Return one complete, straight-on card PNG with legible printed fields.",
+        ARTWORK_DIRECTION_PRIORITY if direction.parts else "",
+        direction.composition_guidance,
+        portrait_prompt(printed, direction.for_pass(), borderless=direction.borderless,
+                        integrated_lettering=direction.integrated_lettering),
+    ) if part)
+
+
+def _queue_status(library: ArtworkRecipeLibrary) -> dict | None:
+    status = library.queue_status(_QUEUE_KEY)
+    if status:
+        items = status.pop("faces")
+        unfinished = {"working": "failed", "waiting": "cancelled"}
+        status["templates"] = [
+            {"template": item["oracle"],
+             "state": item["state"] if status["active"] or status["stopping"] else unfinished.get(item["state"], item["state"])}
+            for item in items
+        ]
+        status["counts"] = dict(Counter(item["state"] for item in status["templates"]))
+    return status
+
+
+async def _generate_drafts(
+    request: Request, cards: CardDatabase, queue: ArtworkRenderQueue, library: ArtworkRecipeLibrary,
+    run: str, lease: str, edit_portrait: Callable[..., bytes], authorize: Callable[[], None],
+) -> None:
+    def current(db, template, inputs) -> bool:
+        row = db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone()
+        version, draft, published = (row["version"], row["draft"], row["published"]) if row else (0, None, None)
+        return (version, draft, published) == (inputs["version"], inputs["prior_draft"], inputs["prior_published"])
+
+    def claim(template, inputs) -> bool:
+        authorize()
+        with library.store.connection() as db:
+            return library.item_run_active(db, run, lease) and current(db, template, inputs)
+
+    def settle(template, inputs, png) -> None:
+        with library.store.connection(write=True) as db:
+            digest = None
+            if not library.item_run_active(db, run, lease):
+                state = "cancelled"
+            elif not current(db, template, inputs):
+                state = "superseded"
+            elif png is None:
+                state = "failed"
+            else:
+                row = _require_version(db, template, inputs["version"])
+                digest = _store_draft(db, template, row, png, inputs["source"])
+                state = "ready"
+            library.settle_item(db, run, lease, template, 0, digest, state)
+
+    async def render(template: str, inputs: dict) -> bytes | None:
+        source = inputs["source"]
+        oracle, face = source["oracle"], source["face"]
+        fields = await run_in_threadpool(artwork_creation_fields, cards, oracle, face)
+        path, _ = await request.app.state.images.get(oracle, face=face, size="png",
+                                                      printing=CardPrinting.from_dict(source["printing"]))
+
+        def transform() -> bytes | None:
+            if not claim(template, inputs):
+                return None
+            with path.open("rb") as stream:
+                original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1))
+            prompt = _template_prompt(PrintedCardFace.from_view(fields), inputs["recipe"])
+            return fit_generated_portrait(clean_artwork_png(edit_portrait(image=original, prompt=prompt)))
+
+        return await queue.run_provider(transform)
+
+    async def render_items() -> None:
+        while item := await run_in_threadpool(library.next_face, _QUEUE_KEY, run, lease):
+            _, template, _ = item
+            inputs = json.loads(await run_in_threadpool(library.item_input, run, template))
+            png = None
+            try:
+                async def admit(_start: bool) -> bool:
+                    return await run_in_threadpool(claim, template, inputs)
+
+                png = await queue.admit(partial(render, template, inputs), claim=admit)
+                await run_in_threadpool(authorize)
+            except HTTPException:
+                png = None
+                await run_in_threadpool(library.stop, _QUEUE_KEY, cancel_waiting=True, expected=(run, lease))
+            except Exception as exc:
+                _LOG.warning("Template render failed template=%s error_type=%s", template, type(exc).__name__)
+            await run_in_threadpool(settle, template, inputs, png)
+
+    try:
+        await run_recipe_workers(queue.workers, render_items, partial(library.renew, run, lease),
+                                 partial(library.release_if_idle, run, lease))
+    finally:
+        await run_in_threadpool(library.release, run, lease)
+
+
+def _register_template_queue(
+    admin: APIRouter, artwork: ArtworkStore, library: ArtworkRecipeLibrary,
+    queue: ArtworkRenderQueue | None, edit_portrait: Callable[..., bytes] | None,
+    pairing: CodexArtworkPairing | None,
+) -> None:
     write = [Depends(_csrf)]
 
-    def templates(private: bool) -> dict:
-        with artwork.connection() as db:
-            return {"templates": [_payload(row, private=private) for row in db.execute(
-                "SELECT * FROM art_gallery_templates ORDER BY template"
-            )]}
-
-    @public.get("")
-    def list_public_templates() -> JSONResponse:
-        return JSONResponse(templates(False), headers={"Cache-Control": "no-cache"})
-
-    @admin.get("")
-    def list_managed_templates(request: Request, guest: dict = Depends(_guest),
-                               runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+    @admin.post("/queue", dependencies=write)
+    def generate_drafts(body: GenerateTemplates, request: Request, background: BackgroundTasks,
+                        guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
         _manager(request, guest, runtime)
-        return _private(templates(True))
+        if queue is None or not callable(edit_portrait):
+            raise HTTPException(409, "Complete-card image generation is unavailable.")
+        authorize_provider = _codex_authorizer(request, guest["guest_id"], pairing)
+        if len({job.template for job in body.templates}) != len(body.templates) or (
+            not body.collection and len(body.templates) != 1
+        ):
+            raise HTTPException(422, "Choose each template once.")
+        inputs = {}
+        with artwork.connection(write=True) as db:
+            for job in body.templates:
+                row = _require_version(db, job.template, job.version)
+                settings = json.loads(row["settings"]) if row else {}
+                source = settings.get("source")
+                if source is None:
+                    try:
+                        source = _canonical_source(runtime.card_db, job.source)
+                    except (KeyError, IndexError, ValueError) as exc:
+                        raise HTTPException(422, f"Choose a source card and face for {job.template}.") from exc
+                inputs[job.template] = json.dumps({
+                    "version": job.version, "source": source, "recipe": settings.get("recipe", job.recipe),
+                    "prior_draft": row["draft"] if row else None, "prior_published": row["published"] if row else None,
+                })
+            try:
+                run, lease = library.queue_items(db, _QUEUE_KEY, inputs, replace_run=body.collection)
+            except ArtworkConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+        if lease is not None:
+            def authorize() -> None:
+                _manager(request, guest, runtime)
+                authorize_provider()
+
+            background.add_task(_generate_drafts, request, runtime.card_db, queue, library,
+                                run, lease, edit_portrait, authorize)
+        return _private({"run": _queue_status(library)}, status=202)
+
+    @admin.post("/queue/stop", dependencies=write)
+    def stop_generation(request: Request, guest: dict = Depends(_guest),
+                        runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        library.stop(_QUEUE_KEY, cancel_waiting=True)
+        return _private({"run": _queue_status(library)})
+
+    @admin.get("/source/{oracle}/{face}")
+    def source_fields(oracle: _ORACLE, face: Annotated[int, Field(ge=0, le=9)], request: Request,
+                      guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        try:
+            fields = artwork_creation_fields(runtime.card_db, oracle, face)
+        except ArtworkNotFound as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return _private({"card": fields})
+
+
+def _register_template_revisions(admin: APIRouter, artwork: ArtworkStore) -> None:
+    write = [Depends(_csrf)]
 
     @admin.put("/{template}", dependencies=write)
     async def save_template(template: _ID, body: TemplateEdit, request: Request, guest: dict = Depends(_guest),
@@ -138,17 +354,11 @@ def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) ->
         if body.source:
             source = body.source
             try:
-                if source.card_name:
-                    card = await run_in_threadpool(runtime.card_db.lookup, source.card_name, fuzzy=False, nameable_only=True)
-                    if not card.oracle_id.startswith(source.oracle):
-                        raise ValueError("The source Oracle identity changed.")
-                else:
-                    card = await run_in_threadpool(runtime.card_db.by_oracle_id, source.oracle)
-                await request.app.state.images.get(card.oracle_id, face=source.face, size="png",
+                settings["source"] = await run_in_threadpool(_canonical_source, runtime.card_db, source)
+                await request.app.state.images.get(settings["source"]["oracle"], face=source.face, size="png",
                     printing=CardPrinting.from_dict(source.printing.model_dump(exclude_none=True)))
-            except (KeyError, OSError, ValueError) as exc:
+            except (KeyError, IndexError, OSError, ValueError) as exc:
                 raise HTTPException(422, "Choose a printing that matches this source card and face.") from exc
-            settings["source"].update(oracle=card.oracle_id, card_name=card.name)
 
         def save() -> dict:
             _manager(request, guest, runtime)
@@ -181,16 +391,15 @@ def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) ->
                 portrait_size(image)
             except (ValidationError, ValueError, binascii.Error) as exc:
                 raise HTTPException(422, "Choose a valid portrait PNG under 5 MiB.") from exc
-            digest = sha256(image).hexdigest()
             with artwork.connection(write=True) as db:
                 existing = _require_version(db, template, body.version)
-                db.execute("INSERT OR IGNORE INTO art_gallery_templates (template) VALUES (?)", (template,))
-                db.execute("INSERT OR IGNORE INTO art_gallery_template_images (template,digest,png) VALUES (?,?,?)",
-                           (template, digest, image))
-                db.execute("UPDATE art_gallery_templates SET draft=?, draft_version=version WHERE template=?", (digest, template))
-                if existing and existing["draft"] != digest:
-                    db.execute("DELETE FROM art_gallery_template_images WHERE template=? AND digest=? AND was_published=0",
-                               (template, existing["draft"]))
+                source = json.loads(existing["settings"]).get("source") if existing else None
+                if source is None and body.source is not None:
+                    try:
+                        source = _canonical_source(runtime.card_db, body.source)
+                    except (KeyError, IndexError, ValueError) as exc:
+                        raise HTTPException(422, "Choose a source card and face for this preview.") from exc
+                _store_draft(db, template, existing, image, source)
                 return _payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone(), private=True)
 
         return _private(await run_in_threadpool(replace))
@@ -200,17 +409,19 @@ def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) ->
                          runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
         _manager(request, guest, runtime)
         with artwork.connection(write=True) as db:
-            row = _require_version(db, template, body.version)
-            if not row or row["draft"] != body.digest or row["draft_version"] != body.version:
-                raise _changed()
-            db.execute("UPDATE art_gallery_template_images SET was_published=1 WHERE template=? AND digest=?", (template, body.digest))
-            source = json.loads(row["settings"]).get("source", {})
-            db.execute(
-                "UPDATE art_gallery_templates SET published=draft, published_card=?, draft=NULL, draft_version=NULL WHERE template=?",
-                (source.get("card_name"), template),
-            )
-            return _private(_payload(db.execute("SELECT * FROM art_gallery_templates WHERE template=?", (template,)).fetchone(), private=True))
+            return _private(_approve_draft(db, template, body))
 
+    @admin.post("/approve", dependencies=write)
+    def approve_collection(body: CollectionApproval, request: Request, guest: dict = Depends(_guest),
+                           runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        if len({entry.template for entry in body.templates}) != len(body.templates):
+            raise HTTPException(422, "Choose each template once.")
+        with artwork.connection(write=True) as db:
+            return _private({"templates": [_approve_draft(db, entry.template, entry) for entry in body.templates]})
+
+
+def _register_template_images(public: APIRouter, admin: APIRouter, artwork: ArtworkStore) -> None:
     def image_response(template: str, digest: str, *, private: bool) -> Response:
         with artwork.connection() as db:
             if private:
@@ -241,5 +452,45 @@ def register_artwork_template_management(app: FastAPI, artwork: ArtworkStore) ->
         preview = image_response(template, digest, private=True)
         return _private({"png": base64.b64encode(preview.body).decode("ascii")})
 
+
+
+def register_artwork_template_management(
+    app: FastAPI, artwork: ArtworkStore, *, queue: ArtworkRenderQueue | None = None,
+    edit_portrait: Callable[..., bytes] | None = None, pairing: CodexArtworkPairing | None = None,
+) -> None:
+    library = ArtworkRecipeLibrary(artwork)
+    with artwork.connection(write=True) as db:
+        db.executescript(_SCHEMA)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(art_gallery_templates)")}
+        if "published_card" not in columns:
+            db.execute("ALTER TABLE art_gallery_templates ADD COLUMN published_card TEXT")
+        if "draft_source" not in columns:
+            db.execute("ALTER TABLE art_gallery_templates ADD COLUMN draft_source TEXT")
+
+    public = APIRouter(prefix="/api/v1/artwork/templates")
+    admin = APIRouter(prefix="/api/v1/admin/artwork/templates")
+
+    def templates(private: bool) -> dict:
+        with artwork.connection() as db:
+            return {"templates": [_payload(row, private=private) for row in db.execute(
+                "SELECT * FROM art_gallery_templates ORDER BY template"
+            )]}
+
+    @public.get("")
+    def list_public_templates() -> JSONResponse:
+        return JSONResponse(templates(False), headers={"Cache-Control": "no-cache"})
+
+    @admin.get("")
+    def list_managed_templates(request: Request, guest: dict = Depends(_guest),
+                               runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        available = queue is not None and callable(edit_portrait)
+        if available and pairing is not None:
+            available = has_permission(runtime.store, guest["guest_id"], "deck.codex_artwork")
+        return _private({"run": _queue_status(library), **templates(True), "generation_available": available})
+
+    _register_template_queue(admin, artwork, library, queue, edit_portrait, pairing)
+    _register_template_revisions(admin, artwork)
+    _register_template_images(public, admin, artwork)
     app.include_router(public)
     app.include_router(admin)

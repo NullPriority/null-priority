@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
@@ -46,7 +45,7 @@ from .deck_artwork_media import (
     portrait_size, portrait_text_matches, printed_layout,
     windows_portrait_reader,
 )
-from .deck_artwork_queue import ArtworkRenderQueue
+from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
@@ -729,12 +728,6 @@ def _register_recipe_generation_routes(
         if lease is None:
             return _private({"run": library.queue_status(owned.key)}, status=202)
 
-        async def renew_lease() -> None:
-            while True:
-                await asyncio.sleep(30)
-                if not await run_in_threadpool(library.renew, run, lease):
-                    return
-
         async def render_faces() -> None:
             while item := await run_in_threadpool(library.next_face, owned.key, run, lease):
                 brief, oracle, face = item
@@ -777,18 +770,11 @@ def _register_recipe_generation_routes(
         async def run_batch() -> None:
             pending_limit = _artwork_queue_limit(runtime, owned.key.owner)
             workers = render_workers if pending_limit is None else min(render_workers, pending_limit)
-            heartbeat = asyncio.create_task(renew_lease())
             try:
-                async with asyncio.TaskGroup() as tasks:
-                    for _ in range(workers):
-                        tasks.create_task(render_faces())
+                await run_recipe_workers(workers, render_faces, partial(library.renew, run, lease),
+                                         partial(library.release, run, lease))
             finally:
-                heartbeat.cancel()
-                try:
-                    with suppress(asyncio.CancelledError):
-                        await heartbeat
-                finally:
-                    await run_in_threadpool(library.release, run, lease)
+                await run_in_threadpool(library.release, run, lease)
 
         background.add_task(run_batch)
         return _private({"run": library.queue_status(owned.key)}, status=202)
@@ -1469,9 +1455,10 @@ def register_deck_artwork_routes(
     codex_pairing: CodexArtworkPairing | None = None,
     batch_request_limit: int = DEFAULT_BATCH_REQUEST_LIMIT,
     reviewed_portraits: frozenset[ReviewedPortraitKey] = frozenset(),
-    render_workers: int = 2,
+    render_workers: int = 2, render_queue: ArtworkRenderQueue | None = None,
 ) -> ArtworkStore:
-    store = ArtworkStore(storage)
+    render_queue = render_queue or ArtworkRenderQueue(ArtworkStore(storage), workers=render_workers)
+    store = render_queue.store
     batches = DeckArtworkBatches(store, request_limit=batch_request_limit)
     read_portrait = windows_portrait_reader()
     reviewed_decks = {(proof[0], proof[1]) for proof in reviewed_portraits}
@@ -1568,7 +1555,6 @@ def register_deck_artwork_routes(
         return _private({"ok": True})
 
     _register_candidate_routes(router, store, owned_deck, read_portrait=read_portrait, reviewed_portraits=reviewed_portraits)
-    render_queue = ArtworkRenderQueue(store, workers=render_workers)
     _register_generation_routes(
         router, store, owned_deck, provider=provider, codex_pairing=codex_pairing, render_queue=render_queue,
         read_portrait=read_portrait, generate_portrait=generate_portrait, edit_portrait=edit_portrait if callable(edit_portrait) else None,

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { findArtworkPreset, normalizeRecipeSearch, selectableArtworkRecipes } from "../src/artworkCuratedRecipes";
+import type { TemplateSource } from "../src/artworkGalleryManagement";
 import { applyArtworkIngredient, artworkCreativeDistances, artworkEffects, combineArtworkBrief, readArtworkRecipe, selectArtworkIngredient } from "../src/artworkTemplates";
 
 const thalia = { oracle: "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee", name: "Thalia, Guardian of Thraben" };
@@ -301,6 +302,103 @@ test("recipe edits replace preset guidance and poster palettes carry no sample m
     const palette = combineArtworkBrief("", poster.recipe).split("\n").find(line => line.startsWith("Palette ["));
     expect(palette).not.toMatch(/mana (?:pip|symbol)|casting symbol/i);
   }
+});
+
+test("mobile template administration dispatches every source and approves an uploaded card", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const admin = "/api/v1/admin/artwork/templates";
+  const first = selectableArtworkRecipes[0];
+  const approvedDigest = "a".repeat(64);
+  const draftDigest = "b".repeat(64);
+  type Job = { template: string; version: number; source: {card_name: string; oracle: string; face: number;
+    printing: {scryfall_id: string}}; recipe: string };
+  type Row = { template: string; settings: object; version: number; published: string; draft: string | null;
+    draft_version: number | null };
+  let row: Row = {template:first.id, settings:{}, version:0, published:approvedDigest, draft:null, draft_version:null};
+  const submissions: {collection: boolean; templates: Job[]}[] = [];
+  let run: object | null = null;
+  let approval: unknown;
+  const catalogFile = new URL("../src/artworkTemplateSources.json", import.meta.url);
+  const templateSources = JSON.parse(readFileSync(catalogFile, "utf8")) as Record<string, TemplateSource>;
+  const original = templateSources[first.card];
+  expect(original).toBeDefined();
+
+  await page.route("**/api/v1/**", async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname;
+    if (path.startsWith("/api/v1/cards/") || path.endsWith(".png")) {
+      return route.fulfill({contentType:"image/png", body:Buffer.from(ink, "base64")});
+    }
+    if (path === admin + "/queue") {
+      const submission = req.postDataJSON() as typeof submissions[number];
+      submissions.push(submission);
+      run = {id:"shared-run", active:false, stopping:false, counts:{failed:submission.templates.length},
+        templates:submission.templates.map(job => ({template:job.template, state:"failed"}))};
+      return route.fulfill({status:202, json:{run}});
+    }
+    if (path === admin + "/" + first.id + "/draft" && req.method() === "PUT") {
+      const upload = req.postDataJSON();
+      expect(upload.source.printing.scryfall_id).toBe(original?.printing.scryfall_id);
+      expect(upload.png).toBe(ink);
+      row = {...row, draft:draftDigest, draft_version:0};
+      return route.fulfill({json:row});
+    }
+    if (path === admin + "/" + first.id + "/draft/" + draftDigest) {
+      return route.fulfill({json:{png:ink}});
+    }
+    if (path === admin + "/source/" + original?.oracle + "/" + original?.face) {
+      return route.fulfill({json:{card:{name:first.card, mana_cost:"{2}{W}", type_line:"Legendary Creature — Human",
+        oracle_text:"Vigilance.\nExact catalog line with {T}.", power:"2", toughness:"3", index:0, count:1}}});
+    }
+    if (path === admin + "/" + first.id + "/approve") {
+      approval = req.postDataJSON();
+      row = {...row, published:draftDigest, draft:null, draft_version:null};
+      return route.fulfill({json:row});
+    }
+    switch (path) {
+      case admin: return route.fulfill({json:{templates:[row], run, generation_available:true}});
+      case "/api/v1/system": return route.fulfill({json:{card_data:{ready:true}}});
+      case "/api/v1/me": return route.fulfill({json:{guest:{guest_id:"c".repeat(32), display_name:"Template manager", expires_at:"2099-01-01"}}});
+      case "/api/v1/me/permissions": return route.fulfill({json:{permissions:["artwork.manage_templates"], has_match_roles:false}});
+      case "/api/v1/me/table-preferences": return route.fulfill({json:{guest_id:"c".repeat(32), preferences:{}, colors:null}});
+      default: return route.fulfill({json:{}});
+    }
+  });
+
+  await page.goto("/#/admin/artwork");
+  const panel = page.getByRole("region", {name:"Artwork templates"});
+  await panel.getByRole("button", {name:"Generate draft", exact:true}).click();
+  expect(submissions[0].templates.map(job => job.template)).toEqual([first.id]);
+  await panel.getByRole("button", {name:"Generate all drafts", exact:true}).click();
+  expect(submissions[1].collection).toBe(true);
+  expect(submissions[1].templates).toHaveLength(160);
+  expect(new Set(submissions[1].templates.map(job => job.template)).size).toBe(160);
+  for (const [index, preset] of selectableArtworkRecipes.entries()) {
+    const pinned = templateSources[preset.card];
+    expect(pinned, preset.id).toBeDefined();
+    expect(submissions[1].templates[index], preset.id).toEqual({
+      template:preset.id, version:0, source:{...pinned, card_name:preset.card}, recipe:combineArtworkBrief("", preset.recipe),
+    });
+  }
+  await panel.getByRole("button", {name:"Retry draft", exact:true}).click();
+  expect(submissions[2].templates.map(job => job.template)).toEqual([first.id]);
+  const review = panel.getByRole("region", {name:"Preview approval"});
+  await review.getByLabel("Upload preview PNG").setInputFiles({
+    name:"complete-preview.png", mimeType:"image/png", buffer:Buffer.from(ink, "base64"),
+  });
+  await expect(review.getByRole("img", {name:/Public preview/})).toHaveAttribute("src", new RegExp(approvedDigest));
+  await expect(review.getByRole("img", {name:/Source printing/})).toHaveAttribute("src", new RegExp(original!.printing.scryfall_id));
+  await expect(review.getByRole("img", {name:/Draft preview/})).toBeVisible();
+  const canonical = review.getByRole("region", {name:"Canonical card fields"});
+  await expect(canonical).toContainText("Exact catalog line with {T}.");
+  await expect(canonical).toContainText("{2}{W}");
+  await expect(canonical).toContainText("2/3");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await review.getByRole("checkbox", {name:/reviewed this draft/}).check();
+  await review.getByRole("button", {name:"Approve and publish preview"}).click();
+  expect(approval).toEqual({version:0, digest:draftDigest, reviewed:true});
+  await expect(review.getByRole("img", {name:/Public preview/})).toHaveAttribute("src", new RegExp(draftDigest));
 });
 
 test("the public template gallery works without signing in", async ({ page }) => {

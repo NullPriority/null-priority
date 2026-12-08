@@ -363,12 +363,19 @@ the complete image gallery in collection groups. Hover a tile to enlarge it and 
 the public gallery. Visitors can also open it from the sign-in page or directly
 at `/artwork/templates/`. Null Priority Local also serves the public
 showcase at `/proxies/artwork-templates/`.
-Under **Administration → Artwork templates**, a template manager can edit the recipe,
-choose a different source card or printing, download the catalog JSON, or upload a replacement
-preview for one template. Review the draft beside its public preview and approve the
-exact image to publish it. The public gallery uses the most recently approved image
-for each template and falls back to its bundled example before the first approval.
-Changing the source card does not relabel the published preview before the replacement is approved.
+Under **Administration → Artwork templates**, each recipe starts with its example
+card and pinned Scryfall printing. Save any recipe, card, or printing changes
+before generating. **Generate draft** queues one template and **Generate all
+drafts** queues the collection. Progress appears beside each template. **Cancel
+generation** stops queued work and keeps finished drafts. Use **Retry draft** to
+queue an individual template again, including while the rest of a batch runs.
+
+Upload a complete preview PNG to use an image you prepared separately. Review
+the draft alongside its source printing and exact canonical card fields before
+selecting **Approve and publish preview**. **Approve all drafts** publishes the
+current drafts together. The public gallery uses the most
+recently approved preview and example card. Each template starts with its bundled
+preview.
 
 **Inscribed legends** combines
 lettering with surfaces such as tapestry, carved stone, or printed banners.

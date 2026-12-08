@@ -90,12 +90,14 @@ export function useStudioBaseSource({ path, oracle, face, card, selected, readPn
   };
 }
 
-export function ArtworkSourceImage({ src, name, label = "Source artwork" }: { src?: string; name: string; label?: string }) {
+export function ArtworkSourceImage({ src, name, label = "Source artwork", onLoad }: {
+  src?: string; name: string; label?: string; onLoad?: () => void;
+}) {
   const [failed, setFailed] = useState<string>();
   return <div>
     <strong>{label}</strong>
     {src && failed !== src ? <img className="artwork-studio-original" src={src} alt={label + " for " + name}
-      decoding="async" onError={() => setFailed(src)} /> :
+      decoding="async" onLoad={onLoad} onError={() => setFailed(src)} /> :
       <div className="artwork-studio-original artwork-studio-original-unavailable">Image unavailable</div>}
   </div>;
 }

@@ -12,3 +12,13 @@
 @media (max-width: 45rem) {
   .artwork-template-management-picker { grid-template-columns: minmax(0, 1fr); }
 }
+
+.artwork-template-progress { display: grid; gap: .35rem; }
+.artwork-template-progress progress { width: min(100%, 24rem); }
+.artwork-template-management-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.artwork-template-management-comparison p { overflow-wrap: anywhere; }
+.artwork-template-canonical dd { margin: 0 0 .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.artwork-template-canonical dt { font-weight: 600; }

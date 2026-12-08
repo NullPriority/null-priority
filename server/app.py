@@ -87,6 +87,7 @@ from .room_deck_routes import register_room_deck_routes
 from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
 from .deck_artwork import ArtworkStore
+from .deck_artwork_queue import ArtworkRenderQueue
 from .deck_artwork_routes import (
     CodexArtworkPairing, load_reviewed_portrait_proofs, maintain_unused_artwork, register_deck_artwork_routes,
 )
@@ -261,10 +262,13 @@ def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> ArtworkS
     elif settings.artwork_openai is not None:
         provider = OpenAIArtworkProvider(settings.artwork_openai)
     reviewed = load_reviewed_portrait_proofs(settings.artwork_reviewed_portraits) if settings.artwork_reviewed_portraits else frozenset()
-    store = register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
-                                         batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed,
-                                         render_workers=render_workers)
-    register_artwork_template_management(app, store)
+    store = ArtworkStore(storage)
+    queue = ArtworkRenderQueue(store, workers=render_workers)
+    register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
+                                 batch_request_limit=settings.artwork_batch_request_limit, reviewed_portraits=reviewed,
+                                 render_queue=queue)
+    register_artwork_template_management(app, store, queue=queue,
+                                         edit_portrait=getattr(provider, "edit_full_card", None), pairing=pairing)
     register_match_artwork_routes(app, storage)
     return store
 

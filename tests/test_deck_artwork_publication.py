@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
+from threading import Event, Lock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -24,6 +26,7 @@ from scripts.build_test_database import build_fixture_database
 from server.artwork_template_management import register_artwork_template_management
 from server.deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkStore
 from server.deck_artwork_media import clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
+from server.deck_artwork_queue import ArtworkRenderQueue
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
 from server.deck_workspace import _register_public_deck_routes
@@ -495,6 +498,158 @@ class DeckArtworkPublicationTests(unittest.TestCase):
 
 
 class GalleryArtworkReviewTests(unittest.TestCase):
+    def test_template_batch_caps_workers_and_retries_one_entry_in_the_active_run(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        store = ServerStore(root / "server.sqlite3")
+        artwork = ArtworkStore(root / "artwork.sqlite3")
+        manager, key = store.create_guest("Template manager")
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
+                "a" * 32, "Template management", '["artwork.manage_templates"]',
+            ))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
+                       (manager["guest_id"], "a" * 32))
+        catalog_path = root / "cards.sqlite3"
+        build_fixture_database([Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json"], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        forest = catalog.lookup("Forest", fuzzy=False)
+        island = catalog.lookup("Island", fuzzy=False)
+        reference_paths = {}
+        for card, color in ((forest, b"abc"), (island, b"def")):
+            path = root / (card.name + ".png")
+            path.write_bytes(_png(color, 63, 88))
+            reference_paths[card.oracle_id] = path
+        finished = _png(b"xyz", 63, 88)
+        reached_limit, release, failure = Event(), Event(), Event()
+        lock = Lock()
+        calls = []
+        active = peak = 0
+
+        def fake_editor(*, image, prompt):
+            nonlocal active, peak
+            with lock:
+                calls.append((image, prompt))
+                if "Fail this render" in prompt:
+                    failure.set()
+                    raise ValueError("Fixture render failure")
+                active += 1
+                peak = max(peak, active)
+                if active == 100:
+                    reached_limit.set()
+            try:
+                if "Bulk fixture" in prompt and not release.wait(25):
+                    raise TimeoutError("Fixture workers were not released")
+                return finished
+            finally:
+                with lock:
+                    active -= 1
+
+        async def image(oracle, *, face, size, printing):
+            self.assertEqual(0, face)
+            self.assertEqual("png", size)
+            self.assertEqual(ids[oracle], printing.scryfall_id)
+            return reference_paths[oracle], "image/png"
+
+        ids = {forest.oracle_id: "d391daaf-7294-4a76-bc1a-c23ef39d2e88",
+               island.oracle_id: "aa99a3f3-47a2-4b3d-a9f3-17563d09b77a"}
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = SimpleNamespace(get=image)
+        register_artwork_template_management(app, artwork, queue=ArtworkRenderQueue(artwork, workers=100),
+                                             edit_portrait=fake_editor)
+        client = self.enterContext(TestClient(app))
+        pool = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        self.addCleanup(release.set)
+        self.enterContext(patch("server.artwork_template_management.fit_generated_portrait", side_effect=lambda png: png))
+        admin = "/api/v1/admin/artwork/templates"
+        public = "/api/v1/artwork/templates"
+        auth = {"Authorization": "Bearer " + key}
+
+        def job(template, card, brief, version=0):
+            return {"template": template, "version": version, "recipe": brief, "source": {
+                "oracle": card.oracle_id, "card_name": card.name, "face": 0,
+                "printing": {"scryfall_id": ids[card.oracle_id]},
+            }}
+
+        def submit(jobs, collection=False):
+            return client.post(admin + "/queue", headers=auth, json={"templates": jobs, "collection": collection})
+
+        single = job("single", forest, "Single fixture")
+        self.assertEqual(202, submit([single]).status_code)
+        single_row = client.get(admin, headers=auth).json()["templates"][0]
+        public_row = client.get(public).json()["templates"][0]
+        self.assertNotIn("draft", public_row)
+        self.assertIsNone(public_row["published"])
+        self.assertEqual(404, client.get(f'{public}/single/{single_row["draft"]}.png').status_code)
+        self.assertEqual("Forest", single_row["draft_source"]["card_name"])
+        self.assertEqual(reference_paths[forest.oracle_id].read_bytes(), calls[0][0])
+        self.assertIn("Title: Forest", calls[0][1])
+
+        jobs = [job(f"template-{index}", forest, f"Bulk fixture {index}") for index in range(160)]
+        jobs[0]["recipe"] = "Fail this render"
+        batch = pool.submit(submit, jobs, True)
+        try:
+            self.assertTrue(failure.wait(15))
+            self.assertTrue(reached_limit.wait(25))
+            active_run = client.get(admin, headers=auth).json()["run"]
+            self.assertTrue(active_run["active"])
+            self.assertEqual(160, len(active_run["templates"]))
+            self.assertEqual(1, active_run["counts"]["failed"])
+            alternate = job("template-0", island, "Saved retry recipe")
+            saved = client.put(admin + "/template-0", headers=auth, json={
+                "version": 0, "name": "Retry fixture", "creative_distance": "restyle",
+                "source": alternate["source"], "recipe": alternate["recipe"],
+            })
+            self.assertEqual(200, saved.status_code, saved.text)
+            retry = submit([job("template-0", forest, "Untrusted old brief", version=1)])
+            self.assertEqual(202, retry.status_code, retry.text)
+            self.assertEqual(active_run["id"], retry.json()["run"]["id"])
+            self.assertEqual(160, len(retry.json()["run"]["templates"]))
+        finally:
+            release.set()
+        self.assertEqual(202, batch.result(timeout=30).status_code)
+        result = client.get(admin, headers=auth).json()
+        self.assertEqual({"ready": 160}, result["run"]["counts"])
+        self.assertFalse(result["run"]["active"])
+        self.assertEqual(100, peak)
+        self.assertEqual(162, len(calls))
+        self.assertEqual(159, len({prompt for _, prompt in calls if "Bulk fixture" in prompt}))
+        alternate_image, alternate_prompt = next((source, prompt) for source, prompt in calls if "Saved retry recipe" in prompt)
+        self.assertEqual(reference_paths[island.oracle_id].read_bytes(), alternate_image)
+        self.assertIn("Title: Island", alternate_prompt)
+        self.assertNotIn("Untrusted old brief", alternate_prompt)
+        fields = client.get(f"{admin}/source/{island.oracle_id}/0", headers=auth).json()["card"]
+        self.assertEqual(island.presentation_face(0)["oracle_text"], fields["oracle_text"])
+        self.assertEqual(island.presentation_face(0)["type_line"], fields["type_line"])
+
+        approvals = [
+            {"template": row["template"], "digest": row["draft"], "version": row["version"], "reviewed": True}
+            for row in result["templates"] if row["template"] != "single"
+        ]
+        invalid = [*approvals[:-1], {**approvals[-1], "digest": "f" * 64}]
+        self.assertEqual(409, client.post(admin + "/approve", headers=auth, json={"templates": invalid}).status_code)
+        self.assertTrue(all(row["published"] is None for row in client.get(public).json()["templates"]))
+        approved = client.post(admin + "/approve", headers=auth, json={"templates": approvals})
+        self.assertEqual(200, approved.status_code, approved.text)
+        rows = client.get(public).json()["templates"]
+        self.assertEqual(160, sum(bool(row["published"]) for row in rows))
+        self.assertEqual("Island", next(row["published_card"] for row in rows if row["template"] == "template-0"))
+
+        reached_limit.clear()
+        release.clear()
+        cancelled = pool.submit(submit, [job("template-0", island, "Bulk fixture 0", version=1), *jobs[1:]], True)
+        try:
+            self.assertTrue(reached_limit.wait(25))
+            stopping = client.post(admin + "/queue/stop", headers=auth)
+            self.assertEqual(200, stopping.status_code, stopping.text)
+            self.assertTrue(stopping.json()["run"]["stopping"])
+            self.assertGreater(stopping.json()["run"]["counts"]["cancelled"], 0)
+        finally:
+            release.set()
+        self.assertEqual(202, cancelled.result(timeout=30).status_code)
+        self.assertFalse(client.get(admin, headers=auth).json()["run"]["active"])
+        self.assertEqual(rows, client.get(public).json()["templates"])
+
     def test_public_gallery_keeps_last_approval_while_an_individual_draft_changes(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         store = ServerStore(root / "server.sqlite3")
