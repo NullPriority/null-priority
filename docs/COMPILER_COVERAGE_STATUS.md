@@ -2,7 +2,7 @@
 title: "Compiler coverage status"
 status: "generated"
 authoritative_source: "coverage/architecture-audit.json"
-verified: "d41c706b0156cc6561bd4e9ce53a48c64853f9a087c9c1b17b1f0e27b54962a3"
+verified: "0b3a728db7a8c4c666c4ab595f78cb5630bd1e2bc12724db085eafb0cf87b477"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 generated_source: "coverage/architecture-audit.json"
@@ -11,7 +11,7 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_architecture_audi
 
 # Compiler coverage status
 
-Source fingerprint: `d41c706b0156cc6561bd4e9ce53a48c64853f9a087c9c1b17b1f0e27b54962a3`
+Source fingerprint: `0b3a728db7a8c4c666c4ab595f78cb5630bd1e2bc12724db085eafb0cf87b477`
 
 ## Current top-level state
 

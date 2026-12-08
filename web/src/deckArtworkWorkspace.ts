@@ -8,6 +8,7 @@ export type ArtworkCard = {
   oracle: string; name: string; faces: string[]; entry_indices?: number[];
   commander?: boolean; printing?: DeckPrinting; type_lines?: string[]; layout_names?: string[];
   boards?: DeckBoard[]; mana_value?: number; shared_print?: boolean;
+  copy_count?: number;
 };
 export type Candidate = Face & ArtworkGenerationStatus & {
   id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment";
@@ -20,7 +21,9 @@ export type Candidate = Face & ArtworkGenerationStatus & {
   overart_bleed?: boolean;
   is_selected?: boolean;
 };
-export type ArtworkRevision = { id: string; name: string; faces: (Face & { display_name?: string; image_key?: string })[] };
+type RevisionFace = Face & { display_name?: string; image_key?: string };
+export type ArtworkRevision = { id: string; name: string; faces: RevisionFace[];
+  copy_faces?: (RevisionFace & { copy_number: number })[] };
 type ArtworkPublication = { deck_public: boolean; shared_revision: string | null };
 export type ArtworkWorkspace = {
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;
@@ -95,6 +98,7 @@ export async function readDeckArtworkRows(deckId: string, signal: AbortSignal): 
   return rowArtwork(deckId, data);
 }
 
-export function selectedImage(revision: string, oracle: string, face: number): string {
-  return "/revisions/" + revision + "/faces/" + oracle + "/" + face + "/image";
+export function selectedImage(revision: string, oracle: string, face: number, copyNumber?: number): string {
+  const image = "/revisions/" + revision + "/faces/" + oracle + "/" + face + "/image";
+  return copyNumber === undefined ? image : image + "?copy_number=" + copyNumber;
 }

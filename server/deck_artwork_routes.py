@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
 import logging
@@ -49,7 +49,7 @@ from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
-from .deck_tokens import bind_saved_artwork_tokens, saved_deck_artwork_faces
+from .deck_tokens import artwork_deck_definition, saved_deck_artwork_faces
 from .openai_artwork_provider import ArtworkGenerationDeclined
 from .permissions import has_permission
 from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
@@ -249,6 +249,7 @@ class CreateRevisionRequest(RevisionCheck):
 class SelectFaceArtworkRequest(FaceRequest):
     source: _ID | None
     candidate: _ID | None
+    copy_number: int | None = Field(default=None, ge=1, strict=True)
 
 
 class ReadyArtworkDraft(StrictModel):
@@ -307,6 +308,7 @@ class OwnedArtworkDeck:
             faces = [_face_fields(self.cards, card["oracle"], index) for index in range(len(card["faces"]))]
             card["type_lines"] = [face["type_line"] for face in faces]
             card["boards"] = list(dict.fromkeys(entry.board for entry in entries))
+            card["copy_count"] = sum(entry.quantity for entry in entries)
             card["mana_value"] = self.cards.by_oracle_id(card["oracle"]).mana_value
             card["layout_names"] = [face["layout_name"] for face in faces]
             if faces and faces[0]["shared_print"]:
@@ -315,9 +317,14 @@ class OwnedArtworkDeck:
                 card["commander"] = True
         return choices
 
-    def require_face(self, oracle: str, face: int) -> None:
-        if not any(card["oracle"] == oracle and 0 <= face < len(card["faces"]) for card in self.face_choices()):
+    def require_face(self, oracle: str, face: int, copy_number: int | None = None) -> None:
+        card = next((choice for choice in self.face_choices() if choice["oracle"] == oracle), None)
+        if card is None or not 0 <= face < len(card["faces"]):
             raise ArtworkNotFound("This card face is outside the saved deck.")
+        if copy_number is not None:
+            count = sum(self.definition.entries[index].quantity for index in card["entry_indices"])
+            if count < 2 or not 1 <= copy_number <= count:
+                raise ArtworkNotFound("This card copy is outside the saved deck.")
 
     def check_revision(self, submitted: RevisionCheck) -> None:
         if submitted.deck_revision != self.key.digest:
@@ -576,10 +583,13 @@ def _generate_candidate(
                 draft = clean_artwork_png(repaired)
                 png = fit_generated_portrait(draft)
             failure = "text_check_failed"
-            text_check_warning = manual_review or not (
-                portrait_text_matches(png, printed, read_portrait, name, flavor_text=flavor) if flavor
-                else portrait_text_matches(png, printed, read_portrait, name)
-            )
+            try:
+                text_check_warning = manual_review or not (
+                    portrait_text_matches(png, printed, read_portrait, name, flavor_text=flavor) if flavor
+                    else portrait_text_matches(png, printed, read_portrait, name)
+                )
+            except PortraitVerificationUnavailable:
+                text_check_warning = True
             draft = None
         else:
             kwargs = {"theme": theme, "subject": subject or f"{printed.name} ({printed.type_line})"[:ARTWORK_TEXT_LIMIT]}
@@ -1106,11 +1116,11 @@ def _register_adjustment_routes(
     @router.put("/selection/face", dependencies=[Depends(_csrf)])
     def select_face_artwork(body: SelectFaceArtworkRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         owned.check_revision(body)
-        owned.require_face(body.oracle, body.face)
+        owned.require_face(body.oracle, body.face, body.copy_number)
         printed = PrintedCardFace.from_view(_face_fields(owned.cards, body.oracle, body.face))
         revision = store.replace_selected_face(
             owned.key, body.source, body.candidate, body.oracle, body.face, portrait_face_digest(body.oracle, printed),
-            f"Artwork update for {printed.name}"[:80],
+            f"Artwork update for {printed.name}"[:80], copy_number=body.copy_number,
         )
         return _private({"revision": revision})
 
@@ -1412,9 +1422,10 @@ def _register_storage_routes(router: APIRouter, store: ArtworkStore, owned_deck,
 
     @router.get("/revisions/{revision}/faces/{oracle}/{face}/image")
     def revision_image(revision: _ID, oracle: _ORACLE, face: int, include_recipe: bool = False,
+                       copy_number: Annotated[int | None, Query(ge=1)] = None,
                        owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        owned.require_face(oracle, face)
-        image = store.image(owned.key, revision, face=(oracle, face))
+        owned.require_face(oracle, face, copy_number)
+        image = store.image(owned.key, revision, face=(oracle, face), copy_number=copy_number)
         payload = _artwork_image(owned.cards, image)
         if include_recipe:
             payload["recipe_sha256"] = sha256((store.applied_recipe(owned.key, image) or "").encode()).hexdigest()
@@ -1479,9 +1490,8 @@ def register_deck_artwork_routes(
         key = ArtworkDeck.from_deck(guest["guest_id"], deck_id, definition)
         images = getattr(request.app.state, "images", None)
         if images is not None:
-            entries = await bind_saved_artwork_tokens(runtime.card_db, definition.entries, images)
-            if entries is not definition.entries:
-                definition = replace(definition, entries=entries)
+            data = getattr(request.app.state, "data", None)
+            definition = await artwork_deck_definition(runtime.card_db, definition, images, getattr(data, "download_dir", None))
         return OwnedArtworkDeck(key, definition, runtime.card_db)
 
     async def not_found(_request: Request, exc: ArtworkNotFound) -> JSONResponse:

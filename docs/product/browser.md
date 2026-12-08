@@ -329,17 +329,18 @@ text. **Browse printings** shows editions of that specific token. To use custom
 artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
-In **Alternate artwork**, the **Card workspace** shows the saved deck on an adjustable card rail.
+In **Alternate artwork**, the **Card workspace** shows the saved deck and its catalog-linked tokens on an adjustable card rail.
 Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and mana value. Use the board and type filters to narrow the list.
 Choose a template and adjust the recipe for the selected card. An unconfigured card without artwork inherits the recipe when selected.
 Click a card image to choose the printing used as input for future renders.
-**Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork, and reuses matching drafts already available for review. **Review & apply** shows the
+**Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork when there is no newer mismatched draft, and reuses the latest draft when its recipe and selected printing match. **Review & apply** shows the
 deck’s current artwork beside the new draft before you confirm the replacement.
 Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
 A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
-The deck rail groups **Generate all**, **Apply all**, and **Apply all, overriding manual review**.
+The card toolbar places **Generate all**, **Apply all**, and **Apply all, overriding manual review** alongside the filters.
 **Apply all** selects verified drafts in one private revision. The override also applies drafts with text warnings or manual-review layouts.
-Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
+Shared-print cards occupy one tile in the rail, including split cards. Applying a draft leaves earlier drafts in the artwork history without showing them as the active draft.
+For cards with multiple copies, choose an individual copy when approving a draft. Use the card's copy selector to view its distinct artwork. The private artwork archive includes the copy number.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 Use **Generate again** on a draft or applied card to describe a correction.

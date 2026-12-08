@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -32,6 +32,7 @@ _ARTWORK_RETENTION_SECONDS = ARTWORK_UNUSED_DAYS * 24 * 60 * 60
 _ORPHAN_PREDICATE = """
     NOT EXISTS(SELECT 1 FROM art_candidates WHERE asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_revision_faces WHERE asset=art_assets.hash)
+    AND NOT EXISTS(SELECT 1 FROM art_revision_copy_faces WHERE asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_theme_direction WHERE asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_candidate_presentations WHERE reviewed_asset=art_assets.hash)
     AND NOT EXISTS(SELECT 1 FROM art_candidate_printing_references WHERE asset=art_assets.hash)
@@ -88,25 +89,28 @@ class ArtworkCarry:
     deck_revision: str
     artwork_revision: str
     current_faces: Mapping[tuple[str, int], str]
+    copy_counts: Mapping[str, int] = field(default_factory=dict)
 
     @classmethod
     def from_decks(
         cls, deck_revision: str, artwork_revision: str, cards: CardDatabase,
         source: DeckDefinition, target: DeckDefinition,
     ) -> ArtworkCarry:
-        def resolve(deck: DeckDefinition) -> set[str]:
-            return {
-                record.oracle_id for entry in deck.entries
-                if (record := resolve_saved_deck_card(cards, entry)) is not None
-            }
+        def resolve(deck: DeckDefinition) -> dict[str, int]:
+            counts = {}
+            for entry in deck.entries:
+                if (record := resolve_saved_deck_card(cards, entry)) is not None:
+                    counts[record.oracle_id] = counts.get(record.oracle_id, 0) + entry.quantity
+            return counts
 
+        target_counts = resolve(target)
         current = {}
-        for oracle in resolve(source) & resolve(target):
+        for oracle in resolve(source).keys() & target_counts.keys():
             card = cards.by_oracle_id(oracle)
             for face in range(len(card.faces) or 1):
                 printed = PrintedCardFace.from_view(card.presentation_face(face))
                 current[(oracle, face)] = portrait_face_digest(oracle, printed)
-        return cls(deck_revision, artwork_revision, current)
+        return cls(deck_revision, artwork_revision, current, target_counts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +260,14 @@ CREATE TABLE IF NOT EXISTS art_revision_faces (
   PRIMARY KEY (revision, oracle, face)
 );
 CREATE INDEX IF NOT EXISTS art_revision_faces_asset ON art_revision_faces(asset);
+CREATE TABLE IF NOT EXISTS art_revision_copy_faces (
+  revision TEXT NOT NULL REFERENCES art_revisions(id) ON DELETE CASCADE,
+  oracle TEXT NOT NULL, face INTEGER NOT NULL, copy_number INTEGER NOT NULL CHECK (copy_number > 0),
+  asset TEXT NOT NULL REFERENCES art_assets(hash), presentation_kind TEXT, presentation_digest TEXT NOT NULL,
+  display_name TEXT, crop_specification TEXT, recipe_brief TEXT,
+  PRIMARY KEY (revision, oracle, face, copy_number)
+);
+CREATE INDEX IF NOT EXISTS art_revision_copy_faces_asset ON art_revision_copy_faces(asset);
 CREATE TABLE IF NOT EXISTS art_revision_face_recipes (
   revision TEXT NOT NULL, oracle TEXT NOT NULL, face INTEGER NOT NULL, brief TEXT NOT NULL,
   PRIMARY KEY (revision, oracle, face),
@@ -332,6 +344,7 @@ def erase_account_artwork(connection: sqlite3.Connection, owner: str) -> None:
         DELETE FROM deck_artwork.art_assets WHERE NOT EXISTS (
             SELECT 1 FROM deck_artwork.art_candidates WHERE asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_revision_faces WHERE asset = art_assets.hash
+            UNION ALL SELECT 1 FROM deck_artwork.art_revision_copy_faces WHERE asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_theme_direction WHERE asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_candidate_presentations WHERE reviewed_asset = art_assets.hash
             UNION ALL SELECT 1 FROM deck_artwork.art_candidate_printing_references WHERE asset = art_assets.hash
@@ -411,25 +424,35 @@ class ArtworkStore:
     @staticmethod
     def ready_recipe_drafts(
         db: sqlite3.Connection, deck: ArtworkDeck, brief: str, source_printings: Mapping[tuple[str, int], CardPrinting],
-    ) -> dict[tuple[str, int], str]:
+    ) -> tuple[dict[tuple[str, int], str], set[tuple[str, int]]]:
         drafts = {}
+        changed = set()
+        seen = set()
         for row in db.execute(
-            """SELECT c.oracle, c.face, c.id, source.specification FROM art_candidates c
+            """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, source.specification FROM art_candidates c
                JOIN art_candidate_presentations p ON p.candidate=c.id AND p.kind='full_card'
                LEFT JOIN art_candidate_source_printings source ON source.candidate=c.id
                LEFT JOIN art_overart_blanks b ON b.candidate=c.id
+               LEFT JOIN art_overart_sources overart ON overart.candidate=c.id
                WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.status='ready' AND c.asset IS NOT NULL
-               AND c.theme=? AND c.origin IN ('generation','feedback') AND b.candidate IS NULL ORDER BY c.rowid""",
-            (*deck.key, brief),
+               AND b.candidate IS NULL AND overart.candidate IS NULL ORDER BY c.rowid DESC""",
+            deck.key,
         ):
             key = (row["oracle"], row["face"])
-            printing = source_printings.get(key)
-            if printing is not None and (
-                not row["specification"] or CardPrinting.from_dict(json.loads(row["specification"])) != printing
-            ):
+            if key in seen:
                 continue
-            drafts[key] = row["id"]
-        return drafts
+            seen.add(key)
+            if row["approved"]:
+                continue
+            printing = source_printings.get(key)
+            if row["theme"] != brief or (printing is not None and (
+                not row["specification"] or CardPrinting.from_dict(json.loads(row["specification"])) != printing
+            )):
+                changed.add(key)
+                continue
+            if row["origin"] in {"generation", "feedback"}:
+                drafts[key] = row["id"]
+        return drafts, changed
 
     @staticmethod
     def _profile(db: sqlite3.Connection, deck: ArtworkDeck) -> sqlite3.Row | None:
@@ -632,6 +655,20 @@ class ArtworkStore:
                     deck.key,
                 )
             ]
+            by_revision = {row["id"]: row for row in revisions}
+            for row in db.execute(
+                """SELECT f.revision, f.oracle, f.face, f.copy_number, f.asset, f.presentation_kind AS kind,
+                          f.presentation_digest AS face_digest, f.display_name, f.crop_specification AS crop,
+                          frame.specification AS frame
+                   FROM art_revision_copy_faces f JOIN art_revisions r ON r.id=f.revision
+                   LEFT JOIN art_revision_frames frame ON frame.revision=f.revision
+                   WHERE (r.owner,r.deck,r.digest)=(?,?,?) ORDER BY f.oracle,f.face,f.copy_number""",
+                deck.key,
+            ):
+                by_revision[row["revision"]].setdefault("copy_faces", []).append({
+                    **self._workspace_face(row, selected=bool(profile and profile["selected"] == row["revision"])),
+                    "copy_number": row["copy_number"],
+                })
         return {
             "deck_revision": deck.digest, "theme": profile["theme"] if profile else "",
             "reference": profile["reference"] if profile else "",
@@ -683,6 +720,7 @@ class ArtworkStore:
             WHERE c.approved=0 AND c.status IN ('ready','failed')
               AND NOT EXISTS(SELECT 1 FROM art_deck_batch_faces b WHERE b.candidate=c.id)
               AND NOT EXISTS(SELECT 1 FROM art_revision_faces r WHERE r.asset=c.asset)
+              AND NOT EXISTS(SELECT 1 FROM art_revision_copy_faces r WHERE r.asset=c.asset)
               AND NOT EXISTS(SELECT 1 FROM art_theme_direction ref WHERE ref.asset=c.asset)
               AND (? OR hold.candidate IS NULL)
               AND (? IS NULL OR (c.owner,c.deck,c.digest)=(?,?,?))
@@ -770,6 +808,14 @@ class ArtworkStore:
                 LEFT JOIN art_revision_frames frame ON frame.revision=r.id
                 WHERE (r.owner,r.deck,r.digest)=(?,?,?) ORDER BY r.id,f.oracle,f.face
             """, deck.key)]
+            revisions.extend(dict(row) for row in db.execute("""
+                SELECT r.id AS revision, r.name, f.oracle, f.face, f.copy_number, f.asset, f.display_name,
+                       f.presentation_kind AS kind, f.crop_specification AS crop,
+                       frame.specification AS frame, f.recipe_brief
+                FROM art_revisions r JOIN art_revision_copy_faces f ON f.revision=r.id
+                LEFT JOIN art_revision_frames frame ON frame.revision=r.id
+                WHERE (r.owner,r.deck,r.digest)=(?,?,?) ORDER BY r.id,f.oracle,f.face,f.copy_number
+            """, deck.key))
             for face in revisions:
                 if face["recipe_brief"] is not None:
                     face["recipe_sha256"] = sha256(face["recipe_brief"].encode()).hexdigest()
@@ -1168,7 +1214,7 @@ class ArtworkStore:
 
     def replace_selected_face(
         self, deck: ArtworkDeck, revision: str | None, candidate: str | None, oracle: str, face: int,
-        face_digest: str, name: str, *, edits_only: bool = False,
+        face_digest: str, name: str, *, edits_only: bool = False, copy_number: int | None = None,
     ) -> str | None:
         with self.connection(write=True) as db:
             profile = self._profile(db, deck)
@@ -1179,6 +1225,28 @@ class ArtworkStore:
             review = self.reviewed_edit if edits_only else self.reviewed_face
             edited = review(db, deck, candidate, oracle, face, face_digest) if candidate is not None else None
             indexed = self._selected_faces(db, revision)
+            frame = self._revision_frame(db, revision) if revision else None
+            if copy_number is not None:
+                prior_copy = db.execute(
+                    "SELECT asset FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
+                    (revision, oracle, face, copy_number),
+                ).fetchone()
+                if edited is None and prior_copy is None:
+                    return revision
+                updated = self.write_revision(db, deck, name, list(indexed.values()), frame=frame, copy_from=revision)
+                if edited is None:
+                    db.execute("DELETE FROM art_revision_copy_faces WHERE (revision,oracle,face,copy_number)=(?,?,?,?)",
+                               (updated, oracle, face, copy_number))
+                else:
+                    db.execute("INSERT OR REPLACE INTO art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)", (
+                        updated, oracle, face, copy_number, edited["asset"], edited["presentation_kind"],
+                        face_digest, edited["display_name"], edited["crop_specification"], self._revision_recipe(edited),
+                    ))
+                if not indexed and not db.execute("SELECT 1 FROM art_revision_copy_faces WHERE revision=?", (updated,)).fetchone():
+                    db.execute("DELETE FROM art_revisions WHERE id=?", (updated,))
+                    updated = None
+                self._write_selection(db, deck, updated)
+                return updated
             original = indexed.get((oracle, face))
             if original is None:
                 if edits_only:
@@ -1193,8 +1261,8 @@ class ArtworkStore:
                         and self._revision_recipe(original) == self._revision_recipe(edited)):
                     return revision
                 indexed[(oracle, face)] = edited
-            frame = self._revision_frame(db, revision) if revision else None
-            updated = self.write_revision(db, deck, name, list(indexed.values()), frame=frame) if indexed else None
+            has_copies = db.execute("SELECT 1 FROM art_revision_copy_faces WHERE revision=?", (revision,)).fetchone()
+            updated = self.write_revision(db, deck, name, list(indexed.values()), frame=frame, copy_from=revision) if indexed or has_copies else None
             self._write_selection(db, deck, updated)
             return updated
 
@@ -1255,7 +1323,7 @@ class ArtworkStore:
                 db.executemany("UPDATE art_candidates SET approved=1 WHERE id=?", [(row["candidate"],) for row in applied])
                 frame = self._revision_frame(db, revision) if revision else None
                 name = "Apply all with review override" if overridden else "Apply all verified drafts"
-                revision = self.write_revision(db, deck, name, list(selected.values()), frame=frame)
+                revision = self.write_revision(db, deck, name, list(selected.values()), frame=frame, copy_from=revision)
                 self._write_selection(db, deck, revision)
             return {"revision": revision, "applied": applied, "manual_review": manual, "overridden_review": overridden}
 
@@ -1283,7 +1351,7 @@ class ArtworkStore:
     @staticmethod
     def write_revision(
         db: sqlite3.Connection, deck: ArtworkDeck, name: str, rows: list[sqlite3.Row],
-        *, frame: ArtworkFrame | None = None,
+        *, frame: ArtworkFrame | None = None, copy_from: str | None = None,
     ) -> str:
         revision = uuid4().hex
         db.execute("INSERT INTO art_revisions VALUES(?,?,?,?,?)", (revision, *deck.key, name))
@@ -1314,6 +1382,11 @@ class ArtworkStore:
             [(revision, row["oracle"], row["face"], row["crop_specification"])
              for row in rows if row["crop_specification"] is not None],
         )
+        if copy_from is not None:
+            db.execute("""INSERT INTO art_revision_copy_faces
+                          SELECT ?,oracle,face,copy_number,asset,presentation_kind,presentation_digest,
+                                 display_name,crop_specification,recipe_brief
+                          FROM art_revision_copy_faces WHERE revision=?""", (revision, copy_from))
         return revision
 
     def select_revision(self, deck: ArtworkDeck, revision: str | None) -> None:
@@ -1372,7 +1445,16 @@ class ArtworkStore:
             else:
                 retained.append(row)
 
-        revision = uuid4().hex if retained else None
+        copies = []
+        for row in db.execute("SELECT * FROM deck_artwork.art_revision_copy_faces WHERE revision=?", (plan.artwork_revision,)):
+            expected = plan.current_faces.get((row["oracle"], row["face"]))
+            if expected is None or plan.copy_counts.get(row["oracle"], 0) < max(2, row["copy_number"]):
+                off_deck += 1
+            elif row["presentation_digest"] != expected:
+                unverified += 1
+            else:
+                copies.append(row)
+        revision = uuid4().hex if retained or copies else None
         if revision:
             db.execute("INSERT INTO deck_artwork.art_revisions VALUES(?,?,?,?,?)", (revision, *target.key, selected["name"]))
             db.execute("""
@@ -1402,13 +1484,16 @@ class ArtworkStore:
                 [(revision, row["oracle"], row["face"], row["crop_specification"])
                  for row in retained if row["crop_specification"] is not None],
             )
+            db.executemany("INSERT INTO deck_artwork.art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
+                           [(revision, *tuple(row)[1:]) for row in copies])
             db.execute(
                 "INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)",
                 (*target.key, revision),
             )
-        return {"revision": revision, "carried": len(retained), "off_deck": off_deck, "unverified": unverified}
+        return {"revision": revision, "carried": len(retained) + len(copies), "off_deck": off_deck, "unverified": unverified}
 
-    def image(self, deck: ArtworkDeck, identifier: str, *, face: tuple[str, int] | None = None) -> ArtworkImage:
+    def image(self, deck: ArtworkDeck, identifier: str, *, face: tuple[str, int] | None = None,
+              copy_number: int | None = None) -> ArtworkImage:
         with self.connection() as db:
             frame = None
             if face is None:
@@ -1416,17 +1501,22 @@ class ArtworkStore:
             else:
                 self._revision(db, deck, identifier)
                 frame = self._revision_frame(db, identifier)
-                row = db.execute(
-                    """SELECT f.oracle, f.face, f.asset, portrait.kind AS presentation_kind,
-                              portrait.face_digest AS presentation_digest, portrait.display_name,
-                              crop.specification AS crop_specification, recipe.brief AS recipe_brief
-                       FROM art_revision_faces f LEFT JOIN art_revision_face_presentations portrait
-                       USING (revision,oracle,face)
-                       LEFT JOIN art_revision_face_crops crop USING (revision,oracle,face)
-                       LEFT JOIN art_revision_face_recipes recipe USING (revision,oracle,face)
-                       WHERE f.revision=? AND f.oracle=? AND f.face=?""",
-                    (identifier, *face),
-                ).fetchone()
+                if copy_number is not None:
+                    row = db.execute("""SELECT * FROM art_revision_copy_faces
+                                        WHERE (revision,oracle,face,copy_number)=(?,?,?,?)""",
+                                     (identifier, *face, copy_number)).fetchone()
+                else:
+                    row = db.execute(
+                        """SELECT f.oracle, f.face, f.asset, portrait.kind AS presentation_kind,
+                                  portrait.face_digest AS presentation_digest, portrait.display_name,
+                                  crop.specification AS crop_specification, recipe.brief AS recipe_brief
+                           FROM art_revision_faces f LEFT JOIN art_revision_face_presentations portrait
+                           USING (revision,oracle,face)
+                           LEFT JOIN art_revision_face_crops crop USING (revision,oracle,face)
+                           LEFT JOIN art_revision_face_recipes recipe USING (revision,oracle,face)
+                           WHERE f.revision=? AND f.oracle=? AND f.face=?""",
+                        (identifier, *face),
+                    ).fetchone()
             if row is None or row["asset"] is None:
                 raise ArtworkNotFound("Artwork image not found.")
             png = db.execute("SELECT png FROM art_assets WHERE hash=?", (row["asset"],)).fetchone()["png"]

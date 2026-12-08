@@ -96,6 +96,11 @@ function currentArtworkPath(path: string, revision: ArtworkRevision | undefined,
   return revision && selected ? path + selectedImage(revision.id, selected.oracle, selected.face) : undefined;
 }
 
+function copyArtwork(revision: ArtworkRevision | undefined, face: WorkFace | undefined) {
+  if (!face) return [];
+  return revision?.copy_faces?.filter(row => row.oracle === face.oracle && (face.card.shared_print || row.face === face.index)) ?? [];
+}
+
 function usePortrait(url: string | undefined, known?: Portrait, previousSource?: string, imageKey?: string) {
   const identity = url ? imageKey ?? url : undefined;
   const [record, setRecord] = useState<{ identity: string; url: string; portrait?: Portrait }>();
@@ -201,6 +206,9 @@ export function ArtworkRailWorkbench({
   const [correctionRecipeKey, setCorrectionRecipeKey] = useState<{ brief: string; digest: string }>();
   const [discarding, setDiscarding] = useState<string>();
   const [reviewKey, setReviewKey] = useState("");
+  const [reviewOneCopy, setReviewOneCopy] = useState(false);
+  const [reviewCopyNumber, setReviewCopyNumber] = useState("1");
+  const [shownCopies, setShownCopies] = useState<Record<string, number>>({});
   const [printingKey, setPrintingKey] = useState("");
   const printingOpener = useRef<HTMLButtonElement>(null);
   const [candidateRows, setCandidateRows] = useState(workspace.candidates);
@@ -213,6 +221,7 @@ export function ArtworkRailWorkbench({
   const selectedRecipe = settings?.recipe ?? emptyArtworkRecipe;
   const selectedBrief = settings?.recipe ? combineArtworkBrief(workspace.theme, settings.recipe) : "";
   const savedDrafts = new Map<string, Job>();
+  const latestCompleteFaces = new Set<string>();
   const pendingByFace = new Map<string, Job>();
   const rendersById = new Map<string, { face: WorkFace; job: Job }>();
   const facesByKey = new Map(faces.map(face => [face.key, face]));
@@ -226,17 +235,28 @@ export function ArtworkRailWorkbench({
       if (!pendingByFace.has(key)) pendingByFace.set(key, job);
       rendersById.set(job.id, { face, job });
     }
-    if (candidate.kind === "full_card" && candidate.status === "ready" && !candidate.approved && !candidate.is_selected
-      && !candidate.overart_blank && !savedDrafts.has(key)) {
-      savedDrafts.set(key, { id: candidate.id, status: "ready", started: 0, warning: candidate.text_check_warning });
+    if (candidate.kind === "full_card" && candidate.status === "ready" && !candidate.overart_blank
+      && !candidate.overart_source && !latestCompleteFaces.has(key)) {
+      latestCompleteFaces.add(key);
+      if (!candidate.approved && !candidate.is_selected && bulkPreview?.candidates.get(key) !== candidate.id) {
+        savedDrafts.set(key, { id: candidate.id, status: "ready", started: 0, warning: candidate.text_check_warning });
+      }
     }
   }
   function cardJob(key: string) {
-    return pendingByFace.get(key) ?? work.cards[key]?.job ?? savedDrafts.get(key);
+    const local = work.cards[key]?.job;
+    const draft = savedDrafts.get(key);
+    if (pendingByFace.has(key)) return pendingByFace.get(key);
+    if (isPending(local)) return local;
+    if (local?.status === "ready" && !local.applied && latestCompleteFaces.has(key)) {
+      if (!candidateRows.some(row => row.id === local.id)) return local;
+      return draft?.id === local.id ? local : draft;
+    }
+    return draft ?? local;
   }
 
   for (const face of faces) {
-    const local = work.cards[face.key]?.job ?? savedDrafts.get(face.key);
+    const local = cardJob(face.key);
     if (local && !rendersById.has(local.id)) rendersById.set(local.id, { face, job: local });
   }
   const jobs = [...rendersById.values()];
@@ -264,7 +284,13 @@ export function ArtworkRailWorkbench({
   const preview = previewRecord?.portrait;
   const requiresManualReview = Boolean(preview?.card.manual_text_review || reviewJob?.warning ||
     candidateRows.find(row => row.id === reviewJob?.id)?.text_check_warning);
-  const currentSource = currentArtworkPath(path, revisions, reviewFace);
+  const copyNumber = reviewOneCopy ? Number(reviewCopyNumber) : undefined;
+  const copyNumberValid = copyNumber === undefined || (Number.isInteger(copyNumber) && copyNumber >= 1
+    && copyNumber <= (reviewFace?.card.copy_count ?? 1));
+  const reviewedCopy = copyArtwork(revisions, reviewFace).find(row => row.copy_number === copyNumber);
+  const currentSource = revisions && reviewedCopy
+    ? path + selectedImage(revisions.id, reviewedCopy.oracle, reviewedCopy.face, reviewedCopy.copy_number)
+    : currentArtworkPath(path, revisions, reviewFace);
   const currentPreview = usePortrait(currentSource);
   const correctionPreview = usePortrait(correction ? correction.url + "?include_recipe=true" : undefined);
   const sourceRecipeKey = correctionPreview?.portrait?.recipe_sha256;
@@ -314,8 +340,7 @@ export function ArtworkRailWorkbench({
     const key = deckRunDraft.oracle + "/" + deckRunDraft.face;
     onDeckRunDraftOpened();
     if (isPending(cache.current.cards[key]?.job)) return;
-    updateFace(key, old => ({ ...old, job: { id: deckRunDraft.candidate, status: "ready", started: Date.now() } }));
-    review(key);
+    review(key, { id: deckRunDraft.candidate, status: "ready", started: Date.now() });
   }, [deckRunDraft]);
 
   useEffect(() => {
@@ -501,18 +526,19 @@ export function ArtworkRailWorkbench({
     void onGenerateAll(selectedBrief, findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Studio recipe", input);
   }
 
-  function review(key: string) {
+  function review(key: string, job = cardJob(key)) {
     choose(key);
-    const job = cache.current.cards[key]?.job ?? savedDrafts.get(key);
     if (job?.status !== "ready" || job.applied) return;
     updateFace(key, old => ({ ...old, job }));
     setChecked(false);
+    setReviewOneCopy(false);
+    setReviewCopyNumber("1");
     setProblem("");
     setReviewKey(key);
   }
 
   async function apply() {
-    if (!reviewFace || !reviewJob || !preview || saving || (requiresManualReview && !checked)) return;
+    if (!reviewFace || !reviewJob || !preview || saving || !copyNumberValid || (requiresManualReview && !checked)) return;
     setSaving(reviewFace.key); setProblem("");
     try {
       const current = await request<ArtworkWorkspace>(path, { cache: "no-store" });
@@ -544,13 +570,18 @@ export function ArtworkRailWorkbench({
       });
       const { revision } = await request<{ revision: string }>(path + "/selection/face", {
         method: "PUT", body: JSON.stringify({ deck_revision: current.deck_revision, source: current.selected_revision,
-          candidate: reviewJob.id, oracle: reviewFace.oracle, face: reviewFace.index }),
+          candidate: reviewJob.id, oracle: reviewFace.oracle, face: reviewFace.index, copy_number: copyNumber }),
       });
       const applied = {
-        key: reviewFace.key, revision, url: path + selectedImage(revision, reviewFace.oracle, reviewFace.index),
+        key: reviewFace.key, revision, url: path + selectedImage(revision, reviewFace.oracle, reviewFace.index, copyNumber),
         portrait: preview, refreshing: true,
       };
-      setAppliedPreview(applied);
+      if (copyNumber === undefined) {
+        setAppliedPreview(applied);
+        setShownCopies(old => ({ ...old, [reviewFace.key]: 0 }));
+      } else {
+        setShownCopies(old => ({ ...old, [reviewFace.key]: copyNumber }));
+      }
       updateFace(reviewFace.key, old => old.job?.id !== reviewJob.id ? old : { ...old, job: { ...old.job, applied: true } });
       dialog.current?.close();
       try {
@@ -618,8 +649,7 @@ export function ArtworkRailWorkbench({
   const availableTypes = deckCardTypes.filter(type => faces.some(face => face.types.includes(type)));
   return <div className="artwork-rail-workbench">
     <section className="workbench-box" aria-label="Deck cards">
-      <div className="workbench-toolbar">
-        <h3>Deck cards</h3>
+      <div className="workbench-toolbar workbench-deck-toolbar">
         <CardSearchField label="Find a card" value={search} onQueryChange={setSearch} />
         <label>Show board<select value={boardFilter} onChange={event => setBoardFilter(event.currentTarget.value as DeckBoard | "")}>
           <option value="">All boards</option>
@@ -637,15 +667,15 @@ export function ArtworkRailWorkbench({
         </select></label>
         <label>Card size<input type="range" min="145" max="310" value={work.height}
           onChange={event => { const height = Number(event.currentTarget.value); update(old => ({ ...old, height })); }} /></label>
-      </div>
-      <div className="workbench-card-actions" role="group" aria-label="Deck artwork actions">
-        <button type="button" className="secondary-button"
-          disabled={!canChooseInput || !readyToRender || !selectedBrief || deckRunUnavailable}
-          onClick={generateAll}>Generate all</button>
-        <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)}
-          onClick={() => applyAll()}>Apply all</button>
-        <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)}
-          onClick={() => applyAll(true)}>Apply all, overriding manual review</button>
+        <div className="workbench-card-actions" role="group" aria-label="Deck artwork actions">
+          <button type="button" className="secondary-button"
+            disabled={!canChooseInput || !readyToRender || !selectedBrief || deckRunUnavailable}
+            onClick={generateAll}>Generate all</button>
+          <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)}
+            onClick={() => applyAll()}>Apply all</button>
+          <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)}
+            onClick={() => applyAll(true)}>Apply all, overriding manual review</button>
+        </div>
       </div>
       {bulkNotice && <p role="status">{bulkNotice}</p>}
       {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
@@ -659,6 +689,10 @@ export function ArtworkRailWorkbench({
           const title = face.card.shared_print ? face.card.name : face.name;
           const job = cardJob(face.key);
           const appliedSource = currentArtworkPath(path, revisions, face);
+          const appliedCopies = copyArtwork(revisions, face);
+          const displayedCopy = appliedCopies.find(row => row.copy_number === shownCopies[face.key]);
+          const copySource = revisions && displayedCopy
+            ? path + selectedImage(revisions.id, displayedCopy.oracle, displayedCopy.face, displayedCopy.copy_number) : undefined;
           const basePrinting = work.cards[face.key]?.basePrinting;
           const confirmed = appliedPreview?.key === face.key
             && (appliedPreview.refreshing || appliedPreview.revision === revisions?.id) ? appliedPreview : undefined;
@@ -669,7 +703,7 @@ export function ArtworkRailWorkbench({
           const bulkSource = bulkPreview && bulkCandidate ? path + selectedImage(bulkPreview.revision, face.oracle, face.index) : undefined;
           const previousSource = !draft && bulkCandidate ? path + "/candidates/" + bulkCandidate + "/image" : undefined;
           const editSource = job && !job.applied && job.status !== "ready" ? job.editSource : undefined;
-          const source = draft ?? bulkSource ?? confirmed?.url ?? editSource ?? appliedSource;
+          const source = copySource ?? draft ?? bulkSource ?? confirmed?.url ?? editSource ?? appliedSource;
           const correctionOpen = correction?.tile === face.key;
           const canCorrect = canEditArtwork && Boolean(draft || appliedSource) && !isPending(job);
           const canGenerate = readyToRender && Boolean(settings?.recipe)
@@ -678,12 +712,17 @@ export function ArtworkRailWorkbench({
             <button type="button" className="workbench-card-select workbench-printing-trigger"
               onClick={event => canChooseInput ? openPrinting(face, event.currentTarget) : choose(face.key)}
               aria-label={(canChooseInput ? "Choose base printing for " : "Open ") + title} aria-haspopup={canChooseInput ? "dialog" : undefined}>
-              <RailFaceImage face={face} source={source} printing={basePrinting} previousSource={previousSource}
-                imageKey={source === appliedSource ? currentArtwork(revisions, face)?.image_key : undefined}
-                known={draft || bulkSource ? undefined : confirmed?.portrait} />
+              <RailFaceImage face={face} source={source} printing={basePrinting} previousSource={copySource ? undefined : previousSource}
+                imageKey={copySource ? displayedCopy?.image_key : source === appliedSource ? currentArtwork(revisions, face)?.image_key : undefined}
+                known={copySource || draft || bulkSource ? undefined : confirmed?.portrait} />
             </button>
             <button type="button" className="workbench-card-select" onClick={() => choose(face.key)}
               aria-label={"Select " + title} aria-pressed={focused?.key === face.key}><strong>{title}</strong></button>
+            {appliedCopies.length > 0 && <select aria-label={"Artwork copy for " + title}
+              value={displayedCopy?.copy_number ?? 0} onChange={event => setShownCopies(old => ({ ...old, [face.key]: Number(event.target.value) }))}>
+              <option value={0}>Default artwork</option>
+              {appliedCopies.map(row => <option key={`${row.copy_number}/${row.face}`} value={row.copy_number}>Copy {row.copy_number}</option>)}
+            </select>}
             <div className="workbench-card-actions">
               {draft && <button type="button" onClick={() => review(face.key)}
                 aria-label={"Review and apply " + title}>Review &amp; apply</button>}
@@ -697,7 +736,7 @@ export function ArtworkRailWorkbench({
               {(!canCorrect || !draft) && <button type="button" className="secondary-button" disabled={!canGenerate} onClick={() => generate(face)}
                   aria-label={"Generate " + title}>{isPending(job) ? job?.phase === "rendering" ? "Rendering…" : "Queued…" :
                     job?.status === "failed" ? "Try again" : "Generate"}</button>}
-              <span>{draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied"
+              <span>{displayedCopy ? "Applied to copy " + displayedCopy.copy_number : draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied"
                 : findArtworkPreset(work.cards[face.key]?.preset)?.name ?? work.cards[face.key]?.preset ?? ""}</span>
             </div>
             {draft && job && discarding === job.id && <div role="group" aria-label={"Confirm discard for " + title}>
@@ -753,6 +792,13 @@ export function ArtworkRailWorkbench({
       onClose={() => { setReviewKey(""); setChecked(false); }}>
       {reviewFace && <>
         <h3 id="workbench-approval-title">Apply artwork to {reviewFace.name}</h3>
+        {(reviewFace.card.copy_count ?? 1) > 1 && <div className="workbench-toolbar">
+          <label>Apply to<select value={reviewOneCopy ? "one" : "default"} onChange={event => setReviewOneCopy(event.target.value === "one")}>
+            <option value="default">Default artwork</option><option value="one">One of {reviewFace.card.copy_count} copies</option>
+          </select></label>
+          {reviewOneCopy && <label>Copy number<input type="number" min={1} max={reviewFace.card.copy_count} step={1}
+            value={reviewCopyNumber} onChange={event => setReviewCopyNumber(event.target.value)} /></label>}
+        </div>}
         <div className="workbench-artwork-comparison" aria-label="Artwork comparison">
           <figure>
             <figcaption>Current artwork</figcaption>
@@ -793,8 +839,8 @@ export function ArtworkRailWorkbench({
         {problem && <p className="error-banner" role="alert">{problem}</p>}
         <div className="workbench-card-actions">
           <button type="button" className="secondary-button" disabled={!!saving} onClick={() => dialog.current?.close()}>Keep as draft</button>
-          <button type="button" disabled={!preview || (requiresManualReview && !checked) || !!saving} onClick={() => void apply()}>
-            {saving ? "Applying…" : "Approve & apply to deck"}</button>
+          <button type="button" disabled={!preview || !copyNumberValid || (requiresManualReview && !checked) || !!saving} onClick={() => void apply()}>
+            {saving ? "Applying…" : copyNumber === undefined ? "Approve & apply to deck" : `Approve & apply to copy ${copyNumber}`}</button>
         </div>
       </>}
     </dialog>

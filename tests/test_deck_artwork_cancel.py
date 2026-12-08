@@ -124,11 +124,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(printing, library.source_printing(resumed, "different", 0))
         library.release(resumed, second_lease)
         generate("commander", "A newer draft with a different recipe", _RETAINED)
-        _, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
+        run, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
                                   source_printings={("commander", 0): printing})
-        self.assertIsNone(needed)
-        self.assertEqual({"skipped": 1}, library.queue_status(deck)["counts"])
-        self.assertFalse(library.queue_status(deck)["active"])
+        self.assertIsNotNone(needed)
+        self.assertEqual({"waiting": 1}, library.queue_status(deck)["counts"])
+        self.assertEqual((recipe, "commander", 0), library.next_face(deck, run, needed))
 
     def test_apply_all_keeps_manual_reviews_and_selects_a_single_private_revision(self):
         from server.deck_artwork_media import portrait_face_digest

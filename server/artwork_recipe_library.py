@@ -192,9 +192,14 @@ class ArtworkRecipeLibrary:
             if not faces or len(faces) > 512:
                 raise ArtworkConflict("Choose a group with 1 to 512 available card faces.")
             run = uuid4().hex
-            matching = self.store.matching_recipe_faces(db, deck, brief) if selected_recipe is not None else set()
-            drafts = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {}) if selected_recipe is not None else {}
+            matching = set()
+            drafts = {}
             shared = shared_prints or set()
+            if selected_recipe is not None:
+                drafts, changed = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {})
+                matching = self.store.matching_recipe_faces(db, deck, brief) - changed
+                changed_prints = {oracle for oracle, _ in changed if oracle in shared}
+                matching = {key for key in matching if key[0] not in changed_prints}
             applied_prints = {oracle for oracle, _ in matching if oracle in shared}
             alternate_drafts = {oracle: (face, candidate) for (oracle, face), candidate in drafts.items() if oracle in shared}
             planned = []

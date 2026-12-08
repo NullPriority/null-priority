@@ -106,7 +106,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const card = studio.getByLabel("Card", { exact: true });
   await expect(card).toHaveValue(thalia.oracle);
   const preset = studio.getByRole("combobox", { name: "Recipe preset", exact: true });
-  await expect(preset.locator("option")).toHaveCount(161);
+  await expect(preset.locator("option")).toHaveCount(181);
   const search = studio.getByLabel("Search recipes", { exact: true });
   await studio.getByRole("combobox", { name: "Recipe collection" }).selectOption({ label: "Graphic spaces" });
   await expect(preset.locator("option")).toHaveCount(10);
@@ -120,6 +120,8 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
 
   const collections = studio.getByRole("combobox", { name: "Recipe collection", exact: true });
   const gallery = studio.getByLabel("All templates card previews");
+  await expect(gallery.locator(".artwork-template-tile")).toHaveCount(180);
+  await expect(gallery.getByText("Preview pending", { exact: true })).toHaveCount(20);
   await expect(gallery.getByRole("img")).toHaveCount(160);
   expect(await gallery.getByRole("img").evaluateAll(images =>
     new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(160);
@@ -799,6 +801,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
               is_selected: selection !== existingRevision, approved: selection !== existingRevision },
             { id: revised, oracle: split.oracle, face: 1, kind: "full_card", status: "ready", attempt: 3,
               is_selected: selection === overriddenRevision, approved: selection === overriddenRevision, text_check_warning: true },
+            { id: "9".repeat(32), oracle: split.oracle, face: 1, kind: "full_card", status: "ready", attempt: 1, approved: false },
           ],
           revisions: [{ id: selection, name: "Applied drafts", faces: [
             { oracle: vivi.oracle, face: 0, image_key: "unchanged selected artwork" },
@@ -832,6 +835,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await page.goto("/#/decks/" + deckId + "/artwork");
   const panel = page.getByTestId("deck-artwork");
   const rail = panel.getByRole("region", { name: "Deck cards", exact: true });
+  await expect(rail.getByRole("heading", { name: "Deck cards", exact: true })).toHaveCount(0);
   await expect(rail.getByRole("button", { name: "Select " + split.name, exact: true })).toHaveCount(1);
   await expect(rail.getByRole("button", { name: "Select Indigo Lane", exact: true })).toHaveCount(0);
   const sharedDraft = rail.getByRole("button", { name: "Review and apply " + split.name, exact: true });
@@ -847,6 +851,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await bulk.getByRole("button", { name: "Apply all, overriding manual review", exact: true }).click();
   await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toBeDisabled();
   await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
+  await expect(sharedDraft).toHaveCount(0);
   await expect(unaffected.locator("img")).toBeVisible();
   expect(unchangedImageRequests).toHaveLength(1);
   expect(applyRequests).toBe(2);
@@ -855,6 +860,9 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(rail.getByRole("button", { name: "Select Practice Token" })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await board.selectOption("");
+  await page.reload();
+  await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toBeDisabled();
+  await expect(sharedDraft).toHaveCount(0);
 });
 
 
@@ -883,8 +891,8 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
       case artworkPath: return json({ deck_revision: revision, theme: "Fallback studio recipe", reference: "",
         generation_available: true, full_card_editing_available: true, full_card_generation_available: true,
         full_card_verification_available: true, cards: [source], candidates: discarded ? [] : [
+          ...generations.toReversed().map(request => ({ ...current, id: request.submission_id })),
           corrected ? { ...current, id: revised, origin: "feedback" } : current,
-          ...generations.map(request => ({ ...current, id: request.submission_id })),
         ], revisions: [], selected_revision: null,
         publication: { deck_public: false, shared_revision: null } });
       case artworkPath + "/recipes": return json({ recipes: [], ingredients: [], assignments: [] });

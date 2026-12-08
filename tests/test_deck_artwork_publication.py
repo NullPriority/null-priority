@@ -223,6 +223,34 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(set(response.json()), {"faces"})
         return response.json()["faces"]
 
+    def test_one_copy_can_use_distinct_artwork_without_replacing_default_or_other_copies(self):
+        oracle, default = self._candidate("Forest", _png(b"\x01\x02\x03"), approved=True)
+        _, second = self._candidate("Forest", _png(b"\x04\x05\x06"), approved=True)
+        _, other = self._candidate("Forest", _png(b"\x07\x08\x09"), approved=True)
+        original = self._write("PUT", "/selection/face", source=None, candidate=default, oracle=oracle, face=0)
+        self.assertEqual(200, original.status_code, original.text)
+        base = original.json()["revision"]
+        for number, candidate in ((2, second), (3, other)):
+            applied = self._write("PUT", "/selection/face", source=base, candidate=candidate, oracle=oracle, face=0,
+                                  copy_number=number)
+            self.assertEqual(200, applied.status_code, applied.text)
+            base = applied.json()["revision"]
+        workspace = self.owner.get(self.private).json()
+        self.assertEqual(6, next(card for card in workspace["cards"] if card["oracle"] == oracle)["copy_count"])
+        selected = next(row for row in workspace["revisions"] if row["id"] == base)
+        self.assertEqual([2, 3], [row["copy_number"] for row in selected["copy_faces"]])
+        endpoint = self.private + f"/revisions/{base}/faces/{oracle}/0/image"
+        hashes = [self.owner.get(endpoint + query).json()["image_sha256"]
+                  for query in ("", "?copy_number=2", "?copy_number=3")]
+        self.assertEqual(3, len(set(hashes)))
+        self.assertEqual(404, self.owner.get(endpoint + "?copy_number=7").status_code)
+        self.assertEqual(404, self.visitor.get(endpoint + "?copy_number=2").status_code)
+        removed = self._write("PUT", "/selection/face", source=base, candidate=None, oracle=oracle, face=0, copy_number=2)
+        self.assertEqual(200, removed.status_code, removed.text)
+        workspace = self.owner.get(self.private).json()
+        selected = next(row for row in workspace["revisions"] if row["id"] == removed.json()["revision"])
+        self.assertEqual([3], [row["copy_number"] for row in selected["copy_faces"]])
+
     def test_saved_token_printing_resolves_complete_face_across_workspace_and_carry(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         template = json.loads((Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json").read_text(encoding="utf-8"))
@@ -242,7 +270,11 @@ class DeckArtworkPublicationTests(unittest.TestCase):
                     "image_uris": {"normal": f"https://cards.scryfall.io/normal/front/1/0/{printing}.jpg"}}
 
         fixture = root / "tokens.jsonl"
+        producer = {**source, "name": "Fixture Token Maker", "all_parts": [
+            {"id": small_print, "name": "Bird", "type_line": "Token Creature — Bird", "component": "token"},
+        ]}
         fixture.write_text("".join(json.dumps(card) + "\n" for card in (
+            producer,
             token(blue, blue_print, "U", "2", "Flying"),
             token(red, red_print, "R", "2", "Haste"),
             token(small, small_print, "W", "1", "Flying"),
@@ -284,6 +316,15 @@ class DeckArtworkPublicationTests(unittest.TestCase):
                                       DeckDefinition("Source", [blue_row], []),
                                       DeckDefinition("Target", [red_row], []))
         self.assertEqual({}, carry.current_faces)
+        self.owner.app.state.images = SimpleNamespace()
+        related = DeckDefinition("Discover related tokens", [DeckEntry(producer["name"])], [])
+        related_id = self._save(self.owner_id, related, public=False)["id"]
+        related_url = f"/api/v1/me/decks/{related_id}/artwork"
+        workspace = self.owner.get(related_url)
+        self.assertEqual(200, workspace.status_code, workspace.text)
+        self.assertEqual([small], [row["oracle"] for row in workspace.json()["cards"] if row["boards"] == ["tokens"]])
+        self.assertEqual(200, self.owner.get(related_url + f"/faces/{small}/0").status_code)
+        self.assertEqual(1, len(self.store.saved_deck(self.owner_id, related_id).entries))
 
     def test_reviewed_portrait_matches_exact_deck_face_and_file_and_still_requires_approval(self):
         root = Path(self.enterContext(TemporaryDirectory()))
