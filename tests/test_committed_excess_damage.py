@@ -74,6 +74,23 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
         with self.assertRaises(ValueError):
             committed_recipient_excess(host, (event,))
 
+    def test_committed_totals_keep_first_recipient_order_and_accumulate_each_incarnation(self):
+        from _quorune_rules_native import committed_lethal_excess, committed_permanent_damage_totals
+
+        def hit(ref, amount, *, keywords=(), kind="permanent"):
+            return SimpleNamespace(target_kind=kind, target_object_id=ref,
+                                   target_logical_object_id=f"{ref}@1", dealt_amount=amount,
+                                   source_keywords=keywords)
+
+        huge = 1 << 96
+        events = iter((hit("b", 2), hit("ignored", 99, kind="player"), hit("a", 5),
+                       hit("b", huge, keywords=("deathtouch",)), hit("prevented", 0)))
+        totals = committed_permanent_damage_totals(events)
+        self.assertEqual([("b", "b@1", huge + 2, True), ("a", "a@1", 5, False)], totals)
+        self.assertEqual(huge + 1, committed_lethal_excess(huge + 2, (4, 1, False), None, None, True))
+        self.assertEqual(5, committed_lethal_excess(5, (4, 0, True), 6, None, False))
+        self.assertIsNone(committed_lethal_excess(5, None, None, None, False))
+
     def test_actual_victory_uses_marked_damage_and_keeps_trample_when_damage_is_prevented(self):
         for seed, shield, delta in ((12010091, False, 4), (12010092, True, 0)):
             with self.subTest(shield=shield):

@@ -1,6 +1,6 @@
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { MAX_HAND_PANEL_HEIGHT, MIN_HAND_PANEL_HEIGHT } from "./tablePreferences";
-import { asRecord, CardTile } from "./CardSurface";
+import { asRecord, CardTile, visibleCardImageUrl } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { HandZoneOffer } from "./handZoneOffers";
@@ -176,10 +176,11 @@ export function HandRail({
       {zoneOffers.size > 0 && <CardPages items={[...zoneOffers.values()]} label="Available from other zones"
         className="hand-other-pages" trackClassName="hand-cards hand-zone-offers" testId="hand-zone-offers"
         style={{ "--hand-card-count": zoneOffers.size } as CSSProperties}
+        artwork={({ card }) => visibleCardImageUrl(card, cropArt ? "art_crop" : "normal", view)}
         render={(offer, index) => renderCard(offer.card, index, offer.origin)} />}
       <CardPages items={cards} label="Hand" className="hand-main-pages" trackClassName="hand-cards"
         testId="own-hand" style={{ "--hand-card-count": Math.max(1, cards.length) } as CSSProperties}
-        render={renderCard} />
+        artwork={(card) => visibleCardImageUrl(card, cropArt ? "art_crop" : "normal", view)} render={renderCard} />
     </div>
   </>;
 }

@@ -47,6 +47,8 @@ def loyalty_graveyard_cast_dependencies(effects, target_schema, active_zone, cos
 
 
 def loyalty_graveyard_cast_runtime_dependencies(program):
+    from .source_sac_graveyard_cast import FIELD as SOURCE_SAC_FIELD
+    if any(SOURCE_SAC_FIELD in effect for effect in program.effects):return ()
     if (LOYALTY_GRAVEYARD_CAST_CAPABILITY not in program.capability_dependencies
             and not any(LOYALTY_GRAVEYARD_CAST_FIELD in effect for effect in program.effects)):
         return ()
@@ -67,6 +69,8 @@ def loyalty_graveyard_cast_runtime_dependencies(program):
 
 
 def grant_loyalty_graveyard_cast_permission(host, effect, *, actor, reason):
+    from .source_sac_graveyard_cast import FIELD as SOURCE_SAC_FIELD,grant as grant_source_sac
+    if SOURCE_SAC_FIELD in effect:return grant_source_sac(host,effect,actor=actor,reason=reason)
     source = ResolutionEffectSource.from_effect(effect)
     item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
     if (item is None or item.kind != "activated_ability" or item.controller != actor

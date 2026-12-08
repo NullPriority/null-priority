@@ -744,6 +744,10 @@ def fixed_effect_clause_sequence_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Own two independently closed effects in their printed order."""
+    from .convoked_connive import MECHANIC as CONVOKED_CONNIVE, node_dependencies as convoked_connive_dependencies
+
+    if CONVOKED_CONNIVE in mechanic_ids:
+        return convoked_connive_dependencies(effects, target_schema)
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (

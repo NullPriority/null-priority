@@ -10,8 +10,7 @@ from ..compiler.delayed_draw_templates import (
     fixed_next_turn_upkeep_draw_effect,
 )
 from ..turn_creature_cast_draw_model import (
-    TURN_CREATURE_CAST_DRAW_FIELD,
-    validate_turn_creature_cast_draw_effect,
+    TURN_CREATURE_CAST_DRAW_FIELD, TURN_PERMANENT_ENTRY_DRAW_CAPABILITY, TURN_PERMANENT_ENTRY_DRAW_VERSION, turn_draw_mode,
 )
 
 
@@ -42,9 +41,12 @@ def turn_creature_cast_draw_node_capabilities(*, effects, target_schema, mechani
             or not {"cr-121-drawing-a-card", "cr-603-handling-triggered-abilities"} <= set(mechanic_ids)):
         return ()
     try:
-        validate_turn_creature_cast_draw_effect(effects[0])
+        version = turn_draw_mode(effects[0])
     except ValueError:
         return ()
+    if version == TURN_PERMANENT_ENTRY_DRAW_VERSION:
+        return (TURN_PERMANENT_ENTRY_DRAW_CAPABILITY, "trigger.event.normalized_zone_change",
+                "trigger.placement.apnap", "zone.draw.library_to_hand")
     return ("trigger.event.normalized_spell_cast", "trigger.placement.apnap", "zone.draw.library_to_hand")
 
 

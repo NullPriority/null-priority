@@ -35,6 +35,9 @@ ORIGINALS = {
     EXTINCTION: ChosenCreatureTypeDestruction.MATCHING,
     DOMINANCE: ChosenCreatureTypeDestruction.NONMATCHING,
 }
+_SPARE_CREATURE_OR_WALKER = (
+    "Choose a planeswalker or creature. Destroy all other planeswalkers and creatures."
+)
 
 
 class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCase):
@@ -53,6 +56,18 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
         }
         parts = [FIXTURES / "chosen-creature-type-destruction-cards.json"]
+        fresh = folder / "spare-before-destruction.json"
+        fresh.write_text(json.dumps({"schema_version": 1, "cards": [
+            {"oracle_id": "00000000-0000-4000-8000-000000001295", "name": "Last Lantern",
+             "mana_cost": "{2}{W}", "cmc": 3, "type_line": "Sorcery", "layout": "normal",
+             "oracle_text": _SPARE_CREATURE_OR_WALKER, "colors": ["W"], "color_identity": ["W"],
+             "released_at": "2026-01-01", "legalities": {"commander": "legal"}},
+            {"oracle_id": "00000000-0000-4000-8000-000000001296", "name": "Waystation Archivist",
+             "mana_cost": "{2}{W}", "cmc": 3, "type_line": "Planeswalker — Archivist", "layout": "normal",
+             "oracle_text": "", "loyalty": "3", "colors": ["W"], "color_identity": ["W"],
+             "released_at": "2026-01-01", "legalities": {"commander": "legal"}},
+        ], "rulings": []}), encoding="utf-8")
+        parts.append(fresh)
         for name, names in support.items():
             document = json.loads((FIXTURES / name).read_bytes())
             document["cards"] = [card for card in document["cards"] if card["name"] in names]
@@ -85,6 +100,43 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         self.assertIn("Time Lord", offered)
         self.assertNotIn("Artifact", offered)
         return {"action_id": action["id"]}
+
+    def test_nontargeted_spare_choice_ignores_hexproof_and_destroys_the_remaining_union(self):
+        game = self.session(9251295)
+        spell = self.add(game.engine, "Last Lantern", zone="hand")
+        spared = self.add(game.engine, "Gladecover Scout", seat="B")
+        creature = self.add(game.engine, "Grizzly Bears", seat="D")
+        walker = self.add(game.engine, "Waystation Archivist", seat="C")
+        solid = self.add(game.engine, "Darksteel Myr", seat="D")
+        land = self.add(game.engine, "Forest", seat="B")
+        walker.counters["loyalty"] = 3
+        self.prepare(game, mana={"W": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.resolve(game)
+        action, = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        self.assertEqual({spared.ref, creature.ref, walker.ref, solid.ref}, set(action["choice_schema"]["legal_refs"]))
+        before = authoritative_state_hash(game.state)
+        for seat, ref in (("B", spared.ref), ("A", land.ref)):
+            self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "objects": [ref]}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "choose", "objects": [spared.ref]})
+        self.assertTrue(result.ok, result.summary)
+        for card, zone in ((spared, "battlefield"), (creature, "graveyard"), (walker, "graveyard"),
+                           (solid, "battlefield"), (land, "battlefield"), (spell, "graveyard")):
+            self.assertEqual(zone, game.state.cards[card.object_id].zone)
+        self.assertEqual(1, sum(event.code == "effect.permanent.destroy_set" for event in game.state.events))
+        self.replay(game)
+
+    def test_nontargeted_spare_choice_completes_on_empty_battlefield(self):
+        game = self.session(9251296)
+        spell = self.add(game.engine, "Last Lantern", zone="hand")
+        self.prepare(game, mana={"W": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game)
 
     def _commit_choice(self, game, value, *, rejected=()):
         action = self._choose_action(game)
@@ -232,7 +284,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         self.replay(game, load=True)
 
     def test_omitting_the_exact_chosen_result_restores_both_material_residuals(self):
-        with patch.object(destruction_templates, "_chosen_creature_type_destruction_template", return_value=None):
+        with patch.object(destruction_templates.native.DestructionCompiler, "template", return_value=None):
             for name in ORIGINALS:
                 card = self.db.lookup(name, fuzzy=False)
                 ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)

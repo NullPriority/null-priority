@@ -5,7 +5,7 @@ from hashlib import sha256
 from typing import Any, Protocol
 
 from ..activation_counter_cost import SourceCounterRemovalCost
-from ...abilities import ActivatedAbility, CostChoice
+from ...abilities import ActivatedAbility, CostChoice, compiled_activation_models, read_compiled_activated_ability
 from ...activation_condition_model import (
     PUBLIC_ACTIVATION_CAPABILITY, PublicActivationTiming, public_activation_program_timing,
 )
@@ -18,12 +18,18 @@ from ...card_overrides.game_record_v3 import (
 )
 from ...fixed_mana_abilities import FixedManaMode
 from ...card_programs.admission import program_has_complete_card_program_admission
+from ...characteristic_read_frames import read_characteristic_fields
 from ...continuous_effect_model import Layer
 from ...granted_activation_model import (
     GRANTED_NINJUTSU_VERSION, GRANTED_UNEARTH_VERSION, GRANTOR_REDIRECTION_CAPABILITY, GRANTOR_REDIRECTION_VERSION,
+    GrantedActivatedAbilitySpec,
 )
 from ...intrinsic_land_abilities import intrinsic_land_mana_abilities
 from ...util import normalize_mana_bundle
+
+
+_GRANTED_MANA_BUNDLE = GrantedActivatedAbilitySpec.mana_bundle
+_GRANTED_MANA_BUNDLE_CODE = _GRANTED_MANA_BUNDLE.fget.__code__
 
 
 class ActivatedAbilityQueryHost(Protocol):
@@ -40,7 +46,11 @@ def activated_abilities(
 
     from .battlefield_grants import battlefield_creature_activated_abilities
 
-    data = host._effective_card_data(card)
+    data = read_characteristic_fields(
+        host, card,
+        ("activated_abilities", "ability_fragments", "keywords", "name", "executable_oracle_text", "oracle_text"),
+        _retain_activated_models=True,
+    )
     base = current_activation_catalog(host, card, data, allow_historical=True)
     return (*base, *battlefield_creature_activated_abilities(host, card, data))
 
@@ -48,14 +58,16 @@ def activated_abilities(
 def current_activation_catalog(host, card, data, *, allow_historical=False):
     """Read the local ability catalog without recursing through battlefield donor effects."""
     raw_abilities = data.get("activated_abilities", ())
-    if not isinstance(raw_abilities, (list, tuple)):
-        raise ValueError("activated_abilities must be an array")
-    abilities = [
-        value
-        if isinstance(value, ActivatedAbility)
-        else ActivatedAbility.from_dict(value)
-        for value in raw_abilities
-    ]
+    models = compiled_activation_models(raw_abilities)
+    if models is not None:
+        abilities = list(models)
+    else:
+        if not isinstance(raw_abilities, (list, tuple)):
+            raise ValueError("activated_abilities must be an array")
+        abilities = [
+            value if isinstance(value, ActivatedAbility) else read_compiled_activated_ability(value)
+            for value in raw_abilities
+        ]
     if (
         not abilities
         and allow_historical
@@ -95,7 +107,9 @@ def bind_creature_donor_activations(
     host, donor, *, binding_identity: str, ability_prefix: str, first_line_index: int,
 ) -> tuple[ActivatedAbility, ...]:
     """Rebind represented donor abilities without recursively asking for activation offers."""
-    values = host._effective_card_data(donor, maximum_layer=Layer.ABILITY)
+    values = read_characteristic_fields(
+        host, donor, ("type_line", "activated_abilities"), maximum_layer=Layer.ABILITY,
+    )
     types, subtypes, _supertypes = host._type_parts(str(values.get('type_line') or ''))
     if 'creature' not in types:
         return ()
@@ -164,6 +178,7 @@ def activation_actor_allowed(host, seat: str, source: Any, ability: ActivatedAbi
 
 
 def activation_offer_candidates(host, seat: str):
+    """Yield each offered ability with the source catalog read for this window."""
     player = host.state.players[seat]
     for zone in ("battlefield", "hand", "graveyard", "exile", "command"):
         for object_id in player.zones[zone]:
@@ -171,9 +186,10 @@ def activation_offer_candidates(host, seat: str):
             if (zone == "battlefield" and (source.phased_out or source.controller != seat)
                     or zone != "battlefield" and source.owner != seat):
                 continue
-            for ability in host._activated_abilities(source):
+            catalog = host._activated_abilities(source)
+            for ability in catalog:
                 if activation_actor_allowed(host, seat, source, ability):
-                    yield source, ability
+                    yield source, ability, catalog
 
     if not any({PUBLIC_ACTIVATION_CAPABILITY, GRANTOR_REDIRECTION_CAPABILITY}.intersection(program.capability_dependencies)
                for program in host.semantics.programs_for_event("activate")):
@@ -185,9 +201,10 @@ def activation_offer_candidates(host, seat: str):
             source = host.state.cards[object_id]
             if source.zone != "battlefield" or source.controller != controller or source.phased_out:
                 continue
-            for ability in host._activated_abilities(source):
+            catalog = host._activated_abilities(source)
+            for ability in catalog:
                 if activation_actor_allowed(host, seat, source, ability):
-                    yield source, ability
+                    yield source, ability, catalog
 
 
 def _is_current_granted_unearth_program(host, spec) -> bool:
@@ -249,6 +266,9 @@ def _typed_granted_abilities(
             ability_id = f'{ability_id}#equipment-{suffix}'
         ordinal = counts.get(ability_id, 0) + 1
         counts[ability_id] = ordinal
+        mana = (spec.mana_bundle if type(spec) is GrantedActivatedAbilitySpec
+                and GrantedActivatedAbilitySpec.mana_bundle is _GRANTED_MANA_BUNDLE
+                and _GRANTED_MANA_BUNDLE.fget.__code__ is _GRANTED_MANA_BUNDLE_CODE else None)
         result.append(
             ActivatedAbility(
                 ability_id=(
@@ -262,7 +282,7 @@ def _typed_granted_abilities(
                 effect_text=spec.effect_text,
                 zones=spec.activation_zones,
                 mana={
-                    key: spec.mana_bundle.get(key, 0)
+                    key: (mana if mana is not None else spec.mana_bundle).get(key, 0)
                     for key in ("GENERIC", "W", "U", "B", "R", "G", "C")
                 },
                 tap_source=spec.tap_source,

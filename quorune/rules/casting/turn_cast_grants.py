@@ -202,7 +202,8 @@ def free_turn_grant_base_options(host, seat, card, *, cast_type_line, enabled, h
 
 
 def _uses_proposed_spell_type(use):
-    return _per_type_use(use) or "grant_id" in use
+    return (_per_type_use(use) or "grant_id" in use
+            or TurnCastGrantSpec.from_dict(use["grant"]).grants_three_other_exile)
 
 
 def _prospective_type_option_providers(host, seat, card, options):
@@ -296,7 +297,10 @@ def with_turn_cast_grant_choices(host, seat, card, options, *, cast_type_line, m
         methods = (*legacy, *by_type_line[str(line)]) if line and str(line) in by_type_line else normal
         for use in methods:
             granted = {**deepcopy(option), TURN_CAST_GRANT_FIELD: deepcopy(use)}
-            if TurnCastGrantSpec.from_dict(use['grant']).grants_retrace:
+            if TurnCastGrantSpec.from_dict(use['grant']).grants_three_other_exile:
+                from ..graveyard_three_cast import decorate
+                result.append(decorate(granted))
+            elif TurnCastGrantSpec.from_dict(use['grant']).grants_retrace:
                 result.extend(_retrace_cost_choices(granted, mandatory_costs))
             else:
                 result.append(granted)

@@ -86,6 +86,311 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_static_presence_reuses_board_resolution_reads_within_a_frame(self):
+        from quorune import static_component_participation as owner
+        from quorune.continuous_effects import ContinuousEffectDuration
+
+        first = SimpleNamespace(effect_id="one", layer=Layer.ABILITY, source_present=True,
+                                duration=ContinuousEffectDuration.WHILE_SOURCE_PRESENT)
+        second = SimpleNamespace(effect_id="two", layer=Layer.ABILITY, source_present=True,
+                                 duration=ContinuousEffectDuration.WHILE_SOURCE_PRESENT)
+        candidates = (first, second)
+        cards = {key: SimpleNamespace(zone="battlefield", object_id=key) for key in ("A", "B")}
+        plan = mock.Mock(return_value=(candidates, {"one": ("A", "p1"), "two": ("B", "p2")}))
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards=cards), card_record=lambda *_: None,
+            _static_component_candidate_plan=plan,
+            _static_component_presence_at_ability_start=lambda *_: True,
+            _compiled_base_characteristics=lambda *a, **k: {},
+            _apply_layered_characteristic_annotations=lambda *a, **k: {},
+        )
+        with (
+            mock.patch.object(owner, "active_resolution_effects", return_value=()) as reads,
+            mock.patch.object(owner, "ordered_static_source_candidates", return_value=candidates),
+            mock.patch.object(owner, "current_source_designations", return_value={}),
+            mock.patch.object(owner, "static_component_keys", return_value=("p1", "p2")),
+        ):
+            with characteristic_read_frame(host):
+                self.assertTrue(owner.static_component_presence_at_ability_start(host, cards["A"], "p1"))
+                self.assertTrue(owner.static_component_presence_at_ability_start(host, cards["B"], "p2"))
+                self.assertEqual(2, reads.call_count)
+                plan.assert_called_once_with()
+            first.source_present = False
+            with characteristic_read_frame(host):
+                self.assertFalse(owner.static_component_presence_at_ability_start(host, cards["A"], "p1"))
+                self.assertEqual(4, reads.call_count)
+
+    def test_native_static_selection_observes_replaced_board_and_exact_false(self):
+        from quorune.native_rules import native
+
+        one = SimpleNamespace(effect_id="one", layer=Layer.ABILITY)
+        two = SimpleNamespace(effect_id="two", layer=Layer.ABILITY)
+        three = SimpleNamespace(effect_id="three", layer=Layer.TYPE)
+        calls = []
+        host = SimpleNamespace(state=SimpleNamespace(cards={"first": "original", "second": "old"}))
+
+        def present(source, key):
+            calls.append((source, key))
+            if key == "one":
+                host.state = SimpleNamespace(cards={"second": "new"})
+                return False
+            return 0
+
+        host._static_component_presence_at_ability_start = present
+        self.assertEqual((two, three), native.select_eligible_static_effects(
+            (one, two, three), {"one": ("first", "one"), "two": ("second", "two")}, host, Layer.ABILITY,
+        ))
+        self.assertEqual([("original", "one"), ("new", "two")], calls)
+
+    def test_native_printed_face_preparation_retains_order_and_rejects_custom_values(self):
+        from quorune.native_rules import native
+
+        faces = ({"name": "First"}, {"name": "Second"}, {})
+        self.assertEqual(("First", ("First", "Second", "front")), native.prepared_activation_faces(faces, None))
+        self.assertEqual(("Second", ("First", "Second", "front")), native.prepared_activation_faces(faces, "Second"))
+        self.assertIsNone(native.prepared_activation_faces(({"name": 42},), None))
+
+    def test_owned_characteristic_projection_keeps_aliases_without_exposing_other_fields(self):
+        from quorune.characteristic_read_frames import select_owned_characteristics
+
+        shared = ["same"]
+        fields = {"keywords": shared, "colors": shared, "activated_abilities": [object()]}
+        projected = select_owned_characteristics(fields, ("keywords", "colors", "missing"), None)
+        self.assertEqual({"keywords": ["same"], "colors": ["same"]}, projected)
+        self.assertIs(projected["keywords"], projected["colors"])
+        self.assertIs(projected["keywords"], shared)
+        self.assertIsNot(projected, fields)
+
+    def test_native_granted_trigger_matching_keeps_physical_grant_order(self):
+        from quorune.ability_fragments import granted_triggered_specs_for_event
+
+        class Grant:
+            def __init__(self, event):
+                self.event = event
+
+        from quorune.native_rules import native
+        first, other, second = Grant("fixture.event.self"), Grant("other"), Grant("fixture.event")
+        observed = native.AbilityFragmentModels.grants_for_event((first, other, second, first), Grant, "fixture.event")
+        self.assertEqual((first, second, first), observed)
+        self.assertEqual((), granted_triggered_specs_for_event((), "fixture.event"))
+
+    def test_empty_static_catalog_proof_refreshes_and_leaves_custom_readers_alone(self):
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+        from quorune.compiled_ability_fragments import stock_static_catalog_is_empty
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        oracle = "fixture:static-source"
+        source = SimpleNamespace(zone="battlefield", face_down=False)
+        with pinned_oracle_program_reads(semantics):
+            self.assertTrue(stock_static_catalog_is_empty(semantics, source, oracle))
+            semantics.put(SemanticProgram(
+                "fixture:spell", "Fixture spell", oracle_id=oracle, ability_id="spell:front",
+            ))
+            self.assertTrue(stock_static_catalog_is_empty(semantics, source, oracle))
+            semantics.put(SemanticProgram(
+                "fixture:program", "Fixture program", oracle_id=oracle, ability_id="ability:fixture",
+                event="activate", active_zone="battlefield",
+            ))
+            self.assertFalse(stock_static_catalog_is_empty(semantics, source, oracle))
+        with mock.patch.object(semantics, "_oracle_candidates",
+                               side_effect=AssertionError("Custom reader was bypassed")) as override:
+            self.assertFalse(stock_static_catalog_is_empty(semantics, source, oracle))
+            override.assert_not_called()
+
+    def test_banding_removal_and_prohibition_keep_legendary_banding_rules(self):
+        from quorune.banding_model import LEGENDARY_BANDING_KEYWORD
+
+        for operation in ("remove_ability", "prohibit_ability"):
+            with self.subTest(operation=operation):
+                base = CharacteristicState("Fixture", abilities=["Flying", LEGENDARY_BANDING_KEYWORD])
+                effect = ContinuousEffect(
+                    "fixture:lose-banding", "fixture", Layer.ABILITY, "6", 1,
+                    (ContinuousOperation(operation, "Banding"),),
+                )
+                effects = (effect,)
+                if operation == "prohibit_ability":
+                    effects += (ContinuousEffect(
+                        "fixture:regain-banding", "fixture", Layer.ABILITY, "6", 2,
+                        (ContinuousOperation("add_ability", LEGENDARY_BANDING_KEYWORD),),
+                    ),)
+                evaluate_continuous_effects(base, effects)
+                self.assertEqual(["Flying"], base.abilities)
+
+    def test_static_source_reads_load_compatibility_only_for_a_missing_direct_key(self):
+        from quorune.card_programs.runtime import _applicable_static_programs
+
+        def program(key):
+            return SimpleNamespace(
+                key=key, handlers=[{}], active_zone="battlefield",
+                event="characteristics.evaluate", ability_id="static:fixture",
+            )
+
+        direct, legacy = program("a"), program("z")
+        registry = SimpleNamespace(
+            runtime_handler_compatibility_enabled=False,
+            get={"a": direct}.get,
+            runtime_handler_programs_for_oracle=mock.Mock(return_value=[legacy]),
+        )
+        source = SimpleNamespace(oracle_id="fixture", annotations={})
+        self.assertEqual((direct,), _applicable_static_programs(registry, source, ["a", "a", "", 42]))
+        registry.runtime_handler_programs_for_oracle.assert_not_called()
+
+        self.assertEqual((direct, legacy), _applicable_static_programs(registry, source, ["z", "a", "z"]))
+        registry.runtime_handler_programs_for_oracle.assert_called_once_with(
+            "fixture", active_zone="battlefield", event="characteristics.evaluate",
+        )
+        registry.runtime_handler_programs_for_oracle.reset_mock()
+        registry.runtime_handler_compatibility_enabled = True
+        self.assertEqual((direct,), _applicable_static_programs(registry, source, ["a"]))
+        registry.runtime_handler_programs_for_oracle.assert_called_once()
+
+    def test_empty_static_source_avoids_fragment_partition_and_validates_designations(self):
+        from quorune.card_programs import runtime
+        from quorune.permanent_designations import PermanentDesignationError
+
+        registry = SimpleNamespace(runtime_handler_programs_for_oracle=mock.Mock(return_value=[]))
+        source = SimpleNamespace(zone="battlefield", oracle_id="fixture", annotations={})
+        with mock.patch.object(runtime, "static_component_keys", side_effect=AssertionError("empty partition")):
+            self.assertEqual((), runtime._continuous_programs_for_source(registry, source, lambda _source: ()))
+            registry.runtime_handler_programs_for_oracle.assert_called_once_with(
+                "fixture", active_zone="battlefield", event="characteristics.evaluate",
+            )
+            source.class_level = True
+            with self.assertRaises(PermanentDesignationError):
+                runtime._continuous_programs_for_source(registry, source, lambda _source: ())
+
+    def test_battlefield_annotation_fragments_keep_live_precedence_and_grants(self):
+        from quorune.card_programs import runtime
+
+        native = runtime._NATIVE_ANNOTATED_STATIC_FRAGMENTS
+        if native is None:
+            self.skipTest("native battlefield annotation reader is unavailable")
+        copied, printed, token, grant = map(StaticComponentSpec, ("copied", "object", "token", "granted"))
+        annotations = {
+            "copy_overrides": {"ability_fragments": [copied]},
+            "object_characteristics": {"ability_fragments": (printed,)},
+            "token_characteristics": {"ability_fragments": [token]},
+            "granted_ability_fragments": [grant],
+        }
+        source = SimpleNamespace(annotations=annotations)
+        self.assertEqual((copied, grant), native(annotations))
+        self.assertEqual(("copied", "granted"), runtime._annotated_static_component_keys(source))
+        annotations["copy_overrides"]["ability_fragments"].clear()
+        self.assertEqual(("granted",), runtime._annotated_static_component_keys(source))
+        del annotations["copy_overrides"]["ability_fragments"]
+        self.assertEqual(("granted", "object"), runtime._annotated_static_component_keys(source))
+        annotations["object_characteristics"].clear()
+        self.assertEqual(("granted", "token"), runtime._annotated_static_component_keys(source))
+        with mock.patch.object(runtime, "_NATIVE_ANNOTATED_STATIC_FRAGMENTS", None):
+            self.assertEqual(("granted", "token"), runtime._annotated_static_component_keys(source))
+
+    def test_battlefield_annotation_reader_declines_before_custom_key_and_iterable_hooks(self):
+        from quorune.card_programs import runtime
+
+        native = runtime._NATIVE_ANNOTATED_STATIC_FRAGMENTS
+        if native is None:
+            self.skipTest("native battlefield annotation reader is unavailable")
+        callbacks = []
+
+        class ObservedKey(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                callbacks.append(other)
+                return super().__eq__(other)
+
+        source = SimpleNamespace(annotations={ObservedKey("object_characteristics"): {}})
+        self.assertIsNone(native(source.annotations))
+        self.assertEqual([], callbacks)
+        self.assertEqual((), runtime._annotated_static_component_keys(source))
+        self.assertEqual(["object_characteristics"], callbacks)
+
+        class LiveFragments:
+            def __iter__(self):
+                callbacks.append("iterate")
+                source.annotations["granted_ability_fragments"] = [StaticComponentSpec("late")]
+                return iter((StaticComponentSpec("early"),))
+
+        source.annotations = {"object_characteristics": {"ability_fragments": LiveFragments()}}
+        self.assertIsNone(native(source.annotations))
+        self.assertEqual(["object_characteristics"], callbacks)
+        self.assertEqual(("early", "late"), runtime._annotated_static_component_keys(source))
+        self.assertEqual(["object_characteristics", "iterate"], callbacks)
+
+    def test_battlefield_candidate_reads_keep_printed_callbacks_and_annotated_shadowing(self):
+        from quorune.card_programs import runtime
+
+        calls = []
+        source = SimpleNamespace(zone="battlefield", oracle_id="fixture", annotations={})
+
+        class PrintedProvenance(dict):
+            def get(self, key, default=None):
+                calls.append(f"printed:{key}")
+                source.annotations["granted_ability_fragments"] = [
+                    StaticComponentSpec("z"), StaticComponentSpec("a"),
+                ]
+                return super().get(key, default)
+
+        def program(key, provenance=None):
+            return SimpleNamespace(key=key, handlers=[{}], active_zone="battlefield",
+                event="characteristics.evaluate", ability_id="static:fixture", provenance=provenance)
+
+        printed = program("a", PrintedProvenance())
+        annotated = {"a": program("a"), "z": program("z")}
+
+        def handlers(oracle_id, *, active_zone, event):
+            calls.append(("oracle", oracle_id, active_zone, event))
+            return (printed,)
+
+        def get(key):
+            calls.append(f"key:{key}")
+            return annotated[key]
+
+        registry = SimpleNamespace(runtime_handler_compatibility_enabled=False,
+            runtime_handler_programs_for_oracle=handlers, get=get)
+        self.assertEqual((annotated["a"], annotated["z"]),
+            runtime._base_battlefield_static_programs(registry, source, None))
+        self.assertEqual([("oracle", "fixture", "battlefield", "characteristics.evaluate"),
+            "printed:granted_only", "key:a", "key:z"], calls)
+        source.annotations = {"copy_overrides": {"ability_fragments": [StaticComponentSpec("z")]}}
+        calls.clear()
+        self.assertEqual((annotated["z"],), runtime._base_battlefield_static_programs(registry, source, None))
+        self.assertEqual(["key:z"], calls)
+
+    def test_native_descriptor_keys_preserve_shape_limits_and_python_json_edges(self):
+        from json import dumps
+        from quorune.util import rules_descriptor_cache_key
+
+        def chain(length):
+            value = None
+            for _ in range(length):
+                value = [value]
+            return value
+
+        def canonical(value):
+            return dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+        payload = {"\ud800": float("inf"), "whole": 2**120, "label": "\udfff"}
+        self.assertEqual(canonical(payload), rules_descriptor_cache_key(payload))
+        self.assertEqual(canonical(payload), rules_descriptor_cache_key(payload, characteristic_copy=True))
+        self.assertIsNone(rules_descriptor_cache_key({"large": 2**120, "tuple": (1,)}))
+        self.assertIsNone(rules_descriptor_cache_key({1: "not a wire key"}))
+
+        admitted = {"x": chain(11)}
+        self.assertEqual(canonical(admitted), rules_descriptor_cache_key(admitted))
+        self.assertIsNone(rules_descriptor_cache_key({"x": chain(12)}))
+        admitted = {"keywords": ["guard"], "activated_abilities": chain(12)}
+        self.assertEqual(canonical(admitted), rules_descriptor_cache_key(admitted, characteristic_copy=True))
+        for payload in (
+            {"activated_abilities": chain(13)},
+            {"ability_fragments": {"value": []}},
+            {"keywords": [["guard"]]},
+            {"unprojected_source_data": {"marker": "value"}},
+        ):
+            with self.subTest(payload=payload):
+                self.assertIsNone(rules_descriptor_cache_key(payload, characteristic_copy=True))
+
     def test_activation_catalog_reuses_validated_content_without_freezing_source_edits(self):
         from quorune.abilities import ActivatedAbility
         from quorune.semantic_runtime.activated_abilities import (
@@ -200,7 +505,8 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
                     )
                     self.assertEqual(flying, "flying" in {keyword.casefold() for keyword in data["keywords"]})
                     self.assertEqual(int(flying), count.call_count)
-                    self.assertEqual(1 if index == 0 else 2, evaluate.call_count)
+                    # A printed quantity fragment needs no preview when the earlier layers have no effects.
+                    self.assertEqual(1 if index in (0, 1) else 2, evaluate.call_count)
 
     def test_render_keeps_the_canonical_layered_activation_snapshot(self):
         from quorune.abilities import ActivatedAbility
@@ -376,6 +682,38 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
                 self.assertEqual(5, collector.call_count)
                 self.assertEqual(4, fragments.call_count)
 
+    def test_static_discovery_reuses_plain_sources_and_skips_programs_for_local_changes(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        state, _ = _fixture(players=1, permanents_per_player=3)
+        first, second, face_down = state.cards.values()
+        second.oracle_id = first.oracle_id
+        face_down.face_down = True
+        fragment = StaticComponentSpec("fixture:public")
+        historical = SimpleNamespace(active_zone="all", ability_id="fixture",
+                                     coverage=[CURRENT_ABILITY_FRAGMENT_COVERAGE])
+        semantics = SimpleNamespace(
+            _oracle_lookup_identity=object(),
+            runtime_handler_compatibility_enabled=True,
+            programs_for_oracle=mock.Mock(return_value=[]),
+            runtime_handler_programs_for_oracle=mock.Mock(return_value=[historical]),
+        )
+        host = SimpleNamespace(
+            state=state,
+            semantics=semantics,
+            _static_component_candidate_effects=lambda: (),
+            _read_compiled_base=lambda source: {"ability_fragments": (fragment,)},
+            _attachment_public_state=lambda source, **kwargs: (False, False, False),
+            _apply_layered_characteristic_annotations=lambda *args, **kwargs: {},
+        )
+        with mock.patch("quorune.characteristic_evaluation_host.active_resolution_effects", return_value=()):
+            result = CharacteristicEvaluationHostMixin._read_static_component_fragments(host)
+        self.assertEqual({first.object_id: (fragment,), second.object_id: (fragment,), face_down.object_id: ()}, result)
+        semantics.programs_for_oracle.assert_called_once_with(first.oracle_id)
+        semantics.runtime_handler_programs_for_oracle.assert_called_once_with(
+            first.oracle_id, active_zone="battlefield", event="characteristics.evaluate",
+        )
+
     def test_static_component_keys_are_read_only_and_fresh_in_a_new_frame(self):
         state, _ = _fixture(players=4, permanents_per_player=2)
         host = CharacteristicEvaluationHostMixin()
@@ -415,6 +753,43 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
             with characteristic_read_frame(host):
                 self.assertNotIn(source.object_id, host._effective_static_component_key_map())
             self.assertEqual(3, collect.call_count)
+
+    def test_static_plan_uses_full_collection_as_soon_as_a_removal_is_known(self):
+        from quorune import characteristic_evaluation_host as owner
+
+        removal = ContinuousEffect(
+            "fixture:removal", "fixture", Layer.ABILITY, "6", 1,
+            (ContinuousOperation("remove_all_abilities"),),
+        )
+        host = SimpleNamespace(
+            state=SimpleNamespace(continuous_effects=(removal,)),
+            semantics=object(),
+            semantic_program_is_current_trusted=lambda *_: True,
+            _commander_identity=lambda *_: None,
+            _public_object_query_result=lambda *args, **kwargs: None,
+            _copied_static_source_fragments=lambda *_: (),
+        )
+
+        def collect(*args, static_component_presence_only, generated_effect_sources, **kwargs):
+            if static_component_presence_only:
+                generated_effect_sources["discarded"] = ("fixture", "sparse")
+            else:
+                generated_effect_sources["kept"] = ("fixture", "full")
+            return (removal,)
+
+        with (
+            mock.patch.object(owner, "current_ring_rule_views", return_value=()),
+            mock.patch.object(owner, "ring_legendary_effects", return_value=()),
+            mock.patch.object(owner, "collect_card_program_continuous_effects", side_effect=collect) as scan,
+        ):
+            result = CharacteristicEvaluationHostMixin._read_static_component_candidate_plan(host)
+            self.assertEqual(((removal,), {"kept": ("fixture", "full")}), result)
+            self.assertEqual([False], [call.kwargs["static_component_presence_only"] for call in scan.call_args_list])
+            scan.reset_mock()
+            host.state.continuous_effects = ()
+            result = CharacteristicEvaluationHostMixin._read_static_component_candidate_plan(host)
+            self.assertEqual(((removal,), {"kept": ("fixture", "full")}), result)
+            self.assertEqual([True, False], [call.kwargs["static_component_presence_only"] for call in scan.call_args_list])
 
     def test_static_component_read_projects_only_an_independent_typed_trigger_grant(self):
         from dataclasses import replace

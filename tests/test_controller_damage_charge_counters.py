@@ -331,8 +331,13 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
     def test_fresh_compiler_mutation_disables_charge_branch(self):
         from quorune.compiler import damage_permanent_event_bindings as compiler
 
-        retained = {body: counter for body, counter in compiler._RECIPIENT_DAMAGE_COUNTER_KINDS.items()
-                    if counter != "charge"}
-        with patch.dict(compiler._RECIPIENT_DAMAGE_COUNTER_KINDS, retained, clear=True):
+        bind = compiler.damage_permanent_binding_spec
+
+        def omit_charge(text, *, card_name):
+            if "charge counters" in text.casefold():
+                return None
+            return bind(text, card_name=card_name)
+
+        with patch.object(compiler, "damage_permanent_binding_spec", side_effect=omit_charge):
             with self.assertRaises(AssertionError):
                 self.test_charge_subscription_binds_and_rejects_changed_roles()

@@ -101,6 +101,25 @@ def runtime_handler_node(
     )
 
 
+def _current_static_rule_fragment(material_line):
+    from .legend_rule_templates import static_legend_rule_exemption_handler
+
+    if legend := static_legend_rule_exemption_handler(material_line):
+        return legend, "Legend-rule exemptions require their current static ability and state-based owner"
+
+    from _quorune_rules_native import native_triggered_token_protection_text
+
+    if not native_triggered_token_protection_text(material_line):
+        return None
+    from ..ability_fragments import ability_fragment_to_dict
+    from ..triggered_token_movement_model import CAPABILITY, HANDLER, TriggeredTokenMoveProhibitionSpec
+
+    fragment = ability_fragment_to_dict(TriggeredTokenMoveProhibitionSpec())
+    descriptor = {"handler_id": HANDLER, "schema_version": 1, "event": "continuous", "fragment": fragment}
+    compiled = "static-triggered-creature-token-movement-prohibition-v1", descriptor, CAPABILITY
+    return compiled, "Triggered token moves require their exact static protection source"
+
+
 def static_runtime_node(
     *,
     node_id: str,
@@ -142,14 +161,14 @@ def static_runtime_node(
     from .devotion_templates import fixed_devotion_increase_handler
     from .token_templates import static_token_creation_replacement_handler
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    from .legend_rule_templates import static_legend_rule_exemption_handler
-    legend = (static_legend_rule_exemption_handler(material_line)
+    current_rule = (_current_static_rule_fragment(material_line)
         if not source_is_class and card_types.intersection(permanent_card_types) else None)
-    if legend is not None:
-        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=legend,
+    if current_rule is not None:
+        compiled, reason = current_rule
+        return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=compiled,
             kind='static_ability', event='continuous',
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason='Legend-rule exemptions require their current static ability and state-based owner',
+            dependency_reason=reason,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
     from .crew_nodes import crew_power_bonus_handler, crew_toughness_handler
     crew_power = (crew_power_bonus_handler(material_line) or crew_toughness_handler(material_line)

@@ -1,0 +1,79 @@
+"""Current advertised {3} companion special action over one setup-bound card."""
+from collections.abc import Mapping
+from dataclasses import replace
+from ..errors import GameRuleError
+from ..mana_undo import clear_mana_undo_stack
+from ..rules.action_proposals import ActionOffer, freeze_json
+from .activated_companion import CAPABILITY, REQUIREMENTS, ROLE_ACTION, ROLE_FIELD, runtime_dependencies
+
+
+def _role(host,seat):
+    if seat not in host.state.players:return None
+    raw=host.state.players[seat].stats.get(ROLE_FIELD)
+    fields={'schema_version','object_id','ref','outside_identity','program_key','used'}
+    if (not isinstance(raw,Mapping) or set(raw)!=fields or type(raw.get('schema_version')) is not int
+            or raw['schema_version']!=1 or type(raw.get('used')) is not bool
+            or any(type(raw.get(key)) is not str or not raw[key] for key in fields-{'schema_version','used'})):
+        return None
+    return raw
+
+
+def _current_card_and_program(host,seat):
+    role=_role(host,seat)
+    if role is None or role['used']:return None
+    card=host.state.cards.get(role['object_id']);program=host.semantics.get(role['program_key'])
+    if (card is None or card.ref!=role['ref'] or card.logical_object_id!=role['outside_identity']
+            or card.owner!=seat or card.controller!=seat or card.zone!='outside' or not card.is_card_object
+            or program is None
+            or program.oracle_id!=card.oracle_id or not host.semantic_program_is_current_trusted(program)):
+        return None
+    try:required=runtime_dependencies(program)
+    except (TypeError,ValueError,KeyError):return None
+    if CAPABILITY not in required or not set(required)<=set(program.capability_dependencies):return None
+    return card,program
+
+
+def companion_action_offer(host,seat):
+    selected=_current_card_and_program(host,seat)
+    if (selected is None or seat not in host.active_seats or host.state.active_player!=seat
+            or (host.state.phase,host.state.step) not in {('precombat_main','main'),('postcombat_main','main')}
+            or host.state.stack or not host._cost_is_affordable(seat,REQUIREMENTS,spend_context=None)):
+        return None
+    card,program=selected
+    return ActionOffer(action_id=f'{ROLE_ACTION}:{card.ref}',action=ROLE_ACTION,seat=seat,
+        label=f'Put companion {card.printed_name} into your hand — {{3}}',expiry_revision=host.state.revision,
+        payload=freeze_json({'kind':ROLE_ACTION,'card':card.ref,
+                             'requirements':dict(REQUIREMENTS),'auto_pay':True}))
+
+
+def commit_companion_action(host,*,seat,response):
+    host._check_priority(seat)
+    offer=companion_action_offer(host,seat)
+    if offer is None:raise GameRuleError('The companion action is not currently legal')
+    selected=_current_card_and_program(host,seat)
+    if selected is None:raise GameRuleError('The original companion incarnation is unavailable')
+    card,program=selected
+    if response.get('card')!=card.ref:
+        raise GameRuleError('Companion action changed its original card')
+    supplied=response.get('proposal_fingerprint')
+    if supplied is not None:
+        expiry=response.get('expiry_revision',offer.expiry_revision)
+        if (type(expiry) is not int or host.state.revision not in {expiry,expiry+1}
+                or str(supplied)!=replace(offer,expiry_revision=expiry).fingerprint):
+            raise GameRuleError('The advertised companion action is stale')
+    journal=response.get('_mana_replacement_selections') or {}
+    if not isinstance(journal,Mapping):raise GameRuleError('Companion replacement journal is malformed')
+    rows=[value for key,value in journal.items() if type(key) is str and key.startswith('zone.change:') and key.endswith(':'+card.ref)]
+    if len(rows)>1 or any(not isinstance(row,(tuple,list)) for row in rows):
+        raise GameRuleError('Companion movement replacement journal is malformed')
+    clear_mana_undo_stack(host.state.players[seat].stats)
+    paid=host._pay_for_cost(seat,REQUIREMENTS,response,spend_context=None)
+    host.state.players[seat].stats[ROLE_FIELD]={**dict(_role(host,seat)),'used':True}
+    host.move_card(card.object_id,'hand',reason='Companion special action',semantic_events=True,
+                   replacement_selections=tuple(rows[0]) if rows else ())
+    host._log(seat,'companion.to_hand',f'{seat} used the companion special action.',
+        {'card':card.ref,'destination':card.zone,'requirements':dict(REQUIREMENTS),
+         'payment':{key:value for key,value in paid.spent.items() if value},
+         'mana_sources':[value.get('source_ref') or value.get('source') for value in paid.activations]},
+        importance=2,changed_objects=[card.object_id],changed_players=[seat])
+    host.turn_priority.complete_special_action(seat)

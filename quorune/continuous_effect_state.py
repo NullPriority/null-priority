@@ -8,6 +8,8 @@ from .turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from .all_player_turn_rule_model import ResolvedAllPlayerTurnRule, ResolvedTurnLandManaTrigger
 
 from dataclasses import dataclass, replace
+from threading import local
+from types import MemberDescriptorType, MethodDescriptorType
 from typing import Any, Mapping, Protocol, Sequence
 
 from .continuous_effects import (
@@ -48,6 +50,34 @@ from .source_continuity import SourceContinuitySnapshot
 from .source_tap_effect import RUNTIME_SOURCE_CONTINUITY_FIELD, SOURCE_TAP_EFFECT_FIELD
 from .source_untap_rule_model import ResolvedSourceUntapRestraint
 from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
+
+from .native_rules import native as _quorune_rules_native
+from .native_rules import same_ordered_objects
+
+_locked_effect_reads = local()
+_LOCKED_EFFECT_INDEX = getattr(_quorune_rules_native, "LockedEffects", None)
+_LOCKED_EFFECT_METHODS = vars(_LOCKED_EFFECT_INDEX) if type(_LOCKED_EFFECT_INDEX) is type else {}
+_LOCKED_EFFECT_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup")
+_LOCKED_EFFECT_STOCK_LOOKUP = _LOCKED_EFFECT_METHODS.get("lookup_with_stock_duration_slots")
+_LOCKED_EFFECT_STOCK_READ = (type(_LOCKED_EFFECT_LOOKUP) is MethodDescriptorType
+                             and type(_LOCKED_EFFECT_STOCK_LOOKUP) is MethodDescriptorType)
+
+
+def _effect_duration_slots():
+    model = ContinuousEffect
+    if type(model) is not type:
+        return None
+    fields = vars(model)
+    names = ("duration_source", "attachment_duration")
+    members = tuple(fields.get(name) for name in names)
+    if all(type(member) is MemberDescriptorType
+           and member.__objclass__ is model and member.__name__ == name
+           for name, member in zip(names, members)):
+        return members
+    return None
+
+
+_EFFECT_DURATION_SLOTS = _effect_duration_slots()
 
 
 class ContinuousEffectStateError(ValueError):
@@ -779,11 +809,47 @@ def create_resolution_declaration_rule_effect(
     return committed
 
 
-def active_resolution_effects(
-    state: Any, card: Any
-) -> tuple[ContinuousEffect, ...]:
-    from .control_effects import characteristic_source_duration_is_current
+def _native_locked_effects(journal, identity, *, copy_only=False):
+    if _quorune_rules_native is None or type(journal) not in (list, tuple):
+        return None
+    cache = getattr(_locked_effect_reads, "cache", None)
+    if cache is None or not same_ordered_objects(journal, cache[0]):
+        effects = tuple(journal)
+        if any(isinstance(effect, ContinuousEffect) and type(effect) is not ContinuousEffect for effect in effects):
+            return None
+        try:
+            index = _quorune_rules_native.LockedEffects([
+                [(lock.object_id, lock.logical_object_id) for lock in effect.locked_objects]
+                if type(effect) is ContinuousEffect else []
+                for effect in effects
+            ])
+        except (TypeError, UnicodeError):
+            return None
+        cache = (effects, index)
+        _locked_effect_reads.cache = cache
+    effects, index = cache
+    if (type(index) is _LOCKED_EFFECT_INDEX
+            and _LOCKED_EFFECT_STOCK_READ and _EFFECT_DURATION_SLOTS is not None
+            and _LOCKED_EFFECT_METHODS.get("lookup") is _LOCKED_EFFECT_LOOKUP
+            and _LOCKED_EFFECT_METHODS.get("lookup_with_stock_duration_slots") is _LOCKED_EFFECT_STOCK_LOOKUP
+            and "__getattribute__" not in _LOCKED_EFFECT_METHODS
+            and "__getattr__" not in _LOCKED_EFFECT_METHODS):
+        projected = _LOCKED_EFFECT_STOCK_LOOKUP(
+            index, effects, identity.object_id, identity.logical_object_id,
+            ContinuousEffect, _EFFECT_DURATION_SLOTS, Layer.COPY if copy_only else None,
+        )
+        if projected is not None:
+            return projected
+    try:
+        return (effects[position] for position in index.lookup(identity.object_id, identity.logical_object_id))
+    except (TypeError, UnicodeError):
+        return None
 
+
+def active_resolution_effects(
+    state: Any, card: Any, *, copy_only: bool = False,
+) -> tuple[ContinuousEffect, ...]:
+    """Read this incarnation's active effects, optionally projecting the copy layer."""
     journal = state.continuous_effects
     if not journal:
         return ()
@@ -791,18 +857,29 @@ def active_resolution_effects(
         object_id=card.object_id,
         logical_object_id=card.logical_object_id,
     )
-    return tuple(
+    candidates = _native_locked_effects(journal, identity, copy_only=copy_only)
+    if type(candidates) is tuple:
+        return candidates
+    if candidates is None:
+        candidates = (
+            effect for effect in journal
+            if isinstance(effect, ContinuousEffect) and identity in effect.locked_objects
+        )
+    from .control_effects import characteristic_source_duration_is_current
+    active = tuple(
         effect
-        for effect in journal
-        if isinstance(effect, ContinuousEffect)
-        and identity in effect.locked_objects
-        and (effect.duration_source is None or effect.layer is Layer.CONTROL
+        for effect in candidates
+        if (effect.duration_source is None or effect.layer is Layer.CONTROL
              or characteristic_source_duration_is_current(
                  state, effect.duration_source, effect.duration_history, effect.duration,
              ))
         and (effect.attachment_duration is None
             or effect.attachment_duration.is_current(state.cards))
     )
+    if copy_only:
+        # A duration callback on any layer can affect this read or raise.
+        return tuple(effect for effect in active if effect.layer == Layer.COPY)
+    return active
 
 
 _PAID_HASTE_ZONES = ("battlefield", "stack")

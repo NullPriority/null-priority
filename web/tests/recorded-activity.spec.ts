@@ -54,7 +54,7 @@ test("recent activity filters authorized events and preserves reduced-motion out
   await action.selectOption("mana");
   await expect(activity).toContainText("2 red mana");
   await turn.selectOption("6");
-  await expect(activity).toContainText("No recent activity matches these filters.");
+  await expect(activity).toContainText("No events match these filters.");
   await seat.selectOption("C");
   await action.selectOption("movement");
   await expect(activity).toContainText(/drew 1 card/i);
@@ -79,8 +79,8 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   let stream: WebSocketRoute | undefined;
   const room: Room = { room_id: roomId, owner_guest_id: guestId, game_id: gameId, status: "active", spectator: false,
     format_profile: "commander_duel", seat_count: 2, seats: [] };
-  const revealed = { id: "event-3-card-0", n: "Ash Barrens", t: "Land" };
-  const discarded = { id: "event-4-card-0", n: "Ash Barrens", t: "Land" };
+  const revealed = { id: "event-3-card-0", n: "Ash Barrens", t: "Land", cid: "01234567" };
+  const discarded = { id: "event-4-card-0", n: "Ash Barrens", t: "Land", cid: "01234567" };
   const cause = { id: "event-4-card-1", n: "Wit's End", t: "Sorcery" };
   const events = [
     { id: 1, c: "turn.begin", a: "B", s: "Turn 1 began for B.", pub: true },
@@ -132,6 +132,10 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
       default: return route.fulfill({ status: 404, body: "Fixture route unavailable." });
     }
   });
+  await page.route("**/api/v1/cards/01234567/image?**", (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="672" height="936"><rect width="672" height="936" fill="green"/></svg>',
+  }));
   await page.routeWebSocket(`**/api/v1/games/${gameId}/stream`, (socket) => {
     stream = socket;
     publish(1, []);
@@ -163,6 +167,13 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   await fullFilters.click();
   await expect(full.getByRole("combobox", { name: "Seat" })).toHaveValue("B");
   await expect(activity).toContainText(/drew 1 card/i);
+  await activity.getByRole("button", { name: "Ash Barrens", exact: true }).first().hover();
+  const hoverImage = full.locator(".activity-log-card-image");
+  await expect(hoverImage).toBeVisible();
+  await expect(hoverImage).toHaveAttribute("src", /size=large/);
+  await expect(page.locator(".table-card-viewer")).toContainText("Ash Barrens");
+  await full.getByRole("heading", { name: "Complete game log" }).hover();
+  await expect(hoverImage).toHaveCount(0);
 
   publish(2, [card]);
   const stack = full.getByTestId("stack-panel");

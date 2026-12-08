@@ -620,24 +620,5 @@ HANDLERS = {
 }
 
 
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(f"Unsupported owned effect {operation!r}")
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
-
 
 __all__ = ["HANDLERS", "OPERATIONS", "apply_effect"]

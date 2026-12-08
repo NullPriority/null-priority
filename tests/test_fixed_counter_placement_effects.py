@@ -41,6 +41,7 @@ from quorune.semantic_runtime.counter_placement_handlers import (
     FixedCounterPlacementHandler,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from quorune.turn_step_owner import TURN_STEPS
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
@@ -51,6 +52,23 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 def focused_card_database(directory: str) -> CardDatabase:
     database = Path(directory) / "fixed-counter-placement.sqlite3"
+    from scripts.compact_ci_dependencies import read_card_fixture
+
+    document = read_card_fixture(ROOT / "tests/fixtures/bound-effect-program-cards.json")
+    body = next(row for row in document["cards"] if row["name"] == "Generic Bound Body")
+    variants = []
+    for index, excluded in enumerate((False, True), start=1):
+        variants.append({**body, "oracle_id": f"00000000-0000-4000-8000-00000001173{index}",
+                         "name": "Leaf Ledger" if not excluded else "Haze Ledger",
+                         "layout": "normal", "mana_cost": "{2}{U}", "cmc": 3, "power": None, "toughness": None, "colors": ["U"], "color_identity": ["U"],
+                         "type_line": "Legendary Planeswalker — Ledger", "loyalty": "3", "keywords": [],
+                         "oracle_text": "At the beginning of your end step, put a +1/+1 counter on each creature you control "
+                                        f"and a loyalty counter on each {'other ' if excluded else ''}planeswalker you control."})
+    variants.append({**variants[0], "oracle_id": "00000000-0000-4000-8000-000000011733",
+                     "name": "Dock Ledger", "oracle_text": ""})
+    variants.append(body)
+    witness = database.parent / "paired-planeswalker-witness.json"
+    witness.write_text(json.dumps({**document, "cards": variants, "rulings": []}), encoding="utf-8")
     build_fixture_database(
         [
             ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
@@ -59,6 +77,7 @@ def focused_card_database(directory: str) -> CardDatabase:
             / "tests"
             / "fixtures"
             / "typed-counter-activation-tails.json",
+            witness,
         ],
         database,
     )
@@ -565,6 +584,33 @@ class FixedCounterPlacementCompilerTests(unittest.TestCase):
         )
 
 
+    def test_paired_plane_versions_have_disjoint_capability_and_closed_shape(self):
+        from quorune.counter_placement_sets import (
+            PAIRED_ALL_PLANESWALKERS_CAPABILITY, PAIRED_PLANESWALKER_LOYALTY_CAPABILITY,
+            PAIRED_PLANESWALKER_LOYALTY_FIELD, paired_planeswalker_loyalty_dependencies,
+        )
+        for name, version, required in (("Leaf Ledger", 2, PAIRED_ALL_PLANESWALKERS_CAPABILITY),
+                                        ("Haze Ledger", 1, PAIRED_PLANESWALKER_LOYALTY_CAPABILITY)):
+            row = self.db.lookup(name, fuzzy=False)
+            compiled = compile_oracle_card(row, capability_registry=self.capabilities, capability_profile="commander_review")
+            self.assertEqual("exact", compiled.status, compiled.material_residuals)
+            node, = compiled.faces[0].nodes
+            stored, = node.effects
+            self.assertEqual(version, stored[PAIRED_PLANESWALKER_LOYALTY_FIELD])
+            self.assertIn(required, node.capability_dependencies)
+            with self.assertRaises(ValueError):
+                paired_planeswalker_loyalty_dependencies({**stored, PAIRED_PLANESWALKER_LOYALTY_FIELD: True})
+        raw = json.loads(REGISTRY_PATH.read_bytes())
+        capability = next(item for item in raw["capabilities"] if item["id"] == PAIRED_ALL_PLANESWALKERS_CAPABILITY)
+        capability.update(status="blocked", blockers=["Withdraw all-planeswalker member scope"])
+        scoped_registry = CapabilityRegistry(raw)
+        scoped_registry.mark_evidence_verified(self.capabilities.evidence_fingerprint)
+        for name, expected in (("Leaf Ledger", False), ("Haze Ledger", True)):
+            result = compile_oracle_card(self.db.lookup(name), capability_registry=scoped_registry,
+                                         capability_profile="commander_review")
+            self.assertEqual(expected, result.status == "exact")
+
+
 class FixedCounterPlacementRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -618,11 +664,11 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         return card
 
     @staticmethod
-    def prepare_priority(session, *, seat: str = "A") -> None:
+    def prepare_priority(session, *, seat: str = "A", phase: str = "precombat_main") -> None:
         engine = session.engine
         engine.state.active_player = seat
         engine.state.started = True
-        engine.state.phase = "precombat_main"
+        engine.state.phase = phase
         engine.state.step = "main"
         engine.state.stack.clear()
         engine.state.priority_passes = []
@@ -1062,6 +1108,62 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             ("payable", None),
             session.engine._ability_availability("A", source, ability),
         )
+
+
+    def test_paired_counter_batch_includes_eligible_source_only_in_its_version(self):
+        for included in (False, True):
+            with self.subTest(included=included):
+                self._assert_paired_counter_version(included)
+
+    def _assert_paired_counter_version(self, included):
+        game = self.session(117301 + included, players=4)
+        host = game.engine
+        source = self.add_permanent(host, seat="A", name="Leaf Ledger" if included else "Haze Ledger", ref="paired-source")
+        allied = self.add_permanent(host, seat="A", name="Dock Ledger", ref="paired-own-walker")
+        foreign = self.add_permanent(host, seat="B", name="Dock Ledger", ref="paired-opponent-walker")
+        creature = self.add_permanent(host, seat="A", name="Generic Bound Body", ref="paired-own-creature")
+        for walker in (source, allied, foreign):
+            walker.counters["loyalty"] = 3
+        register_generated_programs(self.db, host.semantics, (self.db.lookup(source.printed_name),),
+            trust_level="provisional", capability_registry=self.capabilities,
+            capability_profile=game.state.config.review_profile, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True)
+        # No other fixed-pair trigger is registered. The current source uses
+        # the canonical priority and public end-step transition below.
+        game.state.phase_index = TURN_STEPS.index(("postcombat_main", "main"))
+        self.prepare_priority(game, phase="postcombat_main")
+        game.initial_checkpoint = checkpoint_envelope(game.state)
+        game.commands.clear()
+        game.decisions.clear()
+        self.pass_until(game, lambda: bool(game.state.stack))
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, []), (trigger.source_object_id, trigger.targets))
+        self.pass_until(game, lambda: not game.state.stack)
+        self.assertEqual(3 + included, game.state.cards[source.object_id].counters["loyalty"],
+                         "Eligible source received the wrong loyalty count")
+        self.assertEqual(4, game.state.cards[allied.object_id].counters["loyalty"])
+        self.assertEqual(3, game.state.cards[foreign.object_id].counters["loyalty"])
+        self.assertEqual(1, game.state.cards[creature.object_id].counters["+1/+1"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paired-counter-batch"
+            game.save(path)
+            replay = replay_record(path, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+    def test_inclusive_paired_counter_source_exclusion_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self._assert_paired_counter_version(True)
+        original = native.counter_pair_source_exclusion
+
+        def exclude_source_in_both_versions(include, on_battlefield, same_incarnation):
+            return original(False, on_battlefield, same_incarnation)
+
+        with patch.object(native, "counter_pair_source_exclusion", side_effect=exclude_source_in_both_versions):
+            with self.assertRaisesRegex(AssertionError, "Eligible source received the wrong loyalty count"):
+                self._assert_paired_counter_version(True)
+
 
 if __name__ == "__main__":
     unittest.main()

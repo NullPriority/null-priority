@@ -19,7 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders
 from server.spectator_admission import initialize_spectator_admission
 from server.store import ServerStore
-from server.table_emotes import _TableEmotes, register_table_emote_routes
+from server.table_emotes import CodexTableTalk, _TableEmotes, register_table_emote_routes
 
 
 CSRF = {"X-CSRF-Token": "emote-csrf"}
@@ -34,7 +34,7 @@ class _ActorProbe:
         self.dropped = []
         self.before_return = None
 
-    async def observe(self, principal, *, cursor_key, include_lifecycle):
+    async def observe(self, principal, *, cursor_key, include_lifecycle, full=False):
         self.observations.append((principal, cursor_key, include_lifecycle))
         if self.before_return is not None:
             self.before_return()
@@ -42,6 +42,7 @@ class _ActorProbe:
             "packet": {
                 "principal": "spectator" if principal in self.defeated else principal,
                 "private": "fixture-private-actor-state",
+                "state": {"players": {seat: {"in": 1} for seat in "ABCD"}},
             },
             "lifecycle": {"status": self.status},
         }
@@ -137,6 +138,44 @@ class TableEmoteTests(unittest.TestCase):
             self.assertNotIn("fixture-private-actor-state", sent.text)
         self.assertEqual(["pilot:D", "pilot:A"], [principal for principal, _, _ in self.probe.observations])
         self.assertEqual([cursor for _, cursor, _ in self.probe.observations], self.probe.dropped)
+
+    def test_table_talk_accepts_only_humans_and_routes_advice_to_the_addressed_bot(self):
+        host, player, codex, fourth, spectator = (self.guest() for _ in range(5))
+        game_id = "5" * 32
+        room = self.game(game_id, host, other_seats=(player, codex, fourth), observers=(spectator,))
+        with self.store._connection(write=True) as connection:
+            connection.execute(
+                """INSERT INTO room_codex_seats(room_id, seat, model, reasoning_effort, ultrafast, call_limit, instructions)
+                   VALUES (?, 'C', 'fixture', 'medium', 0, 10, '')""",
+                (room,),
+            )
+        app = self.app()
+        notes = CodexTableTalk(clock=lambda: self.now)
+        app.state.runtime.codex_lobby = SimpleNamespace(provider=object(), table_talk=notes)
+
+        async def actor(_game_id):
+            return self.probe
+
+        app.state.runtime.actor = actor
+        url = f"/api/v1/games/{game_id}/table-talk"
+        message = {"target": "C", "message": "Check the two permanents before attacking."}
+        with TestClient(app) as client:
+            self.assertEqual(403, client.get(url, headers=self.auth(spectator)).status_code)
+            self.assertEqual(403, client.post(url, headers=self.auth(spectator), json=message).status_code)
+            self.assertEqual(403, client.post(url, headers=self.auth(codex), json=message).status_code)
+            self.assertEqual(422, client.post(url, headers=self.auth(player), json={**message, "target": "A"}).status_code)
+            self.assertEqual(422, client.post(url, headers=self.auth(player), json={**message, "message": "  "}).status_code)
+            sent = client.post(url, headers=self.auth(player), json=message)
+            self.assertEqual(201, sent.status_code, sent.text)
+            note = sent.json()["message"]
+            self.assertEqual({"id": note["id"], "from_seat": "B", "to_seat": "C", "message": message["message"]}, note)
+            self.assertEqual({"targets": ["C"], "messages": [note]}, client.get(url, headers=self.auth(host)).json())
+            self.assertEqual(429, client.post(url, headers=self.auth(player), json=message).status_code)
+            self.assertEqual([note], notes.visible(game_id, target="C"))
+            self.assertEqual([], notes.visible(game_id, target="B"))
+            self.assertEqual([], notes.visible("6" * 32, target="C"))
+            self.now += 601
+            self.assertEqual([], notes.visible(game_id, target="C"))
 
     def test_live_observer_cannot_send_and_delayed_observer_never_reads_the_sidecar(self):
         host, pilot, live, delayed = (self.guest() for _ in range(4))

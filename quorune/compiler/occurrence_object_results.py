@@ -39,7 +39,16 @@ def occurrence_power_damage_body(body):
 
 
 def occurrence_power_damage_result(binding, body):
+    from _quorune_rules_native import native_equipped_attacker_damage_text
+    from ..rules.event_damage_sources import (
+        EQUIPPED_ATTACK_POWER_CONDITION, EQUIPPED_ATTACK_POWER_RESULT, equipped_attack_power_effect,
+    )
     from ..rules.creature_power_damage_capability_shapes import occurrence_power_damage_event_is_closed
+
+    if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "equipped_creature_attacks", "battlefield")
+            and binding.event_condition == EQUIPPED_ATTACK_POWER_CONDITION
+            and binding.body == body and native_equipped_attacker_damage_text(body)):
+        return (EQUIPPED_ATTACK_POWER_RESULT, (equipped_attack_power_effect(),), None, ("cr-120-damage",)), True
 
     if occurrence_power_damage_event_is_closed(binding.event.value, binding.active_zone):
         compiled = occurrence_power_damage_body(body)

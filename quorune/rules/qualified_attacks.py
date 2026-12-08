@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from types import SimpleNamespace
 
+from ..native_rules import native
 from ..object_query import exact_numeric_characteristic
 from ..qualified_attack_model import (
     ATTACK_FACT_PREFIX, ATTACK_FACT_COLLECTIONS, ATTACK_FACT_BOOLEANS, ATTACK_FACT_NUMBERS,
@@ -22,6 +23,50 @@ FIRST_SOURCE_ATTACK_PROGRAM_TEMPLATE = FIRST_SOURCE_ATTACK_BINDING_TEMPLATE.repl
     "fixed-counter-", "fixed-typed-effect-", 1,
 )
 FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY = "condition.history.fixed_public_query"
+
+SOURCE_ATTACK_POWER_STATS_CAPABILITY = "trigger.condition.source_attack_controller_creature_power"
+SOURCE_ATTACK_POWER_STATS_TEMPLATE = "fixed-counter-source-attack-public-power-stat-v1"
+SOURCE_ATTACK_POWER_STATS_DEPENDENCIES = (
+    SOURCE_ATTACK_POWER_STATS_CAPABILITY, "condition.creature.fixed_numeric_exists",
+    "trigger.condition.fixed_public_state", "trigger.event.normalized_public_action", "trigger.placement.apnap",
+    "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+)
+
+
+def source_attack_power_stats_condition(minimum):
+    from ..continuous_conditions import (
+        FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
+    )
+    from ..object_predicate import ObjectQuerySpec
+    from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+
+    predicate = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+        numeric_characteristic=TargetNumericCharacteristicSpec(
+            TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_LEAST, minimum,
+        ))
+    condition = FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS,
+                                             predicate=predicate, schema_version=5)
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy", "value": True,
+         "condition": condition.to_dict()},
+    ]}
+
+
+def _source_attack_power_stats_dependencies(program):
+    from ..continuous_conditions import FixedPublicStateConditionSpec
+
+    condition = thaw_value(program.event_condition)
+    try:
+        condition_leaf = FixedPublicStateConditionSpec.from_dict(condition["all"][1]["condition"])
+        numeric = condition_leaf.predicate.numeric_characteristic
+        closed = condition == source_attack_power_stats_condition(numeric.value)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        closed = False
+    if (not closed or not native.source_attack_power_program_scope(program)
+            or not native.source_attack_power_stat_is_closed(program.effects)):
+        raise ValueError("A source attack power result requires its original occurrence-only condition and fixed self stats")
+    return SOURCE_ATTACK_POWER_STATS_DEPENDENCIES
 
 
 def _first_source_attack_leaf():
@@ -142,6 +187,10 @@ def qualified_attack_runtime_dependencies(program):
     from .attacked_player_life import MOST_LIFE_ATTACK_COVERAGE, MOST_LIFE_ATTACK_BINDING_TEMPLATE
 
     template = getattr(program, "provenance", {}).get("template_id")
+    scoped = SOURCE_ATTACK_POWER_STATS_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1)
+    if (scoped in str(template or "").split("+")
+            or SOURCE_ATTACK_POWER_STATS_CAPABILITY in getattr(program, "capability_dependencies", ())):
+        return _source_attack_power_stats_dependencies(program)
     if (_mentions_first_source_attack(program.event_condition)
             or MOST_LIFE_ATTACK_COVERAGE in getattr(program, "coverage", ()) or template in {
                 FIRST_SOURCE_ATTACK_PROGRAM_TEMPLATE,

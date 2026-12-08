@@ -1,0 +1,732 @@
+//! Closed direct counter vocabulary shared by compilation, binding and target selection.
+
+use pyo3::exceptions::{PyNameError, PyOverflowError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySlice, PyString, PyTuple};
+
+const INSTANT_SORCERY_OR_TRIGGERED: &str = "instant_sorcery_or_triggered_ability";
+const OTHER_ABILITY: &str = "activated or triggered ability you don't control";
+const DESTINATION: &str =
+    r"(Counter target [^.\n]+\.) If (?:that|the) spell is countered this way, ([^.\n]+)\.";
+const NUMERIC: &str =
+    r" with mana value (?P<value>[0-9]+)(?P<comparison> or less| or greater)?\.?$";
+
+#[derive(Clone, Copy)]
+enum Categories {
+    Spell,
+    Ability,
+    Both,
+}
+#[derive(Clone, Copy)]
+enum Filter {
+    Any,
+    Types(&'static [&'static str]),
+    NotCreature,
+    NotFaerie,
+    Colors(&'static [&'static str]),
+    Predicate(&'static str),
+    Colorless,
+    Multicolored,
+}
+#[derive(Clone, Copy)]
+struct Domain {
+    text: &'static str,
+    categories: Categories,
+    filter: Filter,
+}
+use Categories::{Ability, Both, Spell};
+use Filter::{Any, Colorless, Colors, Multicolored, NotCreature, NotFaerie, Predicate, Types};
+
+const DOMAINS: &[Domain] = &[
+    Domain {
+        text: "spell",
+        categories: Spell,
+        filter: Any,
+    },
+    Domain {
+        text: "noncreature spell",
+        categories: Spell,
+        filter: NotCreature,
+    },
+    Domain {
+        text: "non-faerie spell",
+        categories: Spell,
+        filter: NotFaerie,
+    },
+    Domain {
+        text: "creature spell",
+        categories: Spell,
+        filter: Types(&["creature"]),
+    },
+    Domain {
+        text: "creature or planeswalker spell",
+        categories: Spell,
+        filter: Types(&["creature", "planeswalker"]),
+    },
+    Domain {
+        text: "instant or sorcery spell",
+        categories: Spell,
+        filter: Types(&["instant", "sorcery"]),
+    },
+    Domain {
+        text: "sorcery spell",
+        categories: Spell,
+        filter: Types(&["sorcery"]),
+    },
+    Domain {
+        text: "instant spell",
+        categories: Spell,
+        filter: Types(&["instant"]),
+    },
+    Domain {
+        text: "artifact or enchantment spell",
+        categories: Spell,
+        filter: Types(&["artifact", "enchantment"]),
+    },
+    Domain {
+        text: "artifact spell",
+        categories: Spell,
+        filter: Types(&["artifact"]),
+    },
+    Domain {
+        text: "creature or enchantment spell",
+        categories: Spell,
+        filter: Types(&["creature", "enchantment"]),
+    },
+    Domain {
+        text: "artifact or creature spell",
+        categories: Spell,
+        filter: Types(&["artifact", "creature"]),
+    },
+    Domain {
+        text: "artifact, creature, or planeswalker spell",
+        categories: Spell,
+        filter: Types(&["artifact", "creature", "planeswalker"]),
+    },
+    Domain {
+        text: "enchantment, instant, or sorcery spell",
+        categories: Spell,
+        filter: Types(&["enchantment", "instant", "sorcery"]),
+    },
+    Domain {
+        text: "blue spell",
+        categories: Spell,
+        filter: Colors(&["U"]),
+    },
+    Domain {
+        text: "red spell",
+        categories: Spell,
+        filter: Colors(&["R"]),
+    },
+    Domain {
+        text: "green spell",
+        categories: Spell,
+        filter: Colors(&["G"]),
+    },
+    Domain {
+        text: "red or green spell",
+        categories: Spell,
+        filter: Colors(&["R", "G"]),
+    },
+    Domain {
+        text: "nonblue spell",
+        categories: Spell,
+        filter: Predicate("nonblue_spell"),
+    },
+    Domain {
+        text: "colorless spell",
+        categories: Spell,
+        filter: Colorless,
+    },
+    Domain {
+        text: "multicolored spell",
+        categories: Spell,
+        filter: Multicolored,
+    },
+    Domain {
+        text: "activated ability",
+        categories: Ability,
+        filter: Predicate("activated_ability"),
+    },
+    Domain {
+        text: "triggered ability",
+        categories: Ability,
+        filter: Predicate("triggered_ability"),
+    },
+    Domain {
+        text: "activated or triggered ability",
+        categories: Ability,
+        filter: Any,
+    },
+    Domain {
+        text: "spell, activated ability, or triggered ability",
+        categories: Both,
+        filter: Any,
+    },
+    Domain {
+        text: "triggered ability or colorless spell",
+        categories: Both,
+        filter: Predicate("triggered_ability_or_colorless_spell"),
+    },
+    Domain {
+        text: "activated ability, triggered ability, or noncreature spell",
+        categories: Both,
+        filter: Predicate("ability_or_noncreature_spell"),
+    },
+    Domain {
+        text: "activated ability, triggered ability, or legendary spell",
+        categories: Both,
+        filter: Predicate("ability_or_legendary_spell"),
+    },
+    Domain {
+        text: "blue instant spell",
+        categories: Spell,
+        filter: Predicate("blue_instant_spell"),
+    },
+    Domain {
+        text: "activated ability from an artifact source",
+        categories: Ability,
+        filter: Predicate("activated_artifact_source"),
+    },
+    Domain {
+        text: "activated or triggered ability from a noncreature source",
+        categories: Ability,
+        filter: Predicate("noncreature_ability_source"),
+    },
+    Domain {
+        text: "instant spell, sorcery spell, or triggered ability",
+        categories: Both,
+        filter: Predicate(INSTANT_SORCERY_OR_TRIGGERED),
+    },
+];
+
+type Object<'py> = Bound<'py, PyAny>;
+type Namespace<'py> = Bound<'py, PyDict>;
+struct Host<'a, 'py>(&'a Namespace<'py>);
+impl<'py> Host<'_, 'py> {
+    fn py(&self) -> Python<'py> {
+        self.0.py()
+    }
+    fn get(&self, name: &str) -> PyResult<Object<'py>> {
+        self.0
+            .get_item(name)?
+            .ok_or_else(|| PyNameError::new_err(format!("name '{name}' is not defined")))
+    }
+    fn regex(
+        &self,
+        method: &str,
+        pattern: &str,
+        text: &Object<'py>,
+    ) -> PyResult<Option<Object<'py>>> {
+        let matched = self.get(method)?.call1((pattern, text, 2))?;
+        Ok((!matched.is_none()).then_some(matched))
+    }
+}
+fn bad(reason: &str) -> PyErr {
+    PyValueError::new_err(reason.to_owned())
+}
+fn option<'py>(item: &Object<'py>, key: &str) -> PyResult<Object<'py>> {
+    item.call_method1("get", (key,))
+}
+fn folded(item: &Object<'_>) -> PyResult<String> {
+    item.call_method0("casefold")?.extract()
+}
+fn exact_int(item: &Object<'_>) -> bool {
+    item.is_exact_instance_of::<PyInt>()
+}
+fn strict_bool(item: &Object<'_>) -> bool {
+    item.is_exact_instance_of::<PyBool>()
+}
+macro_rules! wire { ($py:expr,$($key:literal=>$value:expr),* $(,)?)=>{{let out=PyDict::new($py);$(out.set_item($key,$value)?;)*out}}; }
+
+fn domain_schema<'py>(py: Python<'py>, domain: Domain) -> PyResult<Namespace<'py>> {
+    let categories: &[&str] = match domain.categories {
+        Spell => &["spell"],
+        Ability => &["ability"],
+        Both => &["spell", "ability"],
+    };
+    let schema = wire!(py,"zones"=>PyList::new(py,["stack"])? ,"categories"=>PyList::new(py,categories)? ,"source_exclusion"=>true,"count"=>1);
+    match domain.filter {
+        Any => {}
+        Types(types) => schema.set_item("types_any", PyList::new(py, types)?)?,
+        NotCreature => schema.set_item("types_none", PyList::new(py, ["creature"])?)?,
+        NotFaerie => schema.set_item("subtypes_none", PyList::new(py, ["faerie"])?)?,
+        Colors(colors) => schema.set_item("colors_any", PyList::new(py, colors)?)?,
+        Predicate(predicate) => schema.set_item("predicate", predicate)?,
+        Colorless => schema.set_item("colorless", true)?,
+        Multicolored => schema.set_item("color_count_min", 2)?,
+    }
+    Ok(schema)
+}
+
+#[pyfunction]
+fn native_counter_stack_schemas(py: Python<'_>) -> PyResult<Bound<'_, PyTuple>> {
+    let result = DOMAINS
+        .iter()
+        .map(|domain| domain_schema(py, *domain))
+        .collect::<PyResult<Vec<_>>>()?;
+    PyTuple::new(py, result)
+}
+
+#[pyfunction]
+fn native_direct_counter_schema<'py>(
+    spec: &Object<'py>,
+    resolve_other: &Object<'py>,
+) -> PyResult<Object<'py>> {
+    let text: String = spec.getattr("target")?.getattr("value")?.extract()?;
+    if text == OTHER_ABILITY {
+        return resolve_other.call0();
+    }
+    let domain = DOMAINS
+        .iter()
+        .find(|domain| domain.text == text)
+        .ok_or_else(|| bad("Counter target domain is unsupported"))?;
+    let schema = domain_schema(spec.py(), *domain)?;
+    let numeric = spec.getattr("mana_value_predicate")?;
+    if !numeric.is_none() {
+        schema.set_item(numeric.get_item(0)?, numeric.get_item(1)?)?;
+    }
+    Ok(schema.into_any())
+}
+
+#[pyfunction]
+fn native_validate_direct_counter<'py>(
+    spec: &Object<'py>,
+    target_type: &Object<'py>,
+    destination_fields: &Object<'py>,
+) -> PyResult<()> {
+    let target = spec.getattr("target")?;
+    if !target.is_instance(target_type)? {
+        return Err(bad("Counter target domain is unsupported"));
+    }
+    let value = target.getattr("value")?;
+    let numeric = spec.getattr("mana_value_predicate")?;
+    let destination = spec.getattr("counter_destination")?;
+    let no_mana = spec.getattr("only_if_no_mana_spent")?;
+    let exact_x = spec.getattr("only_if_mana_value_equals_x")?;
+    let more_creatures = spec.getattr("only_if_controller_has_more_creatures")?;
+    let ordinary = value.eq("spell")? && numeric.is_none() && destination.is_none();
+    if !strict_bool(&no_mana) || no_mana.is_truthy()? && !ordinary {
+        return Err(bad(
+            "Zero mana spent is a resolution condition on the ordinary spell counter",
+        ));
+    }
+    if !strict_bool(&exact_x) || exact_x.is_truthy()? && (!ordinary || no_mana.is_truthy()?) {
+        return Err(bad(
+            "Announced X equality is a resolution condition on an ordinary spell counter",
+        ));
+    }
+    if !strict_bool(&more_creatures)
+        || more_creatures.is_truthy()?
+            && (!ordinary || no_mana.is_truthy()? || exact_x.is_truthy()?)
+    {
+        return Err(bad(
+            "Creature-count comparison is a resolution condition on the ordinary spell counter",
+        ));
+    }
+    if !destination.is_none() {
+        destination_fields.call1((&destination,))?;
+        if !spec
+            .getattr("target_schema")?
+            .get_item("categories")?
+            .eq(PyList::new(spec.py(), ["spell"])?)?
+        {
+            return Err(bad("A countered-spell destination requires a spell target"));
+        }
+    }
+    if !numeric.is_none() {
+        if !numeric.is_exact_instance_of::<PyTuple>() || numeric.len()? != 2 {
+            return Err(bad(
+                "Fixed stack mana-value predicate must be an immutable field/value pair",
+            ));
+        }
+        let field: String = numeric.get_item(0)?.extract()?;
+        let amount = numeric.get_item(1)?;
+        if !matches!(
+            field.as_str(),
+            "mana_value" | "mana_value_min" | "mana_value_max"
+        ) || !exact_int(&amount)
+            || amount.lt(0)?
+            || value.contains("ability")?
+        {
+            return Err(bad(
+                "Fixed stack mana value requires one spell target and nonnegative integer bound",
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[pyfunction]
+fn native_counter_template_id<'py>(
+    spec: &Object<'py>,
+    slug: &Object<'py>,
+    suspend: &Object<'py>,
+) -> PyResult<String> {
+    for (field, label) in [
+        (
+            "only_if_no_mana_spent",
+            "counter-target-spell-if-no-mana-spent-v1",
+        ),
+        (
+            "only_if_mana_value_equals_x",
+            "counter-target-spell-if-mana-value-equals-x-v1",
+        ),
+        (
+            "only_if_controller_has_more_creatures",
+            "counter-target-spell-if-controller-has-more-creatures-v1",
+        ),
+    ] {
+        if spec.getattr(field)?.is_truthy()? {
+            return Ok(label.to_owned());
+        }
+    }
+    let target = spec.getattr("target")?.getattr("value")?;
+    let mut name: String = slug.call1((target,))?.extract()?;
+    let numeric = spec.getattr("mana_value_predicate")?;
+    if !numeric.is_none() {
+        let field: String = numeric.get_item(0)?.extract()?;
+        name.push_str(&format!(
+            "-{}-{}",
+            field.replace('_', "-"),
+            numeric.get_item(1)?.str()?.to_str()?
+        ));
+    }
+    let destination = spec.getattr("counter_destination")?;
+    if destination.eq(suspend)? {
+        return Ok("counter-target-spell-exile-suspend-v1".to_owned());
+    }
+    Ok(format!(
+        "counter-target-{name}{}",
+        if destination.is_none() {
+            "-v2"
+        } else {
+            "-destination-v1"
+        }
+    ))
+}
+
+#[pyfunction]
+fn native_counter_effects<'py>(
+    spec: &Object<'py>,
+    namespace: &Namespace<'py>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let host = Host(namespace);
+    let py = host.py();
+    let args = wire!(py,"reference_field"=>"stack");
+    let base = host
+        .get("direct_target_effect")?
+        .call(("counter_stack_target",), Some(&args))?
+        .get_item(0)?;
+    let result = PyDict::new(py);
+    result.call_method1("update", (base,))?;
+    if spec.getattr("only_if_no_mana_spent")?.is_truthy()? {
+        result.set_item(host.get("_no_mana_spent_counter_field")?.call0()?, 1)?;
+    }
+    if spec.getattr("only_if_mana_value_equals_x")?.is_truthy()? {
+        result.set_item(
+            host.get("_announced_x_counter_field")?.call0()?,
+            host.get("CastXAmountSpec")?
+                .call0()?
+                .call_method0("to_dict")?,
+        )?;
+    }
+    if spec
+        .getattr("only_if_controller_has_more_creatures")?
+        .is_truthy()?
+    {
+        result.set_item(host.get("_creature_count_counter_field")?.call0()?, 1)?;
+    }
+    let destination = spec.getattr("counter_destination")?;
+    if !destination.is_none() {
+        result.set_item(host.get("COUNTER_DESTINATION_FIELD")?, destination)?;
+    }
+    PyTuple::new(py, [result])
+}
+
+fn destination_clause<'py>(
+    host: &Host<'_, 'py>,
+    text: &Object<'py>,
+) -> PyResult<(Object<'py>, Option<&'static str>)> {
+    let normalized = text.call_method0("strip")?;
+    let Some(matched) = host.regex("_regex_fullmatch", DESTINATION, &normalized)? else {
+        return Ok((normalized, None));
+    };
+    let text = folded(&matched.get_item(2)?)?.replace('’', "'");
+    let destination = match text.as_str() {
+        "exile it instead of putting it into its owner's graveyard" => "exile",
+        "put it into its owner's hand instead of into that player's graveyard" => "owner_hand",
+        "put it on top of its owner's library instead of into that player's graveyard" => {
+            "library_top"
+        }
+        "put it on the bottom of its owner's library instead of into that player's graveyard" => {
+            "library_bottom"
+        }
+        _ => return Ok((normalized, None)),
+    };
+    Ok((matched.get_item(1)?, Some(destination)))
+}
+
+fn construct<'py>(
+    host: &Host<'_, 'py>,
+    label: &str,
+    args: &Namespace<'py>,
+) -> PyResult<Object<'py>> {
+    let target = host.get("CounterTarget")?.call1((label,))?;
+    host.get("TargetedCounterEffectTemplate")?
+        .call((target,), Some(args))
+}
+
+#[pyfunction]
+fn native_direct_counter_template<'py>(
+    text: &Object<'py>,
+    namespace: &Namespace<'py>,
+) -> PyResult<Option<Object<'py>>> {
+    let host = Host(namespace);
+    let py = host.py();
+    if folded(text)?.contains("gains suspend") {
+        let stripped = host
+            .get("_without_parenthetical_reminder")?
+            .call1((text,))?;
+        let material =
+            PyString::new(py, " ").call_method1("join", (stripped.call_method0("split")?,))?;
+        if folded(&material)?.replace('’', "'")
+            == concat!(
+                "counter target spell. if the spell is countered this way, exile it with three time counters on it ",
+                "instead of putting it into its owner's graveyard. if it doesn't have suspend, it gains suspend."
+            )
+        {
+            return Ok(Some(construct(
+                &host,
+                "spell",
+                &wire!(py,"counter_destination"=>host.get("COUNTER_SUSPEND_DESTINATION")?),
+            )?));
+        }
+    }
+    let stripped = text.call_method0("strip")?;
+    for (pattern, key) in [
+        (
+            r"Counter target spell if no mana was spent to cast it[.]?",
+            "only_if_no_mana_spent",
+        ),
+        (
+            r"Counter target spell if its mana value is X[.]?",
+            "only_if_mana_value_equals_x",
+        ),
+        (
+            r"Counter target spell if you control more creatures than that spell['’]s controller[.]?",
+            "only_if_controller_has_more_creatures",
+        ),
+    ] {
+        if host
+            .regex("_regex_fullmatch", pattern, &stripped)?
+            .is_some()
+        {
+            let args = PyDict::new(py);
+            args.set_item(key, true)?;
+            return Ok(Some(construct(&host, "spell", &args)?));
+        }
+    }
+    let (mut body, destination) = destination_clause(&host, text)?;
+    let mut numeric = None;
+    if let Some(found) = host.regex("_regex_search", NUMERIC, &body)? {
+        let comparison = found.get_item("comparison")?;
+        let comparison = if comparison.is_none() {
+            String::new()
+        } else {
+            folded(&comparison)?
+        };
+        let key = match comparison.as_str() {
+            " or less" => "mana_value_max",
+            " or greater" => "mana_value_min",
+            _ => "mana_value",
+        };
+        let amount = py.get_type::<PyInt>().call1((found.get_item("value")?,))?;
+        numeric = Some(PyTuple::new(
+            py,
+            [PyString::new(py, key).into_any(), amount],
+        )?);
+        let end = found
+            .call_method0("start")?
+            .extract::<isize>()
+            .map_err(|_| PyOverflowError::new_err("Counter source span is too large"))?;
+        body = body
+            .get_item(PySlice::new(py, 0, end, 1))?
+            .call_method1("__add__", (".",))?;
+    }
+    let pattern = format!(
+        r"counter target (?P<target>{})\.?",
+        DOMAINS
+            .iter()
+            .map(|value| value.text)
+            .collect::<Vec<_>>()
+            .join("|")
+    );
+    let Some(found) = host.regex("_regex_fullmatch", &pattern, &body)? else {
+        return Ok(None);
+    };
+    let label = folded(&found.get_item("target")?)?;
+    if (numeric.is_some() || destination.is_some()) && label.contains("ability") {
+        return Ok(None);
+    }
+    Ok(Some(construct(
+        &host,
+        &label,
+        &wire!(py,"mana_value_predicate"=>numeric,"counter_destination"=>destination),
+    )?))
+}
+
+#[pyfunction]
+fn native_other_ability_counter<'py>(
+    text: &Object<'py>,
+    namespace: &Namespace<'py>,
+) -> PyResult<Option<Object<'py>>> {
+    let host = Host(namespace);
+    if host
+        .regex(
+            "_regex_fullmatch",
+            r"counter target activated or triggered ability you don['’]t control[.]?",
+            &text.call_method0("strip")?,
+        )?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some(construct(
+        &host,
+        OTHER_ABILITY,
+        &PyDict::new(host.py()),
+    )?))
+}
+
+fn spell_kind(item: &Object<'_>) -> PyResult<bool> {
+    Ok(item.eq("spell")? || item.eq("spell_copy")?)
+}
+
+#[pyfunction]
+fn native_mixed_stack_counter_matches<'py>(
+    predicate: &str,
+    row: &Object<'py>,
+    types: &Object<'py>,
+    supertypes: &Object<'py>,
+    colors: &Object<'py>,
+    stack_item_type: &Object<'py>,
+    copy_predicate: &str,
+) -> PyResult<Option<bool>> {
+    if predicate != "activated_or_triggered_ability"
+        && predicate != copy_predicate
+        && !matches!(
+            predicate,
+            "triggered_ability_or_colorless_spell"
+                | "ability_or_noncreature_spell"
+                | "ability_or_legendary_spell"
+                | "blue_instant_spell"
+                | INSTANT_SORCERY_OR_TRIGGERED
+        )
+    {
+        return Ok(None);
+    }
+    let item = option(row, "stack_item")?;
+    if !option(row, "zone")?.eq("stack")? || !item.is_instance(stack_item_type)? {
+        return Ok(Some(false));
+    }
+    let kind = item.getattr("kind")?;
+    if predicate == "activated_or_triggered_ability" {
+        return Ok(Some(
+            kind.eq("activated_ability")? || kind.eq("triggered_ability")?,
+        ));
+    }
+    let category = option(row, "category")?;
+    let spell = category.eq("spell")? && spell_kind(&kind)?;
+    let triggered = category.eq("ability")? && kind.eq("triggered_ability")?;
+    let ability = triggered || category.eq("ability")? && kind.eq("activated_ability")?;
+    let accepted = match predicate {
+        "triggered_ability_or_colorless_spell" => triggered || (spell && !colors.is_truthy()?),
+        "ability_or_noncreature_spell" => ability || (spell && !types.contains("creature")?),
+        "ability_or_legendary_spell" => ability || (spell && supertypes.contains("legendary")?),
+        INSTANT_SORCERY_OR_TRIGGERED => {
+            triggered || (spell && (types.contains("instant")? || types.contains("sorcery")?))
+        }
+        value if value == copy_predicate => {
+            ability || (spell && (types.contains("instant")? || types.contains("sorcery")?))
+        }
+        _ => spell && colors.contains("U")? && types.contains("instant")?,
+    };
+    Ok(Some(accepted))
+}
+
+pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_counter_destination_clause, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_stack_counter_schema_closed,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_counter_stack_schemas, module)?)?;
+    module.add_function(wrap_pyfunction!(native_direct_counter_schema, module)?)?;
+    module.add_function(wrap_pyfunction!(native_validate_direct_counter, module)?)?;
+    module.add_function(wrap_pyfunction!(native_counter_template_id, module)?)?;
+    module.add_function(wrap_pyfunction!(native_counter_effects, module)?)?;
+    module.add_function(wrap_pyfunction!(native_direct_counter_template, module)?)?;
+    module.add_function(wrap_pyfunction!(native_other_ability_counter, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_mixed_stack_counter_matches,
+        module
+    )?)?;
+    Ok(())
+}
+
+#[pyfunction]
+fn native_counter_destination_clause<'py>(
+    text: &Object<'py>,
+    namespace: &Namespace<'py>,
+) -> PyResult<(Object<'py>, Option<&'static str>)> {
+    destination_clause(&Host(namespace), text)
+}
+
+#[pyfunction]
+fn native_stack_counter_schema_closed<'py>(
+    target: &Object<'py>,
+    schemas: &Object<'py>,
+) -> PyResult<bool> {
+    let py = target.py();
+    if !target.is_instance(&py.import("collections.abc")?.getattr("Mapping")?)? {
+        return Ok(false);
+    }
+    let schema = PyDict::new(py);
+    schema.call_method1("update", (target,))?;
+    let Some(count) = schema.get_item("count")? else {
+        return Ok(false);
+    };
+    let Some(source) = schema.get_item("source_exclusion")? else {
+        return Ok(false);
+    };
+    if !exact_int(&count) || !count.eq(1)? || !strict_bool(&source) || !source.is_truthy()? {
+        return Ok(false);
+    }
+    let mut numeric = None;
+    for name in ["mana_value", "mana_value_min", "mana_value_max"] {
+        if schema.contains(name)? {
+            if numeric.replace(name).is_some() {
+                return Ok(false);
+            }
+        }
+    }
+    if let Some(name) = numeric {
+        let Some(categories) = schema.get_item("categories")? else {
+            return Ok(false);
+        };
+        if !categories.eq(PyList::new(py, ["spell"])?)? {
+            return Ok(false);
+        }
+        let value = schema.call_method1("pop", (name,))?;
+        if !exact_int(&value) || value.lt(0)? {
+            return Ok(false);
+        }
+    }
+    if let Some(colors) = schema.get_item("color_count_min")?
+        && !exact_int(&colors)
+    {
+        return Ok(false);
+    }
+    schemas.contains(schema)
+}

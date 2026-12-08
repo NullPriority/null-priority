@@ -246,7 +246,7 @@ class TargetRelativePowerDestructionTests(InheritedNativeFixture, unittest.TestC
                 self.replay(game, load=True)
 
     def test_compiler_omission_restores_both_material_target_relative_clauses(self):
-        with patch.object(destruction_templates, "_relative_power_destruction_template", return_value=None):
+        with patch.object(destruction_templates.native.DestructionCompiler, "template", return_value=None):
             for name in ORIGINALS:
                 card = self.db.lookup(name, fuzzy=False)
                 ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)

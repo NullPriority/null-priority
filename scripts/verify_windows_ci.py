@@ -32,13 +32,14 @@ def expected_suites(*, full: bool) -> tuple[str, ...]:
     return ("windows-compat",)
 
 
-def validate_dependencies(needs: Mapping, *, full: bool) -> None:
+def validate_dependencies(needs: Mapping, *, full: bool, package_required: bool | None = None) -> None:
     expected = {
         "plan": "success",
         "windows_compatibility": "skipped" if full else "success",
-        "windows_full": "success" if full else "skipped",
-        "windows_package": "success" if full else "skipped",
+        "windows_package": "success" if (full if package_required is None else package_required) else "skipped",
     }
+    if full or "windows_full" in needs:
+        expected["windows_full"] = "success" if full else "skipped"
     failures = {}
     for name, result in expected.items():
         details = needs.get(name)
@@ -94,6 +95,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Fail-closed Windows CI certification")
     parser.add_argument("--results-dir", required=True)
     parser.add_argument("--full", choices=("true", "false"), required=True)
+    parser.add_argument("--package-required", choices=("true", "false"))
     args = parser.parse_args()
     raw = os.environ.get("CI_WINDOWS_NEEDS_JSON")
     if not raw:
@@ -104,7 +106,8 @@ def main() -> int:
         if not isinstance(needs, dict):
             raise WindowsCertificationError("CI_WINDOWS_NEEDS_JSON must contain an object")
         full = args.full == "true"
-        validate_dependencies(needs, full=full)
+        package_required = None if args.package_required is None else args.package_required == "true"
+        validate_dependencies(needs, full=full, package_required=package_required)
         summary = validate_results(Path(args.results_dir), full=full)
     except (
         json.JSONDecodeError,

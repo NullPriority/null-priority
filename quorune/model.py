@@ -12,10 +12,16 @@ from .composition_storage import PermanentCompositionStorage
 from .dungeon_progress import DungeonJourney
 from .creature_subtypes import canonical_creature_subtype
 from .mandatory_loop_model import MandatoryLinkedLoopWatch
+from .native_rules import native as _native
 from .spell_resolution_name_model import SpellResolutionNameLedger
 from .spell_resolution_name_codec import read_resolution_name_ledger, resolution_name_state_fields
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow, seal_journal_row
-from .transaction_snapshot import SNAPSHOT_ATOMIC_TYPES, copy_transaction_state
+from .transaction_snapshot import (
+    borrow_checkpoint_card_batch,
+    borrow_checkpoint_card_fields,
+    copy_transaction_state,
+    finish_checkpoint_card_rows,
+)
 
 from .library_search_model import (
     COMMITTED_LIBRARY_SEARCH_VERSION,
@@ -191,7 +197,7 @@ PLAYER_COUNTERS_FIELD = "counters"
 
 from .turn_history_model import (
     COMMITTED_OCCURRENCE_HISTORY_KINDS, PUBLIC_MOVEMENT_HISTORY_KINDS,
-    TurnHistoryEventKind, TurnHistoryEvent, TurnHistory,
+    TurnHistoryEventKind, TurnHistoryEvent, TurnHistory, _TURN_HISTORY_EVENT_FIELDS,
 )
 
 
@@ -409,54 +415,17 @@ class CardInstance:
         return self.object_kind == "card_copy"
 
     def to_dict(self, *, copy_payload: bool = True) -> dict[str, Any]:
-        payload = asdict(self) if copy_payload else _card_checkpoint_fields(self)
-        if self.printing is None:
-            payload.pop("printing")
-        else:
-            payload["printing"] = self.printing.to_dict()
-        if self.permanent_composition is None:
-            payload.pop('permanent_composition')
-        else:
-            payload['permanent_composition']=self.permanent_composition.to_dict()
-        if self.source_continuity is None:
-            payload.pop("source_continuity")
-        if self.phasing_record is None:
-            payload.pop("phasing_record")
-        else:
-            payload["phasing_record"] = self.phasing_record.to_dict()
-        if self.commander_designation_id is None:
-            # Preserve byte-for-byte historical checkpoint payloads. The
-            # GameState identity-version marker distinguishes new records.
-            payload.pop("commander_designation_id")
-        if self.commander_zone_choice_logical_id is None:
-            payload.pop("commander_zone_choice_logical_id")
-        if self.monstrous_value is None:
-            # Keep historical Game Record v3 card payloads byte-compatible.
-            payload.pop("monstrous_value")
-        if self.suspected_at is None:
-            payload.pop("suspected_at")
-        if not self.renowned:
-            # Keep historical Game Record v3 card payloads byte-compatible.
-            payload.pop("renowned")
-        if not self.harnessed:
-            payload.pop("harnessed")
-        if self.class_level is None:
-            payload.pop("class_level")
-        if not self.unearthed:
-            payload.pop("unearthed")
-        if not self.regeneration_shields:
-            # Keep checkpoints created before regeneration byte-compatible.
-            payload.pop("regeneration_shields")
-        if not self.acquired_control_timestamp:
-            # Preserve historical records that predate upkeep-relative
-            # control history. New battlefield acquisitions serialize it.
-            payload.pop("acquired_control_timestamp")
-        if not self.transform_count:
-            payload.pop("transform_count")
-        if self.shared_type_doors is None:
-            payload.pop("shared_type_doors")
-        else:
-            payload["shared_type_doors"] = self.shared_type_doors.to_dict()
+        payload = None if copy_payload else borrow_checkpoint_card_fields(
+            self, _CARD_INSTANCE_FIELDS, _CARD_SERIALIZED_FIELDS,
+        )
+        if payload is None:
+            payload = asdict(self)
+        for name, rule in _CARD_WIRE_RULES.items():
+            omit = not getattr(self, name) if rule == _CARD_OMIT_FALSE else getattr(self, name) is None
+            if omit:
+                payload.pop(name)
+            elif rule == _CARD_SERIALIZE:
+                payload[name] = getattr(self, name).to_dict()
         return payload
 
     @classmethod
@@ -480,24 +449,90 @@ class CardInstance:
 
 
 _CARD_INSTANCE_FIELDS = tuple(field.name for field in fields(CardInstance))
-_CARD_SERIALIZED_FIELDS = frozenset(("printing", "permanent_composition", "shared_type_doors", "phasing_record"))
+
+# These exceptions retain Game Record v3 wire omissions. Keep their observation
+# order for the explicit serializers and custom getters on the Python path.
+_CARD_OMIT_NONE = 1
+_CARD_OMIT_FALSE = 2
+_CARD_SERIALIZE = 3
+_CARD_WIRE_RULES = {
+    "printing": _CARD_SERIALIZE,
+    "permanent_composition": _CARD_SERIALIZE,
+    "source_continuity": _CARD_OMIT_NONE,
+    "phasing_record": _CARD_SERIALIZE,
+    "commander_designation_id": _CARD_OMIT_NONE,
+    "commander_zone_choice_logical_id": _CARD_OMIT_NONE,
+    "monstrous_value": _CARD_OMIT_NONE,
+    "suspected_at": _CARD_OMIT_NONE,
+    "renowned": _CARD_OMIT_FALSE,
+    "harnessed": _CARD_OMIT_FALSE,
+    "class_level": _CARD_OMIT_NONE,
+    "unearthed": _CARD_OMIT_FALSE,
+    "regeneration_shields": _CARD_OMIT_FALSE,
+    "acquired_control_timestamp": _CARD_OMIT_FALSE,
+    "transform_count": _CARD_OMIT_FALSE,
+    "shared_type_doors": _CARD_SERIALIZE,
+}
+_CARD_SERIALIZED_FIELDS = frozenset(name for name, rule in _CARD_WIRE_RULES.items() if rule == _CARD_SERIALIZE)
+_CARD_MEMBERS = vars(CardInstance)
+_CARD_MRO = CardInstance.__mro__
+_CARD_CHECKPOINT_LAYOUT = tuple(
+    (name, _CARD_MEMBERS[name], _CARD_WIRE_RULES.get(name, 0))
+    for name in _CARD_INSTANCE_FIELDS
+)
+_CARD_TO_DICT = CardInstance.to_dict
+_CARD_TO_DICT_CODE = _CARD_TO_DICT.__code__
+_CARD_BORROW = borrow_checkpoint_card_fields
+_CARD_BORROW_CODE = _CARD_BORROW.__code__
 
 
-def _card_checkpoint_fields(card: CardInstance) -> dict[str, Any]:
-    """Borrow plain fields for a synchronous hash or checkpoint encode."""
-    payload = {name: getattr(card, name) for name in _CARD_INSTANCE_FIELDS}
-    for name, value in payload.items():
-        if name in _CARD_SERIALIZED_FIELDS or type(value) in SNAPSHOT_ATOMIC_TYPES:
-            continue
-        if type(value) is list and all(type(item) in SNAPSHOT_ATOMIC_TYPES for item in value):
-            continue
-        if type(value) is dict and all(
-            type(key) in SNAPSHOT_ATOMIC_TYPES and type(item) in SNAPSHOT_ATOMIC_TYPES
-            for key, item in value.items()
-        ):
-            continue
-        return asdict(card)
-    return payload
+def _checkpoint_card_rows(cards, copy_payload):
+    batch = None
+    if (
+        copy_payload is False
+        and type(cards) is dict
+        and CardInstance.__mro__ is _CARD_MRO
+        and "__getattribute__" not in _CARD_MEMBERS
+        and "__getattr__" not in _CARD_MEMBERS
+        and _CARD_MEMBERS.get("to_dict") is _CARD_TO_DICT
+        and _CARD_TO_DICT.__code__ is _CARD_TO_DICT_CODE
+        and borrow_checkpoint_card_fields is _CARD_BORROW
+        and _CARD_BORROW.__code__ is _CARD_BORROW_CODE
+    ):
+        batch = borrow_checkpoint_card_batch(cards, CardInstance, _CARD_MEMBERS, _CARD_CHECKPOINT_LAYOUT)
+    return finish_checkpoint_card_rows(cards, CardInstance, copy_payload, batch)
+
+
+_NATIVE_PLAYER_CHECKPOINT = getattr(_native, "copy_player_checkpoint_fields", None)
+_STANDARD_DTO_ASDICT = asdict
+_STANDARD_DTO_ASDICT_CODE = asdict.__code__
+_DTO_ASDICT_GLOBALS = asdict.__globals__
+_STANDARD_DTO_ASDICT_INNER = _DTO_ASDICT_GLOBALS.get("_asdict_inner")
+_STANDARD_DTO_ASDICT_INNER_CODE = getattr(_STANDARD_DTO_ASDICT_INNER, "__code__", None)
+
+
+def _checkpoint_dto_layout(model):
+    members = vars(model)
+    return (
+        model.__mro__, members, model.__dataclass_fields__,
+        tuple((entry.name, entry, members[entry.name], False) for entry in fields(model)),
+    )
+
+
+def _copy_checkpoint_dto(value, layout, nested=None):
+    if (
+        _NATIVE_PLAYER_CHECKPOINT is None
+        or asdict is not _STANDARD_DTO_ASDICT
+        or asdict.__code__ is not _STANDARD_DTO_ASDICT_CODE
+        or asdict.__kwdefaults__ is None
+        or asdict.__kwdefaults__.get("dict_factory") is not dict
+        or _DTO_ASDICT_GLOBALS.get("fields") is not fields
+        or _DTO_ASDICT_GLOBALS.get("_asdict_inner") is not _STANDARD_DTO_ASDICT_INNER
+        or _STANDARD_DTO_ASDICT_INNER_CODE is None
+        or _STANDARD_DTO_ASDICT_INNER.__code__ is not _STANDARD_DTO_ASDICT_INNER_CODE
+    ):
+        return None
+    return _NATIVE_PLAYER_CHECKPOINT(value, layout, nested)
 
 
 @dataclass(slots=True)
@@ -526,6 +561,10 @@ class YieldPolicy:
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        if type(self) is YieldPolicy:
+            payload = _copy_checkpoint_dto(self, _YIELD_POLICY_LAYOUT)
+            if payload is not None:
+                return payload
         return asdict(self)
 
     @classmethod
@@ -617,8 +656,16 @@ class PlayerState:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        payload = asdict(self)
-        payload["yield_policy"] = self.yield_policy.to_dict()
+        payload = None
+        if (
+            type(self) is PlayerState
+            and _YIELD_POLICY_LAYOUT[1].get("to_dict") is _YIELD_POLICY_TO_DICT
+            and _YIELD_POLICY_TO_DICT.__code__ is _YIELD_POLICY_TO_DICT_CODE
+        ):
+            payload = _copy_checkpoint_dto(self, _PLAYER_CHECKPOINT_LAYOUT, _PLAYER_NESTED_LAYOUTS)
+        if payload is None:
+            payload = asdict(self)
+            payload["yield_policy"] = self.yield_policy.to_dict()
         if not self.counters:
             # Preserve historical Game Record v3 checkpoint payloads until a
             # represented non-legacy player counter actually exists.
@@ -643,6 +690,13 @@ class PlayerState:
         if "dungeon_journey" in payload:
             payload["dungeon_journey"] = DungeonJourney.from_dict(payload["dungeon_journey"])
         return cls(**payload)
+
+
+_YIELD_POLICY_LAYOUT = _checkpoint_dto_layout(YieldPolicy)
+_YIELD_POLICY_TO_DICT = YieldPolicy.to_dict
+_YIELD_POLICY_TO_DICT_CODE = _YIELD_POLICY_TO_DICT.__code__
+_PLAYER_CHECKPOINT_LAYOUT = _checkpoint_dto_layout(PlayerState)
+_PLAYER_NESTED_LAYOUTS = (_YIELD_POLICY_LAYOUT, _checkpoint_dto_layout(DungeonJourney))
 
 
 @dataclass(slots=True)
@@ -964,7 +1018,6 @@ class Event:
 
 
 _EVENT_FIELDS = tuple(entry.name for entry in fields(Event))
-_TURN_HISTORY_EVENT_FIELDS = tuple(entry.name for entry in fields(TurnHistoryEvent))
 
 
 class FinalizedEvent(Event):
@@ -1016,55 +1069,10 @@ class EventJournal(SealedJournal):
         return result
 
 
-def _immutable_turn_history_fact(event: TurnHistoryEvent) -> bool:
-    if type(event) is not TurnHistoryEvent:
-        return False
-    for name in _TURN_HISTORY_EVENT_FIELDS:
-        value = getattr(event, name)
-        if type(value) in SNAPSHOT_ATOMIC_TYPES:
-            continue
-        if type(value) is not tuple or any(type(item) is not str for item in value):
-            return False
-    return True
-
-
-def _copy_transaction_journal(value: Any, memo: dict[int, Any]) -> Any:
-    """Copy common record journal types without general object reconstruction."""
-    kind = type(value)
-    if kind in SNAPSHOT_ATOMIC_TYPES:
-        return value
-    identity = id(value)
-    if identity in memo:
-        return memo[identity]
-    if kind in (SealedJournalRow, FinalizedEvent):
-        memo[identity] = value
-        return value
-    if kind in (OpportunityJournal, EventJournal) and value.shareable:
-        journal = value.snapshot()
-        memo[identity] = journal
-        return journal
-    if kind is list:
-        items: list[Any] = []
-        memo[identity] = items
-        for item in value:
-            items.append(item if type(item) in SNAPSHOT_ATOMIC_TYPES else _copy_transaction_journal(item, memo))
-        return items
-    if kind is dict and all(type(key) is str for key in value):
-        row: dict[str, Any] = {}
-        memo[identity] = row
-        for key, item in value.items():
-            row[key] = item if type(item) in SNAPSHOT_ATOMIC_TYPES else _copy_transaction_journal(item, memo)
-        return row
-    if kind is Event:
-        event = object.__new__(Event)
-        memo[identity] = event
-        for name in _EVENT_FIELDS:
-            item = getattr(value, name)
-            if type(item) not in SNAPSHOT_ATOMIC_TYPES:
-                item = _copy_transaction_journal(item, memo)
-            setattr(event, name, item)
-        return event
-    return copy.deepcopy(value, memo)
+_TRANSACTION_JOURNAL_TYPES = (
+    SealedJournalRow, FinalizedEvent, OpportunityJournal, EventJournal, Event, TurnHistoryEvent,
+    _EVENT_FIELDS, _TURN_HISTORY_EVENT_FIELDS, object.__setattr__,
+)
 
 
 @dataclass(slots=True)
@@ -1094,6 +1102,8 @@ class GameConfig:
     trace_level: str = "standard"
     priority_special_actions_version: int | None = 1
     identical_trigger_order_version: int | None = 1
+    token_attack_history_version: int | None = 1
+    connive_occurrence_type_version: int | None = 1
 
     def effective_profile(self, player_count: int) -> str:
         if self.profile != "auto":
@@ -1118,7 +1128,8 @@ class GameConfig:
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
-        for field_name in ("priority_special_actions_version", "identical_trigger_order_version"):
+        for field_name in ("priority_special_actions_version", "identical_trigger_order_version",
+                           "token_attack_history_version", "connive_occurrence_type_version"):
             if result[field_name] is None:
                 result.pop(field_name)
         return result
@@ -1128,6 +1139,8 @@ class GameConfig:
         version_errors = {
             "priority_special_actions_version": "Unsupported priority special actions version",
             "identical_trigger_order_version": "Unsupported identical trigger order version",
+            "token_attack_history_version": "Unsupported token attack history version",
+            "connive_occurrence_type_version": "Unsupported Connive occurrence type version",
         }
         for field_name, error in version_errors.items():
             if field_name in data and (type(data[field_name]) is not int or data[field_name] != 1):
@@ -1485,17 +1498,7 @@ class GameState:
             yield self._copy_transaction_state(memo)
 
     def _copy_transaction_state(self, memo: dict[int, Any]) -> GameState:
-        if self.turn_history is not None:
-            # Fact payloads that are deeply immutable can be shared. The
-            # mutable history list and any noncanonical facts still detach.
-            memo.update(
-                (id(event), event)
-                for event in self.turn_history.events
-                if _immutable_turn_history_fact(event)
-            )
-        _copy_transaction_journal(self.events, memo)
-        _copy_transaction_journal(self.action_opportunities, memo)
-        return copy_transaction_state(self, memo, GameState, CardInstance)
+        return copy_transaction_state(self, memo, GameState, CardInstance, _TRANSACTION_JOURNAL_TYPES)
 
     def _serialized_journal_and_decision(self, include_ephemeral: bool, copy_journal_context: bool) -> dict[str, Any]:
         return {
@@ -1546,11 +1549,7 @@ class GameState:
             "game_id": self.game_id,
             "config": self.config.to_dict(),
             "players": {seat: player.to_dict() for seat, player in self.players.items()},
-            "cards": {
-                object_id: card.to_dict(copy_payload=copy_journal_context)
-                if type(card) is CardInstance else card.to_dict()
-                for object_id, card in self.cards.items()
-            },
+            "cards": _checkpoint_card_rows(self.cards, copy_journal_context),
             **({"tap_state_event_version": self.tap_state_event_version} if self.tap_state_event_version is not None else {}),
             **land_mana_tap_event_fields(self.land_mana_tap_event_version),
             **({"soulbond_pairs": [pair.to_dict() for pair in canonical_pair_book(self.soulbond_pairs)]}

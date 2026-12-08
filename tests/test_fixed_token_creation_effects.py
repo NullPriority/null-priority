@@ -2692,21 +2692,28 @@ class PaidEntrantArtifactCopyTests(InheritedNativeFixture, unittest.TestCase):
 
 class TokenCopyRecipeModelTests(unittest.TestCase):
     def test_copy_exception_mutation_cannot_discard_fixed_stats(self):
-        import inspect
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
         from quorune import token_copy_recipes as owner
-        source = inspect.getsource(owner.apply_copy_exception)
-        expression = 'result["power"], result["toughness"] = str(exception.power), str(exception.toughness)'
-        self.assertEqual(1, source.count(expression))
-        namespace = dict(vars(owner))
-        exec(source.replace(expression, 'result["power"], result["toughness"] = "99", "99"'), namespace)
-        fixture = {"type_line":"Creature — Elf", "keywords":[], "ability_fragments":[]}
+
+        fixture = {"type_line": "Creature — Elf", "keywords": [], "ability_fragments": []}
         exception = owner.TokenCopyExceptionSpec(power=1, toughness=1)
-        def witness(apply):
-            result = apply(fixture, exception)
+        native_apply = owner.native.TokenCopyExceptions.apply_copy_exception
+
+        def bad_stats(characteristics, rules):
+            result = native_apply(characteristics, rules)
+            result.update(power="99", toughness="99")
+            return result
+
+        def witness():
+            result = owner.apply_copy_exception(fixture, exception)
             self.assertEqual(("1", "1"), (result["power"], result["toughness"]))
-        witness(owner.apply_copy_exception)
-        with self.assertRaises(AssertionError):
-            witness(namespace["apply_copy_exception"])
+
+        witness()
+        broken = SimpleNamespace(TokenCopyExceptions=SimpleNamespace(apply_copy_exception=bad_stats))
+        with patch.object(owner, "native", broken), self.assertRaises(AssertionError):
+            witness()
 
     def test_populate_shared_spell_trigger_and_activation_compiler_closure(self):
         registry = load_default_capability_registry()
@@ -4389,8 +4396,7 @@ class EnchantedCopyReferenceTests(unittest.TestCase):
             with patch("quorune.token_copy_references._snapshot",side_effect=self.snapshot):
                 self.assertEqual(second.logical_object_id,copy_reference_snapshot(host,item,recipe)["logical_object_id"])
         witness()
-        with patch("quorune.token_copy_references.source_attachment_copy_identity",
-                return_value=(first.object_id,first.logical_object_id,"battlefield")):
+        with patch("quorune.attachment_references.resolve_source_attachment", return_value=first):
             with self.assertRaises(AssertionError):witness()
 
 

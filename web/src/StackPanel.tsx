@@ -1,5 +1,5 @@
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import { asList, asRecord, CardTile } from "./CardSurface";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPageControls } from "./CardPages";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -36,6 +36,31 @@ function paidCosts(value: JsonValue | undefined): string[] {
   return result;
 }
 
+const targetZones = { bf: "battlefield", gy: "graveyard", ex: "exile", cmd: "command zone" };
+
+function visibleStackTargetCards(players: JsonValue | undefined): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const [seat, player] of Object.entries(asRecord(players))) {
+    for (const [zone, location] of Object.entries(targetZones)) {
+      const grouped = new Map<string, string[]>();
+      for (const card of asList(asRecord(player)[zone])) {
+        const ref = asRecord(card).id;
+        if (typeof ref !== "string") continue;
+        const name = cardName(card);
+        const copies = grouped.get(name) ?? [];
+        copies.push(ref);
+        grouped.set(name, copies);
+      }
+      for (const [name, refs] of grouped) {
+        refs.forEach((ref, index) => labels.set(ref, `${name} (Seat ${seat}’s ${location}${
+          refs.length > 1 ? `, copy ${index + 1} of ${refs.length}` : ""
+        })`));
+      }
+    }
+  }
+  return labels;
+}
+
 export function StackPanel({ stack, view, labelFor, positions, targets, onFocusItem, onMinimize, onInspect, onOpenInspector,
   selection, traceRef, onTraceItem }: {
   stack: JsonValue[];
@@ -51,6 +76,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
   traceRef?: string;
   onTraceItem?: (ref: string) => void;
 }) {
+  const targetCards = useMemo(() => visibleStackTargetCards(view.state.players), [view.state.players]);
   const rows = useRef(new Map<string, HTMLLIElement>());
   const list = useRef<HTMLOListElement>(null);
   const focusAfterPaging = useRef<{ ref: string; source: string } | null>(null);
@@ -92,7 +118,9 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
       frame = 0;
       if (!viewport.clientHeight) return;
       const style = window.getComputedStyle(viewport);
-      const available = viewport.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
+      // A short last page should not become the packing budget for every page.
+      const cap = style.maxHeight.endsWith("px") ? parseFloat(style.maxHeight) : viewport.clientHeight;
+      const available = cap - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
       const gap = parseFloat(style.rowGap) || 0;
       const starts = [0];
       let used = 0;
@@ -148,7 +176,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
       {index > 0 && ", "}
       {positions.has(ref) ? <button type="button" className="stack-link" data-seat={controllers.get(ref)}
         onClick={() => showItem(ref, reverse ? ref : source)}>{labelFor(ref)}</button>
-        : tableSeat(ref) ? <SeatLabel seat={ref} /> : labelFor(ref)}
+        : tableSeat(ref) ? <SeatLabel seat={ref} /> : targetCards.get(ref) ?? labelFor(ref)}
     </Fragment>);
   }
 
@@ -230,7 +258,9 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
               const name = labelFor(ref);
               return name === "Unavailable object" || name === "?" ? undefined : name;
             })}</strong> : null}
-          {refs.length > 0 && <p className="stack-relationship">Targets {links(refs, id)}</p>}
+          {refs.length > 0 && <p className="stack-relationship stack-announced-targets" data-testid="stack-announced-targets">
+            <strong>{refs.length === 1 ? "Target:" : "Targets:"}</strong>{" "}{links(refs, id)}
+          </p>}
           {sources.length > 0 && <p className="stack-relationship">Targeted by {links(sources, id, true)}</p>}
           {modes.length > 0 && <p>{modes.join(" · ")}</p>}
           {object.x != null && <p>X = {String(object.x)}</p>}

@@ -46,6 +46,14 @@ def enchantment_only_entry_characteristics(characteristics):
     return {**characteristics, "type_line": line}
 
 
+def resolution_entry_type_characteristics(characteristics, setting):
+    from .borg_entry_setting import BorgEntrySetting, characteristics as borg_characteristics
+
+    if isinstance(setting, BorgEntrySetting):
+        return borg_characteristics(characteristics)
+    return enchantment_only_entry_characteristics(characteristics)
+
+
 def with_resolution_entry_enchantment(plan, setting):
     if not isinstance(setting, EntryEnchantmentSetting) or plan.origin != "graveyard" or not plan.card.is_card_object:
         raise ValueError("Only an original physical graveyard card may enter as enchantment only")
@@ -82,7 +90,8 @@ def plan_resolution_entry_characteristics(plan, subtype, enchantment):
         plan = with_resolution_entry_subtype(plan, subtype)
     if enchantment is not None:
         try:
-            plan = with_resolution_entry_enchantment(plan, enchantment)
+            from .borg_entry_setting import BorgEntrySetting,plan_entry as plan_borg_entry
+            plan = plan_borg_entry(plan,enchantment) if isinstance(enchantment,BorgEntrySetting) else with_resolution_entry_enchantment(plan, enchantment)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
     return plan

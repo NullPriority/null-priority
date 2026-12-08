@@ -3,7 +3,9 @@
 from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
+from ..native_rules import native
 from ..target_combat_damage_multiplier_model import (
+    AFFECTED_PLAYER_MULTIPLIER_CAPABILITY, AFFECTED_PLAYER_MULTIPLIER_DEPENDENCIES,
     MULTIPLIER_CAPABILITY, MULTIPLIER_MECHANIC, MULTIPLIER_OPERATION, multiplier_instruction,
     TURN_MULTIPLIER_CAPABILITY, turn_multiplier_instruction,
 )
@@ -82,6 +84,16 @@ def loyalty_damage_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effect_operations
 
     values = (program.effects, program.handlers)
+    if (AFFECTED_PLAYER_MULTIPLIER_CAPABILITY in program.capability_dependencies
+            or any(effect.get("op") == MULTIPLIER_OPERATION and effect.get("schema_version") == 3 for effect in program.effects)):
+        from ..bounded_hand_cast_model import SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
+        from ..replacement.immutable import FrozenMap
+
+        if (not native.damage_multiplier_combat_source_scope(program)
+                or FrozenMap(program.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
+                or not native.damage_multiplier_recipient_is_closed(program.effects[0], MULTIPLIER_OPERATION, False)):
+            raise ValueError("Received damage multiplication needs its original untargeted combat-player occurrence")
+        return AFFECTED_PLAYER_MULTIPLIER_DEPENDENCIES
     if any(effect.get("op") == MULTIPLIER_OPERATION and effect.get("schema_version") == 2
            for effect in program.effects):
         required = turn_combat_multiplier_capabilities(

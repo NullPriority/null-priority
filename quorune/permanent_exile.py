@@ -154,8 +154,15 @@ def exile_permanent(
     actor: str,
     reason: str,
     replacement_selections: Sequence[str | Mapping[str, Any]] = (),
+    triggered_movement_cause=None,
 ) -> PermanentExileResult:
     card = host._resolve_object(actor, object_ref, zones={"battlefield"})
+    if triggered_movement_cause is not None:
+        from .semantic_runtime.triggered_token_movement import denies_triggered_token_move
+        from .zone_trigger_events import ZoneTransitionKind
+
+        if denies_triggered_token_move(host, card, "exile", ZoneTransitionKind.ORDINARY, triggered_movement_cause):
+            return PermanentExileResult(card.object_id, card.ref, card.owner, card.controller, card.zone, card.logical_object_id)
     return commit_permanent_exile(
         host,
         prepare_permanent_exile(

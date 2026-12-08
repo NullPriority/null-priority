@@ -44,6 +44,15 @@ def _apply_require_blocking_this_combat(host,effect,*,actor,operation,reason):
     except (TypeError,ValueError) as exc:raise GameRuleError(str(exc)) from exc
 
 
+def _apply_hybrid_combat_result(host, effect, *, actor, operation, reason):
+    from ..rules.hybrid_combat_payment import apply
+
+    try:
+        return apply(host, effect, actor=actor, reason=reason)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def _apply_chosen_attack_turn(host, effect, *, actor, operation, reason):
     from ..rules.chosen_attack_turn import apply_chosen_attack_turn
 
@@ -238,10 +247,17 @@ def _apply_grant_declaration_restriction_until_end_of_turn(
     return card.ref
 
 
+def _apply_opponent_block_control(host,effect,*,actor,operation,reason):
+    from ..rules.opponent_block_control import apply
+    return apply(host,effect,actor=actor,reason=reason)
+
+
 HANDLERS = {
+    'grant_opponent_block_control_this_turn':_apply_opponent_block_control,
     DETAIN_OPERATION: _apply_locked_action_prohibition,
     DIRECT_PROHIBITION_OPERATION: _apply_locked_action_prohibition,
     'require_blocking_this_combat':_apply_require_blocking_this_combat,
+    'double_power_require_block_this_combat': _apply_hybrid_combat_result,
     "commit_apnap_counter_attack_truce": _apply_counter_attack_truce,
     "schedule_chosen_attack_turn": _apply_chosen_attack_turn,
     "grant_declaration_restriction_until_end_of_turn": (
@@ -249,25 +265,6 @@ HANDLERS = {
     ),
 }
 
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(f"Unsupported owned effect {operation!r}")
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
 
 
 __all__ = ["apply_effect", "HANDLERS", "OPERATIONS"]

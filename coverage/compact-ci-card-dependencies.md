@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "93e7f1b0738e1f197d269eea536b6ae2d001e27a6a83664cfe60f8f274f94198"
+verified: "24a124d154ed6cbf86daeb1068398b166766807829874871483542368f988bc7"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -17,12 +17,12 @@ Overall closure: **closed**.
 
 | Measure | Value |
 | --- | ---: |
-| Fixture files | 1731 |
-| Cards | 9846 |
+| Fixture files | 1732 |
+| Cards | 9848 |
 | Rulings | 35667 |
-| Modules inspected | 2110 |
-| Static requirements | 164867 |
-| Declared dynamic requirements | 14690 |
+| Modules inspected | 2210 |
+| Static requirements | 174012 |
+| Declared dynamic requirements | 15569 |
 | Unresolved dynamic sites | 0 |
 | Missing cards | 0 |
 | Missing deck dependencies | 0 |
@@ -39,18 +39,18 @@ Overall closure: **closed**.
 | counter-continuous-effects | 67 | closed |
 | deterministic-game-regressions | 6 | closed |
 | events-replacement-zone | 89 | closed |
-| functional-01 | 139 | closed |
-| functional-02 | 172 | closed |
-| functional-03 | 277 | closed |
-| functional-04 | 153 | closed |
-| functional-05 | 163 | closed |
-| functional-06 | 174 | closed |
-| functional-07 | 181 | closed |
-| functional-08 | 236 | closed |
-| functional-09 | 142 | closed |
-| functional-10 | 178 | closed |
-| functional-11 | 115 | closed |
-| functional-12 | 146 | closed |
+| functional-01 | 151 | closed |
+| functional-02 | 186 | closed |
+| functional-03 | 283 | closed |
+| functional-04 | 164 | closed |
+| functional-05 | 166 | closed |
+| functional-06 | 180 | closed |
+| functional-07 | 190 | closed |
+| functional-08 | 251 | closed |
+| functional-09 | 147 | closed |
+| functional-10 | 185 | closed |
+| functional-11 | 120 | closed |
+| functional-12 | 153 | closed |
 | generated-validation | 34 | closed |
 | main-integration-smoke | 3 | closed |
 | main-smoke | 6 | closed |
@@ -59,7 +59,7 @@ Overall closure: **closed**.
 | nightly-property | 3 | closed |
 | server-replay-privacy | 75 | closed |
 | state-actions-damage | 23 | closed |
-| targets-choices-continuations | 89 | closed |
+| targets-choices-continuations | 90 | closed |
 | triggers-turns-exact-decks | 22 | closed |
 | windows-compat | 22 | closed |
 

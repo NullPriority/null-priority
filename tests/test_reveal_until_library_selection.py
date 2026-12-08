@@ -561,3 +561,121 @@ class ChosenNameRevealCompilerTests(unittest.TestCase):
             text + " Draw a card.",
         ):
             self.assertNotEqual("exact", compile_text(altered).status)
+
+
+import json
+import tempfile
+import unittest
+
+from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class OpponentLandPrefixNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Canopy Auditor", "Creature — Human", "{3}", 3, "2", "4",
+             "Whenever you cast a spell, each opponent reveals cards from the top of their library "
+             "until they reveal a land card, then puts those cards into their graveyard."),
+            ("Collect the Notes", "Instant", "{0}", 0, None, None, "You gain 1 life."),
+            ("Uncovered Device", "Artifact", "{2}", 2, None, None, ""),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original opponents' reveal and arrival ordering fixtures", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{124500 + i:012d}", "name": name, "mana_cost": mana,
+             "cmc": value, "type_line": type_line, "oracle_text": oracle_text, "colors": [], "color_identity": [],
+             "power": power, "toughness": toughness, "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for i, (name, type_line, mana, value, power, toughness, oracle_text) in enumerate(specs)]}
+        fixture = folder / "opponents-land-prefix.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        path = folder / "opponents-land-prefix.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original public prefix", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _prefix_result(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(124500)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Canopy Auditor")
+        spell = self.add(game.engine, "Collect the Notes", zone="hand")
+        opponent_spell = self.add(game.engine, "Collect the Notes", seat="C", zone="hand", ref="opponent-collect-notes")
+        for card in (source, spell, opponent_spell):
+            self.assert_closed(game, card)
+        for object_id in list(game.state.players["D"].zones["library"]):
+            game.engine.move_card(object_id, "exile", log=False)
+        groups = {}
+        hidden = []
+        for seat in ("B", "C"):
+            hidden.append(self.add(game.engine, "Uncovered Device", seat=seat, zone="library", ref=f"later-{seat}"))
+            land = self.add(game.engine, "Generic Bound Plains", seat=seat, zone="library", ref=f"stop-{seat}")
+            first = self.add(game.engine, "Uncovered Device", seat=seat, zone="library", ref=f"before-{seat}")
+            groups[seat] = (first, land)
+        groups["D"] = (self.add(game.engine, "Uncovered Device", seat="D", zone="library", ref="no-land-D"),)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_for(game, "C", opponent_spell)
+        self.resolve_top(game)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.cast_for(game, "A", spell)
+        self.assertEqual(1, self.trigger_count(game, source))
+        before_publication = json.dumps(game.packet("spectator", full=True))
+        self.assertTrue(all(row.ref not in before_publication for rows in groups.values() for row in rows))
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
+        public = json.dumps(game.packet("spectator", full=True))
+        self.assertTrue(all(row.ref in public for rows in groups.values() for row in rows))
+        self.assertTrue(all(row.ref not in public for row in hidden))
+        self.assertTrue(all(game.state.cards[row.object_id].zone == "library" for rows in groups.values() for row in rows))
+        for seat in ("B", "C"):
+            self.assertEqual([seat], game.state.pending_decision.actors)
+            desired = [row.ref for row in reversed(groups[seat])]
+            command = {"action_id": "choose", "cards": desired}
+            prior = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", command).ok)
+            self.assertFalse(game.act("pilot:" + seat, {**command, "cards": desired[:1]}).ok)
+            self.assertEqual(prior, authoritative_state_hash(game.state))
+            game = self.replay(game, load=True)
+            result = game.act("pilot:" + seat, command)
+            self.assertTrue(result.ok, result.summary)
+        for seat, rows in groups.items():
+            expected = [row.object_id for row in reversed(rows)]
+            self.assertEqual(expected, game.state.players[seat].zones["graveyard"][-len(rows):])
+        self.assertTrue(all(game.state.cards[row.object_id].zone == "library" for row in hidden))
+        self.replay(game, load=True)
+
+    def test_exact_public_prefix_including_land_uses_independent_owner_orders(self):
+        self._prefix_result()
+
+    def test_open_ended_prefix_mutation_breaks_the_original_private_boundary(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.opponent_land_prefix import CAPABILITY, native
+
+        self._prefix_result()
+        game = self.session(124502)
+        source = self.add(game.engine, "Canopy Auditor")
+        original, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        retained = tuple(cap for cap in original.capability_dependencies if cap != CAPABILITY)
+        altered = replace(original, capability_dependencies=retained,
+            capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            altered, capability_registry=self.registry, profile="commander_review")["strict"])
+        with patch.object(native, "read_through_first_library_land", side_effect=lambda rows, predicate: list(rows)):
+            with self.assertRaises(AssertionError):
+                self._prefix_result()

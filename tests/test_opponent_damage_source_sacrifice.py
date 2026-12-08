@@ -345,6 +345,6 @@ class CountedDamageSourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
                          ("that many permanents", "a permanent"), ("that source's controller", "that player")):
             changed = replace(original, oracle_text=original.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
-        with patch("quorune.compiler.damage_permanent_event_bindings._counted_damage_source_sacrifice_binding_spec",
+        with patch("_quorune_rules_native.DamageEventBindings.damage_permanent_binding_spec",
                    return_value=None):
             self.assertEqual(1, len(compile_oracle_card(original, **settings).material_residuals))

@@ -66,8 +66,11 @@ def eligible_equipment_for_creature(host, actor, target_ref):
     return target, {ref: card for ref, (card, kind) in ready.items() if kind == "equipment"}
 
 
-def commit_legal_object_attachment(host, actor, attachment, creature, attachment_kind, reason, *, legacy_equipment_shape=False):
-    has_reconfigure = attachment_kind == 'equipment' and source_has_reconfigure(host, attachment)
+def commit_legal_object_attachment(host, actor, attachment, creature, attachment_kind, reason, *, legacy_equipment_shape=False, known_reconfigure=None):
+    if known_reconfigure is not None and type(known_reconfigure) is not bool:
+        raise ValueError("The pre-move reconfigure snapshot must be boolean")
+    has_reconfigure = (attachment_kind == 'equipment' and source_has_reconfigure(host, attachment)
+                       if known_reconfigure is None else known_reconfigure)
     transition = attach_objects(
         host.state.cards,
         attachment,

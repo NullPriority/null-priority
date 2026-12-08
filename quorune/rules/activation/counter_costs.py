@@ -41,6 +41,18 @@ def plan_source_counter_removal_payment(host,source,cost,*,response=None):
     """One identity-pinned cost plan shared by explicit and automatic activation."""
     if cost is None:
         return None
+    from ..activation_counter_cost import ANNOUNCED_NAMED_COUNTER_COST_VERSION, named_counter_x
+
+    amount = cost.amount
+    if cost.schema_version == ANNOUNCED_NAMED_COUNTER_COST_VERSION:
+        if response is None or type(response.get("x")) is not int:
+            raise SourceCounterActivationCostError("Named counters require their explicit announced activation X")
+        try:
+            amount = named_counter_x(source, cost, response["x"])
+        except ValueError as exc:
+            raise SourceCounterActivationCostError(str(exc)) from exc
+        if amount == 0:
+            return None
     if cost.schema_version == 2:
         from .source_counter_choices import selected_source_counter_removals
         try:
@@ -57,7 +69,7 @@ def plan_source_counter_removal_payment(host,source,cost,*,response=None):
                 CounterRemoval(
                     object_id=source.object_id,
                     counter_name=cost.counter_name,
-                    amount=cost.amount,
+                    amount=amount,
                     expected_zone="battlefield",
                     expected_logical_object_id=source.logical_object_id,
                 ),

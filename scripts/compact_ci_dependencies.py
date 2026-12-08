@@ -909,12 +909,12 @@ def _receiver_is_deck_loader(node: ast.AST) -> bool:
     return False
 
 
-def _relative_requirement_path(value: str, *, root: Path) -> str | None:
+def _relative_requirement_path(value: str, *, root: Path, sources: DependencySourceScope) -> str | None:
     path = Path(value)
     if not path.is_absolute():
         path = root / path
     try:
-        return path.resolve(strict=False).relative_to(root.resolve()).as_posix()
+        return sources.resolved(path).relative_to(sources.resolved(root)).as_posix()
     except ValueError:
         return None
 
@@ -974,7 +974,7 @@ def _static_builder_inputs(
         return ()
     requirements = []
     for value in _fixture_argument_values(call.args[0], environment):
-        name = _relative_requirement_path(value, root=root)
+        name = _relative_requirement_path(value, root=root, sources=sources)
         if (name is not None and name.startswith("tests/fixtures/") and name.endswith(".json")
                 and sources.is_file(root / name)):
             requirements.append(("local_fixture_file", name))
@@ -1145,7 +1145,7 @@ def discover_module_requirements(
                     )
                 else:
                     for value in values:
-                        relative_path = _relative_requirement_path(value, root=root)
+                        relative_path = _relative_requirement_path(value, root=root, sources=sources)
                         if relative_path is None:
                             dynamic.add(
                                 DynamicSite(

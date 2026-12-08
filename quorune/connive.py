@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 CONNIVE_OPERATION = 'connive'
 CONNIVE_CAPABILITY = 'hand.connive.fixed_count'
@@ -26,6 +28,10 @@ class FixedConniveSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]):
+        if cls is FixedConniveSpec:
+            native = _generated_decode("decode_fixed_connive_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'schema_version','count'}:
             raise ValueError('Connive spec has a closed schema')
         return cls(value['count'],value['schema_version'])
@@ -53,6 +59,10 @@ class ConnivingObject:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is ConnivingObject:
+            native = _generated_decode("decode_conniving_object", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'object_id','logical_object_id','ref','controller'}:
             raise ValueError('Conniving object identity has a closed schema')
         return cls(**dict(value))
@@ -71,22 +81,33 @@ def source_connive_instructions(effects):
     return False
 
 
-def connive_trigger_departure_context(host, source, program):
+def connive_trigger_departure_context(host, source, program, *, characteristics):
     if CONNIVE_CAPABILITY not in program.capability_dependencies:
         return {}
     current = host.state.cards.get(source.object_id)
     if not source_connive_instructions(program.effects) or (current is not None
             and current.zone == 'battlefield' and current.logical_object_id == source.logical_object_id):
         return {}
+    from .rules.connive_type_facts import departure_facts
+
     return {'connive_source_lki': ConnivingObject(source.object_id, source.logical_object_id,
-                                                 source.ref, source.controller).to_dict()}
+                                                 source.ref, source.controller).to_dict(),
+            **departure_facts(host, source, characteristics=characteristics)}
 
 
 def capture_connive_source_departure(host, card):
     """Retain CR 701.50b's controller before the source leaves its incarnation."""
+    from .rules.convoked_connive import preserve_convoker_departure
+
+    from .rules.connive_type_facts import capture_departure, departure_facts
+
+    capture_departure(host, card)
+    for item in host.state.stack:
+        preserve_convoker_departure(item, card)
     items=list(host.state.stack)
     for batch in host.state.pending_trigger_batches:
         for group in batch.get('groups',()):items.extend(group.get('items',()))
+    type_facts = None
     for item in items:
         get=lambda field: item.get(field) if isinstance(item,Mapping) else getattr(item,field)
         context=get('context')
@@ -95,6 +116,10 @@ def capture_connive_source_departure(host, card):
         program=host.semantics.get(get('semantic_key'))
         if program is not None and source_connive_instructions(program.effects):
             context.setdefault('connive_source_lki',ConnivingObject(card.object_id,card.logical_object_id,card.ref,card.controller).to_dict())
+            if type_facts is None:
+                type_facts = departure_facts(host, card)
+            for field, value in type_facts.items():
+                context.setdefault(field, value)
 
 
 def connive_source_controller(item, cards):
@@ -113,7 +138,13 @@ def connive_source_controller(item, cards):
 
 def bind_connive_instruction(host,item,effect):
     """Capture recipient identity before the draw phase can suspend."""
-    if effect.get('op')!=CONNIVE_OPERATION or '_connive_stage' in effect:
+    if effect.get('op') != CONNIVE_OPERATION:
+        return effect
+    if '_connive_stage' in effect:
+        if effect['_connive_stage'] == 'draw':
+            from .rules.convoked_connive import bind_paid_connive_step
+
+            bind_paid_connive_step(host, item, effect)
         return effect
     if set(effect)!={'op','card','player','spec'}:
         raise ValueError('Connive instruction has unknown or missing fields')
@@ -131,6 +162,8 @@ def bind_connive_instruction(host,item,effect):
         if card.zone!='battlefield' or card.phased_out:
             raise ValueError('Connive recipient must be a current phased-in permanent')
         retained=ConnivingObject(card.object_id,card.logical_object_id,card.ref,card.controller)
+    from .rules.connive_type_facts import begin as begin_connive_type_snapshot
+    begin_connive_type_snapshot(host,item,retained,card)
     if effect['player']!=retained.controller:
         raise ValueError('Connive controller binding differs from current or retained controller')
     return {**dict(effect),'_connive_stage':'draw','_conniver':retained.to_dict()}

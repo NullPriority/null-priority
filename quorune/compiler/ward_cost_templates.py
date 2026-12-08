@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
-from ..trigger_participation import WARD_MANA_AND_LIFE_VERSION, WardSpec
+from ..trigger_participation import WARD_EXPERIENCE_VERSION, WARD_MANA_AND_LIFE_VERSION, WardSpec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .ward_sacrifice_templates import ward_sacrifice_scope
 
@@ -29,14 +29,25 @@ _DISCARD_ONE_WARD = re.compile(
 _FIXED_BLIGHT_WARD = re.compile(r"Ward[—-]Blight (?P<amount>[1-9]\d*)\.?", re.IGNORECASE)
 
 
-def is_fixed_mana_life_ward_clause(text: str) -> bool:
-    return _FIXED_MANA_LIFE_WARD.fullmatch(text.strip()) is not None
+_EXPERIENCE_WARD = re.compile(
+    r"Ward\s+\{X\}, where X is the number of experience counters you have\.?", re.I,
+)
+
+
+def is_qualified_ward_clause(text: str) -> bool:
+    material = text.strip()
+    return bool(_FIXED_MANA_LIFE_WARD.fullmatch(material) or _EXPERIENCE_WARD.fullmatch(material))
 
 
 def fixed_ward_spec(text: str) -> WardSpec | None:
     """Parse one represented fixed Ward cost."""
 
     material = text.strip()
+    from _quorune_rules_native import native_ward_waterbend_cost
+    if (waterbend:=native_ward_waterbend_cost(material.replace('–','—'))) is not None:
+        return WardSpec(schema_version=7,waterbend_cost=waterbend)
+    if _EXPERIENCE_WARD.fullmatch(material):
+        return WardSpec(schema_version=WARD_EXPERIENCE_VERSION, experience_cost=True)
     if combined := _FIXED_MANA_LIFE_WARD.fullmatch(material):
         life_amount = fixed_number(combined["life"])
         return WardSpec(schema_version=WARD_MANA_AND_LIFE_VERSION,

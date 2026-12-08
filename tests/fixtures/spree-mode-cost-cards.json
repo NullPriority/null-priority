@@ -1752,7 +1752,7 @@
       "toughness": "4",
       "type_line": "Creature — Beast"
     }
-  ],
+  ,{"oracle_id":"00000000-0000-4000-8000-000000416055","name":"Generic Spree Creature Sweep","mana_cost":"{W}","cmc":1,"type_line":"Instant","oracle_text":"Spree\n+ {1} — All creatures lose all abilities until end of turn.\n+ {1} — Choose a creature you control. It gains indestructible until end of turn.\n+ {3}{W}{W} — Destroy all creatures.","power":null,"toughness":null,"loyalty":null,"defense":null,"colors":["W"],"color_identity":["W"],"keywords":["Spree"],"produced_mana":[],"layout":"normal","released_at":"2026-08-07","legalities":{"commander":"legal"}}],
   "rulings": [
     {
       "oracle_id": "011558f3-3c23-430e-a08b-8f91238e7971",

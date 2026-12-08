@@ -35,6 +35,9 @@ def resolving_persistent_copy_source(host, effect, *, actor, kind):
 
 
 def persistent_copy_effect_handler(effect):
+    from ..rules.first_main_named_copy import is_instruction, apply_named_next_turn_copy
+    if is_instruction(effect):
+        return apply_named_next_turn_copy
     from ..rules.announced_artifact_copy import is_announced_artifact_copy_effect
     from ..rules.announced_graveyard_copy import is_announced_graveyard_copy_effect
     from ..rules.color_retaining_copy import is_retained_color_upkeep_copy

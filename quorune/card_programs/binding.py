@@ -58,10 +58,10 @@ def _binding_component_handlers(snapshot):
     return handlers
 
 
-def _binding_component_fingerprint(snapshot):
+def _binding_component_fingerprint(snapshot, component_handlers):
     if snapshot is not None and snapshot.fingerprint is not None:
         return snapshot.fingerprint
-    fingerprint = runtime_component_registry_fingerprint()
+    fingerprint = runtime_component_registry_fingerprint(inventory=component_handlers.values())
     if snapshot is not None:
         snapshot.fingerprint = fingerprint
     return fingerprint
@@ -91,7 +91,17 @@ def _semantic_program_requirements(program):
         has_announced_mana_value_limit, has_distinct_own_graveyard_mana_value_limit,
         has_energy_reanimation_target, project_announced_target_program, uses_distinct_graveyard_reanimation,
     )
+    from ..rules.announced_graveyard_animation import (
+        CAPABILITY as ANNOUNCED_ANIMATION, has_announced_graveyard_animation_target,
+        uses_announced_graveyard_animation,
+    )
     from ..rules.effect_shape_walkers import nested_effects
+
+    if (not has_announced_graveyard_animation_target(program.target_schema)
+            and (ANNOUNCED_ANIMATION in program.capability_dependencies
+                 or any(uses_announced_graveyard_animation(effect)
+                        for effect in nested_effects((program.effects, program.handlers))))):
+        return {ANNOUNCED_ANIMATION}, {"runtime_announced_graveyard_animation:missing_exact_target_group"}
 
     if (
         any(uses_distinct_graveyard_reanimation(effect) for effect in nested_effects((program.effects, program.handlers, program.target_schema)))
@@ -163,7 +173,22 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.target_artifact_animation import program_dependencies as artifact_animation_dependencies
 
     from ..rules.vehicle_dwarf_equipment import program_dependencies as vehicle_dwarf_equipment_dependencies
+    from ..rules.source_power_legendary_search import source_power_legendary_search_dependencies
     from ..rules.bounded_hand_cast import counter_artifact_hand_cast_runtime_dependencies
+    from ..rules.departing_attacking_token import departing_attacking_token_dependencies
+    from ..rules.first_combat_outcomes import first_combat_outcome_dependencies
+    from ..rules.first_tap_untap import first_tap_untap_dependencies
+    from ..rules.opposing_token_copy import opposing_token_copy_dependencies
+    from ..rules.sacrifice_source_power import sacrifice_source_power_dependencies
+    from ..semantic_runtime.battlefield_cascade_grants import first_controller_cast_cascade_dependencies
+    from ..rules.attachment_reassignment import attachment_reassignment_runtime_dependencies
+    from ..rules.combat_recipient_goad import combat_recipient_goad_runtime_dependencies
+    from ..rules.countered_death_land import countered_death_land_runtime_dependencies
+    from ..rules.current_base_power_counters import current_base_power_runtime_dependencies
+    from ..rules.relative_exile_protection import relative_exile_protection_runtime_dependencies
+    from ..rules.death_toughness_return import death_toughness_runtime_dependencies
+    from ..rules.exile_distributed_copy import runtime_dependencies as exile_distributed_copy_runtime_dependencies
+    from ..rules.life_gained_target_reanimation import life_gained_reanimation_runtime_dependencies
     from ..rules.depleted_pilot_tokens import program_dependencies as depleted_pilot_dependencies
     from ..rules.paid_vehicle_equipment_search import program_dependencies as paid_equipment_search_dependencies
     from ..rules.replacing_linked_exile import program_dependencies as replacing_linked_exile_dependencies
@@ -173,7 +198,16 @@ def _add_program_specific_dependencies(program, required, blockers):
     for resolver in (vehicle_damage_access_dependencies, voyage_exile_dependencies, creature_draw_wipe_dependencies,
                      attack_token_damage_dependencies, upkeep_subtype_dependencies, artifact_animation_dependencies,
                      vehicle_dwarf_equipment_dependencies, counter_artifact_hand_cast_runtime_dependencies,
-                     depleted_pilot_dependencies, paid_equipment_search_dependencies, replacing_linked_exile_dependencies,
+                     source_power_legendary_search_dependencies,
+                     death_toughness_runtime_dependencies, exile_distributed_copy_runtime_dependencies,
+                     departing_attacking_token_dependencies, first_combat_outcome_dependencies,
+                     first_tap_untap_dependencies, opposing_token_copy_dependencies,
+                     sacrifice_source_power_dependencies, first_controller_cast_cascade_dependencies,
+                     attachment_reassignment_runtime_dependencies, combat_recipient_goad_runtime_dependencies,
+                     countered_death_land_runtime_dependencies,
+                     current_base_power_runtime_dependencies, relative_exile_protection_runtime_dependencies,
+                     life_gained_reanimation_runtime_dependencies, depleted_pilot_dependencies,
+                     paid_equipment_search_dependencies, replacing_linked_exile_dependencies,
                      linked_characteristic_exile_dependencies, linked_entry_vehicle_copy_dependencies):
         try:
             required.update(resolver(program))
@@ -348,7 +382,7 @@ def bind_semantic_program_runtime(
             snapshot, semantic_handlers,
         ),
         "runtime_component_registry_fingerprint": (
-            _binding_component_fingerprint(snapshot)
+            _binding_component_fingerprint(snapshot, component_handlers)
         ),
         "declared_capabilities": sorted(declared),
         "required_registered_capabilities": sorted(required),

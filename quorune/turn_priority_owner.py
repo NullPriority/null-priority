@@ -18,6 +18,7 @@ from .mana_undo import (
     undo_mana_activation,
 )
 from .model import DecisionGroup, GameState, YieldPolicy
+from .native_rules import native as _native
 from .permissions import current_turn_controller
 from .semantic_runtime.action_permissions import land_play_permission_options
 from .rules.action_catalog import action_offer_signature_facts
@@ -231,7 +232,7 @@ class TurnPriorityDecisionOwner:
                 "activate",
                 "turn_face_up",
                 "suspend",
-                "stage_cast_lifecycle",
+                "stage_cast_lifecycle", "companion_to_hand",
                 *(("unlock_room",) if shared_type_doors_enabled(self.state) else ()),
                 "undo_mana",
                 "concede",
@@ -263,7 +264,7 @@ class TurnPriorityDecisionOwner:
             "activate",
             "turn_face_up",
             "suspend",
-            "stage_cast_lifecycle",
+            "stage_cast_lifecycle", "companion_to_hand",
             "unlock_room",
         }:
             execute_mana_choice_capable_priority_action(
@@ -619,40 +620,14 @@ class TurnPriorityDecisionOwner:
     def prepare_priority_pass(self, seat: str) -> PriorityPassPlan:
         if self.state.priority_player != seat:
             raise GameRuleError(f"{seat} does not have priority")
-        passes = tuple([*self.state.priority_passes, seat])
-        if len(set(passes)) != len(passes):
-            raise StateInvariantError("A priority round contains duplicate seats")
-        complete = len(passes) >= len(self.host.active_seats)
-        return PriorityPassPlan(
-            seat=seat,
-            passes=passes,
-            next_seat=(None if complete else self.host._next_active_after(seat)),
-            round_complete=complete,
-            stack_waiting=bool(self.state.stack),
+        return _native.prepare_priority_pass(
+            self.host, self.state, seat, StateInvariantError, PriorityPassPlan,
         )
 
     def commit_priority_pass(
         self, plan: PriorityPassPlan, *, automatic: bool = False
     ) -> None:
-        if self.state.priority_player != plan.seat:
-            raise StateInvariantError("Priority pass plan is stale")
-        self.state.priority_passes = list(plan.passes)
-        if not automatic:
-            self.host._log(
-                plan.seat,
-                "priority.pass",
-                f"{plan.seat} passed priority.",
-                importance=0,
-            )
-        if plan.round_complete:
-            self.state.priority_player = None
-            self.state.priority_passes = []
-            if plan.stack_waiting:
-                self.host._prepare_stack_resolution()
-            else:
-                self.host._advance_step()
-            return
-        self.state.priority_player = plan.next_seat
+        _native.commit_priority_pass(self.host, self.state, plan, automatic, StateInvariantError)
 
     def pass_priority(self, seat: str, *, automatic: bool = False) -> None:
         self.commit_priority_pass(

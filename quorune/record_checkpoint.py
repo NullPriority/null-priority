@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+from builtins import getattr as _BUILTIN_GETATTR
 import copy
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+import gzip
 import hashlib
+from itertools import islice, repeat
 import json
 import marshal
 import os
 from pathlib import Path
-from shutil import copyfileobj
+import logging
+import re
+from shutil import copyfile, copyfileobj
+from types import FunctionType, MemberDescriptorType
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .model import Event, EventJournal, GameState
+from .native_rules import native as _native
 from .record_trust import _canonical_hash
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow
-from .util import stable_json
+from .util import stable_json_bytes
 
 
 RECORD_SCHEMA_VERSION = 3
@@ -48,8 +55,12 @@ def checkpoint_state(state: GameState) -> dict[str, Any]:
 
 def _normalize_checkpoint_payload(payload: dict[str, Any]) -> None:
     """Normalize a caller-owned top level for replay hashing."""
-    payload["events"] = []
-    payload["capabilities"] = {}
+    events = payload.get("events")
+    if type(events) is not list or events:
+        payload["events"] = []
+    capabilities = payload.get("capabilities")
+    if type(capabilities) is not dict or capabilities:
+        payload["capabilities"] = {}
     # Preserve command-hash compatibility with pre-monarch additive v3
     # checkpoints. Absence and the rules-defined initial ``None`` state are
     # equivalent; an actual designation remains authoritative and hashed.
@@ -61,32 +72,9 @@ def _hash_checkpoint_payload(payload: dict[str, Any]) -> str:
     _normalize_checkpoint_payload(payload)
     opportunities = payload.get("action_opportunities")
     if type(opportunities) is OpportunityJournal and opportunities.shareable:
-        prefix = [b"{"]
-        subsequent = []
-        for key in sorted(payload):
-            member = stable_json(key).encode("utf-8") + b":"
-            if key < "action_opportunities":
-                prefix.extend((member, _checkpoint_member_bytes(key, payload[key]), b","))
-            elif key > "action_opportunities":
-                subsequent.extend((b",", member, _checkpoint_member_bytes(key, payload[key])))
-            else:
-                prefix.extend((member, b"["))
-        digest = opportunities.hash_through_rows(b"".join(prefix))
-        digest.update(b"]")
-        for part in subsequent:
-            digest.update(part)
-        digest.update(b"}")
-        return digest.hexdigest()
-    if _contains_encoded_opportunities(payload.get("action_opportunities")):
-        digest = hashlib.sha256(b"{")
-        separator = b""
-        for key in sorted(payload):
-            digest.update(separator)
-            digest.update(stable_json(key).encode("utf-8") + b":")
-            digest.update(_checkpoint_member_bytes(key, payload[key]))
-            separator = b","
-        digest.update(b"}")
-        return digest.hexdigest()
+        return _hash_checkpoint_members(payload, payload, opportunities=opportunities)
+    if _contains_encoded_opportunities(opportunities):
+        return _hash_checkpoint_members(payload, payload)
     return _canonical_hash(payload)
 
 
@@ -97,10 +85,69 @@ def _contains_encoded_opportunities(value: Any) -> bool:
 def _checkpoint_member_bytes(key: str, value: Any) -> bytes:
     if key == "action_opportunities" and _contains_encoded_opportunities(value):
         return b"[" + b",".join(
-            row.canonical_bytes() if type(row) is SealedJournalRow else stable_json(row).encode("utf-8")
+            row.canonical_bytes() if type(row) is SealedJournalRow else stable_json_bytes(row)
             for row in value
         ) + b"]"
-    return stable_json(value).encode("utf-8")
+    return stable_json_bytes(value)
+
+
+def _checkpoint_members(payload, normalized, *, separate_opportunities):
+    """Encode consecutive common fields together in the canonical JSON owner."""
+    shared = {}
+    for key in sorted(payload.keys() | normalized.keys()):
+        if (type(key) is str and key != "action_opportunities" and key in payload
+                and key in normalized and payload[key] is normalized[key]):
+            shared[key] = payload[key]
+            continue
+        if shared:
+            encoded = stable_json_bytes(shared)[1:-1]
+            yield encoded, encoded
+            shared.clear()
+        if separate_opportunities and key == "action_opportunities":
+            yield None, None
+            continue
+        member = stable_json_bytes(key) + b":"
+        wire = member + _checkpoint_member_bytes(key, payload[key]) if key in payload else None
+        if key in normalized:
+            hashed = (wire if key in payload and payload[key] is normalized[key]
+                      else member + _checkpoint_member_bytes(key, normalized[key]))
+        else:
+            hashed = None
+        yield wire, hashed
+    if shared:
+        encoded = stable_json_bytes(shared)[1:-1]
+        yield encoded, encoded
+
+
+def _hash_checkpoint_members(
+    payload: dict[str, Any], normalized: dict[str, Any], *,
+    opportunities: OpportunityJournal | None = None, wire_parts: list[bytes] | None = None,
+) -> str:
+    opening = [b"{"] if opportunities is not None else None
+    digest = hashlib.sha256(b"{")
+    wire_separator = hash_separator = b""
+    for wire, hashed in _checkpoint_members(
+        payload, normalized, separate_opportunities=opportunities is not None,
+    ):
+        if wire_parts is not None and wire is not None:
+            wire_parts.extend((wire_separator, wire))
+            wire_separator = b","
+        if wire is None and hashed is None:
+            assert opening is not None and opportunities is not None
+            opening.extend((hash_separator, b'"action_opportunities":['))
+            digest = opportunities.hash_through_rows(b"".join(opening))
+            digest.update(b"]")
+            opening = None
+        elif hashed is None:
+            continue
+        elif opening is not None:
+            opening.extend((hash_separator, hashed))
+        else:
+            digest.update(hash_separator)
+            digest.update(hashed)
+        hash_separator = b","
+    digest.update(b"}")
+    return digest.hexdigest()
 
 
 def authoritative_state_hash(state: GameState | Mapping[str, Any]) -> str:
@@ -155,39 +202,13 @@ def _encode_record_checkpoint(state: GameState, *, externalize_opportunities: bo
     metadata = _checkpoint_metadata(state)
     opportunities = payload["action_opportunities"]
     external = externalize_opportunities and type(opportunities) is OpportunityJournal and opportunities.shareable
-    opening = [b"{"] if external else None
     if external:
         metadata["opportunity_journal_rows"] = len(opportunities)
     # All metadata keys sort before state, and state_hash sorts after state.
-    parts = [stable_json(metadata).encode("utf-8")[:-1], b',"state":{']
-    digest = hashlib.sha256(b"{")
-    wire_separator = hash_separator = b""
-    for key in sorted(payload.keys() | normalized.keys()):
-        member = stable_json(key).encode("utf-8") + b":"
-        if external and key == "action_opportunities":
-            assert opening is not None
-            opening.extend((hash_separator, member, b"["))
-            digest = opportunities.hash_through_rows(b"".join(opening))
-            digest.update(b"]")
-            opening = None
-            hash_separator = b","
-            continue
-        if key in payload:
-            value = _checkpoint_member_bytes(key, payload[key])
-            parts.extend((wire_separator, member, value))
-            wire_separator = b","
-        if key in normalized:
-            if key not in payload or normalized[key] is not payload[key]:
-                value = _checkpoint_member_bytes(key, normalized[key])
-            if opening is not None:
-                opening.extend((hash_separator, member, value))
-            else:
-                digest.update(hash_separator)
-                digest.update(member)
-                digest.update(value)
-            hash_separator = b","
-    digest.update(b"}")
-    state_hash = digest.hexdigest()
+    parts = [stable_json_bytes(metadata)[:-1], b',"state":{']
+    state_hash = _hash_checkpoint_members(
+        payload, normalized, opportunities=opportunities if external else None, wire_parts=parts,
+    )
     parts.append(f'}},"state_hash":"{state_hash}"}}'.encode("ascii"))
     return state_hash, parts
 
@@ -203,25 +224,89 @@ def _journal_encoder():
     return json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode
 
 
+_PACK_CACHED_JOURNAL_PREFIX = getattr(_native, "pack_cached_sealed_journal_prefix", None)
+_PACK_PLAIN_JOURNAL_ROWS = getattr(_native, "pack_plain_journal_rows", None)
+_STOCK_JOURNAL_ENCODER = _journal_encoder
+_STOCK_JOURNAL_ENCODER_CODE = _journal_encoder.__code__
+_STOCK_JSON_ENCODING = (
+    json.JSONEncoder, json.JSONEncoder.encode, json.JSONEncoder.encode.__code__,
+    json.JSONEncoder.iterencode, json.JSONEncoder.iterencode.__code__,
+)
+_JOURNAL_SEQUENCE_LAYOUTS = tuple((kind, kind.__mro__) for kind in (SealedJournal, OpportunityJournal))
+_JOURNAL_ENCODED_SLOT = vars(SealedJournalRow).get("_encoded")
+_JOURNAL_ROW_ENCODER = vars(SealedJournalRow).get("canonical_bytes")
+_JOURNAL_ROW_LAYOUT = (
+    SealedJournalRow, SealedJournalRow.__mro__, _JOURNAL_ENCODED_SLOT,
+    _JOURNAL_ROW_ENCODER, getattr(_JOURNAL_ROW_ENCODER, "__code__", None), _BUILTIN_GETATTR,
+) if (
+    type(_JOURNAL_ENCODED_SLOT) is MemberDescriptorType
+    and _JOURNAL_ENCODED_SLOT.__objclass__ is SealedJournalRow
+    and _JOURNAL_ENCODED_SLOT.__name__ == "_encoded"
+    and type(_JOURNAL_ROW_ENCODER) is FunctionType
+) else None
+
+
+def _journal_packets(
+    rows: Iterable[Mapping[str, Any]], encoded: Iterable[bytes | None] | None = None,
+    *, _cached_prefix: bool = False,
+):
+    encode = _journal_encoder()
+    newline = os.linesep.encode("ascii")
+    if (_cached_prefix and encoded is None and type(newline) is bytes
+            and _PACK_CACHED_JOURNAL_PREFIX is not None and _JOURNAL_ROW_LAYOUT is not None
+            and SealedJournalRow is _JOURNAL_ROW_LAYOUT[0]):
+        prepared = _PACK_CACHED_JOURNAL_PREFIX(rows, newline, _JOURNAL_SEQUENCE_LAYOUTS, _JOURNAL_ROW_LAYOUT)
+        if prepared is not None:
+            prefix, count, complete = prepared
+            yield prefix
+            if complete:
+                return
+            rows = islice(rows, count, None)
+    if (encoded is None and _PACK_PLAIN_JOURNAL_ROWS is not None and type(rows) in (list, tuple)
+            and _journal_encoder is _STOCK_JOURNAL_ENCODER
+            and _journal_encoder.__code__ is _STOCK_JOURNAL_ENCODER_CODE
+            and json.JSONEncoder is _STOCK_JSON_ENCODING[0]
+            and json.JSONEncoder.encode is _STOCK_JSON_ENCODING[1]
+            and json.JSONEncoder.encode.__code__ is _STOCK_JSON_ENCODING[2]
+            and json.JSONEncoder.iterencode is _STOCK_JSON_ENCODING[3]
+            and json.JSONEncoder.iterencode.__code__ is _STOCK_JSON_ENCODING[4]):
+        prepared = _PACK_PLAIN_JOURNAL_ROWS(rows, newline)
+        if prepared is not None:
+            if prepared:
+                yield prepared
+            return
+    for row, packet in zip(rows, repeat(None) if encoded is None else encoded):
+        if packet is None:
+            packet = row.canonical_bytes() if type(row) is SealedJournalRow else encode(row).encode("utf-8")
+        yield packet + newline
+
+
+_STOCK_JOURNAL_PACKETS = _journal_packets
+_STOCK_JOURNAL_PACKETS_CODE = _journal_packets.__code__
+
+
 def _atomic_jsonl(
     path: Path, rows: Iterable[Mapping[str, Any]], *, seal: bool = False,
 ) -> str | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    encode = _journal_encoder()
+    packet_writer = _journal_packets
+    if (not seal and _RECOVERABLE_JOURNAL_DIRECTORY.get() is not None
+            and packet_writer is _STOCK_JOURNAL_PACKETS
+            and packet_writer.__code__ is _STOCK_JOURNAL_PACKETS_CODE):
+        packets = packet_writer(rows, _cached_prefix=True)
+    else:
+        packets = packet_writer(rows)
     digest = None
     if seal:
         hasher = hashlib.sha256()
-        newline = os.linesep.encode("ascii")
         with temporary.open("wb") as stream:
-            for row in rows:
-                packet = encode(row).encode("utf-8") + newline
+            for packet in packets:
                 stream.write(packet)
                 hasher.update(packet)
         digest = hasher.hexdigest()
     else:
-        text = "".join(encode(row) + "\n" for row in rows)
-        temporary.write_text(text, encoding="utf-8")
+        temporary.write_bytes(b"".join(packets))
     temporary.replace(path)
     return digest
 
@@ -275,6 +360,7 @@ class VerifiedJournalWriter:
         # Marshal supplies a fast, type-sensitive, process-local fingerprint.
         # The on-disk representation is still canonical JSON Lines.
         identity = rows.prefix_identity if type(rows) in (OpportunityJournal, SealedJournal) and rows.shareable else None
+        encoded_suffix = []
         try:
             if prefix is not None and identity is not None and identity is prefix.immutable_identity:
                 digest = prefix.hash_state.copy()
@@ -285,7 +371,9 @@ class VerifiedJournalWriter:
                     digest.update(row.canonical_bytes() if type(row) is SealedJournalRow else marshal.dumps(row))
                 prefix_matches = prefix is not None and digest.digest() == prefix.hash_state.digest()
             for row in suffix:
-                digest.update(row.canonical_bytes() if type(row) is SealedJournalRow else marshal.dumps(row))
+                packet = row.canonical_bytes() if type(row) is SealedJournalRow else None
+                encoded_suffix.append(packet)
+                digest.update(marshal.dumps(row) if packet is None else packet)
         except ValueError:
             _atomic_jsonl(path, rows)
             return
@@ -296,7 +384,7 @@ class VerifiedJournalWriter:
             file_version = prefix.file_version
         else:
             if not (prefix_matches and prefix is not None and suffix
-                    and self._write_suffix(path, prefix.file_version, suffix)):
+                    and self._write_suffix(path, prefix.file_version, _journal_packets(suffix, encoded_suffix))):
                 _atomic_jsonl(path, rows)
             file_version = self._file_version(path.stat())
         if identity is not None:
@@ -309,10 +397,10 @@ class VerifiedJournalWriter:
         except FileNotFoundError:
             return False
 
-    def _write_suffix(self, path: Path, version: tuple[int, int, int, int], suffix: Sequence[Mapping[str, Any]]) -> bool:
+    def _write_suffix(self, path: Path, version: tuple[int, int, int, int], packets: Iterable[bytes]) -> bool:
         directory = _RECOVERABLE_JOURNAL_DIRECTORY.get()
         if directory is None or path.name not in RECORD_JOURNALS or path.parent.resolve() != directory:
-            return self._copy_prefix(path, version, suffix)
+            return self._copy_prefix(path, version, packets)
         try:
             handle = path.open("r+b")
         except FileNotFoundError:
@@ -320,17 +408,14 @@ class VerifiedJournalWriter:
         with handle:
             if self._file_version(os.fstat(handle.fileno())) != version:
                 return False
-            if suffix:
-                handle.seek(0, os.SEEK_END)
-                encode = _journal_encoder()
-                newline = os.linesep.encode("ascii")
-                handle.write(b"".join(encode(row).encode("utf-8") + newline for row in suffix))
-                handle.flush()
-                os.fsync(handle.fileno())
+            handle.seek(0, os.SEEK_END)
+            handle.write(b"".join(packets))
+            handle.flush()
+            os.fsync(handle.fileno())
         return True
 
     def _copy_prefix(
-        self, path: Path, version: tuple[int, int, int, int], suffix: Sequence[Mapping[str, Any]],
+        self, path: Path, version: tuple[int, int, int, int], packets: Iterable[bytes],
     ) -> bool:
         try:
             source = path.open("rb")
@@ -340,11 +425,145 @@ class VerifiedJournalWriter:
         with source:
             if self._file_version(os.fstat(source.fileno())) != version:
                 return False
-            encode = _journal_encoder()
             with temporary.open("wb") as dest:
                 copyfileobj(source, dest, 1024 * 1024)
-                newline = os.linesep.encode("ascii")
-                for row in suffix:
-                    dest.write(encode(row).encode("utf-8") + newline)
+                dest.writelines(packets)
         temporary.replace(path)
         return True
+
+
+_DIRECTORY = "rewind-checkpoints"
+_INTERVAL = 12
+_RECENT_TURNS = 3
+_HASH = re.compile(r"[0-9a-f]{64}")
+_LOG = logging.getLogger(__name__)
+
+
+def _checkpoint_path(directory: Path, command: Mapping[str, Any]) -> Path | None:
+    revision = (command.get("client_receipt") or {}).get("state_revision")
+    digest = command.get("after_state_hash")
+    if type(revision) is not int or revision < 1 or not isinstance(digest, str) or not _HASH.fullmatch(digest):
+        return None
+    return directory / _DIRECTORY / f"{revision}-{digest}.json.gz"
+
+
+def _link_snapshot(source: Path, destination: Path) -> None:
+    if destination.exists():
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(source, destination)
+    except OSError:
+        temporary = destination.with_suffix(".tmp")
+        copyfile(source, temporary)
+        temporary.replace(destination)
+
+
+def _prune_recent_turns(directory: Path, current_turn: int) -> None:
+    for turn in directory.iterdir():
+        if not turn.name.isdecimal() or int(turn.name) >= current_turn - _RECENT_TURNS + 1:
+            continue
+        if not turn.is_dir() or turn.is_symlink() or turn.resolve().parent != directory.resolve():
+            continue
+        for checkpoint in turn.glob("*.json"):
+            checkpoint.unlink()
+        turn.rmdir()
+
+
+def retain_rewind_checkpoint(
+    directory: Path, state: GameState, state_hash: str, parts: Sequence[bytes],
+    commands: Sequence[Mapping[str, Any]], decisions: Sequence[Mapping[str, Any]],
+) -> None:
+    """Keep the already written snapshots for recent actions and earlier checkpoints."""
+    if not commands or not decisions or commands[-1].get("after_state_hash") != state_hash:
+        return
+    path = _checkpoint_path(directory, commands[-1])
+    if path is None:
+        return
+    last = decisions[-1]
+    turn_started = last.get("turn") != state.turn_sequence
+    changed_step = turn_started or (last.get("phase"), last.get("step")) != (state.phase, state.step)
+    recent = path.parent / "recent"
+    try:
+        _link_snapshot(
+            directory / "checkpoint.json",
+            recent / str(state.turn_sequence) / path.with_suffix("").name,
+        )
+        if turn_started:
+            _prune_recent_turns(recent, state.turn_sequence)
+        if (changed_step or state.revision % _INTERVAL == 0) and not path.exists():
+            temporary = path.with_suffix(".tmp")
+            with gzip.open(temporary, "wb", compresslevel=1) as stream:
+                stream.writelines(parts)
+            temporary.replace(path)
+    except OSError:
+        _LOG.warning("Could not retain a historical rewind checkpoint", exc_info=True)
+
+
+def _recent_snapshots(directory: Path) -> dict[str, Path]:
+    recent = directory / _DIRECTORY / "recent"
+    return {path.name: path for path in recent.glob("*/*.json")}
+
+
+def newest_rewind_checkpoint(
+    directory: Path, commands: Sequence[Mapping[str, Any]], target_index: int,
+    load_opportunities: Callable[[], Sequence[Mapping[str, Any]]],
+) -> tuple[int, dict[str, Any]] | None:
+    """Read the nearest checkpoint whose state matches both adjacent commands."""
+    if not (directory / _DIRECTORY).is_dir():
+        return None
+    opportunities = None
+    recent = _recent_snapshots(directory)
+    for command_index in range(target_index, 0, -1):
+        anchor = commands[command_index - 1]
+        path = _checkpoint_path(directory, anchor)
+        digest = anchor.get("after_state_hash")
+        if path is None or digest != commands[command_index].get("before_state_hash"):
+            continue
+        snapshot = recent.get(path.with_suffix("").name, path)
+        if not snapshot.is_file():
+            continue
+        try:
+            if snapshot.suffix == ".gz":
+                with gzip.open(snapshot, "rt", encoding="utf-8") as stream:
+                    checkpoint = json.load(stream)
+            else:
+                checkpoint = json.loads(snapshot.read_bytes())
+            state = checkpoint["state"]
+            if checkpoint["schema_version"] != RECORD_SCHEMA_VERSION or checkpoint["state_hash"] != digest:
+                continue
+            if state["revision"] != anchor["client_receipt"]["state_revision"]:
+                continue
+            if "opportunity_journal_rows" in checkpoint:
+                count = checkpoint["opportunity_journal_rows"]
+                if opportunities is None:
+                    opportunities = load_opportunities()
+                if type(count) is not int or not 0 <= count <= len(opportunities) or "action_opportunities" in state:
+                    continue
+                state["action_opportunities"] = list(opportunities[:count])
+            if authoritative_state_hash(state) == digest:
+                return command_index, state
+        except (OSError, EOFError, KeyError, TypeError, ValueError):
+            _LOG.warning("Ignoring an unreadable historical rewind checkpoint", exc_info=True)
+    return None
+
+
+def carry_rewind_checkpoints(
+    source: Path, destination: Path, retained_commands: Sequence[Mapping[str, Any]],
+) -> None:
+    """Preserve only immutable snapshots still on the retained timeline."""
+    if not (source / _DIRECTORY).is_dir():
+        return
+    recent = _recent_snapshots(source)
+    for command in retained_commands:
+        path = _checkpoint_path(source, command)
+        if path is None:
+            continue
+        hot = recent.get(path.with_suffix("").name)
+        try:
+            if path.is_file():
+                _link_snapshot(path, destination / _DIRECTORY / path.name)
+            if hot is not None:
+                _link_snapshot(hot, destination / hot.relative_to(source))
+        except OSError:
+            _LOG.warning("Could not carry a historical rewind checkpoint forward", exc_info=True)

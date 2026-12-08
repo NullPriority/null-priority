@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { ArtworkCardFace, type ArtworkFace } from "../../src/ArtworkCardFace";
 import { CardInspector, CardTile } from "../../src/CardSurface";
 import type { JsonValue } from "../../src/generated/protocol";
 import type { ProjectedView } from "../../src/protocol";
@@ -29,7 +30,7 @@ const battlefieldCards = [
   { id: "A6", n: "Public keywords", p: 2, q: 2, k: ["Toxic 2", "Protection from red", "Undying"] },
 ];
 
-export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down" | "printing" | "loyalty" | "emblem" | "battlefield") {
+export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down" | "printing" | "loyalty" | "emblem" | "battlefield" | "flip") {
   const value = mode === "face-down" ? { id: "A1", cid: card.cid, n: "?", fd: true, p: 2, q: 2,
     ctr: { vigilance: 1 } } : mode === "printing"
       ? { ...card, printing: { set_code: "soi", collector_number: "21", language: "en", finish: "foil" } }
@@ -41,16 +42,25 @@ export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down"
     { c: "emblem.create", pub: false, d: { object: "E1", abilities: ["Hidden event text."] } },
     { c: "emblem.create", pub: true, d: { object: "E1", abilities: ["Untap your permanents.", "Draw a card."] } },
   ] : [] } as unknown as ProjectedView;
+  const upright: ArtworkFace = { index: 0, count: 2, name: "Copper lookout", type_line: "Creature",
+    mana_cost: "{1}", oracle_text: "Fixture upright text.", colors: [], power: "2", toughness: "1", loyalty: null, defense: null };
+  const reverse = { ...upright, index: 1, name: "Indigo lookout", mana_cost: "", oracle_text: "Fixture inverted text." };
+  const flipPrint = { ...upright, layout_name: "Flip card", related_faces: [reverse], shared_print: true };
   const node = document.createElement("div");
   document.body.appendChild(node);
   document.getElementById("root")?.setAttribute("hidden", "");
+  const flipped = [{ id: "F1", cid: card.cid, n: "Fixture flipped upright", face: 1, flip: 1 },
+    { id: "F2", cid: card.cid, n: "Fixture flipped and tapped", face: 1, flip: 1, tap: 1 }];
   createRoot(node).render(<main className="game-shell">
-    {mode === "battlefield" ? <div className="battlefield-row" style={{ width: 720, height: 210 }}>
-      {battlefieldCards.map((value) => <div className="battlefield-card-slot" key={value.id}>
+    {mode === "battlefield" || mode === "flip" ? <div className="battlefield-row" style={{ width: 720, height: 210 }}>
+      {(mode === "flip" ? flipped : battlefieldCards).map((value) => <div className="battlefield-card-slot" key={value.id}>
         <CardTile value={value} view={view} table="battlefield" onInspect={() => undefined} />
       </div>)}
     </div> : <div className="card-preview-dialog">
       <CardInspector value={value} view={view} expanded={mode !== "hover"} previewOnly={mode === "hover"} />
+    </div>}
+    {mode === "flip" && <div style={{ width: 220 }}>
+      <ArtworkCardFace face={flipPrint} src="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='63'%20height='88'/%3E" />
     </div>}
   </main>);
 }

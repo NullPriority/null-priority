@@ -84,6 +84,12 @@
   overflow-wrap: anywhere;
 }
 
+.activity-log-card-image {
+  display: block;
+  inline-size: 100%;
+  max-block-size: min(50dvh, 24rem);
+  object-fit: contain;
+}
 .activity-fullscreen-stack {
   flex: 0 1 auto;
   max-height: min(42dvh, 21rem);
@@ -109,6 +115,23 @@
     max-block-size: none;
   }
   .game-shell .table-sidebar > .activity-panel:has(> ol) > header { flex: 0 0 auto; }
+
+  .game-shell .main-table-workspace > .table-sidebar > .stack-panel:has(.stack-row) {
+    flex: 0 1 auto;
+    min-block-size: 0;
+    max-block-size: 48%;
+  }
+  .game-shell .main-table-workspace > .table-sidebar > .stack-panel .stack-items {
+    flex: 0 1 auto;
+    max-block-size: min(30dvh, 21rem);
+  }
+  .game-shell .main-table-workspace > .table-sidebar:not(:has(> .table-card-viewer > .card-inspector-panel))
+    > .activity-panel:has(> ol) {
+    flex: 1 1 0;
+    block-size: auto;
+    max-block-size: none;
+  }
+
   .activity-panel > .table-resize-y {
     position: static;
     flex: 0 0 .55rem;

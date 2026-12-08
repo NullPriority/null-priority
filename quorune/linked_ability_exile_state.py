@@ -77,11 +77,11 @@ def current_linked_ability_exile(host, *, source, ability_pair):
     return linked_exile_objects(links, source=source, ability_pair=ability_pair, current_exiled=current)
 
 
-def exile_for_linked_ability(host, *, card, source, ability_pair, reason, replacement_selections=()):
+def exile_for_linked_ability(host, *, card, source, ability_pair, reason, replacement_selections=(), triggered_movement_cause=None):
     """Commit one admitted subject and retain only its actual exile incarnation."""
     return exile_batch_for_linked_ability(
         host, cards=(card,), source=source, ability_pair=ability_pair, reason=reason,
-        replacement_selections=replacement_selections,
+        replacement_selections=replacement_selections, triggered_movement_cause=triggered_movement_cause,
     )
 
 
@@ -130,14 +130,14 @@ def exile_permanent_for_linked_activation(host, intent):
     return result
 
 
-def exile_batch_for_linked_ability(host, *, cards, source, ability_pair, reason, replacement_selections=()):
+def exile_batch_for_linked_ability(host, *, cards, source, ability_pair, reason, replacement_selections=(), triggered_movement_cause=None):
     """Move the selected batch once before retaining its actual exiled members."""
     _require_linked_pair(source, ability_pair)
     if not cards:
         return ()
     moved = ZoneTransitionOwner(host).move_cards_simultaneously(
         tuple((card.object_id, "exile") for card in cards),
-        reason=reason, replacement_selections=replacement_selections,
+        reason=reason, replacement_selections=replacement_selections, triggered_movement_cause=triggered_movement_cause,
     )
     actual = tuple(ExiledObjectIdentity(value.object_id, value.ref, value.logical_object_id)
                    for value in moved if value.zone == "exile" and not value.is_token and not value.is_spell_copy)
@@ -203,6 +203,9 @@ def resolve_linked_ability_instruction(host, item, effect, *, actor, reason, spe
             ))
         if tuple(refs) != tuple(item.targets):
             raise GameRuleError("A linked Fading exile requires the revalidated permanent")
+    from .semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause
+
+    cause = capture_triggered_token_move_cause(host, item, actor)
     if spec is not None and spec.batch_departure_scope is not None:
         from .rules.linked_batch_departure_return import select_linked_batch_departure_cards
 
@@ -211,7 +214,7 @@ def resolve_linked_ability_instruction(host, item, effect, *, actor, reason, spe
         )
         return list(exile_batch_for_linked_ability(
             host, cards=cards, source=source, ability_pair=pair, reason=reason,
-            replacement_selections=selections,
+            replacement_selections=selections, triggered_movement_cause=cause,
         ))
     if not refs:
         return []
@@ -223,7 +226,7 @@ def resolve_linked_ability_instruction(host, item, effect, *, actor, reason, spe
     if activation and scope.value not in host._effective_type_parts(card)[0]:
         raise GameRuleError("A linked Fading exile lost its required target type")
     return list(exile_for_linked_ability(host, card=card, source=source, ability_pair=pair, reason=reason,
-                                         replacement_selections=selections))
+                                         replacement_selections=selections, triggered_movement_cause=cause))
 
 
 def retain_linked_graveyard_entry_source(card):

@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from _quorune_rules_native import (
+    native_combat_dealer_condition as combat_dealer_toughness_condition,
+    native_combat_dealer_effect as combat_dealer_toughness_effect,
+    native_combat_dealer_is_live, native_combat_dealer_life_instruction, native_combat_dealer_matches_condition,
+    native_combat_dealer_matches_effect, native_combat_dealer_occurrence, native_is_combat_dealer_creature,
+    native_equipped_attack_assignment, native_equipped_attack_damage_instruction, native_equipped_attacker_damage_closed,
+    native_equipped_attacker_damage_effect, native_live_equipped_attack_scope,
+)
 from ..event_damage_source_model import (EventDamageSourceReference, EventDamageSourceInformation,
     EVENT_DAMAGE_SOURCE_KIND, EVENT_DAMAGE_SOURCE_CONTEXT, EVENT_DAMAGE_SOURCE_CAPABILITY)
 from ..event_counter_reference import event_object_identity
@@ -46,6 +54,200 @@ GOADED_ATTACK_FIELD = "declared_attacker_is_goaded"
 GOADED_ATTACK_VARIANT = "public_attack_goaded_creature"
 GOADED_ATTACK_SCOPE = "goaded_attack_event_damage"
 _GOAD_CONTROLLER = {"kind": "event_dealer_controller", "schema_version": 1}
+
+
+COMBAT_DEALER_TOUGHNESS_FIELD = 'combat_dealer_toughness_life'
+COMBAT_DEALER_TOUGHNESS_RESULT = 'controlled-combat-dealer-toughness-life-v1'
+COMBAT_DEALER_TOUGHNESS_BINDING = 'fixed-counter-' + COMBAT_DEALER_TOUGHNESS_RESULT
+_COMBAT_DEALER_TOUGHNESS_TEMPLATE = 'fixed-typed-effect-' + COMBAT_DEALER_TOUGHNESS_RESULT
+
+
+def _combat_dealer_toughness_capabilities(effects, target_schema, mechanic_ids):
+    if (target_schema is not None or len(effects) != 1 or 'cr-119-life' not in mechanic_ids
+            or not native_combat_dealer_matches_effect(thaw_value(effects[0]))):
+        return ()
+    return (EVENT_DAMAGE_SOURCE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, 'life.change.effect',
+            'trigger.event.normalized_damage', 'trigger.effect.fixed_event', 'trigger.placement.apnap')
+
+
+def _combat_dealer_toughness_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    required = _combat_dealer_toughness_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or (program.event, program.active_zone) != ('damage.dealt', 'battlefield')
+            or not native_combat_dealer_matches_condition(thaw_value(program.event_condition), True)
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or 'one_or_more_event_batch' in program.coverage):
+        raise ValueError('Life from a combat dealer needs its exact controlled creature and player occurrence')
+    return required
+
+
+def _combat_dealer_toughness(host, card, *, characteristics=None):
+    from ..object_query import exact_numeric_characteristic
+
+    data = host._effective_card_data(card) if characteristics is None else characteristics
+    types, _subtypes, _supertypes = host._type_parts(str(data.get('type_line') or ''))
+    return exact_numeric_characteristic(card, data, 'toughness') if native_is_combat_dealer_creature(types) else 0
+
+
+def _combat_dealer_toughness_context(host, program, event, context):
+    _combat_dealer_toughness_program_dependencies(program)
+    info = event_damage_source_information(
+        host, EventDamageSourceReference('damage.dealt'), event, context, enchanted=True,
+    )
+    creature = host.state.cards[info.source_snapshot.object_id]
+    info = replace(info, schema_version=2, dealer_toughness=_combat_dealer_toughness(host, creature))
+    return {EVENT_DAMAGE_SOURCE_CONTEXT: info.to_dict()}
+
+
+def bind_combat_dealer_toughness_life(host, item, effect):
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(_combat_dealer_toughness_program_dependencies(program)) <= set(program.capability_dependencies)
+            or effect not in program.effects or item.targets or item.context.get('currently_resolving') is not True):
+        raise ValueError('Life from a combat dealer lost its original untargeted trigger')
+    context = item.context
+    info = _information(context, EventDamageSourceReference('damage.dealt'))
+    if not native_combat_dealer_occurrence(dict(context), item.controller, item.kind, info.schema_version):
+        raise ValueError('Life from a combat dealer requires the sealed positive combat occurrence')
+    snapshot = info.source_snapshot
+    dealer = host.state.cards.get(snapshot.object_id)
+    toughness = info.dealer_toughness
+    if dealer is not None and native_combat_dealer_is_live(
+        dealer.zone, dealer.phased_out, dealer.logical_object_id, snapshot.logical_object_id,
+    ):
+        toughness = _combat_dealer_toughness(host, dealer)
+    return native_combat_dealer_life_instruction(item.controller, toughness)
+
+
+EQUIPPED_ATTACK_POWER_FIELD = "equipped_attack_power_damage"
+EQUIPPED_ATTACK_POWER_CAPABILITY = "damage.result.equipped_attacker_power_to_defender"
+EQUIPPED_ATTACK_POWER_RESULT = "equipped-attacker-power-to-actual-defender-v1"
+EQUIPPED_ATTACK_POWER_CONDITION = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+
+
+def _equipped_attack_reference():
+    from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
+
+    return AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature").to_dict()
+
+
+def equipped_attack_power_effect():
+    return native_equipped_attacker_damage_effect(_equipped_attack_reference())
+
+
+def _equipped_attack_power_capabilities(effects, target_schema, mechanics):
+    if (target_schema is not None or len(effects) != 1 or "cr-120-damage" not in mechanics
+            or not native_equipped_attacker_damage_closed(thaw_value(effects[0]), _equipped_attack_reference())):
+        return ()
+    from .damage_capability_shapes import fixed_damage_node_capabilities
+
+    ordinary = fixed_damage_node_capabilities(
+        effects=({"op": "damage", "source": "$source", "target": "$controller", "amount": 1},),
+        target_schema=None, mechanic_ids=("cr-120-damage",),
+    )
+    return (*ordinary, EQUIPPED_ATTACK_POWER_CAPABILITY, EVENT_DAMAGE_SOURCE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY,
+            _ATTACHMENT_REFERENCE_CAPABILITY, "trigger.event.normalized_public_action", "trigger.effect.fixed_event",
+            "trigger.placement.apnap") if ordinary else ()
+
+
+def _equipped_attack_power_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    dependencies = _equipped_attack_power_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not dependencies or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or thaw_value(program.event_condition) != EQUIPPED_ATTACK_POWER_CONDITION
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage or "one_or_more_event_batch" in program.coverage):
+        raise ValueError("Equipped attack power requires the original untargeted Equipment attack trigger")
+    return dependencies
+
+
+def _equipped_attack_facts(context, attacker):
+    from ..attack_transition_model import AttackTransitionEvent
+    from ..attachment_references import SourceAttachmentSnapshot
+
+    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    attachment = SourceAttachmentSnapshot.from_dict(context.get("source_attachment_snapshot"))
+    original_recipient = native_equipped_attack_assignment(transition, context, attachment, attacker)
+    return attachment, transition, original_recipient
+
+
+def _read_live_equipped_attacker(host, card, transition, *, characteristics=None):
+    from ..attack_transition_model import AttackRecipient, AttackRecipientKind
+    from ..object_query import exact_numeric_characteristic
+
+    data = host._effective_card_data(card) if characteristics is None else characteristics
+    types, _, _ = host._type_parts(str(data.get("type_line") or ""))
+    power = exact_numeric_characteristic(card, data, "power") if native_is_combat_dealer_creature(types) else 0
+    if host.state.phase != "combat" or host.state.turn_sequence != transition.turn_sequence or "creature" not in types:
+        return power, None
+    combat = host.state.combat
+    current = native_live_equipped_attack_scope(combat.attackers.get(card.object_id),
+                                               combat.attack_target_context.get(card.object_id, {}))
+    if current is None:
+        return power, None
+    kind, reference, defender, logical = current
+    return power, AttackRecipient(AttackRecipientKind(kind), reference, defender, logical)
+
+
+def _equipped_attack_power_context(host, program, event, context):
+    _equipped_attack_power_program_dependencies(program)
+    info = event_damage_source_information(host, EventDamageSourceReference("creature.attacks"), event, context)
+    _, _, defender = _equipped_attack_facts(context, info.source_snapshot)
+    card = host.state.cards[info.source_snapshot.object_id]
+    from ..object_query import exact_numeric_characteristic
+
+    power = exact_numeric_characteristic(card, host._effective_card_data(card), "power")
+    return {EVENT_DAMAGE_SOURCE_CONTEXT: replace(info, schema_version=3, dealer_power=power,
+                                                attack_recipient=defender).to_dict()}
+
+
+def _equipped_attack_recipient_ref(host, recipient):
+    if recipient is None or recipient.defending_player not in host.active_seats:
+        return None
+    if recipient.kind.value == "player":
+        return recipient.reference
+    if recipient.kind.value != "planeswalker":
+        return None
+    card = host.state.cards.get(recipient.logical_object_id.rpartition("@")[0])
+    if (card is None or card.ref != recipient.reference or card.logical_object_id != recipient.logical_object_id
+            or card.zone != "battlefield" or card.phased_out):
+        return None
+    types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+    return card.ref if "planeswalker" in types else None
+
+
+def bind_equipped_attack_power_damage(host, item, effect):
+    from .stack_damage_sources import _public_source_snapshot
+
+    context = item.context
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(_equipped_attack_power_program_dependencies(program)) <= set(program.capability_dependencies)
+            or thaw_value(program.effects[0]) != effect or item.targets or context.get("currently_resolving") is not True
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or (item.kind == "triggered_ability_copy" and (type(context.get("copied_from_stack")) is not str
+                                                          or not context["copied_from_stack"]))):
+        raise ValueError("Equipped attack damage requires its original trusted resolving ability")
+    info = _information(context, EventDamageSourceReference("creature.attacks"))
+    source = info.source_snapshot
+    attachment, transition, _ = _equipped_attack_facts(context, source)
+    if (info.schema_version != 3 or attachment.source.object_id != item.source_object_id
+            or attachment.source.logical_object_id != context.get("source_logical_object_id")):
+        raise ValueError("Equipped attack damage has a different original Equipment or attacker")
+    attacker = host.state.cards.get(source.object_id)
+    power, recipient = info.dealer_power, info.attack_recipient
+    if attacker is not None and native_combat_dealer_is_live(
+        attacker.zone, attacker.phased_out, attacker.logical_object_id, source.logical_object_id,
+    ):
+        characteristic = host._effective_card_data(attacker)
+        power, recipient = _read_live_equipped_attacker(host, attacker, transition, characteristics=characteristic)
+        source = _public_source_snapshot(host, attacker, characteristics=characteristic)
+    return native_equipped_attack_damage_instruction(
+        power, source.to_dict(), source.ref, _equipped_attack_recipient_ref(host, recipient),
+    )
 
 
 def goaded_attack_condition():
@@ -295,6 +497,10 @@ def event_damage_leaves(value):
 
 
 def event_damage_source_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if any(isinstance(effect, Mapping) and EQUIPPED_ATTACK_POWER_FIELD in effect for effect in effects):
+        return _equipped_attack_power_capabilities(effects, target_schema, mechanic_ids)
+    if any(isinstance(effect, Mapping) and COMBAT_DEALER_TOUGHNESS_FIELD in effect for effect in effects):
+        return _combat_dealer_toughness_capabilities(effects, target_schema, mechanic_ids)
     if len(effects) != 1 or not isinstance(effects[0], Mapping) or not isinstance(effects[0].get('source'), Mapping):
         return ()
     effect = effects[0]
@@ -375,6 +581,13 @@ def _controlled_permanent_receiving_damage_dependencies(program):
 def event_damage_source_runtime_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
     from .qualified_entry_effects import entry_subtype_damage_program_dependencies
+
+    if (EQUIPPED_ATTACK_POWER_CAPABILITY in program.capability_dependencies
+            or contains_nested_key((program.effects, program.handlers), EQUIPPED_ATTACK_POWER_FIELD)):
+        return _equipped_attack_power_program_dependencies(program)
+    if (contains_nested_key((program.effects, program.handlers), COMBAT_DEALER_TOUGHNESS_FIELD)
+            or getattr(program, 'provenance', {}).get('template_id') == _COMBAT_DEALER_TOUGHNESS_TEMPLATE):
+        return _combat_dealer_toughness_program_dependencies(program)
 
     leaves = tuple(event_damage_leaves(program.effects))
     if (GOADED_ATTACK_DAMAGE_CAPABILITY in program.capability_dependencies
@@ -502,6 +715,10 @@ def _information(context, reference):
 def event_damage_source_context(host, program, event, context):
     leaves = tuple(event_damage_leaves(program.effects))
     if not leaves:
+        if any(EQUIPPED_ATTACK_POWER_FIELD in effect for effect in program.effects):
+            return _equipped_attack_power_context(host, program, event, context)
+        if any(COMBAT_DEALER_TOUGHNESS_FIELD in effect for effect in program.effects):
+            return _combat_dealer_toughness_context(host, program, event, context)
         return {}
     event_damage_source_runtime_dependencies(program)
     reference = EventDamageSourceReference.from_dict(leaves[0]['source'])
@@ -572,7 +789,8 @@ def event_damage_departure_updates(host, frames, departing, *, phase_out=False):
         if EVENT_DAMAGE_SOURCE_CONTEXT not in context:
             continue
         raw = context[EVENT_DAMAGE_SOURCE_CONTEXT]
-        if (phase_out and (not isinstance(raw, Mapping) or raw.get("event") != "damage.dealt")
+        if (phase_out and (not isinstance(raw, Mapping)
+                or raw.get("event") != "damage.dealt" and raw.get("schema_version") != 3)
                 and context.get(GOADED_ATTACK_SCOPE) is not True):
             continue
         info = EventDamageSourceInformation.from_dict(raw)
@@ -580,5 +798,18 @@ def event_damage_departure_updates(host, frames, departing, *, phase_out=False):
         snapshot = info.source_snapshot
         card = departing.get((snapshot.object_id, snapshot.logical_object_id))
         if card is not None:
-            updates[item['ref']] = replace(info, source_snapshot=_public_source_snapshot(host, card)).to_dict()
+            if info.schema_version == 2:
+                characteristics = host._effective_card_data(card)
+                updated = _public_source_snapshot(host, card, characteristics=characteristics)
+                info = replace(info, source_snapshot=updated,
+                               dealer_toughness=_combat_dealer_toughness(host, card, characteristics=characteristics))
+            elif info.schema_version == 3:
+                _, transition, _ = _equipped_attack_facts(context, snapshot)
+                characteristics = host._effective_card_data(card)
+                updated = _public_source_snapshot(host, card, characteristics=characteristics)
+                power, recipient = _read_live_equipped_attacker(host, card, transition, characteristics=characteristics)
+                info = replace(info, source_snapshot=updated, dealer_power=power, attack_recipient=recipient)
+            else:
+                info = replace(info, source_snapshot=_public_source_snapshot(host, card))
+            updates[item['ref']] = info.to_dict()
     return updates

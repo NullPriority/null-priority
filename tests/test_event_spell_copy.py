@@ -2278,3 +2278,147 @@ class ActiveTurnSecondActionNativeTests(InheritedNativeFixture, unittest.TestCas
                               capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
             self.assertFalse(bind_semantic_program_runtime(missing, capability_registry=self.registry,
                                                           profile="commander_review")["strict"])
+
+
+class SameTurnPermanentEntryDrawTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = 'Sheltered Market Muster'
+    CREATURE = 'Twilight Guide'
+    ENCHANTMENT = 'Moonlit Tapestry'
+    DUAL = 'Woven River Beast'
+    ARTIFACT = 'Trade Weight'
+    TEXT = 'Whenever a creature or enchantment you control enters this turn, draw a card.'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index,name,type_line,text,keywords=()):
+            creature = 'Creature' in type_line
+            return {**base['cards'][0], 'oracle_id':f'00000000-0000-4000-8000-{994300+index:012d}',
+                    'name':name,'type_line':type_line,'oracle_text':text,'mana_cost':'{W}','cmc':1,
+                    'colors':['W'],'color_identity':['W'],'power':'2' if creature else None,
+                    'toughness':'4' if creature else None,'keywords':list(keywords)}
+
+        cards = [row(0,cls.SOURCE,'Instant',cls.TEXT+'\nFlashback {W}',('Flashback',)),
+                 row(1,cls.CREATURE,'Creature — Scout','Flash',('Flash',)),
+                 row(2,cls.ENCHANTMENT,'Enchantment',''), row(3,cls.DUAL,'Enchantment Creature — Beast',''),
+                 row(4,cls.ARTIFACT,'Artifact','')]
+        fixture = folder / 'original-repeated-entry-draw.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*cards],'rulings':[]}),encoding='utf-8')
+        path = folder / 'original-repeated-entry-draw.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Exact lifetime of original creature/enchantment arrivals',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def _compiled_scope(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.turn_creature_cast_draw_model import (
+            TURN_CREATURE_CAST_DRAW_FIELD, TURN_PERMANENT_ENTRY_DRAW_CAPABILITY, turn_creature_cast_draw_effect,
+            validate_turn_creature_cast_draw_effect,
+        )
+
+        source = self.db.lookup(self.SOURCE,fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':'commander_review'}
+        report = compile_oracle_card(source,**options)
+        self.assertEqual('exact',report.status,report.material_residuals)
+        node, = [node for node in report.faces[0].nodes if TURN_PERMANENT_ENTRY_DRAW_CAPABILITY in node.capability_dependencies]
+        self.assertEqual((turn_creature_cast_draw_effect(2),),node.effects)
+        validate_turn_creature_cast_draw_effect(turn_creature_cast_draw_effect())
+        for wrong in (turn_creature_cast_draw_effect()|{TURN_CREATURE_CAST_DRAW_FIELD:2},
+                      turn_creature_cast_draw_effect(2)|{'entry_types':['enchantment','creature']},
+                      turn_creature_cast_draw_effect(2)|{'entry_types':['creature','creature']}):
+            with self.assertRaises(ValueError):
+                validate_turn_creature_cast_draw_effect(wrong)
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [row for row in raw['capabilities'] if row['id'] != TURN_PERMANENT_ENTRY_DRAW_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(source,**(options|{'capability_registry':withheld}))
+        self.assertNotEqual('exact',denied.status)
+
+    def test_entry_draw_wire_is_distinct_and_keeps_v1(self):
+        self._compiled_scope()
+
+    def test_mutating_the_entry_wire_choice_is_killed(self):
+        from quorune.compiler import delayed_draw_templates
+
+        with patch.object(delayed_draw_templates,'native_same_turn_draw_text',return_value=None):
+            with self.assertRaises(AssertionError):
+                self._compiled_scope()
+
+    def _scene(self):
+        game = self.session(934300)
+        source = self.add(game.engine,self.SOURCE,zone='hand',ref='repeated-entry-source')
+        entrants = [self.add(game.engine,name,zone='hand',ref=f'original-entrant-{index}')
+                    for index,name in enumerate((self.CREATURE,self.ENCHANTMENT,self.DUAL,self.ARTIFACT))]
+        foreign = self.add(game.engine,self.CREATURE,seat='B',zone='hand',ref='foreign-entry')
+        for subject in (source,foreign,*entrants):
+            self.assert_closed(game,subject)
+        self.prepare(game,mana={'W':9})
+        game.state.players['B'].mana_pool['W'] = 1
+        self.checkpoint(game)
+        return game,source,entrants,foreign
+
+    def _settle_with_orders(self,game):
+        for _ in range(8):
+            pending = game.state.pending_decision
+            if pending is None or pending.kind != 'trigger.order':
+                pending = self.resolve(game)
+            if pending is None:
+                return
+            self.assertEqual('trigger.order',pending.kind)
+            refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
+            applied = game.act(game.pending_principals()[0],{'action_id':'order','triggers':refs})
+            self.assertTrue(applied.ok,applied.summary)
+        self.fail('the original repeated entry draws did not finish')
+
+    def test_distinct_resolved_casts_draw_once_each_for_one_qualifying_committed_entry(self):
+        from quorune.turn_creature_cast_draw_model import TURN_CREATURE_CAST_DRAW_FIELD
+
+        game,source,entrants,foreign = self._scene()
+        self.cast(game,'A',source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('graveyard',game.state.cards[source.object_id].zone)
+        self.priority(game,'A')
+        action = self.action(game,'A',game.state.cards[source.object_id])
+        alternative, = [option for option in action['cost_options'] if option['id'].startswith('flashback')]
+        accepted = game.act('pilot:A',{'action_id':action['id'],'cost_option':alternative['id'],'pay':'auto'})
+        self.assertTrue(accepted.ok,accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('exile',game.state.cards[source.object_id].zone)
+        observers = [row for row in game.state.delayed_triggers if row.active and TURN_CREATURE_CAST_DRAW_FIELD in row.condition]
+        self.assertEqual(2,len(observers))
+        self.assertEqual(('permanent.enter','permanent.enter'),tuple(row.event_kind for row in observers))
+        game = self.replay(game,load=True)
+        before_foreign = len(game.state.players['A'].zones['hand'])
+        self.cast(game,'B',foreign)
+        self._settle_with_orders(game)
+        self.assertEqual(before_foreign,len(game.state.players['A'].zones['hand']))
+        for entrant, expected in zip(entrants,(2,2,2,0),strict=True):
+            with self.subTest(entrant=entrant.ref):
+                self.cast(game,'A',entrant)
+                after_cast = len(game.state.players['A'].zones['hand'])
+                self._settle_with_orders(game)
+                self.assertEqual(after_cast+expected,len(game.state.players['A'].zones['hand']))
+        self.replay(game,load=True)
+
+    def test_cleanup_expiry_runs_even_before_the_turn_sequence_changes(self):
+        from quorune.turn_step_owner import TURN_STEPS, TurnStepOwner
+
+        game,source,_,_ = self._scene()
+        self.cast(game,'A',source)
+        self.assertIsNone(self.resolve(game))
+        observer, = game.state.delayed_triggers
+        current = game.state.turn_sequence
+        self.assertTrue(observer.active)
+        game.state.phase,game.state.step = 'ending','cleanup'
+        game.state.phase_index = TURN_STEPS.index(('ending','cleanup'))
+        with patch.object(TurnStepOwner, 'begin_turn', autospec=True):
+            TurnStepOwner(game.engine).finish_cleanup()
+        self.assertEqual(current,game.state.turn_sequence)
+        self.assertFalse(observer.active)

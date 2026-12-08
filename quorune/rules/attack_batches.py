@@ -384,8 +384,15 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         source_attacks_player_with_most_life,
     )
     from .qualified_attacks import FIRST_SOURCE_ATTACK_FIELD, first_source_declared_attack_holds
+    from ..extra_combat_model import FIRST_COMBAT_PHASE_FIELD, first_combat_phase_holds
 
     field = condition.get("field")
+    if field == FIRST_COMBAT_PHASE_FIELD:
+        from _quorune_rules_native import native_first_equipped_combat_condition_closed
+
+        if not native_first_equipped_combat_condition_closed(thaw_value(condition), True):
+            raise ValueError("First-combat Equipment requires the exact combat ordinal condition")
+        return True, first_combat_phase_holds(host.state)
     if field == ATTACKED_PLAYER_LIFE_FIELD:
         return True, attacked_player_life_holds(
             host, context, source_object_id=source.object_id, controller=source.controller,
@@ -485,7 +492,23 @@ def _optional_attack_batch_strike_dependencies(program):
     return (OPTIONAL_ATTACK_BATCH_STRIKE_CAPABILITY, *required)
 
 
+def recheck_equipped_first_combat_phase(host, program, context):
+    from ..attack_transition_model import AttackTransitionEvent
+    from ..extra_combat_model import equipped_first_combat_program_dependencies, first_combat_phase_holds
+
+    equipped_first_combat_program_dependencies(program)
+    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    if context.get("event") != "creature.attacks" or context.get("event_id") != transition.transition_id:
+        raise ValueError("First-combat Equipment lost its original declaration")
+    return (transition.turn_sequence == host.state.turn_sequence
+            and transition.active_player == host.state.active_player and first_combat_phase_holds(host.state))
+
+
 def qualified_attack_batch_runtime_dependencies(program):
+    from ..extra_combat_model import equipped_first_combat_program_dependencies
+
+    if equipped_first := equipped_first_combat_program_dependencies(program):
+        return equipped_first
     from .source_commander_attack import (
         controlled_commander_solo_runtime_dependencies, source_commander_attack_runtime_dependencies,
     )
@@ -533,7 +556,10 @@ def qualified_attack_batch_runtime_dependencies(program):
     if program.event.removesuffix(".self") == DIRECT_PLAYER_ATTACK_EVENT:
         from .faction_trigger_model import faction_condition
         from .faction_trigger_shapes import faction_branch_for_program
+        from .karazikar_attacks import runtime_dependencies as paired_attack_dependencies
 
+        if required := paired_attack_dependencies(program):
+            return required
         if thaw_value(condition) == faction_condition("Enclave"):
             faction_branch_for_program(program)
             return (DIRECT_PLAYER_ATTACK_CAPABILITY,)

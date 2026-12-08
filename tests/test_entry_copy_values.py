@@ -9,6 +9,44 @@ from quorune.compiler.entry_copy_templates import entry_copy_spec
 
 
 class EntryCopyValueModelTests(unittest.TestCase):
+    def test_falsey_annotations_keep_the_live_oracle_read_order(self):
+        from quorune.entry_copy import copiable_oracle_id
+
+        checks = []
+
+        class Annotations(dict):
+            def __bool__(self):
+                checks.append("truth")
+                card.identity = "current"
+                return False
+
+            def get(self, key, default=None):
+                raise AssertionError("Falsey annotations must not supply copy overrides")
+
+            def __del__(self):
+                checks.append("release annotations")
+
+        class Card:
+            identity = "before truth"
+
+            @property
+            def annotations(self):
+                checks.append("annotations")
+                return Annotations()
+
+            @property
+            def oracle_id(self):
+                checks.append("oracle")
+                return self.identity
+
+        card = Card()
+        self.assertEqual("current", copiable_oracle_id(card))
+        self.assertEqual(["annotations", "truth", "release annotations", "oracle"], checks)
+
+        checks.clear()
+        self.assertEqual("current", copiable_oracle_id(card, {}))
+        self.assertEqual(["oracle"], checks)
+
     def test_absent_copy_metadata_uses_printed_identity_without_mapping_checks(self):
         from types import MappingProxyType, SimpleNamespace
         from unittest.mock import patch

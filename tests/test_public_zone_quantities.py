@@ -380,7 +380,12 @@ class SourceRelativeEffectCountTests(InheritedNativeFixture, unittest.TestCase):
                 binding = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
                 self.assertIn("capability:undeclared_runtime_dependency:" + SOURCE_RELATIVE_EFFECT_COUNT_CAPABILITY,
                     binding["blockers"])
-        with patch("quorune.compiler.attack_event_results._seal_attack_relative_amounts", return_value=False):
+        def keep_source_in_count(value, **changes):
+            if changes.get("exclude_source") is True:
+                return value
+            return replace(value, **changes)
+
+        with patch("quorune.compiler.attack_event_results.replace", side_effect=keep_source_in_count):
             ir = compile_oracle_card(self.db.lookup("Sigil of Valor"), capability_registry=self.registry,
                 capability_profile="commander_review")
         self.assertTrue(ir.material_residuals)

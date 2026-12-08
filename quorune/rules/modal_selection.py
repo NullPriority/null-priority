@@ -93,6 +93,12 @@ def has_optional_trigger_modes(schema):
 def optional_trigger_mode_capability(schema):
     if not has_optional_trigger_modes(schema):
         return None
+    from .ertai_entry_modes import FIELD as ERTAI_FIELD
+    from .effect_shape_walkers import contains_nested_key
+    from .optional_saga_death_returns import CAPABILITY as SAGA_DEATH, matches_schema as saga_death_schema
+    if saga_death_schema(schema):
+        return SAGA_DEATH
+    if contains_nested_key(schema,ERTAI_FIELD):return 'choice.modal.optional_entry_target'
     if type(schema.get("max_modes")) is int and schema["max_modes"] == 1:
         return OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY
     return OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY
@@ -107,7 +113,14 @@ def optional_cast_trigger_context_matches(*, event, active_zone, event_condition
 def optional_trigger_mode_context_dependencies(schema, *, event, active_zone, event_condition):
     context = {"event": event, "active_zone": active_zone, "event_condition": event_condition}
     capability = optional_trigger_mode_capability(schema)
-    if capability == OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY and optional_cast_trigger_context_matches(**context):
+    from .optional_saga_death_returns import CAPABILITY as SAGA_DEATH
+    zone_events = {
+        'choice.modal.optional_entry_target': 'permanent.enter.self',
+        SAGA_DEATH: 'creature.dies.self',
+    }
+    if (event == zone_events.get(capability) and active_zone == 'battlefield' and event_condition is None):
+        event_capability='trigger.event.normalized_zone_change'
+    elif capability == OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY and optional_cast_trigger_context_matches(**context):
         event_capability = "trigger.event.normalized_spell_cast"
     elif capability == OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY and optional_combat_trigger_context_matches(**context):
         event_capability = "trigger.event.normalized_damage"

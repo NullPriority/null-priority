@@ -125,6 +125,8 @@ def current_player_protection_characteristics(host, seat):
                 if card_type is not None:
                     value = linked_card_type_protection_fragment(card_type)
                     fragments.append(ability_fragment_to_dict(value))
+    from ..rules.opponent_player_protection import opponent_protection_fragments
+    fragments.extend(opponent_protection_fragments(host, seat))
     return {"ability_fragments": fragments}
 
 

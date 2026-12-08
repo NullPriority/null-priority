@@ -7,6 +7,9 @@ TARGET_LAND_TYPE_OPERATION = 'choose_target_basic_land_type'
 TARGET_LAND_TYPE_CAPABILITY = 'continuous.resolution.target_basic_land_type_choice'
 TARGET_LAND_TYPE_MECHANIC = 'target-basic-land-type-choice'
 LIMITED_TARGET_LAND_TYPE_CAPABILITY = 'continuous.resolution.target_basic_land_type_limited_choice'
+CONTROLLED_LAND_TYPE_CHOICE_VERSION = 4
+CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY = 'continuous.resolution.controlled_basic_land_type_choice'
+CONTROLLED_LAND_TYPE_CHOICE_MECHANIC = 'controlled-basic-land-type-choice'
 BASIC_LAND_TYPE_CHOICES = tuple(t.title() for t in BASIC_LAND_MANA)
 
 
@@ -27,7 +30,16 @@ def target_land_type_schema_is_exact(schema,controlled=False):
     return normalized==target_land_type_schema(controlled)
 
 
+def is_controlled_land_type_choice(effect):
+    return (
+        str(effect.get('op') or '').casefold() == TARGET_LAND_TYPE_OPERATION
+        and effect.get('schema_version') == CONTROLLED_LAND_TYPE_CHOICE_VERSION
+    )
+
+
 def target_land_type_choice_fields(version):
+    if version == CONTROLLED_LAND_TYPE_CHOICE_VERSION:
+        return {'op', 'schema_version', 'player'}
     return ({'op','schema_version','card','player'}
             | ({'controller'} if version==2 else {'choices'} if version==3 else set()))
 
@@ -49,9 +61,18 @@ def decode_target_land_type(effect, *, materialized=False):
     fields=target_land_type_choice_fields(version)
     if (set(effect)!=fields
             or effect['op']!=TARGET_LAND_TYPE_OPERATION
-            or type(version) is not int or version not in (1,2,3)):
+            or type(version) is not int or version not in (1, 2, 3, CONTROLLED_LAND_TYPE_CHOICE_VERSION)):
         raise ValueError('Basic land type choice fields or version changed')
     target_land_type_options(effect)
+    if version == CONTROLLED_LAND_TYPE_CHOICE_VERSION:
+        player = effect['player']
+        if materialized:
+            valid = type(player) is str and bool(player) and not player.startswith('$')
+        else:
+            valid = player == '$controller'
+        if not valid:
+            raise ValueError('The controlled land set requires its resolving controller')
+        return None, player
     card,player=effect['card'],effect['player']
     if materialized:
         if any(type(v) is not str or not v or v.startswith('$') for v in (card,player)):
@@ -66,9 +87,9 @@ def decode_target_land_type(effect, *, materialized=False):
 @dataclass(frozen=True,slots=True)
 class TargetLandTypeSettingIntent:
     actor: str
-    card_ref: str
-    object_id: str
-    logical_object_id: str
+    card_ref: str | None
+    object_id: str | None
+    logical_object_id: str | None
     basic_type: str
     source_stack_ref: str
     reason: str
@@ -76,10 +97,18 @@ class TargetLandTypeSettingIntent:
     source_logical_object_id: str | None = None
     source_card_ref: str | None = None
     required_controller: str | None = None
+    controlled_land_set: bool = False
 
     def __post_init__(self):
-        if any(type(v) is not str or not v for v in (self.actor,self.card_ref,self.object_id,
-                self.logical_object_id,self.source_stack_ref,self.reason)):
+        if any(type(value) is not str or not value for value in (self.actor, self.source_stack_ref, self.reason)):
+            raise ValueError('Basic land setting intent needs a current actor and source stack')
+        recipients = (self.card_ref, self.object_id, self.logical_object_id)
+        if type(self.controlled_land_set) is not bool:
+            raise ValueError('Basic land scope must be explicit')
+        if self.controlled_land_set:
+            if any(value is not None for value in recipients) or self.required_controller != self.actor:
+                raise ValueError('Controlled land setting uses only the resolving controller')
+        elif any(type(value) is not str or not value for value in recipients):
             raise ValueError('Basic land setting intent needs complete current identities')
         if type(self.basic_type) is not str or self.basic_type not in BASIC_LAND_MANA:
             raise ValueError('Choose exactly one canonical basic land type')

@@ -8,7 +8,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   const fixtureName = "Fixture clockwork";
   const fixtureOracle = "10000000-0000-4000-8000-000000000011";
   const path = "/api/v1/me/decks/" + deckId;
-  const savedUrl = "/#/decks/owned/" + deckId;
+  const savedUrl = "/#/decks/" + deckId;
   const selectedImage = path + "/artwork/revisions/" + revisionId + "/faces/" + fixtureOracle + "/0/image";
   const fixtureEntry: CatalogDeckCard = { name: fixtureName, cid: fixtureOracle.slice(0, 8), type_line: "Artifact Creature", mana_cost: "{2}", mana_value: 2 };
   const summary = { id: deckId, name: "Fixture deck", commanders: [], draft: { revision: 1, previous_id: null } };
@@ -21,6 +21,9 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await page.route("**/api/v1/**", (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith(path + "/artwork/") && url.pathname.endsWith("/image")) {
+      mediaReads.push(url.pathname);
+    }
     if (request.method() !== "GET" && url.pathname.startsWith("/api/v1/me/decks/")) {
       writeRequests.push(request.method() + " " + url.pathname);
     }
@@ -47,7 +50,6 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
           selected_revision: revisionId, publication: { deck_public: false, shared_revision: null },
         } });
       case selectedImage:
-        mediaReads.push(url.pathname);
         return route.fulfill({ json: { png, card: {
           name: fixtureName, display_name: "Fixture copper crest", mana_cost: "{2}", type_line: "Artifact Creature",
           oracle_text: "This is the original fixture text.", colors: [], power: "2", toughness: "2",
@@ -83,9 +85,10 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await expect(artworkLink).toHaveCount(0);
   await expect(save).toBeEnabled();
   expect(artworkReads).toBe(0);
+  expect(mediaReads).toEqual([]);
 
   await save.click();
-  await expect(page).toHaveURL(new RegExp("/decks/owned/" + deckId + "$"));
+  await expect(page).toHaveURL(new RegExp("/decks/" + deckId + "$"));
   await expect(artwork).toBeVisible();
   await expect(artworkLink).toHaveAttribute("href", savedUrl.slice(1) + "/artwork");
 
@@ -96,28 +99,31 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await page.goto(savedUrl);
   await page.reload();
   await expect(artwork).toBeVisible();
+  const editorImage = page.waitForRequest((request) => request.method() === "GET"
+    && new URL(request.url()).pathname === selectedImage && page.url().endsWith("/artwork/" + fixtureOracle));
   await artwork.focus();
   await artwork.press("Enter");
   await expect(page).toHaveURL(new RegExp("/artwork/" + fixtureOracle + "$"));
+  await editorImage;
   const panel = page.getByTestId("deck-artwork");
   await expect(panel.getByRole("heading", { name: "Alternate artwork" })).toBeFocused();
   const face = panel.getByTestId("artwork-card-face");
   await expect(face).toContainText("Fixture copper crest");
   await expect.poll(() => face.getByRole("img", { name: "Alternate artwork for " + fixtureName }).evaluate(
     (image) => (image as HTMLImageElement).naturalWidth)).toBe(48);
-  expect(mediaReads).toEqual([selectedImage]);
+  expect([...new Set(mediaReads)]).toEqual([selectedImage]);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => face.evaluate((element) => {
       const box = element.getBoundingClientRect();
-      return Math.abs(box.width / box.height - 5 / 7);
+      return Math.abs(box.width / box.height - 63 / 88);
     })).toBeLessThan(.001);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth
       - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await panel.getByRole("button", { name: "Back to card row", exact: true }).click();
+  await panel.getByRole("button", { name: "← Return to Fixture deck", exact: true }).click();
   await expect(artwork).toBeFocused();
   await expect(panel).toHaveCount(0);
   await workspace.getByLabel("Quantity", { exact: true }).fill("2");

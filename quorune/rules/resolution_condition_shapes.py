@@ -288,6 +288,10 @@ def resolution_condition_node_capabilities(
     mechanic_ids: Iterable[str],
     cost_schema: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
+    from .ordered_upkeep_power_results import is_ordered_upkeep_power_sequence, ordered_upkeep_power_capabilities
+
+    if is_ordered_upkeep_power_sequence(effects):
+        return ordered_upkeep_power_capabilities(effects, target_schema, mechanic_ids, cost_schema)
     from .conditional_artifact_results import subtype_counter_entry_capabilities, uses_subtype_counter_branch
     from .effect_shape_walkers import nested_effects
 
@@ -613,6 +617,10 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
 
 
 def bound_resolution_condition_runtime_dependencies(program):
+    from .ordered_upkeep_power_results import ordered_upkeep_power_program_dependencies
+
+    if ordered_upkeep := ordered_upkeep_power_program_dependencies(program):
+        return ordered_upkeep
     from .activation.bounded_type_sacrifice import paid_type_runtime_dependencies
 
     if paid_types := paid_type_runtime_dependencies(program):

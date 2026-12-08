@@ -184,7 +184,7 @@ class ExternalChosenSubtypeEntryCounterTests(InheritedNativeFixture, unittest.Te
         self.replay(game, load=True)
 
     def test_omitting_the_linked_counter_restores_the_actual_mimic_residual(self):
-        with patch("quorune.compiler.external_entry_counters._chosen_subtype_external_counter_handler", return_value=None):
+        with patch("quorune.compiler.external_entry_counters.native_external_entry_amount_text", return_value=None):
             card = self.db.lookup(MIMIC, fuzzy=False)
             ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertTrue(any("additional +1/+1 counter" in r.text for r in ir.material_residuals))

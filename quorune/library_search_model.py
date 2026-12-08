@@ -8,6 +8,7 @@ from typing import Any, Mapping, Sequence
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .committed_land_search_model import COMMITTED_LAND_SEARCH_VERSION
 from .object_predicate import ObjectQuerySpec, object_query_capabilities
+from .native_rules import native
 from .replacement.immutable import FrozenMap, thaw_value
 from .continuous_effect_model import ContinuousEffectDuration,ContinuousEffectError
 
@@ -34,6 +35,8 @@ def committed_library_search_fields(version: int | None) -> dict[str, int]:
 
 FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID = "fixed-counted-library-search"
 FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID = "library.search.fixed_counted"
+EMPTY_SHARED_COLOR_SEARCH_FIELD = "no_matching_colors"
+EMPTY_SOURCE_POWER_SEARCH_FIELD = "empty_source_power_search"
 COLORLESS_NONLAND_EXILE_SEARCH_VERSION = 78
 COLORLESS_NONLAND_EXILE_SEARCH_CAPABILITY = "library.search.colorless_nonland_exile_free_cast"
 COLORLESS_NONLAND_LIBRARY_QUERY = ObjectQuerySpec(zones=("library",), excluded_types=("land",), colorless=True)
@@ -1121,6 +1124,10 @@ def _counted_search_leaf_is_closed(
     selector: Mapping[str, Any], *, destination: str,
 ) -> bool:
     """Validate the fixed query data shared with the existing search owner."""
+    if isinstance(selector, Mapping) and EMPTY_SOURCE_POWER_SEARCH_FIELD in selector:
+        return destination == "battlefield" and native.empty_source_power_search_selector(selector, EMPTY_SOURCE_POWER_SEARCH_FIELD)
+    if isinstance(selector, Mapping) and EMPTY_SHARED_COLOR_SEARCH_FIELD in selector:
+        return destination == "hand" and native.exact_empty_color_search_selector(selector, EMPTY_SHARED_COLOR_SEARCH_FIELD)
     if not isinstance(selector, Mapping) or set(selector) - {
         "types", "types_any", "subtypes_any", "supertypes", "colors_any", "names", "mana_value",
     }:

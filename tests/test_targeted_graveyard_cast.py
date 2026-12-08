@@ -45,11 +45,12 @@ class TargetedGraveyardCastCompilerTests(unittest.TestCase):
             effect, = node.effects
             self.assertEqual("opponent", node.target_schema["owner_relation"])
             self.assertEqual(exile, effect["exile_on_graveyard"])
-            program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema)
+            program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema, handlers=node.handlers,
+                                      capability_dependencies=node.capability_dependencies)
             self.assertIn(GRAVEYARD_CAST_CAPABILITY, targeted_graveyard_cast_runtime_dependencies(program))
             with self.assertRaises(ValueError):
                 targeted_graveyard_cast_runtime_dependencies(SimpleNamespace(
-                    effects=node.effects, target_schema={**node.target_schema, "owner_relation": "any"},
+                    **{**vars(program), "target_schema": {**node.target_schema, "owner_relation": "any"}},
                 ))
         self.assertNotEqual("exact", compile_body(body.replace("without paying its mana cost", "this turn")).status)
         self.assertNotEqual("exact", compile_body(body + rider + " Draw a card for it.").status)
@@ -222,6 +223,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         altered = SimpleNamespace(
             effects=tuple(reversed(node.effects)), target_schema=None, event="damage.dealt", active_zone="battlefield",
             coverage=node.mechanics, cost_schema=None, handlers=(), event_condition=EQUIPPED_PLAYER_COMBAT_DAMAGE,
+            capability_dependencies=node.capability_dependencies,
         )
         with self.assertRaises(ValueError):
             targeted_graveyard_cast_runtime_dependencies(altered)
@@ -898,3 +900,127 @@ class QuistisPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])
         self.assertEqual(2, game.state.players["B"].mana_pool["C"])
+
+
+class OriginalOwnedSubtypeGraveyardPlayTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Nutshell Curator", "Creature — Squirrel Druid", "{2}{G}", 3, ["G"], "2", "4",
+             "{G}: You may play target Squirrel card from your graveyard without paying its mana cost."),
+            ("Run the Canopy", "Kindred Sorcery — Squirrel", "{8}{G}", 9, ["G"], None, None, "Draw a card."),
+            ("Tall Nook", "Land Creature — Squirrel", "", 0, [], "1", "1", ""),
+            ("Loose Granite", "Creature — Elemental", "{2}", 2, [], "2", "2", ""),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original targeted subtype spell and land play fixtures", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{124400 + index:012d}", "name": name, "mana_cost": mana,
+             "cmc": value, "type_line": type_line, "oracle_text": oracle_text, "colors": colors,
+             "color_identity": colors, "power": power, "toughness": toughness,
+             "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for index, (name, type_line, mana, value, colors, power, toughness, oracle_text) in enumerate(specs)]}
+        fixture = folder / "targeted-subtype-play.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        database = folder / "targeted-subtype-play.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original subtype play", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _activate(self, *, kind, active="A"):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(124400)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Nutshell Curator")
+        spell = self.add(game.engine, "Run the Canopy", zone="graveyard")
+        land = self.add(game.engine, "Tall Nook", zone="graveyard")
+        wrong = self.add(game.engine, "Loose Granite", zone="graveyard")
+        foreign = self.add(game.engine, "Run the Canopy", seat="D", zone="graveyard", ref="run-the-canopy-foreign")
+        chosen = spell if kind == "spell" else land
+        for card in (source, spell, land):
+            self.assert_closed(game, card)
+        self.prepare(game, active=active, actor="A", mana={"G": 1})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        command = {"action_id": offer["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        for target in (wrong, foreign):
+            self.assertFalse(game.act("pilot:A", {**command, "targets": [target.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "targets": [chosen.ref]})
+        self.assertTrue(result.ok, result.summary)
+        pending = self.resolve(game)
+        return game, pending, chosen, source
+
+    def test_kindred_sorcery_casts_off_turn_free_and_preserves_graveyard_destination(self):
+        game, pending, chosen, _ = self._activate(kind="spell", active="B")
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        option, = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+        self.assertEqual(0, sum(option["requirements"].values()))
+        game = self.replay(game, load=True)
+        response = {"action_id": "choose", "choice": "cast", "cast": {"cost_option": option["id"], "card": chosen.ref}}
+        self.assertFalse(game.act("pilot:B", response).ok)
+        result = game.act("pilot:A", response)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", game.state.cards[chosen.object_id].zone)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[chosen.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_land_option_obeys_current_turn_quota_and_commits_an_ordinary_play(self):
+        game, pending, land, _ = self._activate(kind="land")
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        option, = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+        self.assertEqual("land", option["kind"])
+        game = self.replay(game, load=True)
+        before = game.state.players["A"].land_plays_remaining
+        result = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+                                     "cast": {"cost_option": option["id"], "card": land.ref}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+        self.assertEqual(before - 1, game.state.players["A"].land_plays_remaining)
+        self.assertFalse(any(item.card_object_id == land.object_id for item in game.state.stack))
+        self.replay(game, load=True)
+        foreign, pending, land, _ = self._activate(kind="land", active="B")
+        self.assertIsNone(pending)
+        self.assertEqual("graveyard", foreign.state.cards[land.object_id].zone)
+
+    def test_graveyard_subtype_authority_and_ordinary_land_offer_mutation_are_observed(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.land_play_permissions import resolving_land_play_options
+        from quorune.rules.subtype_graveyard_play import CAPABILITY
+
+        game, pending, _, source = self._activate(kind="land")
+        self.assertEqual("semantic.choice", pending.kind)
+        original, = [program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                     if CAPABILITY in program.capability_dependencies]
+        kept = tuple(c for c in original.capability_dependencies if c != CAPABILITY)
+        omitted = replace(original, capability_dependencies=kept,
+            capability_closure=self.registry.closure(kept, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            omitted, capability_registry=self.registry, profile="commander_review")["strict"])
+        def no_graveyard(host, actor, card, *, origin, **options):
+            if origin == "graveyard":
+                return ()
+            return resolving_land_play_options(host, actor, card, origin=origin, **options)
+        with patch("quorune.rules.land_play_permissions.resolving_land_play_options", side_effect=no_graveyard):
+            with self.assertRaises(AssertionError):
+                self.assertIsNotNone(self._activate(kind="land")[1])

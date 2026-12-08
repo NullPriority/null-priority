@@ -9,11 +9,8 @@ Theme brief: [200 words or fewer]
 - Commander cast: Say which characters play the printed commander and suggest a display title.
 - World and palette: Give me a distinct setting, color palette, lighting, and illustration style.
 - Composition: Describe a readable commander scene and what to keep clear in a portrait crop.
-- Frame and lettering: Describe the border, title, original-name subtitle, and rules box.
-  For the enamel frame, add one line in this form with four hex colors for edge, metal, inlay, and paper:
-  Frame template: enamel #18111F #D8D9EB #E868AB #F0E2F6
-  Rules treatment: [paper, glass, or over-art]
-  For glass or over-art, plan a single tall scene with the action above a quieter lower third for the rules.
+- Complete card design: Describe the border, title, original-name subtitle, and rules box so the image generator can render them together.
+  If artwork extends under the rules, keep the lower part quiet enough for readable type.
 - Rest of the deck: Explain how to adapt different card types to that world.
 
 Keep the alternate title separate from the original card identity. The original card supplies the mana cost, type line, rules, and stats.
@@ -27,9 +24,7 @@ export const zimoneDinaThemeExample = {
   brief: `Cast Princess Bubblegum and Marceline as Zimone and Dina. In a twilight candy forest, Bubblegum pours a glowing magenta reagent from a glass flask while Marceline gathers it into a bat-shaped ribbon of vampire magic. Center both faces and the flask so they survive a portrait crop. Use raspberry pink, deep plum, teal, and cool moonlight, with rounded silhouettes, confident ink lines, and a candy-glass sheen.
 
 Frame: a dark plum outer edge, thin raspberry and teal inlays, and translucent candy-glass corners. Give Princess Bubblegum and Marceline the large, readable serif title. Place Zimone and Dina in a smaller centered plaque underneath. Set the printed type line and rules in dark ink on warm cream. Keep the ornament outside those text areas.
-Frame template: enamel #18111F #D8D9EB #E868AB #F0E2F6
-Rules treatment: glass
-Use one tall scene with the faces and flask above a quieter lower third of forest shadows.
+Render the border, illustration and text as one complete card. Use one tall scene with the faces and flask above a quieter lower third of forest shadows.
 
 Across the deck, make lands quiet locations, artifacts practical lab or stage props, and creatures a varied cast from the same world. Keep compositions uncluttered and expressions mischievous, with a little eerie warmth.`,
 };

@@ -175,6 +175,17 @@ def _special_chapter_body(
         ) or _graveyard_creatures_and_front_return_chapter(line, card_name=card_name, declared_chapters=declared)
         if settlement is not None:
             prepared, grant_dependencies = settlement
+    if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (1,):
+        from ..rules.yojimbo_target import template as mixed_tapped_exile_template
+        prepared = mixed_tapped_exile_template(parsed.body)
+    if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (2, 3):
+        from .protected_attack_payment_templates import next_turn_attack_payment_template
+
+        prepared = next_turn_attack_payment_template(parsed.body, card_name=card_name)
+    if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (4,):
+        from ..rules.opponent_power_treasure import template as opponent_power_treasure_template
+
+        prepared = opponent_power_treasure_template(parsed.body)
     if prepared is None and printed_saga and parsed.chapters == (1,):
         prepared = _source_controlled_block_chapter(parsed.body)
     if grant is not None and printed_saga and chapter_set_closed:

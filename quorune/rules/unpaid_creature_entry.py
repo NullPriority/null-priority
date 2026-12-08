@@ -138,7 +138,9 @@ def runtime_dependencies(program):
 def graveyard_copy_reader_present(host):
     from .event_subscriptions import event_has_capability_subscriber
 
-    return event_has_capability_subscriber(host, "permanent.enter", GRAVEYARD_COPY_CAPABILITY)
+    from .graveyard_entry_counters import CAPABILITY as GRAVEYARD_ENTRY_COUNTER
+    return (event_has_capability_subscriber(host, "permanent.enter", GRAVEYARD_COPY_CAPABILITY)
+            or event_has_capability_subscriber(host, "permanent.enter", GRAVEYARD_ENTRY_COUNTER))
 
 
 def _graveyard_copy_member(occurrence):

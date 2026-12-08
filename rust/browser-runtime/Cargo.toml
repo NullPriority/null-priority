@@ -1,0 +1,17 @@
+[package]
+name = "quorune-browser-rules"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+projection = ["dep:js-sys", "dep:quorune-rules-native"]
+
+[dependencies]
+js-sys = { version = "=0.3.107", default-features = false, optional = true }
+quorune-rules-native = { path = "../rules-runtime", default-features = false, optional = true }
+wasm-bindgen = "=0.2.130"

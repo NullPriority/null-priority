@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .characteristic_read_frames import read_characteristic_field
+
 """Read-only typed mana-source discovery for authoritative auto-payment."""
 
 from contextlib import contextmanager
@@ -144,7 +146,7 @@ def mana_plan_abilities(host: Any, seat: str, card: Any, *, card_types=None) -> 
     blocked_tap=card.tapped
     if not blocked_tap and any(ability.tap_source for ability in abilities):
         if card_types is None:
-            card_types=host._type_parts(str(host._effective_card_data(card).get('type_line') or ''))[0]
+            card_types=host._type_parts(str(read_characteristic_field(host, card, 'type_line') or ''))[0]
         if 'creature' in card_types:
             blocked_tap=summoning_sickness_prohibits_tap_or_untap_cost(host,card,
                 as_though_haste=host._may_activate_creature_as_haste(seat,card))
@@ -245,7 +247,7 @@ def _discover_hand_mana_sources(host: ManaSourceDiscoveryHost, seat: str) -> lis
         abilities = _hand_mana_plan_abilities(host, seat, card)
         if abilities:
             modes = payable_mana_modes(typed_mana_modes_for_abilities(host, seat, card, abilities))
-            _, _, supertypes = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+            _, _, supertypes = host._type_parts(str(read_characteristic_field(host, card, "type_line") or ""))
             sources.append(ManaSource(object_id, card.ref, host.display_name(object_id), modes, snow="snow" in supertypes))
     return sources
 

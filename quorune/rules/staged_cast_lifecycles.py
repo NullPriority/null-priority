@@ -19,7 +19,7 @@ from ..mana_undo import clear_mana_undo_stack
 from ..model import CardInstance
 from ..model import StackItem
 from ..replacement.immutable import thaw_value
-from .action_proposals import ActionOffer, freeze_json
+from .action_proposals import ActionOffer, freeze_json, thaw_json
 from ..zone_object_state import mark_fixed_zone_cast_designation
 
 
@@ -104,11 +104,13 @@ def _special_action_timing_is_legal(
     )
 
 
-def _staging_requirements(spec: FixedCastLifecycleSpec) -> dict[str, int]:
+def _staging_requirements(host: StagedCastLifecycleHost, seat: str, spec: FixedCastLifecycleSpec) -> dict[str, int]:
     if spec.kind is FixedCastLifecycleKind.FORETELL:
         return {"GENERIC": 2, **{color: 0 for color in "WUBRGC"}}
     if spec.kind is FixedCastLifecycleKind.PLOT and spec.mana_cost is not None:
-        return thaw_value(spec.mana_cost)
+        from .plot_cost_reduction import discounted_plot_requirements
+
+        return discounted_plot_requirements(host, seat, thaw_value(spec.mana_cost))
     raise GameRuleError("This lifecycle has no represented staging cost")
 
 
@@ -127,7 +129,7 @@ def build_staged_cast_offer(
         or not _special_action_timing_is_legal(host, seat, spec)
     ):
         return None
-    requirements = _staging_requirements(spec)
+    requirements = _staging_requirements(host, seat, spec)
     if not host._cost_is_affordable(
         seat,
         requirements,
@@ -211,7 +213,7 @@ def commit_staged_cast_lifecycle(
         or response.get("lifecycle") != spec.to_dict()
     ):
         raise GameRuleError("The staged cast contract changed before payment")
-    requirements = _staging_requirements(spec)
+    requirements = thaw_json(offer.payload)["requirements"]
     clear_mana_undo_stack(host.state.players[seat].stats)
     mana_payment = host._pay_for_cost(
         seat,

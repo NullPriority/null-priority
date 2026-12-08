@@ -347,3 +347,105 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(session))
         self.assertEqual(21, session.state.players["A"].life)
         self.replay(session, load=True)
+
+
+class LegendaryPlayCastDrawLifeNativeTests(InheritedNativeFixture, unittest.TestCase):
+    play_land = LandPlayTriggerNativeTests.play_land
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        contents = read_card_fixture(original)
+        body = next(row for row in contents["cards"] if row["name"] == "Generic Bound Body")
+        land = next(row for row in contents["cards"] if row["name"] == "Generic Bound Plains")
+        cards = [
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012282", "name": "Quayside Ledger",
+             "oracle_text": "Whenever you cast a legendary spell or play a legendary land, draw a card and lose 3 life."},
+            {**land, "oracle_id": "00000000-0000-4000-8000-000000012283", "name": "Beacon Shoals",
+             "type_line": "Legendary Land", "oracle_text": "{T}: Add {C}.", "produced_mana": ["C"]},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012284", "name": "Copper Star",
+             "type_line": "Legendary Artifact", "mana_cost": "{0}", "cmc": 0,
+             "power": None, "toughness": None, "oracle_text": ""},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012285", "name": "Quiet Trinket",
+             "type_line": "Artifact", "mana_cost": "{0}", "cmc": 0,
+             "power": None, "toughness": None, "oracle_text": ""},
+        ]
+        fixture = folder / "legendary-play-cast-original.json"
+        fixture.write_text(json.dumps({**contents, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "legendary-play-cast.sqlite3"
+        build_fixture_database([original, fixture, ROOT / "tests/fixtures/land-play-trigger-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original legendary public actions", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _run_land_and_cast(self, *, legendary_land):
+        game = self.session(122821 + legendary_land)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Quayside Ledger")
+        land = self.add(game.engine, "Beacon Shoals" if legendary_land else "Generic Bound Plains", zone="hand")
+        spell = self.add(game.engine, "Copper Star", zone="hand")
+        ordinary = self.add(game.engine, "Quiet Trinket", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        original_life = game.state.players["A"].life
+        self.play_land(game, land)
+        self.assertEqual(int(legendary_land), self.trigger_count(game, source), "Only a committed legendary land play qualifies")
+        self.resolve(game)
+        self.assertEqual(original_life - 3 * legendary_land, game.state.players["A"].life)
+        self.cast_for(game, "A", ordinary)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve(game)
+        self.cast_for(game, "A", spell)
+        trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+        self.assertEqual("spell.cast", trigger.context["event"])
+        before = set(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        self.assertEqual(original_life - 3 * (int(legendary_land) + 1), game.state.players["A"].life)
+        drawn, = set(game.state.players["A"].zones["hand"]) - before
+        self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.resolve(game)
+        self.replay(game, load=True)
+
+    def test_legendary_play_cast_keeps_ordinary_actions_private_and_replays(self):
+        self._run_land_and_cast(legendary_land=True)
+        self._run_land_and_cast(legendary_land=False)
+
+    def test_entering_legendary_land_by_effect_is_not_playing_it(self):
+        game = self.session(122824)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Quayside Ledger")
+        flourishing = self.add(game.engine, "Burgeoning")
+        legendary = self.add(game.engine, "Beacon Shoals", zone="hand")
+        opposing = self.add(game.engine, "Generic Bound Plains", seat="B", zone="hand")
+        for card in (source, flourishing):
+            self.assert_closed(game, card)
+        self.prepare(game, active="B", actor="B")
+        self.checkpoint(game)
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith("play-land:") and row.get("card") == opposing.ref]
+        result = game.act("pilot:B", {"action_id": offer["id"]})
+        self.assertTrue(result.ok, result.summary)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
+        result = game.act("pilot:A", {"action_id": "choose", "card": legendary.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("battlefield", game.state.cards[legendary.object_id].zone)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_ignoring_legendary_land_requirement_mutation_is_killed(self):
+        from unittest.mock import patch
+        from quorune.native_rules import native
+
+        self._run_land_and_cast(legendary_land=False)
+        with patch.object(native, "committed_legendary_land_type", side_effect=lambda types, supertypes: "land" in types):
+            with self.assertRaisesRegex(AssertionError, "Only a committed legendary land play qualifies"):
+                self._run_land_and_cast(legendary_land=False)

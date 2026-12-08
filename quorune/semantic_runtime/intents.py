@@ -7,6 +7,7 @@ from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..chosen_counter_removal_model import RemoveCounterBatchIntent
 from ..counter_removal import LoyaltyRemovalForImpulseIntent, RemoveAllCountersIntent
+from ..rules.saga_lore_reward import SagaLoreRewardIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
 from ..stack_spell_copy_model import PermanentSpellCopySpec
 
@@ -14,6 +15,7 @@ from ..city_blessing_model import AscendIntent
 from ..counter_placement_sets import validate_counter_set_recipient_authority
 from ..announced_counter_allocation import validate_bound_counter_shares
 from ..cipher_model import EncodeCipherIntent
+from .card_designation_intent import SetCardDesignationIntent
 from .soulbond_intent import PairSoulbondIntent
 from .earthbend_intents import EarthbendIntent, FinishEarthbendIntent, ReturnEarthbentObjectsIntent
 from ..permanent_designations import HarnessIntent
@@ -82,6 +84,7 @@ from ..rules.controlled_destruction_source_counters import ControlledDestruction
 from ..rules.revealed_library_top import RevealedLibraryTopSpec
 from ..public_zone_moves import PublicZoneMoveSetSpec
 from ..drawing.model import DrawCardsIntent
+from ..native_rules import native
 from ..announced_damage import AllocatedDamageRecipient
 from ..fixed_damage_set_model import FixedDamageSetSpec, dealt_life_gain_group_is_closed
 from ..damage_death_exile_model import DamageDeathExileScope
@@ -103,6 +106,7 @@ from .composition_intent import CompositionIntent,ResumeCompositionOrderIntent
 from .context import SemanticSourceContext
 
 if TYPE_CHECKING:
+    from ..triggered_token_movement_model import TriggeredTokenMovementCause
     from ..stack_counter import CounterActivationProhibition
 from .madness_intent import MadnessChoiceIntent
 from .miracle_intent import MiracleCastChoiceIntent
@@ -417,6 +421,7 @@ class ExilePermanentIntent:
     object_ref: str
     reason: str
     replacement_selections: tuple[str | FrozenMap, ...] = ()
+    triggered_movement_cause: TriggeredTokenMovementCause | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not all((self.actor, self.object_ref, self.reason)):
@@ -450,6 +455,7 @@ class DealFixedDamageSetIntent:
     death_exile_scope: DamageDeathExileScope | None = None
     allocated_recipients: tuple[AllocatedDamageRecipient, ...] | None = None
     gain_life_from_dealt: bool = False
+    apply_allocated_damage_riders: bool = False
 
     def __post_init__(self) -> None:
         if any(
@@ -479,6 +485,10 @@ class DealFixedDamageSetIntent:
             or self.death_exile_scope is not None or self.amount <= 0
         ):
             raise ValueError("Dealt damage life gain requires one exact fixed player group")
+        if type(self.apply_allocated_damage_riders) is not bool or self.apply_allocated_damage_riders and (
+            self.allocated_recipients is None or self.gain_life_from_dealt or self.death_exile_scope is not None
+        ):
+            raise ValueError("Committed damage riders require one bound allocated spell result")
         if self.death_exile_scope is not None and self.death_exile_scope is not DamageDeathExileScope.DEALT_CREATURES:
             raise ValueError('Fixed damage-set death exile follows actual damaged creatures')
         object.__setattr__(
@@ -515,69 +525,6 @@ class AddManaIntent:
     actor: str
     reason: str
     source_ref: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class SetCardDesignationIntent:
-    object_ref: str
-    designation: Literal[
-        "chosen_name", "chosen_creature_type", "chosen_color", "chosen_faction",
-        "chosen_jeskai_temur_faction", "last_noted_mana_type", "chosen_basic_land_type", "chosen_number",
-    ]
-    value: str
-    actor: str
-    reason: str
-    apply_as_subtype: bool = False
-
-    def __post_init__(self) -> None:
-        if self.designation not in {
-            "chosen_name",
-            "chosen_creature_type",
-            "chosen_color",
-            "chosen_faction",
-            "chosen_jeskai_temur_faction",
-            "chosen_basic_land_type",
-            "chosen_number",
-            "last_noted_mana_type",
-        }:
-            raise ValueError("Card designation kind is unsupported")
-        if any(
-            type(value) is not str or not value
-            for value in (
-                self.object_ref,
-                self.value,
-                self.actor,
-                self.reason,
-            )
-        ):
-            raise ValueError(
-                "Card designation identifiers and text must be nonempty strings"
-            )
-        if type(self.apply_as_subtype) is not bool:
-            raise ValueError("Designation subtype application must be boolean")
-        if self.apply_as_subtype and self.designation != "chosen_creature_type":
-            raise ValueError(
-                "Only a chosen creature type may become a subtype"
-            )
-        if self.designation == "chosen_color" and self.value not in tuple("WUBRG"):
-            raise ValueError("A chosen color must be one WUBRG symbol")
-        if self.designation == "last_noted_mana_type":
-            from ..rules.noted_mana import NOTED_MANA_TYPES
-
-            if self.value not in NOTED_MANA_TYPES:
-                raise ValueError("Noted mana requires one ordinary mana type")
-        if self.designation in {"chosen_basic_land_type", "chosen_number"}:
-            from ..entry_designations import EntryDesignationKind, validate_designation
-
-            kind = (EntryDesignationKind.NUMBER_ONE_TO_TEN if self.designation == "chosen_number"
-                    else EntryDesignationKind.BASIC_LAND_TYPE)
-            validate_designation(kind, self.value)
-        if self.designation in {"chosen_faction", "chosen_jeskai_temur_faction"}:
-            from ..entry_designations import EntryDesignationKind, validate_designation
-
-            kind = (EntryDesignationKind.FACTION if self.designation == "chosen_faction"
-                    else EntryDesignationKind.JESKAI_TEMUR_FACTION)
-            validate_designation(kind, self.value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1055,6 +1002,7 @@ class PlaceCountersOnSetIntent:
     paired_loyalty_source: tuple[str, str] | None = None
     source_and_subtype_identity: tuple[str, str] | None = None
     declared_attack_members: tuple[tuple[str, str], ...] | None = None
+    paired_loyalty_includes_source: bool = False
 
     def __post_init__(self) -> None:
         normalized = (
@@ -1062,31 +1010,10 @@ class PlaceCountersOnSetIntent:
             if type(self.counter_name) is str
             else ""
         )
-        if any(
-            type(value) is not str or not value
-            for value in (self.actor, normalized, self.reason)
-        ):
-            raise ValueError(
-                "Counter-set intents require actor, counter, and reason"
-            )
+        native.validate_counter_set_actor_and_reason(self.actor, normalized, self.reason)
         if not isinstance(self.spec, AffectedPermanentSetSpec):
-            raise ValueError(
-                "Counter-set intents require a typed affected set"
-            )
-        if self.amount != "existing_named_counter_count" and (type(self.amount) is not int or self.amount <= 0):
-            raise ValueError(
-                "Counter-set intent amount must be a positive exact integer"
-            )
-        if self.source_ref is not None and (
-            type(self.source_ref) is not str or not self.source_ref
-        ):
-            raise ValueError(
-                "Counter-set intent source must be a nonempty reference"
-            )
-        if self.spec.exclude_source and self.source_ref is None:
-            raise ValueError(
-                "Source-excluding counter sets require a source"
-            )
+            raise ValueError("Counter-set intents require a typed affected set")
+        native.validate_counter_set_price_and_source(self.amount, self.source_ref, self.spec.exclude_source)
         members = validate_counter_set_recipient_authority(self, normalized)
         object.__setattr__(self, "declared_attack_members", members)
         object.__setattr__(self, "counter_name", normalized)
@@ -1609,6 +1536,7 @@ SemanticIntent: TypeAlias = (
     | RemoveCountersIntent
     | RemoveCounterBatchIntent
     | LoyaltyRemovalForImpulseIntent
+    | SagaLoreRewardIntent
     | CounterMovementIntent
     | RemoveAllCountersIntent
     | PlaceCounterBatchIntent

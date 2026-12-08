@@ -12,17 +12,20 @@ from threading import Lock
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping
 
+from . import util
 from .card_programs import semantic_program_execution_provenance
+from .native_rules import native as _native
 from .rules.capabilities import load_default_capability_registry
 from .semantic_runtime import (
     default_semantic_handler_registry,
     runtime_component_inventory,
     runtime_component_registry_fingerprint,
 )
-from .semantics import SemanticRegistry
+from .semantics import SemanticRegistry, canonical_registry_program_bytes
 from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound, observed_stack_targets
 from .stack_resolution import trusted_generic_empty_resolution, physical_stack_record
 from .stack_resolution_inputs import StackResolutionInputs, capture_stack_resolutions
+from .util import stable_json_bytes
 
 
 class RecordRulesMismatch(ValueError):
@@ -299,17 +302,34 @@ def _resolved_stack_inputs(events, before_event_sequence, captured, *, require_c
 
 
 def _canonical_hash(value: Any) -> str:
-    compact = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(compact.encode("utf-8")).hexdigest()
+    return hashlib.sha256(stable_json_bytes(value)).hexdigest()
+
+
+_SEMANTIC_FINGERPRINT_SCHEMA = 1
+_STOCK_CANONICAL_HASH = _canonical_hash
+_STOCK_CANONICAL_HASH_CODE = _canonical_hash.__code__
+_STOCK_STABLE_BYTES = stable_json_bytes
+_STOCK_STABLE_BYTES_CODE = stable_json_bytes.__code__
+_STOCK_NATIVE_JSON_BYTES = getattr(_native, "canonical_json_bytes", None)
 
 
 def semantics_fingerprint(registry: SemanticRegistry) -> str:
+    if (_STOCK_NATIVE_JSON_BYTES is not None and util._native_canonical_enabled is True
+            and util.native_rules.native is _native
+            and getattr(_native, "canonical_json_bytes", None) is _STOCK_NATIVE_JSON_BYTES
+            and stable_json_bytes is _STOCK_STABLE_BYTES
+            and stable_json_bytes.__code__ is _STOCK_STABLE_BYTES_CODE
+            and _canonical_hash is _STOCK_CANONICAL_HASH
+            and _canonical_hash.__code__ is _STOCK_CANONICAL_HASH_CODE):
+        encoded = canonical_registry_program_bytes(registry, _SEMANTIC_FINGERPRINT_SCHEMA)
+        if encoded is not None:
+            return hashlib.sha256(encoded).hexdigest()
     programs = {
         key: registry.get(key).to_dict()
         for key in registry.keys()
         if registry.get(key) is not None
     }
-    return _canonical_hash({"schema_version": 1, "programs": programs})
+    return _canonical_hash({"schema_version": _SEMANTIC_FINGERPRINT_SCHEMA, "programs": programs})
 
 
 def card_program_trust_provenance(
@@ -344,7 +364,7 @@ def record_semantics_provenance(
     if saved_semantics is None:
         return semantics_fingerprint(semantics), card_program_trust_provenance(semantics)
     registry_hash = _canonical_hash(
-        {"schema_version": 1, "programs": saved_semantics["programs"]}
+        {"schema_version": _SEMANTIC_FINGERPRINT_SCHEMA, "programs": saved_semantics["programs"]}
     )
     return registry_hash, card_program_trust_provenance(
         semantics, saved_programs=saved_semantics["card_programs"]

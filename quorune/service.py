@@ -5,15 +5,20 @@ import hashlib
 import json
 import re
 import threading
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, Iterator, Mapping, Protocol
 
+from .game_performance import measure_game_work
 from .choice_forms import delegated_choice_fields
+from .characteristic_read_frames import pinned_engine_program_reads
 from .fixed_top_exile import FIXED_TOP_EXILE_OFFER_OPERATION
 from .protocol import PROTOCOL_VERSION
 from .rules.mana_pool_payment import mana_pool_choice_context
 from .session import CommanderSession
 from .turn_priority_model import PriorityWindowHolds
+
+from .native_rules import native as _quorune_rules_native
 
 
 COMMAND_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -39,6 +44,10 @@ class CommandEnvelope:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "CommandEnvelope":
+        if _quorune_rules_native is not None and type(value) is dict:
+            fields = _quorune_rules_native.validated_command_fields(value)
+            if fields is not None:
+                return cls(*fields[:-1], choices=copy.deepcopy(fields[-1]))
         if not isinstance(value, Mapping):
             raise ValueError("Command envelope must be a JSON object")
         allowed = {
@@ -136,6 +145,10 @@ class CommandReceipt:
     replayed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
+        if _quorune_rules_native is not None and type(self) is CommandReceipt:
+            wire = _quorune_rules_native.wire_command_receipt(self)
+            if wire is not None:
+                return wire
         return {
             "ok": self.ok,
             "code": self.code,
@@ -455,14 +468,14 @@ class GameService:
             return error
 
         try:
-            request_fingerprint = envelope.request_fingerprint()
+            request_fingerprint = measure_game_work("Request fingerprint", envelope.request_fingerprint)
         except (TypeError, ValueError, RecursionError):
             return self._receipt(
                 envelope, ok=False, code="invalid_envelope",
                 summary="Command data must be valid UTF-8 JSON with finite numbers",
             )
-        prior = self.idempotency.get(
-            envelope.game_id, principal, envelope.command_id
+        prior = measure_game_work(
+            "Idempotency lookup", self.idempotency.get, envelope.game_id, principal, envelope.command_id
         )
         if prior is not None:
             if prior.request_fingerprint != request_fingerprint:
@@ -515,8 +528,8 @@ class GameService:
                 principal,
                 receipt,
             ) if commit_idempotency else receipt
-        selected, decision_kind = self._selected_action(
-            principal, envelope.action_id
+        selected, decision_kind = measure_game_work(
+            "Action catalog lookup", self._selected_action, principal, envelope.action_id
         )
         if selected is None or decision_kind is None:
             receipt = self._receipt(
@@ -531,10 +544,12 @@ class GameService:
                 receipt,
             ) if commit_idempotency else receipt
         context = decision.payload_by_actor.get(capability.actor or principal, {})
-        choice_error = self._choice_error(
-            selected, envelope.choices,
-            decision_kind=decision_kind,
-            context=mana_pool_choice_context(self.session.state, capability.actor, decision_kind, context),
+        choice_context = measure_game_work(
+            "Mana context", mana_pool_choice_context, self.session.state, capability.actor, decision_kind, context,
+        )
+        choice_error = measure_game_work(
+            "Choice validation", self._choice_error, selected, envelope.choices,
+            decision_kind=decision_kind, context=choice_context,
         )
         if choice_error is not None:
             receipt = self._receipt(
@@ -557,15 +572,20 @@ class GameService:
             # The projected form delegates flat payment and target fields. The
             # fixed-top spell continuation takes those fields in a cast object.
             choices = {"choice": choices.pop("choice"), "cast": choices}
-        result = self.session.act(
-            principal,
-            {
-                "action_id": envelope.action_id,
-                "choices": choices,
-            },
-            client_command_id=envelope.command_id,
-            priority_window_holds=priority_window_holds,
+        program_reads = (
+            pinned_engine_program_reads(self.session.engine)
+            if _quorune_rules_native is not None else nullcontext()
         )
+        with program_reads:
+            result = measure_game_work(
+                "Apply rules action", self.session.act, principal,
+                {
+                    "action_id": envelope.action_id,
+                    "choices": choices,
+                },
+                client_command_id=envelope.command_id,
+                priority_window_holds=priority_window_holds,
+            )
         receipt = self._receipt(
             envelope,
             ok=result.ok,

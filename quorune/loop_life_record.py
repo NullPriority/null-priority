@@ -5,10 +5,10 @@ from typing import Any, Mapping
 
 from .loop_life_outcome import public_life_cycle_outcome
 from .loop_trigger_order import pending_trigger_target_boundary
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
 from .loop_rule_closure import fixed_loop_activation
-from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _LifeCycle, _replay_observed_priority_cycle
+from .loop_shortcut import _CYCLE_JOURNAL_FIELDS, _LifeCycle
 from .permissions import current_turn_controller
 from .rules.evidence import _capability_validation_snapshot
 from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
@@ -132,12 +132,6 @@ def _apply_life_record(session, record, holds, *, expected=None) -> bool:
         observed = outcome
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(seats), verify=verify,
-            accelerate_passes=True, allow_candidate_growth=True, leading_trigger_passes=True,
-        )
-
     def project_middle(before):
         return (
             observed is not None and (before.players[target].life - 1) // observed.loss >= record.repeats
@@ -145,7 +139,11 @@ def _apply_life_record(session, record, holds, *, expected=None) -> bool:
             and _project_life_exchange(session, before, seat, target, observed, record.repeats - 2, holds)
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=seats, verify=verify,
+        accelerate_passes=True, allow_candidate_growth=True, leading_trigger_passes=True,
+        pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_life_record(session, proposal, holds) -> bool:

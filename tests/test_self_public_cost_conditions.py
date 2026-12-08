@@ -201,3 +201,102 @@ class SelfPublicCostNativeTests(unittest.TestCase):
         self.cast(session,'A',second,['A']);self.assertIsNone(self.resolve(session));self.priority(session,'A');self.assertEqual(1,session.state.players['A'].life);self.assertIsNotNone(self.offered(session,source))
         self.cast(session,'A',source);item=next(i for i in session.state.stack if i.card_object_id==source.object_id);self.assertEqual(2,sum(item.mana_spent_counts.amounts));self.assertEqual(8.0,session.engine._effective_card_data(session.state.cards[source.object_id])['mana_value'])
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session));self.assertEqual((4,9),tuple(session.engine._numeric_stat(source.object_id,s) for s in ('power','toughness')));self.replay(session,load=True)
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class GraveyardTypeThresholdCastCostTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Sever the Bridge"
+    MULTIPLE = "Reedbound Harvester"
+    ENCHANTMENT = "Silent Causeway"
+    LAND = "Weir of the Blue Heron"
+    INSTANT = "Follow the Lanterns"
+    VICTIM = "Drawbridge Mechanism"
+    MATERIAL = (
+        "Delirium — This spell costs {2} less to cast as long as there are four or more card types "
+        "among cards in your graveyard.\nDestroy target nonland permanent."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        root = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basic = "Generic Bound Plains"
+        records = [row for row in root["cards"] if row["name"] in {commander, basic}]
+
+        def row(index, name, type_line, *, cost="{W}", cmc=1, text="", stats=(None, None)):
+            return {**root["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{926000 + index:012d}",
+                    "name": name, "mana_cost": cost, "cmc": cmc, "type_line": type_line, "oracle_text": text,
+                    "power": stats[0], "toughness": stats[1], "colors": ["W"] if "W" in cost else [],
+                    "color_identity": ["W"] if "W" in cost else [], "keywords": []}
+
+        records.extend((
+            row(0, cls.SOURCE, "Instant", cost="{2}{W}", cmc=3, text=cls.MATERIAL),
+            row(1, cls.MULTIPLE, "Artifact Creature — Scout", stats=("1", "2")),
+            row(2, cls.ENCHANTMENT, "Enchantment"),
+            row(3, cls.LAND, "Land", cost="", cmc=0),
+            row(4, cls.INSTANT, "Instant", text="You gain 1 life."),
+            row(5, cls.VICTIM, "Artifact", cost="{3}", cmc=3),
+        ))
+        fixture = folder / "original-graveyard-type-cost.json"
+        fixture.write_text(json.dumps({**root, "cards": records, "rulings": []}), encoding="utf-8")
+        path = folder / "original-graveyard-type-cost.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent graveyard threshold", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basic, 30),
+        ], [commander])
+
+    def test_exact_threshold_reuses_existing_public_operand_and_rejects_other_grammar(self):
+        from quorune.continuous_conditions import FixedPublicStateFact
+
+        card = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(card, **options)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        quoted = card.oracle_text.splitlines()[0]
+        handler = self_spell_cost_reduction_handler(quoted)[1]
+        spec = SelfSpellCostReductionSpec.from_dict(handler["reduction"])
+        term, = spec.terms
+        self.assertEqual((("GENERIC", 2),), term.reduction)
+        self.assertEqual(CastReductionMetricKind.PUBLIC_STATE, term.metric.kind)
+        self.assertEqual(FixedPublicStateFact.CONTROLLER_GRAVEYARD_DISTINCT_CARD_TYPES, term.metric.public_state.fact)
+        self.assertEqual(4, term.metric.public_state.amount)
+        with patch("_quorune_rules_native.native_graveyard_type_cost_clause", return_value=None):
+            self.assertIsNone(self_spell_cost_reduction_handler(quoted))
+        for changed in (quoted.replace("four", "three"), quoted.replace("your graveyard", "any graveyard")):
+            with self.subTest(changed=changed):
+                self.assertIsNone(self_spell_cost_reduction_handler(changed))
+
+    def test_public_graveyard_threshold_counts_distinct_actual_types_and_replays_paid_cost(self):
+        for enough in (False, True):
+            with self.subTest(enough=enough):
+                game = self.session(926000 + enough)
+                source = self.add(game.engine, self.SOURCE, zone="hand", ref="distinct-types-discount")
+                victim = self.add(game.engine, self.VICTIM, seat="B", ref="ordinary-nonland-target")
+                for ref in ("own-first-construct", "own-duplicate-construct"):
+                    self.add(game.engine, self.MULTIPLE, zone="graveyard", ref=ref)
+                self.add(game.engine, self.ENCHANTMENT, zone="graveyard", ref="own-enchantment")
+                self.add(game.engine, self.LAND, seat="B", zone="graveyard", ref="unrelated-opponent-land")
+                if enough:
+                    self.add(game.engine, self.LAND, zone="graveyard", ref="fourth-distinct-type")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"W": 1})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertEqual(enough, any(row["id"] == "cast:" + source.ref for row in actions))
+                if enough:
+                    self.cast(game, "A", source, [victim.ref])
+                    stack, = game.state.stack
+                    self.assertEqual(1, sum(stack.mana_spent_counts.amounts))
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                    self.replay(game, load=True)

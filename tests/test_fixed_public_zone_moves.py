@@ -4410,3 +4410,205 @@ class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(count + 1, self._shuffle_count(game, "B"),
                          "the original owner must perform the shuffle")
         self.replay(game, load=True)
+
+
+class OptionalCreatureSpareDestructionTests(InheritedNativeFixture, unittest.TestCase):
+    SPELL = 'Clear the Causeway'
+    BODY = 'Reedbank Scout'
+    SHIELD = 'Flintbank Scout'
+    WALKER = 'Tarin, Terrace Keeper'
+    TEXT = 'Choose up to one creature. Destroy the rest.'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index,name,kind,text,**extra):
+            creature = kind.startswith('Creature')
+            return {**base['cards'][0],'oracle_id':f'00000000-0000-4000-8000-{995287+index:012d}',
+                    'name':name,'type_line':kind,'oracle_text':text,'mana_cost':'{W}','cmc':1,
+                    'colors':['W'],'color_identity':['W'],'power':'2' if creature else None,
+                    'toughness':'3' if creature else None,'keywords':[],**extra}
+
+        rows = [row(0,cls.SPELL,'Sorcery',cls.TEXT),row(1,cls.BODY,'Creature — Scout',''),
+                row(2,cls.SHIELD,'Creature — Scout','Indestructible',keywords=['Indestructible']),
+                row(3,cls.WALKER,'Legendary Planeswalker — Tarin','',loyalty='4')]
+        fixture = directory/'original-optional-spare.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
+        path = directory/'original-optional-spare.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Independent optional creature-spare destruction',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def test_distinct_v2_zero_or_one_creature_preserves_v1_mandatory_choice_authority(self):
+        from quorune.rules.permanent_resolution_choices import (
+            SPARE_PERMANENT_FIELD, spare_destruction_scope, spare_permanent_destruction_choice,
+        )
+
+        record = self.db.lookup(self.SPELL,fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':'commander_review'}
+        ir = compile_oracle_card(record,**options)
+        self.assertEqual('exact',ir.status,ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIsNone(node.target_schema)
+        self.assertEqual(2,node.effects[0][SPARE_PERMANENT_FIELD])
+        self.assertEqual((0,['creature']),spare_destruction_scope(node.effects[0]))
+        old = spare_permanent_destruction_choice()
+        self.assertEqual((1,['creature','planeswalker']),spare_destruction_scope(old))
+        for malformed in (old|{'minimum':0}, dict(node.effects[0])|{'maximum':True},
+                          dict(node.effects[0])|{SPARE_PERMANENT_FIELD:True}):
+            with self.assertRaises(ValueError):
+                spare_destruction_scope(malformed)
+        with patch('quorune.compiler.permanent_resolution_choices.native_spare_destruction_text',return_value=None):
+            self.assertNotEqual('exact',compile_oracle_card(record,**options).status)
+
+    def test_same_reference_new_incarnation_cannot_be_spared(self):
+        from types import SimpleNamespace
+        from quorune.rules.permanent_resolution_choices import spare_permanent_destruction_choice
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_choices.public_selection import _complete_spared_permanent
+        from quorune.replacement.immutable import FrozenMap
+
+        item = SimpleNamespace(kind='spell',controller='A')
+        continuation = SimpleNamespace(stack_ref='spell',effect=FrozenMap({**spare_permanent_destruction_choice(2),
+            '_choice_actor':'A','_stack_label':'spare a creature','_spare_offered_incarnations':{'scout':'o@1'}}))
+        row = SimpleNamespace(object_id='o',logical_object_id='o@2',ref='scout',phased_out=False,types=('creature',))
+        query = SimpleNamespace(stack_object=lambda _ref:item,active_seats=('A','B'),
+            choice_candidate_refs=lambda:('scout',),object=lambda _ref,**_kw:row)
+        with self.assertRaisesRegex(SemanticChoiceError,'changed since'):
+            _complete_spared_permanent(continuation,{'objects':['scout']},query)
+
+    def test_next_stack_choice_can_spare_none_or_one_and_destroys_only_creatures(self):
+        for selected in (False,True):
+            with self.subTest(selected=selected):
+                game = self.session(935287+int(selected))
+                spell = self.add(game.engine,self.SPELL,zone='hand')
+                own = self.add(game.engine,self.BODY,ref='optional-own-creature')
+                enemy = self.add(game.engine,self.BODY,seat='B',ref='optional-enemy-creature')
+                indestructible = self.add(game.engine,self.SHIELD,seat='C',ref='destruction-denial-creature')
+                walker = self.add(game.engine,self.WALKER,seat='D',ref='not-a-creature')
+                walker.counters['loyalty'] = 4
+                for card in (spell,indestructible):
+                    self.assert_closed(game,card)
+                self.prepare(game,mana={'W':1})
+                self.checkpoint(game)
+                self.cast(game,'A',spell)
+                self.assertEqual('semantic.choice',self.resolve(game).kind)
+                objective = authoritative_state_hash(game.state)
+                for choice in ([walker.ref],[own.ref,enemy.ref]):
+                    invalid = game.act('pilot:A',{'action_id':'choose','objects':choice})
+                    self.assertFalse(invalid.ok)
+                    self.assertEqual(objective,authoritative_state_hash(game.state))
+                game = self.replay(game,load=True)
+                allowed = game.act('pilot:A',{'action_id':'choose','objects':[own.ref] if selected else []})
+                self.assertTrue(allowed.ok,allowed.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual('battlefield' if selected else 'graveyard',game.state.cards[own.object_id].zone)
+                self.assertEqual('graveyard',game.state.cards[enemy.object_id].zone)
+                self.assertEqual('battlefield',game.state.cards[indestructible.object_id].zone)
+                self.assertEqual('battlefield',game.state.cards[walker.object_id].zone)
+                self.replay(game,load=True)
+
+
+class MissingColorDestructionTests(InheritedNativeFixture, unittest.TestCase):
+    SPELL = "Four Gates Fall"
+    ALL = "Lanterns of All Horizons"
+    FOUR = "Quadrant Watchman"
+    NONE = "Dull Flintling"
+    SAFE = "Stalwart Brass"
+    OTHER = "Empty Gateframe"
+    MATERIAL = "Destroy each creature that isn't all colors."
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        plains = "Generic Bound Plains"
+        cards = [row for row in base["cards"] if row["name"] in {commander, plains}]
+
+        def row(index, name, kind, colors, text="", keywords=(), stats=("2", "2")):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{928500 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": text, "mana_cost": "{W}", "cmc": 1,
+                    "colors": list(colors), "color_identity": list(colors), "keywords": list(keywords),
+                    "power": stats[0], "toughness": stats[1]}
+
+        cards.extend((
+            row(0, cls.SPELL, "Sorcery", "W", cls.MATERIAL, stats=(None, None)),
+            row(1, cls.ALL, "Creature — Spirit", "W", "This creature is all colors."),
+            row(2, cls.FOUR, "Creature — Scout", "UBRG"),
+            row(3, cls.NONE, "Artifact Creature — Golem", ""),
+            row(4, cls.SAFE, "Artifact Creature — Golem", "", "Indestructible", ("Indestructible",)),
+            row(5, cls.OTHER, "Artifact", "", stats=(None, None)),
+        ))
+        payload = folder / "original-missing-color-destruction.json"
+        payload.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "original-missing-color-destruction.sqlite3"
+        build_fixture_database([payload], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent color-deficient set", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(plains, 30),
+        ], [commander])
+
+    def test_missing_color_recipe_denies_old_wire_versions_and_other_set_subjects(self):
+        from unittest.mock import patch
+        from quorune.affected_permanents import AffectedPermanentSetSpec, MISSING_COLOR_SET_CAPABILITY
+        from quorune.rules.qualified_destruction import qualified_destruction_payload_dependencies
+
+        record = self.db.lookup(self.SPELL, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        report = compile_oracle_card(record, **options)
+        self.assertEqual("exact", report.status, report.material_residuals)
+        node, = report.faces[0].nodes
+        effect, = node.effects
+        raw = {**effect["set"]}
+        self.assertIsNone(node.target_schema)
+        self.assertIn(MISSING_COLOR_SET_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(1, AffectedPermanentSetSpec.from_dict(raw).missing_color_version)
+        for wrong in (True, None, 2):
+            with self.subTest(version=wrong), self.assertRaises(ValueError):
+                AffectedPermanentSetSpec.from_dict({**raw, "missing_color_version": wrong})
+        with self.assertRaises(ValueError):
+            qualified_destruction_payload_dependencies({**effect, "regeneration_prohibited": True})
+        with patch("_quorune_rules_native.native_missing_color_destruction_clause", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+    def test_missing_color_set_uses_live_effective_colors_and_simultaneous_destruction(self):
+        game = self.session(928500)
+        spell = self.add(game.engine, self.SPELL, zone="hand", ref="original-deficiency-spell")
+        all_colors = self.add(game.engine, self.ALL, seat="B", ref="current-five-colors")
+        four = self.add(game.engine, self.FOUR, seat="B", ref="four-effective-colors")
+        zero = self.add(game.engine, self.NONE, seat="C", ref="zero-effective-colors")
+        safe = self.add(game.engine, self.SAFE, seat="D", ref="indestructible-color-deficiency")
+        artifact = self.add(game.engine, self.OTHER, seat="A", ref="noncreature-color-deficiency")
+        for card in (spell, all_colors, four, zero, safe, artifact):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        self.assertEqual(set("WUBRG"), set(game.engine._effective_card_data(all_colors)["colors"]))
+        self.cast(game, "A", spell)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for survivor in (all_colors, safe, artifact):
+            self.assertEqual("battlefield", game.state.cards[survivor.object_id].zone)
+        for removed in (four, zero):
+            self.assertEqual("graveyard", game.state.cards[removed.object_id].zone)
+        self.assertEqual(game.state.cards[four.object_id].zone_timestamp,
+                         game.state.cards[zero.object_id].zone_timestamp)
+        self.replay(game, load=True)

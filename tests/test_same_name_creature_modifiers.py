@@ -134,7 +134,7 @@ class SameNameCreatureModifierTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(report["strict_capability_ready"], report["blockers"])
 
         witness()
-        with patch("quorune.compiler.fixed_public_characteristic_sets._same_name_creature_stat_template", return_value=None):
+        with patch("_quorune_rules_native.compile_fixed_public_stat_set", return_value=None):
             with self.assertRaises(AssertionError):
                 witness()
         witness()

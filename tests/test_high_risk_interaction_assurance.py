@@ -491,12 +491,13 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
 
         azusa_name = "Azusa's Many Journeys // Likeness of the Seeker"
+        exact_public_set = 'Valki, God of Lies // Tibalt, Cosmic Impostor'
         expected = {
             azusa_name: (
                 'capability.permanent.untap.fixed_land_choice',
                 'residual.card_form.ordinary-saga-chapter-event-binding',
                 'residual.effect_clause.exact-typed-chapter-effect-body'),
-            'Valki, God of Lies // Tibalt, Cosmic Impostor': (
+            exact_public_set: (
                 'capability.target.permanent.characteristic_predicate',
                 'capability.zone.move.fixed_public_set'),
             'Ob Nixilis, the Adversary': (
@@ -527,9 +528,14 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
                 row = analyze_card_unlocks(ir, program=program, program_error=None,
                     capabilities=registry, profile='commander_review')
                 self.assertLessEqual(set(pieces), _observed_piece_ids(row))
-                self.assertTrue(ir.material_residuals)
                 self.assertIsNone(row['hard_construction_failure'])
                 binding = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+                if name == exact_public_set:
+                    self.assertEqual('exact', ir.status, ir.material_residuals)
+                    self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
+                    self.assertEqual('capability_closed', binding['trust_basis'])
+                    continue
+                self.assertTrue(ir.material_residuals)
                 self.assertFalse(binding['strict_capability_ready'])
                 self.assertFalse(binding['compatible_ready'])
                 self.assertIn('trust_basis:unresolved', binding['blockers'])

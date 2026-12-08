@@ -9,7 +9,9 @@ from ..amass import (
     FixedAmassSpec,
     plural_amass_subtype,
 )
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
+from ..rules.amass_capability_shapes import CAST_AMASS_RECEIPT
 from ..semantic_runtime.intents import (
     AddSubtypeIntent,
     CreateTokenIntent,
@@ -48,19 +50,24 @@ _CONTINUATION_FIELDS = _STAGED_FIELDS | {
 }
 
 
-def _spec(effect: Mapping[str, Any], *, staged: bool) -> FixedAmassSpec:
-    expected = _STAGED_FIELDS if staged else _EXTERNAL_FIELDS
-    if set(effect) != expected or effect.get("op") != "amass":
+def _spec(effect: Mapping[str, Any], *, staged: bool, stack_ref: str, actor: str) -> FixedAmassSpec:
+    if not native.valid_amass_staged_fields(effect, staged):
         raise SemanticChoiceError("Amass effect fields are malformed")
     if staged and effect.get(_STAGE_FIELD) != _CHOOSE_STAGE:
         raise SemanticChoiceError("Amass continuation stage is malformed")
+    captured = CAST_AMASS_RECEIPT in effect
+    if captured and not native.valid_amass_stage_receipt(
+        effect[CAST_AMASS_RECEIPT], stack_ref, actor, effect.get("amount"),
+    ):
+        raise SemanticChoiceError("Amass continuation changed its committed cast amount or controller")
     try:
-        return FixedAmassSpec(
-            subtype=effect.get("subtype"),
-            amount=effect.get("amount"),
-        )
+        return FixedAmassSpec(subtype=effect.get("subtype"), amount=effect.get("amount"), allow_zero=captured)
     except AmassError as exc:
         raise SemanticChoiceError(str(exc)) from exc
+
+
+def _cast_receipt(effect):
+    return {CAST_AMASS_RECEIPT: effect[CAST_AMASS_RECEIPT]} if CAST_AMASS_RECEIPT in effect else {}
 
 
 def _armies(
@@ -70,22 +77,15 @@ def _armies(
     return tuple(
         row
         for row in query.objects(zones=("battlefield",), controller=actor)
-        if "creature" in row.types and "army" in row.subtypes
+        if native.amass_army_characteristics(row)
     )
 
 
 def _strict_refs(value: Any, *, label: str) -> tuple[str, ...]:
-    if not isinstance(value, (list, tuple)):
-        raise SemanticChoiceError(f"{label} must be a sequence")
-    refs = tuple(value)
-    if (
-        any(type(ref) is not str or not ref for ref in refs)
-        or len(refs) != len(set(refs))
-    ):
-        raise SemanticChoiceError(
-            f"{label} must contain unique nonempty object references"
-        )
-    return refs
+    try:
+        return tuple(native.strict_amass_refs(value, label))
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
 
 
 def _army_snapshot(armies: tuple[ChoiceObjectView, ...]) -> tuple[FrozenMap, ...]:
@@ -198,6 +198,7 @@ class FixedAmassChoiceHandler:
         "subtype",
         "amount",
         _STAGE_FIELD,
+        CAST_AMASS_RECEIPT,
         "_actor",
         "_army_snapshot",
         "_legal_refs",
@@ -226,7 +227,8 @@ class FixedAmassChoiceHandler:
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
         staged = _STAGE_FIELD in effect
-        spec = _spec(effect, staged=staged)
+        spec = _spec(effect, staged=staged, stack_ref=context.stack_ref, actor=context.actor)
+        cast_receipt = _cast_receipt(effect)
         if not staged and not _armies(context.query, context.actor):
             return SemanticChoicePreparation(
                 request=None,
@@ -259,6 +261,7 @@ class FixedAmassChoiceHandler:
                                 "subtype": spec.subtype,
                                 "amount": spec.amount,
                                 _STAGE_FIELD: _CHOOSE_STAGE,
+                                **cast_receipt,
                             }
                         ),
                     ),
@@ -271,6 +274,7 @@ class FixedAmassChoiceHandler:
                 "subtype": spec.subtype,
                 "amount": spec.amount,
                 _STAGE_FIELD: _CHOOSE_STAGE,
+                **cast_receipt,
             }
         )
         if len(armies) <= 1:
@@ -305,6 +309,7 @@ class FixedAmassChoiceHandler:
                 "subtype": spec.subtype,
                 "amount": spec.amount,
                 _STAGE_FIELD: _CHOOSE_STAGE,
+                **cast_receipt,
                 "_actor": context.actor,
                 "_army_snapshot": _army_snapshot(armies),
                 "_legal_refs": tuple(row.ref for row in armies),
@@ -353,20 +358,22 @@ class FixedAmassChoiceHandler:
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
-        if set(effect) != _CONTINUATION_FIELDS:
+        captured = _cast_receipt(effect)
+        if set(effect) != _CONTINUATION_FIELDS | captured.keys():
             raise SemanticChoiceError("Amass continuation fields are malformed")
+        actor = effect.get("_actor")
+        if type(actor) is not str or not actor:
+            raise SemanticChoiceError("Amass continuation actor is malformed")
         spec = _spec(
             {
                 "op": effect.get("op"),
                 "subtype": effect.get("subtype"),
                 "amount": effect.get("amount"),
                 _STAGE_FIELD: effect.get(_STAGE_FIELD),
+                **captured,
             },
-            staged=True,
+            staged=True, stack_ref=continuation.stack_ref, actor=actor,
         )
-        actor = effect.get("_actor")
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Amass continuation actor is malformed")
         raw_selected = response.get("objects", response.get("cards"))
         if not isinstance(raw_selected, (list, tuple)):
             raise SemanticChoiceError("Amass requires one Army choice")
@@ -391,22 +398,13 @@ class FixedAmassChoiceHandler:
             raise SemanticChoiceError("Amass legal Army reference set changed")
         army = next(row for row in current_armies if row.ref == selected[0])
         source_ref = effect.get("_source_ref")
-        if source_ref is not None and (
-            type(source_ref) is not str or not source_ref
-        ):
-            raise SemanticChoiceError("Amass source identity is malformed")
         source_object_id = effect.get("_source_object_id")
         source_logical_object_id = effect.get("_source_logical_object_id")
-        if (source_object_id is None) != (source_logical_object_id is None):
-            raise SemanticChoiceError("Amass source identity is incomplete")
-        if any(
-            value is not None and (type(value) is not str or not value)
-            for value in (source_object_id, source_logical_object_id)
-        ):
-            raise SemanticChoiceError("Amass source identity is malformed")
         stack_label = effect.get("_stack_label")
-        if type(stack_label) is not str or not stack_label:
-            raise SemanticChoiceError("Amass stack label is malformed")
+        try:
+            native.amass_source_identity_valid(source_ref, source_object_id, source_logical_object_id, stack_label)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
         return SemanticChoiceCompletion(
             intents=_completion_intents(
                 actor=actor,

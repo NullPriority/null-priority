@@ -4,6 +4,7 @@ import type {
   JsonValue,
   PatchOperation,
 } from "./generated/protocol";
+import { initializeNativeBrowserRules, nativeProjectionPatch } from "./nativeBrowserRules.ts";
 
 function pointerTokens(path: string): string[] {
   if (path === "") return [];
@@ -83,6 +84,7 @@ export interface ProjectedView {
   viewHash: string;
   viewRevision: number;
   packetNumber: number;
+  timeline?: string;
   decision: Decision | null;
   definitions: Record<string, Record<string, JsonValue>>;
   events: Record<string, JsonValue>[];
@@ -91,11 +93,35 @@ export interface ProjectedView {
 
 type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;
 
+type ProjectionLifecycle = {
+  seat: string | null;
+  timeline_id?: string | null;
+  rewind?: { status: string; timeline_id?: string | null };
+};
+
+export function projectionTimeline(lifecycle?: ProjectionLifecycle): string | undefined {
+  return lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
+}
+
+function projectionSeat(view: ProjectionPrincipal["state"] | undefined, seat: string) {
+  const players = view?.players;
+  if (!players || typeof players !== "object" || Array.isArray(players)) return undefined;
+  const player = players[seat];
+  return player && typeof player === "object" && !Array.isArray(player) ? player.in : undefined;
+}
+
 export function canFollowProjection(
   current: ProjectionPrincipal | null,
   next: { principal: string; state?: ProjectionPrincipal["state"] },
+  lifecycle?: ProjectionLifecycle,
 ): boolean {
   if (!current || current.principal === next.principal) return true;
+  if (current.principal === "spectator" && lifecycle?.seat && next.principal === `pilot:${lifecycle.seat}`
+      && (lifecycle.timeline_id || lifecycle.rewind?.timeline_id || lifecycle.rewind?.status === "complete")) {
+    const previous = projectionSeat(current.state, lifecycle.seat);
+    const restored = projectionSeat(next.state, lifecycle.seat);
+    return (previous === 0 || previous === false) && (restored === 1 || restored === true);
+  }
   if (next.principal !== "spectator" || !current.principal.startsWith("pilot:")) return false;
   const seat = current.principal.slice("pilot:".length);
   const players = next.state?.players;
@@ -108,14 +134,18 @@ export async function ingestPacket(
   current: ProjectedView | null,
   packet: DecisionPacket,
   tokenArt?: Readonly<Record<string, string>>,
+  lifecycle?: ProjectionLifecycle,
 ): Promise<ProjectedView> {
   if (packet.v !== "3.0") throw new Error(`Unsupported protocol ${packet.v}`);
-  if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal })) {
+  if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal },
+    packet.mode === "full" ? lifecycle : undefined)) {
     throw new Error("Projection belongs to another principal");
   }
   if (packet.pkt <= 0) throw new Error("Projection packet number must be positive");
   let state: Record<string, JsonValue>;
+  const timeline = projectionTimeline(lifecycle) ?? current?.timeline;
   if (packet.mode === "full") {
+    void initializeNativeBrowserRules();
     if (!packet.state) throw new Error("Full projection is missing state");
     state = structuredClone(packet.state);
   } else {
@@ -123,9 +153,12 @@ export async function ingestPacket(
       throw new Error("Projection packet is stale or duplicated");
     }
     if (!current) throw new Error("Delta arrived before a full projection");
+    if (current.timeline !== timeline) throw new Error("A rewound timeline requires a full projection");
     if (packet.base !== current.viewHash) throw new Error("Delta base mismatch");
     const base = canonicalBranches.has(current.state) ? current.state : structuredClone(current.state);
-    state = applyPatch(base, packet.patch ?? []) as Record<string, JsonValue>;
+    const operations = packet.patch ?? [];
+    const patched = nativeProjectionPatch(base, operations);
+    state = (patched === undefined ? applyPatch(base, operations) : patched) as Record<string, JsonValue>;
   }
   const actualHash = (await sha256(canonical(state))).slice(0, 20);
   if (actualHash !== packet.view) throw new Error("Projected-state hash mismatch");
@@ -143,6 +176,7 @@ export async function ingestPacket(
     viewHash: packet.view,
     viewRevision: packet.view_revision,
     packetNumber: packet.pkt,
+    timeline,
     decision: packet.decision,
     definitions,
     tokenArt,

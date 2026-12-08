@@ -159,6 +159,56 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
             self.assertEqual([True, False], reads)
             self.assertEqual(list(events) * 2, event_visits)
 
+    def test_counter_subscribers_reuse_only_proven_empty_current_sources(self):
+        import sys
+
+        from quorune.counter_placement_events import counter_event_subscribers
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+        from quorune.trigger_discovery import _event_programs_for_source
+
+        engine = self.session(2679).engine
+        source = self.add(engine, "Generic Bound Plains")
+        engine.semantics = SemanticRegistry(include_builtin_packs=False)
+
+        def reads():
+            visited = []
+
+            def profile(frame, event, _argument):
+                if (event == "call" and frame.f_code is _event_programs_for_source.__code__
+                        and frame.f_locals["source"] is source):
+                    visited.append(frame.f_locals["event"])
+
+            previous = sys.getprofile()
+            try:
+                sys.setprofile(profile)
+                selected = counter_event_subscribers(engine)
+            finally:
+                sys.setprofile(previous)
+            self.assertFalse(any(selected.values()))
+            return visited, tuple(selected)
+
+        visited, events = reads()
+        self.assertEqual(list(events[:1]), visited)
+
+        # An empty battlefield selection does not prove that this Oracle has
+        # no program. Replay and callbacks retain the ordinary reader.
+        program = SemanticProgram(
+            key="fixture:counter-hand",
+            label="Fixture hand observer",
+            oracle_id=source.oracle_id,
+            ability_id="trigger:fixture:counter-hand",
+            active_zone="hand",
+            event=events[0],
+        )
+        engine.semantics.put(program)
+        visited, events = reads()
+        self.assertEqual(list(events), visited)
+
+        engine.semantics.remove(program.key)
+        source.annotations["copy_overrides"] = {"name": "Fixture copy"}
+        visited, events = reads()
+        self.assertEqual(list(events), visited)
+
     def test_actual_fathom_and_herd_distinguish_replaced_quantity_from_one_occurrence(self):
         session=self.session(286001);engine=session.engine
         fathom=self.add(engine,'Fathom Mage')

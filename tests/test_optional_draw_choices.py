@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import tempfile
 import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.drawing import DrawPermission
 from quorune.engine import CommanderEngine
 from quorune.model import StackItem
 from quorune.projection import StateProjector
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.semantic_choices import (
     SemanticChoiceContext,
     SemanticChoiceContinuation,
@@ -369,6 +371,121 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
         self.assertIsNone(engine.state.pending_decision)
         self.assertFalse(engine.state.stack)
         self.assertEqual(before, len(engine.state.players["B"].zones["hand"]))
+
+
+
+class SelectedDrawLifeNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        source = read_card_fixture(original)
+        body = next(row for row in source["cards"] if row["name"] == "Generic Bound Body")
+        watch = {**body, "oracle_id": "00000000-0000-4000-8000-000000011760", "name": "Causeway Pantry",
+                 "type_line": "Artifact", "keywords": [], "power": None, "toughness": None,
+                 "oracle_text": "{T}: Each player may draw a card. Each player who drew a card this way gains 3 life."}
+        salvage = {**body, "oracle_id": "00000000-0000-4000-8000-000000011761", "name": "Reed Marsh Index",
+                   "oracle_text": "Dredge 1", "keywords": ["Dredge"]}
+        staged = folder / "selected-draw-life-original.json"
+        staged.write_text(json.dumps({**source, "cards": [watch, salvage], "rulings": []}), encoding="utf-8")
+        database = folder / "selected-draw-life.sqlite3"
+        build_fixture_database([original, staged], database)
+        cls.db = CardDatabase(database)
+        cls.deck = DeckDefinition("Causeway Pantry test", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        cls.registry = load_default_capability_registry()
+
+    def start_offer(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Causeway Pantry")
+        salvage = self.add(game.engine, "Reed Marsh Index", seat="B", zone="graveyard", ref="reed-index-dredger")
+        self.assert_closed(game, source)
+        self.prepare(game, actor="A", active="A")
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (offer for offer in actions if offer["id"].startswith(f"activate:{source.ref}:"))
+        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.resolve(game)
+        return game, salvage
+
+    def test_selected_reward_observes_actual_draws_and_replays_through_replacements(self):
+        game, salvage = self.start_offer(117601)
+        initial_life = {seat: game.state.players[seat].life for seat in "ABCD"}
+        before_hands = {seat: set(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+        initial_hand = {seat: len(cards) for seat, cards in before_hands.items()}
+        for seat, choice in zip("ABCD", ("draw", "draw", "decline", "draw")):
+            self.assertEqual(("semantic.choice", [seat]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
+            initial = authoritative_state_hash(game.state)
+            foreign = "D" if seat != "D" else "A"
+            self.assertFalse(game.act("pilot:" + foreign, {"action_id": "choose", "choice": choice}).ok)
+            self.assertEqual(initial, authoritative_state_hash(game.state))
+            answer = game.act("pilot:" + seat, {"action_id": "choose", "choice": choice})
+            self.assertTrue(answer.ok, answer.summary)
+        self.assertEqual("draw.replacement", game.state.pending_decision.kind)
+        self.assertEqual(initial_life, {seat: game.state.players[seat].life for seat in "ABCD"})
+        card_id, = set(game.state.players["A"].zones["hand"]) - before_hands["A"]
+        self.assertNotIn(game.state.cards[card_id].ref, json.dumps(game.packet("pilot:B", full=True)))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        dredge, = (row["id"] for row in options if "Dredge" in row["label"])
+        answer = game.act("pilot:B", {"action_id": "choose", "choice": dredge})
+        self.assertTrue(answer.ok, answer.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[salvage.object_id].zone)
+        self.assertEqual(initial_hand["A"] + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(initial_hand["C"], len(game.state.players["C"].zones["hand"]))
+        self.assertEqual(initial_hand["D"] + 1, len(game.state.players["D"].zones["hand"]))
+        self.assertEqual({"A": initial_life["A"] + 3, "B": initial_life["B"],
+                          "C": initial_life["C"], "D": initial_life["D"] + 3},
+                         {seat: game.state.players[seat].life for seat in "ABCD"},
+                         "Life reward must count actual committed draws and exclude the Dredge replacement")
+        self.replay(game, load=True)
+
+    def test_selected_reward_accepted_replacement_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self.test_selected_reward_observes_actual_draws_and_replays_through_replacements()
+        original = native.actual_drawers_in_apnap
+
+        def include_the_accepted_but_replaced_draw(order, drawers):
+            self.assertEqual({"A", "D"}, drawers)
+            return original(order, {*drawers, "B"})
+
+        with mock.patch.object(native, "actual_drawers_in_apnap", side_effect=include_the_accepted_but_replaced_draw):
+            with self.assertRaisesRegex(AssertionError, "Life reward must count actual committed draws"):
+                self.test_selected_reward_observes_actual_draws_and_replays_through_replacements()
+
+    def test_selected_reward_zero_drawers_and_raw_effect_denial(self):
+        from quorune.errors import GameRuleError
+        from quorune.native_rules import native
+        from quorune.rules.event_optional_draw_shapes import selected_draw_life_effects
+        from quorune.stack_resolution import arbiter_resolution_effects
+
+        game, _ = self.start_offer(117602)
+        starting = {seat: (game.state.players[seat].life, len(game.state.players[seat].zones["hand"])) for seat in "ABCD"}
+        for seat in "ABCD":
+            result = game.act("pilot:" + seat, {"action_id": "choose", "choice": "decline"})
+            self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(starting, {seat: (game.state.players[seat].life, len(game.state.players[seat].zones["hand"]))
+                                     for seat in "ABCD"})
+        self.replay(game, load=True)
+        for raw in (native.make_selected_draw_life_offer(3), *selected_draw_life_effects(("B",), 3)):
+            with self.subTest(raw=raw), self.assertRaises(GameRuleError):
+                arbiter_resolution_effects([raw])
 
 
 if __name__ == "__main__":

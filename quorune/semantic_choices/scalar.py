@@ -16,6 +16,9 @@ from ..resolution_characteristic_model import (
 )
 from ..rules.destruction_result_model import CREATURE_TYPE_DESTRUCTION_FIELD, ChosenCreatureTypeDestruction
 from ..rules.named_card_copy import MARKER as NAMED_COPY_MARKER
+from ..rules.resolved_land_name import (
+    FIELD as LAND_NAME_FIELD, SOURCE_LOGICAL_FIELD, SOURCE_PHYSICAL_FIELD, SOURCE_PROGRAM_FIELD, matches_choice,
+)
 from ..rules.draw_step_drawing_settlement import (
     DRAW_STEP_SETTLEMENT_VERSION_FIELD, draw_step_settlement_can_draw,
 )
@@ -183,7 +186,8 @@ class ChooseCardNameHandler:
     capability_dependencies: tuple[str, ...] = ()
     continuation_fields: tuple[str, ...] = (
         "_choice_actor", "_source_ref", "player", NAMED_COPY_MARKER,
-        "stage", "name", "cards", "options_fingerprint",
+        "stage", "name", "cards", "options_fingerprint", LAND_NAME_FIELD, SOURCE_LOGICAL_FIELD, SOURCE_PHYSICAL_FIELD,
+        SOURCE_PROGRAM_FIELD,
     )
     private_data: tuple[str, ...] = ('actor casting payment options',)
     projected_fields: tuple[str, ...] = (
@@ -214,6 +218,23 @@ class ChooseCardNameHandler:
             from .named_card_copy import prepare_named_copy
 
             return prepare_named_copy(effect, context)
+        if LAND_NAME_FIELD in effect:
+            if (not matches_choice(effect, actor=context.actor) or not context.source_object_id
+                    or not context.source_logical_object_id or context.source_ref is None or not context.semantic_program_id):
+                raise SemanticChoiceError("A resolving land name needs its original source occurrence")
+            return SemanticChoicePreparation(
+                request=SemanticChoiceRequest(
+                    prompt="Choose a land card name.",
+                    choice=ScalarChoice(field_name="card_name", value_type="card_name", nonempty=True),
+                    public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
+                ),
+                continuation_effect=FrozenMap({
+                    **_effect_with_context(effect, context),
+                    SOURCE_LOGICAL_FIELD: context.source_logical_object_id,
+                    SOURCE_PHYSICAL_FIELD: context.source_object_id,
+                    SOURCE_PROGRAM_FIELD: context.semantic_program_id,
+                }),
+            )
         if context.source_ref is None:
             raise SemanticChoiceError(
                 "The naming effect no longer has a source object"
@@ -254,6 +275,21 @@ class ChooseCardNameHandler:
             raise SemanticChoiceError(
                 f"{raw_name!r} is not a recognized Magic card name"
             )
+        if LAND_NAME_FIELD in continuation.effect:
+            effect = continuation.effect
+            source = query.object(effect["_source_ref"], zones=("battlefield",))
+            if (source is None or source.logical_object_id != effect[SOURCE_LOGICAL_FIELD]
+                    or source.object_id != effect[SOURCE_PHYSICAL_FIELD]):
+                return SemanticChoiceCompletion(intents=(RecordChoiceIntent(
+                    actor=effect["_choice_actor"], event_code="card.name.chosen",
+                    message=f'{effect["_choice_actor"]} chose {chosen}.',
+                    details=FrozenMap({"card_name": chosen, "reason": "land card name chosen"}),
+                ),))
+            return SemanticChoiceCompletion(intents=(SetCardDesignationIntent(
+                object_ref=source.ref, designation="chosen_name", value=chosen,
+                actor=effect["_choice_actor"], reason="land card name chosen",
+                land_name_scope=(source.logical_object_id, effect[SOURCE_PROGRAM_FIELD]),
+            ),))
         return SemanticChoiceCompletion(
             intents=(
                 SetCardDesignationIntent(
@@ -471,6 +507,10 @@ def _complete_creature_type_result(continuation, response, query):
     _require_resolving_type_chooser(continuation, query, actor)
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
+    if scope is ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION:
+        from .chosen_type_protection import complete_chosen_type_protection
+
+        return complete_chosen_type_protection(continuation, query, scope, subtype, chosen, actor)
     if scope is ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN:
         from .apnap_type_return import chosen_type_graveyard_return_intents
 
@@ -667,6 +707,10 @@ class ChooseOptionHandler:
             from .mill_paid_hand_return import prepare_mill_hand_choice
 
             return prepare_mill_hand_choice(effect, context)
+        from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, prepare_owned_land_mill_choice
+
+        if OWNED_LAND_CHOICE_FIELD in effect:
+            return prepare_owned_land_mill_choice(effect, context)
         if MILL_PERMANENT_CHOICE in effect:
             from .milled_permanent_battlefield import prepare_milled_permanent_battlefield
 
@@ -773,6 +817,10 @@ class ChooseOptionHandler:
             from .mill_paid_hand_return import complete_mill_hand_choice
 
             return complete_mill_hand_choice(continuation, response, query)
+        from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, complete_owned_land_mill_choice
+
+        if OWNED_LAND_CHOICE_FIELD in continuation.effect:
+            return complete_owned_land_mill_choice(continuation, response, query)
         if MILL_PERMANENT_CHOICE in continuation.effect:
             from .milled_permanent_battlefield import complete_milled_permanent_battlefield
 

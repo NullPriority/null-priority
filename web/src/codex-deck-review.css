@@ -73,3 +73,42 @@
   .deck-review-changes, .deck-review-engine, .deck-review-package-analysis > div { grid-template-columns: minmax(0, 1fr); }
   .deck-review-package-analysis > div { gap: .1rem; }
 }
+.deck-codex-tools > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.deck-codex-tools > header span, .deck-review-resources > p { color: var(--muted); }
+.deck-review-resources { align-self: start; margin-top: .4rem; }
+.deck-review-resources > summary { cursor: pointer; }
+.deck-review-tags { display: flex; flex-wrap: wrap; gap: .35rem; padding: 0; list-style: none; }
+.deck-review-tags li {
+  padding: .25rem .55rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+  color: var(--accent);
+  font-size: .78rem;
+  text-transform: capitalize;
+}
+.deck-row-tags > [data-review-role] { border-color: var(--line-strong); }
+.deck-combo-matches { display: grid; gap: .4rem; }
+.deck-combo-matches details {
+  padding: .5rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.deck-combo-matches summary { cursor: pointer; font-weight: 600; }
+.deck-combo-matches dl { display: grid; gap: .35rem; }
+.deck-combo-matches dt { font-weight: 650; }
+.deck-combo-matches dd { margin: 0; color: var(--muted); }
+.deck-review-package-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .5rem; }
+.deck-review-package-actions [aria-pressed="true"] { border-color: var(--accent); }
+.deck-review-package-actions [aria-pressed="true"]:nth-child(2) { border-color: #f8ab96; color: #ffd5ca; }
+.deck-review-package-actions > span { color: var(--muted); font-size: .75rem; }
+.deck-advice-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+.deck-advice-actions > fieldset {
+  display: grid; align-content: start; justify-items: start; gap: .55rem;
+  min-width: 0; margin: 0; padding: .65rem;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-raised);
+}
+.deck-advice-actions legend { padding-inline: .25rem; color: var(--ink); font-weight: 650; }
+.deck-advice-settings { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .5rem; }
+.deck-advice-settings :is(select, input) { width: 100%; min-width: 0; }
+.deck-advice-actions p[role="status"] { margin: 0; font-size: .8rem; color: var(--muted); }

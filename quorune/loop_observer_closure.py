@@ -12,7 +12,7 @@ from .counter_placement_event_model import COUNTER_PLACEMENT_EVENT, SINGLE_COUNT
 from .counter_transition_model import COUNTER_TRANSITION_EVENT
 from .loop_rule_closure import (
     ClosedNumberRange, ImmutableSourceFacts, LoopOccurrenceDomain,
-    compile_snapshot_observers, observer_may_run,
+    compile_snapshot_observers, possible_observer_events,
 )
 from .loop_zone_closure import _graveyard_view
 from .recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT
@@ -89,13 +89,16 @@ def _would_observe(host: Any, domains: tuple[LoopOccurrenceDomain, ...]) -> set[
         for source in _ordered_event_sources(host, None):
             facts = ImmutableSourceFacts(source.ref, source.controller, source.owner, source.object_id)
             characteristics = host._effective_card_data(source)
-            if any(isinstance(fragment, TriggerMultiplierSpec) for fragment in
-                   canonical_ability_fragments(characteristics.get("ability_fragments", ()))):
+            fragments = canonical_ability_fragments(characteristics.get("ability_fragments", ()))
+            if any(isinstance(fragment, TriggerMultiplierSpec) for fragment in fragments):
                 raise ValueError("A trigger multiplier is outside the proved loop domain.")
-            for zone, program in compile_snapshot_observers(host, source, event_types):
-                for domain in domains:
-                    if observer_may_run(program, facts, zone, domain):
-                        observers.add((source.object_id, program.key, domain.event))
+            for zone, program in compile_snapshot_observers(
+                host, source, event_types, characteristics=characteristics, fragments=fragments,
+            ):
+                observers.update(
+                    (source.object_id, program.key, event)
+                    for event in possible_observer_events(program, facts, zone, domains)
+                )
     return observers
 
 

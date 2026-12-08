@@ -97,11 +97,12 @@ class LifeStatePlan:
 
 @dataclass(frozen=True, slots=True)
 class PreparedLifePayment:
-    """A nonreplaceable CR 119.4 life payment pinned before mutation."""
+    """A CR 119.4 price and its independently prepared life loss."""
 
     player: str
     amount: int
     plan: LifeStatePlan
+    loss_multiplier_receipt: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.player) is not str or not self.player:
@@ -239,14 +240,14 @@ def pay_life_cost(
     source_ref: str | None = None,
     recorded_by_caller: bool = False,
 ) -> LifeTransition:
-    """Pay a nonreplaceable life cost through the canonical state owner."""
+    """Pay a life cost through the canonical state owner."""
 
     prepared = prepare_life_payment(host, player, amount)
     return commit_life_payment(host, prepared, source_ref=source_ref, recorded_by_caller=recorded_by_caller)
 
 
 def available_life_for_payment(host: LifeStateHost, player: str) -> int:
-    """Read the current limit used to price nonreplaceable life payments."""
+    """Read the current maximum affordable life price."""
 
     current = _current_life(host, player)
     if not current:
@@ -261,7 +262,7 @@ def prepare_life_payment(
     player: str,
     amount: int,
 ) -> PreparedLifePayment:
-    """Pin a payable CR 119.4 subtraction without changing life totals."""
+    """Pin the payable CR 119.4 price and its result before mutation."""
 
     if type(amount) is not int or amount < 0:
         raise LifeStateError(
@@ -275,8 +276,11 @@ def prepare_life_payment(
 
         if life_payment_prohibited(host, player):
             raise LifeStateError("This player cannot pay a positive amount of life")
-    plan = plan_life_changes(host, (LifeChange(player, -amount),))
-    return PreparedLifePayment(player=player, amount=amount, plan=plan)
+    from .semantic_runtime.life_replacements import loss_multiplier_payment
+
+    loss, receipt = loss_multiplier_payment(host, player, amount)
+    plan = plan_life_changes(host, (LifeChange(player, -loss),))
+    return PreparedLifePayment(player=player, amount=amount, plan=plan, loss_multiplier_receipt=receipt)
 
 
 def validate_life_payment(
@@ -291,9 +295,13 @@ def validate_life_payment(
     if len(transitions) != 1:
         raise LifeStateError("Life payment plans require one transition")
     transition = transitions[0]
+    from .semantic_runtime.life_replacements import loss_multiplier_payment
+
+    loss, receipt = loss_multiplier_payment(host, prepared.player, prepared.amount)
     if (
         transition.player != prepared.player
-        or transition.requested_delta != -prepared.amount
+        or transition.requested_delta != -loss
+        or receipt != prepared.loss_multiplier_receipt
         or (prepared.amount > 0 and transition.before < prepared.amount)
     ):
         raise LifeStateError("Life payment plan does not match its request")
@@ -321,7 +329,7 @@ def commit_life_payment(
     source_ref: str | None = None,
     recorded_by_caller: bool = False,
 ) -> LifeTransition:
-    """Commit a replay-validated nonreplaceable life payment."""
+    """Commit the replay-validated price and modified life loss."""
 
     from .rules.first_own_turn_life_loss import first_own_turn_loss_player_before_commit
 
@@ -330,11 +338,14 @@ def commit_life_payment(
     payment, = apply_life_changes(host, prepared.plan)
     dispatch_life_payment_loss(host, payment, first_loss_player=first_loss_player)
     log = getattr(host, "_log", None)
-    if (not recorded_by_caller and payment.before > payment.after and callable(log)
-            and getattr(host.state, "life_payment_log_version", None) == LIFE_PAYMENT_LOG_VERSION):
-        amount = payment.before - payment.after
-        log(payment.player, "life.pay", f"{payment.player} paid {amount} life.",
-            {"player": payment.player, "amount": amount, "before": payment.before, "after": payment.after,
-             **({"source": source_ref} if source_ref else {})},
-            importance=1, changed_players=[payment.player])
+    if (not recorded_by_caller or prepared.loss_multiplier_receipt) and payment.before > payment.after and callable(log):
+        if getattr(host.state, "life_payment_log_version", None) == LIFE_PAYMENT_LOG_VERSION:
+            lost = payment.before - payment.after
+            details = {"player": payment.player, "amount": prepared.amount, "before": payment.before, "after": payment.after,
+                       **({"source": source_ref} if source_ref else {})}
+            if prepared.loss_multiplier_receipt:
+                details.update(life_lost=lost, replacements=[{"id": identity, "source": source}
+                                                            for identity, source in prepared.loss_multiplier_receipt])
+            log(payment.player, "life.pay", f"{payment.player} paid {prepared.amount} life.", details,
+                importance=1, changed_players=[payment.player])
     return payment

@@ -24,6 +24,15 @@ test("@browser-lifecycle filters editing to a visible row", async ({ page }) => 
   const mountain = rows.getByRole("button", { name: /copies Mountain Mainboard/ });
   await expect(form.getByLabel("Card name")).toHaveValue("Yargle and Multani");
 
+  const lead = rows.getByRole("button", { name: /copies Yargle and Multani Commander/ });
+  await lead.focus();
+  await lead.press("ArrowDown");
+  await expect(mountain).toBeFocused();
+  await expect(form.getByLabel("Card name")).toHaveValue("Mountain");
+  await mountain.press("Home");
+  await expect(lead).toBeFocused();
+  await lead.press("/");
+  await expect(filter).toBeFocused();
   await filter.fill("mana-tag");
   await expect(filter).toBeFocused();
   await expect(mountain).toBeVisible();

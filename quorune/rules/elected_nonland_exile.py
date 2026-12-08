@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 
 from .library_selection import LibrarySelectionObjectIdentity
+from . import opponent_nonland_permission as targeted_nonland
 
 
 ELECTED_NONLAND_EXILE_SCOPE = "each_library_nonland_opponent_election"
@@ -9,7 +10,7 @@ ELECTED_NONLAND_EXILE_MECHANIC = "each-library-nonland-election-free-casts"
 ELECTED_NONLAND_EXILE_CAPABILITY = "library.exile.each_nonland_opponent_election"
 EACH_NONLAND_EXILE_CAST_SCOPE = "each_library_nonland_resolving_casts"
 EACH_NONLAND_EXILE_CAST_CAPABILITY = "library.exile.each_nonland_resolving_casts"
-NONLAND_BATCH_SCOPES = (ELECTED_NONLAND_EXILE_SCOPE, EACH_NONLAND_EXILE_CAST_SCOPE)
+NONLAND_BATCH_SCOPES = (ELECTED_NONLAND_EXILE_SCOPE, EACH_NONLAND_EXILE_CAST_SCOPE, targeted_nonland.SCOPE)
 ELECTED_NONLAND_EXILE_VERSION = 1
 ELECTED_NONLAND_EXILE_SCAN_VERSION = 2
 ELECTION_FIELD = "nonland_election"
@@ -40,6 +41,8 @@ def validate_elected_nonland_exile_instruction(effect, *, resolved=False):
 
     if not isinstance(effect, Mapping) or effect.get("scope") not in NONLAND_BATCH_SCOPES:
         raise ValueError("Nonland exile requires a typed instruction")
+    if effect["scope"] == targeted_nonland.SCOPE:
+        return targeted_nonland.validate_instruction(effect, resolved=resolved)
     expected = elected_nonland_exile_instruction(scope=effect["scope"])
     if resolved:
         expected["player"] = effect.get("player")
@@ -105,6 +108,9 @@ def validate_nonland_scan(effect):
     if scope == EACH_NONLAND_EXILE_CAST_SCOPE and (len({owner for owner, _ in results}) != len(results)
                                                   or {owner for owner, _ in results} != set(done)):
         raise ValueError("Each finished library must retain its own first nonland result")
+    if scope == targeted_nonland.SCOPE and (
+            suppliers != {instruction["supplier"]} or results or done):
+        raise ValueError("The targeted scan can continue only before its opponent exiles a nonland")
     return instruction, pending, results, tuple(done)
 
 

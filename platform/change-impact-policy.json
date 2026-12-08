@@ -22484,6 +22484,8 @@
     {
       "id": "fixed-damage-independent-life-composition",
       "patterns": [
+        "rust/rules-runtime/src/fixed_damage_life_sequences.rs",
+        "quorune/compiler/activated_mana_nodes.py",
         "quorune/compiler/fixed_damage_life_sequences.py",
         "quorune/compiler/fixed_effect_clause_sequences.py",
         "quorune/compiler/source_self_effect_templates.py",

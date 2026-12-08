@@ -98,7 +98,8 @@ def attached_attack_modal_counter_dependencies(program):
 
 def _optional_trigger_mode_dependencies(program, schema):
     capability = optional_trigger_mode_capability(schema)
-    declared = {OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY}.intersection(
+    declared = {OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
+                'choice.modal.optional_entry_target'}.intersection(
         program.capability_dependencies,
     )
     if declared - {capability}:

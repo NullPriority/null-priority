@@ -8,6 +8,7 @@ from ..combat_removal import unavailable_optional_combat_removal
 from ..rules.announced_x_player_rounds import is_zero_announced_x_player_round
 from ..rules.counter_scaled_annihilator import bind_counter_scaled_annihilator
 from ..rules.experience_results import bind_experience_graveyard_return
+from ..rules.experience_scheduled_results import bind_experience_scheduled_result
 from ..rules.upkeep_source_counter_sacrifice import bind_upkeep_source_counter_sacrifice
 from ..rules.qualified_token_creators import bind_qualified_token_creators
 from .context import SemanticNodeError
@@ -40,6 +41,9 @@ def _can_choose_limited_optional_result(host, item, effect: Mapping[str, Any]) -
     else:
         child, = children
     operation = child['op']
+    from ..rules.combat_enchantment_copy import CHOICE as COMBAT_COPY_CHOICE, current_models
+    if operation == 'choose_option' and COMBAT_COPY_CHOICE in child:
+        return bool(current_models(host, actor))
     if operation == 'draw':
         from .draw_restrictions import current_draw_permission
 
@@ -160,7 +164,68 @@ def _is_zero_declared_result(host, effect, raw_effect, item):
     )
 
 
+def _bind_original_occurrence_result(host, item, raw_effect):
+    from ..rules.cast_x_reveal_creatures import OPERATION as CAST_X_REVEAL, bind as bind_cast_x_reveal
+    from ..rules.opponent_land_prefix import OPERATION as OPPONENT_LAND_PREFIX, bind_opponent_land_prefix
+    from ..rules.convoked_connive import OPERATION as CONVOKED_CONNIVE, bind_convoked_connive
+    from ..rules.coin_stack_control import FIELD as COIN_STACK_STEP, bind_coin_stack_control
+    from ..rules.departing_attacking_token import FIELD as DEPARTING_ATTACKING_TOKEN, bind_departing_attacking_token
+    from ..rules.first_tap_untap import FIELD as FIRST_TAP_UNTAP, bind_first_tap_untap
+    from ..rules.combat_recipient_goad import bind_combat_recipient_goad
+
+    try:
+        if raw_effect.get("op") == CAST_X_REVEAL:
+            return item, bind_cast_x_reveal(host, item, raw_effect)
+        if DEPARTING_ATTACKING_TOKEN in raw_effect:
+            return item, bind_departing_attacking_token(host, item, raw_effect)
+        if FIRST_TAP_UNTAP in raw_effect:
+            return item, bind_first_tap_untap(host, item, raw_effect)
+        if COIN_STACK_STEP in raw_effect:
+            return item, bind_coin_stack_control(host, item, raw_effect)
+        predicate = raw_effect.get("predicate")
+        if (raw_effect.get("op") == "goad" and isinstance(predicate, Mapping)
+                and predicate.get("controller") == "$context.target"):
+            return item, bind_combat_recipient_goad(host, item, raw_effect)
+        if raw_effect.get("op") == OPPONENT_LAND_PREFIX:
+            return item, bind_opponent_land_prefix(host, item, raw_effect)
+        if raw_effect.get("op") == CONVOKED_CONNIVE:
+            return item, bind_convoked_connive(host, item, raw_effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+    return None
+
+
 def _bind_event_resolution_results(host, item, raw_effect):
+    if occurrence := _bind_original_occurrence_result(host, item, raw_effect):
+        return occurrence
+    from ..rules.cast_spell_color_counters import FIELD as CAST_COLOR_COUNTER_FIELD, bind_cast_spell_color_counters
+
+    if CAST_COLOR_COUNTER_FIELD in raw_effect:
+        try:
+            return item, bind_cast_spell_color_counters(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.event_player_result_shapes import NONCOMBAT_OPPONENT_DRAW_FIELD, bind_noncombat_opponent_damage_draw
+
+    if NONCOMBAT_OPPONENT_DRAW_FIELD in raw_effect:
+        try:
+            return item, bind_noncombat_opponent_damage_draw(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.ring_capability_shapes import RING_COLOR_SEARCH_FIELD, bind_ring_legendary_color_search
+
+    if RING_COLOR_SEARCH_FIELD in raw_effect:
+        try:
+            return item, bind_ring_legendary_color_search(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.amass_capability_shapes import CAST_AMASS_FIELD, bind_cast_amass_amount
+
+    if CAST_AMASS_FIELD in raw_effect:
+        try:
+            return item, bind_cast_amass_amount(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_FIELD, verify_enchantment_return_origin
     from ..rules.emblem_cast_target_control import bind_emblem_cast_target_control
     from ..rules.grouped_controller_tap_state import bind_grouped_controlled_tap_state
@@ -212,6 +277,22 @@ def _bind_event_resolution_results(host, item, raw_effect):
                 return item, None
         from ..rules.creature_control_draw_wipe import bind_creature_control_draw
 
+        from ..rules.sphinx_attack_mill_cast import bind_count as bind_sphinx_mill_count
+        raw_effect = bind_sphinx_mill_count(host, item, raw_effect)
+        from ..rules.ertai_entry_modes import bind as bind_ertai_entry
+        from ..rules.first_cast_reveal import bind as bind_first_cast_reveal
+        from ..rules.florian_top_selection import bind_count as bind_florian_count
+        from ..rules.level_up_granted_attack import bind_draw as bind_level_up_draw
+        from ..rules.mythos_keep_types import bind as bind_mythos_keeper
+
+        for binder in (bind_first_cast_reveal, bind_level_up_draw, bind_mythos_keeper,
+                       bind_ertai_entry, bind_florian_count):
+            raw_effect = binder(host, item, raw_effect)
+            if raw_effect is None:
+                return item, None
+        from ..rules.monarch_combat_creatures import bind as bind_monarch_creature_damage
+
+        raw_effect = bind_monarch_creature_damage(host, item, raw_effect)
         raw_effect = bind_creature_control_draw(host, item, raw_effect)
         raw_effect = bind_grouped_controlled_tap_state(host, item, raw_effect)
         scoped_item, raw_effect = scoped_cast_text_instruction(item, raw_effect)
@@ -224,6 +305,9 @@ def _bind_event_resolution_results(host, item, raw_effect):
         raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
         raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
         raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
+        raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
+        if raw_effect is None:
+            return scoped_item, None
         raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
         from ..rules.source_power_firebending import bind_source_power_firebending
 

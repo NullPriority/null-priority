@@ -97,6 +97,10 @@ def single_stack_target_change_capabilities(*, effects, target_schema, mechanic_
         return ()
     if len(effects) == 1 and is_stack_target_change_payment(effects[0]):
         return _stack_target_change_payment_capabilities(effects[0], target_schema)
+    from .coin_stack_control import FIELD as COIN_STACK_STEP, coin_stack_control_dependencies
+
+    if any(COIN_STACK_STEP in effect for effect in effects):
+        return coin_stack_control_dependencies(effects, target_schema)
     if len(effects) == 2 and STACK_SPELL_CONTROL_FIELD in effects[0]:
         return _stack_spell_control_capabilities(effects, target_schema)
     if len(effects) != 1 or not STACK_TARGET_CHANGE_FIELDS.intersection(effects[0]):

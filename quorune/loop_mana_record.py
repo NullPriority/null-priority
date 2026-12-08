@@ -7,11 +7,11 @@ from .counter_placement import (
     CounterPlacementError, CounterPlacementRequest,
     plan_prepared_counter_placement_commit, prepare_counter_placements,
 )
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_paid_mana_copy_record import execute_with_compact_paid_mana_copy_record, submit_recorded_paid_mana_copy_loop
 from .loop_priority_interval import PriorityInterval
 from .loop_rule_closure import fixed_loop_activation
-from .loop_shortcut import _mana_cycle_gain, _replay_observed_priority_cycle
+from .loop_shortcut import _mana_cycle_gain
 from .mana import MANA_COLORS
 from .mana_undo import available_mana_undo, mana_undo_stack, store_mana_undo_stack
 from .permissions import current_turn_controller
@@ -183,12 +183,6 @@ def _apply_mana_record(session, record, holds, *, expected=None):
             and undo.source_object_id == source.object_id and undo.ability_id == tap.offer["ability"] and undo.bundle == gain
         )
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(seats), verify=verify,
-            accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
-        )
-
     def project_middle(before):
         interval = PriorityInterval.between(before, state, stack_refs=1, trigger_batches=0)
         undo = available_mana_undo(state, seat)
@@ -205,7 +199,11 @@ def _apply_mana_record(session, record, holds, *, expected=None):
             summary_code="mana.shortcut",
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=seats, verify=verify,
+        accelerate_passes=True, batch_pass_rounds=True, allow_candidate_growth=True,
+        pin_deck_bindings=True,
+    )
 
 
 @_capability_validation_snapshot()

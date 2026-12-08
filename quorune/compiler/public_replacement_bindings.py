@@ -50,7 +50,11 @@ def public_same_target_replacement(normal_text, alternative, normal, compile_com
     elif original.get('op')=='return_graveyard_card_to_owner_hand' and original.get('card')=='$target.0':
         match=re.fullmatch(r'Return (?P<role>target .+? card from your graveyard) to your hand\.',normal_text,re.I)
         prefix='Return that card from your graveyard'
-        if match and alternative.casefold().startswith(prefix.casefold()):
+        from _quorune_rules_native import native_same_owned_graveyard_creature_destination
+
+        if match and native_same_owned_graveyard_creature_destination(normal_text, alternative):
+            rewritten = f"Return {match['role']} to the battlefield."
+        elif match and alternative.casefold().startswith(prefix.casefold()):
             rewritten='Return '+match['role']+alternative[len(prefix):]
     if rewritten is None:return None
     compiled=compile_component(rewritten)

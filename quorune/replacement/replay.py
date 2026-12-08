@@ -678,7 +678,7 @@ def _decode_combat_continuation(
     )
 
 
-def _validate_mana_frame(frame: Mapping[str, Any], seat: str) -> None:
+def _validate_mana_frame(frame: Mapping[str, Any], seat: str, *, allow_combat_payer: bool = False) -> None:
     exact_fields(frame, _MANA_FRAME_FIELDS, field_name="mana-payment frame")
     stack_refs = frame["stack_refs"]
     if not isinstance(stack_refs, (list, tuple)) or any(
@@ -700,7 +700,8 @@ def _validate_mana_frame(frame: Mapping[str, Any], seat: str) -> None:
         or not frame["step"]
         or type(frame["turn_sequence"]) is not int
         or frame["turn_sequence"] < 0
-        or frame["priority_player"] != seat
+        or (frame["priority_player"] != seat and not (
+            allow_combat_payer and frame['phase']=='combat' and frame['step']=='declare_blockers'))
         or type(frame["priority_epoch"]) is not int
         or frame["priority_epoch"] < 0
     ):
@@ -735,7 +736,7 @@ def _validate_priority_response(
     if action in {
         "turn_face_up",
         "suspend",
-        "stage_cast_lifecycle",
+        "stage_cast_lifecycle", "companion_to_hand",
     } and (
         not isinstance(response.get("card"), str) or not response.get("card")
     ):
@@ -835,8 +836,9 @@ def _decode_mana_continuation(
             "activate",
             "turn_face_up",
             "suspend",
-            "stage_cast_lifecycle",
+            "stage_cast_lifecycle", "companion_to_hand",
             "unlock_room",
+            "combat_block_payment",
         }
         or not isinstance(response, Mapping)
         or not isinstance(frame, Mapping)
@@ -848,13 +850,23 @@ def _decode_mana_continuation(
         raise ReplacementEffectError(
             "Mana-payment continuation seat is not in APNAP order"
         )
-    _validate_mana_frame(frame, seat)
+    _validate_mana_frame(frame, seat, allow_combat_payer=action=='combat_block_payment')
     _validate_priority_response(action, response)
+    if action=='combat_block_payment':
+        chosen=response.get('_delegated_blocker_frame')
+        if (not isinstance(chosen,Mapping) or set(chosen)!={'schema_version','defender','chooser','blocks','turn_sequence','blocker_cursor'}
+                or chosen.get('defender')!=seat or type(chosen.get('schema_version')) is not int or chosen['schema_version']!=1
+                or not isinstance(chosen.get('blocks'),Mapping)):
+            raise ReplacementEffectError('Delegated blocker payment frame is malformed')
     from ..rules.mana_life_result import mana_life_event_belongs_to_payment, mana_life_replacement_event
     from ..rules.mana_point_result import mana_counter_event_belongs_to_payment, mana_counter_replacement_event
     from ..mana_mode_effects import mana_result_event_belongs_to_payment
 
     prior_mana_event_ids = set()
+    if action == "combat_block_payment":
+        from ..rules.opponent_block_control import block_payment_prior_event_ids
+
+        prior_mana_event_ids.update(block_payment_prior_event_ids(response))
     damage_proposal_ids = _decode_damage_proposal_ids(value, batch)
     if resume_kind == "face_up_copy":
         from .face_status_copy import face_up_copy_payment_scope
@@ -878,7 +890,7 @@ def _decode_mana_continuation(
             counted_activation_replacement_selections(response, tuple(
                 event.payload['object_ref'] for event in batch.events
             ))
-        if action in {"suspend", "stage_cast_lifecycle"}:
+        if action in {"suspend", "stage_cast_lifecycle", "companion_to_hand"}:
             raw_journal = response.get("_mana_replacement_selections")
             if isinstance(raw_journal, Mapping):
                 payment_id = str(response.get("_mana_payment_id") or "")

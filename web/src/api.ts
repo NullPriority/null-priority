@@ -1,6 +1,7 @@
 import type { CommandEnvelope, CommandReceipt, JsonValue } from "./generated/protocol";
 import type { TableColors, TablePreferences } from "./tablePreferences";
 import type { TurnClockSnapshot } from "./TurnClock";
+import { nativeDisplayRule } from "./nativeBrowserRules.ts";
 
 export type TablePreferenceChanges = {
   preferences?: Partial<TablePreferences>;
@@ -24,6 +25,19 @@ function browserTabId(): string {
   const created = newTabId();
   sessionStorage.setItem(TAB_STORAGE_KEY, created);
   return created;
+}
+
+let currentDeckEditorInstance: string | undefined;
+function deckEditorHeaders() {
+  if (!currentDeckEditorInstance) {
+    const storageKey = "quorune:deck-editor-instance";
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    // A reload resumes jobs. A newly opened or duplicated tab starts independently.
+    const previous = navigation?.type === "reload" ? sessionStorage.getItem(storageKey) : null;
+    currentDeckEditorInstance = previous && /^[0-9a-f]{32}$/.test(previous) ? previous : newTabId();
+    sessionStorage.setItem(storageKey, currentDeckEditorInstance);
+  }
+  return { "X-Deck-Editor-Instance": currentDeckEditorInstance };
 }
 
 export function beginGuestSession(): void {
@@ -98,6 +112,49 @@ function requestJson<T>(
   return request<T>(path, { method, body: JSON.stringify(payload), ...init });
 }
 
+async function waitForDeckAdvice<T>(jobId: string, signal?: AbortSignal): Promise<T> {
+  const path = "/api/v1/me/deck-editor/codex/jobs/" + encodeURIComponent(jobId);
+  while (true) {
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => {
+        window.clearTimeout(timer);
+        reject(signal?.reason);
+      };
+      const timer = window.setTimeout(() => {
+        signal?.removeEventListener("abort", abort);
+        resolve();
+      }, 1500);
+      signal?.addEventListener("abort", abort, { once: true });
+    });
+    const result = await request<{ status: "pending" } | { status: "complete"; result: T }>(
+      path, { signal, cache: "no-store" },
+    );
+    if (result.status === "complete") return result.result;
+  }
+}
+
+async function requestDeckAdvice<T>(purpose: "review" | "primer", draft: CodexDeckInput, signal?: AbortSignal): Promise<T> {
+  const response = await requestJson<T | { job_id: string }>(
+    "/api/v1/me/deck-editor/codex/" + purpose, "POST", draft, { signal, headers: { ...deckEditorHeaders(), Prefer: "respond-async" } },
+  );
+  return typeof response === "object" && response !== null && "job_id" in response && typeof response.job_id === "string"
+    ? waitForDeckAdvice<T>(response.job_id, signal)
+    : response as T;
+}
+
+export async function downloadDeckArtworkArchive(path: string) {
+  const response = await fetch(path, { credentials: "include", cache: "no-store", headers: { "X-Commander-Tab": browserTabId() } });
+  if (!response.ok) throw new ApiError("Could not download this deck’s artwork.", response.status, null);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = /filename="?(deck-artwork-[0-9a-f]{32}\.zip)/i.exec(response.headers.get("content-disposition") ?? "")?.[1]
+    ?? "deck-artwork.zip";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 export type ClipAudience = "self" | "table" | "public_preview";
 export type ReplayChapter = {
   id: string; label: string; kind: "turn" | "stack" | "bookmark";
@@ -126,7 +183,8 @@ export type ReplayClipPreview = {
 export type TableVisibility = "invite" | "public";
 export type GameOpenBlock = "game_rules_build_required" | "saved_game_unavailable";
 export function gameOpenBlockLabel(block: GameOpenBlock): string {
-  return block === "game_rules_build_required" ? "Original rules build required" : "Saved game unavailable";
+  return nativeDisplayRule("gameOpenBlockLabel", block)
+    ?? (block === "game_rules_build_required" ? "Original rules build required" : "Saved game unavailable");
 }
 export type PublicGame = {
   game_id: string;
@@ -211,6 +269,7 @@ export type DeckPublication = { kind: "curated" | "challenge"; note: string };
 export type DeckBracket = 1 | 2 | 3 | 4 | 5;
 export type DeckTileData = {
   id: string; name: string; commanders: string[]; bracket?: DeckBracket | null;
+  format?: string;
   commander_art?: { name: string; cid: string }[]; creator?: string;
 };
 
@@ -260,7 +319,12 @@ export type DeckCardSummary = {
 };
 
 export type CatalogDeckCard = DeckCardSummary & { name: string };
-export type DeckToken = { oracle_id: string; name: string; card: DeckCardSummary; sources: string[] };
+export type DeckTokenFace = {
+  name: string; type_line: string; colors: string[]; oracle_text: string; power: string | null; toughness: string | null;
+};
+export type DeckToken = {
+  oracle_id: string; name: string; card: DeckCardSummary; sources: string[]; faces?: DeckTokenFace[];
+};
 export type DeckTokenResult = { tokens: DeckToken[]; unresolved: string[] };
 export type WorkspaceDeck = {
   name: string; commanders: string[]; entries: EditableDeckEntry[];
@@ -312,14 +376,36 @@ export type ReviewPackage = {
   title: string; cuts: EditableDeckEntry[]; adds: EditableDeckEntry[];
   job: string; required_state: string; first_return: string; alternative: string; tradeoff: string;
   confidence: ReviewConfidence; oracle: Record<string, ReviewOracle>;
+  cut_rows?: { row: number; quantity: number }[];
 };
 export type CodexDeckReview = {
   brief: string; thesis: string; engine: ReviewEngine; findings: ReviewFinding[];
   packages: ReviewPackage[]; skipped_packages: { title: string; reason: string }[];
   proposed_entries: EditableDeckEntry[] | null;
-  validation: { oracle_updated_at: string | null; starting_count: number; issues: string[] };
+  proposed_card_details?: Record<string, DeckCardSummary>;
+  validation: { oracle_updated_at: string | null; starting_count: number; original_starting_count?: number; issues: string[];
+    built_from_commander?: boolean; target_bracket?: DeckBracket | null };
+  deck_tags?: string[];
+  row_tags?: ReviewRowTags[];
+  win_lines?: { title: string; cards: string[]; prerequisite: string; outcome: string; interruption: string }[];
+  saved_review?: DeckReviewIdentity;
 };
-type CodexDeckInput = WorkspaceDeckInput & { brief?: string };
+export type ReviewRowTags = { row: number; name: string; tags: string[] };
+type DeckReviewIdentity = { id: string; revision: string; created_at: string };
+export type ReviewDecision = "approved" | "rejected";
+export type SavedDeckReview = DeckReviewIdentity & { report: CodexDeckReview; decisions?: Record<string, ReviewDecision> };
+export type StagedDeckReview = { entries: EditableDeckEntry[]; card_details: Record<string, DeckCardSummary>; target_bracket?: DeckBracket };
+export type DeckAdvicePurpose = "review" | "primer";
+export type GeneratedDeckPrimer = { markdown: string; saved_primer?: SavedDeckPrimer };
+export type DeckAdviceSettings = { model: string; reasoning_effort: string };
+export type DeckAdviceModels = {
+  models: { id: string; label: string; reasoning_efforts: string[] }[];
+  defaults: DeckAdviceSettings | null;
+};
+type CodexDeckInput = WorkspaceDeckInput & Partial<DeckAdviceSettings> & {
+  brief?: string; review_revision?: string; replacement_row?: number; review_bracket?: DeckBracket; playstyle?: string;
+  primer_draft_key?: string; keep_primer_as_draft?: boolean;
+};
 export type WorkspaceDeckCheck = {
   issues: string[];
   legality_issues: { message: string; confirmable: boolean }[];
@@ -512,7 +598,7 @@ export interface LoopResult {
 export type RewindTarget = {
   command: number; revision: number; turn: number; active_seat: string | null;
   phase: string; step: string; seat?: string; decision?: string; action?: string;
-  turn_start: boolean; resolved: string[];
+  turn_start: boolean; resolved: string[]; public_cast?: string;
 };
 export type RewindProposalState = {
   id: string; timeline_id?: string | null; status: "freezing" | "pending" | "applying" | "complete" | "declined" | "failed";
@@ -522,6 +608,7 @@ export type RewindProposalState = {
 export type RewindOptions = { enabled: boolean; revision?: number; turn?: number; targets: RewindTarget[] };
 
 export interface GameLifecycle {
+  timeline_id?: string | null;
   rewind?: RewindProposalState;
   practice?: { setup_id: string; name: string; blocked: boolean };
   codex_seats?: CodexSeatSpeed[];
@@ -735,7 +822,7 @@ export const api = {
   savedDeckWorkspace: (deckId: string, signal?: AbortSignal) => request<SavedDeckWorkspace>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}?workspace=true`, { cache: "no-store", signal },
   ),
-  searchDeckCards: (query: string, signal: AbortSignal) => request<{ cards: CatalogDeckCard[] }>(
+  searchDeckCards: (query: string, signal?: AbortSignal) => request<{ cards: CatalogDeckCard[] }>(
     `/api/v1/me/deck-editor/search?${new URLSearchParams({ query })}`, { signal },
   ),
   saveDeckDraft: (draft: WorkspaceDeckSave) => request<{ deck: SavedDeck; definition: WorkspaceDeck; artwork_carry?: ArtworkCarryOutcome }>("/api/v1/me/decks/draft", {
@@ -755,10 +842,29 @@ export const api = {
     request<{ primers: OpposingDeckPrimer[] }>(`/api/v1/games/${encodeURIComponent(gameId)}/deck-primers`, { signal, cache: "no-store" }),
   deckCodexAccess: (signal?: AbortSignal) =>
     request<{ review: boolean; primer: boolean }>("/api/v1/me/deck-editor/codex", { signal, cache: "no-store" }),
+  savedDeckReviews: (deckId: string, offset: number, signal?: AbortSignal) =>
+    request<{ reviews: SavedDeckReview[]; next_offset: number | null }>(
+      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews?offset=${offset}`, { signal, cache: "no-store" }),
+  decideDeckReview: (deckId: string, reviewId: string, index: number, decision: ReviewDecision | null) =>
+    requestJson<{ decisions: Record<string, ReviewDecision> }>(
+      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/decision`,
+      "PUT", { package: index, decision }),
+  stageDeckReview: (deckId: string, reviewId: string, applyAll = false) =>
+    requestJson<StagedDeckReview>(
+      `/api/v1/me/decks/${encodeURIComponent(deckId)}/reviews/${encodeURIComponent(reviewId)}/proposal` +
+      (applyAll ? "?apply_all=true" : ""), "POST", {}),
+  activeDeckAdvice: (deckId: string | undefined, signal?: AbortSignal) =>
+    request<{ jobs: { job_id: string; purpose: DeckAdvicePurpose; primer_draft_key?: string }[] }>(
+      "/api/v1/me/deck-editor/codex/jobs/active" + (deckId ? "?deck_id=" + encodeURIComponent(deckId) : ""),
+      { signal, cache: "no-store", headers: deckEditorHeaders() },
+    ),
+  deckAdviceModels: (signal?: AbortSignal) =>
+    request<DeckAdviceModels>("/api/v1/me/deck-editor/codex/models", { signal, cache: "no-store" }),
+  waitForDeckAdvice,
   requestDeckReview: (draft: CodexDeckInput, signal?: AbortSignal) =>
-    requestJson<CodexDeckReview>("/api/v1/me/deck-editor/codex/review", "POST", draft, { signal }),
+    requestDeckAdvice<CodexDeckReview>("review", draft, signal),
   generateDeckPrimer: (draft: CodexDeckInput, signal?: AbortSignal) =>
-    requestJson<{ markdown: string }>("/api/v1/me/deck-editor/codex/primer", "POST", draft, { signal }),
+    requestDeckAdvice<GeneratedDeckPrimer>("primer", draft, signal),
   previewDeckImport: (body: { name: string; text?: string; source_url?: string;
     entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => requestJson<{
     deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>;
@@ -770,9 +876,9 @@ export const api = {
   deleteSavedDeck: (deckId: string) => request<{ deleted: boolean }>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}`, { method: "DELETE" },
   ),
-  deckTokens: (names: readonly string[], signal: AbortSignal) =>
+  deckTokens: (names: readonly string[], signal?: AbortSignal) =>
     requestJson<DeckTokenResult>("/api/v1/me/deck-editor/tokens", "POST", { names }, { signal }),
-  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal: AbortSignal, setCode = "", tokenOracleId?: string) =>
+  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal?: AbortSignal, setCode = "", tokenOracleId?: string) =>
     request<DeckPrintingPage>(
       "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
         name, page: String(page), include_other_languages: String(includeOtherLanguages),
@@ -780,7 +886,7 @@ export const api = {
         ...(tokenOracleId ? { token_oracle_id: tokenOracleId } : {}),
       }), { signal },
     ),
-  deckPrintingSets: (name: string, includeOtherLanguages: boolean, signal: AbortSignal, tokenOracleId?: string) =>
+  deckPrintingSets: (name: string, includeOtherLanguages: boolean, signal?: AbortSignal, tokenOracleId?: string) =>
     request<{ sets: DeckPrintingSet[] }>(
       "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
         name, sets_only: "true", include_other_languages: String(includeOtherLanguages),
@@ -912,8 +1018,8 @@ export const api = {
     }),
   start: (roomId: string, options: RoomStartOptions = {}) =>
     requestJson<{ game_id: string }>(`/api/v1/rooms/${roomId}/start`, "POST", options),
-  game: (gameId: string) =>
-    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`),
+  game: (gameId: string, signal?: AbortSignal) =>
+    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`, { cache: "no-store", signal }),
   leaveGameRoom: (gameId: string) =>
     request<{ left: boolean }>(`/api/v1/games/${encodeURIComponent(gameId)}/room-membership`, {
       method: "DELETE",

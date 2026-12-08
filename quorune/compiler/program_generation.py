@@ -1046,6 +1046,7 @@ def _is_closed_mass_destruction_program(
     program: SemanticProgram,
 ) -> bool:
     """Recognize fixed-set destruction and its closed committed follow-ups."""
+    from ..affected_permanents import MISSING_COLOR_SET_MECHANIC
     from ..rules.destruction_result_model import DESTRUCTION_RESULT_MECHANIC
 
     required = set(
@@ -1057,7 +1058,7 @@ def _is_closed_mass_destruction_program(
                 for value in program.coverage
                 if value in {
                     "destroy", "destroy-fixed-set", "cr-115-targets", "regeneration-prohibition", "attached-destruction-set",
-                    DESTRUCTION_RESULT_MECHANIC,
+                    DESTRUCTION_RESULT_MECHANIC, MISSING_COLOR_SET_MECHANIC,
                 }
             ),
         )

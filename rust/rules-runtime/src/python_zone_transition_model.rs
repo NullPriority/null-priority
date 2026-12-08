@@ -1,0 +1,492 @@
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyInt, PyList, PyString, PyTuple};
+
+use crate::python_scalar_bridge::{
+    Value, attr, call, dict_copy, fields, map, string, truth, tuple, values,
+};
+
+fn rule_error(py: Python<'_>, message: &str) -> PyErr {
+    match attr(py, "quorune.errors", "GameRuleError").and_then(|kind| kind.call1((message,))) {
+        Ok(instance) => PyErr::from_value(instance),
+        Err(error) => error,
+    }
+}
+
+fn active_entry<'py>(
+    host: &Value<'py>,
+    card: &Value<'py>,
+    dest: &str,
+    player: &Value<'py>,
+) -> PyResult<Value<'py>> {
+    let py = host.py();
+    if player.is_none() || !entry_player_enabled(host)? {
+        return Ok(py.None().into_bound(py));
+    }
+    if card.getattr("zone")?.eq("battlefield")?
+        || dest != "battlefield"
+        || !player.get_type().is(&py.get_type::<PyString>())
+        || !host.getattr("active_seats")?.contains(player)?
+    {
+        return Err(rule_error(
+            py,
+            "Putting-player authority requires a battlefield entry and an active player",
+        ));
+    }
+    Ok(player.clone())
+}
+
+fn entry_player_enabled(host: &Value<'_>) -> PyResult<bool> {
+    let state = host.getattr("state")?;
+    let flag = call(
+        host.py(),
+        "builtins",
+        "getattr",
+        (state, "battlefield_entry_player_version", host.py().None()),
+        None,
+    )?;
+    Ok(!flag.is_none())
+}
+
+fn sacrifice_prohibited(state: &Value<'_>, card: &Value<'_>, kind: &Value<'_>) -> PyResult<bool> {
+    let sacrifice = attr(
+        state.py(),
+        "quorune.zone_trigger_events",
+        "ZoneTransitionKind",
+    )?
+    .getattr("SACRIFICE")?;
+    if !sacrifice.is(kind) {
+        return Ok(false);
+    }
+    truth(&call(
+        state.py(),
+        "quorune.sacrifice_prohibition_model",
+        "sacrifice_is_prohibited",
+        (state, card),
+        None,
+    )?)
+}
+
+fn changes_with_ids<'py>(changes: &Value<'py>) -> PyResult<Vec<(Value<'py>, Value<'py>)>> {
+    changes
+        .try_iter()?
+        .map(|change| {
+            let change = change?;
+            Ok((change.get_item(0)?, change.get_item(1)?))
+        })
+        .collect()
+}
+
+fn entry_copy<'py>(
+    host: &Value<'py>,
+    card: &Value<'py>,
+    prior: &Value<'py>,
+) -> PyResult<Value<'py>> {
+    let py = host.py();
+    if !truth(&call(
+        py,
+        "quorune.rules.linked_death_token_copy",
+        "retains_death_copy_candidate",
+        (host, card, prior),
+        None,
+    )?)? {
+        return Ok(py.None().into_bound(py));
+    }
+    call(
+        py,
+        "quorune.token_creation_identity",
+        "token_copy_snapshot",
+        (host, card),
+        None,
+    )
+}
+
+#[pyclass(module = "_quorune_rules_native")]
+pub struct ZoneTransitionModel;
+
+#[pymethods]
+impl ZoneTransitionModel {
+    #[staticmethod]
+    fn sacrifice_is_prohibited(
+        state: &Value<'_>,
+        card: &Value<'_>,
+        kind: &Value<'_>,
+    ) -> PyResult<bool> {
+        sacrifice_prohibited(state, card, kind)
+    }
+
+    #[staticmethod]
+    fn filter_prohibited<'py>(
+        state: &Value<'py>,
+        changes: &Value<'py>,
+        kinds: &Value<'py>,
+    ) -> PyResult<Value<'py>> {
+        let py = state.py();
+        if !truth(kinds)? {
+            return tuple(py, &[changes.clone(), kinds.clone()]);
+        }
+        let cards = state.getattr("cards")?;
+        let blocked = PyDict::new(py);
+        let rows = changes_with_ids(changes)?;
+        for (id, _) in &rows {
+            if cards.contains(id)?
+                && sacrifice_prohibited(
+                    state,
+                    &cards.get_item(id)?,
+                    &kinds.call_method1("get", (id,))?,
+                )?
+            {
+                blocked.set_item(id, true)?;
+            }
+        }
+        if blocked.is_empty() {
+            return tuple(py, &[changes.clone(), kinds.clone()]);
+        }
+        let kept = PyList::empty(py);
+        for (id, dest) in rows {
+            if !blocked.contains(&id)? {
+                kept.append(tuple(py, &[id, dest])?)?;
+            }
+        }
+        let filtered = PyDict::new(py);
+        for row in kinds.call_method0("items")?.try_iter()? {
+            let row = row?;
+            let key = row.get_item(0)?;
+            if !blocked.contains(&key)? {
+                filtered.set_item(key, row.get_item(1)?)?;
+            }
+        }
+        tuple(py, &[kept.into_any(), filtered.into_any()])
+    }
+
+    #[staticmethod]
+    fn validate_controllers(
+        changes: &Value<'_>,
+        controllers: &Value<'_>,
+        auras: &Value<'_>,
+        active: &Value<'_>,
+    ) -> PyResult<()> {
+        let py = changes.py();
+        let ids = PyDict::new(py);
+        for (id, _) in changes_with_ids(changes)? {
+            ids.set_item(id, true)?;
+        }
+        let valid = |rows: &Value<'_>, aura: bool| -> PyResult<bool> {
+            for row in rows.call_method0("items")?.try_iter()? {
+                let row = row?;
+                let seat = row.get_item(1)?;
+                if !ids.contains(row.get_item(0)?)?
+                    || !seat.get_type().is(&py.get_type::<PyString>())
+                {
+                    return Ok(false);
+                }
+                if (aura && !truth(&seat)?) || (!aura && !active.contains(&seat)?) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
+        if !valid(controllers, false)? {
+            return Err(rule_error(
+                py,
+                "Simultaneous zone-move destination controllers are invalid",
+            ));
+        }
+        if !valid(auras, true)? {
+            return Err(rule_error(
+                py,
+                "Simultaneous Aura entry selections are invalid",
+            ));
+        }
+        Ok(())
+    }
+
+    #[staticmethod]
+    fn library_position<'py>(prepared: &Value<'py>, position: &Value<'py>) -> PyResult<Value<'py>> {
+        let py = prepared.py();
+        let shuffle = attr(
+            py,
+            "quorune.self_graveyard_exile_model",
+            "SELF_GRAVEYARD_SHUFFLE_RESULT",
+        )?;
+        if prepared.getattr("destination")?.eq("library")?
+            && prepared
+                .getattr("event")?
+                .getattr("payload")?
+                .contains(shuffle)?
+        {
+            return Ok(string(py, "bottom"));
+        }
+        Ok(position.clone())
+    }
+
+    #[staticmethod]
+    fn library_index<'py>(size: &Value<'py>, position: &Value<'py>) -> PyResult<Value<'py>> {
+        let py = size.py();
+        if position.eq("top")? {
+            return Ok(size.clone());
+        }
+        let zero = call(py, "builtins", "int", (0,), None)?;
+        if position.eq("bottom")? {
+            return Ok(zero);
+        }
+        if position.is_instance_of::<PyInt>() {
+            let index = call(
+                py,
+                "operator",
+                "add",
+                (call(py, "operator", "sub", (size, position), None)?, 1),
+                None,
+            )?;
+            return call(py, "builtins", "max", (zero, index), None);
+        }
+        Err(rule_error(py, "Validated library position is required"))
+    }
+
+    #[staticmethod]
+    fn entry_player<'py>(
+        host: &Value<'py>,
+        card: &Value<'py>,
+        destination: &str,
+        player: &Value<'py>,
+    ) -> PyResult<Value<'py>> {
+        active_entry(host, card, destination, player)
+    }
+
+    #[staticmethod]
+    fn batch_entry_players<'py>(
+        host: &Value<'py>,
+        changes: &Value<'py>,
+        players: &Value<'py>,
+    ) -> PyResult<Value<'py>> {
+        let py = host.py();
+        let selected = PyDict::new(py);
+        if players.is_none() || !entry_player_enabled(host)? {
+            return Ok(selected.into_any());
+        }
+        let entering = PyDict::new(py);
+        for (id, destination) in changes_with_ids(changes)? {
+            if destination.eq("battlefield")? {
+                entering.set_item(id, true)?;
+            }
+        }
+        let invalid = || {
+            rule_error(
+                py,
+                "Putting players must be seats keyed by requested battlefield entries",
+            )
+        };
+        if !map(players)? {
+            return Err(invalid());
+        }
+        let players = dict_copy(players)?;
+        for (key, player) in players.iter() {
+            if !entering.contains(&key)? || !player.get_type().is(&py.get_type::<PyString>()) {
+                return Err(invalid());
+            }
+        }
+        let cards = host.getattr("state")?.getattr("cards")?;
+        for (key, player) in players.iter() {
+            selected.set_item(
+                &key,
+                active_entry(host, &cards.get_item(&key)?, "battlefield", &player)?,
+            )?;
+        }
+        Ok(selected.into_any())
+    }
+
+    #[staticmethod]
+    fn capture<'py>(
+        host: &Value<'py>,
+        card: &Value<'py>,
+        sources: &Value<'py>,
+        player: &Value<'py>,
+    ) -> PyResult<Value<'py>> {
+        let py = host.py();
+        let zone = card.getattr("zone")?;
+        let state = host.getattr("state")?;
+        let cards = state.getattr("cards")?;
+        let returns = if zone.eq("battlefield")? {
+            call(
+                py,
+                "quorune.conditional_exile_model",
+                "source_conditional_bindings",
+                (card,),
+                None,
+            )?
+        } else {
+            tuple(py, &[])?
+        };
+        let prior = call(
+            py,
+            "quorune.rules.permanent_event_state",
+            "current_zone_event_characteristics",
+            (host, card),
+            None,
+        )?;
+        let copy_of_prior = call(py, "copy", "deepcopy", (&prior,), None)?;
+        let powers = call(
+            py,
+            "quorune.creature_power_damage",
+            "with_occurrence_power_departure",
+            (host, card, copy_of_prior),
+            None,
+        )?;
+        let characteristics = call(
+            py,
+            "quorune.death_history_names",
+            "capture_departure_rules_names",
+            (host, card, powers),
+            None,
+        )?;
+        let mut links = Vec::new();
+        for id in card.getattr("attachments")?.try_iter()? {
+            let id = id?;
+            if cards.contains(&id)? {
+                links.push(cards.get_item(id)?.getattr("ref")?);
+            }
+        }
+        let attachment = call(
+            py,
+            "quorune.attachments",
+            "attachment_target_ref",
+            (cards, state.getattr("players")?, card),
+            None,
+        )?;
+        let snapshot = fields!(py,
+            "origin" => zone,
+            "controller" => card.getattr("controller")?,
+            "logical_object_id" => card.getattr("logical_object_id")?,
+            "conditional_returns" => returns,
+            "characteristics" => characteristics,
+            "counters" => dict_copy(&card.getattr("counters")?)?,
+            "attachments" => tuple(py, &links)?,
+            "attached_to" => attachment,
+            "trigger_sources" => sources,
+            "putting_player" => player,
+            "copy_snapshot" => entry_copy(host, card, &prior)?,
+        );
+        let departure = call(
+            py,
+            "quorune.zone_transition_model",
+            "ZoneDepartureSnapshot",
+            (),
+            Some(&snapshot),
+        )?;
+        tuple(py, &[card.clone(), departure])
+    }
+
+    #[staticmethod]
+    fn prepare_replacement<'py>(
+        host: &Value<'py>,
+        card: &Value<'py>,
+        destination: &Value<'py>,
+        args: &Bound<'py, PyDict>,
+    ) -> PyResult<Value<'py>> {
+        let py = host.py();
+        let field = |key: &str| -> PyResult<Value<'py>> { args.as_any().get_item(key) };
+        let controller = field("controller")?;
+        let characteristics = field("entry_characteristics")?;
+        let mut selections =
+            PyTuple::new(py, values(&field("replacement_selections")?)?)?.into_any();
+        let mut prepared = field("prepared_replacement")?;
+        if truth(&field("library_face_down_entry")?)? {
+            let controller = if truth(&controller)? {
+                controller.clone()
+            } else {
+                card.getattr("owner")?
+            };
+            let options = fields!(py, "controller" => controller,
+                "characteristics" => &characteristics, "selections" => &selections, "cloaked" => field("cloaked")?);
+            prepared = call(
+                py,
+                "quorune.manifest",
+                "prepare_manifest_entry_replacement",
+                (host, card),
+                Some(&options),
+            )?;
+            selections = tuple(py, &[])?;
+        }
+        let options = fields!(py,
+            "destination_controller" => controller,
+            "entry_characteristics" => characteristics,
+            "requested_tapped" => truth(&field("tapped")?)?,
+            "entry_pay_life" => field("entry_pay_life")?,
+            "transition_kind" => field("transition_kind")?,
+            "selections" => selections,
+            "prepared" => prepared,
+            "error_type" => attr(py, "quorune.errors", "GameRuleError")?,
+            "discard_effect_origin" => field("discard_effect_origin")?,
+        );
+        call(
+            py,
+            "quorune.semantic_runtime.zone_replacements",
+            "prepare_zone_change_replacement",
+            (host, card, destination),
+            Some(&options),
+        )
+    }
+
+    #[staticmethod]
+    fn entry_characteristics<'py>(
+        host: &Value<'py>,
+        card: &Value<'py>,
+        face: &Value<'py>,
+        facedown: &Value<'py>,
+        destination: &Value<'py>,
+        cloaked: &Value<'py>,
+        meld: &Value<'py>,
+        type_setting: &Value<'py>,
+    ) -> PyResult<Value<'py>> {
+        let py = host.py();
+        if !meld.is_none() {
+            return call(
+                py,
+                "quorune.meld_entry",
+                "meld_entry_characteristics",
+                (card, meld, destination),
+                None,
+            );
+        }
+        let options = fields!(py, "cloaked" => cloaked, "type_setting" => type_setting);
+        call(
+            py,
+            "quorune.entry_results",
+            "prospective_zone_entry",
+            (host, card, face, facedown, destination.eq("battlefield")?),
+            Some(&options),
+        )
+    }
+
+    #[staticmethod]
+    fn entry_life<'py>(host: &Value<'py>, replacement: &Value<'py>) -> PyResult<Value<'py>> {
+        let py = host.py();
+        let amount = replacement.getattr("entry_life_payment")?;
+        if !truth(&amount)? {
+            return Ok(py.None().into_bound(py));
+        }
+        let controller = replacement.getattr("resolved_destination_controller")?;
+        if !replacement.getattr("destination")?.eq("battlefield")? || controller.is_none() {
+            return Err(rule_error(
+                py,
+                "Entry life payments require a battlefield controller",
+            ));
+        }
+        match call(
+            py,
+            "quorune.life_state",
+            "prepare_life_payment",
+            (host, controller, amount),
+            None,
+        ) {
+            Err(error)
+                if error.matches(py, attr(py, "quorune.life_state", "LifeStateError")?)? =>
+            {
+                let message = error.value(py).str()?.to_string_lossy().into_owned();
+                let wrapped = rule_error(py, &message);
+                wrapped.set_cause(py, Some(error));
+                Err(wrapped)
+            }
+            result => result,
+        }
+    }
+}

@@ -18,7 +18,10 @@ from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent, va
 from ..rules.named_card_copy import SettleNamedCardCopyIntent, validate_settlement_identity
 from ..drawing.captured_hand import ResolveCapturedDrawCastIntent, validate_captured_draw_cast_identity
 from ..targeted_graveyard_cast_model import GraveyardCastIntent, decode_graveyard_cast_identity
-from ..rules.discarded_card_cast import DiscardedCardCastIntent, validate_discarded_card_cast_intent_identity
+from .linked_resolution_intents import (
+    LINKED_RESOLUTION_INTENT_TYPES, LinkedResolutionIntent, linked_resolution_intent_decoder,
+    linked_resolution_intent_identity,
+)
 from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent, decode_exile_graveyard_copies_identity
 from ..cipher_model import EncodeCipherIntent, cipher_intent_identity, validate_cipher_intent_identity
 from ..discard_result_model import DiscardWholeHandsResultIntent, decode_discard_result_identity
@@ -366,9 +369,7 @@ def _resolving_cast_intent_identity(intent: Any) -> tuple[str, dict[str, Any]] |
         return 'resolving_qualified_library_cast', intent.identity()
     if isinstance(intent, ResolveCapturedDrawCastIntent):return 'resolving_captured_draw_cast', intent.identity()
     if isinstance(intent,GraveyardCastIntent):return 'targeted_graveyard_cast',intent.identity()
-    if isinstance(intent, DiscardedCardCastIntent):
-        return "discarded_card_cast", intent.identity()
-    return None
+    return linked_resolution_intent_identity(intent)
 
 
 def _life_intent_identity(intent: Any) -> tuple[str, dict[str, Any]] | None:
@@ -537,6 +538,9 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
             )
         if intent.library_face_down_entry:
             identity['cloak_entry' if intent.cloak_entry else 'manifest_entry'] = True
+        from ..semantic_runtime.borg_return_intent import BorgReturnIntent
+        if isinstance(intent,BorgReturnIntent):
+            return "borg_assimilation_return", {**identity,"linked_source":intent.linked_source.to_dict(),"linked_pair":intent.linked_pair,"entry_source_ref":intent.entry_source_ref}
         from ..semantic_runtime.entry_enchantment_return_intent import EntryEnchantmentReturnIntent
 
         if isinstance(intent, EntryEnchantmentReturnIntent):
@@ -852,11 +856,8 @@ def validate_semantic_intent_identity(
     if kind == 'graveyard_exile_life_result':
         try:return validate_graveyard_exile_life_result_identity(value)
         except (TypeError, ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
-    if kind == "discarded_card_cast":
-        try:
-            return validate_discarded_card_cast_intent_identity(value)
-        except (TypeError, ValueError) as exc:
-            raise SemanticChoiceError(str(exc)) from exc
+    if decoder := linked_resolution_intent_decoder(kind):
+        return decoder(value)
     if kind == 'targeted_graveyard_cast':
         try:return decode_graveyard_cast_identity(value)
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
@@ -958,8 +959,19 @@ def validate_semantic_intent_identity(
         return _validate_surveil_intent_identity(value)
     if kind == "library_selection":
         return _validate_library_selection_intent_identity(value)
+    from ..semantic_runtime.opponent_land_prefix_intent import INTENT_KIND, OpponentLandPrefixMoveIntent
+
+    if kind == INTENT_KIND:
+        try:
+            return OpponentLandPrefixMoveIntent.from_identity(value).identity()
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if kind in {"move_objects_simultaneously", "graveyard_library_cost_batch"}:
         return _validate_simultaneous_move_intent_identity(value, kind=kind)
+    if kind == "borg_assimilation_return":
+        from ..semantic_runtime.borg_return_intent import validate_borg_return_identity
+
+        return validate_borg_return_identity(value, _validate_zone_move_intent_identity)
     if kind == "enchantment_entry_return":
         return _validate_enchantment_entry_identity(value)
     if kind != "zone_move":
@@ -1126,11 +1138,11 @@ def _validate_simultaneous_move_intent_identity(
     from ..public_zone_moves import PublicBattlefieldController
 
     from ..semantic_runtime.zone_move_intent import (
-        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent,
+        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent, OpposingHandCreatureExileIntent,
     )
 
     optional = {"library_order", "discard_effect_origin", "entry_life_payment_refs", "multiowner_graveyard_creature_return",
-                "linked_landfall_settlement", "grouped_library_land_return"}
+                "linked_landfall_settlement", "grouped_library_land_return", "opposing_hand_creature_exile"}
     if not isinstance(value, Mapping) or set(value) - optional not in {
         frozenset(_SIMULTANEOUS_MOVE_FIELDS),
         frozenset(_SIMULTANEOUS_MOVE_TRANSITION_FIELDS),
@@ -1144,15 +1156,18 @@ def _validate_simultaneous_move_intent_identity(
         if multiowner and (type(multiowner_version) is not int or multiowner_version not in {1, 2}):
             raise ValueError("Malformed multiowner creature return")
         grouped_return = "grouped_library_land_return" in value
+        hand_exile = "opposing_hand_creature_exile" in value
         group = value.get("grouped_library_land_return")
         if grouped_return and (not isinstance(group, Mapping) or set(group) != {"schema_version", "graveyard_owner"}
                 or type(group["schema_version"]) is not int or group["schema_version"] != 1):
             raise ValueError("Malformed grouped library land return")
-        if sum((multiowner, grouped_return, "linked_landfall_settlement" in value)) > 1:
+        if sum((multiowner, grouped_return, hand_exile, "linked_landfall_settlement" in value)) > 1:
             raise ValueError("A move cannot carry multiple specialized movement authorities")
         from ..semantic_runtime.linked_landfall_settlement_intent import linked_landfall_intent_fields
         if grouped_return:
             owner, extra = GroupedLibraryLandReturnIntent, {"graveyard_owner": group["graveyard_owner"]}
+        elif hand_exile:
+            owner, extra = OpposingHandCreatureExileIntent, {"receipt": FrozenMap(value["opposing_hand_creature_exile"])}
         elif multiowner:
             owner, extra = MultiownerFrontFaceGraveyardReturnIntent, {}
         else:
@@ -1459,7 +1474,7 @@ def with_replacement_selections(
     | ResolveBudgetedCastIntent
     | ResolveRippleCastIntent
     | GraveyardCastIntent
-    | DiscardedCardCastIntent
+    | LinkedResolutionIntent
     | ExileGraveyardCopiesIntent
     | DiscoverCleanupIntent
     | IncubateIntent
@@ -1495,7 +1510,7 @@ def with_replacement_selections(
             ResolveBudgetedCastIntent,
             ResolveRippleCastIntent,
             GraveyardCastIntent,
-            DiscardedCardCastIntent,
+            *LINKED_RESOLUTION_INTENT_TYPES,
             ExileGraveyardCopiesIntent,
             DiscoverCleanupIntent,
             IncubateIntent,

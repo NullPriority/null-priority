@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Collection, Protocol
 
-from .characteristic_read_frames import characteristic_read_method
+from .characteristic_read_frames import characteristic_read_method, read_characteristic_field
 from .continuous_effect_model import ContinuousObjectIdentity, Layer
 from .control_effects import source_continuity_snapshot
 from .source_continuity import SourceContinuitySnapshot
@@ -44,11 +44,11 @@ def capture_pairing_objects(
         ):
             continue
         # Pair-granted abilities and P/T modifiers do not supply layer-4 types.
-        data = host._effective_card_data(card, maximum_layer=Layer.TYPE) if battlefield else {}
+        type_line = read_characteristic_field(host, card, "type_line", maximum_layer=Layer.TYPE) if battlefield else ""
         rows.append(SoulbondObjectSnapshot(
             ContinuousObjectIdentity(card.object_id, card.logical_object_id),
             card.ref, card.controller or card.owner, battlefield,
-            'creature' in host._type_parts(str(data.get('type_line') or ''))[0],
+            'creature' in host._type_parts(str(type_line or ''))[0],
             phased_out=card.phased_out,
             history=card.source_continuity.snapshot() if card.source_continuity is not None else None,
         ))

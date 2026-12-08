@@ -67,7 +67,7 @@ test("@browser-lifecycle opponents can be focused and crowded card groups page w
     await views.getByRole("button", { name: "All opponents", exact: true }).click();
     await expect(visible).toHaveCount(4);
 
-    await observer.setViewportSize({ width: 780, height: 650 });
+    await observer.setViewportSize({ width: 720, height: 560 });
     const next = creatures.getByRole("button", { name: "Next Creatures page" });
     await expect(next).toBeVisible();
     const seen = new Set<string>();

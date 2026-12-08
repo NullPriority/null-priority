@@ -14,6 +14,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 
+from quorune.native_rules import translated_wire as _generated_wire
+from quorune.native_rules import translated_wire as _generated_decode
+
+
 REQUIRES_COMPLETE_CARD_PROGRAM_FIELD = "requires_complete_card_program"
 CARD_PROGRAM_ADMISSION_FIELD = "card_program_admission"
 
@@ -61,6 +65,10 @@ class CompleteCardProgramAdmission:
         cls,
         value: Mapping[str, Any],
     ) -> "CompleteCardProgramAdmission":
+        if cls is CompleteCardProgramAdmission:
+            native = _generated_decode("decode_complete_card_program_admission", value)
+            if native is not None:
+                return cls(**native)
         if set(value) != {
             "schema_version",
             "oracle_ir_status",
@@ -76,6 +84,10 @@ class CompleteCardProgramAdmission:
         )
 
     def to_dict(self) -> dict[str, Any]:
+        if type(self) is CompleteCardProgramAdmission:
+            native = _generated_wire("wire_complete_card_program_admission", self)
+            if native is not None:
+                return native
         return {
             "schema_version": self.schema_version,
             "oracle_ir_status": self.oracle_ir_status,

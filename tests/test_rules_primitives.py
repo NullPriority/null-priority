@@ -184,6 +184,24 @@ class ContinuousLayerTests(unittest.TestCase):
         ])
         self.assertEqual([("right", "left")], cycles)
 
+    def test_layer_order_accepts_python_range_timestamps_and_identifiers(self):
+        wide = 2**80
+        left = effect("left\ud800", Layer.COLOR, "5", wide, "set_colors", ["W"])
+        right = effect("left😀", Layer.COLOR, "5", wide, "set_colors", ["U"])
+        early = effect("early", Layer.COLOR, "5", wide - 1, "set_colors", ["G"])
+        earlier_dependent = effect(
+            "dependent", Layer.COLOR, "5", 0, "set_colors", ["B"], depends_on=(right.effect_id,),
+        )
+        for version in (None, 1):
+            with self.subTest(version=version):
+                ordered, cycles = order_continuous_effects(
+                    (right, earlier_dependent, early, left), dependency_order_version=version,
+                )
+                self.assertEqual(ordered, [early, left, right, earlier_dependent])
+                self.assertEqual(cycles, [])
+        narrow = effect("other\ud801", Layer.COLOR, "5", 1, "set_colors", ["W"])
+        self.assertEqual(order_continuous_effects([narrow]), ([narrow], []))
+
     def test_cycle_fallback_preserves_dependencies_from_outside_the_cycle(self):
         left = effect("left", Layer.COLOR, "5", 3, "set_colors", ["R"], depends_on=("right",))
         right = effect("right", Layer.COLOR, "5", 2, "set_colors", ["G"], depends_on=("left",))

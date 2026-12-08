@@ -361,7 +361,7 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_winds_destroys_only_unenchanted_creatures_with_ordinary_protections(self):
         from unittest.mock import patch
-        from quorune import destruction_sets as owner
+        from quorune import destruction as owner
         from quorune.destruction import DestructionError
         from quorune.regeneration import create_regeneration_shield
 

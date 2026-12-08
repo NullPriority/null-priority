@@ -3,6 +3,12 @@
   border-style: dashed;
 }
 
+.stack-row > .stack-announced-targets {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.stack-announced-targets > strong { color: var(--accent); }
+
 .stack-trace {
   max-height: min(12rem, 32dvh);
   overflow: auto;

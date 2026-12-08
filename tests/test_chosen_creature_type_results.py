@@ -391,3 +391,123 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OtherChosenTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Keeper of the Moss Gate"
+    MATCH = "Moss Gate Lookout"
+    KINDRED = "Moss Gate Chronicle"
+    OTHER = "Hearthside Pigeon"
+    MATERIAL = ("When this creature enters, choose a creature type. Other permanents you control "
+                "of that type gain hexproof and indestructible until end of turn.")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((FIXTURES / "bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        supply = "Generic Bound Plains"
+        cards = [row for row in base["cards"] if row["name"] in {commander, supply}]
+
+        def card(index, name, type_line, text="", base_stats=None):
+            stats = base_stats or (None, None)
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{902770 + index:012d}",
+                    "name": name, "type_line": type_line, "oracle_text": text, "mana_cost": "{W}",
+                    "cmc": 1, "colors": ["W"], "color_identity": ["W"], "power": stats[0],
+                    "toughness": stats[1], "keywords": []}
+
+        cards.extend((
+            card(0, cls.SOURCE, "Creature — Troll Scout", cls.MATERIAL, ("2", "2")),
+            card(1, cls.MATCH, "Creature — Troll Scout", base_stats=("1", "3")),
+            card(2, cls.KINDRED, "Kindred Enchantment — Troll"),
+            card(3, cls.OTHER, "Creature — Bird", base_stats=("1", "1")),
+        ))
+        input_path = folder / "original-troll-type-protection.json"
+        input_path.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "original-troll-type-protection.sqlite3"
+        build_fixture_database([input_path], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original Moss Gate case", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(supply, 30),
+        ], [commander])
+
+    def test_compiled_other_permanents_result_has_separate_version_and_exact_keyword_authority(self):
+        from _quorune_rules_native import native_chosen_creature_type_result
+
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        report = compile_oracle_card(record, **options)
+        self.assertEqual("exact", report.status, report.material_residuals)
+        node, = report.faces[0].nodes
+        result = ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION
+        self.assertEqual(result.choice_effect(), node.effects[0])
+        self.assertEqual("permanent.enter.self", node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertIn("target.protection.hexproof_permanent", result.capability_dependencies)
+        self.assertIn("permanent.indestructible.ordinary", result.capability_dependencies)
+        old_envelope = deepcopy(result.choice_effect())
+        old_envelope[CHOSEN_CREATURE_TYPE_RESULT_FIELD]["schema_version"] = 1
+        with self.assertRaisesRegex(ValueError, "closed versioned outcome"):
+            ChosenCreatureTypeResult.from_effect(old_envelope)
+        with patch("_quorune_rules_native.native_chosen_creature_type_result", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+        self.assertEqual(("boost", 2, True), native_chosen_creature_type_result(
+            "creatures of the creature type of your choice get +2/+2 and gain trample until end of turn."))
+
+    def test_protection_includes_kindred_and_excludes_only_original_source_and_nonmembers(self):
+        game = self.session(730277)
+        source = self.add(game.engine, self.SOURCE, zone="hand", ref="original-type-choice-source")
+        member = self.add(game.engine, self.MATCH, ref="matching-troll-creature")
+        kindred = self.add(game.engine, self.KINDRED, ref="matching-troll-kindred")
+        wrong = self.add(game.engine, self.OTHER, ref="other-controlled-subtype")
+        foreign = self.add(game.engine, self.MATCH, seat="B", ref="foreign-troll-creature")
+        late = self.add(game.engine, self.MATCH, zone="hand", ref="troll-entered-after-grant")
+        for card in (source, member, kindred, wrong, foreign, late):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "creature_type": "Troll"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        chosen = game.act("pilot:A", {"action_id": "choose", "creature_type": "Troll"})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", late)
+        self.assertIsNone(self.resolve(game))
+
+        def keywords(card):
+            return {word.casefold() for word in game.engine._effective_card_data(
+                game.state.cards[card.object_id])["keywords"]}
+
+        for affected in (member, kindred):
+            self.assertTrue({"hexproof", "indestructible"} <= keywords(affected))
+        for excluded in (source, wrong, foreign, late):
+            self.assertTrue({"hexproof", "indestructible"}.isdisjoint(keywords(excluded)))
+        self.until(game, lambda s: s.state.active_player == "B")
+        for expired in (member, kindred):
+            self.assertTrue({"hexproof", "indestructible"}.isdisjoint(keywords(expired)))
+        self.replay(game, load=True)
+
+    def test_departed_source_does_not_exclude_its_reentered_incarnation(self):
+        from types import SimpleNamespace
+        from quorune.semantic_choices.chosen_type_protection import complete_chosen_type_protection
+        from quorune.semantic_runtime.context import SemanticSourceContext
+
+        frame = SemanticSourceContext("ability:original", "source", "incarnation:1", "source-ref")
+        choice = SimpleNamespace(stack_ref=frame.stack_ref)
+        item = SimpleNamespace(kind="triggered_ability", controller="A")
+        query = SimpleNamespace(
+            resolution_source=frame,
+            stack_object=lambda ref: item,
+            object=lambda ref, zones: SimpleNamespace(
+                object_id="source", logical_object_id="incarnation:2", ref="source-ref"),
+        )
+        result = complete_chosen_type_protection(
+            choice, query, ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION, "troll", object(), "A",
+        )
+        self.assertIsNone(result.prepend_effects[0]["predicate"]["exclude_ref"])

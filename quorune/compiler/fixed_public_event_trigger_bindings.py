@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from .public_event_binding_spec import (
-    FixedPublicEventBindingSpec, public_event_binding as _spec,
+    FixedPublicEventBindingSpec, public_event_all_conditions as _all_conditions, public_event_binding as _spec,
     public_event_source_subject as _source_subject,
 )
 from .fixed_public_life_event_bindings import fixed_public_life_event_binding_spec
+from .qualified_attack_subjects import attack_food_stats_body_matches, public_attack_binding_spec as _public_attack_spec
 from typing import Any, Callable, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
@@ -85,20 +86,6 @@ def _anywhere_graveyard_spec(material_line):
     return _spec('card.enter_graveyard', ANYWHERE_GRAVEYARD_VARIANT, match['body'],
         'fixed-counter-public-anywhere-graveyard-trigger-v1', 'trigger-event-normalized-zone-change',
         condition={'all': conditions}, capabilities=(ANYWHERE_GRAVEYARD_CAPABILITY,))
-_PUBLIC_ATTACK_TRIGGER = re.compile(
-    r"^Whenever (?P<subject>this creature|this Vehicle|a creature|"
-    r"a creature you control|a creature with flying) "
-    r"attacks(?P<alone> alone)?(?: (?P<recipient>you(?: or a planeswalker "
-    r"you control)?))?, (?P<body>.+)$",
-    re.IGNORECASE,
-)
-_NAMED_SOURCE_ATTACK = re.compile(
-    r"^(?:When|Whenever) (?P<source>.+?) attacks, (?P<body>.+)$",
-    re.IGNORECASE,
-)
-_EACH_OPPONENT_TOP_EXILE_ATTACK_BODY = (
-    "each opponent exiles the top card of their library."
-)
 _OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER = re.compile(
     r"^Whenever a spell or ability you control causes one or more cards "
     r"to be exiled from an opponent['’]s library, (?P<body>.+)$",
@@ -202,15 +189,6 @@ _CREATURE_CARD_LEAVES_GRAVEYARD_TRIGGER = re.compile(
 )
 
 
-def _all_conditions(
-    *conditions: Mapping[str, Any] | None,
-) -> Mapping[str, Any] | None:
-    values = [dict(value) for value in conditions if value is not None]
-    if not values:
-        return None
-    return values[0] if len(values) == 1 else {"all": values}
-
-
 def _entry_return_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
@@ -304,7 +282,19 @@ def _public_spell_action_spec(
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
     from .spell_cast_predicates import source_power_cast_binding_spec
+    from ..rules.experience_results import COMBAT_CAST_EXPERIENCE_DEPENDENCIES, combat_cast_experience_condition
 
+    during_combat = re.fullmatch(
+        r"Whenever you cast a spell during combat, (?P<body>you get an experience counter\.)",
+        material_line, re.IGNORECASE,
+    )
+    if during_combat is not None:
+        return _spec(
+            "spell.cast", "controller_spell_cast_during_combat", during_combat["body"],
+            "fixed-counter-controller-combat-cast-v1", "trigger-event-normalized-spell-cast",
+            condition=combat_cast_experience_condition(),
+            capabilities=COMBAT_CAST_EXPERIENCE_DEPENDENCIES,
+        )
     if source_power := source_power_cast_binding_spec(material_line, card_name=card_name):
         return source_power
     linked = _LINKED_PLAYER_CAST_MILL.fullmatch(material_line)
@@ -995,6 +985,9 @@ def _public_zone_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
+    from .owned_subtype_turn_death import owned_subtype_turn_death_binding
+    if owned_death := owned_subtype_turn_death_binding(material_line):
+        return owned_death
     entry_return = _entry_return_spec(material_line)
     if entry_return is not None:
         return entry_return
@@ -1061,6 +1054,16 @@ def _public_damage_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
+    from ..rules.combat_recipient_goad import combat_recipient_condition
+
+    recipient_goad = re.fullmatch(
+        r"Whenever a creature you control deals combat damage to a player, (?P<body>goad each creature that player controls[.])",
+        material_line, re.I,
+    )
+    if recipient_goad is not None:
+        return _spec("damage.dealt", "controlled_creature_combat_recipient_goad", recipient_goad["body"],
+            "fixed-counter-public-damage-trigger-v1", "trigger-event-normalized-damage",
+            condition=combat_recipient_condition())
     from ..rules.event_damage_sources import (
         COMMANDER_COMBAT_DAMAGE_BINDING, COMMANDER_COMBAT_DAMAGE_RESULT, commander_combat_damage_condition,
     )
@@ -1122,119 +1125,6 @@ def _public_damage_spec(
             if event.endswith("opponent")
             else None,
         ),
-    )
-
-
-def attack_food_stats_body_matches(body: str) -> bool:
-    normalized = " ".join(body.casefold().split()).replace(
-        "a food entered the battlefield under your control",
-        "a food entered under your control",
-    )
-    return normalized == (
-        "attacking creatures get +1/+1 until end of turn. if a food entered under your control this turn, "
-        "untap those creatures and they get an additional +2/+2 until end of turn."
-    )
-
-
-_FIRST_ATTACK_EXTRA_COMBAT = re.compile(
-    r"Whenever (?P<source>.+?) attacks for the first time each turn, "
-    r"(?P<body>untap all creatures you control\. After this phase, there is an additional combat phase\.)", re.I,
-)
-
-
-def _public_attack_spec(material_line: str, *, card_name: str | None = None) -> FixedPublicEventBindingSpec | None:
-    from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT, goaded_attack_condition
-
-    if material_line.casefold() == "whenever a goaded creature attacks, it deals 1 damage to its controller.":
-        return _spec(
-            "creature.attacks", GOADED_ATTACK_VARIANT, "it deals 1 damage to its controller.",
-            "fixed-counter-goaded-attacker-damage-trigger-v1", "trigger-event-normalized-public-action",
-            condition=goaded_attack_condition(),
-        )
-    first_attack = _FIRST_ATTACK_EXTRA_COMBAT.fullmatch(material_line)
-    if first_attack is not None and _source_subject(first_attack["source"], card_name=card_name):
-        from ..rules.qualified_attacks import (
-            FIRST_SOURCE_ATTACK_BINDING_TEMPLATE, FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY,
-            FIRST_SOURCE_ATTACK_VARIANT, first_source_attack_condition,
-        )
-
-        return _spec("creature.attacks", FIRST_SOURCE_ATTACK_VARIANT, first_attack["body"],
-                     FIRST_SOURCE_ATTACK_BINDING_TEMPLATE, "trigger-event-normalized-public-action",
-                     condition=first_source_attack_condition(), capabilities=(FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY,))
-    from .affected_player_sacrifice_templates import attack_sacrifice_stat_binding_spec
-
-    if sacrifice := attack_sacrifice_stat_binding_spec(material_line, card_name=card_name):
-        return sacrifice
-    from ..qualified_attack_model import (
-        QUALIFIED_ATTACK_CAPABILITY, QUALIFIED_ATTACK_VARIANT,
-        defended_player_condition, defended_player_or_planeswalker_condition, source_attacks_battle_condition,
-    )
-
-    battle = re.fullmatch(r"(?:When|Whenever) this creature attacks a battle, (?P<body>.+)", material_line, re.I)
-    if battle is not None:
-        return _spec("creature.attacks", QUALIFIED_ATTACK_VARIANT, battle["body"],
-            "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
-            condition=source_attacks_battle_condition(), capabilities=(QUALIFIED_ATTACK_CAPABILITY,))
-    saddled = re.fullmatch(r"(?:When|Whenever) (?P<source>.+?) attacks while saddled, (?P<body>.+)",
-        material_line, re.I)
-    if saddled is not None and _source_subject(saddled["source"], card_name=card_name):
-        from ..saddle import SADDLED_ATTACK_CAPABILITY, saddled_attack_condition
-        return _spec("creature.attacks", "source_attacks", saddled["body"],
-            "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
-            condition=saddled_attack_condition(), capabilities=(SADDLED_ATTACK_CAPABILITY,))
-    named_source_attack = _NAMED_SOURCE_ATTACK.fullmatch(material_line)
-    if (
-        named_source_attack is not None
-        and _source_subject(named_source_attack["source"], card_name=card_name)
-        and (
-            " ".join(named_source_attack["body"].casefold().split()) == _EACH_OPPONENT_TOP_EXILE_ATTACK_BODY
-            or attack_food_stats_body_matches(named_source_attack["body"])
-        )
-    ):
-        return _spec(
-            "creature.attacks",
-            "source_attacks",
-            named_source_attack["body"],
-            "fixed-counter-public-attack-trigger-v1",
-            "trigger-event-normalized-public-action",
-            condition={"field": "card", "op": "eq", "value": "$source.ref"},
-        )
-    match = _PUBLIC_ATTACK_TRIGGER.fullmatch(material_line)
-    if match is None:
-        from .qualified_attack_subjects import qualified_attack_binding_spec
-        return qualified_attack_binding_spec(material_line)
-    subject = " ".join(match.group("subject").casefold().split())
-    recipient = match["recipient"]
-    if subject == "this creature" and (match["alone"] is None or recipient is not None):
-        return None
-    if recipient and recipient.casefold() == "you":
-        if subject != "a creature" or match["alone"] is not None:
-            return None
-        scope = defended_player_condition()
-    else:
-        scope = defended_player_or_planeswalker_condition() if recipient else None
-    return _spec(
-        "creature.attacks",
-        "source_attacks" if subject == "this creature" else "public_attack_" + subject.replace(" ", "_"),
-        match.group("body"),
-        "fixed-counter-public-attack-trigger-v1",
-        "trigger-event-normalized-public-action",
-        condition=_all_conditions(
-            {"field": "card", "op": "eq", "value": "$source.ref"}
-            if subject in {"this creature", "this vehicle"}
-            else None,
-            {"field": "controller", "op": "eq", "value": "$source.controller"}
-            if subject == "a creature you control"
-            else None,
-            {"field": "keywords", "op": "contains_any", "value": ["flying"]}
-            if subject == "a creature with flying"
-            else None,
-            {"field": "attacking_alone", "op": "truthy", "value": True}
-            if match.group("alone") is not None
-            else None,
-            scope,
-        ),
-        capabilities=(QUALIFIED_ATTACK_CAPABILITY,) if scope is not None else (),
     )
 
 
@@ -1568,6 +1458,7 @@ def fixed_public_event_binding_spec(
 ) -> FixedPublicEventBindingSpec | None:
     from .blight_templates import opponent_blight_entry_spec
     from .crew_nodes import resolved_source_crew_spec
+    from .event_player_results import attacking_death_binding
     from .qualified_attack_batches import controlled_commander_solo_attack_spec
 
     from .opposing_owner_entry_life import opposing_owner_entry_binding
@@ -1608,6 +1499,7 @@ def fixed_public_event_binding_spec(
         or _source_or_controlled_toughness_greater_than_power_entry_spec(material_line, card_name=card_name)
         or _constellation_spec(material_line, card_name=card_name)
         or _battalion_spec(material_line, card_name=card_name)
+        or attacking_death_binding(material_line, spec=_spec, card_name=card_name)
         or _public_zone_spec(material_line, card_name=card_name)
         or _public_damage_spec(material_line, card_name=card_name)
         or _public_attack_spec(material_line, card_name=card_name)

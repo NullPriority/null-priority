@@ -185,6 +185,9 @@ def _look(event: Event, state: GameState, player: str) -> CardEventPresentation:
         location = "their library" if viewer == player else f"Seat {player}’s library"
         text = f"{subject} looked privately at {prefix} of {location}"
     cause, _ = _effect_phrase(state, event.details.get("source_event"))
+    names = ", ".join(card.name for card in _revealed_cards(state, event)) if event.code == "library.look" else ""
+    if names and viewer in state.players:
+        return CardEventPresentation(event.code, viewer, f"{text}{cause}. Only {subject} saw: {names}.")
     return CardEventPresentation(event.code, viewer, text + cause + ".")
 
 
@@ -244,6 +247,40 @@ def _protection_event(state, card_db, event, definition, public_source):
                                  _preview_cards(card_db, definition, event, cards))
 
 
+def committed_damage_hits(event: Event) -> list[tuple[str, str, int]]:
+    damages = event.details.get("damage_events")
+    if not isinstance(damages, (list, tuple)):
+        damages = (event.details.get("damage_event") or event.details,)
+    return [
+        (source, target, damage["amount"])
+        for damage in damages
+        if isinstance(damage, Mapping) and type(damage.get("amount")) is int and damage["amount"] > 0
+        and isinstance(source := damage.get("source"), str)
+        and isinstance(target := damage.get("player") or damage.get("target"), str)
+    ]
+
+
+def public_damage_summary(event: Event, label_for: Callable[[str], str]) -> str:
+    hits = committed_damage_hits(event)
+    if event.code == "combat.damage":
+        lines = [f"{label_for(source)} dealt {amount} combat damage to {label_for(target)}"
+                 for source, target, amount in hits[:3]]
+        if len(hits) > 3:
+            lines.append(f"{len(hits) - 3} more damage assignments")
+    else:
+        grouped: dict[tuple[str, int], list[str]] = {}
+        for source, target, amount in hits:
+            grouped.setdefault((source, amount), []).append(label_for(target))
+        lines = []
+        for (source, amount), targets in grouped.items():
+            recipients = " and ".join(targets) if len(targets) < 3 else ", ".join(targets[:-1]) + ", and " + targets[-1]
+            each = " each" if len(targets) > 1 else ""
+            lines.append(f"{label_for(source)} dealt {amount} damage{each} to {recipients}")
+        if not lines and event.details.get("dealt_amount") == 0:
+            return "No damage was dealt."
+    return "; ".join(lines) + "." if lines else ""
+
+
 def life_payment_summary(event: Event, public_source, effective) -> str | None:
     if event.code == "life.pay":
         amount = event.details.get("amount")
@@ -255,6 +292,159 @@ def life_payment_summary(event: Event, public_source, effective) -> str | None:
                 name = effective(source).get("name") or source.printed_name
                 return f"{player} paid {amount} life for {name}."
     return None
+
+
+_STACK_TARGET_EVENT_CODES = {"stack.cast", "stack.activate", "stack.copy", "stack.trigger"}
+
+
+class TargetActivity:
+    """Index public names and accepted target choices without changing the game journals."""
+
+    def __init__(self) -> None:
+        self._events: Sequence[Event] = ()
+        self._decisions: Sequence[Mapping] = ()
+        self._last_event: Event | None = None
+        self._last_decision: Mapping | None = None
+        self._event_count = self._decision_count = 0
+        self._stacks: dict[str, tuple[Event, str]] = {}
+        self._names: dict[str, list[tuple[int, str]]] = {}
+        self._choices: dict[str, tuple[str, str, tuple[str, ...]]] = {}
+
+    def refresh(self, events: Sequence[Event], decisions: Sequence[Mapping], cards: Mapping[str, CardInstance],
+                *, is_public: Callable[[Event], bool]) -> None:
+        if (events is not self._events or len(events) < self._event_count
+                or self._event_count and events[self._event_count - 1] is not self._last_event):
+            self._event_count = 0
+            self._stacks.clear()
+            self._names.clear()
+        for event in events[self._event_count:]:
+            if (event.code in _STACK_TARGET_EVENT_CODES or event.code in {"zone.move", "token.create"}) and is_public(event):
+                self._index_event(event, cards)
+        self._events, self._event_count = events, len(events)
+        self._last_event = events[-1] if events else None
+        if (decisions is not self._decisions or len(decisions) < self._decision_count
+                or self._decision_count and decisions[self._decision_count - 1] is not self._last_decision):
+            self._decision_count = 0
+            self._choices.clear()
+        for decision in decisions[self._decision_count:]:
+            self._index_choice(decision)
+        self._decisions, self._decision_count = decisions, len(decisions)
+        self._last_decision = decisions[-1] if decisions else None
+
+    def _index_event(self, event: Event, cards: Mapping[str, CardInstance]) -> None:
+        details = event.details
+        if event.code == "token.create":
+            refs = _strings(details.get("objects"))
+            name = details.get("base_name")
+            for object_id in event.changed_objects:
+                card = cards.get(object_id)
+                if (card and card.is_token and not card.face_down and card.ref in refs
+                        and isinstance(name, str) and card.printed_name == name):
+                    self._names.setdefault(card.ref, []).append((event.event_id, name))
+            return
+        if event.code == "zone.move":
+            ref = details.get("object")
+            if isinstance(ref, str) and (name := journaled_move_name(event, ref)):
+                self._names.setdefault(ref, []).append((event.event_id, name))
+            return
+        ref = details.get("stack")
+        if event.code == "stack.copy":
+            ref = details.get("copy_stack")
+            original = self._stacks.get(details.get("source_stack"))
+            label = f"a copy of {original[1]}" if original else "a spell or ability copy"
+        elif event.code == "stack.cast":
+            label = event.summary.partition(f" cast {ref} ")[2].rstrip(".")
+        else:
+            label = event.summary.partition(f"{ref}: ")[2].rstrip(".")
+        if isinstance(ref, str) and label:
+            self._stacks[ref] = event, label
+
+    def _index_choice(self, decision: Mapping) -> None:
+        if decision.get("accepted") is not True or (decision.get("kind"), decision.get("action")) != ("semantic.target", "choose"):
+            return
+        context, payload = decision.get("decision_context"), decision.get("payload")
+        if not isinstance(context, Mapping) or not isinstance(payload, Mapping):
+            return
+        selected = payload.get("targets")
+        groups = selected.values() if isinstance(selected, Mapping) else (selected,)
+        refs = tuple(ref for group in groups if isinstance(group, (list, tuple))
+                     for ref in group if isinstance(ref, str) and ref)
+        fields = (decision.get("decision_id"), decision.get("actor"), context.get("stack"))
+        if refs and all(isinstance(field, str) and field for field in fields):
+            identity, actor, stack = fields
+            self._choices[identity] = actor, stack, refs
+
+    def _selection(self, event: Event) -> tuple[str, str, tuple[str, ...]] | None:
+        decision_id = event.details.get("decision")
+        if event.code != "decision.response" or event.details.get("action") != "choose" or not isinstance(decision_id, str):
+            return None
+        choice = self._choices.get(decision_id)
+        if not choice:
+            return None
+        actor, stack, refs = choice
+        source = self._stacks.get(stack)
+        if (actor != event.actor or source is None or source[0].code != "stack.trigger"
+                or source[0].actor != actor or source[0].event_id >= event.event_id):
+            return None
+        return actor, source[1], refs
+
+    def has_selection(self, event: Event) -> bool:
+        return self._selection(event) is not None
+
+    def selection(self, event: Event, label_for: Callable[[str], str]) -> CardEventPresentation | None:
+        if not (selection := self._selection(event)):
+            return None
+        actor, source, refs = selection
+        names = self.labels(event, refs, label_for)
+        target = "the target" if len(refs) == 1 else "targets"
+        return CardEventPresentation("stack.targets", actor, f"{actor} chose {names} as {target} for {source}.")
+
+    def targeted_summary(self, event: Event, summary: str, label_for: Callable[[str], str]) -> str:
+        refs = event.details.get("targets")
+        if isinstance(refs, (list, tuple)):
+            names = self.labels(event, [ref for ref in refs if isinstance(ref, str)], label_for)
+            if names:
+                if event.code == "stack.retarget" and isinstance(stack := event.details.get("stack"), str):
+                    subject = self.labels(event, (stack,), label_for)
+                    return f"{event.actor} changed the targets of {subject} to {names}."
+                summary += f" targeting {names}"
+        return summary + "."
+
+    def label(self, event: Event, ref: str, label_for: Callable[[str], str]) -> str:
+        current = label_for(ref)
+        if current != "an object":
+            return current
+        stack = self._stacks.get(ref)
+        if stack and stack[0].event_id <= event.event_id:
+            return stack[1]
+        return next((name for number, name in reversed(self._names.get(ref, ()))
+                     if number <= event.event_id), current)
+
+    def labels(self, event: Event, refs: Sequence[str], label_for: Callable[[str], str]) -> str:
+        return ", ".join(self.label(event, ref, label_for) for ref in refs)
+
+    def ceased_summary(self, event: Event, label_for: Callable[[str], str]) -> str:
+        names = []
+        for row in event.details.get("objects") or ():
+            ref = row.get("object") if isinstance(row, Mapping) else None
+            if isinstance(ref, str):
+                name = self.label(event, ref, label_for)
+                names.append(name if name != "an object" else "a token" if row.get("kind") == "token" else "a copy")
+        if not names:
+            return event.summary
+        text = " and ".join(names) if len(names) == 2 else ", ".join(names)
+        return text[0].upper() + text[1:] + " ceased to exist."
+
+
+def public_activity_target_label(state: GameState, ref: str, public_source: Callable[[str], CardInstance | None]) -> str:
+    if ref in state.players:
+        return f"Seat {ref}"
+    item = next((item for item in state.stack if ref == item.ref), None)
+    if item is not None:
+        card = state.cards.get(item.card_object_id)
+        return "a face-down spell" if card is not None and card.face_down else item.label
+    source = public_source(ref)
+    return source.printed_name if source is not None else "an object"
 
 
 def journaled_move_name(event: Event, ref: str) -> str:

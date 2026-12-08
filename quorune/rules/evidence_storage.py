@@ -123,14 +123,10 @@ def evidence_document_text(value):
         return json.dumps(item, ensure_ascii=False, sort_keys=True,
             **({'indent': 2} if pretty else {'separators': (',', ':')}))
 
-    # Put group delimiters beside the compact metadata while keeping each
-    # reference on its own line.
+    # Keep one compact group per line so the packed evidence stays reviewable
+    # without adding indentation to every reference.
     document = encoded(stored['document'], pretty=True).replace('\n', '\n  ')
-    groups = []
-    for group in stored['groups']:
-        references = ',\n'.join('        ' + encoded(row) for row in group['references'])
-        groups.append('    {"common": ' + encoded(group['common'])
-            + ', "references": [\n' + references + '\n    ]}')
+    groups = ['    ' + encoded(group) for group in stored['groups']]
     body = '[\n' + ',\n'.join(groups) + '\n  ]' if groups else '[]'
     test_ids = encoded(stored['test_ids'], pretty=True).replace('\n', '\n  ')
     return ('{\n  "document": ' + document + ',\n  "groups": ' + body

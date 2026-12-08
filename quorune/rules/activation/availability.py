@@ -190,6 +190,8 @@ def _activation_mana_availability(host, seat, card, ability):
             str(host._effective_card_data(card).get("type_line") or ""), source_zone=card.zone,
             activation_id=ability.ability_id, payer=seat,
         ))
+        from ..class_level_restricted_mana import class_level_context
+        spend_context=class_level_context(host,card,ability,spend_context)
         if sum(requirements.values()) and not host._cost_is_affordable(
             seat,
             requirements,

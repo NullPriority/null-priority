@@ -20,7 +20,7 @@ from ..semantic_runtime.counted_sacrifice_token_intent import CountedSacrificeIn
 from ..rules.counted_sacrifice_tokens import committed_sacrifice_count, token_followup_after_sacrifices
 from ..rules.any_number_sacrifice import resolve_any_number_sacrifice_followup
 from ..rules.committed_sacrifice_permanent_return import (
-    COMMIT_VERSION as GROUPED_RETURN_COMMIT_VERSION, capture_controller_sacrifice, committed_permanent_return,
+    GROUPED_RETURN_COMMIT_VERSIONS, capture_controller_sacrifice, committed_permanent_return,
 )
 from ..rules.targeted_power_sacrifice_life import capture_sacrifice_life_amount, committed_sacrifice_life_amount
 
@@ -94,11 +94,73 @@ def _capture_counted_sacrifice(intent, cards):
     if any(card.phased_out or card.logical_object_id != selected[card.ref] for card in cards):
         raise GameRuleError("A selected counted sacrifice changed its public incarnation")
     origins = tuple((card.object_id, card.logical_object_id) for card in cards)
-    if intent.payload["schema_version"] != GROUPED_RETURN_COMMIT_VERSION:
+    if intent.payload["schema_version"] not in GROUPED_RETURN_COMMIT_VERSIONS:
         return origins, None
-    return origins, capture_controller_sacrifice(
+    original, excluded = capture_controller_sacrifice(
         cards, actor=intent.actor, selected_ref=intent.payload["controller_choice"],
     )
+    return origins, (original, excluded, intent.payload["followup"]["selection"]["schema_version"])
+
+
+def _settle_committed_target_exile(host, intent, moved, exile_controllers):
+    """Settle the selected follow-up for the actual new exile incarnations."""
+    committed = dict.fromkeys(card.object_id for card in moved
+        if card.zone == "exile" and card.object_id in exile_controllers
+        and card.logical_object_id != exile_controllers[card.object_id][0])
+    creators = tuple(exile_controllers[object_id][1] for object_id in committed)
+    from ..semantic_runtime.targeted_exile_token_intent import ExileControllerLandSearchIntent
+
+    if isinstance(intent, ExileControllerLandSearchIntent):
+        from ..rules.affected_library_search_batch import committed_exile_land_search
+
+        return committed_exile_land_search(host, intent.actor, creators)
+    if isinstance(intent, TargetedExileTokensIntent):
+        return token_followup_from_committed_controllers(intent.followup.token, creators)
+    from ..rules.opponent_exile_draw_results import opponent_exile_draw_followup
+
+    return opponent_exile_draw_followup(tuple(seat for seat in host.apnap_order() if seat in creators))
+
+
+def _commit_movement_batch(host, intent, cards, move_batch, entry, prepared, *, log):
+    changes = [(card.object_id, intent.destination) for card in cards]
+    kinds = {card.object_id: intent.transition_kind for card in cards}
+    cause = intent.triggered_movement_cause
+    if prepared is None:
+        if cause is not None:
+            entry["triggered_movement_cause"] = cause
+        return move_batch(
+            changes, reason=intent.reason, log=log, replacement_selections=intent.replacement_selections,
+            transition_kinds=kinds, **entry,
+        )
+
+    from ..errors import GameRuleError
+
+    if entry:
+        raise GameRuleError("APNAP physical departures require their own complete arrival plan")
+    if cause is not None:
+        from ..semantic_runtime.triggered_token_movement import filter_triggered_token_moves
+
+        allowed, _ = filter_triggered_token_moves(host, changes, kinds, cause)
+        if tuple(allowed) != tuple(changes):
+            raise GameRuleError("A selected physical departure is now prohibited by its triggered source")
+    return _commit_physical_movement(host, intent, changes, prepared)
+
+
+def _prepare_graveyard_entry(host, intent, cards, entry, move_batch):
+    from ..rules.announced_graveyard_animation import (
+        AnnouncedGraveyardAnimationIntent, prepare_announced_graveyard_animation_entry,
+    )
+    from ..rules.graveyard_attached_return import GraveyardAttachedReturnIntent, prepare_graveyard_attached_batch
+
+    if isinstance(intent, AnnouncedGraveyardAnimationIntent):
+        entry.update(prepare_announced_graveyard_animation_entry(host, intent, cards))
+    elif isinstance(intent, GraveyardAttachedReturnIntent):
+        entry.update(prepare_graveyard_attached_batch(host, intent, cards))
+    else:
+        return move_batch
+    from ..zone_transitions import ZoneTransitionOwner
+
+    return ZoneTransitionOwner(host).move_cards_simultaneously
 
 
 def commit_simultaneous_movement(
@@ -139,6 +201,16 @@ def commit_simultaneous_movement(
         from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_exile_commit
 
         validate_linked_graveyard_mana_exile_commit(host, intent)
+    from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
+
+    hand_source = None
+    if isinstance(intent, OpposingHandCreatureExileIntent):
+        from ..rules.opposing_hand_creature_exile import validate_opposing_hand_exile_commit
+
+        hand_source = validate_opposing_hand_exile_commit(host, intent, cards)
+        if hand_source is None:
+            return ()
+        hand_origins = {card.object_id: card.logical_object_id for card in cards}
     counted_origins, grouped_return = _capture_counted_sacrifice(intent, cards)
     sacrifice_life_amount = None
     if isinstance(intent, TargetedPowerSacrificeLifeIntent):
@@ -152,6 +224,12 @@ def commit_simultaneous_movement(
             for card in cards}}
     from ..semantic_runtime.private_hand_entry_intent import PrivateHandEntryIntent
     move_batch = host._move_cards_simultaneously
+    cause = intent.triggered_movement_cause
+    if cause is not None:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        move_batch = ZoneTransitionOwner(host).move_cards_simultaneously
+    move_batch = _prepare_graveyard_entry(host, intent, cards, entry, move_batch)
     if isinstance(intent, FrontFaceGraveyardCreatureReturnIntent):
         faces = _graveyard_creature_front_faces(host, cards)
         if faces:
@@ -173,6 +251,12 @@ def commit_simultaneous_movement(
         from .revealed_entry_choices import revealed_battlefield_entry_options
         entry.update(revealed_battlefield_entry_options(host, cards, intent))
     if isinstance(intent, RevealedRemainderMoveIntent):
+        graveyard_orders, require_graveyard_order = intent.graveyard_orders, True
+    from ..semantic_runtime.opponent_land_prefix_intent import OpponentLandPrefixMoveIntent
+    if isinstance(intent, OpponentLandPrefixMoveIntent):
+        from .opponent_land_prefix import validate_opponent_prefix_move
+
+        validate_opponent_prefix_move(host, intent, cards)
         graveyard_orders, require_graveyard_order = intent.graveyard_orders, True
     if graveyard_orders is not None or require_graveyard_order:
         from ..errors import GameRuleError
@@ -203,21 +287,9 @@ def commit_simultaneous_movement(
         if (len(controllers) != len(cards) or intent.actor in controllers
                 or not controllers.issubset(host.apnap_order())):
             raise GameRuleError("Opponent exile draws require one live target per opposing controller")
-    changes = [(card.object_id, intent.destination) for card in cards]
     if intent.destination == "battlefield":
         entry["putting_players"] = {card.object_id: intent.actor for card in cards if card.zone != "battlefield"}
-    if prepared_composition is None:
-        moved = move_batch(
-            changes, reason=intent.reason, log=False,
-            replacement_selections=intent.replacement_selections,
-            transition_kinds={card.object_id: intent.transition_kind for card in cards},
-            **entry,
-        )
-    else:
-        if entry:
-            from ..errors import GameRuleError
-            raise GameRuleError("APNAP physical departures require their own complete arrival plan")
-        moved = _commit_physical_movement(host, intent, changes, prepared_composition)
+    moved = _commit_movement_batch(host, intent, cards, move_batch, entry, prepared_composition, log=hand_source is not None)
     if isinstance(intent, ReturnedCreatureCounterIntent):
         from ..rules.reanimation_followup import returned_creature_counter_followup
 
@@ -230,24 +302,17 @@ def commit_simultaneous_movement(
             ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id)
             for card in moved if card.zone == "exile" and card.is_card_object
         ))
+    if hand_source is not None:
+        from ..rules.opposing_hand_creature_exile import retain_opposing_hand_exile
+
+        refs = retain_opposing_hand_exile(host, source=hand_source, stack_ref=intent.receipt["stack"],
+                                         moved=moved, before=hand_origins)
+        return refs
     if isinstance(intent, CommittedTargetExileIntent):
-        committed = dict.fromkeys(card.object_id for card in moved
-            if card.zone == "exile" and card.object_id in exile_controllers
-            and card.logical_object_id != exile_controllers[card.object_id][0])
-        creators = tuple(exile_controllers[object_id][1] for object_id in committed)
-        from ..semantic_runtime.targeted_exile_token_intent import ExileControllerLandSearchIntent
-
-        if isinstance(intent, ExileControllerLandSearchIntent):
-            from ..rules.affected_library_search_batch import committed_exile_land_search
-
-            return committed_exile_land_search(host, intent.actor, creators)
-        if isinstance(intent, TargetedExileTokensIntent):
-            return token_followup_from_committed_controllers(intent.followup.token, creators)
-        from ..rules.opponent_exile_draw_results import opponent_exile_draw_followup
-
-        return opponent_exile_draw_followup(tuple(seat for seat in host.apnap_order() if seat in creators))
+        return _settle_committed_target_exile(host, intent, moved, exile_controllers)
     if grouped_return is not None:
-        return committed_permanent_return(host, *grouped_return)
+        original, excluded, choice_version = grouped_return
+        return committed_permanent_return(host, original, excluded, choice_version=choice_version)
     if counted_origins:
         if isinstance(intent, CountedSacrificeTokenIntent):
             return token_followup_after_sacrifices(host, intent.payload["token"], counted_origins)

@@ -62,6 +62,14 @@ def _battlefield_departure_entry_phase_out(body):
 
 
 def _entry_target_effect(body, *, card_name):
+    if " ".join(body.casefold().split()) == "you may tap it. if you do, proliferate.":
+        from ..rules.optional_entry_tap_proliferate import INSTRUCTION
+
+        return "optional-entry-tap-proliferate-v1", (INSTRUCTION,), None, (), None
+    if " ".join(body.casefold().split()) in ("choose a land card name.", "choose the name of a land card."):
+        from ..rules.resolved_land_name import CHOICE, TEMPLATE
+
+        return TEMPLATE, (CHOICE,), None, (), None
     from .fixed_control_templates import creature_exchange_energy_entry_template
 
     if exchange := creature_exchange_energy_entry_template(body, card_name=card_name):
@@ -176,6 +184,10 @@ def _source_death_result(body):
 
 
 def _unconditional_entry_mill_or_discard(body):
+    from ..rules.scoped_committed_mill import scoped_committed_mill_entry_template
+
+    if committed_play := scoped_committed_mill_entry_template(body):
+        return committed_play
     from .discard_result_templates import (
         selected_land_discard_result_template, source_entry_creature_discard_or_exile_template,
     )
@@ -193,11 +205,37 @@ def _unconditional_entry_mill_or_discard(body):
     return None
 
 
-def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
-    if event_phrase == "enters" and body.strip().casefold() == "recruit.":
+def _source_entry_opening_results(body):
+    from ..rules.relative_exile_protection import relative_exile_protection_entry_template
+
+    if protection := relative_exile_protection_entry_template(body):
+        return protection
+    if body.strip().casefold() == "recruit.":
         from ..rules.recruit import COMPILED_EFFECT, MECHANIC, TEMPLATE
 
         return TEMPLATE, (COMPILED_EFFECT,), None, (MECHANIC,), None
+    if " ".join(body.casefold().split()) == (
+        "you draw a card and target opponent may draw a card."
+    ):
+        from ..rules.target_entry_draw import target_entry_draw_effects, target_entry_draw_schema
+
+        return ("fixed-source-entry-then-target-opponent-draw-v1", target_entry_draw_effects(),
+                target_entry_draw_schema(),
+                ("cr-121-drawing-a-card", "cr-115-targets", "fixed-event-player-optional-draw"), None)
+    if " ".join(body.casefold().split()) == (
+        "you may put a land card from your hand onto the battlefield tapped. "
+        "if you do, draw a card and repeat this process."
+    ):
+        from ..rules.hand_entry_followup import HAND_ENTRY_DRAW_REPEAT_MECHANICS, hand_land_entry_draw_repeat_effect
+
+        return ("fixed-private-hand-land-entry-draw-repeat-v1", (hand_land_entry_draw_repeat_effect(),),
+                None, HAND_ENTRY_DRAW_REPEAT_MECHANICS, None)
+    return None
+
+
+def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):
+        return entry
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),
@@ -212,22 +250,6 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         from ..rules.departing_x_reflexive import MECHANIC, instruction
 
         return "departure-x-reflexive-player-damage-v1", (instruction(),), None, (MECHANIC,), None
-    if event_phrase == "enters" and " ".join(body.casefold().split()) == (
-        "you draw a card and target opponent may draw a card."
-    ):
-        from ..rules.target_entry_draw import target_entry_draw_effects, target_entry_draw_schema
-
-        return ("fixed-source-entry-then-target-opponent-draw-v1", target_entry_draw_effects(),
-                target_entry_draw_schema(),
-                ("cr-121-drawing-a-card", "cr-115-targets", "fixed-event-player-optional-draw"), None)
-    if event_phrase == "enters" and " ".join(body.casefold().split()) == (
-        "you may put a land card from your hand onto the battlefield tapped. "
-        "if you do, draw a card and repeat this process."
-    ):
-        from ..rules.hand_entry_followup import HAND_ENTRY_DRAW_REPEAT_MECHANICS, hand_land_entry_draw_repeat_effect
-
-        return ("fixed-private-hand-land-entry-draw-repeat-v1", (hand_land_entry_draw_repeat_effect(),),
-                None, HAND_ENTRY_DRAW_REPEAT_MECHANICS, None)
     if owner_tokens := _owner_departure_counter_token_result(body, event_phrase):
         return owner_tokens
     if event_phrase == "enters":

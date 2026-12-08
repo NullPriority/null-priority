@@ -38,9 +38,11 @@ from ..rules.next_creature_cast_entry import OPERATION as CAST_ENTRY_COUNTER, ap
 from .temporary_target_interactions import (
     temporary_keyword_operations, temporary_target_condition_matches,
 )
+from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("objects-stack-and-tokens.v1").operations
+VERSIONED_CHARACTERISTIC_OPERATION = "apply_source_characteristics_until_end_of_turn"
 _REASON_FIELD = "reason"
 
 
@@ -990,6 +992,10 @@ def _apply_grant_keyword_until_end_of_turn(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules import tyvar_elf_emblem
+
+    if tyvar_elf_emblem.FIELD in effect:
+        return tyvar_elf_emblem.apply(host, effect, actor=actor, operation=operation, reason=reason)
     op = operation
     card = host._resolve_object(
         actor,
@@ -1165,6 +1171,16 @@ def _apply_grant_cast_permission(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.opponent_total_free_cast import GRANT_FIELD as OPPONENT_TOTAL_GRANT, grant_scan_permissions
+    from ..rules import opponent_nonland_permission as targeted_nonland
+    from ..rules.token_attack_play import GRANT as TOKEN_ATTACK_GRANT, grant as grant_token_attack_play
+
+    if TOKEN_ATTACK_GRANT in effect:
+        return grant_token_attack_play(host, effect, actor=actor, reason=reason)
+    if OPPONENT_TOTAL_GRANT in effect:
+        return grant_scan_permissions(host,effect,actor=actor,reason=reason)
+    if targeted_nonland.GRANT in effect:
+        return targeted_nonland.grant(host, effect, actor=actor, reason=reason)
     from ..fixed_top_exile import CHOSEN_IMPULSE_GRANT_FIELD
     from ..impulse_access import apply_chosen_impulse_access
     from ..rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD, apply_temporary_cast_timing
@@ -1543,19 +1559,10 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    if operation == 'apply_source_characteristics_until_end_of_turn':
+    if operation == VERSIONED_CHARACTERISTIC_OPERATION:
         from .characteristic_version_dispatch import apply_versioned_characteristic_effect
-        handled,result=apply_versioned_characteristic_effect(host,effect,actor=actor,reason=reason)
-        if handled:return result
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+
+        handled, result = apply_versioned_characteristic_effect(host, effect, actor=actor, reason=reason)
+        if handled:
+            return result
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)

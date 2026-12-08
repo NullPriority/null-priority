@@ -123,6 +123,7 @@ from ..zone_object_keyword_grants import (
 )
 from .public_zone_move_intent import commit_public_zone_move_intent
 from .chosen_counter_removal import commit_chosen_counter_batch, commit_loyalty_for_impulse
+from .saga_lore_reward import commit_saga_lore_reward
 from ..zone_object_subtype_grants import (
     ZoneObjectSubtypeGrantError,
     commit_zone_object_subtype_addition,
@@ -235,6 +236,10 @@ class SemanticChoiceIntentHostMixin:
                 death_exile_scope=intent.death_exile_scope,
                 allocated_recipients=intent.allocated_recipients,
             )
+            if intent.apply_allocated_damage_riders:
+                from ..rules.allocated_damage_riders import apply_allocated_damage_riders
+
+                apply_allocated_damage_riders(self, intent, result.events)
             if intent.gain_life_from_dealt:
                 from ..rules.committed_quantity_followups import damage_dealt_life_followup
 
@@ -317,6 +322,15 @@ class SemanticChoiceIntentHostMixin:
             )
         card = self._resolve_object(intent.actor, intent.object_ref)
         annotation_key = intent.designation
+        if intent.land_name_scope is not None:
+            from ..rules.resolved_land_name import DESIGNATION_FIELD, land_name_designation_fact, program_dependencies
+
+            original, semantic_key = intent.land_name_scope
+            program = self.semantics.get(semantic_key)
+            if (card.zone != "battlefield" or card.logical_object_id != original or program is None
+                    or not self.semantic_program_is_current_trusted(program) or not program_dependencies(program)):
+                raise GameRuleError("The linked land-name choice lost its original entry scope")
+            card.annotations[DESIGNATION_FIELD] = land_name_designation_fact(card, program, intent.value)
         note = annotation_key == "last_noted_mana_type"
         value = {"logical_object_id": card.logical_object_id, "mana_type": intent.value} if note else intent.value
         card.annotations[annotation_key] = value
@@ -330,6 +344,7 @@ class SemanticChoiceIntentHostMixin:
             "chosen_basic_land_type": ("land_type.chosen", "basic_land_type"),
             "chosen_faction": ("faction.chosen", "faction"),
             "chosen_jeskai_temur_faction": ("faction.chosen", "faction"),
+            "chosen_temur_sultai_faction": ("faction.chosen", "faction"),
             "last_noted_mana_type": ("mana.type.noted", "mana_type"),
         }[annotation_key]
         self._log(
@@ -424,6 +439,9 @@ class SemanticChoiceIntentHostMixin:
             'count': intent.count, 'nonlands_discarded': intent.nonlands_discarded,
             'reason': intent.reason,
         }
+        from ..rules.connive_type_facts import committed as committed_connive_types
+        facts=committed_connive_types(self,retained)
+        if facts is not None:details.update(facts)
         self._log(intent.actor, 'connive.complete', f'{retained.ref} connived for {retained.controller}.', details,
                   importance=2, changed_players=[retained.controller],
                   changed_objects=([retained.object_id] if current is not None
@@ -489,6 +507,11 @@ class SemanticChoiceIntentHostMixin:
                 replacement_selections=replacement_selections, resolution_entry_enchantment=intent.entry_enchantment,
             )
             return card.ref if card.zone == "battlefield" else ""
+        from ..semantic_runtime.borg_return_intent import BorgReturnIntent
+        if isinstance(intent, BorgReturnIntent):
+            from ..rules.borg_assimilation import commit_assimilation_return
+
+            return commit_assimilation_return(self, card, intent, replacement_selections)
         if intent.library_face_down_entry:
             from ..zone_transitions import ZoneTransitionOwner
             ZoneTransitionOwner(self).move_card(card.object_id, 'battlefield', controller=intent.actor,
@@ -527,20 +550,12 @@ class SemanticChoiceIntentHostMixin:
                 error_type=GameRuleError,
             )
             replacement_selections = ()
-        self.move_card(
-            card.object_id,
-            intent.destination,
-            controller=intent.new_controller,
-            **({"putting_player": intent.actor}
-               if intent.destination == "battlefield" and card.zone != "battlefield" else {}),
-            tapped=tapped,
-            reason=intent.reason,
-            semantic_events=intent.semantic_events,
-            replacement_selections=replacement_selections,
-            prepared_replacement=prepared_replacement,
-            transition_kind=intent.transition_kind,
+        from .public_zone_move_intent import commit_single_zone_move
+
+        return commit_single_zone_move(
+            self, card, intent, types=types, tapped=tapped,
+            selections=replacement_selections, prepared=prepared_replacement,
         )
-        return card.ref
 
     def exploit_sacrifice_intent(self,intent: ExploitSacrificeIntent):
         from ..zone_trigger_processing import capture_departure_trigger_sources
@@ -1122,6 +1137,7 @@ class SemanticChoiceIntentHostMixin:
 
     remove_counter_batch_intent = commit_chosen_counter_batch
     remove_loyalty_for_impulse_intent = commit_loyalty_for_impulse
+    commit_saga_lore_reward_intent = commit_saga_lore_reward
 
     def remove_all_counters_intent(
         self,
@@ -1198,6 +1214,7 @@ class SemanticChoiceIntentHostMixin:
                 reason=intent.reason,
                 source_ref=intent.source_ref,
                 paired_loyalty_source=intent.paired_loyalty_source,
+                paired_loyalty_includes_source=intent.paired_loyalty_includes_source,
                 source_and_subtype_identity=intent.source_and_subtype_identity,
                 declared_attack_members=intent.declared_attack_members,
                 replacement_selections=tuple(

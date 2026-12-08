@@ -42,11 +42,18 @@ function Layout() {
             onDrag={() => undefined} onDrop={() => undefined} />
         </section>
       </div>
-      <div className="local-zone-dock"><div className="zone-piles">
-        <button type="button" className="zone-pile">Exile 0</button>
-        <button type="button" className="zone-pile">Library 91</button>
-        <button type="button" className="zone-pile">Graveyard 0</button>
-      </div></div>
+      <div className="table-dock-toolbar">
+        <div className="turn-yield-dock" data-testid="turn-yield-dock">
+          <details className="loop-controls"><summary>Loop shortcut</summary><p>Repeat an exact action</p></details>
+          <details className="priority-controls"><summary>Priority stops</summary><p>Set stops</p></details>
+          <button type="button" className="table-control-toggle">Pass turn</button>
+        </div>
+        <div className="local-zone-dock"><div className="zone-piles">
+          <button type="button" className="zone-pile">Exile 0</button>
+          <button type="button" className="zone-pile">Library 91</button>
+          <button type="button" className="zone-pile">Graveyard 0</button>
+        </div></div>
+      </div>
       <div className="decision-dock" data-testid="decision-dock">
         <div className="adaptive-decision-surface">
           {!outside && <section className="decision-panel" data-testid="decision-panel">
@@ -60,11 +67,6 @@ function Layout() {
             </form>
           </section>}
         </div>
-      </div>
-      <div className="turn-yield-dock" data-testid="turn-yield-dock">
-        <details className="loop-controls"><summary>Loop shortcut</summary><p>Repeat an exact action</p></details>
-        <details className="priority-controls"><summary>Priority stops</summary><p>Set stops</p></details>
-        <button type="button" className="table-control-toggle">Pass turn</button>
       </div>
     </div>
   </main>;

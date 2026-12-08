@@ -1,5 +1,6 @@
 import type { PublicGameEvent } from "./api";
 import type { Decision, JsonValue, LegalAction } from "./generated/protocol";
+import { nativeMandatorySelection, nativeOrderedTableSeats } from "./nativeBrowserRules.ts";
 
 const actionNames: Record<string, string> = {
   activate: "Activate ability", attack: "Declare attackers", block: "Declare blockers",
@@ -30,6 +31,8 @@ function cardTransferText(verb: CardTransferVerb, count: number): string {
 }
 
 export function orderedTableSeats(seats: readonly string[], ownSeat: string): string[] {
+  const native = nativeOrderedTableSeats(seats, ownSeat);
+  if (native !== undefined) return native;
   const ordered = [...seats].sort();
   const own = ordered.indexOf(ownSeat);
   return own < 0 ? ordered : [...ordered.slice(own + 1), ...ordered.slice(0, own + 1)];
@@ -118,6 +121,11 @@ export function actionTitle(action: LegalAction): string {
     ? label : actionNames[action.action] ?? "Make a choice";
 }
 
+export function isCardDropAction(action: LegalAction): boolean {
+  return action.action === "play_land" || action.action === "cast"
+    || (action.action === "activate" && action.from === "hand");
+}
+
 export function decisionHeading(decision: Pick<Decision, "kind" | "ctx">): string {
   if (decision.kind === "priority") return "Your priority";
   if (typeof decision.ctx.prompt === "string" && decision.ctx.prompt.trim()) return decision.ctx.prompt;
@@ -164,7 +172,8 @@ export function decisionDetail(decision: Pick<Decision, "kind" | "ctx">): string
 }
 
 export function isMandatorySelection(kind: string): boolean {
-  return ["mulligan.bottom", "cleanup.discard", "state.legend", "trigger.order", "combat.damage"].includes(kind);
+  return nativeMandatorySelection(kind)
+    ?? ["mulligan.bottom", "cleanup.discard", "state.legend", "trigger.order", "combat.damage"].includes(kind);
 }
 
 export function canMinimizeChoice(decision: Decision | null | undefined): boolean {

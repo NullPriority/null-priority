@@ -464,3 +464,97 @@ class EntrantStatGapLifeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before, {seat: game.state.players[seat].life for seat in "ACD"})
         self.replay(game, load=True)
+
+
+class ControlledEntrantCounterBranchTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Inara, Keeper of the Gauge"
+    WEAK = "Lowlight Wayfinder"
+    EQUAL = "Hedgeway Defender"
+    RETURN = "Shelter Behind the Gate"
+    MATERIAL = (
+        "Whenever another creature you control enters, put a +1/+1 counter on that creature if "
+        "its power is less than Inara's power. Otherwise, put a +1/+1 counter on Inara."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basics = "Generic Bound Plains"
+        definitions = [row for row in base["cards"] if row["name"] in {commander, basics}]
+
+        def row(index, name, kind, oracle, power=None):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{926500 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": oracle, "mana_cost": "{W}", "cmc": 1,
+                    "colors": ["W"], "color_identity": ["W"], "power": power,
+                    "toughness": "3" if power is not None else None, "keywords": []}
+
+        definitions.extend((
+            row(0, cls.SOURCE, "Legendary Creature — Scout", cls.MATERIAL, "2"),
+            row(1, cls.WEAK, "Creature — Scout", "", "1"),
+            row(2, cls.EQUAL, "Creature — Soldier", "", "2"),
+            row(3, cls.RETURN, "Instant", "Return target creature to its owner's hand."),
+        ))
+        fixture = folder / "original-entrant-counter-branch.json"
+        fixture.write_text(json.dumps({**base, "cards": definitions, "rulings": []}), encoding="utf-8")
+        path = folder / "original-entrant-counter-branch.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent entrant branch", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
+        ], [commander])
+
+    def test_controlled_entry_counter_closes_exact_named_source_and_kills_removed_matcher(self):
+        from quorune.rules.entrant_power_branch import (
+            ENTRANT_COMPARE_SOURCE_COUNTER_CAPABILITY, entrant_source_power_counter_effect,
+        )
+
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        exact = compile_oracle_card(record, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        self.assertEqual("creature.enter", node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual(entrant_source_power_counter_effect(), node.effects[0])
+        self.assertIn(ENTRANT_COMPARE_SOURCE_COUNTER_CAPABILITY, node.capability_dependencies)
+        with patch("_quorune_rules_native.native_entrant_power_counter_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+        foreign = replace(record, oracle_text=self.MATERIAL.replace("on Inara.", "on another creature."))
+        self.assertNotEqual("exact", compile_oracle_card(foreign, **options).status)
+
+    def test_live_power_comparison_and_last_known_recipient_boundaries_replay(self):
+        cases = (
+            (self.WEAK, None, (0, 1)),
+            (self.EQUAL, None, (1, 0)),
+            (self.WEAK, "source", (0, 1)),
+            (self.WEAK, "entrant", (0, 0)),
+            (self.EQUAL, "entrant", (1, 0)),
+        )
+        for index, (kind, leaves, counts) in enumerate(cases):
+            with self.subTest(entrant=kind, leaves=leaves):
+                game = self.session(926500 + index)
+                source = self.add(game.engine, self.SOURCE, ref="independent-branch-original-source")
+                entrant = self.add(game.engine, kind, zone="hand", ref="independent-branch-entrant")
+                bounce = self.add(game.engine, self.RETURN, seat="B", zone="hand", ref="original-power-response")
+                for card in (source, entrant, bounce):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"W": 1})
+                game.state.players["B"].mana_pool["W"] = 1
+                self.checkpoint(game)
+                self.cast(game, "A", entrant)
+                self.resolve_top(game)
+                self.assertEqual("triggered_ability", game.state.stack[-1].kind)
+                if leaves is not None:
+                    selected = source if leaves == "source" else entrant
+                    self.cast(game, "B", bounce, [selected.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[selected.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(counts, tuple(game.state.cards[card.object_id].counters.get("+1/+1", 0)
+                                               for card in (source, entrant)))
+                self.replay(game, load=True)

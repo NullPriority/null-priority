@@ -13,6 +13,7 @@ from quorune.carddb import CardDatabase
 from quorune.continuous_effects import CharacteristicState, _apply_ability_operation
 from quorune.continuous_effect_model import ContinuousOperation
 from quorune.deck import DeckDefinition, DeckEntry
+from quorune.landwalk_vocabulary import LANDWALK_KEYWORDS
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -229,7 +230,12 @@ class ChosenTemporaryKeywordRemovalTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(["Landwalk"], unsupported.abilities)
 
     def test_omitting_the_landwalk_marker_cleanup_breaks_the_actual_block(self):
-        with patch("quorune.continuous_effects.LANDWALK_KEYWORDS", ()):
+        from quorune import continuous_native
+
+        remaining = tuple(keyword for keyword in LANDWALK_KEYWORDS if keyword != "swampwalk")
+        with patch("quorune.continuous_effects.LANDWALK_KEYWORDS", remaining):
+            missing_swampwalk = continuous_native._vocabulary.__wrapped__()
+        with patch.object(continuous_native, "_vocabulary", return_value=missing_swampwalk):
             with self.assertRaisesRegex(AssertionError, "Unsupported landwalk variant"):
                 self.test_actual_urborg_removes_swampwalk_while_the_block_is_still_available()
 

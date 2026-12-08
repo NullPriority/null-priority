@@ -7,6 +7,7 @@ from ..announced_counter_allocation import BOUND_COUNTER_SHARES
 from dataclasses import dataclass
 from typing import Any, Mapping
 from ..counter_names import EXISTING_COUNTER_AMOUNT, is_existing_counter_amount
+from ..native_rules import native
 
 from ..affected_permanents import (
     AffectedPermanentSetError,
@@ -369,41 +370,19 @@ class FixedCounterPlacementSetHandler:
     ) -> IntentPlan:
         from ..counter_placement_sets import (
             PAIRED_PLANESWALKER_LOYALTY_FIELD, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD,
-            paired_planeswalker_loyalty_dependencies, source_and_controlled_subtype_dependencies,
+            paired_planeswalker_loyalty_includes_source, source_and_controlled_subtype_dependencies,
         )
 
         from ..rules.attack_batches import (
             DECLARED_ATTACK_COUNTER_FIELD, declared_attack_counter_set, resolved_declared_attack_counter_effect,
         )
 
-        allowed = {
-            PAIRED_PLANESWALKER_LOYALTY_FIELD,
-            SOURCE_AND_CONTROLLED_SUBTYPE_FIELD,
-            DECLARED_ATTACK_COUNTER_FIELD,
-            "op",
-            "source",
-            "set",
-            "counter",
-            "amount",
-            _REASON_FIELD,
-            "_replacement_selections",
-        }
-        unknown = sorted(set(effect) - allowed)
-        if unknown:
-            raise SemanticNodeError(
-                "Counter-set effect has unknown fields: "
-                + ", ".join(unknown)
-            )
-        missing = sorted(
-            {"op", "source", "set", "counter", "amount"} - set(effect)
-        )
-        if missing:
-            raise SemanticNodeError(
-                "Counter-set effect is missing fields: "
-                + ", ".join(missing)
-            )
-        if effect.get("op") != self.operation:
-            raise SemanticNodeError("Counter-set operation is unsupported")
+        try:
+            native.validate_counter_set_header(effect, self.operation, (
+                PAIRED_PLANESWALKER_LOYALTY_FIELD, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD, DECLARED_ATTACK_COUNTER_FIELD,
+            ))
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
         try:
             if DECLARED_ATTACK_COUNTER_FIELD in effect:
                 spec = declared_attack_counter_set()
@@ -422,26 +401,17 @@ class FixedCounterPlacementSetHandler:
             )
         amount = _placement_amount(effect.get("amount"))
         source_ref = effect.get("source")
-        if type(source_ref) is not str or not source_ref:
-            raise SemanticNodeError(
-                "Counter-set placement requires one nonempty source reference"
-            )
         raw_reason = effect.get(_REASON_FIELD)
-        if raw_reason is not None and (
-            type(raw_reason) is not str or not raw_reason
-        ):
-            raise SemanticNodeError(
-                "Counter-set reason must be a nonempty string"
-            )
         raw_selections = effect.get("_replacement_selections")
         if raw_selections is None:
             raw_selections = ()
-        if not isinstance(raw_selections, (list, tuple)):
-            raise SemanticNodeError(
-                "Counter-set replacement selections must be an array"
-            )
+        try:
+            native.validate_counter_set_resolved_fields(source_ref, raw_reason, raw_selections)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
         try:
             paired_loyalty_source = None
+            paired_loyalty_includes_source = False
             source_and_subtype_identity = None
             declared_attack_members = None
             if DECLARED_ATTACK_COUNTER_FIELD in effect:
@@ -452,18 +422,16 @@ class FixedCounterPlacementSetHandler:
                 instruction = {key: value for key, value in effect.items()
                                if key not in {_REASON_FIELD, "_replacement_selections"}}
                 source_and_controlled_subtype_dependencies(instruction, source_ref=source_ref)
-                original = context.source
-                if original is None or original.card_ref != source_ref or original.object_id is None:
-                    raise ValueError("Source and subtype counters lost the original resolving source identity")
-                source_and_subtype_identity = (original.object_id, original.logical_object_id)
+                source_and_subtype_identity = native.retained_counter_set_origin(
+                    context.source, source_ref, "Source and subtype counters",
+                )
             if PAIRED_PLANESWALKER_LOYALTY_FIELD in effect:
                 instruction = {key: value for key, value in effect.items()
                                if key not in {_REASON_FIELD, "_replacement_selections"}}
-                paired_planeswalker_loyalty_dependencies(instruction, source_ref=source_ref)
-                original = context.source
-                if original is None or original.card_ref != source_ref or original.object_id is None:
-                    raise ValueError("Paired loyalty lost its original resolving source identity")
-                paired_loyalty_source = (original.object_id, original.logical_object_id)
+                paired_loyalty_includes_source = paired_planeswalker_loyalty_includes_source(
+                    instruction, source_ref=source_ref,
+                )
+                paired_loyalty_source = native.retained_counter_set_origin(context.source, source_ref, "Paired loyalty")
             intent = PlaceCountersOnSetIntent(
                 actor=context.actor,
                 spec=spec,
@@ -473,6 +441,7 @@ class FixedCounterPlacementSetHandler:
                 source_ref=source_ref,
                 replacement_selections=tuple(raw_selections),
                 paired_loyalty_source=paired_loyalty_source,
+                paired_loyalty_includes_source=paired_loyalty_includes_source,
                 source_and_subtype_identity=source_and_subtype_identity,
                 declared_attack_members=declared_attack_members,
             )

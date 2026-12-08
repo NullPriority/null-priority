@@ -584,7 +584,15 @@ def resolve_creature_power_damage(
         from .rules.fight_excess_damage import prepare_fight_excess_target
 
         excess_target = prepare_fight_excess_target(host, effect, actor, target_card if kind == "fight" else None)
-    return _resolve_power_damage_batch(host, effect, proposals, excess_target=excess_target, actor=actor, collect_excess=collect_excess)
+    from .rules import fight_block_group_draw
+
+    members = fight_block_group_draw.participants_of((source_card, target_card)) if (
+        kind == 'fight' and fight_block_group_draw.observed(host)
+    ) else ()
+    result = _resolve_power_damage_batch(host, effect, proposals, excess_target=excess_target,
+                                         actor=actor, collect_excess=collect_excess)
+    fight_block_group_draw.dispatch(host, event_id=proposal_base, origin='fight', participants=members)
+    return result
 
 def _fight_proposals(host, *, source_damage, source_power, target_card, target_power, actor, reason, proposal_base):
     if source_damage.ref == target_card.ref:
@@ -605,7 +613,11 @@ def _fight_proposals(host, *, source_damage, source_power, target_card, target_p
 
 
 def resolve_simultaneous_fights(host, pairs, *, actor, reason, batch_ref, effect):
+    from .rules import fight_block_group_draw
+
     proposals = []
+    observed = fight_block_group_draw.observed(host)
+    members = []
     for index, (first, second) in enumerate(pairs):
         source = _current_creature(host, first)
         target = _current_creature(host, second)
@@ -613,13 +625,18 @@ def resolve_simultaneous_fights(host, pairs, *, actor, reason, batch_ref, effect
             continue
         source_card, source_power = source
         target_card, target_power = target
+        if observed:
+            members.extend((source_card, target_card))
         source_damage = source_snapshot(host, source_card.ref, controller=source_card.controller)
         proposals.extend(_fight_proposals(
             host, source_damage=source_damage, source_power=source_power, target_card=target_card,
             target_power=target_power, actor=actor, reason=reason,
             proposal_base=f"damage.created-fight:{batch_ref}:{index}",
         ))
-    return _resolve_power_damage_batch(host, effect, proposals)
+    participants = fight_block_group_draw.participants_of(members)
+    result = _resolve_power_damage_batch(host, effect, proposals)
+    fight_block_group_draw.dispatch(host, event_id=str(batch_ref), origin='fight', participants=participants)
+    return result
 
 
 def _resolve_power_damage_batch(host, effect, proposals, *, excess_target=None, actor=None, collect_excess=False):

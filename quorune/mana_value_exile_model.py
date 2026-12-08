@@ -1,6 +1,8 @@
 """Actual exiled card identities and immutable running mana-value total."""
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from _quorune_rules_native import native_mana_value_scan_summary, native_valid_mana_value
 from .rules.library_selection import LibrarySelectionObjectIdentity
 
 TOTAL_MANA_EXILE_SCOPE='controller_total_mana_value'
@@ -15,7 +17,7 @@ class ExiledCardManaValue:
 
     def __post_init__(self):
         if (not isinstance(self.identity,LibrarySelectionObjectIdentity)
-                or type(self.mana_value) is not int or self.mana_value<0):
+                or not native_valid_mana_value(self.mana_value)):
             raise ValueError('Mana-value scanning requires one actual exile incarnation and nonnegative integral value')
 
     def to_dict(self):
@@ -32,23 +34,25 @@ class ExiledCardManaValue:
 class ManaValueExileProgress:
     minimum_total: int
     cards: tuple[ExiledCardManaValue,...]=()
-    schema_version: int=1
+    schema_version: int = 1
+    _summary: tuple[int, bool] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version!=1
-                or type(self.minimum_total) is not int or self.minimum_total<=0
-                or not isinstance(self.cards,tuple) or any(not isinstance(c,ExiledCardManaValue) for c in self.cards)
-                or len({c.identity.object_id for c in self.cards})!=len(self.cards)):
-            raise ValueError('Total mana-value scan requires unique ordered actual exile results and a positive threshold')
-        # A valid instruction stops at the first satisfying card.
-        if self.cards and sum(c.mana_value for c in self.cards[:-1])>=self.minimum_total:
-            raise ValueError('Mana-value scanning continued after reaching its printed total')
+        if not isinstance(self.cards, tuple) or any(not isinstance(card, ExiledCardManaValue) for card in self.cards):
+            raise ValueError("Total mana-value scan requires ordered actual exile results")
+        # The session owns typed card identities and the record schema. Only immutable scalar
+        # facts cross PyO3. Derived values are deliberately excluded from the wire format.
+        facts = [(card.identity.object_id, card.mana_value) for card in self.cards]
+        summary = native_mana_value_scan_summary(self.minimum_total, self.schema_version, facts)
+        object.__setattr__(self, "_summary", summary)
 
     @property
-    def total(self):return sum(c.mana_value for c in self.cards)
+    def total(self):
+        return self._summary[0]
 
     @property
-    def complete(self):return self.total>=self.minimum_total
+    def complete(self):
+        return self._summary[1]
 
     def append(self,identity,mana_value):
         if self.complete:raise ValueError('A completed mana-value scan cannot consume another card')

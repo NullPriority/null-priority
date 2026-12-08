@@ -3,6 +3,7 @@ from .fixed_hand_putback_templates import fixed_draw_hand_putback_template
 from .hand_library_redraw_templates import hand_library_redraw_template
 from ..random_discard import random_discard_effect_template
 from .counter_resolution_effect_templates import counter_resolution_effect_template
+from ..rules.targeted_greatest_mana_sacrifice import template as targeted_greatest_mana_template
 from .public_quantity_mana_effects import public_quantity_mana_effect_template
 from .fixed_resolution_mana import fixed_resolution_mana_effect_template
 from .extra_turn_templates import fixed_extra_turn_effect_template
@@ -315,13 +316,28 @@ def _source_context_resolution_template(
     text: str, *, card_name: str, source_is_permanent: bool | None,
     source_card_types: Sequence[str],
 ) -> CompiledEffectTemplate | None:
+    from .exile_distributed_copy import exile_distributed_copy_template
+
+    if source_is_permanent is False and (distributed_copy := exile_distributed_copy_template(text)):
+        return distributed_copy
+    if source_is_permanent:
+        from ..rules.opponent_damage_target import opponent_damage_target_template
+
+        opposing_damage = opponent_damage_target_template(
+            text, card_name=card_name, source_is_permanent=source_is_permanent,
+        )
+        if opposing_damage is not None:
+            return opposing_damage
     forced = _forced_block_status_template(text)
     if forced is not None:
         return forced
+    from .coin_stack_control import coin_stack_control_template
+
     stack_change = (
         _single_stack_target_change_template(text, source_is_permanent=source_is_permanent)
         or _stack_target_change_mana_value_loss_template(text, source_is_permanent=source_is_permanent)
         or _optional_stack_target_change_template(text, source_is_permanent=source_is_permanent)
+        or coin_stack_control_template(text, source_is_permanent=source_is_permanent)
         or _stack_spell_control_template(text, source_is_permanent=source_is_permanent)
         or _stack_target_change_payment_template(text, source_is_permanent=source_is_permanent)
         or stack_spell_exile_template(text, source_is_permanent=source_is_permanent)
@@ -345,6 +361,10 @@ def _source_context_resolution_template(
         return action_prohibition
     goad = fixed_goad_effect_template(text)
     if goad is not None:return goad
+    from ..rules.attachment_reassignment import attachment_reassignment_template
+
+    if reassignment := attachment_reassignment_template(text):
+        return reassignment
     connive = fixed_connive_effect_template(text, source_name=card_name, source_is_permanent=source_is_permanent)
     if connive is not None:return connive
     endure = fixed_endure_effect_template(text, source_name=card_name, source_is_permanent=source_is_permanent)
@@ -379,6 +399,12 @@ def _source_context_resolution_template(
     collection = private_hand_collection_template(text)
     if collection is not None:
         return collection
+    from ..rules.squirrel_token_copy import template as squirrel_token_copy_template
+
+    if squirrel_copy := squirrel_token_copy_template(text):
+        return squirrel_copy
+    from ..rules.hand_graveyard_land_entry import template as hand_graveyard_land_template
+    if hand_graveyard_entry := hand_graveyard_land_template(text):return hand_graveyard_entry
     hand_entry=(fixed_attacking_card_entry_template(text) or fixed_private_hand_entry_followup_template(text)
         or fixed_draw_then_hand_entry_template(text))
     if hand_entry is not None:return hand_entry
@@ -428,6 +454,10 @@ def _source_context_resolution_template(
 
 
 def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate | None:
+    from .ring_templates import fixed_ring_legendary_color_search_template
+
+    if ring_search := fixed_ring_legendary_color_search_template(text):
+        return ring_search
     from .crew_nodes import targeted_vehicle_animation_template
 
     if vehicle_animation := targeted_vehicle_animation_template(text):
@@ -755,6 +785,51 @@ def _source_reference_resolution_template(text, *, card_name, source_is_permanen
     )
 
 
+def _referenced_resolution_template(text, *, card_name, source_is_permanent, source_card_types,
+                                    source_attachment_relation):
+    from ..rules.announced_damage_draw import template as announced_damage_draw_template
+    from ..rules.attacker_cadet import activation_template as cadet_haste_template
+    from ..rules.damage_discard_sacrifice import template as damage_discard_sacrifice_template
+    from ..rules.dragon_attack_hand_entry import template as dragon_attack_hand_entry_template
+    from ..rules.mixed_owner_library_choice import template as mixed_owner_library_template
+    from ..rules.player_graveyard_selected_shuffle import template as player_graveyard_shuffle_template
+    from ..rules.narset_discard_reflexive import template as narset_discard_template
+    from ..rules.narset_loyalty_mana import template as narset_plus_template
+    from ..rules.opponent_block_control import template as opponent_block_control_template
+    from ..rules.optional_hand_plot import template as optional_hand_plot_template
+    from ..rules.optional_saga_death_returns import template as optional_saga_return_template
+    from ..rules.pirate_damage_control import template as pirate_damage_control_template
+    from ..rules.player_turn_life_repeat import template as player_turn_life_template
+    from ..rules.saga_treasure_sacrifice import template as saga_treasure_sacrifice_template
+    from ..rules.shrine_reveal_entry import template as shrine_reveal_entry_template
+    from ..rules.ultimatum_search import template as ultimatum_search_template
+    from .mythos_keep_types import mythos_template
+
+    referenced = (cadet_haste_template(text)
+                  or (source_is_permanent is False and announced_damage_draw_template(text))
+                  or (source_is_permanent and damage_discard_sacrifice_template(text, source_name=card_name))
+                  or mixed_owner_library_template(text)
+                  or pirate_damage_control_template(text) or player_turn_life_template(text)
+                  or shrine_reveal_entry_template(text) or saga_treasure_sacrifice_template(text)
+                  or optional_hand_plot_template(text) or dragon_attack_hand_entry_template(text)
+                  or optional_saga_return_template(text)
+                  or player_graveyard_shuffle_template(text)
+                  or opponent_block_control_template(text) or mythos_template(text) or narset_plus_template(text)
+                  or narset_discard_template(text) or ultimatum_search_template(text)
+                  or targeted_greatest_mana_template(text) or _budgeted_hand_graveyard_cast(text)
+                  or owner_library_position_template(text) or _source_reference_resolution_template(
+                      text, card_name=card_name, source_is_permanent=source_is_permanent,
+                      attachment=source_attachment_relation))
+    if referenced is not None:
+        return referenced
+    from .scoped_target_colors import scoped_target_color_template
+
+    return scoped_target_color_template(text, compile_leaf=lambda clause: typed_resolution_effect_template(
+        clause, card_name=card_name, source_is_permanent=source_is_permanent, source_card_types=source_card_types,
+        source_attachment_relation=source_attachment_relation,
+    ))
+
+
 def typed_resolution_effect_template(
     text: str,
     *,
@@ -764,15 +839,12 @@ def typed_resolution_effect_template(
     source_attachment_relation: AttachmentReferenceKind | None = None,
 ) -> CompiledEffectTemplate | None:
     """Lower closed typed resolution-effect families."""
-    referenced = _budgeted_hand_graveyard_cast(text) or owner_library_position_template(text) or _source_reference_resolution_template(
-        text, card_name=card_name, source_is_permanent=source_is_permanent, attachment=source_attachment_relation)
+    referenced = _referenced_resolution_template(
+        text, card_name=card_name, source_is_permanent=source_is_permanent, source_card_types=source_card_types,
+        source_attachment_relation=source_attachment_relation,
+    )
     if referenced is not None:
         return referenced
-    from .scoped_target_colors import scoped_target_color_template
-    color=scoped_target_color_template(text,compile_leaf=lambda clause:typed_resolution_effect_template(clause,
-        card_name=card_name,source_is_permanent=source_is_permanent,source_card_types=source_card_types,
-        source_attachment_relation=source_attachment_relation))
-    if color is not None:return color
     suspect = suspect_effect_template(text, source_is_permanent=source_is_permanent, source_attachment_relation=source_attachment_relation)
     if suspect is not None:
         return suspect

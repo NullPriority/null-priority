@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 import difflib
 import hashlib
 import json
 import sqlite3
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
 from typing import Any, Mapping, Iterable, Iterator, Sequence
 
 from .characteristic_read_frames import characteristic_card_row_cache
+from .native_rules import native as _native
 from .util import iter_jsonl, normalize_card_name, stable_json, truncate
 
 SCHEMA_VERSION = 2
@@ -55,6 +59,8 @@ class PrintedCardFace:
     colors: tuple[str, ...]
     index: int
     count: int
+    layout: str = "normal"
+    related: tuple[PrintedCardFace, ...] = ()
 
     @classmethod
     def from_view(cls, fields: dict[str, Any]) -> PrintedCardFace:
@@ -62,6 +68,8 @@ class PrintedCardFace:
             fields["name"], fields["mana_cost"], fields["type_line"], fields["oracle_text"],
             fields["power"], fields["toughness"], fields["loyalty"], fields["defense"],
             tuple(fields["colors"]), fields["index"], fields["count"],
+            fields.get("layout", "normal"),
+            tuple(cls.from_view(other) for other in fields.get("related_faces", ())),
         )
 
 
@@ -550,6 +558,93 @@ def build_card_database(
     }
 
 
+@dataclass(slots=True)
+class _CatalogRead:
+    row: sqlite3.Row
+    fields: dict[str, Any] | None = None
+    prepared_record: Any = None
+    program_source: _CatalogProgramSource | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _CatalogProgramSource:
+    oracle_id: str
+    name: str
+    layout: str
+    oracle_text: str
+    oracle_hash: str
+
+
+@dataclass(slots=True)
+class _CatalogReadEpoch:
+    database: CardDatabase
+    connection: sqlite3.Connection
+    changes: int
+    rows: dict[str, _CatalogRead] = field(default_factory=dict)
+    rulings: dict[tuple[Any, str], str] = field(default_factory=dict)
+    invalidated: bool = False
+    transaction_ended: bool = False
+    battlefield_loaded: bool = False
+
+
+def _frame_oracle_row_key(connection: sqlite3.Connection, oracle_id: str) -> tuple:
+    return (connection, connection.total_changes, oracle_id)
+
+
+_CATALOG_READ_EPOCH: ContextVar[_CatalogReadEpoch | None] = ContextVar(
+    "quorune_catalog_read_epoch", default=None,
+)
+
+
+def catalog_read_epoch(database: CardDatabase, connection: sqlite3.Connection | None = None) -> _CatalogReadEpoch | None:
+    epoch = _CATALOG_READ_EPOCH.get()
+    if epoch is None or epoch.database is not database:
+        return None
+    connection = database.connection if connection is None else connection
+    if epoch.connection is connection:
+        if not connection.in_transaction:
+            epoch.transaction_ended = True
+        elif (not epoch.invalidated and connection.row_factory is sqlite3.Row
+                and connection.total_changes == epoch.changes):
+            return epoch
+    # A later BEGIN or restored row factory cannot revive a lease after an
+    # observed break. A caller's replacement transaction remains caller-owned.
+    epoch.invalidated = True
+    return None
+
+
+@contextmanager
+def pinned_catalog_reads(database: CardDatabase | None) -> Iterator[None]:
+    """Hold a read-only SQLite snapshot for one authoritative action."""
+    if type(database) is not CardDatabase or _native is None:
+        yield
+        return
+    connection = database.connection
+    if (type(connection) is not sqlite3.Connection or connection.in_transaction
+            or connection.row_factory is not sqlite3.Row):
+        # A nested read can already use the current epoch, but never owns an
+        # existing transaction or the connection's caller-selected row factory.
+        yield
+        return
+    query_only = bool(connection.execute("PRAGMA query_only").fetchone()[0])
+    if not query_only:
+        connection.execute("PRAGMA query_only = ON")
+    try:
+        connection.execute("BEGIN")
+        epoch = _CatalogReadEpoch(database, connection, connection.total_changes)
+        token = _CATALOG_READ_EPOCH.set(epoch)
+        try:
+            yield
+        finally:
+            _CATALOG_READ_EPOCH.reset(token)
+            if (not epoch.transaction_ended and getattr(database._thread_local, "connection", None) is connection
+                    and connection.in_transaction):
+                connection.execute("ROLLBACK")
+    finally:
+        if not query_only and getattr(database._thread_local, "connection", None) is connection:
+            connection.execute("PRAGMA query_only = OFF")
+
+
 class CardDatabase:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -573,6 +668,18 @@ class CardDatabase:
             self._thread_local.connection = connection
         return connection
 
+    def pinned_reads(self):
+        """Provide the adapter-owned snapshot to a scoped catalog reader."""
+        return pinned_catalog_reads(self)
+
+    def _unpinned_rulings_cache_key(self, read, oracle_id: str) -> tuple | None:
+        connection = self.connection
+        if connection.in_transaction or connection.row_factory is not sqlite3.Row:
+            return None
+        # Check outside commits and local writes before reusing a ruling digest.
+        version = connection.execute("PRAGMA data_version").fetchone()[0]
+        return connection, connection.total_changes, version, read, oracle_id
+
     def close(self) -> None:
         with self._connections_lock:
             connections = tuple(self._connections)
@@ -594,8 +701,9 @@ class CardDatabase:
         }
 
     @staticmethod
-    def _row_to_card(row: sqlite3.Row) -> CardRecord:
-        return CardRecord(
+    def _row_to_card(row: sqlite3.Row, *, prepare_fields: bool = False) -> CardRecord | dict[str, Any]:
+        build = dict if prepare_fields else CardRecord
+        return build(
             oracle_id=str(row["oracle_id"]),
             name=str(row["name"]),
             mana_cost=str(row["mana_cost"]),
@@ -617,14 +725,19 @@ class CardDatabase:
             raw=dict(json.loads(row["raw_json"])),
         )
 
-    def _oracle_row(self, oracle_id: str) -> sqlite3.Row:
-        connection = self.connection
-        rows = characteristic_card_row_cache(self) if type(oracle_id) is str else None
-        if rows is not None and (connection.in_transaction or connection.row_factory is not sqlite3.Row):
-            rows = None
-        # The connection identity and change count exclude records from replaced
-        # handles and writes. Open transactions always use the ordinary lookup.
-        key = (connection, connection.total_changes, oracle_id) if rows is not None else None
+    def _oracle_row(self, oracle_id: str, *, _lease: _CatalogReadEpoch | None = None) -> sqlite3.Row | _CatalogRead:
+        connection = self.connection if _lease is None else _lease.connection
+        rows = None if _lease is None else _lease.rows
+        key = oracle_id
+        if _lease is None and type(oracle_id) is str:
+            epoch = catalog_read_epoch(self, connection)
+            if epoch is not None:
+                rows = epoch.rows
+            elif not connection.in_transaction and connection.row_factory is sqlite3.Row:
+                rows = characteristic_card_row_cache(self)
+                # Ordinary read frames still exclude obsolete handles and writes.
+                if rows is not None:
+                    key = _frame_oracle_row_key(connection, oracle_id)
         row = rows.get(key) if rows is not None else None
         if row is None:
             row = connection.execute(
@@ -633,15 +746,90 @@ class CardDatabase:
             if row is None:
                 raise KeyError(f"Unknown oracle_id: {oracle_id}")
             if rows is not None:
-                rows[key] = row
+                row = rows[key] = _CatalogRead(row)
         return row
+
+    def prepare_battlefield_rows(self, cards, card_type) -> None:
+        """Warm raw printing rows under the existing catalog read lease."""
+        collect = getattr(_native, "uncached_battlefield_catalog_ids", None)
+        if (collect is None or type(self) is not CardDatabase or type(cards) is not dict
+                or card_type.__getattribute__ is not object.__getattribute__
+                or CardDatabase._oracle_row is not _STOCK_CATALOG_ROW
+                or CardDatabase._oracle_row.__code__ is not _STOCK_CATALOG_ROW_CODE
+                or "_oracle_row" in self.__dict__):
+            return
+        epoch = catalog_read_epoch(self)
+        if epoch is None or epoch.battlefield_loaded:
+            return
+        epoch.battlefield_loaded = True
+        missing = collect(cards, card_type, epoch.rows)
+        if len(missing) < 4:
+            return
+        placeholders = ", ".join("?" for _ in missing)
+        rows = epoch.connection.execute(
+            f"SELECT * FROM cards WHERE oracle_id IN ({placeholders})", missing,
+        )
+        for row in rows:
+            epoch.rows[row["oracle_id"]] = _CatalogRead(row)
 
     def require_oracle_id(self, oracle_id: str) -> None:
         """Raise KeyError if the pinned card row does not exist."""
         self._oracle_row(oracle_id)
 
     def by_oracle_id(self, oracle_id: str) -> CardRecord:
-        return self._row_to_card(self._oracle_row(oracle_id))
+        row = self._oracle_row(oracle_id)
+        if not isinstance(row, _CatalogRead):
+            return self._row_to_card(row)
+        if _native is None or type(self) is not CardDatabase or "_row_to_card" in self.__dict__:
+            return self._row_to_card(row.row)
+        fields = self._catalog_row_fields(row)
+        if row.prepared_record is None and (prepare := getattr(_native, "prepare_catalog_record", None)) is not None:
+            row.prepared_record = prepare(fields)
+        if row.prepared_record is not None:
+            return row.prepared_record.materialize(CardRecord, deepcopy)
+        return _native.materialize_catalog_record(fields, CardRecord, deepcopy)
+
+    def _catalog_row_fields(self, row: _CatalogRead) -> dict[str, Any]:
+        if row.fields is None:
+            row.fields = self._row_to_card(row.row, prepare_fields=True)
+        return row.fields
+
+    def _catalog_program_source(self, oracle_id: str) -> _CatalogProgramSource | None:
+        """Read the source validation uses from an already owned catalog row."""
+        if (_native is None or type(self) is not CardDatabase or type(oracle_id) is not str
+                or CardRecord is not _STOCK_CARD_RECORD):
+            return None
+        for name, reader, code in _STOCK_CATALOG_PROGRAM_READERS:
+            current = getattr(CardDatabase, name)
+            if name in self.__dict__ or current is not reader or current.__code__ is not code:
+                return None
+        lease = catalog_read_epoch(self)
+        if lease is None:
+            rows = characteristic_card_row_cache(self, create=False)
+            if (rows is None or CardDatabase.connection is not _STOCK_CATALOG_CONNECTION
+                    or CardDatabase.connection.fget.__code__ is not _STOCK_CATALOG_CONNECTION_CODE):
+                return None
+            connection = self.connection
+            if (type(connection) is not sqlite3.Connection or connection.in_transaction
+                    or connection.row_factory is not sqlite3.Row):
+                return None
+            # Reuse only decoded frame rows. A first read or an invalidated row
+            # still goes through the normal record reader and its error path.
+            row = rows.get(_frame_oracle_row_key(connection, oracle_id))
+            if type(row) is not _CatalogRead or row.fields is None:
+                return None
+        else:
+            row = self._oracle_row(oracle_id, _lease=lease)
+        if row.program_source is None:
+            # Decode all columns once as for a full record. Narrow reads must
+            # still see a malformed row without exposing its nested containers.
+            fields = self._catalog_row_fields(row)
+            oracle_text = fields["oracle_text"]
+            row.program_source = _CatalogProgramSource(
+                fields["oracle_id"], fields["name"], fields["layout"], oracle_text,
+                hashlib.sha256(oracle_text.encode("utf-8")).hexdigest(),
+            )
+        return row.program_source
 
     def image_uris(self, oracle_id_or_prefix: str) -> tuple[dict[str, Any], ...]:
         """Return Scryfall CDN image references captured by the bulk import.
@@ -990,3 +1178,15 @@ class CardDatabase:
             "keywords": list(card.keywords),
             "produced_mana": list(card.produced_mana),
         }
+
+
+_STOCK_CARD_RECORD = CardRecord
+_STOCK_CATALOG_ROW = CardDatabase._oracle_row
+_STOCK_CATALOG_ROW_CODE = _STOCK_CATALOG_ROW.__code__
+_STOCK_CATALOG_CONNECTION = CardDatabase.connection
+_STOCK_CATALOG_CONNECTION_CODE = CardDatabase.connection.fget.__code__
+_STOCK_CATALOG_PROGRAM_READERS = tuple(
+    (name, reader, reader.__code__)
+    for name in ("by_oracle_id", "_oracle_row", "_row_to_card", "_catalog_row_fields", "rulings")
+    for reader in (getattr(CardDatabase, name),)
+)

@@ -1,0 +1,17 @@
+[package]
+name = "null-priority-pyo3-poc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[lib]
+name = "_priority_handoff_poc"
+crate-type = ["cdylib"]
+
+[dependencies]
+null-priority-game-api = { path = ".." }
+pyo3 = { version = "=0.27.2", features = ["extension-module"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["arbitrary_precision", "raw_value"] }
+tempfile = "=3.27.0"

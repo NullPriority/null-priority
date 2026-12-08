@@ -13,6 +13,8 @@ from .turn_history_model import (
 )
 
 PUBLIC_HISTORY_QUERY_CAPABILITY='condition.history.fixed_public_query'
+OTHER_HUMAN_ENTRY_CAPABILITY = "condition.history.other_controlled_human_entry"
+OTHER_HUMAN_ENTRY_QUERY_VERSION = 13
 COUNTER_PLACEMENT_HISTORY_CAPABILITY = "condition.history.plus_one_counter_placement"
 COUNTER_PLACEMENT_HISTORY_QUERY_VERSION = 7
 SOURCE_COUNTER_RECEIPT_CAPABILITY = "condition.history.source_counter_receipt"
@@ -67,7 +69,7 @@ class PublicHistoryQuerySpec:
             NONTOKEN_CREATURE_ENTRY_QUERY_VERSION, OPPONENT_EVENT_THRESHOLD_QUERY_VERSION,
             CREATURE_COUNTER_PLACEMENT_QUERY_VERSION,
             OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION,
-            ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION,
+            ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION, 13,
         }:
             raise ValueError("Unsupported public history query version")
         relations = ({"graveyard_owner"} if self.schema_version == OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION
@@ -134,6 +136,11 @@ class PublicHistoryQuerySpec:
                 raise ValueError("Death queries require a Boolean token predicate")
         elif self.schema_version == NONTOKEN_CREATURE_ENTRY_QUERY_VERSION:
             _validate_nontoken_creature_entry_query(self)
+        elif self.schema_version == OTHER_HUMAN_ENTRY_QUERY_VERSION:
+            if (self.event!='permanent_entered' or self.relation!='controller' or self.creature_subtype!='human'
+                or self.exclude_source is not True or self.token is not None or self.types_all or self.types_any
+                or self.excluded_types or self.reduction!='count'):
+                raise ValueError('Human-entry history requires its exact controlled other-object scope')
         elif self.creature_subtype is not None or self.token is not None:
             raise ValueError("Only permanent death queries can filter subtype or token status")
         if type(self.exclude_source) is not bool:
@@ -167,7 +174,7 @@ class PublicHistoryQuerySpec:
         if self.schema_version == 6 and (self.event, self.relation, self.reduction) != (
                 "player_lost_life", "opponents", "sum_amount"):
             raise ValueError("Version six requires the original opponents’ committed life loss")
-        if self.exclude_source and self.schema_version != 4:
+        if self.exclude_source and self.schema_version not in (4,13):
             raise ValueError("Source exclusion requires version-four history")
         placement_query = self.event == PLUS_ONE_COUNTERS_PLACED_EVENT
         receipt_query = self.event == PERMANENT_COUNTER_RECEIVED_EVENT
@@ -199,6 +206,7 @@ class PublicHistoryQuerySpec:
             **({'origin':self.origin} if self.schema_version==2 else {}),
             **({"creature_subtype": self.creature_subtype, "token": self.token} if self.event == "permanent_died" else {}),
             **({"token": self.token} if self.schema_version == NONTOKEN_CREATURE_ENTRY_QUERY_VERSION else {}),
+            **({"creature_subtype": self.creature_subtype} if self.schema_version == 13 else {}),
             **({"exclude_source": True} if self.exclude_source else {}),
             **({"artifact_subtype": self.artifact_subtype} if self.artifact_subtype is not None else {}),
             **({'excluded_name':self.excluded_name,'excluded_subtype':self.excluded_subtype} if self.schema_version==5 else {}),
@@ -223,6 +231,8 @@ class PublicHistoryQuerySpec:
             fields.update(('creature_subtype','token','excluded_name','excluded_subtype'))
         elif version == NONTOKEN_CREATURE_ENTRY_QUERY_VERSION:
             fields.add("token")
+        elif version == 13:
+            fields.update(("creature_subtype","exclude_source"))
         elif version in (COUNTER_PLACEMENT_HISTORY_QUERY_VERSION, SOURCE_COUNTER_RECEIPT_QUERY_VERSION):
             fields.add("source_only")
         elif version == ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION:
@@ -239,6 +249,7 @@ class PublicHistoryQuerySpec:
     @property
     def capability_dependencies(self):
         return (PUBLIC_HISTORY_QUERY_CAPABILITY,
+            *((OTHER_HUMAN_ENTRY_CAPABILITY,) if self.schema_version == OTHER_HUMAN_ENTRY_QUERY_VERSION else ()),
             *((OPPONENT_EVENT_THRESHOLD_CAPABILITY,) if self.is_opponent_threshold_query else ()),
             *((NONTOKEN_CREATURE_ENTRY_HISTORY_CAPABILITY,) if self.schema_version == NONTOKEN_CREATURE_ENTRY_QUERY_VERSION else ()),
             *((COUNTER_PLACEMENT_HISTORY_CAPABILITY,) if self.event == PLUS_ONE_COUNTERS_PLACED_EVENT else ()),
@@ -347,10 +358,24 @@ def _matching_own_graveyard_creature_deaths(history, controller):
     return tuple(event for event in deaths if event.token is False)
 
 
+def _matching_other_human_entries(history, controller, source):
+    from _quorune_rules_native import native_other_human_entry_indices
+
+    if history.entry_creature_subtype_history_version != 1 or type(source) is not str or not source:
+        return None
+    entries = tuple(event for event in history.events if event.kind == "permanent_entered")
+    if any(event.creature_subtypes is None for event in entries):
+        return None
+    rows = [(event.actor, event.object_incarnation, list(event.creature_subtypes)) for event in entries]
+    return tuple(entries[index] for index in native_other_human_entry_indices(controller, source, rows))
+
+
 def matching_public_history_events(state,controller,spec,*,source_incarnation=None):
     """Return sealed matching occurrences, or unavailable history."""
     history=getattr(state,'turn_history',None)
     if history is None or history.schema_version!=1 or history.turn_sequence!=state.turn_sequence:return None
+    if spec.schema_version == OTHER_HUMAN_ENTRY_QUERY_VERSION:
+        return _matching_other_human_entries(history, controller, source_incarnation)
     if spec.event == DRAWN_HAND_CARD_EVENT and history.draw_identity_history_version != 1:
         return None
     if spec.schema_version == NONTOKEN_CREATURE_ENTRY_QUERY_VERSION and not _entry_token_history_is_complete(history):

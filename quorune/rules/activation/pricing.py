@@ -20,6 +20,13 @@ _ORDER_CHOICES = {LOWEST_COST: 'minimum_first', MINIMUM_COST: 'unrestricted_firs
 
 def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
     value = ability.announced_x_minimum if response is None else chosen_activation_x(ability, response)
+    from ..activation_counter_cost import announced_named_counter_cost, named_counter_x
+
+    if (counter_cost := announced_named_counter_cost(ability)) is not None:
+        try:
+            named_counter_x(source, counter_cost, value)
+        except ValueError as exc:
+            raise ActivationProposalError(str(exc), status="unpayable", reason="named_counter_x_unpayable") from exc
     if ability.announced_energy_reanimation and value > host.state.players[seat].energy:
         raise ActivationProposalError(
             "The activating player cannot pay the announced energy",
@@ -34,9 +41,11 @@ def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
     base = base_activation_requirements(ability, announced_x=value or 0)
     coefficient = ability.generic_reduction_per_legendary_creature
     reduction = coefficient * max(0, host._legendary_creatures_controlled(seat)) if coefficient else 0
+    legendary = ()
+    if type(reduction) is not int or reduction != 0:
+        legendary = (ActivationManaReduction(FrozenMap({'GENERIC': reduction})),)
     prices = activation_cost_prices(base, modifiers,
-        own_reductions=(ActivationManaReduction(FrozenMap({'GENERIC': reduction})),
-            *ability_local_mana_reductions(host, seat, source, ability)))
+        own_reductions=(*legendary, *ability_local_mana_reductions(host, seat, source, ability)))
     from ..chosen_color_draw_price import priced_in_chosen_color
 
     return priced_in_chosen_color(host, source, ability, prices), value, modifiers
@@ -123,6 +132,8 @@ def _ordinary_witness_price_is_payable(host, seat, source, ability, requirements
         str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
         activation_id=ability.ability_id, payer=seat,
     )
+    from ..class_level_restricted_mana import class_level_context
+    context=class_level_context(host,source,ability,context)
     return host._cost_is_affordable(seat, requirements,
         exclude_sources={source.object_id} if ability.tap_source else set(),
         spend_context=draw_spend_context(host, source, ability, context))

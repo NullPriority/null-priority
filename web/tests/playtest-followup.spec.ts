@@ -1,6 +1,165 @@
 import { expect, test } from "@playwright/test";
 import { boardCard, castOffer, clickMove, driveTo, evidence, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest";
 
+async function mountFollowupSurface(page: import("@playwright/test").Page, mode: string) {
+  await page.goto("/");
+  await page.evaluate(async (surface) => {
+    const fixture = "/tests/support/playtest-surface.tsx";
+    (await import(fixture)).mountPlaytestSurface(surface);
+  }, mode);
+}
+
+test("@browser-rules Pass turn stays selected through Resolve stack and a required choice", async ({ page }) => {
+  await mountFollowupSurface(page, "stack-stop");
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  const passes = page.getByLabel("Automatic passes");
+  const next = page.getByRole("button", { name: "Next window" });
+  await expect(passes).toHaveText("1");
+  await next.click();
+  const actions = page.getByRole("group", { name: "Priority controls" });
+  await expect(actions.locator('button[data-testid="action-pass"] + button')).toHaveText("First main");
+  await expect(actions.getByRole("button", { name: "Resolve", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pass turn anyway" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Resolve stack", exact: true }).click();
+  await expect(passes).toHaveText("2");
+  await expect(page.getByRole("button", { name: "Cancel pass turn" })).toHaveAttribute("aria-pressed", "true");
+  await next.click();
+  await expect(passes).toHaveText("2");
+  await expect(page.getByRole("button", { name: "Cancel pass turn" })).toHaveAttribute("aria-pressed", "true");
+  await next.click();
+  await expect(passes).toHaveText("3");
+});
+
+test("@browser-rules own fetch yields through mana offers and preserves real responses", async ({ page }) => {
+  await mountFollowupSurface(page, "fetch-auto-pass");
+  const passes = page.getByLabel("Automatic passes");
+  await expect(passes).toHaveText("0");
+  await page.getByRole("button", { name: "Opponent fetch" }).click();
+  await page.getByRole("button", { name: "Remove spell response" }).click();
+  await expect(passes).toHaveText("0");
+  await mountFollowupSurface(page, "fetch-auto-pass");
+  await page.getByRole("button", { name: "Remove spell response" }).click();
+  await expect(passes).toHaveText("1");
+});
+
+async function routePlaytestCardArt(page: import("@playwright/test").Page) {
+  await page.route("**/api/v1/cards/*/image?**", (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="672" height="936"><rect width="672" height="936" fill="green"/></svg>',
+  }));
+}
+
+test("@browser-rules search uses large images and fits complete cards in the expanded window", async ({ page }) => {
+  await routePlaytestCardArt(page);
+  await page.setViewportSize({ width: 1420, height: 780 });
+  await mountFollowupSurface(page, "search-layout");
+  const choice = page.getByTestId("contextual-decision");
+  if (await choice.getByRole("button", { name: "Expand choice" }).isVisible()) {
+    await choice.getByRole("button", { name: "Expand choice" }).click();
+  }
+  const dialog = page.getByTestId("adaptive-decision").getByRole("dialog");
+  const track = dialog.locator(".card-choice-options");
+  for (const viewport of [{ width: 1420, height: 780 }, { width: 445, height: 480 }]) {
+    await page.setViewportSize(viewport);
+    await expect(track.locator("img").first()).toHaveAttribute("src", /size=large/);
+    await expect.poll(() => track.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return [...element.children].every((child) => {
+        const card = child.getBoundingClientRect();
+        return card.bottom <= bounds.bottom + 1 && card.right <= bounds.right + 1 && card.height > 0;
+      });
+    })).toBe(true);
+    await expect(dialog.getByRole("button", { name: "Find no land" })).toBeInViewport();
+  }
+});
+
+test("@browser-rules library filters combine, sort by mana value, and keep a selected card", async ({ page }) => {
+  await routePlaytestCardArt(page);
+  await page.setViewportSize({ width: 1420, height: 900 });
+  await mountFollowupSurface(page, "search-layout");
+  const choice = page.getByTestId("contextual-decision");
+  const expand = choice.getByRole("button", { name: "Expand choice" });
+  if (await expand.isVisible()) await expand.click();
+  await choice.getByRole("combobox", { name: "Color", exact: true }).selectOption("U");
+  await choice.getByRole("combobox", { name: "Card type", exact: true }).selectOption("Instant");
+  await choice.getByRole("combobox", { name: "Sort order", exact: true }).selectOption("mana-high");
+  const results = choice.getByRole("group", { name: "Search results" }).locator(".card-choice-button");
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toHaveAccessibleName(/Blue answer/);
+  await results.last().click();
+  await expect(results.last()).toHaveAttribute("aria-pressed", "true");
+  await choice.getByRole("combobox", { name: "Mana value", exact: true }).selectOption("4");
+  await expect(results).toHaveCount(1);
+  await expect(choice.getByText("1 selected · choose 0–1", { exact: true })).toBeVisible();
+  await choice.getByRole("combobox", { name: "Mana value", exact: true }).selectOption("");
+  await expect(results.last()).toHaveAttribute("aria-pressed", "true");
+});
+
+test("@browser-rules lore count appears below battlefield art", async ({ page }) => {
+  await mountFollowupSurface(page, "board");
+  const saga = page.locator(".battlefield-card").filter({ hasText: "Saga with lore" });
+  const badge = saga.locator(".battlefield-lore-badge");
+  await expect(badge).toHaveText("2");
+  await expect(badge).toHaveAttribute("title", "2 lore counters");
+  await expect(saga.locator(".battlefield-card-art")).not.toContainText("Lore");
+  const [art, count] = await Promise.all([saga.locator(".battlefield-card-art").boundingBox(), badge.boundingBox()]);
+  expect(count!.y).toBeGreaterThanOrEqual(art!.y + art!.height - 1);
+});
+
+test("@browser-rules The One Ring shows its burden counters while tapped", async ({ page }) => {
+  await mountFollowupSurface(page, "board");
+  const ring = page.locator(".battlefield-card").filter({ hasText: "The One Ring" });
+  await expect(ring).toHaveClass(/tapped/);
+  const burden = ring.locator(".battlefield-burden-badge");
+  await expect(burden).toBeVisible();
+  await expect(burden).toHaveText(/Burden\s*2/);
+  await expect(burden).toHaveAttribute("title", "2 burden counters");
+});
+
+test("@browser-rules a committed commander cast releases a canceled Pass turn hold", async ({ page }) => {
+  await mountFollowupSurface(page, "commander-hold");
+  const passes = page.getByLabel("Automatic passes");
+  await expect(passes).toHaveText("1");
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel pass turn", exact: true }).click();
+  await expect(page.getByText("Priority held · Pass turn canceled")).toBeVisible();
+  await page.getByRole("button", { name: "Next window" }).click();
+  await expect(passes).toHaveText("1");
+  await page.getByRole("button", { name: "Confirm cast receipt" }).click();
+  await expect(passes).toHaveText("2");
+});
+
+test("@browser-rules private library look shows the card and removes the hover after shuffle", async ({ page }) => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "image") reads.push(new URL(request.url()).pathname);
+  });
+  await routePlaytestCardArt(page);
+  await mountFollowupSurface(page, "private-library");
+  await expect(page.getByRole("group", { name: "Privately viewed library cards" })).toContainText("Privately known land");
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
+  const library = page.getByRole("button", { name: "Library 38" });
+  await library.hover();
+  const hover = page.getByTestId("zone-peek");
+  await expect(hover).toContainText("Privately known land");
+  await expect(hover.locator("img")).toHaveAttribute("src", /size=large/);
+  await page.getByRole("button", { name: "Shuffle library" }).click();
+  await library.hover();
+  await expect(hover).toHaveCount(0);
+  await expect(library).not.toContainText("Privately known land");
+  expect(reads).toContain("/api/v1/cards/01234567/image");
+  expect(reads).not.toContain("/api/v1/cards/87654321/image");
+});
+
+test("@browser-rules stack spells name their announced targets in plain text", async ({ page }) => {
+  await mountFollowupSurface(page, "stack-targets");
+  const note = page.getByTestId("stack-announced-targets");
+  await expect(note).toContainText("Targets:");
+  await expect(note).toContainText("Forest (Seat C’s battlefield, copy 2 of 2)");
+  await expect(note).toContainText("Seat B");
+  await expect(note.getByRole("button", { name: "Lower spell · Stack #2" })).toBeVisible();
+});
+
 for (const payLife of [true, false]) {
   test(`@browser-rules Arid Mesa previews eligible lands and ${payLife ? "pays for untapped" : "accepts tapped"} entry`, async ({ browser }, info) => {
     const decks = [
@@ -287,6 +446,8 @@ test("@browser-rules Polluted Delta offers private hover and focus previews with
     const expand = selection.getByRole("button", { name: /^(Expand choice|Return to table)$/ });
     for (const viewport of [{ width: 740, height: 432 }, { width: 420, height: 440 }]) {
       await owner.setViewportSize(viewport);
+      // Search results scroll inside the picker while its footer remains usable.
+      await island.scrollIntoViewIfNeeded();
       for (const control of [noLand, expand, island]) {
         await expect(control).toBeInViewport();
         await expect.poll(() => control.evaluate((el) => {

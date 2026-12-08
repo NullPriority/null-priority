@@ -436,7 +436,8 @@ class PublicHistoryQueryNativeTests(unittest.TestCase):
         game = self.session(60820093)
         bear = self.add(game.engine, "Grizzly Bears", zone="hand")
         tokens = self.add(game.engine, "Raise the Alarm", zone="hand")
-        game.state.turn_history.permanent_entry_token_history_version = None
+        game.state.turn_history = replace(game.state.turn_history,
+            permanent_entry_token_history_version=None, entry_creature_subtype_history_version=None)
         self.prepare(game, mana={"C": 2, "G": 1, "W": 1})
         self.checkpoint(game)
         for card in (bear, tokens):

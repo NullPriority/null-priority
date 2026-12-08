@@ -1,6 +1,7 @@
 """Collect resolved defender payments alongside ordinary declaration costs."""
 
 from collections.abc import Mapping
+from _quorune_rules_native import native_player_only_attack_tax
 
 from ..continuous_effect_model import Layer
 from ..continuous_effect_state import commit_continuous_effect
@@ -62,8 +63,12 @@ def protected_attack_payment_costs(host, *, kind, payer, domains, by_ref):
         if isinstance(effect, ResolvedProtectedAttackPayment)
         for attacker, options in sorted(domains.items())
         for option in options
-        if option == effect.expires_on_next_turn_of
-        or source_controls_planeswalker(host, by_ref.get(option), effect.expires_on_next_turn_of)
+        if native_player_only_attack_tax(
+            option == effect.expires_on_next_turn_of,
+            source_controls_planeswalker(host, by_ref.get(option), effect.expires_on_next_turn_of)
+            if option != effect.expires_on_next_turn_of and effect.cost.includes_planeswalkers else False,
+            effect.cost.includes_planeswalkers,
+        )
     )
 
 
@@ -123,7 +128,10 @@ def protected_attack_payment_runtime_dependencies(program):
     required = protected_attack_payment_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
-    if (not required or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+    cost = decode_protected_attack_payment(thaw_value(FrozenMap(program.effects[0]))) if required else None
+    entry = program.event == "permanent.enter.self" and cost is not None and cost.includes_planeswalkers
+    chapter = program.event in {"saga.chapter.2", "saga.chapter.3"} and cost is not None and not cost.includes_planeswalkers
+    if (not required or not (entry or chapter) or program.active_zone != "battlefield"
             or program.event_condition is not None or program.cost_schema is not None or program.handlers):
         raise ValueError("Protected attack payment requires its original untargeted source-entry result")
     return required

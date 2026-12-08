@@ -83,6 +83,17 @@ def _controller_end_step_hand_refill_result(binding, body):
 
 
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
+    from .combat_source_power_subtype import combat_source_power_subtype_result
+    from .first_main_named_copy import first_main_named_copy_result
+    from .scouring_swarm_branches import template as scouring_swarm_template
+
+    if result := scouring_swarm_template(binding, body, card_name=card_name, effect_template=effect_template):
+        return result, True
+    if named_copy := first_main_named_copy_result(binding, body, card_name=card_name):
+        return named_copy
+    if combat_subtype := combat_source_power_subtype_result(binding, body, card_name=card_name):
+        return combat_subtype
+
     from .aggregated_zone_event_bindings import artifact_arrival_damage_result
     from .attack_event_results import other_attack_draw_result
     from .crew_nodes import first_crew_copy_result
@@ -98,6 +109,10 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
             and binding.public_state_condition == cast_hand_refill.CONDITION
             and body.casefold() == "draw cards equal to the difference."):
         return (cast_hand_refill.TEMPLATE, (cast_hand_refill.EFFECT,), None, ("cr-121-drawing-a-card",)), True
+    from .life_gained_target_reanimation import life_gained_reanimation_trigger_result
+
+    if reanimation := life_gained_reanimation_trigger_result(binding, body):
+        return reanimation, True
     if refill := _controller_end_step_hand_refill_result(binding, body):
         return refill, True
     if damage := artifact_arrival_damage_result(binding, body):
@@ -496,10 +511,11 @@ def _bound_payment_result(binding, body, *, card_name, effect_template, source_c
             return settlement, False
         from .bounded_hand_cast_templates import (
             damaged_player_hand_cast_trigger_result, equipped_damage_hand_cast_trigger_result,
-            legendary_wizard_hand_cast_trigger_result,
+            legendary_wizard_hand_cast_trigger_result, own_combat_hand_cast_trigger_result,
         )
 
         hand_cast = (damaged_player_hand_cast_trigger_result(binding, body)
+                     or own_combat_hand_cast_trigger_result(binding, body)
                      or equipped_damage_hand_cast_trigger_result(binding, body)
                      or legendary_wizard_hand_cast_trigger_result(binding, body))
         if hand_cast is not None:
@@ -725,6 +741,18 @@ def _bound_battlefield_source_transition(binding, body, *, card_name):
     return None
 
 
+def _bound_step_blink_or_experience_result(binding, body):
+    if blink := _first_end_step_blink_result(binding, body):
+        return blink
+    from .experience_results import experience_graveyard_return_template, experience_scheduled_trigger_template
+
+    if experience_result := experience_scheduled_trigger_template(binding, body):
+        return experience_result, True
+    if experience_return := experience_graveyard_return_template(binding, body):
+        return experience_return, True
+    return None
+
+
 def binding_effect_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
     from ..rules.controlled_attachment_batch import controlled_attachment_set_trigger_result
 
@@ -775,12 +803,8 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
 
     if ordinal := magecraft_rummage_ordinal_template(binding,body,card_name=card_name):
         return ordinal, False
-    if blink := _first_end_step_blink_result(binding, body):
-        return blink
-    from .experience_results import experience_graveyard_return_template
-
-    if experience_return := experience_graveyard_return_template(binding, body):
-        return experience_return, True
+    if step_result := _bound_step_blink_or_experience_result(binding, body):
+        return step_result
     if _allow_optional:
         equipped_return = _equipped_life_and_optional_graveyard_return(
             binding, body, compile_effect=lambda text: effect_template(text, card_name=card_name),
@@ -863,7 +887,7 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
     if loss is not None:
         return loss, False
     from .event_player_target_results import event_player_target_result
-    defending_target=event_player_target_result(binding,body,compile_result=lambda text: binding_effect_template(
+    defending_target=event_player_target_result(binding,body,card_name=card_name,compile_result=lambda text: binding_effect_template(
         binding,text,card_name=card_name,effect_template=effect_template,_allow_payment=_allow_payment,
         source_counter_variants=source_counter_variants,_allow_optional=_allow_optional))
     if defending_target is not None:return defending_target
@@ -883,6 +907,10 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
         return result
     from .reflexive_payment_templates import binding_aware_reflexive_payment_template, bound_energy_attack_angel_result
 
+    from .entry_opponents_destroy_reflexive import entry_opponents_destroy_result
+
+    if entry := entry_opponents_destroy_result(binding, body):
+        return entry
     if angel := bound_energy_attack_angel_result(binding, body):
         return angel, True
     return binding_aware_reflexive_payment_template(
@@ -941,7 +969,7 @@ def _source_bound_optional_trigger_result(binding, body, *, card_name):
             or optional_shared_entrant_type_mana_trigger_result(binding, body)
             or optional_shared_source_type_trigger_result(binding, body)
             or optional_targeted_control_trigger_result(binding, body)
-            or landfall_plains_return_result(binding, body)
+            or landfall_plains_return_result(binding, body, card_name=card_name)
             or optional_landfall_life_loss_counter_result(binding, body, card_name=card_name))
 
 
@@ -1212,9 +1240,13 @@ def accepts_counter_binding_result(
     binding, body_mechanics, *, effects, target_schema, noncounter_variants, public_action_variants,
 ):
     from ..discard_effect_origin import DISCARD_BATCH_EVENT
+    from ..rules.event_subscriptions import NONDEATH_EXPERIENCE_CAPABILITY
+    from ..rules.experience_attack_death import CAPABILITY as SUBTYPE_ATTACK_DEATH_EXPERIENCE, is_single_experience_reward
     from ..rules.source_counter_attacking_tokens import source_counter_attacking_tokens_node_capabilities
     from .room_bindings import OWN_DOOR_VARIANT
 
+    if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
+        return is_single_experience_reward(effects, target_schema)
     if binding.event.value == DISCARD_BATCH_EVENT:
         from ..rules.discarded_card_exile import discard_batch_counter_capabilities
 
@@ -1492,9 +1524,52 @@ def _event_player_damage_result(binding, body, *, card_name, effect_template):
     return None
 
 
+def _source_pronoun_result(body, *, card_name):
+    from .explore_templates import single_explore_effect_template
+
+    explored = single_explore_effect_template(body, allow_source_pronoun=True)
+    if explored is not None:
+        return explored.compiled(), False
+    from .damage_templates import source_pronoun_damage_effect_template
+
+    damage = source_pronoun_damage_effect_template(body)
+    if damage is not None:
+        return damage.compiled(), False
+    from .connive_templates import fixed_connive_effect_template
+
+    connive = fixed_connive_effect_template(
+        body, source_name=card_name, source_is_permanent=True, allow_source_pronoun=True,
+    )
+    if connive is not None:
+        return connive, False
+    return None
+
+
+def _scoped_occurrence_effect(binding, body):
+    from ..rules.combat_recipient_goad import combat_recipient_goad_template
+    from ..rules.countered_death_land import countered_death_land_template
+    from ..rules.current_base_power_counters import current_base_power_template
+    from ..rules.relative_exile_protection import relative_exile_protection_template
+    from ..rules.scoped_committed_mill import scoped_committed_mill_template
+
+    for scoped_result in (combat_recipient_goad_template, countered_death_land_template, current_base_power_template,
+                          relative_exile_protection_template, scoped_committed_mill_template):
+        if owned := scoped_result(binding, body):
+            return owned
+    return None
+
+
 def _binding_result_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
+    from .amass_templates import cast_amass_effect_template
+
+    if cast_amass := cast_amass_effect_template(binding, body):
+        return cast_amass, True
     from .target_artifact_animation import reviewed_target_artifact_animation
     from .replacing_linked_exile import replacing_linked_exile_result
+    from .discard_result_templates import attack_discard_shortfall_result
+
+    if discard_shortfall := attack_discard_shortfall_result(binding, body):
+        return discard_shortfall, False
 
     if (binding.event.value, binding.active_zone, binding.body) == ("step.begin", "battlefield", body):
         if artifact := reviewed_target_artifact_animation(body):
@@ -1556,8 +1631,11 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     skip = damage_player_turn_skip_result(binding, body)
     if skip is not None:
         return skip
+    if scoped := _scoped_occurrence_effect(binding, body):
+        return scoped
     from .event_player_choice_templates import fixed_event_player_choice_result
-    player_choice = fixed_event_player_choice_result(binding, body)
+
+    player_choice = fixed_event_player_choice_result(binding, body, card_name=card_name)
     if player_choice is not None:return player_choice
     from .mill_templates import event_recipient_mill_result
     mill=event_recipient_mill_result(binding,body,compile_fixed=lambda text:effect_template(text,card_name=card_name),source_name=card_name)
@@ -1568,16 +1646,8 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     if fight is not None:
         return fight
     if source_pronoun or binding.variant in {'source_turned_face_up', 'source_enters_or_attacks'}:
-        from .explore_templates import single_explore_effect_template
-        explored = single_explore_effect_template(body, allow_source_pronoun=True)
-        if explored is not None:return explored.compiled(), False
-        from .damage_templates import source_pronoun_damage_effect_template
-        damage=source_pronoun_damage_effect_template(body)
-        if damage is not None:return damage.compiled(),False
-        from .connive_templates import fixed_connive_effect_template
-        connive = fixed_connive_effect_template(body, source_name=card_name, source_is_permanent=True,
-                                                allow_source_pronoun=True)
-        if connive is not None:return connive, False
+        if result := _source_pronoun_result(body, card_name=card_name):
+            return result
     if _allow_payment:
         from .optional_payment_templates import (
             binding_aware_mandatory_source_counter_followup, binding_aware_optional_mana_payment_template,

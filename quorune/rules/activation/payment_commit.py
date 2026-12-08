@@ -42,6 +42,10 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
             paid_objects, activations, spent, special_cost_context = _pay_object_and_mana_costs(
                 host, proposal, source, ability, response,
             )
+    from ..token_tap_mana import is_ability as is_token_tap_mana, pay as pay_token_tap_mana
+    if is_token_tap_mana(ability):
+        paid_objects = [*paid_objects, *pay_token_tap_mana(host, proposal.seat, source,
+            thaw_json(proposal.details).get('token_tap_mana_payment'), response)]
     _commit_activation_resource_costs(
         host,
         proposal,

@@ -72,6 +72,7 @@ from .entry_color_exclusion import ExcludedColorEntryDesignationHandler
 from .entry_copy import EntryCopyHandler, entry_copy_handler, entry_copy_replacement_effects
 from .entry_reveal import EntryRevealHandler,entry_reveal_replacement_effects
 from .day_night_entry import DayNightEntryHandler
+from .linked_loyalty_emblem_entry import LinkedLoyaltyEmblemEntryHandler
 from .entry_land_discard import EntryLandDiscardHandler, entry_land_discard_effects
 from .linked_graveyard_entry import LINKED_GRAVEYARD_ENTRY_HANDLERS
 from ..rules.amplify import AMPLIFY_HANDLER
@@ -96,7 +97,8 @@ from .entry_state import (
 )
 from .external_entry_state import ExternalEntryStateHandler
 from .external_entry_counters import (
-    ExternalChosenSubtypeEntryCounterHandler, ExternalEntryCounterHandler, ExternalNontokenEntryCounterHandler,
+    ExternalChosenSubtypeEntryCounterHandler, ExternalDeathCountEntryCounterHandler,
+    ExternalEntryCounterHandler, ExternalNontokenEntryCounterHandler,
 )
 from .qualified_entry_state import QualifiedEntryStateHandler
 from .zone_replacement_model import (
@@ -454,6 +456,7 @@ def default_zone_change_replacement_registry(
             ExternalEntryCounterHandler(),
             ExternalChosenSubtypeEntryCounterHandler(),
             ExternalNontokenEntryCounterHandler(),
+            ExternalDeathCountEntryCounterHandler(),
             FixedEntryConditionReplacementHandler(),
             EntryDesignationHandler(),
             EntryNumberDesignationHandler(),
@@ -488,6 +491,7 @@ def default_zone_change_replacement_registry(
             *LINKED_GRAVEYARD_ENTRY_HANDLERS,
             EntryRevealHandler(),
             DayNightEntryHandler(),
+            LinkedLoyaltyEmblemEntryHandler(),
             EntryLandDiscardHandler(),
             AmplifyEntryHandler(),
             DevourEntryHandler(),
@@ -1277,7 +1281,8 @@ def _prepare_zone_change_snapshot(
             subject.object_ref: event_ids[subject.object_ref]
             for subject in admitted if subject.object_ref in event_ids
         }
-        return {**prepared, **prepare_zone_change_replacement_snapshot(
+        # The caller stages life choices once across the whole prepared batch.
+        return {**prepared, **_prepare_zone_change_snapshot(
             replace(snapshot, subjects=admitted), selections=selections, error_type=error_type,
             event_ids=admitted_event_ids, host=host, prospective_objects=prospective_objects,
             prepare_entry_discards=prepare_entry_discards,

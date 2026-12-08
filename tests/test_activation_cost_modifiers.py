@@ -1,6 +1,7 @@
 """Independent CR118.7a/601.2f ordered cost examples and finite price property."""
 from __future__ import annotations
 
+from collections import UserDict
 from dataclasses import replace
 import itertools
 import json
@@ -9,6 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from quorune import activation_cost_modifiers as pricing_module
+from quorune import power_up_model
 from quorune.activation_cost_modifiers import (
     ActivationManaReduction, FixedActivationCostModifierSpec, activation_cost_prices,
 )
@@ -257,6 +260,106 @@ class ActivationCostModifierModelTests(unittest.TestCase):
         self.assertEqual({(0, 0), (1, 0)},
             {(p.requirements['GENERIC'], p.requirements['R']) for p in prices})
         with self.assertRaises(ValueError): ActivationManaReduction(FrozenMap({'R': 1}), 1)
+
+    def test_ordinary_reduction_keeps_large_integer_spillover_and_mapping_validation(self):
+        amount = 2**90
+        base = {'GENERIC': amount + 9, 'R': 2, 'C': 1}
+        reduction = ActivationManaReduction(UserDict({'R': amount + 2, 'U': 1}))
+        for requirements in (base, FrozenMap(base), UserDict(base)):
+            price, = activation_cost_prices(requirements, (), own_reductions=(reduction,))
+            self.assertEqual('minimum_first', price.order)
+            self.assertEqual({'GENERIC': 8, 'W': 0, 'U': 0, 'B': 0, 'R': 0, 'G': 0, 'C': 1},
+                dict(price.requirements))
+        with self.assertRaisesRegex(ValueError, 'ordinary mana components'):
+            activation_cost_prices(UserDict({'S': 1}), ())
+        with self.assertRaisesRegex(ValueError, 'nonnegative integers'):
+            activation_cost_prices(UserDict({'R': True}), ())
+
+    def test_custom_reduction_reads_remain_independent_for_both_order_probes(self):
+        class CustomReduction(ActivationManaReduction):
+            def __getattribute__(self, name):
+                if name == 'mana' and hasattr(self, 'reads'):
+                    self.reads.append(name)
+                    return UserDict({'GENERIC': len(self.reads)})
+                return super().__getattribute__(name)
+
+        reduction = CustomReduction(FrozenMap())
+        object.__setattr__(reduction, 'reads', [])
+        prices = activation_cost_prices({'GENERIC': 3}, (), own_reductions=(reduction,))
+        self.assertEqual(['mana', 'mana'], reduction.reads)
+        self.assertEqual([('minimum_first', 2), ('unrestricted_first', 1)],
+            [(price.order, price.requirements['GENERIC']) for price in prices])
+
+    def test_native_prices_match_compatibility_at_wide_amount_and_overflow_boundaries(self):
+        native = pricing_module._NATIVE_PRICES
+        if native is None:
+            self.skipTest('native ordinary activation prices are unavailable')
+        large = 2**127 - 1
+        own = ActivationManaReduction(FrozenMap({'R': large, 'C': large}))
+        minimum = self.spec(-2, minimum=1)
+        for base, modifiers, reductions, snow, accepted in (
+                ({'GENERIC': large, 'R': 1}, (), (own,), 0, True),
+                ({'GENERIC': 2, 'R': 1}, (minimum,), (ActivationManaReduction(FrozenMap({'R': 1})),), 0, True),
+                ({'GENERIC': 2, 'R': 1}, (minimum,), (ActivationManaReduction(FrozenMap({'R': 1})),), 1, True),
+                ({'GENERIC': large}, (self.spec(1),), (), 0, False),
+                ({'GENERIC': 2**130}, (), (own,), 0, False),
+        ):
+            probes = []
+
+            def observe(*args):
+                value = native(*args)
+                probes.append(value is not None)
+                return value
+
+            with patch.object(pricing_module, '_NATIVE_PRICES', observe):
+                actual = activation_cost_prices(base, modifiers, own_reductions=reductions, snow_payment=snow)
+            with patch.object(pricing_module, '_NATIVE_PRICES', None):
+                expected = activation_cost_prices(base, modifiers, own_reductions=reductions, snow_payment=snow)
+            self.assertEqual([accepted], probes)
+            self.assertEqual(expected, actual)
+
+    def test_native_reduction_preserves_custom_mapping_and_frozen_map_hooks(self):
+        native = power_up_model._NATIVE_REDUCTION
+        if native is None:
+            self.skipTest('native ordinary mana reduction is unavailable')
+        stock_get = FrozenMap.get
+        reads = []
+
+        def observe(mapping, key, default=None):
+            reads.append(key)
+            return stock_get(mapping, key, default)
+
+        with patch.object(power_up_model, '_NATIVE_REDUCTION', wraps=native) as probe:
+            reduction = power_up_model.reduce_power_up_requirements({'R': 1, 'GENERIC': 3}, {'R': 2})
+            probe.assert_called_once()
+        self.assertEqual((0, 2), (reduction['R'], reduction['GENERIC']))
+        with patch.object(power_up_model, '_NATIVE_REDUCTION', wraps=native) as probe:
+            with patch.object(FrozenMap, 'get', observe):
+                actual = power_up_model.reduce_power_up_requirements(reduction, UserDict({'R': 1}))
+            probe.assert_not_called()
+        self.assertEqual(list(power_up_model.MANA_KEYS), reads)
+        self.assertEqual(1, actual['GENERIC'])
+
+    def test_native_pricing_does_not_probe_a_custom_modifier_descriptor(self):
+        native = pricing_module._NATIVE_PRICES
+        if native is None:
+            self.skipTest('native ordinary activation prices are unavailable')
+        stock_adjustment = FixedActivationCostModifierSpec.generic_adjustment
+        modifier = self.spec(1)
+        reads = []
+
+        class ObservedAdjustment:
+            def __get__(self, instance, owner):
+                reads.append(instance)
+                return stock_adjustment.__get__(instance, owner)
+
+        with patch.object(pricing_module, '_NATIVE_PRICES', wraps=native) as probe:
+            with patch.object(FixedActivationCostModifierSpec, 'generic_adjustment', ObservedAdjustment()):
+                price, = activation_cost_prices({'GENERIC': 3}, (modifier,))
+            probe.assert_not_called()
+        self.assertEqual(2, len(reads))
+        self.assertTrue(all(entry is modifier for entry in reads))
+        self.assertEqual(4, price.requirements['GENERIC'])
 
     def test_every_bounded_reduction_permutation_has_a_represented_legal_price(self):
         # Independent rule fold: each effect sees the then-current mana vector;

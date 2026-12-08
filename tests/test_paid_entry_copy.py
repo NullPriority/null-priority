@@ -45,7 +45,7 @@ class PaidEntryCopyCompilerTests(unittest.TestCase):
                 validate_paid_entry_copy_fact({**spec.payment_fact(), key: value})
         with self.assertRaises(ValueError):
             PaidEntryCopySpec('front:n1', {**dict(spec.requirements), 'GENERIC': True})
-        target = SimpleNamespace(context={'paid_entry_copy': spec.payment_fact()}, ref='original-stack', label='Original')
+        target = SimpleNamespace(context={'paid_entry_copy': spec.payment_fact()}, ref='original-stack', label='Original', kind='spell')
         copied = stack_copy_context(target, {}, {}, permanent_spell=True, characteristics={'name': 'Original'})
         self.assertEqual(target.context['paid_entry_copy'], copied['paid_entry_copy'])
         card = CardInstance(object_id='copy-object', ref='copy-ref', oracle_id='fixture:paid-copy',

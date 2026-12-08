@@ -334,6 +334,7 @@ class TokenEntryHistoryOwnerTests(unittest.TestCase):
             host = SimpleNamespace(
                 state=SimpleNamespace(cards=cards, turn_sequence=4,
                     players={"A": SimpleNamespace(stats={})}),
+                semantics=SimpleNamespace(programs_for_event=lambda _: ()),
                 _effective_card_data=lambda card: dict(data),
                 _type_parts=type_parts,
                 _copyable_characteristics=lambda card: dict(data),

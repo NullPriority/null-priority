@@ -191,3 +191,96 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
         self.assertEqual(2, len(witness.failures))
         for _, explanation in witness.failures:
             self.assertIn("('semantic.choice', ['B'])", explanation)
+
+
+class CommittedNoncombatOpponentPrivateDrawTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = FIXTURES / "bound-effect-program-cards.json"
+        base = read_card_fixture(original)
+        body = next(row for row in base["cards"] if row["name"] == "Generic Bound Body")
+        spell = {**body, "type_line": "Instant", "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None}
+        cards = [
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012370", "name": "Quillside Broker",
+             "oracle_text": "Whenever a source you control deals noncombat damage to an opponent, draw that many cards."},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012371", "name": "Lowbank Spark",
+             "oracle_text": "Lowbank Spark deals 3 damage to any target."},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012372", "name": "Screen the Lantern",
+             "oracle_text": "Prevent the next 1 damage that would be dealt to you this turn."},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012373", "name": "Unpaid Passage",
+             "oracle_text": "Target player loses 2 life."},
+        ]
+        fixture = folder / "noncombat-opponent-draw-original.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "noncombat-opponent-draw.sqlite3"
+        build_fixture_database([original, fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Committed noncombat draw", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _partial_prevention(self):
+        game = self.session(123701)
+        game.state.config.semantic_policy = "trusted_only"
+        observer = self.add(game.engine, "Quillside Broker")
+        own_hit = self.add(game.engine, "Lowbank Spark", zone="hand", ref="own-noncombat-hit")
+        foreign_hit = self.add(game.engine, "Lowbank Spark", seat="C", zone="hand", ref="other-noncombat-hit")
+        veil = self.add(game.engine, "Screen the Lantern", seat="B", zone="hand")
+        loss = self.add(game.engine, "Unpaid Passage", zone="hand")
+        for card in (observer, own_hit, veil, loss):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_for(game, "C", foreign_hit, ["B"])
+        self.resolve(game)
+        self.assertEqual(0, self.trigger_count(game, observer))
+        self.cast_for(game, "A", loss, ["B"])
+        self.resolve(game)
+        self.assertEqual(0, self.trigger_count(game, observer))
+        self.cast_for(game, "B", veil)
+        self.resolve_top(game)
+        before_life = game.state.players["B"].life
+        self.cast_for(game, "A", own_hit, ["B"])
+        self.resolve_top(game)
+        self.assertEqual(before_life - 2, game.state.players["B"].life)
+        trigger, = [item for item in game.state.stack if item.source_object_id == observer.object_id]
+        self.assertEqual(("B", 2, False), (trigger.context["target"], trigger.context["amount"], trigger.context["combat"]))
+        game = self.replay(game, load=True)
+        before = set(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        drawn = set(game.state.players["A"].zones["hand"]) - before
+        self.assertEqual(2, len(drawn), "Draw the actual post-prevention damage amount")
+        view = json.dumps(game.packet("pilot:D", full=True))
+        self.assertTrue(all(game.state.cards[card].ref not in view for card in drawn))
+        self.replay(game, load=True)
+
+    def test_noncombat_draw_is_bound_to_actual_amount_and_original_source(self):
+        self._partial_prevention()
+
+    def test_combat_damage_does_not_create_the_noncombat_observer(self):
+        game = self.session(123702)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Quillside Broker")
+        attacker = self.add(game.engine, "Generic Bound Body", ref="combat-counterexample")
+        attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda current: current.state.step == "end_combat")
+        self.assertEqual(38, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game, load=True)
+
+    def test_adding_prevented_damage_back_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self._partial_prevention()
+        original = native.committed_noncombat_opponent_damage_amount
+        with patch.object(native, "committed_noncombat_opponent_damage_amount", side_effect=lambda item: original(item) + 1):
+            with self.assertRaisesRegex(AssertionError, "Draw the actual post-prevention damage amount"):
+                self._partial_prevention()

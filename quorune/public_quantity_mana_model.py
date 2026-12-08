@@ -265,6 +265,15 @@ def validate_dynamic_mana_output(ability):
         ):
             raise ValueError("Luck-counter color choice requires its closed mana activation")
         return
+    from .rules.token_tap_mana import is_ability as is_token_tap_mana, validate_ability as validate_token_tap_mana
+    if is_token_tap_mana(ability):
+        validate_token_tap_mana(ability)
+        return
+    from .rules.exile_creature_value_mana import is_ability as is_exile_creature_mana, validate_ability as validate_exile_creature_mana
+
+    if is_exile_creature_mana(ability):
+        validate_exile_creature_mana(ability)
+        return
     from .artifact_hand_mana_model import (
         artifact_hand_mana_output, is_artifact_hand_mana, validate_artifact_hand_mana_ability,
     )

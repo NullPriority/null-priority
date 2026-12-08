@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
+from _quorune_rules_native import native_external_entry_wire, native_validate_external_entry_counter
+from .creature_subtypes import canonical_creature_subtype
 
 EXTERNAL_ENTRY_COUNTER_CAPABILITY='counter.producer.external_additional_entry'
 EXTERNAL_ENTRY_COUNTER_HANDLER='replacement.zone.external-entry-counter.v1'
@@ -11,9 +13,12 @@ EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER = "replacement.zone.external-chose
 EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_CAPABILITY = "counter.producer.external_chosen_creature_type_entry"
 EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER = "replacement.zone.external-nontoken-entry-counter.v3"
 EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY = "counter.producer.external_nontoken_creature_entry"
+EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER = "replacement.zone.external-nontoken-death-count-entry-counter.v4"
+EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY = "counter.producer.external_nontoken_controller_death_entry"
+EXTERNAL_DEATH_COUNT_AMOUNT = "controller_creature_deaths_this_turn"
 EXTERNAL_ENTRY_COUNTER_HANDLER_IDS = frozenset({
     EXTERNAL_ENTRY_COUNTER_HANDLER, EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER,
-    EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
 })
 
 
@@ -26,25 +31,12 @@ class ExternalEntryCounterSpec:
     schema_version: int=1
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version!=1
-                or type(self.amount_source) is not str or self.amount_source not in {'fixed_one','source_power','source_toughness','source_plus_one_counters'}
-                or type(self.add_mutant) is not bool):
-            raise ValueError('External entry-counter amount or version is unsupported')
-        for subtype in (self.required_subtype,self.excluded_subtype):
-            if subtype is not None:
-                from .creature_subtypes import canonical_creature_subtype
-                if type(subtype) is not str or canonical_creature_subtype(subtype)!=subtype:
-                    raise ValueError('External entry counters require canonical creature subtypes')
-        if self.required_subtype is not None and self.excluded_subtype is not None:
-            raise ValueError('External entry-counter subtype relations cannot be combined')
-        if (self.required_subtype is not None or self.excluded_subtype is not None) and self.amount_source!='fixed_one':
-            raise ValueError('Qualified external counter amounts require the fixed-one owner')
-        if self.add_mutant and (self.amount_source!='source_power' or self.required_subtype is not None or self.excluded_subtype is not None):
-            raise ValueError('Mutant entry accompanies the unqualified source-power instruction')
+        native_validate_external_entry_counter(self.amount_source, self.required_subtype, self.excluded_subtype,
+                                               self.add_mutant, self.schema_version, canonical_creature_subtype)
 
     def to_dict(self):
-        return {'schema_version':self.schema_version,'amount_source':self.amount_source,'required_subtype':self.required_subtype,
-            'excluded_subtype':self.excluded_subtype,'add_mutant':self.add_mutant}
+        return native_external_entry_wire(self.amount_source, self.required_subtype, self.excluded_subtype,
+                                          self.add_mutant, self.schema_version)
 
     @classmethod
     def from_dict(cls,value):

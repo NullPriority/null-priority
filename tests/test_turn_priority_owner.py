@@ -123,6 +123,26 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
         engine.state.priority_passes = []
         return engine
 
+    def test_failed_native_final_pass_restores_state_and_event_tail(self):
+        engine = self.make_engine(34721)
+        engine.state.priority_player = "B"
+        engine.state.priority_passes = ["A"]
+        engine.state.stack.clear()
+        before_hash = authoritative_state_hash(engine.state)
+        before_events = tuple(event.to_dict() for event in engine.state.events)
+
+        def fail_advance():
+            self.assertIsNone(engine.state.priority_player)
+            self.assertEqual([], engine.state.priority_passes)
+            self.assertEqual("priority.pass", engine.state.events[-1].code)
+            raise GameRuleError("fixture step failed")
+
+        with patch.object(engine, "_advance_step", side_effect=fail_advance):
+            with self.assertRaisesRegex(GameRuleError, "fixture step failed"), engine.transaction():
+                engine._pass_priority("B")
+        self.assertEqual(before_hash, authoritative_state_hash(engine.state))
+        self.assertEqual(before_events, tuple(event.to_dict() for event in engine.state.events))
+
     def test_priority_plans_are_closed_immutable_and_canonical(self):
         grant = PriorityGrantPlan("A", 4, cleanup_frame=False)
         self.assertEqual(grant, PriorityGrantPlan.from_dict(grant.to_dict()))

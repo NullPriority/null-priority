@@ -73,6 +73,11 @@ def any_type_paid_graveyard_cast_effect():
 
 
 def validate_graveyard_cast_effect(effect, *, resolved=False):
+    from .rules.subtype_graveyard_play import FIELD as SUBTYPE_PLAY, validate_subtype_graveyard_play
+
+    if isinstance(effect, Mapping) and SUBTYPE_PLAY in effect:
+        validate_subtype_graveyard_play(effect, resolved=resolved)
+        return
     if is_bounded_graveyard_cast(effect):
         _validate_bounded_graveyard_cast(effect, resolved=resolved)
         return

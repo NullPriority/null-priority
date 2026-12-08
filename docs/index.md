@@ -32,6 +32,7 @@ belongs in the changelog or `docs/history/`.
 ## Product, operations, and protocol
 
 - [Browser product guide](product/browser.md)
+- [Studio template preview assets](../web/src/assets/artwork-recipe-previews/README.md)
 - [Local application operations](operations/local-app.md)
 - [Hosted deployment boundary](operations/hosted.md)
 - [Network protocol](reference/protocol.md)
@@ -89,6 +90,8 @@ define rules authority or become a production runtime dependency.
 
 - [Testing strategy](testing/strategy.md)
 - [CI pipeline and local workflow](development/ci-pipeline.md)
+- [Native rules build](../rust/rules-runtime/README.md)
+- [Batch Rust migration tools](../rust/migration/README.md)
 - [Interaction coverage](testing/interaction-coverage.md)
 - [Replay testing](testing/replay.md)
 - [Privacy testing](testing/privacy.md)

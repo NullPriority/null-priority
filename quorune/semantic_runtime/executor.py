@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from hashlib import sha256
+from inspect import getsource
+from ..native_rules import native as _quorune_rules_native
+
 from ..rules.departing_x_reflexive import PaidDepartureDamageIntent, queue_paid_damage
 
 from ..rules.name_stickers import NameStickerPlacementIntent, commit_placement
@@ -27,11 +31,19 @@ from ..fixed_top_exile import ResolvingExileLandPlayIntent
 from ..rules.shared_type_library_play_model import ResolvingSharedTypeLibraryPlayIntent
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
 from ..rules.named_card_copy import CreateNamedCardCopyIntent, SettleNamedCardCopyIntent
+from ..rules.loot_spell_discard_life import LootSpellDiscardIntent
+from ..rules.optional_hand_plot import OptionalHandPlotIntent
+from ..rules.saga_treasure_sacrifice import SagaTreasureSacrificeIntent
 from ..drawing.captured_hand import RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent
 from ..dungeon_progress import VentureProgressIntent
 from ..initiative_model import TakeInitiativeIntent
 from ..targeted_graveyard_cast_model import GraveyardCastIntent
 from ..rules.discarded_card_cast import DiscardedCardCastIntent
+from ..rules.sphinx_attack_mill_cast import SphinxMillCastIntent
+from ..rules.first_cast_reveal import FirstRevealCastIntent
+from ..rules.ward_waterbend import WardWaterbendPaymentIntent
+from ..rules.narset_discard_reflexive import NarsetDiscardIntent
+from ..rules.ultimatum_search import UltimatumSearchExileIntent, UltimatumCastIntent
 from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
 from ..rules.linked_exile_copy_cast import CommitLinkedCopySet, execute_linked_copy_set
 from .life_batch_intent import LifeLossBatchIntent
@@ -112,6 +124,7 @@ from ..combat_entry_activations import (
 )
 from ..self_zone_move import resolve_self_zone_move, SelfZoneMoveIntent
 from ..counter_removal import AllPermanentCountersThenTokenExileIntent, LoyaltyRemovalForImpulseIntent
+from ..rules.saga_lore_reward import SagaLoreRewardIntent
 from ..public_tap_state_sets import (
     PublicTapStateSetError,
     SetPublicPermanentsTappedIntent,
@@ -360,6 +373,7 @@ class SemanticIntentSink(
     def remove_counter_batch_intent(self, intent: RemoveCounterBatchIntent) -> Any: ...
 
     def remove_loyalty_for_impulse_intent(self, intent: LoyaltyRemovalForImpulseIntent) -> Any: ...
+    def commit_saga_lore_reward_intent(self, intent: SagaLoreRewardIntent) -> Any: ...
 
     def remove_all_counters_intent(
         self,
@@ -642,6 +656,9 @@ def _execute_permanent_object_intent(
                 replacement_selections=intent.replacement_selections,
             ),
         )
+    from ..rules.exile_distributed_copy import ExileDistributedCopyIntent, commit_exile_distributed_copy
+    if isinstance(intent, ExileDistributedCopyIntent):
+        return intent.object_ref, commit_exile_distributed_copy(sink, intent)
     if isinstance(intent, ExilePermanentIntent):
         from .linked_exile_activations import SelfLinkedPermanentExileIntent
 
@@ -657,6 +674,7 @@ def _execute_permanent_object_intent(
                 actor=intent.actor,
                 reason=intent.reason,
                 replacement_selections=intent.replacement_selections,
+                triggered_movement_cause=intent.triggered_movement_cause,
             ),
         )
     if isinstance(intent, GraveyardCardCounterLifeIntent):
@@ -1088,7 +1106,15 @@ def _execute_tap_state_intent(
 
 RESOLVING_CAST_CHOICE_INTENTS = (
     MadnessChoiceIntent, MiracleCastChoiceIntent, DiscoverCastIntent, DiscoverCleanupIntent,
-    GraveyardCastIntent, DiscardedCardCastIntent, ExileGraveyardCopiesIntent, CommitLinkedCopySet, ResolvingExileLandPlayIntent,
+    GraveyardCastIntent, DiscardedCardCastIntent, SphinxMillCastIntent, ExileGraveyardCopiesIntent, CommitLinkedCopySet, ResolvingExileLandPlayIntent,
+    FirstRevealCastIntent,
+    LootSpellDiscardIntent,
+    OptionalHandPlotIntent,
+    SagaTreasureSacrificeIntent,
+    WardWaterbendPaymentIntent,
+    NarsetDiscardIntent,
+    UltimatumSearchExileIntent,
+    UltimatumCastIntent,
     RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent, ResolveBoundedHandCastIntent,
     ResolveBudgetedCastIntent, ResolveRippleCastIntent, RippleBottomIntent, ResolvingSharedTypeLibraryPlayIntent,
     ResolveQualifiedLibraryCastIntent, CreateNamedCardCopyIntent, SettleNamedCardCopyIntent,
@@ -1096,6 +1122,15 @@ RESOLVING_CAST_CHOICE_INTENTS = (
 
 
 def _execute_resolving_cast_choice(sink, intent):
+    from ..rules import loot_spell_discard_life, optional_hand_plot, saga_treasure_sacrifice
+
+    linked_result = {
+        LootSpellDiscardIntent: loot_spell_discard_life.execute,
+        OptionalHandPlotIntent: optional_hand_plot.execute,
+        SagaTreasureSacrificeIntent: saga_treasure_sacrifice.execute,
+    }.get(type(intent))
+    if linked_result is not None:
+        return intent.actor, linked_result(sink, intent)
     if isinstance(intent, CreateNamedCardCopyIntent):
         from ..rules.named_card_copy import create_named_copy
 
@@ -1136,6 +1171,29 @@ def _execute_resolving_cast_choice(sink, intent):
     if isinstance(intent, ExileGraveyardCopiesIntent):
         from ..semantic_choices.graveyard_copy_cast import execute_exile_graveyard_copies
         return intent.actor, execute_exile_graveyard_copies(sink, intent)
+    if isinstance(intent, FirstRevealCastIntent):
+        from ..rules.first_cast_reveal import execute_cast
+
+        return intent.actor, execute_cast(sink, intent)
+    if isinstance(intent, WardWaterbendPaymentIntent):
+        from ..rules.ward_waterbend import execute_payment
+
+        return intent.actor, execute_payment(sink, intent)
+    if isinstance(intent, NarsetDiscardIntent):
+        from ..rules.narset_discard_reflexive import execute_discard
+
+        return intent.actor, execute_discard(sink, intent)
+    if isinstance(intent, UltimatumSearchExileIntent):
+        from ..rules.ultimatum_search import execute_search
+
+        return intent.actor, execute_search(sink, intent)
+    if isinstance(intent, UltimatumCastIntent):
+        from ..rules.ultimatum_search import execute_cast
+
+        return intent.actor, execute_cast(sink, intent)
+    if isinstance(intent, SphinxMillCastIntent):
+        from ..rules.sphinx_attack_mill_cast import execute_cast
+        return intent.actor, execute_cast(sink,intent)
     if isinstance(intent, DiscardedCardCastIntent):
         from ..rules.discarded_card_cast import execute_discarded_card_cast
         return intent.actor, execute_discarded_card_cast(sink, intent)
@@ -1224,6 +1282,23 @@ def prepare_stack_resolution_effect(
 
     if cast_event_token_recipient_has_left_game(host, item, raw_effect):
         return None
+    from ..rules.first_main_named_copy import FIELD as FIRST_MAIN_COPY_FIELD, bind_effect as bind_first_main_copy
+
+    if FIRST_MAIN_COPY_FIELD in raw_effect:
+        try:
+            raw_effect = bind_first_main_copy(item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if raw_effect is None:
+            return None
+    from ..rules.combat_source_power_subtype import FIELD as OPTIONAL_POWER_SUBTYPE_FIELD, bind_effect as bind_optional_power_subtype
+    if OPTIONAL_POWER_SUBTYPE_FIELD in raw_effect:
+        try:
+            raw_effect = bind_optional_power_subtype(item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if raw_effect is None:
+            return None
     if 'optional_target_result' in raw_effect:
         from ..rules.optional_target_results import bind_optional_target_result
         try:
@@ -1408,6 +1483,8 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
         return (_COUNTER_RESULT_KEY, sink.remove_counter_batch_intent(intent))
     if isinstance(intent, LoyaltyRemovalForImpulseIntent):
         return (_COUNTER_RESULT_KEY, sink.remove_loyalty_for_impulse_intent(intent))
+    if isinstance(intent, SagaLoreRewardIntent):
+        return (_COUNTER_RESULT_KEY, sink.commit_saga_lore_reward_intent(intent))
     if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         from ..rules.counter_movement import execute_counter_movement
         return (_COUNTER_RESULT_KEY, execute_counter_movement(sink, intent))
@@ -1441,12 +1518,54 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
     raise TypeError(f"Unsupported semantic intent {type(intent).__name__}")
 
 
+def _prepare_intent_routes() -> dict[type, int]:
+    if _quorune_rules_native is None:
+        return {}
+    try:
+        source = "\n".join(getsource(_execute_single_intent).splitlines())
+    except (OSError, TypeError):
+        return {}
+    if sha256(source.encode("utf-8")).hexdigest() != _quorune_rules_native.SEMANTIC_INTENT_SOURCE_SHA256:
+        return {}
+
+    def selector_types(selectors):
+        for selector in selectors:
+            if type(selector) is tuple:
+                yield from selector_types(selector)
+            else:
+                yield selector
+
+    scope = globals()
+    groups = [
+        tuple(selector_types(scope.get(name) for name in names))
+        for names in _quorune_rules_native.SEMANTIC_INTENT_SELECTORS
+    ]
+    for group in groups:
+        if not group or any(type(selector) is not type for selector in group):
+            return {}
+    return {
+        selector: next(index for index, group in enumerate(groups) if issubclass(selector, group))
+        for group in groups for selector in group
+    }
+
+
+_REFERENCE_INTENT_DISPATCH = _execute_single_intent
+_PREPARED_INTENT_ROUTES = _prepare_intent_routes()
+
+
 def execute_intent_plan(sink: SemanticIntentSink, plan: IntentPlan) -> object:
     if any(isinstance(intent, DrawCardsIntent) for intent in plan.intents):
         raise SemanticNodeError("Draw intents require the replacement-aware draw coordinator")
     results: list[tuple[str, object]] = []
+    routes = _PREPARED_INTENT_ROUTES if _execute_single_intent is _REFERENCE_INTENT_DISPATCH else {}
+    scope = globals()
+    builtin_scope = _REFERENCE_INTENT_DISPATCH.__builtins__
     for intent in plan.intents:
-        results.append(_execute_single_intent(sink, intent))
+        route = routes.get(type(intent))
+        if route is None:
+            results.append(_execute_single_intent(sink, intent))
+        else:
+            results.append(_quorune_rules_native.dispatch_semantic_intent((sink, intent), scope, builtin_scope, route))
     _synchronize_instruction_observers(sink)
     if plan.result_shape == "by_player":
         return dict(results)

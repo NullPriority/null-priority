@@ -50,6 +50,30 @@ from quorune.saga_lifecycle import (
 
 
 class StateBasedActionPrimitiveTests(unittest.TestCase):
+    def test_optional_native_batch_preserves_combined_boundary(self):
+        from quorune import state_based_actions as owner
+
+        native = owner._quorune_rules_native
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        permanents = [
+            PermanentSnapshot("zero", frozenset({"Creature"}), toughness=0, indestructible=True),
+            PermanentSnapshot("lethal", frozenset({"Creature"}), toughness=3, marked_damage=3),
+        ]
+        objects = [
+            ObjectSnapshot("departed-copy", "exile", is_spell_copy=True),
+            ObjectSnapshot("prepared-copy", "exile", is_card_copy=True, retained_prepare_spell=True),
+        ]
+        with patch.object(native, "evaluate_state_based", wraps=native.evaluate_state_based) as classify:
+            actual = evaluate_state_based_actions(permanents=permanents, objects=objects)
+        classify.assert_called_once()
+        with patch.object(owner, "_quorune_rules_native", None):
+            reference = evaluate_state_based_actions(permanents=permanents, objects=objects)
+        self.assertEqual(actual, reference)
+        self.assertEqual(actual.put_in_graveyard, ("zero",))
+        self.assertEqual(actual.destroy, ("lethal",))
+        self.assertEqual(actual.cease, ("departed-copy",))
+
     def test_role_rule_keeps_latest_per_controller_and_attachment(self):
         from dataclasses import asdict
         # Constructed public facts isolate CR 303.7a/704.5z; no token/card

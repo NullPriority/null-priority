@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts.main_broad_ci import MAIN_BROAD_PLATFORMS
 from scripts.verify_nightly_ci import (
     NightlyCertificationError,
     validate_results,
@@ -88,7 +89,7 @@ def main() -> int:
                     "results-dir is required for an executed broad matrix"
                 )
             validate_dependencies(needs)
-            summary = validate_results(Path(args.results_dir))
+            summary = validate_results(Path(args.results_dir), platforms=MAIN_BROAD_PLATFORMS)
     except (
         json.JSONDecodeError,
         NightlyCertificationError,

@@ -332,13 +332,14 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
                 getattr(type(self)(method),method)()
 
     def test_restored_fixed_six_handler_bound_is_killed_by_a_fresh_original_by_force(self):
-        from quorune.semantic_runtime import fixed_target_set_handlers
-        original=fixed_target_set_handlers._fixed_target_fields
-        def restore_fixed(effect,context,*,operation,replacements,additional_fields=(),variable_maximum=False):
-            fixed={key:value for key,value in effect.items() if key!='announced_target_count'}
-            return original(fixed,context,operation=operation,replacements=replacements,
-                additional_fields=additional_fields,variable_maximum=variable_maximum)
-        with patch.object(fixed_target_set_handlers,'_fixed_target_fields',side_effect=restore_fixed):
+        from quorune.semantic_runtime.fixed_target_set_handlers import DestroyPermanentTargetSetHandler
+        original = DestroyPermanentTargetSetHandler.lower
+
+        def restore_fixed(handler, effect, context):
+            fixed = {key: value for key, value in effect.items() if key != 'announced_target_count'}
+            return original(handler, fixed, context)
+
+        with patch.object(DestroyPermanentTargetSetHandler, 'lower', restore_fixed):
             method='test_original_by_force_can_destroy_nine_targets_without_a_fixed_six_cap'
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 

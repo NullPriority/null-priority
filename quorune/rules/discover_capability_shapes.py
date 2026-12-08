@@ -87,6 +87,10 @@ def cast_creature_discover_dependencies(program, subscriptions):
 def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
     if len(effects) != 1 or not isinstance(effects[0], Mapping):
         return ()
+    from . import opponent_nonland_permission as targeted_nonland
+
+    if effects[0].get("scope") == targeted_nonland.SCOPE:
+        return targeted_nonland.node_capabilities(effects, target_schema, mechanic_ids)
     operation = effects[0].get('op')
     if type(operation) is not str:
         return ()
@@ -230,6 +234,11 @@ def validate_fixed_top_exile_program_scope(program, values):
     if len(legacy) != 1 or len(program.effects) != 1 or legacy[0] != program.effects[0]:
         raise ValueError("Fixed top exile requires a single closed instruction")
     scope = validate_fixed_top_exile(legacy[0])
+    from . import opponent_nonland_permission as targeted_nonland
+
+    if scope == targeted_nonland.SCOPE:
+        targeted_nonland.runtime_dependencies(program)
+        return
     if scope == ELECTED_NONLAND_EXILE_SCOPE:
         validate_elected_nonland_exile_program(program)
         return

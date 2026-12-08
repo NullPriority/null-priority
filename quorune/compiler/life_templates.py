@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from . import regex_working_set as re
+from ..native_rules import native
 from typing import Any, Mapping
 
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
@@ -63,6 +64,15 @@ def static_life_handler(
     text: str,
 ) -> tuple[str, Mapping[str, Any], str] | None:
     """Lower one closed static life-change replacement wording family."""
+
+    if native.own_turn_opponent_life_loss_clause(" ".join(text.casefold().split())):
+        from ..semantic_runtime.life_replacements import (
+            OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID,
+        )
+
+        return ("own-turn-opponent-life-loss-multiplier-v1",
+                {"handler_id": OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID, "schema_version": 1, "event": "life.change"},
+                OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY)
 
     addition = _PLUS_CONTROLLER_LIFE_GAIN.fullmatch(text)
     if addition is not None:

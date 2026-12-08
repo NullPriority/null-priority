@@ -141,16 +141,26 @@ def _dispatch_attacker_becomes_blocked(engine, event, attacker, sources, stack_i
 def _dispatch_block_relationship_triggers(
     engine, event, stack_items, *, put_blocking, already_blocked,
 ):
+    from .rules import fight_block_group_draw
+
     sources = tuple(engine._semantic_event_sources(zones={"battlefield"}))
     if event.schema_version == 2:
         attacker, = event.participants
-        return _dispatch_attacker_becomes_blocked(engine, event, attacker, sources, stack_items)
+        refs = _dispatch_attacker_becomes_blocked(engine, event, attacker, sources, stack_items)
+        if fight_block_group_draw.observed(engine):
+            refs.extend(fight_block_group_draw.dispatch(
+                engine, event_id=event.transition_id, origin='blocked',
+                participants=fight_block_group_draw.participants_of((attacker,)),
+                sources=sources, trigger_batch=stack_items,
+            ))
+        return refs
     participants = {value.object_id: value for value in event.participants}
     from .rules.block_characteristics import block_characteristic_contexts
     from .block_characteristic_model import BLOCK_CHARACTERISTIC_CONTEXT
     characteristic_contexts=block_characteristic_contexts(engine,event)
     refs = []
     blocked = set(already_blocked)
+    newly_blocked = []
     for assignment in event.assignments:
         blocker = participants[assignment.blocker_object_id]
         attacker = participants[assignment.attacker_object_id]
@@ -172,7 +182,14 @@ def _dispatch_block_relationship_triggers(
         if attacker.object_id in blocked:
             continue
         blocked.add(attacker.object_id)
+        newly_blocked.append(attacker)
         refs.extend(_dispatch_attacker_becomes_blocked(engine, event, attacker, sources, stack_items))
+    if newly_blocked and fight_block_group_draw.observed(engine):
+        refs.extend(fight_block_group_draw.dispatch(
+            engine, event_id=event.transition_id, origin='blocked',
+            participants=fight_block_group_draw.participants_of(newly_blocked),
+            sources=sources, trigger_batch=stack_items,
+        ))
     return refs
 
 

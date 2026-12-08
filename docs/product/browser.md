@@ -64,6 +64,16 @@ match. It measures how long the server waited for your command after making
 the action ready. A pause or reopening starts a new measurement. Older matches
 without samples show that no response times were recorded. The timing report
 is private to your account.
+
+Operators with **View game performance profiles** can open **Game performance**
+on their profile. Choose a game, turn, and activity or open one recorded action.
+Click a flamegraph block to zoom. **Measured calls** shows elapsed time and
+thread CPU for instrumented boundaries. **Sampled Python stacks** shows the
+distribution of the samples within each phase. The recorded activity list
+separates queue time from server work.
+Earlier games may have no captured data. A resumed game starts collecting when
+its actor processes new work.
+
 Profiles are discoverable by default. Turn off **Make my profile discoverable**
 to hide your profile and recorded activity from other players.
 
@@ -188,11 +198,18 @@ together. Sort by name, mana value, card type, quantity, board, or first tag.
 **Filter by tags** requires every selected tag. **Group by tags** shows a card
 in each matching group. To create tags, select a card and enter comma-separated
 labels in **Tags**, or use a quick-tag button.
-Choose **Browse printings** for art and exact printing details. The set menu
-filters printings by set code or name. Scroll the gallery or use **Previous**
-and **Next** to change pages. **Tokens** includes the catalog-linked tokens
+Choose **Browse printings** for the current artwork, approved custom
+alternatives, official printings, and available foil finishes. Custom artwork
+appears first. The current card has a dedicated preview beside the choices.
+The set menu filters by set code or name. Use the arrow keys to focus a choice,
+Enter to select it, Page Up and Page Down to change pages, and Escape to close.
+Use **Compare printings** to see both cards and choose a finish. **Tokens** includes the catalog-linked tokens
 created by deck cards. Selected token printings are saved as deck accessories
-outside the starting deck.
+outside the starting deck. Open **Keyboard controls** for the editor shortcuts.
+From a card row, use the arrow keys, Home, or End to select cards. Press `/`
+to filter the deck, **A** to search for a card to add, and **P** to browse printings.
+Use the arrow keys and Enter to choose a catalog search result. **Group by tags**
+organizes the view using authored tags and the latest review's role assignments.
 Search the current catalog
 by card name or alternate face, choose
 the destination section, and adjust quantities from the list. The overview
@@ -253,9 +270,10 @@ play the latest public revision or open an earlier published revision with
 the revision you’re viewing. Choose **Unfollow** on the deck or in your library.
 If the creator takes the deck private, the card lists become unavailable. The
 creator sees how many signed-in players opened the public deck.
-Set **Public deck type** to **Curated list** or **Challenge list** to add a
-creator note. **Export deck** offers decklist text and a portable file for the
-current public revision.
+**MTG format** sets the saved list's actual format label. Null Priority tables
+and Commander deck checks currently run Commander. **Discover label** is an
+optional Curated list or Challenge list label with a creator note.
+**Export deck** offers decklist text and a portable file for the current public revision.
 
 New drafts start with **List in Public decks** checked in the editor. Clear it
 to save privately. You can update the setting and save at any time.
@@ -264,42 +282,130 @@ The **Deck primer** opens as a reader with a table of contents built from its
 headings. Choose **Edit primer** to change and save Markdown. Primers on listed decks
 start public. Set **Primer visibility** to **Private** for owner-only access or
 **Followers only** for the players who follow that deck. A private deck keeps
-its primer visible only to the owner. During a game, open **Your library** to
-read the latest primer for your submitted deck and any opponents' primers you
-have access to. If the deck primer cannot load, reload the page to try again.
+its primer visible only to the owner. During a game, choose **Primer** next to
+the library. The same contents navigation opens the submitted deck's primer
+and any opponent primers you can read. Wrap an exact card name as `[[Card Name]]`
+to preview its art and rules in a primer or review. Hover or focus
+a reference for a quick preview, or select it to open the card viewer.
 
-When granted access to **Codex deck tools**, give a brief for this draft and
-request a review or primer. The current brief takes precedence over the saved
-bracket and general preferences. The review leads with the deck's plan and
+When granted access to **Codex deck tools**, choose a review bracket and
+playstyle, or give a brief for this draft, and use **Review deck with Codex**.
+A short Commander list receives suggestions to fill its open slots alongside
+swaps for existing cards. **Apply all changes** loads the validated packages
+into the editor. Save the draft when the new list is ready. The current brief
+takes precedence over the saved bracket and general preferences. The review
+leads with the deck's plan and
 limiting problems, followed by paired card changes. Each package explains
 the setup, first return, alternative, and tradeoff. Open **Engine and stress
 analysis** for the commander, supply, conversion, replenishment, support,
 finish, and other findings.
 
-The review uses the pinned Oracle snapshot and separates static findings from
-conditional judgments. The catalog checks report what they could verify and
-whether the starting list is still incomplete. Copy additions and cuts as
-separate quantity-and-name lists. **Copy proposed decklist** includes the
-Commander section and supported set, collector, foil, and tag annotations.
-The review and copied lists leave your working draft intact. To use the
-proposal in Null Priority, paste it into **Text and import** and confirm the
-reviewed changes.
+Reviews of an unchanged saved list appear under **Deck reviews** for that
+revision. Open an older revision to read its reviews and decisions. Approve or
+reject each set of paired changes, then choose **Stage approved changes** to
+validate that subset together and load it into the editor. **Save draft**
+creates the next revision. Review tags use `archetype:<slug>` and `role:<slug>`.
+**Suggest replacement** limits the analysis to a selected mainboard slot.
+**Known combo matches** checks the starting list against a curated reference
+set and shows setup, output, and ways to finish.
 
-A generated primer is a standalone guide to piloting the submitted list.
-Open it in the primer editor, make any edits, and save it to your deck. Its
-visibility follows your deck and primer settings.
+Select a commander to enable the Codex deck action. With only a commander in
+the starting list, the button says **Build deck with Codex** and builds the
+mainboard. Adding a mainboard card changes it to **Review deck with Codex**. Enter a playstyle and target
+bracket, or leave the playstyle blank to let Codex infer one. The proposal
+must pass catalog construction checks and the selected bracket's Game Changer
+limit before you can apply it.
 
-**Copy deck URL** copies the selected saved revision's owner-only workspace
-address. **Copy public URL** copies its Discover address when it is listed.
+A generated primer covers piloting, card roles, and tutor targets. If the saved
+deck has an empty primer, the first result saves automatically and keeps the
+existing visibility. A replacement opens as a draft for you to review and save.
+Generation continues while you navigate, and each editor can run a review and a
+primer independently. Choose **Expand primer** for a larger reader with the same
+table of contents in the editor, Discover, and during a game.
+
+The **Tokens** section lists token variants from cards in the deck and names the
+cards that produce them. Select a token to check its color, type, stats, and rules
+text. **Browse printings** shows editions of that specific token. To use custom
+artwork, add the token to the deck and save the revision, then open its artwork
+manager.
+
+In **Alternate artwork**, the **Card workspace** shows the saved deck on an adjustable card rail.
+Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and mana value. Use the board and type filters to narrow the list.
+Choose a template and adjust the recipe for the selected card. An unconfigured card without artwork inherits the recipe when selected.
+Click a card image to choose the printing used as input for future renders.
+**Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork, and reuses matching drafts already available for review. **Review & apply** shows the
+deck’s current artwork beside the new draft before you confirm the replacement.
+Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
+A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
+The deck rail groups **Generate all**, **Apply all**, and **Apply all, overriding manual review**.
+**Apply all** selects verified drafts in one private revision. The override also applies drafts with text warnings or manual-review layouts.
+Shared-print cards occupy one tile in the rail, including split cards. Previously saved drafts remain available in the render list.
+For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
+Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
+Use **Generate again** on a draft or applied card to describe a correction.
+The edit starts from that image and its saved recipe. When you select a
+different recipe, you can leave the correction blank and start a new draft.
+**Discard draft** deletes an unapplied draft after confirmation.
+Applying artwork saves the image with its artwork revision. The artwork
+archive includes the recipe used by each applied face when it is available.
+The render list distinguishes queued and active work and shows when the image
+provider declined a request.
+The default pending limit is five. The **Queue artwork without the pending-render limit**
+permission lifts that account limit while the renderer continues to queue work against provider capacity.
+
+**Advanced tools** keeps source printing selection, uploads, frame inspectors, and image repair tools together.
+Finished studio cards use 63 × 88 mm trim (63:88). Template previews preserve the original full-bleed compositions.
+The optional alternate title leaves the original name on the card. Flavor text is a separate paragraph after the rules.
+
+In **Template library**, search the starting templates by name, example card,
+or ingredient. Choose **All templates** under **Preview collection** to browse
+the complete image gallery in collection groups. Hover a tile to enlarge it and click the tile to select its recipe. **Artwork gallery** in the main navigation opens
+the public gallery. Visitors can also open it from the sign-in page or directly
+at `/artwork/templates/`. Null Priority Local also serves the public
+showcase at `/proxies/artwork-templates/`. **Inscribed legends** combines
+lettering with surfaces such as tapestry, carved stone, or printed banners.
+**Special layouts** shows treatments for forms such as Aftermath, Prototype,
+Spacecraft, and transforming Sagas. **Poster editions** uses hand-cut type,
+open reading areas, and limited print palettes.
+Complete cards with integrated lettering or a structured layout use manual
+review of the printed text and symbols instead of OCR. The comparison shows
+the exact fields, including both parts of a split, Adventure, Room, or flip
+card, or the selected side of a double-faced card. Select a template or click
+**Use recipe** on a collection card to fill the recipe form for the current card. Tweak
+the ingredient pickers and effect settings before generating. Pin any direction
+to keep it while remixing. Blend a secondary style into the background,
+subject, or print texture. Up to three effects can sit behind, over, or
+through the frame, each with its own strength and placement.
+
+**Make an ingredient** saves a visual instruction for reuse across decks.
+**Break down a reference image** proposes reusable ingredients from the
+current base or an uploaded image. Review the pieces before using or saving
+them. Store a named recipe or assign it to a group such as creatures or lands.
+**Deck runs** takes the selected card's recipe or a saved group recipe and shows progress for each card face.
+**Stop after current card** pauses the run before starting the next face. Completed drafts remain available for review and application.
+
+Layered artwork uses a shared canvas for the art, frame, foreground, and
+transparent lettering. Art-led layouts can continue the illustration beneath
+the rules or set the rules in an offset caption. **Inspect seams and trim**
+enlarges the rails, header, and lower printed area. Refining a draft keeps an
+earlier version available alongside the original printing.
+**Manage artwork storage** lists unused candidates and their cleanup dates.
+Keep a candidate to protect it, or explicitly confirm removal of selected unused
+items. **Download this deck’s artwork folder** exports a private archive grouped
+by owner and deck with a JSON manifest.
+
+**Copy deck URL** copies the saved revision's address. The owner opens the editor
+at that address. Other visitors can open the read-only view while the deck is public.
 **Share saved revision** creates a read-only link to the saved list. Anyone
 with the link can open the list or download its Null Priority JSON. The link
 has its own access control. Rotating or revoking it disables the previous URL.
 Archiving the linked revision also disables it.
 
-In the visual editor, choose **Artwork** beside a saved card to open its exact
-face. The row names the selected artwork revision, and the panel shows its
-approved alternate. Save deck changes before managing artwork for the new
-revision.
+In the visual editor, choose **Artwork** beside a card or **Browse custom artwork**
+from the printings gallery. An approved candidate can be applied to a single
+face. The editor shows the alternate title. Compare using **Show original
+printing**, or remove a custom face with **Use original printing for this card**.
+The selected Magic printing and custom artwork are separate presentation choices.
 
 **Alternate artwork** opens a separate page for the saved revision. Use the
 browser’s Back button or the deck link to return to the editor. Choose a card
@@ -308,6 +414,108 @@ use Codex artwork, save a deck theme, optionally describe the illustration,
 and choose **Generate with Codex**. The finished image opens in the candidate
 preview for review. On a server configured for API generation, the generation
 and retry buttons show that they use API credits.
+
+With Codex and complete-card verification enabled, first import your source
+as an **Illustration** and review its artwork. On that preview, enter the
+alternate title and a specific visual change, then choose **Compose complete
+card with Codex**. For the next pass, open that candidate and choose **Edit
+this complete card with Codex**. Codex edits the selected image. Each pass
+creates a candidate for the same canonical face and preserves the earlier
+image for comparison. When the automatic text check finds a mismatch, the
+candidate shows a warning. Compare the printed text with the canonical face
+in the preview. If it matches, acknowledge the warning and choose **Approve
+for face**. If the image needs a correction, request another edit. An edit can
+request a bracketed type label such as **[Legendary Creature/Sliver]**.
+
+When a source has an embossed Overframe title band, select **Overframe title
+band** under **Complete-card layout**. The preset gives the main title the band
+and puts the canonical subtitle and mana cost in the row beneath it. Set
+**Subtitle and mana row (% from top)** to set that row's target center. The
+default is 12%, as used for the White Phantom Beast proof. The preset asks
+Codex to retain a matching source title and its cap height, and it specifies
+the bracketed type, small caps, and compact rules style. The subtitle is
+printed directly over the existing artwork. Compose or edit
+with an authorized source image. Review the generated lettering and
+placement before approving the candidate.
+
+Use the YGOPRODeck card database link to look up a specific Yu-Gi-Oh!
+artwork. For a layout based on a printing, retain the authorized full-card
+source image and its variant. A cropped artwork image omits the original
+frame. Import the source JPG or PNG as an Illustration using **Original image**.
+
+To extend a standard printing into overart, open **Alternate artwork** for
+the destination MTG face. Choose **Yu-Gi-Oh! overart** as the image format,
+enter the alternate display name, and select the cropped illustration or
+full printing. Cropped illustration is the default. Enter a YGOPRODeck
+artwork ID to open the exact cropped image, save it once, and import the
+local JPG or PNG. Codex receives the cropped picture and the reusable
+Amber Overframe layout as separate references. Choose
+**Extend artwork into a blank with Codex** and describe what should come
+forward, such as a large recognizable part of the subject in front of a
+copper rail. The first pass asks for a uniform 25% foreground enlargement
+relative to a conventional fit in the picture window. Inspect the saved
+blank at card size. Use **Refine the overart
+blank** if the silhouette still reads as a framed picture.
+
+For a view beyond the card edge, open **Refine the overart blank** and use
+**Extend artwork 10% beyond trim**. Codex continues the existing subject and
+effects into the added area. The app places the lettering inside the print
+trim and keeps an expanded export alongside the trimmed card.
+
+On the blank, choose **Apply MTG lettering**. Quorune takes the mana, type,
+rules, and stats from the selected MTG face and puts those fields above the
+art, including the translucent underprint in the paper panel. The app
+suggests lettering positions from the blank's title strip, light paper,
+and dark divider. Open **Fit lettering to the blank** to fine-tune them.
+The gold title is left-aligned and vertically centered in the emboss. A soft
+bevel shades the contours of the letters. The MTG subtitle shares its left
+inset and fits between the emboss and the inner art border. Mana anchors to
+the right of that row. Quorune samples the artwork around the entire mana
+group and applies one muted, contrasting outline to all pips. The type and rules share a
+single left inset and use compact leading. When the paper panel has a clear
+divider with excess room below it, the divider and stats move down together.
+The title, subtitle, mana, and rules margins can each be adjusted.
+Use **Preserve the original picture** when a generated pass drifts from the
+source. Align the original cropped illustration to the blank as a separate
+layer and blend its outer edges into the extension.
+Download the blank, individual layers,
+or print proof. **Import for MTG text verification** creates a separate
+complete-card candidate for review when a local verifier is available.
+Reviewers confirm the visible mana and rules symbols before approval,
+including isolated numerals that the text reader may skip.
+
+If a render adds a block behind a subtitle, open **Restore artwork behind
+the subtitle** in its preview and select the matching source image. The
+app restores the source and places the canonical subtitle as a separate
+transparent PNG. Ivory ink with a thin navy outline stays legible over
+light and dark artwork. Adjust the downward offset for clearance beneath
+the title band. Download the subtitle layer or the assembled draft.
+
+For separate print layers, open **Transparent PNG lettering** on a card
+preview. Choose a text-free backing or ask Codex to prepare one from the
+selected image. You can add a matching foreground PNG. The workspace
+typesets the title, subtitle, mana, type, full rules, and stats as separate
+transparent PNGs, with lettering above both artwork layers in the
+composite. The PNGs contain only their printed marks and glyph outlines.
+Download any layer independently, export the composite draft for review,
+or download a 609.6 ppi proof at exact 63 × 88 mm print trim.
+An optional rules underprint PNG must match the backing dimensions. The
+editor clips it to the rules interior and exports the subject and uniform
+84% paper layers separately, below the printed fields.
+
+When the alternate title matches an existing dark-outlined gold title, add
+the matching full-card source under **Original printing for the gold title**.
+Quorune lifts the printed letter shapes into the title PNG at their source
+position. Use **Adjust original title crop** to keep adjacent emblems out of
+the layer, and inspect the preview and the exported title PNG.
+
+In a verified complete-card preview, **Download 609.6 ppi print PNG** exports
+1,512 × 2,112 pixels at 24 pixels per millimetre for 63 × 88 mm trim.
+A legacy 5:7 preview is cropped symmetrically before a single uniform resize.
+The reviewed candidate keeps its original image and dimensions.
+For a complete PNG with a slightly different aspect ratio, **Fit PNG to 5:7
+with outside margins** adds a narrow matte before the existing text check.
+The image pixels are placed at their original size inside that trim.
 
 Use **Reference / franchise** and a **Theme brief** of up to 200 words for a
 saved deck. **Theme template and example** has a copyable ChatGPT prompt and
@@ -370,11 +578,11 @@ check. Compare the image and canonical fields, transcribe the symbols you
 see and confirm legibility and complete edges before approval. Approval is
 tied to those exact image bytes and that saved face.
 
-Save approved faces as an artwork revision. When you select it for a match, the
-card viewer shows illustrations inside the Null Priority frame and complete designs
-as whole images. Complete designs require the same canonical fields in the
-match’s retained card data. The compact board tiles use their ordinary image
-when they need an illustration crop. Server operators can opt in to offline
+Save and select an approved artwork revision to see it when playing your saved
+deck. Your own hand, commander, and battlefield cards can show the complete
+proxy. Match artwork settings let you share the approved public faces with
+other players or choose original artwork. Complete designs require the same
+canonical fields in the match’s retained card data. Server operators can opt in to offline
 English OCR on Windows by setting `QUORUNE_FULL_CARD_OCR=windows` before
 launch. This mode prepares a prompt and imports the result. It runs without
 an artwork provider.

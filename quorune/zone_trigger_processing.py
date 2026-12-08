@@ -281,9 +281,10 @@ def dispatch_committed_batch_zone_events(host, snapshots, occurrences, *, trigge
     with capture_batch(host, occurrences):
         _dispatch_batch_zone_members(host, snapshots, occurrences, trigger_batch=trigger_batch)
     dispatch_committed_discard_groups(host, occurrences, trigger_batch=trigger_batch)
-    from .rules.library_creature_arrival import dispatch_grouped_library_arrivals
+    from .rules.library_creature_arrival import dispatch_grouped_library_arrivals, dispatch_grouped_owned_land_arrivals
 
     dispatch_grouped_library_arrivals(host, occurrences, trigger_batch=trigger_batch)
+    dispatch_grouped_owned_land_arrivals(host, occurrences, trigger_batch=trigger_batch)
 
 
 def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch):
@@ -380,9 +381,10 @@ def dispatch_zone_change_occurrence(
     events = normalized_zone_trigger_events(occurrence)
     if not history_pre_recorded:
         record_zone_change_history(host, occurrence, events=events)
-        from .rules.library_creature_arrival import dispatch_grouped_library_arrivals
+        from .rules.library_creature_arrival import dispatch_grouped_library_arrivals, dispatch_grouped_owned_land_arrivals
 
         dispatch_grouped_library_arrivals(host, (occurrence,), trigger_batch=pending)
+        dispatch_grouped_owned_land_arrivals(host, (occurrence,), trigger_batch=pending)
     from .unattachment_triggers import dispatch_departure_unattachments
     departure = DepartureTriggerSnapshot(
         tuple(departure_sources), departure_source_zones, departure_source_characteristics,
@@ -400,9 +402,11 @@ def dispatch_zone_change_occurrence(
             context = capture_discard_graveyard_arrival(host, card, context, occurrence)
             _dispatch_opponent_source_discard(host, card, occurrence, context, pending)
         if event.kind == "permanent.enter":
+            from .delayed_triggers import collect_same_turn_entry_draws
             from .rules.voyage_exile import collect_voyage_land_entry
 
             context = _committed_entry_context(host, context, card, occurrence)
+            collect_same_turn_entry_draws(host, context, pending)
             collect_voyage_land_entry(host, occurrence, context, pending)
         if event.kind == "permanent.sacrificed":
             from .rules.sacrifice_battlefield_return import capture_sacrifice_arrivals
@@ -561,6 +565,12 @@ def record_zone_change_history(
         for value in event.context.get("types", ())
     )
     if any(event.kind == "permanent.enter" for event in normalized):
+        entry_subtypes = None
+        if getattr(history, "entry_creature_subtype_history_version", None) == 1:
+            entry_subtypes = canonical_creature_types({
+                subtype for event in normalized if event.kind == "permanent.enter"
+                for subtype in event.context.get("subtypes", ())
+            })
         host._record_turn_history(
             "permanent_entered",
             actor=occurrence.current_controller,
@@ -569,6 +579,7 @@ def record_zone_change_history(
             ),
             types=current_types,
             token=occurrence.token if getattr(history, "permanent_entry_token_history_version", None) == 1 else None,
+            creature_subtypes=entry_subtypes,
         )
         from .turn_history import record_food_entry_history
 

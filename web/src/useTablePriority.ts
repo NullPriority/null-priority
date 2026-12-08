@@ -16,13 +16,14 @@ import { priorityStopsForTurn, type TablePreferences } from "./tablePreferences"
 import { tableSeat } from "./SeatLabel";
 import { possiblePermanentProtection } from "./protectivePriority";
 
-export function useTablePriorityLoop({ observer, busy, shortcutHold = false, ...table }: {
+export function useTablePriorityLoop({ observer, busy, shortcutHold = false, lastMove, ...table }: {
   gameId: string;
   view: ProjectedView | null;
   active: boolean;
   online: boolean;
   busy: boolean;
   shortcutHold?: boolean;
+  lastMove?: { action: string; receipt: string } | null;
   preferences: TablePreferences;
   act: (action: LegalAction, choices?: ChoiceValues) => boolean;
   observer: RefObject<((result: ObservedTableAction) => void) | null>;
@@ -37,6 +38,9 @@ export function useTablePriorityLoop({ observer, busy, shortcutHold = false, ...
     externalHold: shortcutHold || loop.loop.kind === "held",
     preserveEmpty: shortcutHold || loop.loop.kind !== "off",
   });
+  useEffect(() => {
+    if (lastMove?.action === "cast" && lastMove.receipt === "accepted") priorityAutomation.acknowledgeCommittedCast();
+  }, [lastMove]);
   priorityHeld.current = Boolean(priorityAutomation.held) && loop.loop.kind !== "held";
   holdsSynced.current = priorityAutomation.sync.synced;
   return { loop, priorityAutomation };
@@ -119,6 +123,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const phaseVisit = useRef<PriorityStopVisit | null>(null);
   const lastAutomaticAction = useRef("");
   const yieldedSourceItems = useRef(new Set<string>());
+  const waivedCounters = useRef(new Set<string>());
   const turn = asRecord(view?.state.turn);
   const number = Number(turn.seq ?? 0);
   const phase = String(turn.phase ?? "");
@@ -144,7 +149,8 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     : stackInScope && priority && [...priorityResponseSignatures(offers)].some((item) => !stackYield.responses.has(item))
       ? "Response available"
     : undefined);
-  const resolvingStack = stackInScope && !stackInterruption;
+  const resolvingStack = stackInScope && !pendingChoice && !stackInterruption;
+  const pausedStackChoice = passingTurn && pendingChoice && stackYield !== null;
   const canResolveStack = priority && Boolean(explicitPass) && !blocked && !externalHold && stackFacts.length > 0;
   const firstMainRequested = firstMainTurn === number;
   const beforeFirstMain = number > 0 && phase === "beginning";
@@ -200,9 +206,16 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ? possiblePermanentProtection(view, ownSeat, stack[0], view.decision?.legal_actions ?? []) : undefined,
   [passingTurn, priority, view, ownSeat, stack]);
   const protectionHold = protection && turnYield?.releasedThreat !== protection.key ? protection : undefined;
-  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? activityHold
-    ?? (protectionHold ? `Possible response to protect ${protectionHold.name}` : undefined);
-  const ordinaryHold = (returnedToPriority ? "Your turn" : undefined)
+  const counterable = preferences.holdCounterableSpells
+    ? asList(decision?.ctx.counterable_spells).filter((ref): ref is string => typeof ref === "string") : [];
+  const counterableItem = stack.find((item) => (
+    typeof item.id === "string" && counterable.includes(item.id) && !waivedCounters.current.has(item.id)
+  ));
+  const counterHold = counterableItem ? `Can counter ${String(counterableItem.n ?? counterableItem.label ?? "this spell")}` : undefined;
+  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? counterHold ?? activityHold
+    ?? (protectionHold ? `Possible response to protect ${protectionHold.name}` : undefined)
+    ?? (passingTurn ? stackInterruption || priorityPause || undefined : undefined);
+  const ordinaryHold = (returnedToPriority && !resolvingStack ? "Your turn" : undefined)
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
       || (!resolvingStack && ownSpellResponseHold(stack[0], ownSeat, offers) ? "Response to your spell" : undefined));
   const held = priority ? priorityHoldForScope(passingTurn, externalHold, ordinaryHold, configuredHold) : undefined;
@@ -211,10 +224,20 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ignoredActivations: ignoredOffers,
     passWithOptionalActivations: preferences.passWithOptionalActivations,
   };
-  const pass = activelyPassing || resolvingStack || sourcePassing ? explicitPass : findSafeAutoPass(offers, window);
+  // Yield the controller's ordinary priority over their own ability. Other
+  // seats still respond through their own priority windows.
+  const top = stack[0];
+  const ownFetch = ownSeat !== undefined && top?.ctl === ownSeat && top.fetch_search === true;
+  const ownAbility = ownSeat !== undefined && top?.ctl === ownSeat && !ownFetch
+    && (top.kind === "activated_ability" || top.kind === "triggered_ability");
+  const pass = activelyPassing || resolvingStack || sourcePassing || ownAbility
+    ? explicitPass : findSafeAutoPass(ownFetch ? offers.filter((offer) => offer.mana_ability !== true) : offers, window);
 
   useEffect(() => {
     if (view && !acknowledged.current) acknowledged.current = activity;
+    for (const ref of waivedCounters.current) {
+      if (!activity.stack.includes(ref)) waivedCounters.current.delete(ref);
+    }
     if (turnPass === "returned") {
       setTurnYield(null);
       setReturned({ turn: number, decisionId: priority && decision ? decision.id : null });
@@ -231,7 +254,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     }
     // A required decision interrupts the explicit yield. The decision itself keeps
     // priority automation stopped until the server offers priority again.
-    if (passingTurn && pendingChoice && !emptyAttack) {
+    if (passingTurn && pendingChoice && !pausedStackChoice && !emptyAttack) {
       setTurnYield(null);
       return;
     }
@@ -242,7 +265,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       if (sourcePause) setPriorityPause(sourcePause);
       return;
     }
-    if (stackYield && (pendingChoice || !stackInScope || stackInterruption)) {
+    if (stackYield && !pausedStackChoice && (pendingChoice || !stackInScope || stackInterruption)) {
       setStackYield(null);
       if (stackInterruption) setPriorityPause(stackInterruption);
       return;
@@ -293,15 +316,15 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       return;
     }
     if (!canResolveStack) return;
+    waiveCounterStops();
     // Explicit consent releases this phase visit, while later stack or graveyard activity can still hold.
     if (visit) phaseVisit.current = { ...visit, released: true };
     setSourceYield(null);
     acknowledged.current = activity;
     setHoldAfterCancel(false);
     setPriorityPause(null);
-    setTurnYield(null);
-    setReturned(null);
-    setFirstMainTurn(null);
+    if (turnYield) setTurnYield({ ...turnYield, releasedPoint: stopPoint,
+      releasedThreat: protection?.key ?? turnYield.releasedThreat });
     setStackYield({ turn: number, stack: stackFacts, responses: priorityResponseSignatures(offers) });
   }
 
@@ -317,6 +340,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       setTurnYield(null);
       setHoldAfterCancel(true);
     } else if (ownSeat) {
+      waiveCounterStops();
       acknowledged.current = activity;
       setHoldAfterCancel(false);
       setTurnYield({ gameId, seat: ownSeat, startedTurn: number, releasedPoint: stopPoint,
@@ -336,7 +360,13 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     setFirstMainTurn(number);
   }
 
+  function waiveCounterStops() {
+    for (const ref of counterable) waivedCounters.current.add(ref);
+  }
+
   function acknowledgeManualPass() {
+    lastAutomaticAction.current = decisionKey;
+    waiveCounterStops();
     if (holdingFirstMain) setFirstMainTurn(null);
     if (turnYield) setTurnYield({ ...turnYield, releasedPoint: stopPoint,
       releasedThreat: protection?.key ?? turnYield.releasedThreat });
@@ -358,6 +388,10 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     });
   }
 
+  function acknowledgeCommittedCast() {
+    setHoldAfterCancel(false);
+  }
+
   function resetYield() {
     setSourceYield(null);
     setFirstMainTurn(null);
@@ -368,14 +402,15 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     setPriorityPause(null);
     lastAutomaticAction.current = "";
     yieldedSourceItems.current.clear();
+    waivedCounters.current.clear();
   }
 
   return {
-    armed, advancingToFirstMain, canAdvanceToFirstMain: beforeFirstMain && !advancingToFirstMain,
+    armed, turnYieldSelected: passingTurn, advancingToFirstMain, canAdvanceToFirstMain: beforeFirstMain && !advancingToFirstMain,
     canAdvanceAtPriority: beforeFirstMain && ownSeat === activeSeat && priority && Boolean(explicitPass)
       && !blocked && !externalHold && !advancingToFirstMain,
     advanceToFirstMain, held, protectionHeld: Boolean(protectionHold), turnNumber: number, toggleTurnYield, acknowledgeManualPass, resetYield,
-    canResolveStack, resolvingStack, toggleStackResolve,
+    canResolveStack, resolvingStack, toggleStackResolve, acknowledgeCommittedCast,
     canArmPassTurn: Boolean(ownSeat && (!decision || priority || emptyAttack)),
     canYieldSource, sourceYieldEnabled: Boolean(selectedSourceScope), toggleSourceYield,
     openingHoldsPending: number === 0 && !sync.synced && !sync.error,

@@ -101,15 +101,13 @@ class PythonRuntimeTests(unittest.TestCase):
         )
         self.assertIn("fetch-depth: 1", checkout)
 
-        windows_full = ci.split("  windows_full:\n", 1)[1].split(
-            "\n  windows_package:\n", 1
-        )[0]
-        checkout = windows_full.split("actions/checkout@v4", 1)[1].split(
-            "actions/setup-python@v5", 1
-        )[0]
-        self.assertIn("fetch-depth: 0", checkout)
+        self.assertNotIn("  windows_full:\n", ci)
 
         nightly = (workflows / "nightly.yml").read_text(encoding="utf-8")
+        cross_platform = nightly.split("  python:\n", 1)[1].split("\n  browser:", 1)[0]
+        checkout = cross_platform.split("actions/checkout@v4", 1)[1].split("actions/setup-python@v5", 1)[0]
+        self.assertIn("fetch-depth: 0", checkout)
+
         mutation_and_soak = nightly.split("  mutation-and-soak:\n", 1)[1].split(
             "\n  corpus:\n", 1
         )[0]

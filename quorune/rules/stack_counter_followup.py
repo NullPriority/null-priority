@@ -386,6 +386,10 @@ def _next_turn_draw_pair_node_capabilities(effects, target_schema, mechanic_ids)
 
 
 def stack_counter_followup_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .counter_paid_wizard import is_paid_wizard_counter, paid_wizard_counter_node_capabilities
+
+    if effects and is_paid_wizard_counter(effects[0]):
+        return paid_wizard_counter_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if effects and effects[0].get("op") == COUNTER_NAME_SCAN_OPERATION:
         return counter_name_scan_node_capabilities(effects, target_schema, mechanic_ids)
     if effects and effects[0].get("schema_version") == STACK_NEXT_TURN_DRAW_PAIR_VERSION:
@@ -439,6 +443,12 @@ def _contains_followup(value):
 
 
 def stack_counter_followup_runtime_dependencies(program):
+    from .counter_paid_wizard import CAPABILITY as PAID_WIZARD_CAPABILITY
+    from .counter_paid_wizard import is_paid_wizard_counter, paid_wizard_counter_runtime_dependencies
+
+    if (PAID_WIZARD_CAPABILITY in program.capability_dependencies
+            or (program.effects and is_paid_wizard_counter(program.effects[0]))):
+        return paid_wizard_counter_runtime_dependencies(program)
     if not _contains_followup(program.effects):
         return ()
     owned = stack_counter_followup_node_capabilities(
@@ -476,6 +486,10 @@ def stack_counter_followup_runtime_dependencies(program):
 
 
 def is_closed_stack_counter_followup_program(program):
+    from .counter_paid_wizard import is_paid_wizard_counter, is_closed_paid_wizard_counter_program
+
+    if program.effects and is_paid_wizard_counter(program.effects[0]):
+        return is_closed_paid_wizard_counter_program(program)
     owned = stack_counter_followup_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
@@ -495,9 +509,9 @@ def _bind_stack_mana_delay(effect, resolve, source):
     amount = effect["mana_value"]
     condition = {"player": "controller", "step": "main"}
     if result is StackManaValueResult.NEXT_MAIN_COLORLESS:
-        condition["phase"] = ["precombat_main", "postcombat_main"]
-        effects = ([{"op": "mana", "player": "$controller", "color": "C", "amount": amount,
-                     "source": "$source"}] if amount else [])
+        from _quorune_rules_native import next_main_colorless_mana
+
+        return next_main_colorless_mana(resolve("$controller"), amount, source)
     elif result is StackManaValueResult.NEXT_PRECOMBAT_COLORS:
         from ..variable_resolution_mana_model import MANA_COLORS, VariableResolutionManaChoiceSpec
 

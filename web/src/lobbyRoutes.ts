@@ -1,3 +1,5 @@
+export const ARTWORK_GALLERY_PATH = "/artwork/templates/";
+
 export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches";
 
 export type LobbyRoute =
@@ -17,21 +19,20 @@ export type LobbyRoute =
   | { kind: "owned-decks" }
   | { kind: "new-deck" }
   | { kind: "deck"; deckId: string }
-  | { kind: "saved-deck"; deckId: string }
   | { kind: "deck-artwork"; deckId: string; oracle?: string }
   | { kind: "profile" }
   | { kind: "profiles" }
   | { kind: "player"; id: string };
 
 export type DeckRoute = Extract<LobbyRoute, {
-  kind: "decks" | "discover-decks" | "owned-decks" | "new-deck" | "deck" | "saved-deck" | "deck-artwork";
+  kind: "decks" | "discover-decks" | "owned-decks" | "new-deck" | "deck" | "deck-artwork";
 }>;
 
 export function isDeckRoute(route: LobbyRoute): route is DeckRoute {
-  return ["decks", "discover-decks", "owned-decks", "new-deck", "deck", "saved-deck", "deck-artwork"].includes(route.kind);
+  return ["decks", "discover-decks", "owned-decks", "new-deck", "deck", "deck-artwork"].includes(route.kind);
 }
 
-export const savedDeckPath = (id: string) => "#/decks/owned/" + id;
+export const savedDeckPath = (id: string) => "#/decks/" + id;
 export const artworkPath = (id: string, oracle?: string) =>
   savedDeckPath(id) + "/artwork" + (oracle ? "/" + oracle : "");
 
@@ -62,11 +63,9 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (hash === "#/decks/discover") return { kind: "discover-decks" };
   if (hash === "#/decks/owned") return { kind: "owned-decks" };
   if (hash === "#/decks/new") return { kind: "new-deck" };
-  const owned = /^#\/decks\/owned\/([0-9a-f]{32})$/.exec(hash);
-  if (owned) return { kind: "saved-deck", deckId: owned[1] };
-  const artwork = /^#\/decks\/owned\/([0-9a-f]{32})\/artwork(?:\/([0-9a-f-]{36}))?$/.exec(hash);
+  const artwork = /^#\/decks\/(?:owned\/)?([0-9a-f]{32})\/artwork(?:\/([0-9a-f-]{36}))?$/.exec(hash);
   if (artwork) return { kind: "deck-artwork", deckId: artwork[1], oracle: artwork[2] };
-  const deck = /^#\/decks\/([0-9a-f]{32})$/.exec(hash);
+  const deck = /^#\/decks\/(?:owned\/)?([0-9a-f]{32})$/.exec(hash);
   if (deck) return { kind: "deck", deckId: deck[1] };
   if (hash === "#/profile") return { kind: "profile" };
   if (hash === "#/profiles") return { kind: "profiles" };

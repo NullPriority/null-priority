@@ -27,14 +27,14 @@ def source_entry_cast_reader_present(host):
         return False
     from .entry_and_death_characteristics import NONHAND_ENTRY_PUMP_CAPABILITY
     from .nonhand_cast_entry_haste import CAPABILITY as ENTRY_HASTE_CAPABILITY
-    from .unpaid_creature_entry import GRAVEYARD_COPY_CAPABILITY
+    from .unpaid_creature_entry import graveyard_copy_reader_present
 
-    return any(
+    return graveyard_copy_reader_present(host) or any(
         isinstance(getattr(program,'event_condition',None),Mapping) and program.event_condition.get('field')==SOURCE_ENTRY_CAST_CONDITION
         and host.semantic_program_is_current_trusted(program)
         for program in programs('permanent.enter.self')
     ) or any(
-        {NONHAND_ENTRY_PUMP_CAPABILITY, ENTRY_HASTE_CAPABILITY, GRAVEYARD_COPY_CAPABILITY}.intersection(program.capability_dependencies)
+        {NONHAND_ENTRY_PUMP_CAPABILITY, ENTRY_HASTE_CAPABILITY}.intersection(program.capability_dependencies)
         and host.semantic_program_is_current_trusted(program)
         for program in programs('permanent.enter')
     )

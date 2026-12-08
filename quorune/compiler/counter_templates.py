@@ -3,6 +3,8 @@ from __future__ import annotations
 from . import regex_working_set as re
 from dataclasses import dataclass, replace
 from enum import Enum
+
+import _quorune_rules_native as _native
 from typing import Any, Mapping
 
 from ..query_effect_amount_model import CastXAmountSpec
@@ -20,7 +22,6 @@ from .direct_target import (
     DirectTargetEffectTemplate, compiled_direct_target,
     direct_target_effect,
     direct_target_slug,
-    stack_target_schema,
 )
 
 
@@ -57,44 +58,7 @@ class CounterTarget(str, Enum):
     BLUE_INSTANT_SPELL = "blue instant spell"
     ACTIVATED_ARTIFACT_SOURCE = "activated ability from an artifact source"
     NONCREATURE_ABILITY_SOURCE = "activated or triggered ability from a noncreature source"
-
-
-_TYPE_DOMAINS: dict[CounterTarget, tuple[str, ...]] = {
-    CounterTarget.CREATURE_SPELL: ("creature",),
-    CounterTarget.CREATURE_OR_PLANESWALKER_SPELL: (
-        "creature",
-        "planeswalker",
-    ),
-    CounterTarget.INSTANT_OR_SORCERY_SPELL: ("instant", "sorcery"),
-    CounterTarget.SORCERY_SPELL: ("sorcery",),
-    CounterTarget.INSTANT_SPELL: ("instant",),
-    CounterTarget.ARTIFACT_OR_ENCHANTMENT_SPELL: (
-        "artifact",
-        "enchantment",
-    ),
-    CounterTarget.ARTIFACT_SPELL: ("artifact",),
-    CounterTarget.CREATURE_OR_ENCHANTMENT_SPELL: (
-        "creature",
-        "enchantment",
-    ),
-    CounterTarget.ARTIFACT_OR_CREATURE_SPELL: ("artifact", "creature"),
-    CounterTarget.ARTIFACT_CREATURE_OR_PLANESWALKER_SPELL: ("artifact", "creature", "planeswalker"),
-    CounterTarget.ENCHANTMENT_INSTANT_OR_SORCERY_SPELL: ("enchantment", "instant", "sorcery"),
-}
-_COLOR_DOMAINS: dict[CounterTarget, tuple[str, ...]] = {
-    CounterTarget.BLUE_SPELL: ("U",),
-    CounterTarget.RED_SPELL: ("R",),
-    CounterTarget.GREEN_SPELL: ("G",),
-    CounterTarget.RED_OR_GREEN_SPELL: ("R", "G"),
-}
-_MIXED_STACK_PREDICATES = {
-    CounterTarget.TRIGGERED_ABILITY_OR_COLORLESS_SPELL: 'triggered_ability_or_colorless_spell',
-    CounterTarget.ABILITY_OR_NONCREATURE_SPELL: 'ability_or_noncreature_spell',
-    CounterTarget.ABILITY_OR_LEGENDARY_SPELL: 'ability_or_legendary_spell',
-    CounterTarget.BLUE_INSTANT_SPELL: 'blue_instant_spell',
-    CounterTarget.ACTIVATED_ARTIFACT_SOURCE: 'activated_artifact_source',
-    CounterTarget.NONCREATURE_ABILITY_SOURCE: 'noncreature_ability_source',
-}
+    INSTANT_SORCERY_OR_TRIGGERED_ABILITY = "instant spell, sorcery spell, or triggered ability"
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,210 +72,74 @@ class TargetedCounterEffectTemplate(DirectTargetEffectTemplate):
     only_if_mana_value_equals_x: bool = False
     only_if_controller_has_more_creatures: bool = False
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.target, CounterTarget):
-            raise ValueError("Counter target domain is unsupported")
-        if type(self.only_if_no_mana_spent) is not bool or self.only_if_no_mana_spent and (
-            self.target is not CounterTarget.SPELL or self.mana_value_predicate is not None
-            or self.counter_destination is not None
-        ):
-            raise ValueError("Zero mana spent is a resolution condition on the ordinary spell counter")
-        if type(self.only_if_mana_value_equals_x) is not bool or self.only_if_mana_value_equals_x and (
-            self.only_if_no_mana_spent or self.target is not CounterTarget.SPELL
-            or self.mana_value_predicate is not None or self.counter_destination is not None
-        ):
-            raise ValueError("Announced X equality is a resolution condition on an ordinary spell counter")
-        if type(self.only_if_controller_has_more_creatures) is not bool or self.only_if_controller_has_more_creatures and (
-            self.target is not CounterTarget.SPELL or self.mana_value_predicate is not None
-            or self.only_if_no_mana_spent or self.only_if_mana_value_equals_x or self.counter_destination is not None
-        ):
-            raise ValueError("Creature-count comparison is a resolution condition on the ordinary spell counter")
-        if self.counter_destination is not None:
-            counter_destination_fields(self.counter_destination)
-            if self.target_schema.get("categories") != ["spell"]:
-                raise ValueError("A countered-spell destination requires a spell target")
-        if self.mana_value_predicate is not None:
-            if type(self.mana_value_predicate) is not tuple or len(self.mana_value_predicate) != 2:
-                raise ValueError("Fixed stack mana-value predicate must be an immutable field/value pair")
-            field, value = self.mana_value_predicate
-            if (field not in {"mana_value", "mana_value_min", "mana_value_max"}
-                    or type(value) is not int or value < 0
-                    or "ability" in self.target.value):
-                raise ValueError("Fixed stack mana value requires one spell target and nonnegative integer bound")
+    def __post_init__(self):
+        _native.native_validate_direct_counter(self, CounterTarget, counter_destination_fields)
 
     @property
-    def template_id(self) -> str:
-        if self.only_if_no_mana_spent:
-            return "counter-target-spell-if-no-mana-spent-v1"
-        if self.only_if_mana_value_equals_x:
-            return "counter-target-spell-if-mana-value-equals-x-v1"
-        if self.only_if_controller_has_more_creatures:
-            return "counter-target-spell-if-controller-has-more-creatures-v1"
-        slug = direct_target_slug(self.target.value)
-        if self.mana_value_predicate is not None:
-            field, value = self.mana_value_predicate
-            slug += f"-{field.replace('_', '-')}-{value}"
-        if self.counter_destination == COUNTER_SUSPEND_DESTINATION:
-            return "counter-target-spell-exile-suspend-v1"
-        suffix = "-destination-v1" if self.counter_destination is not None else "-v2"
-        return f"counter-target-{slug}{suffix}"
+    def template_id(self):
+        return _native.native_counter_template_id(self, direct_target_slug, COUNTER_SUSPEND_DESTINATION)
 
     @property
-    def effects(self) -> tuple[Mapping[str, Any], ...]:
-        effect, = direct_target_effect("counter_stack_target", reference_field="stack")
-        if self.only_if_no_mana_spent:
-            from ..stack_counter import NO_MANA_SPENT_COUNTER_FIELD
-
-            effect = {**effect, NO_MANA_SPENT_COUNTER_FIELD: 1}
-        if self.only_if_mana_value_equals_x:
-            from ..stack_counter import ANNOUNCED_X_COUNTER_FIELD
-
-            effect = {**effect, ANNOUNCED_X_COUNTER_FIELD: CastXAmountSpec().to_dict()}
-        if self.only_if_controller_has_more_creatures:
-            from ..stack_counter import CREATURE_COUNT_COUNTER_FIELD
-
-            effect = {**effect, CREATURE_COUNT_COUNTER_FIELD: 1}
-        if self.counter_destination is not None:
-            effect = {**effect, COUNTER_DESTINATION_FIELD: self.counter_destination}
-        return (effect,)
+    def effects(self):
+        return _native.native_counter_effects(self, globals())
 
     @property
-    def target_schema(self) -> Mapping[str, Any]:
-        if self.target is CounterTarget.OTHER_CONTROLLER_ABILITY:
-            from ..stack_counter import other_controller_ability_counter_schema
-
-            return other_controller_ability_counter_schema()
-        categories = (
-            ["spell", "ability"]
-            if self.target is CounterTarget.SPELL_OR_ABILITY or self.target in {
-                CounterTarget.TRIGGERED_ABILITY_OR_COLORLESS_SPELL,
-                CounterTarget.ABILITY_OR_NONCREATURE_SPELL,
-                CounterTarget.ABILITY_OR_LEGENDARY_SPELL,
-            }
-            else ["ability"]
-            if self.target in {
-                CounterTarget.ACTIVATED_ABILITY,
-                CounterTarget.TRIGGERED_ABILITY,
-                CounterTarget.ACTIVATED_OR_TRIGGERED_ABILITY,
-                CounterTarget.ACTIVATED_ARTIFACT_SOURCE,
-                CounterTarget.NONCREATURE_ABILITY_SOURCE,
-            }
-            else ["spell"]
-        )
-        options: dict[str, Any] = {}
-        if self.target in _MIXED_STACK_PREDICATES:
-            options['predicate'] = _MIXED_STACK_PREDICATES[self.target]
-        elif self.target in _TYPE_DOMAINS:
-            options["types_any"] = _TYPE_DOMAINS[self.target]
-        elif self.target is CounterTarget.NONCREATURE_SPELL:
-            options["types_none"] = ("creature",)
-        elif self.target is CounterTarget.NON_FAERIE_SPELL:
-            options["subtypes_none"] = ("faerie",)
-        elif self.target in _COLOR_DOMAINS:
-            options["colors_any"] = _COLOR_DOMAINS[self.target]
-        elif self.target is CounterTarget.NONBLUE_SPELL:
-            options["predicate"] = "nonblue_spell"
-        elif self.target is CounterTarget.COLORLESS_SPELL:
-            options["colorless"] = True
-        elif self.target is CounterTarget.ACTIVATED_ABILITY:
-            options["predicate"] = "activated_ability"
-        elif self.target is CounterTarget.TRIGGERED_ABILITY:
-            options["predicate"] = "triggered_ability"
-        schema = dict(stack_target_schema(categories=categories, **options))
-        if self.target is CounterTarget.MULTICOLORED_SPELL:
-            schema["color_count_min"] = 2
-        if self.mana_value_predicate is not None:
-            field, value = self.mana_value_predicate
-            schema[field] = value
-        return schema
+    def target_schema(self):
+        return _native.native_direct_counter_schema(self, _other_controller_ability_counter_schema)
 
     @property
-    def mechanics(self) -> tuple[str, ...]:
+    def mechanics(self):
         return ("counter", "cr-115-targets")
 
 
-_COUNTER_DESTINATION_SENTENCES = {
-    "exile it instead of putting it into its owner's graveyard": "exile",
-    "put it into its owner's hand instead of into that player's graveyard": "owner_hand",
-    "put it on top of its owner's library instead of into that player's graveyard": "library_top",
-    "put it on the bottom of its owner's library instead of into that player's graveyard": "library_bottom",
-}
+def _other_controller_ability_counter_schema():
+    from ..stack_counter import other_controller_ability_counter_schema
+
+    return other_controller_ability_counter_schema()
 
 
-def _counter_destination_clause(text: str) -> tuple[str, str | None]:
-    normalized = text.strip()
-    match = re.fullmatch(
-        r"(Counter target [^.\n]+\.) If (?:that|the) spell is countered this way, ([^.\n]+)\.",
-        normalized, re.I,
-    )
-    if match is None:
-        return normalized, None
-    destination = _COUNTER_DESTINATION_SENTENCES.get(match[2].casefold().replace("’", "'"))
-    return (match[1], destination) if destination is not None else (normalized, None)
+def _no_mana_spent_counter_field():
+    from ..stack_counter import NO_MANA_SPENT_COUNTER_FIELD
+
+    return NO_MANA_SPENT_COUNTER_FIELD
 
 
-def targeted_counter_effect_template(
-    text: str,
-) -> TargetedCounterEffectTemplate | None:
-    if "gains suspend" in text.casefold():
-        from .oracle_source_text import without_parenthetical_reminder
+def _announced_x_counter_field():
+    from ..stack_counter import ANNOUNCED_X_COUNTER_FIELD
 
-        material = " ".join(without_parenthetical_reminder(text).split()).casefold().replace("’", "'")
-        if material == (
-            "counter target spell. if the spell is countered this way, exile it with three time counters on it "
-            "instead of putting it into its owner's graveyard. if it doesn't have suspend, it gains suspend."
-        ):
-            return TargetedCounterEffectTemplate(CounterTarget.SPELL, counter_destination=COUNTER_SUSPEND_DESTINATION)
-    if re.fullmatch(r"Counter target spell if no mana was spent to cast it[.]?", text.strip(), re.I):
-        return TargetedCounterEffectTemplate(CounterTarget.SPELL, only_if_no_mana_spent=True)
-    if re.fullmatch(r"Counter target spell if its mana value is X[.]?", text.strip(), re.I):
-        return TargetedCounterEffectTemplate(CounterTarget.SPELL, only_if_mana_value_equals_x=True)
-    if re.fullmatch(
-        r"Counter target spell if you control more creatures than that spell['’]s controller[.]?",
-        text.strip(), re.I,
-    ):
-        return TargetedCounterEffectTemplate(CounterTarget.SPELL, only_if_controller_has_more_creatures=True)
-    normalized, destination = _counter_destination_clause(text)
-    quantity = re.search(r" with mana value (?P<value>[0-9]+)(?P<comparison> or less| or greater)?\.?$", normalized, re.I)
-    numeric = None
-    if quantity is not None:
-        comparison = (quantity["comparison"] or "").casefold()
-        field = "mana_value_max" if comparison == " or less" else "mana_value_min" if comparison == " or greater" else "mana_value"
-        numeric = (field, int(quantity["value"]))
-        normalized = normalized[:quantity.start()] + "."
-    match = re.fullmatch(
-        r"counter target (?P<target>spell|noncreature spell|non-faerie spell|creature spell|"
-        r"creature or planeswalker spell|instant or sorcery spell|"
-        r"sorcery spell|instant spell|artifact or enchantment spell|"
-        r"artifact spell|creature or enchantment spell|"
-        r"artifact or creature spell|artifact, creature, or planeswalker spell|"
-        r"enchantment, instant, or sorcery spell|blue spell|red spell|green spell|"
-        r"red or green spell|nonblue spell|colorless spell|multicolored spell|"
-        r"activated ability|triggered ability|"
-        r"activated or triggered ability|"
-        r"spell, activated ability, or triggered ability|"
-        r"triggered ability or colorless spell|"
-        r"activated ability, triggered ability, or noncreature spell|"
-        r"activated ability, triggered ability, or legendary spell|"
-        r"blue instant spell|activated ability from an artifact source|"
-        r"activated or triggered ability from a noncreature source)\.?",
-        normalized,
-        re.IGNORECASE,
-    )
-    if match is None:
-        return None
-    if (numeric is not None or destination is not None) and "ability" in match["target"].casefold():
-        return None
-    return TargetedCounterEffectTemplate(
-        CounterTarget(match.group("target").casefold()), mana_value_predicate=numeric,
-        counter_destination=destination,
-    )
+    return ANNOUNCED_X_COUNTER_FIELD
 
 
-def other_controller_ability_counter_effect_template(text: str) -> TargetedCounterEffectTemplate | None:
-    if re.fullmatch(r"counter target activated or triggered ability you don['’]t control[.]?", text.strip(), re.I):
-        return TargetedCounterEffectTemplate(CounterTarget.OTHER_CONTROLLER_ABILITY)
-    return None
+def _creature_count_counter_field():
+    from ..stack_counter import CREATURE_COUNT_COUNTER_FIELD
+
+    return CREATURE_COUNT_COUNTER_FIELD
+
+
+def _without_parenthetical_reminder(text):
+    from .oracle_source_text import without_parenthetical_reminder
+
+    return without_parenthetical_reminder(text)
+
+
+def _regex_fullmatch(pattern, text, flags):
+    return re.fullmatch(pattern, text, flags)
+
+
+def _regex_search(pattern, text, flags):
+    return re.search(pattern, text, flags)
+
+
+def _counter_destination_clause(text):
+    return _native.native_counter_destination_clause(text, globals())
+
+
+def targeted_counter_effect_template(text):
+    return _native.native_direct_counter_template(text, globals())
+
+
+def other_controller_ability_counter_effect_template(text):
+    return _native.native_other_ability_counter(text, globals())
 
 
 _SPELL_TARGET_SUBJECTS = {

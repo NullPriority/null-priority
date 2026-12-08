@@ -2,9 +2,10 @@
 
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 
 from quorune import CardDatabase
+from quorune.util import normalize_card_name
 
 from .data import CardImageCache
 from .deck_discovery import add_commander_art
@@ -29,6 +30,21 @@ def _editor_card(database: CardDatabase, name: str):
 
 def register_deck_library_routes(app: FastAPI) -> None:
     register_deck_workspace_routes(app, editor_card_summary)
+
+    @app.get("/api/v1/cards/reference")
+    def card_reference(
+        response: Response,
+        name: str = Query(min_length=1, max_length=200),
+        runtime=Depends(_runtime),
+    ) -> dict[str, Any]:
+        card = _editor_card(runtime.card_db, name)
+        if card is None:
+            raise HTTPException(status_code=404, detail="Card not found in the local catalog.")
+        faces = [card.presentation_face(index) for index in range(len(card.faces) or 1)]
+        normalized = normalize_card_name(name)
+        selected = next((face["index"] for face in faces if normalize_card_name(face["name"]) == normalized), 0)
+        response.headers["Cache-Control"] = "public, max-age=300"
+        return {"oracle_id": card.oracle_id, "face": selected, "faces": faces}
 
     @app.get("/api/v1/me/decks")
     def saved_decks(

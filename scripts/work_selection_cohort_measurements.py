@@ -80,6 +80,7 @@ from quorune.compiler.fixed_counter_trigger_nodes import (
     fixed_counter_trigger_binding,
     fixed_typed_event_effect_trigger_node,
 )
+from quorune.cast_lifecycles import HYBRID_WARP_LIFECYCLE_VERSION
 from quorune.compiler.fixed_cast_lifecycles import fixed_cast_lifecycle_spec
 from quorune.compiler.fixed_entry_return_requirements import (
     fixed_entry_return_requirement_spec,
@@ -1599,8 +1600,9 @@ def _matches_probe(
     if probe_id == _PROBE_FIXED_CAST_LIFECYCLES:
         return fixed_cast_lifecycle_spec(source) is not None
     if probe_id == _PROBE_FIXED_CASTING_SURFACE:
+        lifecycle = fixed_cast_lifecycle_spec(source)
         return bool(
-            fixed_cast_lifecycle_spec(source) is not None
+            (lifecycle is not None and lifecycle.schema_version != HYBRID_WARP_LIFECYCLE_VERSION)
             or public_cast_cost_modifier_template(source) is not None
         )
     if probe_id == _PROBE_FIXED_ENTRY_RETURN_REQUIREMENTS:
@@ -5980,10 +5982,7 @@ def _fixed_casting_surface_measurement(
             if ability.get("status") == "exact":
                 continue
             source = _source_line(record, ability)
-            if (
-                fixed_cast_lifecycle_spec(source) is not None
-                or public_cast_cost_modifier_template(source) is not None
-            ):
+            if _matches_probe(probe_id, source):
                 potential.append(ability)
         if not potential:
             continue

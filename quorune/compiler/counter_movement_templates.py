@@ -6,7 +6,7 @@ from ..fixed_counter_movement_model import (
     OPTIONAL_ALL_SOURCE_TO_CREATURE,
     OPTIONAL_CHOSEN_CONTROLLED_CREATURES,
     SOURCE_BOUND_COUNTER_MOVEMENT_VERSION,
-    SOURCE_GIVES_COUNTERS_THEN_DRAW,
+    SOURCE_GIVES_COUNTERS_THEN_DRAW, SOURCE_ONE_TO_CREATURE, SOURCE_ONE_TO_CREATURE_VERSION,
     SOURCE_RECEIVES_MISSING_KINDS,
     TWO_DISTINCT_TARGETS,
     FixedCounterMovementSpec,
@@ -101,6 +101,7 @@ def _compiled(form):
     versions = {
         CHOSEN_PERMANENT_TARGETS: 2, OPTIONAL_CHOSEN_CONTROLLED_CREATURES: 3,
         CHOSEN_CONTROLLED_PERMANENT_QUANTITIES: 4, CHOSEN_OPPONENT_CREATURE_TO_CONTROLLED: 5,
+        SOURCE_ONE_TO_CREATURE: SOURCE_ONE_TO_CREATURE_VERSION,
         SOURCE_RECEIVES_MISSING_KINDS: SOURCE_BOUND_COUNTER_MOVEMENT_VERSION,
         SOURCE_GIVES_COUNTERS_THEN_DRAW: SOURCE_BOUND_COUNTER_MOVEMENT_VERSION,
     }
@@ -174,6 +175,11 @@ def _source_bound_movement_form(body, source_name):
 
 def fixed_counter_movement_activation_result(ability, text, *, source_name):
     body = " ".join(text.split()).casefold()
+    rack = re.fullmatch(r"move a \+1/\+1 counter from (?P<source>.+?) onto target creature\."
+                        r"(?: activate only as a sorcery\.)?", body)
+    if (rack and (rack["source"] == "this artifact" or SourceReferenceSpec(source_name).matches(rack["source"]))
+            and source_counter_movement_price_is_closed(ability, SOURCE_ONE_TO_CREATURE)):
+        return _compiled(SOURCE_ONE_TO_CREATURE)
     if form := _source_bound_movement_form(body, source_name):
         return _compiled(form) if source_counter_movement_price_is_closed(ability, form) else None
     if body == _CHOSEN_QUANTITIES_BODY and chosen_counter_movement_price_is_closed(ability, quantities=True):

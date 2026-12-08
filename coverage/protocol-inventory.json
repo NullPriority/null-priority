@@ -143,6 +143,17 @@
     },
     {
       "method": "GET",
+      "operation_id": "card_reference_api_v1_cards_reference_get",
+      "path": "/api/v1/cards/reference",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Card Reference"
+    },
+    {
+      "method": "GET",
       "operation_id": "card_image_api_v1_cards__oracle_prefix__image_get",
       "path": "/api/v1/cards/{oracle_prefix}/image",
       "request_schema": null,
@@ -615,6 +626,28 @@
       "summary": "Stop Game"
     },
     {
+      "method": "GET",
+      "operation_id": "table_talk_api_v1_games__game_id__table_talk_get",
+      "path": "/api/v1/games/{game_id}/table-talk",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Table Talk"
+    },
+    {
+      "method": "POST",
+      "operation_id": "send_table_talk_api_v1_games__game_id__table_talk_post",
+      "path": "/api/v1/games/{game_id}/table-talk",
+      "request_schema": "#/components/schemas/_TalkPost",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Send Table Talk"
+    },
+    {
       "method": "POST",
       "operation_id": "change_turn_clock_api_v1_games__game_id__turn_clock_post",
       "path": "/api/v1/games/{game_id}/turn-clock",
@@ -686,6 +719,49 @@
         "200"
       ],
       "summary": "Codex Options"
+    },
+    {
+      "method": "POST",
+      "operation_id": "codex_build_api_v1_me_deck_editor_codex_build_post",
+      "path": "/api/v1/me/deck-editor/codex/build",
+      "request_schema": "#/components/schemas/WorkspaceCodexBuild",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Codex Build"
+    },
+    {
+      "method": "GET",
+      "operation_id": "active_codex_deck_job_api_v1_me_deck_editor_codex_jobs_active_get",
+      "path": "/api/v1/me/deck-editor/codex/jobs/active",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Active Codex Deck Job"
+    },
+    {
+      "method": "GET",
+      "operation_id": "codex_deck_job_status_api_v1_me_deck_editor_codex_jobs__job_id__get",
+      "path": "/api/v1/me/deck-editor/codex/jobs/{job_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Codex Deck Job Status"
+    },
+    {
+      "method": "GET",
+      "operation_id": "codex_deck_models_api_v1_me_deck_editor_codex_models_get",
+      "path": "/api/v1/me/deck-editor/codex/models",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Codex Deck Models"
     },
     {
       "method": "POST",
@@ -975,7 +1051,7 @@
       "method": "POST",
       "operation_id": "generate_candidate_api_v1_me_decks__deck_id__artwork_candidates_generate_post",
       "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/generate",
-      "request_schema": "#/components/schemas/GenerateRequest",
+      "request_schema": null,
       "response_statuses": [
         "200",
         "422"
@@ -1006,6 +1082,17 @@
     },
     {
       "method": "GET",
+      "operation_id": "before_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__before_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/before",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Before Image"
+    },
+    {
+      "method": "GET",
       "operation_id": "candidate_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__image_get",
       "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/image",
       "request_schema": null,
@@ -1014,6 +1101,50 @@
         "422"
       ],
       "summary": "Candidate Image"
+    },
+    {
+      "method": "GET",
+      "operation_id": "layer_index_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Layer Index"
+    },
+    {
+      "method": "GET",
+      "operation_id": "layer_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__layers__role__get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/layers/{role}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Layer Image"
+    },
+    {
+      "method": "GET",
+      "operation_id": "studio_lettering_api_v1_me_decks__deck_id__artwork_candidates__candidate__lettering_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/lettering",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Studio Lettering"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "finish_lettering_api_v1_me_decks__deck_id__artwork_candidates__candidate__lettering_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/lettering",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Finish Lettering"
     },
     {
       "method": "POST",
@@ -1071,6 +1202,105 @@
       "summary": "Change Publication"
     },
     {
+      "method": "GET",
+      "operation_id": "read_api_v1_me_decks__deck_id__artwork_recipes_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read"
+    },
+    {
+      "method": "POST",
+      "operation_id": "analyze_style_api_v1_me_decks__deck_id__artwork_recipes_analyze_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/analyze",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Analyze Style"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "assign_recipe_api_v1_me_decks__deck_id__artwork_recipes_assignment_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/assignment",
+      "request_schema": "#/components/schemas/RecipeAssignmentRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Assign Recipe"
+    },
+    {
+      "method": "POST",
+      "operation_id": "add_ingredient_api_v1_me_decks__deck_id__artwork_recipes_ingredients_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/ingredients",
+      "request_schema": "#/components/schemas/IngredientRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Add Ingredient"
+    },
+    {
+      "method": "GET",
+      "operation_id": "recipe_queue_status_api_v1_me_decks__deck_id__artwork_recipes_queue_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/queue",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Recipe Queue Status"
+    },
+    {
+      "method": "POST",
+      "operation_id": "start_recipe_queue_api_v1_me_decks__deck_id__artwork_recipes_queue_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/queue",
+      "request_schema": "#/components/schemas/QueueRecipeRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Start Recipe Queue"
+    },
+    {
+      "method": "POST",
+      "operation_id": "stop_recipe_queue_api_v1_me_decks__deck_id__artwork_recipes_queue_stop_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/queue/stop",
+      "request_schema": "#/components/schemas/RevisionCheck",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Stop Recipe Queue"
+    },
+    {
+      "method": "POST",
+      "operation_id": "save_recipe_api_v1_me_decks__deck_id__artwork_recipes_saved_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/saved",
+      "request_schema": "#/components/schemas/SavedRecipeRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Recipe"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "remove_item_api_v1_me_decks__deck_id__artwork_recipes__kind___item__delete",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recipes/{kind}/{item}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Item"
+    },
+    {
       "method": "POST",
       "operation_id": "create_revision_api_v1_me_decks__deck_id__artwork_revisions_post",
       "path": "/api/v1/me/decks/{deck_id}/artwork/revisions",
@@ -1113,6 +1343,72 @@
         "422"
       ],
       "summary": "Replace Selected Face"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "select_face_artwork_api_v1_me_decks__deck_id__artwork_selection_face_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/selection/face",
+      "request_schema": "#/components/schemas/SelectFaceArtworkRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Select Face Artwork"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "apply_ready_artwork_api_v1_me_decks__deck_id__artwork_selection_ready_drafts_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/selection/ready-drafts",
+      "request_schema": "#/components/schemas/ApplyReadyArtworkRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Apply Ready Artwork"
+    },
+    {
+      "method": "GET",
+      "operation_id": "review_storage_api_v1_me_decks__deck_id__artwork_storage_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Review Storage"
+    },
+    {
+      "method": "GET",
+      "operation_id": "download_artwork_archive_api_v1_me_decks__deck_id__artwork_storage_archive_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage/archive",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Download Artwork Archive"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "keep_artwork_candidate_api_v1_me_decks__deck_id__artwork_storage_candidates__candidate__put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage/candidates/{candidate}",
+      "request_schema": "#/components/schemas/KeepArtworkCandidate",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Keep Artwork Candidate"
+    },
+    {
+      "method": "POST",
+      "operation_id": "remove_unused_api_v1_me_decks__deck_id__artwork_storage_remove_unused_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/storage/remove-unused",
+      "request_schema": "#/components/schemas/RemoveUnusedArtwork",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Unused"
     },
     {
       "method": "PUT",
@@ -1234,6 +1530,60 @@
         "422"
       ],
       "summary": "Save Primer"
+    },
+    {
+      "method": "GET",
+      "operation_id": "saved_deck_reviews_api_v1_me_decks__deck_id__reviews_get",
+      "path": "/api/v1/me/decks/{deck_id}/reviews",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Saved Deck Reviews"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "deck_review_decision_api_v1_me_decks__deck_id__reviews__review_id__decision_put",
+      "path": "/api/v1/me/decks/{deck_id}/reviews/{review_id}/decision",
+      "request_schema": "#/components/schemas/WorkspaceReviewDecision",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Deck Review Decision"
+    },
+    {
+      "method": "POST",
+      "operation_id": "staged_review_proposal_api_v1_me_decks__deck_id__reviews__review_id__proposal_post",
+      "path": "/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Staged Review Proposal"
+    },
+    {
+      "method": "GET",
+      "operation_id": "games_api_v1_me_game_performance_get",
+      "path": "/api/v1/me/game-performance",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Games"
+    },
+    {
+      "method": "GET",
+      "operation_id": "breakdown_api_v1_me_game_performance__game_id__get",
+      "path": "/api/v1/me/game-performance/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Breakdown"
     },
     {
       "method": "GET",
@@ -2625,7 +2975,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "3d79802fe03c62501bf324cedc9f80724c63e4715334d22a5924fae28cff4d7f",
+  "source_fingerprint": "8652bd0e66d94e31767e7accce2d4127d49e6a661dba534f9151be69b6b574f8",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

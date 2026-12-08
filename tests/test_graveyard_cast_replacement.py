@@ -207,3 +207,119 @@ class GraveyardCastReplacementTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.state.cards[card.object_id].counters.get("+1/+1"))
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)
         self.replay(game, load=True)
+
+
+ORIGIN_GUARD_NAME = "Lantern Shelter"
+ORIGIN_GUARD_BODY = (
+    "Permanents you control gain indestructible until end of turn. "
+    "If this spell was cast from exile, prevent all damage that would be dealt to you this turn."
+)
+
+
+class OriginGuardCompilerTests(unittest.TestCase):
+    def test_ordinary_protection_and_exile_only_shield_keep_exact_effect_scope(self):
+        from types import SimpleNamespace
+
+        from quorune.cast_origin_replacement import (
+            EXILE_CAST_ADDITIVE_PREVENTION_VERSION, validate_cast_origin_replacement, was_cast_from_origin,
+        )
+        from test_bound_effect_programs import record
+
+        registry = load_default_capability_registry()
+        spell = replace(record(ORIGIN_GUARD_BODY + "\nForetell {W}", "Instant"),
+                        name=ORIGIN_GUARD_NAME, keywords=("Foretell",))
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(spell, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = (node for node in exact.faces[0].nodes if node.event == "resolve")
+        wrapper, = node.effects
+        condition, qualified = validate_cast_origin_replacement(wrapper)
+        self.assertEqual("exile", condition.origin)
+        self.assertEqual(EXILE_CAST_ADDITIVE_PREVENTION_VERSION, wrapper["schema_version"])
+        self.assertEqual(tuple(wrapper["otherwise_effects"]), qualified[:1])
+        self.assertEqual("create_damage_prevention_shield", qualified[1]["op"])
+        self.assertIn("damage.prevention.persistent_amount", node.capability_dependencies)
+        copied = SimpleNamespace(kind="spell_copy", context={"cast_origin": "exile"})
+        self.assertFalse(was_cast_from_origin(copied, EXILE_CAST_ADDITIVE_PREVENTION_VERSION))
+        for body in (
+            ORIGIN_GUARD_BODY.replace("Permanents you control", "All permanents"),
+            ORIGIN_GUARD_BODY.replace("would be dealt to you", "would be dealt to your opponents"),
+            ORIGIN_GUARD_BODY.replace("was cast from exile", "was copied from exile"),
+        ):
+            with self.subTest(body=body):
+                altered = compile_oracle_card(replace(spell, oracle_text=body + "\nForetell {W}"), **options)
+                self.assertNotEqual("exact", altered.status)
+
+
+class OriginGuardNativeTests(InheritedNativeFixture, unittest.TestCase):
+    PING = "Watch Lamp Spark"
+    ARTIFACT = "Pewter Decoy"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+
+        def row(number, name, type_line, mana, colors, text, keywords=()):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "type_line": type_line, "mana_cost": mana, "cmc": 2 if "{1}" in mana else 1,
+                    "colors": list(colors), "color_identity": list(colors), "oracle_text": text,
+                    "power": None, "toughness": None, "keywords": list(keywords)}
+
+        additions = [row(99196, ORIGIN_GUARD_NAME, "Instant", "{1}{W}", "W", ORIGIN_GUARD_BODY + "\nForetell {W}", ("Foretell",)),
+                     row(99197, cls.PING, "Instant", "{R}", "R", f"{cls.PING} deals 2 damage to target player."),
+                     row(99198, cls.ARTIFACT, "Artifact", "{1}", "", "")]
+        fixture = directory / "origin-guard.json"
+        fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
+        database = directory / "origin-guard.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original exile-sensitive shield", [DeckEntry(commander, 1, "commander"),
+                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_current_cast_origin_protects_permanents_and_only_the_qualifying_player(self):
+        from test_fixed_zone_cast_lifecycles import advance_fixture_turn
+
+        for foretell in (False, True):
+            with self.subTest(foretell=foretell):
+                game = self.session(933282 + int(foretell))
+                source = self.add(game.engine, ORIGIN_GUARD_NAME, zone="hand")
+                body = self.add(game.engine, self.ARTIFACT)
+                foreign = self.add(game.engine, self.ARTIFACT, seat="C", ref="unguarded-decoy")
+                ping = self.add(game.engine, self.PING, zone="hand", seat="B")
+                aside = self.add(game.engine, self.PING, zone="hand", seat="B", ref="guard-other-damage")
+                game.state.players["B"].mana_pool["R"] = 2
+                self.prepare(game, mana={"C": 3, "W": 1})
+                for card in (source, body, ping):
+                    self.assert_closed(game, card)
+                self.checkpoint(game)
+                if foretell:
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    stage, = (row for row in actions if row.get("action") == "stage_cast_lifecycle" and row.get("card") == source.ref)
+                    accepted = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    committed = game.state.cards[source.object_id]
+                    self.assertEqual(("exile", True), (committed.zone, committed.face_down))
+                    self.assertNotIn(ORIGIN_GUARD_NAME, json.dumps(game.packet("pilot:C", full=True)))
+                    game = self.replay(game, load=True)
+                    advance_fixture_turn(game.engine)
+                    self.prepare(game, mana={"W": 1})
+                    self.checkpoint(game)
+                    accepted = game.act("pilot:A", {"action_id": "cast:" + source.ref, "cost_option": "foretell", "pay": "auto"})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                else:
+                    self.cast(game, "A", source)
+                self.assertEqual("exile" if foretell else "hand", game.state.stack[-1].context["cast_origin"])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[body.object_id]))
+                self.assertNotIn("indestructible", game.engine._combat_keywords(game.state.cards[foreign.object_id]))
+                self.cast(game, "B", ping, ["A"])
+                self.assertIsNone(self.resolve(game))
+                self.cast(game, "B", aside, ["C"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((40 if foretell else 38, 38), (game.state.players["A"].life, game.state.players["C"].life))
+                self.replay(game, load=True)

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=77", "setuptools-rust>=1.11,<2"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -19,6 +19,7 @@ classifiers = [
 ]
 dependencies = [
   "fastapi>=0.141,<0.142",
+  "Pillow>=13,<14",
   "uvicorn>=0.52,<0.53",
   "websockets>=16,<18",
 ]
@@ -38,6 +39,12 @@ quorune-server = "server.__main__:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["quorune*", "server*"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "_quorune_rules_native"
+path = "rust/rules-runtime/Cargo.toml"
+binding = "PyO3"
+cargo-manifest-args = ["--locked"]
 
 [tool.setuptools.package-data]
 quorune = [

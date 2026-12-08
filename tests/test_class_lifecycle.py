@@ -1348,7 +1348,18 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "alchemists-talent.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/alchemists-talent-cards.json"], path)
+        existing = ROOT / "tests/fixtures/alchemists-talent-cards.json"
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        document = read_card_fixture(existing)
+        base = next(row for row in document["cards"] if row["name"] == "Plains")
+        watcher = {**base, "oracle_id": "00000000-0000-4000-8000-000000011719", "name": "Gullbank Tribute",
+                   "mana_cost": "{1}{R}", "cmc": 2, "type_line": "Enchantment", "colors": ["R"],
+                   "color_identity": ["R"], "produced_mana": [], "keywords": [], "oracle_text":
+                   "Whenever you cast a spell, if mana from a Treasure was spent to cast it, draw a card and lose 3 life."}
+        original = path.parent / "gullbank-tribute.json"
+        original.write_text(json.dumps({**document, "cards": [watcher], "rulings": []}), encoding="utf-8")
+        build_fixture_database([existing, original], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Treasure mana Class", [
@@ -1654,6 +1665,72 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
         with mock.patch("quorune.rules.casting.commit.treasure_mana_spent", return_value=None):
             with self.assertRaises((AssertionError, ValueError)):
                 self.test_actual_auto_payment_uses_the_cast_allocation_and_not_fixture_names()
+
+
+
+    def test_paid_origin_draw_loss_checks_actual_payment_and_replays_in_order(self):
+        from quorune.rules.mana_pool_payment import PoolManaUnit
+        from quorune.rules.spell_cast_events import SpellCastEvent
+
+        game = self.session(171901)
+        game.state.config.semantic_policy = "trusted_only"
+        watcher = self.add(game.engine, "Gullbank Tribute")
+        ordinary = self.add(game.engine, "Lightning Bolt", zone="hand", ref="test-ordinary-mana-cast")
+        marked = self.add(game.engine, "Lightning Bolt", zone="hand", ref="test-marked-mana-cast")
+        gold = self.treasure(game, gold=True)
+        treasure = self.treasure(game)
+        self.assert_closed(game, watcher)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.spend_source(game, gold, "R", doubled=False)
+        self.spend_source(game, treasure, "R", doubled=False)
+        self.cast_paid(game, ordinary, targets=("B",), allocation={PoolManaUnit("R").key: 1})
+        self.assertEqual(0, self.trigger_count(game, watcher))
+        self.resolve_top(game)
+        self.cast_paid(game, marked, targets=("C",), allocation={PoolManaUnit("R", treasure=True).key: 1})
+        trigger, = [item for item in game.state.stack if item.source_object_id == watcher.object_id]
+        payment = SpellCastEvent.from_context(trigger.context["event_context"])
+        self.assertEqual(("A", 1), (payment.controller, payment.treasure_mana_spent))
+        self.assertEqual([], trigger.targets)
+        game = self.replay(game, load=True)
+        before = game.state.players["A"].life
+        hand = set(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        self.assertEqual(before - 3, game.state.players["A"].life)
+        received, = set(game.state.players["A"].zones["hand"]) - hand
+        self.assertNotIn(game.state.cards[received].ref, json.dumps(game.packet("pilot:D", full=True)))
+        self.assertEqual(40, game.state.players["C"].life)
+        self.resolve_top(game)
+        self.assertEqual(37, game.state.players["C"].life)
+        self.replay(game, load=True)
+
+    def test_paid_origin_draw_loss_has_own_closed_unscoped_authority(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        from quorune.rules.treasure_paid_cast import DRAW_LOSS_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        row = self.db.lookup("Gullbank Tribute", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        self.assertEqual("exact", compile_oracle_card(row, **options).status)
+        admitted, semantics = register_card(self.db, self.registry, row.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        program, = semantics.programs_for_oracle(row.oracle_id)
+        self.assertEqual(["draw", "lose_life"], [effect["op"] for effect in program.effects])
+        for altered_effects in (list(reversed(program.effects)), [{**program.effects[0], "private": False}, program.effects[1]]):
+            with self.subTest(effects=altered_effects):
+                result = bind_semantic_program_runtime(replace(program, effects=altered_effects),
+                    capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(result["strict"], result)
+        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        selected = next(entry for entry in raw["capabilities"] if entry["id"] == DRAW_LOSS_CAPABILITY)
+        selected.update(status="blocked", blockers=["Withdraw the independent ordered result"])
+        denied = compile_oracle_card(row, capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
+        self.assertNotEqual("exact", denied.status)
+        with patch("quorune.compiler.class_context_nodes.treasure_paid_cast_node", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(row, **options).status)
 
 
 if __name__ == "__main__":

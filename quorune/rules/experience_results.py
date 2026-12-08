@@ -14,6 +14,14 @@ EXPERIENCE_AMOUNT = "controller_experience_counter_count"
 EXPERIENCE_MECHANIC = "fixed-experience-discard-and-pump"
 EXPERIENCE_ATTACK_TEMPLATE = "source-attack-optional-discard-and-discarder-experience-v1"
 EXPERIENCE_PUMP_TEMPLATE = "source-controller-experience-power-toughness-menace-v1"
+EXPERIENCE_DRAW_DAMAGE_CAPABILITY = "resolution.effect.controller_experience_draw_discard_damage"
+EXPERIENCE_DRAW_DAMAGE_MECHANIC = "fixed-experience-draw-discard-damage"
+EXPERIENCE_DRAW_DAMAGE_TEMPLATE = "controller-experience-draw-discard-opponent-damage-v1"
+COMBAT_CAST_EXPERIENCE_CAPABILITY = "trigger.result.controller_combat_cast_experience"
+COMBAT_CAST_EXPERIENCE_DEPENDENCIES = (
+    COMBAT_CAST_EXPERIENCE_CAPABILITY, "trigger.event.normalized_spell_cast",
+    "trigger.effect.fixed_event", "trigger.placement.apnap", "counter.producer.fixed_player_effect",
+)
 EXPERIENCE_GRAVEYARD_CAPABILITY = "zone.return.own_graveyard_experience_threshold"
 EXPERIENCE_GRAVEYARD_FIELD = "own_graveyard_experience_threshold"
 EXPERIENCE_GRAVEYARD_TEMPLATE = "end-step-own-creature-graveyard-experience-destination-v1"
@@ -88,19 +96,105 @@ def experience_amount(kind):
     return {"kind": kind, "schema_version": 1}
 
 
+def current_experience_counters(state, seat):
+    player = state.players.get(seat)
+    amount = player.counters.get("experience", 0) if player is not None else None
+    if type(amount) is not int or amount < 0:
+        raise ValueError("The controller has invalid experience counters")
+    return amount
+
+
+def experience_defined_token(subtype):
+    from ..ability_fragments import ability_fragment_to_dict
+    from ..characteristic_fragments import (
+        CharacteristicQuantityScope, CharacteristicQuantitySpec, DEFINING_EXPERIENCE_COUNT_VERSION,
+        QueryPowerToughnessDefinitionSpec,
+    )
+    from ..fixed_token_production import predefined_token_identity
+
+    quantity = CharacteristicQuantitySpec(
+        CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT, schema_version=DEFINING_EXPERIENCE_COUNT_VERSION,
+    )
+    definition = ability_fragment_to_dict(QueryPowerToughnessDefinitionSpec(quantity, True, True))
+    name, characteristics = predefined_token_identity(subtype, {
+        "type_line": f"Token Creature Enchantment — {subtype}", "colors": ["W", "B"], "power": "*", "toughness": "*",
+        "keywords": [], "ability_fragments": [definition],
+    })
+    return {"op": "create_token", "controller": "$controller", "name": name,
+            "quantity": 1, "characteristics": characteristics}
+
+
+def controller_experience_counter_effect():
+    return {"op": "place_player_counters", "subjects": "controller", "counter": "experience",
+            "amount": 1, "source": "$source"}
+
+
+def combat_cast_experience_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "phase", "op": "eq", "value": "combat"},
+    ]}
+
+
+def _combat_cast_experience_dependencies(program):
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(combat_cast_experience_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or "intervening_condition" in program.coverage
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage or len(program.effects) != 1
+            or type(program.effects[0].get("amount")) is not int
+            or FrozenMap(program.effects[0]) != FrozenMap(controller_experience_counter_effect())):
+        raise ValueError("Combat experience requires the original controller's committed combat cast")
+    return COMBAT_CAST_EXPERIENCE_DEPENDENCIES
+
+
 def experience_attack_condition():
     return {"field": "card", "op": "eq", "value": "$source.ref"}
 
 
+def _one_controller_discard():
+    return {"op": "choose_cards_apnap", "actor": "$controller", "players": ["$controller"],
+            "zone": "hand", "predicate": ObjectQuerySpec(zones=("hand",)).to_dict(),
+            "count": 1, "then": "discard", "hidden": True, "prompt": "Choose the required card(s) to discard."}
+
+
 def experience_attack_effects():
-    discard = {"op": "choose_cards_apnap", "actor": "$controller", "players": ["$controller"],
-               "zone": "hand", "predicate": ObjectQuerySpec(zones=("hand",)).to_dict(),
-               "count": 1, "then": "discard", "hidden": True, "prompt": "Choose the required card(s) to discard."}
     return (
-        {"op": "offer_optional_effect", "player": "$controller", "effects": [discard]},
+        {"op": "offer_optional_effect", "player": "$controller", "effects": [_one_controller_discard()]},
         {"op": "place_player_counters", "subjects": "controller", "source": "$source",
          "counter": "experience", "amount": experience_amount(DISCARDERS_AMOUNT), "zero_is_noop": True},
     )
+
+
+def experience_draw_damage_effects(damage):
+    return (
+        {"op": "draw", "player": "$controller", "count": experience_amount(EXPERIENCE_AMOUNT), "private": True},
+        _one_controller_discard(),
+        {"op": "damage_each_opponent", "source": "$source", "amount": damage},
+    )
+
+
+def experience_draw_damage_dependencies(effects, target_schema):
+    if target_schema is not None or len(effects) != 3:
+        return ()
+    draw, discard, damage = effects
+    amount = damage.get("amount")
+    if (type(amount) is not int or amount <= 0 or type(discard.get("count")) is not int
+            or not isinstance(draw.get("count"), Mapping) or type(draw["count"].get("schema_version")) is not int
+            or tuple(map(FrozenMap, effects)) != tuple(map(FrozenMap, experience_draw_damage_effects(amount)))):
+        return ()
+    return (
+        EXPERIENCE_DRAW_DAMAGE_CAPABILITY, "zone.draw.library_to_hand",
+        "choice.affected_player.fixed_discard", "choice.affected_player.fixed_controller_discard",
+        "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+    )
+
+
+def experience_draw_damage_activation_dependencies(effects, target_schema, active_zone, cost_schema):
+    if (active_zone != "battlefield" or not isinstance(cost_schema, Mapping)
+            or cost_schema.get("tap_source") is not True):
+        return ()
+    return experience_draw_damage_dependencies(effects, target_schema)
 
 
 def experience_pump_effect():
@@ -139,13 +233,50 @@ def _contains_experience_value(value):
 
 def experience_program_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
+    from .experience_target_death import program_dependencies as watched_death_dependencies, uses_experience_death_schedule
+    from .experience_casts import experience_cast_program_dependencies
+    from .experience_team_attack import experience_team_attack_program_dependencies
+    from .experience_attack_death import subtype_attack_death_experience_program_dependencies
+    from .experience_scheduled_results import experience_scheduled_program_dependencies
 
+    if any(uses_experience_death_schedule(effect) for effect in program.effects):
+        return watched_death_dependencies(program)
+    if cast := experience_cast_program_dependencies(program):
+        return cast
+    if team := experience_team_attack_program_dependencies(program):
+        return team
+
+    if attack_death := subtype_attack_death_experience_program_dependencies(program):
+        return attack_death
+    if scheduled := experience_scheduled_program_dependencies(program):
+        return scheduled
+    combat_cast_scope = (program.event == "spell.cast"
+                         and FrozenMap(program.event_condition or {}) == FrozenMap(combat_cast_experience_condition())
+                         and any(FrozenMap(effect) == FrozenMap(controller_experience_counter_effect())
+                                 for effect in program.effects))
+    if combat_cast_scope or COMBAT_CAST_EXPERIENCE_CAPABILITY in program.capability_dependencies:
+        return _combat_cast_experience_dependencies(program)
     if EXPERIENCE_GRAVEYARD_CAPABILITY in program.capability_dependencies or contains_nested_key(
         (program.effects, program.handlers, program.target_schema), EXPERIENCE_GRAVEYARD_FIELD,
     ):
         return _experience_graveyard_program_dependencies(program)
+    draw_damage = experience_draw_damage_activation_dependencies(
+        program.effects, program.target_schema, program.active_zone, program.cost_schema,
+    )
+    if draw_damage or EXPERIENCE_DRAW_DAMAGE_CAPABILITY in program.capability_dependencies:
+        from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+
+        if (not draw_damage or program.event != "activate" or program.event_condition is not None
+                or tuple(handler.get("handler_id") for handler in program.handlers) != (ACTIVATED_ABILITY_CATALOG_HANDLER_ID,)
+                or program.trigger_limit is not None):
+            raise ValueError("Experience draw and damage require the original untargeted tap activation")
+        return draw_damage
     if not _contains_experience_value(program.effects):
         return ()
+    from .source_power_firebending import is_experience_firebending_effect, source_power_firebending_dependencies
+
+    if len(program.effects) == 1 and is_experience_firebending_effect(program.effects[0]):
+        return source_power_firebending_dependencies(program)
     carrier = (program.event, program.active_zone)
     if program.target_schema is not None:
         raise ValueError("Experience quantities have no target binding")

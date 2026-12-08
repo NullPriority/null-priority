@@ -321,7 +321,7 @@ class TokenCreationReplacementHandler(Protocol):
         self,
         descriptor: Mapping[str, Any],
         context: TokenCreationReplacementContext,
-    ) -> ReplacementEffect: ...
+    ) -> ReplacementEffect | tuple[ReplacementEffect, ...]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -825,13 +825,15 @@ class TokenCreationReplacementRegistry(
         self,
         descriptor: Mapping[str, Any],
         context: TokenCreationReplacementContext,
-    ) -> ReplacementEffect:
+    ) -> ReplacementEffect | tuple[ReplacementEffect, ...]:
         return self._compile_replacement_effect(descriptor, context)
 
 
 @lru_cache(maxsize=1)
 def default_token_creation_replacement_registry(
 ) -> TokenCreationReplacementRegistry:
+    from ..rules.token_definition_alternatives import OptionalTokenDefinitionAlternativesHandler
+
     registry = TokenCreationReplacementRegistry(
         (
             AdditionalTokenReplacementHandler(),
@@ -845,6 +847,7 @@ def default_token_creation_replacement_registry(
             CreatureTokenQuantityReplacementHandler(),
             CreatureTokenDefinitionReplacementHandler(),
             PredefinedArtifactTokenSetReplacementHandler(),
+            OptionalTokenDefinitionAlternativesHandler(),
         )
     )
     return registry.freeze_with_capabilities(load_default_capability_registry())

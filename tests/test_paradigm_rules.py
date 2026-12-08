@@ -412,6 +412,17 @@ class ManaValueExileProgressTests(unittest.TestCase):
         for amount in (-1, True, 1.5, '2'):
             with self.subTest(amount=amount), self.assertRaises(ValueError):ExiledCardManaValue(self.identity(2), amount)
 
+    def test_scan_keeps_arbitrary_precision_record_totals_across_the_native_boundary(self):
+        from quorune.mana_value_exile_model import ManaValueExileProgress
+
+        threshold = 1 << 96
+        partial = ManaValueExileProgress(threshold).append(self.identity(0), threshold - 1)
+        self.assertFalse(partial.complete)
+        final = partial.append(self.identity(1), 2)
+        self.assertTrue(final.complete)
+        self.assertEqual(threshold + 1, final.total)
+        self.assertEqual(final, ManaValueExileProgress.from_dict(final.to_dict()))
+
     def test_fresh_strictly_greater_stopping_mutant_is_killed_at_the_exact_boundary(self):
         from unittest.mock import patch
         from quorune.mana_value_exile_model import ManaValueExileProgress

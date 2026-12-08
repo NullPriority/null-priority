@@ -10,6 +10,10 @@ def committed_mill_choice_refs(effect, *, actor):
     if effect.get("op") != "choose_option":
         return None
     try:
+        from ..rules.scoped_committed_mill import OWNED_LAND_CHOICE_FIELD, owned_land_mill_choice_refs
+
+        if OWNED_LAND_CHOICE_FIELD in effect:
+            return owned_land_mill_choice_refs(effect, actor=actor)
         if is_committed_mill_hand_subset_choice(effect):
             return tuple(row.ref for row in mill_hand_choice_candidates(effect, actor=actor))
         if MILL_HAND_CHOICE_FIELD in effect:

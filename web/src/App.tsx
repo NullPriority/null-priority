@@ -23,19 +23,20 @@ import { libraryLookOperation } from "./LibraryLookDecision";
 import { BattlefieldAttackControls, useBattlefieldAttacks } from "./BattlefieldAttacks";
 import { projectedChoiceCards, projectedLabels } from "./CardChoiceGrid";
 import {
-  castsWithNoXTargets,
+  castsWithNoTargets,
   choiceCompatibilityErrors,
   executableChoices,
   initialChoices,
 } from "./choices";
 import type { DecisionPacket, JsonValue, LegalAction } from "./generated/protocol";
-import { asList, asRecord, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
+import { asList, asRecord, cardName, CardInspector, CardTile, FloatingTablePreview, GameCardImageWarmup } from "./CardSurface";
 import { canFollowProjection, ingestPacket, type ProjectedView } from "./protocol";
 import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
-import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
+import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
 import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { CardSizeSlider, TableSettings } from "./TableSettings";
-import { RewindControl } from "./RewindControl";
+import { RewindControl, useRestoredBattlefields, useRewindRecovery } from "./RewindControl";
+import { TableLoading } from "./TableLoading";
 import { type OpenTableZone, ZoneBrowser, ZonePiles } from "./TableZones";
 import { TurnStatus } from "./TurnStatus";
 import { TurnClockControls, TurnClockReadout } from "./TurnClock";
@@ -168,7 +169,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [dismissedLoopResult, setDismissedLoopResult] = useState<string | null>(null);
   const [stopReason, setStopReason] = useState("Pause for a table break");
   const [showInspection, setShowInspection] = useState(false);
-  const rewindTimeline = lifecycle?.rewind?.timeline_id ?? undefined;
+  const rewindTimeline = view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
+  const { showRestoredBattlefields, dismissRestoredBattlefields } = useRestoredBattlefields(gameId, view);
   const logHistory = usePublicEventHistory(gameId, activityFullscreen, rewindTimeline);
   const { refresh: refreshLogHistory } = logHistory;
   const [controlling, setControlling] = useState(false);
@@ -176,13 +178,14 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [leavingRoom, setLeavingRoom] = useState(false);
   const roomTransition = useRef(false);
   const [dragRelease, setDragRelease] = useState(0);
-  const [bottomDockRef, shellStyle] = useTableDockClearance();
+  const [bottomDockRef, shellStyle, turnHasHand] = useTableDockClearance(gameId, view);
   const choiceDialogRef = useRef<HTMLFormElement | null>(null);
   const actionPickerRef = useRef<HTMLElement | null>(null);
   const zoneDialogRef = useRef<HTMLElement | null>(null);
   const previewDialogRef = useRef<HTMLElement | null>(null);
   const activityDialogHost = useRef<HTMLElement | null>(null);
   const stackToggleRef = useRef<HTMLButtonElement | null>(null);
+  const rewindToggleRef = useRef<HTMLButtonElement | null>(null);
   const draggedCardRef = useRef("");
   const dragOverOwnBattlefieldRef = useRef(false);
   const lastDroppedCardRef = useRef("");
@@ -190,6 +193,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const loopObserver = useRef<((result: ObservedTableAction) => void) | null>(null);
   const manualMana = !tablePreferences.autoMana;
   const isSpectator = view?.principal === "spectator" || lifecycle?.spectator === true;
+  const { rewindSeat, rewindPaused, recoveringRewind } = useRewindRecovery(gameId, lifecycle, view?.principal, setLifecycle);
   const liveTable = !isSpectator && connection === "LIVE" && lifecycle?.status === "active";
   const detectedLoopSeat = view?.principal.startsWith("pilot:") ? view.principal.slice("pilot:".length) : lifecycle?.seat ?? "";
   const detectedLoop = useDetectedLoop(gameId, liveTable, lifecycle?.loop_version);
@@ -212,7 +216,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     gameId, view, active: !isSpectator && lifecycle?.status === "active", online: connection === "LIVE",
     preferences: accountTable.ready ? tablePreferences : { ...tablePreferences, autoPass: false },
     busy: busyDeciding || !accountTable.ready || loopPending || Boolean(loopPlayback),
-    shortcutHold: detectedLoopHold, observer: loopObserver, act,
+    shortcutHold: detectedLoopHold, observer: loopObserver, act, lastMove,
   });
   useEffect(() => {
     if (!rewindTimeline) return;
@@ -303,6 +307,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
 
   useEffect(() => {
     let stopped = false;
+    let acceptedProjection = false;
     let socket: WebSocket | null = null;
     let terminal = false;
     let retry = 250;
@@ -345,19 +350,21 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           stream.close();
           return;
         }
-        if (message.type === "spectator_delay_waiting") {
-          setConnection("DELAYED_WAITING");
+        if (message.type === "spectator_delay_waiting" || message.type === "rewind_waiting") {
+          setConnection(message.type === "rewind_waiting" ? "REWIND_WAITING" : "DELAYED_WAITING");
           setNotice("");
           return;
         }
-        if (message.game) setLifecycle(message.game);
-        if (message.type !== "projection" || !message.packet) return;
+        if (message.type !== "projection" || !message.packet) {
+          if (message.game) setLifecycle(message.game);
+          return;
+        }
         ingestChain.current = ingestChain.current
           .then(async () => {
             if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
-            const next = await ingestPacket(streamView, message.packet!, message.token_art);
+            const next = await ingestPacket(streamView, message.packet!, message.token_art, message.game);
             if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
-            if (!canFollowProjection(viewRef.current, next)) {
+            if (!canFollowProjection(viewRef.current, next, message.game)) {
               throw new Error("The reconnected projection belongs to another player.");
             }
             if (viewRef.current && viewRef.current.principal !== next.principal) {
@@ -373,7 +380,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             }
             streamView = next;
             viewRef.current = next;
+            acceptedProjection = true;
             setView(next);
+            if (message.game) setLifecycle(message.game);
             setConnection("LIVE");
             if (refreshEvents) refreshLogHistory();
           })
@@ -393,12 +402,12 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     }
     api.game(gameId)
       .then((result) => {
-        if (!stopped) setLifecycle(result.game);
+        if (!stopped && !acceptedProjection) setLifecycle(result.game);
       })
       .catch((caught) => {
         if (stopped) return;
         if (caught instanceof ApiError && caught.status === 425) {
-          if (!viewRef.current) setConnection("DELAYED_WAITING");
+          if (!viewRef.current) setConnection((current) => current === "REWIND_WAITING" ? current : "DELAYED_WAITING");
           return;
         }
         setNotice(caught instanceof Error ? caught.message : String(caught));
@@ -631,9 +640,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       if (lastDroppedCardRef.current === ref) lastDroppedCardRef.current = "";
     }, 250);
     draggedCardRef.current = "";
-    const actions = actionsForCard(ref).filter((action) =>
-      ["play_land", "cast"].includes(action.action),
-    );
+    const actions = actionsForCard(ref).filter(isCardDropAction);
     if (!actions.length) {
       setNotice(projectedUnavailableMessage(ref));
       return;
@@ -703,20 +710,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   }
 
   // Wait for the public projection if the lifecycle update changes the role first.
-  if (!view || (isSpectator && view.principal !== "spectator")) {
-    if (connection === "STOPPED") return <main className="loading-screen">
-      <div className="error-banner" role="alert">{notice || "This match is unavailable."}</div>
-      <button type="button" onClick={onExit}>Return to lobby</button>
-    </main>;
-    if (connection === "DELAYED_WAITING") return <main className="loading-screen">
-      <div className="spinner" /><p role="status">Waiting for the delayed spectator view.</p>
-      <button type="button" onClick={onExit}>Return to lobby</button>
-    </main>;
-    return <main className="loading-screen"><div className="spinner" /><p>Opening your projected table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;
-  }
+  if (!view || (isSpectator && view.principal !== "spectator")) return <TableLoading connection={connection} notice={notice} onExit={onExit} />;
   const currentView = view;
   const state = view.state;
-  const game = asRecord(state.game);
   const codexSpeeds = lifecycle?.owner ? lifecycle.codex_seats ?? [] : [];
   const waitingCodexSeats = lifecycle?.status === "active"
     ? codexSpeeds.filter(({ seat }) => lifecycle.pending_principals.includes("pilot:" + seat))
@@ -764,8 +760,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const showRail = Boolean(stackTargetStep) || (hasStack ? !stackMinimized : railOpen);
   const selectedTraceItem = showRail ? stack.find((item) => asRecord(item).id === traceStackId) : undefined;
   const focusedStackItem = showRail ? stack.find((item) => asRecord(item).id === focusedStackId) : undefined;
-  const defaultStackSource = stack[0];
-  const tracedStackItem = asRecord(showRail ? selectedTraceItem ?? focusedStackItem ?? defaultStackSource : undefined);
+  const tracedStackItem = asRecord(showRail ? selectedTraceItem ?? focusedStackItem ?? stack[0] : undefined);
   const traceOrigin = asRecord(asRecord(asRecord(selectedTraceItem).trace).source).ref;
   const stackSource = String(tracedStackItem.id ?? "");
   const stackTargets = tracedStackItem.targets
@@ -829,7 +824,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     && (action.mana_ability !== true || manualMana),
   );
   const dropEnabled = !showPublicDraft && !isSpectator && [...hand, ...ownCommand, ...Array.from(zoneOffers.values(), (offer) => offer.card)].some((card) =>
-    actionsForCard(String(asRecord(card).id ?? "")).some((action) => ["play_land", "cast"].includes(action.action)),
+    actionsForCard(String(asRecord(card).id ?? "")).some(isCardDropAction),
   );
   const activeSeat = String(turn.active ?? "");
   const prioritySeat = String(turn.priority ?? "");
@@ -862,20 +857,21 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     };
   };
   const activeBoards = orderedPlayers.filter(([seat, player]) => !isEliminatedSeat(boardPlayer(seat, player)));
-  const spectatorSeat = isSpectator && activeBoards.some(([seat]) => seat === followedSeat) ? followedSeat : "";
+  const spectatorSeat = isSpectator && !showRestoredBattlefields
+    && activeBoards.some(([seat]) => seat === followedSeat) ? followedSeat : "";
   const opponents = activeBoards.filter(([seat]) => seat !== ownSeat);
   const ownEliminated = Boolean(ownSeat && isEliminatedSeat(players[ownSeat]));
-  const combatSeat = turn.phase === "combat" ? activeSeat : "";
-  const opponentView = opponents.some(([seat]) => seat === tablePreferences.opponentView)
+  const opponentView = !showRestoredBattlefields && opponents.some(([seat]) => seat === tablePreferences.opponentView)
     ? tablePreferences.opponentView : "all";
-  const showOwnOnly = !isSpectator && compactBoards && compactOwnBoard && !ownEliminated;
-  const showOpponentsOnly = !isSpectator && compactBoards && (!compactOwnBoard || ownEliminated);
-  const detached = new Set(boardsWindow.host ? detachedSeats : []);
+  const compactLayout = !isSpectator && compactBoards && !showRestoredBattlefields;
+  const showOwnOnly = compactLayout && compactOwnBoard && !ownEliminated;
+  const showOpponentsOnly = compactLayout && (!compactOwnBoard || ownEliminated);
+  const detached = new Set(boardsWindow.host && !showRestoredBattlefields ? detachedSeats : []);
   const mainOpponents = opponents.filter(([seat]) => !detached.has(seat));
   const showOpponentControls = !isSpectator && (opponents.length > 1 || compactBoards || mainOpponents.length > 0);
   const visibleOpponents = mainOpponents.filter(([seat]) => opponentView === "all" || opponentView === seat);
   const mainOpponentWidths = (visibleOpponents.length ? visibleOpponents : mainOpponents).map(([seat]) =>
-    `minmax(0, ${(tablePreferences.opponentWidths[tableSeat(seat)!] ?? 100) * (seat === combatSeat ? 1.45 : 1)}fr)`);
+    `minmax(0, ${(tablePreferences.opponentWidths[tableSeat(seat)!] ?? 100) * (seat === activeSeat ? 1.45 : 1)}fr)`);
   const opponentStyle = mainOpponentWidths.length ? { "--opponent-columns": mainOpponentWidths.join(" ") } as CSSProperties : undefined;
   const tableSizeControl = <CardSizeSlider label="Table card size" value={tablePreferences.cardScale}
     onChange={(next) => setTablePreference("cardScale", next)} />;
@@ -886,6 +882,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     return detached.has(seat) || showOwnOnly || (visibleOpponents.length > 0 && !visibleOpponents.some(([id]) => id === seat));
   };
   function selectOpponent(next: OpponentView) {
+    dismissRestoredBattlefields();
     setTablePreference("opponentView", next);
     setCompactOwnBoard(false);
   }
@@ -911,7 +908,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const zones = targetZones(view);
   const detachedTraceItem = stack.find((item) => asRecord(item).id === detachedTraceStackId);
   const detachedStack = asRecord(detachedTraceItem
-    ?? stack.find((item) => asRecord(item).id === detachedStackFocus) ?? defaultStackSource);
+    ?? stack.find((item) => asRecord(item).id === detachedStackFocus) ?? stack[0]);
   const detachedTraceOrigin = asRecord(asRecord(asRecord(detachedTraceItem).trace).source).ref;
   const detachedTargets = asList(detachedStack.targets).map(String);
   const detachedCards = opponents.filter(([seat]) => detached.has(seat)).flatMap(([, player]) => {
@@ -972,7 +969,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     }
     return <TableCardViewer key={panel} value={inspectionTarget} view={currentView} collapsed={tablePreferences.inspectorCollapsed && !choiceCard}
       onToggle={() => setTablePreference("inspectorCollapsed", !tablePreferences.inspectorCollapsed)}
-      onPopOut={() => setActivityCollapsed(true)} onExpand={() => pinInspector(inspectionTarget)} />;
+      onExpand={() => pinInspector(inspectionTarget)} />;
   }
   function selectPaletteOffer(actionId: string) {
     const latest = viewRef.current;
@@ -1015,8 +1012,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           {!isSpectator && <AutomationControls autoPass={tablePreferences.autoPass} autoMana={tablePreferences.autoMana}
             onAutoPass={() => setTablePreference("autoPass", !tablePreferences.autoPass)}
             onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />}
-          {lifecycle?.seat && <RewindControl gameId={gameId} seat={lifecycle.seat}
-            revision={view.viewRevision} proposal={lifecycle.rewind} />}
+          {rewindSeat && <RewindControl gameId={gameId} seat={rewindSeat}
+            revision={view.viewRevision} proposal={lifecycle?.rewind} opener={rewindToggleRef} recovering={recoveringRewind} />}
         </div>}
         <span data-testid="game-status" className={`game-status ${lifecycle?.status ?? "loading"}`}>
           {statusLabel}
@@ -1029,7 +1026,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         </span>}
         <TableCommandPalette getCommands={tableCommands} open={paletteOpen} onOpenChange={setPaletteOpen} blocked={paletteBlocked} />
         <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id}
-          active={connection === "LIVE" && lifecycle?.status === "active"}
+          active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
           seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)} />
         <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove}
           disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}
@@ -1174,7 +1171,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         )}
         <button type="submit" data-testid="submit-choice" disabled={submitting || connection !== "LIVE" || commitBlocked}>
           {!submitting && selectedAction.action === "cast" && selectedAction.form
-            && castsWithNoXTargets(selectedAction.form, choiceValues)
+            && castsWithNoTargets(selectedAction.form, choiceValues)
             ? "Cast with no targets"
             : choiceSubmitLabel(selectedAction, manualMana, submitting, choiceValues.mana_pool_payment)}
         </button>
@@ -1183,11 +1180,12 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   }
 
   return (
-    <MatchArtworkProvider gameId={gameId} view={view}>
+    <MatchArtworkProvider key={gameId + ":" + view.principal} gameId={gameId} view={view}>
+      <GameCardImageWarmup view={view} />
       <main
       className={`game-shell${isSpectator ? " spectator-table" : ""} density-${tablePreferences.boardDensity}`}
       ref={activityDialogHost}
-      data-game-id={String(game.id ?? gameId)}
+      data-game-id={String(asRecord(state.game).id ?? gameId)}
       data-custom-colors={colorStyle ? "true" : undefined}
       data-view-revision={view.viewRevision}
       data-state-revision={lifecycle?.state_revision ?? -1}
@@ -1237,6 +1235,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           <strong>{codexPause ? "Codex seat paused"
             : lifecycle.pause_reason?.kind === "administrative_stop" ? "Match stopped" : "Rules boundary reached"}</strong>
           <span>{lifecycle.pause_reason?.label ?? "Waiting for the room owner to resume."}</span>
+          {rewindPaused && rewindSeat && <button type="button" className="secondary-button"
+            onClick={() => rewindToggleRef.current?.click()}>Review rewind vote</button>}
         </div>
       )}
       {lifecycle?.status === "active" && lifecycle.practice?.blocked && (
@@ -1298,11 +1298,11 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       <div className={`table-workspace main-table-workspace has-stack-rail${hasStack && showRail ? " has-active-stack" : ""}`}>
         <div className="board-view-bar">
           {isSpectator && <SpectatorBoardView seats={activeBoards.map(([seat]) => seat)} followedSeat={spectatorSeat}
-            onFollowSeat={setFollowedSeat} />}
+            onFollowSeat={(seat) => { dismissRestoredBattlefields(); setFollowedSeat(seat); }} />}
           {showOpponentControls && <>
             <div className="opponent-views" role="group" aria-label="Battlefield views">
               {compactBoards && <button type="button" className="link-button" data-seat={ownSeat} data-seat-anchor={ownSeat}
-                aria-pressed={showOwnOnly} onClick={() => setCompactOwnBoard(true)}>Your board</button>}
+                aria-pressed={showOwnOnly} onClick={() => { dismissRestoredBattlefields(); setCompactOwnBoard(true); }}>Your board</button>}
               {opponents.length > 1 && <button type="button" className="link-button"
                 aria-pressed={!showOwnOnly && opponentView === "all"} onClick={() => selectOpponent("all")}>All opponents</button>}
               {opponents.map(([seat, player]) => {
@@ -1328,6 +1328,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
                 </label>)}
                 <button type="button" disabled={!detachedSeats.length} onClick={() => {
                   if (boardsWindow.open()) {
+                    dismissRestoredBattlefields();
                     (document.activeElement as HTMLElement | null)?.closest("details")?.removeAttribute("open");
                   } else setNotice("Allow pop-ups to open the opponent boards.");
                 }}>Open detached boards</button>
@@ -1343,8 +1344,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         <section className={`boards-grid${isSpectator ? " watching" : ""}${singleOpponent || showOwnOnly ? " one-opponent" : ""}${showOwnOnly || showOpponentsOnly ? " compact-board-row" : ""}`}
           aria-label="Commander battlefield" data-opponent-view={opponentView} style={opponentStyle}
           data-follow-seat={spectatorSeat || undefined}
-          data-no-opponents={!mainOpponents.length || undefined} data-own-eliminated={ownEliminated || undefined}
-          data-combat-own-attack={Boolean(combatSeat && combatSeat === ownSeat) || undefined}>
+          data-no-opponents={!mainOpponents.length || undefined} data-own-eliminated={ownEliminated || undefined}>
           {activeBoards.map(([seat, player]) => (
             <PlayerBoard
               key={seat}
@@ -1387,6 +1387,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           onResize={(width) => setTablePreference("rightRailWidth", width)} />
       </div>
       <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock"
+        data-compact-turn-dock={handManuallyCollapsed || (tablePreferences.handAutoCollapse && !turnHasHand) || undefined}
         data-manual-hand-width={manualHandWidth && !handCollapsed ? "true" : undefined}>
       {!isSpectator && <div className="hand-and-zones">
       {!isSpectator && handCollapsed && (
@@ -1430,7 +1431,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       {!isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation}
         preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
         onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
-      <ZonePiles localDock seat={ownSeat} player={boardPlayer(ownSeat, ownPlayer)} hidden={false} selection={publicSelection}
+      <ZonePiles localDock seat={ownSeat} player={boardPlayer(ownSeat, ownPlayer)} view={view} hidden={false} selection={publicSelection}
         highlightedTargets={choiceRef ? [...stackTargets, choiceRef] : stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })}
         yourDeck={view.principal.startsWith("pilot:") && connection !== "STOPPED" && (!lifecycle || lifecycle.seat === ownSeat)
           ? <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} view={view} seat={ownSeat} /> : undefined} />
@@ -1524,7 +1525,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button>
                 : view.decision.kind === "priority" ? <PriorityActionMenu actions={displayActions} window={actionWindow}
                   disabled={actionDisabled} manualMana={manualMana} showMana={manaActions.length > 0}
-                  onToggleMana={() => setTablePreference("autoMana", manualMana)} onChoose={chooseAction} />
+                  onToggleMana={() => setTablePreference("autoMana", manualMana)} onChoose={chooseAction}
+                  onFirstMain={priorityAutomation.canAdvanceAtPriority ? priorityAutomation.advanceToFirstMain : undefined} />
                 : <div className="action-tools">
                 {manaActions.length > 0 && (
                   <button

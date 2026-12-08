@@ -1,0 +1,536 @@
+//! Portable validation of closed choice and continuation records.
+
+use std::collections::BTreeSet;
+
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyInt, PyModule, PyString};
+
+use crate::c8_turn_results::native_library_edge_choice;
+use crate::python_scalar_bridge::{Value, exact_fields, exact_int, get, map, sequence};
+
+const DISCARD_COPY: &str = "paid_discarded_creature_zombie_copy";
+const DISCARD_COPY_FIELDS: &[&str] = &["op", "schema_version", "player", "discarded", "cost"];
+const LIBRARY_CHOICE: &str = "mixed_target_owner_library_position";
+const LIBRARY_MOVE: &str = "mixed_owner_library_position_version";
+const LIBRARY_FIELDS: &[&str] = &[
+    "op",
+    "schema_version",
+    "player",
+    "target",
+    "card",
+    "object_id",
+    "logical_object_id",
+    "zone",
+    "stack_ref",
+    "controller",
+];
+const ATTACK_PAIR: &str = "attacker_controller_draw_lose_life";
+const ATTACK_PAIR_FIELDS: &[&str] = &["op", "schema_version", "player", "attacker", "recipients"];
+
+fn wire(value: &Value<'_>, operation: &str, fields: &[&str]) -> PyResult<bool> {
+    Ok(map(value)?
+        && exact_fields(value, fields)?
+        && get(value, "op")?.eq(operation)?
+        && exact_int(&get(value, "schema_version")?, 1)?)
+}
+
+fn text(value: &Value<'_>) -> PyResult<Option<String>> {
+    if !value.is_exact_instance_of::<PyString>() {
+        return Ok(None);
+    }
+    let value: String = value.extract()?;
+    Ok((!value.is_empty()).then_some(value))
+}
+
+#[pyfunction]
+fn native_discard_copy_choice(effect: &Value<'_>, actor: &str, controller: &str) -> PyResult<bool> {
+    if actor != controller
+        || !wire(effect, DISCARD_COPY, DISCARD_COPY_FIELDS)?
+        || !get(effect, "player")?.eq(actor)?
+    {
+        return Ok(false);
+    }
+    let cost = get(effect, "cost")?;
+    Ok(map(&cost)?
+        && exact_fields(&cost, &["GENERIC", "U"])?
+        && exact_int(&get(&cost, "GENERIC")?, 2)?
+        && exact_int(&get(&cost, "U")?, 1)?)
+}
+
+#[pyfunction]
+fn native_discard_copy_answer(
+    effect: &Value<'_>,
+    response: &Value<'_>,
+    controller: &str,
+    active: Vec<String>,
+) -> PyResult<Option<bool>> {
+    if !active.iter().any(|seat| seat == controller)
+        || !native_discard_copy_choice(effect, controller, controller)?
+        || !map(response)?
+    {
+        return Ok(None);
+    }
+    let pay = get(response, "pay")?;
+    if !pay.is_exact_instance_of::<PyBool>() {
+        return Ok(None);
+    }
+    Ok(Some(pay.extract()?))
+}
+
+#[pyfunction]
+fn native_discard_copy_commit(effect: &Value<'_>, controller: &str) -> PyResult<bool> {
+    if !wire(
+        effect,
+        "commit_discarded_creature_zombie_copy",
+        &["op", "schema_version", "player", "discarded"],
+    )? || !get(effect, "player")?.eq(controller)?
+    {
+        return Ok(false);
+    }
+    let identity = get(effect, "discarded")?;
+    if identity.is_none() {
+        return Ok(true);
+    }
+    let fields = &["object_id", "logical_object_id", "ref", "zone"];
+    if !map(&identity)? || !exact_fields(&identity, fields)? {
+        return Ok(false);
+    }
+    for field in fields {
+        if text(&get(&identity, field)?)?.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn public_library_target(effect: &Value<'_>) -> PyResult<Option<String>> {
+    for field in [
+        "player",
+        "target",
+        "card",
+        "object_id",
+        "logical_object_id",
+        "controller",
+    ] {
+        if text(&get(effect, field)?)?.is_none() {
+            return Ok(None);
+        }
+    }
+    let zone = get(effect, "zone")?;
+    let stack_ref = get(effect, "stack_ref")?;
+    if zone.eq("stack")? {
+        return if get(effect, "target")?.eq(&stack_ref)? {
+            text(&stack_ref)
+        } else {
+            Ok(None)
+        };
+    }
+    if stack_ref.is_none() && (zone.eq("battlefield")? || zone.eq("graveyard")?) {
+        let card = get(effect, "card")?;
+        return if get(effect, "target")?.eq(&card)? {
+            text(&card)
+        } else {
+            Ok(None)
+        };
+    }
+    Ok(None)
+}
+
+#[pyfunction]
+fn native_library_choice_target(
+    effect: &Value<'_>,
+    owner: &str,
+    controller: &str,
+) -> PyResult<Option<String>> {
+    if !wire(effect, LIBRARY_CHOICE, LIBRARY_FIELDS)?
+        || !get(effect, "player")?.eq(owner)?
+        || !get(effect, "controller")?.eq(controller)?
+    {
+        return Ok(None);
+    }
+    public_library_target(effect)
+}
+
+fn library_edge(value: &Value<'_>) -> PyResult<Option<String>> {
+    Ok(text(value)?.filter(|edge| native_library_edge_choice(edge)))
+}
+
+#[pyfunction]
+fn native_library_choice_answer(
+    effect: &Value<'_>,
+    response: &Value<'_>,
+    controller: &str,
+) -> PyResult<Option<(String, String)>> {
+    if !wire(effect, LIBRARY_CHOICE, LIBRARY_FIELDS)?
+        || !get(effect, "controller")?.eq(controller)?
+        || !map(response)?
+    {
+        return Ok(None);
+    }
+    for key in response.try_iter()? {
+        let key = key?;
+        let Some(key) = text(&key)? else {
+            return Ok(None);
+        };
+        if !matches!(key.as_str(), "action" | "choice" | "choice_schema") {
+            return Ok(None);
+        }
+    }
+    if response.contains("action")? && !get(response, "action")?.eq("choose")? {
+        return Ok(None);
+    }
+    Ok(public_library_target(effect)?.zip(library_edge(&get(response, "choice")?)?))
+}
+
+#[pyfunction]
+fn native_library_move_choice(effect: &Value<'_>, operation: &str) -> PyResult<bool> {
+    if operation != "move"
+        || !map(effect)?
+        || !get(effect, "op")?.eq("move")?
+        || !exact_int(&get(effect, "schema_version")?, 1)?
+        || !exact_int(&get(effect, LIBRARY_MOVE)?, 1)?
+        || library_edge(&get(effect, "position")?)?.is_none()
+    {
+        return Ok(false);
+    }
+    for field in LIBRARY_FIELDS {
+        if !effect.contains(*field)? {
+            return Ok(false);
+        }
+    }
+    for key in effect.try_iter()? {
+        let key = key?;
+        let Some(key) = text(&key)? else {
+            return Ok(false);
+        };
+        if !LIBRARY_FIELDS.contains(&key.as_str())
+            && !matches!(
+                key.as_str(),
+                LIBRARY_MOVE
+                    | "position"
+                    | "_runtime_source"
+                    | "_replacement_selections"
+                    | "reason"
+            )
+        {
+            return Ok(false);
+        }
+    }
+    Ok(public_library_target(effect)?.is_some())
+}
+
+#[pyfunction]
+fn native_attack_pair_choice(
+    effect: &Value<'_>,
+    actor: &str,
+    controller: &str,
+    active: Vec<String>,
+) -> PyResult<Option<(bool, Vec<String>)>> {
+    if !map(effect)? || actor != controller || !get(effect, "player")?.eq(actor)? {
+        return Ok(None);
+    }
+    let mut fields = ATTACK_PAIR_FIELDS.to_vec();
+    if effect.contains("stage")? {
+        fields.push("stage");
+    }
+    if !wire(effect, ATTACK_PAIR, &fields)? {
+        return Ok(None);
+    }
+    let draw = if effect.contains("stage")? {
+        let stage = get(effect, "stage")?;
+        if stage.eq("draw")? {
+            true
+        } else if stage.eq("loss")? {
+            false
+        } else {
+            return Ok(None);
+        }
+    } else {
+        true
+    };
+    let Some(attacker) = text(&get(effect, "attacker")?)? else {
+        return Ok(None);
+    };
+    let rows = get(effect, "recipients")?;
+    if !sequence(&rows) {
+        return Ok(None);
+    }
+    let mut seen = BTreeSet::new();
+    let mut current = Vec::new();
+    for recipient in rows.try_iter()? {
+        let Some(seat) = text(&recipient?)? else {
+            return Ok(None);
+        };
+        if (seat != actor && seat != attacker) || !seen.insert(seat.clone()) {
+            return Ok(None);
+        }
+        if active.contains(&seat) {
+            current.push(seat);
+        }
+    }
+    Ok(Some((draw, current)))
+}
+
+#[pyfunction]
+fn native_targeted_damage_choices(
+    effect: &Value<'_>,
+    actor: &str,
+    controller: &str,
+) -> PyResult<Option<(String, String)>> {
+    let fields = &[
+        "op",
+        "schema_version",
+        "player",
+        "target",
+        "source",
+        "source_snapshot",
+        "recipient",
+    ];
+    if actor != controller
+        || !wire(
+            effect,
+            "damage_target_player_or_planeswalker_discard_sacrifice",
+            fields,
+        )?
+        || !get(effect, "player")?.eq(actor)?
+    {
+        return Ok(None);
+    }
+    let target = text(&get(effect, "target")?)?;
+    let recipient = text(&get(effect, "recipient")?)?;
+    Ok(target.zip(recipient))
+}
+
+type OrderedTargetRoles = (Option<String>, Option<String>, Option<String>);
+
+#[pyfunction]
+fn native_ordered_result_roles(
+    effect: &Value<'_>,
+    actor: &str,
+    controller: &str,
+) -> PyResult<Option<OrderedTargetRoles>> {
+    let fields = &[
+        "op",
+        "schema_version",
+        "player",
+        "source",
+        "source_snapshot",
+        "roles",
+    ];
+    if actor != controller
+        || !wire(effect, "mixed_target_life_discard_damage_counters", fields)?
+        || !get(effect, "player")?.eq(actor)?
+    {
+        return Ok(None);
+    }
+    let roles = get(effect, "roles")?;
+    if !sequence(&roles) || roles.len()? != 3 {
+        return Ok(None);
+    }
+    let mut decoded = [None, None, None];
+    for (role, value) in decoded.iter_mut().zip(roles.try_iter()?) {
+        let value = value?;
+        if !value.is_none() {
+            *role = text(&value)?;
+            if role.is_none() {
+                return Ok(None);
+            }
+        }
+    }
+    let [player, damage, counters] = decoded;
+    Ok(Some((player, damage, counters)))
+}
+
+#[pyfunction]
+fn native_selected_graveyard_shuffle(
+    effect: &Value<'_>,
+    actor: &str,
+    controller: &str,
+) -> PyResult<Option<(String, Vec<String>)>> {
+    let fields = &["op", "schema_version", "actor", "player", "cards"];
+    if !wire(effect, "shuffle_target_player_selected_graveyard", fields)?
+        || !get(effect, "actor")?.eq(controller)?
+    {
+        return Ok(None);
+    }
+    let Some(player) = text(&get(effect, "player")?)? else {
+        return Ok(None);
+    };
+    let cards = get(effect, "cards")?;
+    if (actor != controller && actor != player) || !sequence(&cards) || cards.len()? > 3 {
+        return Ok(None);
+    }
+    let mut decoded = Vec::new();
+    for value in cards.try_iter()? {
+        let Some(reference) = text(&value?)? else {
+            return Ok(None);
+        };
+        if decoded.contains(&reference) {
+            return Ok(None);
+        }
+        decoded.push(reference);
+    }
+    Ok(Some((player, decoded)))
+}
+
+const LOOT_DISCARD: &str = "loot_committed_spell_discard_life";
+const LOOT_BASE: &[&str] = &["op", "schema_version", "player"];
+const LOOT_COMMIT: &[&str] = &[
+    "op",
+    "schema_version",
+    "player",
+    "stage",
+    "ref",
+    "identity",
+    "_stack_ref",
+];
+
+#[pyfunction]
+fn native_loot_discard_stage(
+    effect: &Value<'_>,
+    actor: &str,
+    controller: &str,
+    stack_ref: &str,
+) -> PyResult<Option<bool>> {
+    if actor != controller || !map(effect)? || !get(effect, "player")?.eq(actor)? {
+        return Ok(None);
+    }
+    if wire(effect, LOOT_DISCARD, LOOT_BASE)? {
+        return Ok(Some(false));
+    }
+    if wire(effect, LOOT_DISCARD, LOOT_COMMIT)?
+        && get(effect, "stage")?.eq("commit")?
+        && get(effect, "_stack_ref")?.eq(stack_ref)?
+        && text(&get(effect, "ref")?)?.is_some()
+        && text(&get(effect, "identity")?)?.is_some()
+    {
+        return Ok(Some(true));
+    }
+    Ok(None)
+}
+
+#[pyfunction]
+fn native_loot_discard_answer(
+    effect: &Value<'_>,
+    response: &Value<'_>,
+    stack_ref: &str,
+) -> PyResult<Option<(String, String)>> {
+    let fields = &["op", "schema_version", "player", "_hand", "_stack_ref"];
+    if !wire(effect, LOOT_DISCARD, fields)?
+        || !get(effect, "_stack_ref")?.eq(stack_ref)?
+        || !map(response)?
+    {
+        return Ok(None);
+    }
+    for field in response.try_iter()? {
+        let field: String = field?.extract()?;
+        if !matches!(
+            field.as_str(),
+            "action" | "action_id" | "choice_schema" | "cards"
+        ) {
+            return Ok(None);
+        }
+    }
+    let cards = get(response, "cards")?;
+    if !sequence(&cards) || cards.len()? != 1 {
+        return Ok(None);
+    }
+    let Some(reference) = text(&cards.get_item(0)?)? else {
+        return Ok(None);
+    };
+    let hand = get(effect, "_hand")?;
+    if !map(&hand)? {
+        return Ok(None);
+    }
+    Ok(text(&get(&hand, &reference)?)?.map(|identity| (reference, identity)))
+}
+
+#[pyfunction]
+fn native_counted_reveal_state(
+    effect: &Value<'_>,
+    actor: &str,
+) -> PyResult<Option<(String, Vec<String>)>> {
+    const STATE: &str = "cast_x_reveal_state_v1";
+    const ORDER: &str = "cast_x_reveal_graveyard_order_v1";
+    let mut fields = vec!["op", "schema_version", "player", "stop_count"];
+    if !map(effect)? {
+        return Ok(None);
+    }
+    for field in [STATE, ORDER] {
+        if effect.contains(field)? {
+            fields.push(field);
+        }
+    }
+    if !wire(effect, "cast_x_creature_reveal_partition", &fields)?
+        || !get(effect, "player")?.eq(actor)?
+    {
+        return Ok(None);
+    }
+    let count = get(effect, "stop_count")?;
+    if !count.is_exact_instance_of::<PyInt>() || count.extract::<usize>().is_err() {
+        return Ok(None);
+    }
+    let state = get(effect, STATE)?;
+    if state.is_none() {
+        return Ok(Some(("start".to_owned(), Vec::new())));
+    }
+    decode_counted_reveal_partition(&state)
+}
+
+fn decode_counted_reveal_partition(state: &Value<'_>) -> PyResult<Option<(String, Vec<String>)>> {
+    if !map(state)? || !exact_fields(state, &["phase", "looked", "selected"])? {
+        return Ok(None);
+    }
+    let Some(phase) = text(&get(state, "phase")?)? else {
+        return Ok(None);
+    };
+    if !matches!(phase.as_str(), "graveyard" | "bottom") {
+        return Ok(None);
+    }
+    let looked = get(state, "looked")?;
+    let selected = get(state, "selected")?;
+    if !sequence(&looked) || looked.len()? == 0 || !sequence(&selected) {
+        return Ok(None);
+    }
+    let mut remaining = BTreeSet::new();
+    for row in looked.try_iter()? {
+        let row = row?;
+        if !map(&row)? {
+            return Ok(None);
+        }
+        let Some(reference) = text(&get(&row, "ref")?)? else {
+            return Ok(None);
+        };
+        if !remaining.insert(reference) {
+            return Ok(None);
+        }
+    }
+    let mut decoded = Vec::new();
+    for reference in selected.try_iter()? {
+        let Some(reference) = text(&reference?)? else {
+            return Ok(None);
+        };
+        if !remaining.remove(&reference) {
+            return Ok(None);
+        }
+        decoded.push(reference);
+    }
+    Ok(Some((phase, decoded)))
+}
+
+pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_discard_copy_choice, module)?)?;
+    module.add_function(wrap_pyfunction!(native_discard_copy_answer, module)?)?;
+    module.add_function(wrap_pyfunction!(native_discard_copy_commit, module)?)?;
+    module.add_function(wrap_pyfunction!(native_library_choice_target, module)?)?;
+    module.add_function(wrap_pyfunction!(native_library_choice_answer, module)?)?;
+    module.add_function(wrap_pyfunction!(native_library_move_choice, module)?)?;
+    module.add_function(wrap_pyfunction!(native_attack_pair_choice, module)?)?;
+    module.add_function(wrap_pyfunction!(native_targeted_damage_choices, module)?)?;
+    module.add_function(wrap_pyfunction!(native_ordered_result_roles, module)?)?;
+    module.add_function(wrap_pyfunction!(native_selected_graveyard_shuffle, module)?)?;
+    module.add_function(wrap_pyfunction!(native_loot_discard_stage, module)?)?;
+    module.add_function(wrap_pyfunction!(native_loot_discard_answer, module)?)?;
+    module.add_function(wrap_pyfunction!(native_counted_reveal_state, module)?)?;
+    Ok(())
+}

@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal, Protocol, TypedDict
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
+from pydantic import Field, field_validator
 
 from quorune.runtime import GameActorClosed, GameActorUnavailable, GameManager
 
@@ -27,11 +28,17 @@ _TTL_SECONDS = 12
 _MAX_LIVE = 1_024
 _MAX_PER_FEED = 16
 _GAME_PATH = "/api/v1/games/{game_id}/emotes"
+_TALK_PATH = "/api/v1/games/{game_id}/table-talk"
+_TALK_TTL_SECONDS = 10 * 60
+_TALK_COOLDOWN_SECONDS = 6
 _GameID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 
 class _EmoteRuntime(RequestRuntime, Protocol):
     manager: GameManager
+    codex_lobby: Any
+
+    async def actor(self, game_id: str) -> Any: ...
 
 
 LiveEmoteEligibility = Callable[[_EmoteRuntime, str, str, Mapping[str, Any]], bool]
@@ -39,6 +46,62 @@ LiveEmoteEligibility = Callable[[_EmoteRuntime, str, str, Mapping[str, Any]], bo
 
 class _EmotePost(StrictModel):
     preset: EmotePreset
+
+
+class _TalkPost(StrictModel):
+    target: Literal["A", "B", "C", "D"]
+    message: str = Field(min_length=1, max_length=280)
+
+    @field_validator("message")
+    @classmethod
+    def visible_message(cls, value: str) -> str:
+        message = value.strip()
+        if not message or not message.isprintable():
+            raise ValueError("Enter a short, printable table message")
+        return message
+
+
+@dataclass(frozen=True, slots=True)
+class _TableNote:
+    id: str
+    sender: HumanGameSeat
+    target: str
+    message: str
+    sent_at: float
+
+    def view(self) -> dict[str, str]:
+        return {"id": self.id, "from_seat": self.sender.seat, "to_seat": self.target, "message": self.message}
+
+
+class CodexTableTalk:
+    """Bounded, table-visible advice. The rules engine never consumes it."""
+
+    def __init__(self, clock: Callable[[], float] = monotonic) -> None:
+        self._clock = clock
+        self._notes: deque[_TableNote] = deque(maxlen=256)
+        self._lock = Lock()
+
+    def _expire(self, now: float) -> None:
+        while self._notes and now - self._notes[0].sent_at >= _TALK_TTL_SECONDS:
+            self._notes.popleft()
+
+    def send(self, sender: HumanGameSeat, target: str, message: str) -> dict[str, str]:
+        with self._lock:
+            now = self._clock()
+            self._expire(now)
+            last = next((note for note in reversed(self._notes) if note.sender == sender), None)
+            if last is not None and now - last.sent_at < _TALK_COOLDOWN_SECONDS:
+                raise HTTPException(429, "Wait a few seconds before sending another table message.")
+            note = _TableNote(uuid4().hex, sender, target, message, now)
+            self._notes.append(note)
+            return note.view()
+
+    def visible(self, game_id: str, *, target: str | None = None) -> list[dict[str, str]]:
+        limit = 4 if target else 16
+        with self._lock:
+            self._expire(self._clock())
+            return [note.view() for note in self._notes
+                    if note.sender.game_id == game_id and (target is None or note.target == target)][-limit:]
 
 
 class _EmoteView(TypedDict):
@@ -151,6 +214,68 @@ def register_table_emote_routes(
         if can_receive_live_emotes is None:
             return _seated_member(membership)
         return can_receive_live_emotes(runtime, game_id, guest_id, membership)
+
+    def talk_sender(runtime: _EmoteRuntime, game_id: str, guest_id: str) -> HumanGameSeat:
+        store = runtime.store
+        member = store.game_membership(game_id, guest_id)
+        sender = _human_sender(store, game_id, guest_id, member)
+        if sender is None:
+            raise StoreForbidden("Only seated human players can use table talk.")
+        return sender
+
+    @app.get(_TALK_PATH)
+    async def table_talk(
+        game_id: _GameID, response: Response, guest: dict[str, Any] = Depends(_guest),
+        runtime: _EmoteRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "private, no-store"
+        try:
+            talk_sender(runtime, game_id, guest["guest_id"])
+            active = runtime.store.game_row(game_id)["status"] in {"active", "paused"}
+            targets = sorted(runtime.store.game_codex_seats(game_id)) if active and runtime.codex_lobby.provider else []
+            return {"targets": targets, "messages": runtime.codex_lobby.table_talk.visible(game_id)}
+        except (StoreForbidden, StoreNotFound) as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.post(_TALK_PATH, status_code=201, dependencies=[Depends(_csrf)])
+    async def send_table_talk(
+        game_id: _GameID, body: _TalkPost, request: Request, response: Response,
+        guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "private, no-store"
+        guest_id = guest["guest_id"]
+        try:
+            sender = talk_sender(runtime, game_id, guest_id)
+            if runtime.store.game_row(game_id)["status"] not in {"active", "paused"}:
+                raise HTTPException(409, "Table talk requires a live match.")
+            if not runtime.codex_lobby.provider or body.target not in runtime.store.game_codex_seats(game_id):
+                raise HTTPException(422, "Choose a Codex seat in this match.")
+            actor = await runtime.actor(game_id)
+            cursor = f"table-talk:{uuid4().hex}"
+            principal = f"pilot:{sender.seat}"
+            try:
+                capture = await actor.observe(principal, full=True, cursor_key=cursor, include_lifecycle=True)
+                packet = capture["packet"]
+                players = packet.get("state", {}).get("players", {})
+                if packet["principal"] != principal or not players.get(sender.seat, {}).get("in"):
+                    raise StoreForbidden("Only human players still in the match can send advice.")
+                if not players.get(body.target, {}).get("in"):
+                    raise HTTPException(409, "That Codex player has left the match.")
+                if capture["lifecycle"]["status"] not in {"active", "paused"}:
+                    raise HTTPException(409, "Table talk requires a live match.")
+                if (runtime.store.authenticate(_bearer(request) or "")["guest_id"] != guest_id
+                        or talk_sender(runtime, game_id, guest_id) != sender):
+                    raise StoreForbidden("Your table talk seat changed.")
+                if body.target not in runtime.store.game_codex_seats(game_id):
+                    raise HTTPException(422, "Choose a Codex seat in this match.")
+                return {"message": runtime.codex_lobby.table_talk.send(sender, body.target, body.message)}
+            finally:
+                with suppress(GameActorClosed, GameActorUnavailable):
+                    await actor.drop_projection_cursor(cursor)
+        except (StoreForbidden, StoreNotFound) as exc:
+            raise _translate_store_error(exc) from exc
+        except (KeyError, GameActorClosed, GameActorUnavailable) as exc:
+            raise HTTPException(409, "This match is temporarily unavailable.") from exc
 
     @app.get(_GAME_PATH)
     def table_emotes(

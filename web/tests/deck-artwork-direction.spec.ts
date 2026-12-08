@@ -1,13 +1,24 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("saves and reloads editable deck direction and a private reference without a provider", async ({ page }) => {
+test("saves and reloads editable deck direction and a private reference without a provider", async ({ page }, info) => {
   const deckName = "Lantern garden fixture";
   const note = "Carry through the gray stone and sea-green rim light";
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => {
+    const fixture = process.env.MTG_ARTWORK_STUDIO_VISUAL_DIR;
+    if (fixture && route.request().url().includes("edition=dka&collector=24")) {
+      return route.fulfill({ contentType: "image/png", body: readFileSync(join(fixture, "thalia-original.png")) });
+    }
+    return route.abort();
+  });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.goto("/");
   await page.getByTestId("display-name").fill("Private reference editor");
   await page.getByTestId("create-guest").click();
+  const galleryLink = page.getByRole("navigation", { name: "Lobby" }).getByRole("link", { name: "Artwork gallery" });
+  await expect(galleryLink).toHaveAttribute("href", "/artwork/templates/");
+  await expect(galleryLink).toHaveAttribute("target", "_blank");
   await page.getByRole("link", { name: "Decks", exact: true }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
@@ -24,6 +35,46 @@ test("saves and reloads editable deck direction and a private reference without 
     await artwork.getByText("Deck direction and private reference", { exact: true }).click();
   }
   await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
+  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  const templates = artwork.getByRole("region", { name: "Template library" });
+  await templates.getByRole("combobox", { name: "Recipe collection", exact: true }).selectOption("Crafted objects");
+  await expect(templates.getByRole("heading", { name: "Crafted objects", exact: true })).toBeVisible();
+  const samples = artwork.getByLabel("Crafted objects card previews");
+  await expect(samples.getByRole("img")).toHaveCount(10);
+  await expect.poll(() => samples.locator("img").evaluateAll((images) =>
+
+    images.some((node) => node instanceof HTMLImageElement && node.naturalWidth > 0))).toBe(true);
+  await expect(samples.getByTestId("artwork-card-face")).toHaveCount(0);
+  const layout = await templates.evaluate(element => ({
+    current: element.getBoundingClientRect().right,
+    parent: element.parentElement!.getBoundingClientRect().right,
+  }));
+  expect(layout.current).toBeLessThanOrEqual(layout.parent + 1);
+  await samples.getByRole("button", { name: /Stained glass dawn/ }).click();
+  await artwork.getByLabel("Frame ingredient").selectOption("inked-rails");
+  await artwork.getByLabel("Override or add direction").fill("Use sapphire edge highlights.");
+  await artwork.getByRole("button", { name: "Save recipe as deck theme" }).click();
+  const theme = artwork.getByRole("textbox", { name: "Theme brief", exact: true });
+  await expect(theme).toHaveValue(/Illustration \[stained-glass\]: Build the illustration[\s\S]*angular ink rails[\s\S]*Use sapphire edge highlights/);
+  const shelf = artwork.getByRole("region", { name: "Reusable recipes" });
+  await shelf.getByText("Make an ingredient", { exact: true }).click();
+  await shelf.getByLabel("Ingredient name").fill("Studio silver");
+  await shelf.getByLabel("Ingredient category", { exact: true }).selectOption("surface");
+  await shelf.getByLabel("Visual instruction").fill("Brush clean silver tooth over deep blue ink.");
+  await shelf.getByRole("button", { name: "Save ingredient", exact: true }).click();
+  await expect(shelf.getByRole("status")).toHaveText("Ingredient saved.");
+  await shelf.getByText("Saved ingredients", { exact: true }).click();
+  await shelf.getByRole("button", { name: "Studio silver", exact: true }).click();
+  await expect(templates.getByRole("list", { name: "Recipe templates" })).toContainText("Studio silver");
+  await shelf.getByLabel("Recipe name").fill("Sapphire folio");
+  await shelf.getByRole("button", { name: "Save recipe", exact: true }).click();
+  await expect(shelf.getByRole("status")).toHaveText("Recipe saved.");
+  await shelf.getByText("Apply a recipe to the deck", { exact: true }).click();
+  await shelf.getByLabel("Card group").selectOption("creatures");
+  await shelf.getByRole("button", { name: "Assign current recipe", exact: true }).click();
+  await expect(shelf.getByRole("status")).toHaveText("Recipe assigned to this deck group.");
+  await expect(shelf.getByText("Sapphire folio", { exact: true }).last()).toBeVisible();
+  await templates.screenshot({ path: info.outputPath("thalia-prompt-templates.png") });
   await open();
   const direction = artwork.getByRole("group", { name: "Art direction guide" });
   await expect(direction.getByText(/Yargle and Multani/)).toBeVisible();
@@ -51,6 +102,8 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect(reference.getByRole("img", { name: "Saved private reference" })).toBeVisible();
 
   await page.reload();
+  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await expect(artwork.getByRole("list", { name: "Recipe templates" })).toContainText("Angular inked rails");
   await open();
   await expect(direction.getByRole("textbox", { name: "Palette", exact: true })).toHaveValue("Black stone and sea-green light");
   await expect(reference.getByLabel("Reference notes", { exact: true })).toHaveValue(note);

@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
 from scripts.nightly_ci import nightly_python_matrix
 
 
+MAIN_BROAD_PLATFORMS = ("ubuntu",)
 MAIN_BROAD_PYTHON_MAX_PARALLEL = 12
 MAIN_BROAD_FIXED_PARALLEL_JOBS = 6  # browser x3, package x2, governance
 PUBLIC_JOB_CONCURRENCY_LIMIT = 20
@@ -32,9 +33,13 @@ def main_broad_concurrency_budget() -> dict[str, int]:
     }
 
 
+def main_broad_python_matrix() -> dict:
+    return {"include": [row for row in nightly_python_matrix()["include"] if row["platform"] in MAIN_BROAD_PLATFORMS]}
+
+
 def main() -> int:
     plan = {
-        "python_matrix": nightly_python_matrix(),
+        "python_matrix": main_broad_python_matrix(),
         **main_broad_concurrency_budget(),
     }
     output = os.environ.get("GITHUB_OUTPUT")

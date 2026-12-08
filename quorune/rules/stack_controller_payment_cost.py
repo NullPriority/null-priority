@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
+from _quorune_rules_native import native_event_target_price, native_protected_target_stack, native_validate_event_target_price
 
 from ..characteristic_fragments import (
     CharacteristicQuantityReduction, CharacteristicQuantityScope, CharacteristicQuantitySpec,
@@ -29,6 +30,7 @@ STACK_CONTROLLER_QUANTITY_PAYMENT_VERSION = 3
 STACK_CONTROLLER_DESTINATION_PAYMENT_VERSION = 4
 STACK_CONTROLLER_FOLLOWUP_PAYMENT_VERSION = 5
 TARGET_ANNOUNCEMENT_PAYMENT_VERSION = 6
+PROTECTED_TARGET_PAYMENT_FIELD = "target_announcement_payment_scope"
 STACK_CONTROLLER_FOLLOWUP_PAYMENT_CAPABILITY = "stack.counter.payment_followup"
 COUNTER_PAYMENT_FOLLOWUP_FIELD = "counter_payment_followup"
 TARGET_SPELL_TAX_MANA_VALUE = FrozenMap({"kind": "counter_payment_target_mana_value", "schema_version": 1})
@@ -180,31 +182,38 @@ def bound_counter_payment_followup_effects(effect, *, paid: bool):
     return (FrozenMap(payload["effect"]),)
 
 
-def target_announcement_counter_payment_effect() -> dict[str, Any]:
-    price = dict.fromkeys(sorted(MANA_PAYMENT_KEYS), 0)
-    price["GENERIC"] = 2
-    return {
-        "op": "counter_unless_pay",
-        "schema_version": TARGET_ANNOUNCEMENT_PAYMENT_VERSION,
-        "stack": "$context.stack",
-        "cost": price,
-    }
+def target_announcement_counter_payment_effect(*, protected=False) -> dict[str, Any]:
+    return native_event_target_price(TARGET_ANNOUNCEMENT_PAYMENT_VERSION, sorted(MANA_PAYMENT_KEYS), protected)
 
 
 def target_announcement_payment_cost(effect: Mapping[str, Any]) -> StackControllerPaymentCost:
-    if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
-            or thaw_value(effect) != target_announcement_counter_payment_effect()):
+    if not isinstance(effect, Mapping) or not isinstance(effect.get("cost"), Mapping):
         raise ValueError("Target announcement payment requires the exact announced stack object and fixed price")
+    native_validate_event_target_price(thaw_value(effect), TARGET_ANNOUNCEMENT_PAYMENT_VERSION, sorted(MANA_PAYMENT_KEYS))
     return StackControllerPaymentCost(effect["cost"])
 
 
-def bind_target_announcement_payment(host, effect, *, resolve):
+def bind_target_announcement_payment(host, effect, *, resolve, item=None):
     """Use the live controller of the sealed stack object when the trigger resolves."""
     cost = target_announcement_payment_cost(effect)
     ref = resolve(effect["stack"])
     if type(ref) is not str or not ref:
         raise ValueError("Target announcement payment has no sealed stack reference")
-    target = next((entry for entry in host.state.stack if entry.ref == ref), None)
+    announced_id = None
+    if PROTECTED_TARGET_PAYMENT_FIELD in effect:
+        from .stack_controller_payment_shapes import stack_controller_payment_scope_dependencies
+        from .target_announcements import PROTECTED_TARGET_ANNOUNCEMENT_EVENT
+
+        program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or item.context.get("currently_resolving") is not True or item.targets
+                or not set(stack_controller_payment_scope_dependencies(program)) <= set(program.capability_dependencies)
+                or thaw_value(program.effects[0]) != thaw_value(effect)):
+            raise ValueError("Protected target tax requires its original trusted resolving trigger")
+        announced_id = native_protected_target_stack(item.context, item.kind, item.controller,
+                                                     PROTECTED_TARGET_ANNOUNCEMENT_EVENT, ref)
+    target = next((entry for entry in host.state.stack if entry.ref == ref
+                   and (announced_id is None or entry.stack_id == announced_id)), None)
     return {
         "op": "counter_unless_pay",
         "schema_version": 2,

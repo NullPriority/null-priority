@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
@@ -11,6 +10,7 @@ from ..counter_snapshot import permanent_counter_snapshot
 from ..delayed_object_model import DEATH_BATTLEFIELD_ARRIVALS, SOURCE_DEATH_HAND_CAPABILITY, SOURCE_DEATH_HAND_EVENT
 from ..entry_counter_model import EffectEntryCounter
 from ..errors import GameRuleError
+from ..native_rules import native
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
 from ..replacement.immutable import FrozenMap
 
@@ -52,9 +52,7 @@ class DeathBattlefieldArrival:
     owner: str
 
     def __post_init__(self) -> None:
-        if (any(type(value) is not str or not value or value != value.strip()
-                for value in (self.object_id, self.reference, self.owner))
-                or type(self.zone_change_counter) is not int or self.zone_change_counter < 1):
+        if not native.death_arrival_identity_valid(self.object_id, self.reference, self.owner, self.zone_change_counter):
             raise ValueError("Death return requires an exact public card incarnation and its owner")
 
     def to_dict(self) -> dict[str, str | int]:
@@ -65,16 +63,12 @@ class DeathBattlefieldArrival:
 
     @classmethod
     def from_dict(cls, value: object) -> DeathBattlefieldArrival:
-        if not isinstance(value, Mapping) or set(value) != {
-            "object_id", "reference", "zone_change_counter", "owner",
-        }:
+        if not native.death_arrival_mapping_has_required_keys(value):
             raise ValueError("Death return has an invalid physical arrival")
         return cls(**value)
 
     def matches(self, card) -> bool:
-        return (card is not None and card.ref == self.reference
-                and card.zone == "graveyard" and card.zone_change_counter == self.zone_change_counter
-                and card.owner == self.owner and card.is_card_object and not card.is_token)
+        return native.death_arrival_card_matches(self, card)
 
 
 def controlled_nonflying_death_condition() -> dict:
@@ -158,6 +152,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     """Keep the public arrivals before any trigger is offered or token removed."""
     from .event_subscriptions import event_has_capability_subscriber
     from ..delayed_object_model import CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY, CONTROLLED_DEATH_DELAYED_RETURN_EVENT
+    from .source_death_delayed_hand_return import MULTICOLOR_DEATH_HAND_CAPABILITY, OTHER_DEATH_HAND_CAPABILITY
     from .linked_death_upkeep import CAPABILITY as LINKED_DEATH_UPKEEP_CAPABILITY
     from .opposing_death_delayed_return import OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY
     from .granted_death_role_return import GRANTED_DEATH_ROLE_RETURN_CAPABILITY, has_granted_self_death_return
@@ -170,6 +165,8 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         has_granted_self_death_return(host, occurrence.previous_characteristics)
         or event_has_capability_subscriber(host, SOURCE_DEATH_HAND_EVENT, SOURCE_DEATH_HAND_CAPABILITY)
         or event_has_capability_subscriber(host, CONTROLLED_DEATH_DELAYED_RETURN_EVENT, CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY)
+        or event_has_capability_subscriber(host, "permanent.graveyard", OTHER_DEATH_HAND_CAPABILITY)
+        or event_has_capability_subscriber(host, "permanent.graveyard", MULTICOLOR_DEATH_HAND_CAPABILITY)
     ):
         return context
     from .linked_death_token_copy import CAPABILITY as LINKED_DEATH_TOKEN_COPY_CAPABILITY
@@ -207,29 +204,14 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
 
 def committed_graveyard_arrivals(occurrence, parts):
     """Pin the physical graveyard objects of one committed departure."""
-    group = occurrence.composition
-    if group is None:
-        arrivals = (occurrence,)
-    else:
-        if (not group.permanent_departure or len(parts) != group.member_count or any(
-            part.composition is None or not part.composition.physical_arrival
-            or part.composition.parent != group.parent for part in parts
-        )):
-            raise ValueError("Death return requires the complete committed composition departures")
-        arrivals = parts
     return [
         DeathBattlefieldArrival(part.object_id, part.card_ref, part.zone_change_counter, part.owner).to_dict()
-        for part in arrivals if part.destination == "graveyard" and part.card_object and not part.token
+        for part in native.committed_death_parts(occurrence, parts)
     ]
 
 
 def decode_death_battlefield_arrivals(value: object) -> tuple[DeathBattlefieldArrival, ...]:
-    if not isinstance(value, (list, tuple)):
-        raise ValueError("Death return requires its sealed arrivals")
-    arrivals = tuple(DeathBattlefieldArrival.from_dict(row) for row in value)
-    if len({row.object_id for row in arrivals}) != len(arrivals):
-        raise ValueError("Death return cannot repeat a physical arrival")
-    return arrivals
+    return tuple(native.decode_death_arrival_rows(value, DeathBattlefieldArrival.from_dict))
 
 
 def validate_death_battlefield_return(effect) -> tuple[DeathBattlefieldArrival, ...]:
@@ -240,19 +222,12 @@ def validate_death_battlefield_return(effect) -> tuple[DeathBattlefieldArrival, 
         expected, version = death_equipment_return_effect(), DEATH_EQUIPMENT_RETURN_VERSION
     else:
         expected, version = death_battlefield_return_effect(), "schema_version"
-    required = set(expected)
-    allowed = required | {"_replacement_selections", "_runtime_source", "_aura_target_refs"}
-    if (not required <= set(effect) <= allowed or not is_death_battlefield_return(effect)
-            or type(effect[version]) is not int
-            or effect[version] != expected[version]
-            or type(effect["source"]) is not str or not effect["source"] or effect["source"].startswith("$")
-            or not isinstance(effect.get("_replacement_selections", ()), (tuple, list))):
+    if not native.validate_death_arrival_instruction(effect, expected, version, is_death_battlefield_return(effect)):
         raise ValueError("Death return requires one closed resolving instruction")
     arrivals_field = DEATH_EQUIPMENT_ARRIVALS if equipment_return else DEATH_BATTLEFIELD_ARRIVALS
     arrivals = decode_death_battlefield_arrivals(effect[arrivals_field])
     selections = effect.get("_aura_target_refs", {})
-    if (not isinstance(selections, Mapping) or not set(selections) <= {row.object_id for row in arrivals}
-            or any(type(ref) is not str or not ref for ref in selections.values())):
+    if not native.death_arrival_aura_selections_match(selections, arrivals):
         raise ValueError("Death return Aura choices require their original public cards")
     return arrivals
 

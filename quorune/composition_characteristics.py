@@ -6,12 +6,16 @@ from dataclasses import replace
 from collections.abc import Mapping
 
 from .abilities import ActivatedAbility
-from .ability_fragments import StaticComponentSpec,ability_fragment_to_dict, canonical_ability_fragments
+from .ability_fragments import StaticComponentSpec, canonical_ability_fragment_dicts, canonical_ability_fragments
 from .composition_storage import PermanentCompositionStorage
 from .copiable_program_source import CopiableProgramSourceSpec
 from .copiable_static_instance import CopiableStaticInstanceSpec
 from .entry_copy import COPIABLE_ORACLE_FIELD,COPIABLE_FACE_FIELD
+from .native_rules import native
 from .replacement.immutable import thaw_value
+
+
+_annotation_planes_absent = getattr(native, "annotation_planes_absent", None)
 
 
 def _composition_characteristic_parts(storage):
@@ -45,8 +49,7 @@ def composition_copiable_values(storage: PermanentCompositionStorage):
             abilities.append(replace(ability,ability_id=f'composition:{ordinal}:{ability.ability_id}',
                 builtin_semantic_key=ability.builtin_semantic_key or f'{oracle_id}:ability:{ability.ability_id}').to_dict())
     values['keywords']=list(dict.fromkeys(keywords))
-    values['ability_fragments']=[ability_fragment_to_dict(fragment)
-        for fragment in canonical_ability_fragments(fragments)]
+    values['ability_fragments'] = canonical_ability_fragment_dicts(fragments)
     values['activated_abilities']=abilities
     return values
 
@@ -127,8 +130,14 @@ def composition_day_night_bound_modes(host,card):
 
 def copied_static_component_instances(values,applicable_keys):
     """Read surviving copied instances without changing applicability identity."""
+    return copied_static_component_instances_from_canonical(canonical_ability_fragments(values), applicable_keys)
+
+
+def copied_static_component_instances_from_canonical(fragments, applicable_keys):
     from collections import Counter
-    fragments=canonical_ability_fragments(values);allowed=set(applicable_keys)
+    allowed=set(applicable_keys)
+    if not allowed:
+        return ()
     components=Counter(fragment.semantic_key for fragment in fragments
         if isinstance(fragment,StaticComponentSpec) and fragment.schema_version==1)
     instances=tuple(fragment for fragment in fragments if isinstance(fragment,CopiableStaticInstanceSpec)
@@ -156,13 +165,15 @@ def copied_static_source_fragments(host,card):
     from .continuous_effect_state import active_resolution_effects
     from .errors import GameRuleError
     if card.zone!='battlefield':return None
-    copies=tuple(effect for effect in active_resolution_effects(host.state,card) if effect.layer==Layer.COPY)
+    copies=active_resolution_effects(host.state,card,copy_only=True)
     annotations=card.annotations
-    planes=tuple(value for key in ('copy_overrides','object_characteristics','token_characteristics')
-        if isinstance(value:=annotations.get(key),Mapping))
+    planes=()
+    if _annotation_planes_absent is None or not _annotation_planes_absent(annotations):
+        planes=tuple(value for key in ('copy_overrides','object_characteristics','token_characteristics')
+            if isinstance(value:=annotations.get(key),Mapping))
     participating=(card.permanent_composition is not None
-        or any(_has_copiable_program_sources(value.get('ability_fragments',())) for value in planes)
-        or any(operation.op=='copy_values' and isinstance(operation.value,Mapping)
+        or planes and any(_has_copiable_program_sources(value.get('ability_fragments',())) for value in planes)
+        or copies and any(operation.op=='copy_values' and isinstance(operation.value,Mapping)
             and _has_copiable_program_sources(operation.value.get('ability_fragments',()))
             for effect in copies for operation in effect.operations))
     if not participating:return None

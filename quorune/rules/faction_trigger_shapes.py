@@ -58,6 +58,8 @@ def _mardu_attack_program_dependencies(program):
 
 
 def faction_trigger_runtime_dependencies(program):
+    from .temur_sultai_faction import runtime_dependencies as temur_sultai_dependencies
+    if required := temur_sultai_dependencies(program):return required
     from .jeskai_temur_faction import jeskai_temur_runtime_dependencies
 
     if dependencies := jeskai_temur_runtime_dependencies(program):

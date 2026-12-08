@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-"""A resolved requirement relating two incarnations in one combat."""
+"""A resolved requirement for one attacker in the current combat."""
 
 from dataclasses import dataclass
-from typing import Mapping
 
 from .continuous_effect_model import ContinuousObjectIdentity
 
@@ -16,24 +15,30 @@ BLOCKING_REQUIREMENT_OPERATION='require_blocking_this_combat'
 class ResolvedBlockingRequirement:
     requirement_id:str
     attacker:ContinuousObjectIdentity
-    blocker:ContinuousObjectIdentity
+    blocker:ContinuousObjectIdentity | None
 
     def __post_init__(self):
         if type(self.requirement_id) is not str or not self.requirement_id:
             raise ValueError('Blocking requirements need a stable identity')
-        if (not isinstance(self.attacker,ContinuousObjectIdentity) or not isinstance(self.blocker,ContinuousObjectIdentity)
-                or self.attacker.object_id==self.blocker.object_id):
-            raise ValueError('Blocking requirements need two distinct exact incarnations')
+        if (not isinstance(self.attacker, ContinuousObjectIdentity)
+                or self.blocker is not None
+                and (not isinstance(self.blocker, ContinuousObjectIdentity)
+                     or self.attacker.object_id == self.blocker.object_id)):
+            raise ValueError('Blocking requirements need an exact attacker and any specified blocker')
 
     def to_dict(self):
-        return {'schema_version':1,'requirement_id':self.requirement_id,'attacker':self.attacker.to_dict(),'blocker':self.blocker.to_dict()}
+        return {'schema_version': 1 if self.blocker is not None else 2, 'requirement_id': self.requirement_id,
+                'attacker': self.attacker.to_dict(), 'blocker': self.blocker.to_dict() if self.blocker is not None else None}
 
     @classmethod
     def from_dict(cls,value):
-        if (not isinstance(value,Mapping) or set(value)!={'schema_version','requirement_id','attacker','blocker'}
-                or type(value['schema_version']) is not int or value['schema_version']!=1):
-            raise ValueError('Blocking requirements use a closed version-one schema')
-        return cls(value['requirement_id'],ContinuousObjectIdentity.from_dict(value['attacker']),ContinuousObjectIdentity.from_dict(value['blocker']))
+        from _quorune_rules_native import native_blocking_requirement_wire
+
+        if not native_blocking_requirement_wire(value):
+            raise ValueError('Blocking requirements require an exact version and incarnation scope')
+        blocker = value['blocker']
+        return cls(value['requirement_id'], ContinuousObjectIdentity.from_dict(value['attacker']),
+                   ContinuousObjectIdentity.from_dict(blocker) if blocker is not None else None)
 
 
 def normalize_blocking_requirements(values):

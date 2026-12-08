@@ -28,6 +28,22 @@ from quorune.session import CommanderSession
 
 
 class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
+    def test_record_hash_matches_python_encoding_on_native_and_fallback_values(self):
+        from hashlib import sha256
+
+        from quorune.native_rules import native
+        from quorune.record_trust import _canonical_hash
+
+        ordinary = {"β": ("a\n", -0.0, 1e-7), "a": {"value": True}}
+        wide = {**ordinary, "wide_integer": 2**95}
+        for fixture in (ordinary, wide):
+            expected = json.dumps(fixture, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            self.assertEqual(_canonical_hash(fixture), sha256(expected.encode("utf-8")).hexdigest())
+        if native is not None:
+            with patch.object(native, "canonical_json_bytes", wraps=native.canonical_json_bytes) as encode:
+                _canonical_hash(ordinary)
+            encode.assert_called_once_with(ordinary)
+
     @staticmethod
     def state():
         from quorune.model import CardInstance, GameConfig, GameState
@@ -40,6 +56,87 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
             turn_order=['A'], current_turn=None, last_normal_turn_player=None,
             annotations={'nested': {'values': [3]}}, action_opportunities={'nested': [4]},
         )
+
+    def test_stock_player_checkpoint_copies_nested_fields_once_and_preserves_wire(self):
+        import sys
+
+        from quorune import model
+        from quorune.dungeon_catalog import DungeonId
+        from quorune.dungeon_progress import DungeonJourney, DungeonRoomRef, DungeonVisit
+
+        player = model.PlayerState("A", "Synthetic player", dungeon_journey=DungeonJourney(completed=1))
+        shared = ["private"]
+        player.stats = {"first": shared, "second": shared, "tuple": tuple(["value"])}
+        player.zones["hand"].append("card-ref")
+        player.yield_policy.note = "synthetic"
+        with patch.object(model, "_NATIVE_PLAYER_CHECKPOINT", None):
+            expected = player.to_dict()
+            expected_policy = player.yield_policy.to_dict()
+
+        calls = []
+
+        def observe(frame, event, _):
+            if event == "call" and frame.f_code is model.asdict.__code__:
+                calls.append(True)
+
+        previous = sys.getprofile()
+        try:
+            sys.setprofile(observe)
+            actual = player.to_dict()
+            policy = player.yield_policy.to_dict()
+        finally:
+            sys.setprofile(previous)
+        self.assertEqual(json.dumps(expected), json.dumps(actual))
+        self.assertEqual(json.dumps(expected_policy), json.dumps(policy))
+        if model._NATIVE_PLAYER_CHECKPOINT is not None:
+            self.assertEqual([], calls)
+        self.assertNotIn("counters", actual)
+        self.assertNotIn("last_upkeep_timestamp", actual)
+        self.assertNotIn("attachments", actual)
+        self.assertIsNot(actual["stats"]["tuple"], player.stats["tuple"])
+        actual["stats"]["first"].append("output-only")
+        actual["zones"]["hand"].clear()
+        actual["yield_policy"]["note"] = "output-only"
+        self.assertEqual(["private"], actual["stats"]["second"])
+        self.assertEqual(expected, player.to_dict())
+
+        dungeon = next(iter(DungeonId))
+        player.dungeon_journey = DungeonJourney(DungeonVisit(DungeonRoomRef(dungeon, 0), 1))
+        with patch.object(model, "_NATIVE_PLAYER_CHECKPOINT", None):
+            active_wire = player.to_dict()
+        self.assertEqual(json.dumps(active_wire), json.dumps(player.to_dict()))
+        self.assertEqual(dungeon.value, active_wire["dungeon_journey"]["active"]["room"]["dungeon"])
+
+    def test_player_checkpoint_keeps_custom_copy_and_serializer_order(self):
+        from quorune.model import PlayerState, YieldPolicy
+
+        calls = []
+        player = PlayerState("A", "Synthetic player")
+
+        class CopyHook:
+            def __deepcopy__(self, memo):
+                calls.append("copy")
+                return len(calls)
+
+        player.yield_policy.note = CopyHook()
+        self.assertEqual(2, player.to_dict()["yield_policy"]["note"])
+        self.assertEqual(["copy", "copy"], calls)
+
+        def replaced_serializer(policy):
+            calls.append("serialize")
+            player.attachments.append("source")
+            return {"note": "override"}
+
+        with patch.object(YieldPolicy, "to_dict", replaced_serializer):
+            payload = player.to_dict()
+        self.assertEqual(["copy", "copy", "copy", "serialize"], calls)
+        self.assertEqual(["source"], player.attachments)
+        self.assertEqual([], payload["attachments"])
+        self.assertEqual({"note": "override"}, payload["yield_policy"])
+
+        with patch.object(PlayerState, "stats", property(lambda _: calls.append("getter") or {"observed": True})):
+            self.assertEqual({"observed": True}, player.to_dict()["stats"])
+        self.assertEqual(1, calls.count("getter"))
 
     def test_checkpoint_skips_discarded_event_and_capability_serializers(self):
         from quorune.record import checkpoint_state
@@ -85,6 +182,140 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         self.assertEqual(1, len(state.events))
         self.assertIn('raw-credential', state.capabilities)
 
+    def test_checkpoint_borrows_plain_card_fields_and_detaches_a_nested_fallback(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_fields"):
+            self.skipTest("Native checkpoint field borrowing is unavailable")
+        card = CardInstance("fixture-card", "ref", "plain-oracle", "Fixture", "A", "A", "battlefield")
+        card.counters["+1/+1"] = 1
+        card.annotations["status"] = "fixture"
+        expected = card.to_dict()
+        with patch.object(native, "borrow_checkpoint_card_fields", wraps=native.borrow_checkpoint_card_fields) as borrow:
+            borrowed = card.to_dict(copy_payload=False)
+            self.assertEqual(expected, borrowed)
+            self.assertIs(card.counters, borrowed["counters"])
+            self.assertIs(card.annotations, borrowed["annotations"])
+
+            card.annotations["nested"] = {"values": [1]}
+            detached = card.to_dict(copy_payload=False)
+            self.assertEqual(card.to_dict(), detached)
+            self.assertIsNot(card.annotations, detached["annotations"])
+            self.assertIsNot(card.counters, detached["counters"])
+            detached["annotations"]["nested"]["values"].append(2)
+            self.assertEqual([1], card.annotations["nested"]["values"])
+            self.assertEqual(2, borrow.call_count)
+
+    def test_checkpoint_card_batch_preserves_wire_order_and_public_isolation(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+        from quorune.record import checkpoint_state
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_batch"):
+            self.skipTest("Native checkpoint card batching is unavailable")
+        state = self.state()
+        first = CardInstance("one", "A01", "fixture-one", "First", "A", "A", "hand")
+        second = CardInstance("two", "A02", "fixture-two", "Second", "A", "A", "hand")
+        first.monstrous_value = 0
+        first.renowned = True
+        first.transform_count = 1
+        first.counters["fixture"] = 2
+        state.cards = {"two": second, "one": first}
+        expected = {key: card.to_dict() for key, card in state.cards.items()}
+
+        with patch.object(native, "borrow_checkpoint_card_batch", wraps=native.borrow_checkpoint_card_batch) as batch:
+            detached = state.to_dict()["cards"]
+            borrowed = state.to_dict(copy_journal_context=False)["cards"]
+            checkpoint = checkpoint_state(state)["cards"]
+        self.assertEqual(2, batch.call_count)
+        self.assertEqual(json.dumps(expected), json.dumps(borrowed))
+        self.assertEqual(0, borrowed["one"]["monstrous_value"])
+        self.assertNotIn("monstrous_value", borrowed["two"])
+        self.assertIs(first.counters, borrowed["one"]["counters"])
+        for payload in detached, checkpoint:
+            payload["one"]["counters"]["fixture"] += 1
+            self.assertEqual(2, first.counters["fixture"])
+
+    def test_checkpoint_card_batch_resumes_the_live_iterator_for_a_custom_row(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_batch"):
+            self.skipTest("Native checkpoint card batching is unavailable")
+        state = self.state()
+        first = CardInstance("first", "A01", "fixture-first", "First", "A", "A", "hand")
+        last = CardInstance("last", "A02", "fixture-last", "Last", "A", "A", "hand")
+
+        class CustomCard(CardInstance):
+            def to_dict(self):
+                first.counters["changed"] = 1
+                last.counters = {"changed": 2}
+                if self.tapped:
+                    state.cards["added"] = last
+                return {"custom": True}
+
+        middle = CustomCard("middle", "A03", "fixture-middle", "Middle", "A", "A", "hand")
+        state.cards = {"first": first, "middle": middle, "last": last}
+        batch_results = []
+
+        def observe_batch(*args):
+            result = original(*args)
+            rows, pending, _ = result
+            batch_results.append((tuple(rows), pending[0]))
+            return result
+
+        original = native.borrow_checkpoint_card_batch
+        with patch.object(native, "borrow_checkpoint_card_batch", side_effect=observe_batch):
+            cards = state.to_dict(copy_journal_context=False)["cards"]
+            self.assertEqual([(("first",), "middle")], batch_results)
+            self.assertEqual(["first", "middle", "last"], list(cards))
+            self.assertEqual({"changed": 1}, cards["first"]["counters"])
+            self.assertEqual({"custom": True}, cards["middle"])
+            self.assertEqual({"changed": 2}, cards["last"]["counters"])
+            middle.tapped = True
+            with self.assertRaisesRegex(RuntimeError, "dictionary changed size"):
+                state.to_dict(copy_journal_context=False)
+
+    def test_checkpoint_card_batch_leaves_explicit_serializer_and_descriptor_order_to_python(self):
+        from quorune.model import CardInstance
+        from quorune.native_rules import native
+
+        if native is None or not hasattr(native, "borrow_checkpoint_card_batch"):
+            self.skipTest("Native checkpoint card batching is unavailable")
+        state = self.state()
+        first = CardInstance("first", "A01", "fixture-first", "First", "A", "A", "hand")
+        second = CardInstance("second", "A02", "fixture-second", "Second", "A", "A", "hand")
+        state.cards = {"first": first, "second": second}
+        calls = []
+
+        def read_printing(card):
+            calls.append(("get", card.object_id))
+            return None if card is first else SimpleNamespace(to_dict=write_printing)
+
+        def write_printing():
+            calls.append(("serialize", second.object_id))
+            second.transform_count = 1
+            return {"fixture": True}
+
+        second.printing = SimpleNamespace(to_dict=write_printing)
+        payload = state.to_dict(copy_journal_context=False)["cards"]
+        self.assertEqual([("serialize", "second")], calls)
+        self.assertEqual({"fixture": True}, payload["second"]["printing"])
+        # The callback controls whether the field is emitted. Its value was
+        # already captured by the original per-card field read.
+        self.assertEqual(0, payload["second"]["transform_count"])
+        self.assertEqual(1, second.transform_count)
+        calls.clear()
+        second.transform_count = 0
+        with patch.object(CardInstance, "printing", property(read_printing)):
+            self.assertEqual(payload, state.to_dict(copy_journal_context=False)["cards"])
+        self.assertEqual(
+            [("get", "first"), ("get", "first"), ("get", "second"), ("get", "second"),
+             ("get", "second"), ("serialize", "second")],
+            calls,
+        )
+
     def test_transaction_card_copies_preserve_cycles_aliases_and_custom_copiers(self):
         from quorune.model import CardInstance
 
@@ -124,6 +355,70 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         with state.rollback_snapshot() as rollback:
             verify(rollback)
 
+    def test_empty_transaction_card_fields_share_the_detached_value_and_keep_original_alive(self):
+        from quorune.model import CardInstance
+
+        state = self.state()
+        first = CardInstance("one", "A01", "fixture-one", "First", "A", "A", "hand")
+        second = CardInstance("two", "A02", "fixture-two", "Second", "A", "A", "hand")
+        shared = {}
+        first.counters = second.counters = shared
+        state.cards.update(one=first, two=second)
+        memo = {}
+        snapshot = state._copy_transaction_state(memo)
+        detached = snapshot.cards["one"].counters
+        self.assertIs(detached, snapshot.cards["two"].counters)
+        self.assertIsNot(detached, shared)
+        self.assertIs(detached, memo[id(shared)])
+        self.assertTrue(any(original is shared for original in memo[id(memo)]))
+        detached["+1/+1"] = 4
+        self.assertEqual({}, shared)
+
+    def test_transaction_snapshot_respects_custom_builtin_copy_dispatch(self):
+        from copy import _deepcopy_dispatch
+
+        state = self.state()
+        card = state.cards["checkpoint-card"]
+        source = {}
+        card.counters = source
+        original = _deepcopy_dispatch[dict]
+        calls = []
+
+        def tracked_dict(value, memo):
+            if value is source:
+                calls.append(value)
+            return original(value, memo)
+
+        class InstallCopyHook:
+            def __deepcopy__(self, memo):
+                _deepcopy_dispatch[dict] = tracked_dict
+                return self
+
+        card.source_continuity = InstallCopyHook()
+        with patch.dict(_deepcopy_dispatch):
+            snapshot = state.transaction_snapshot()
+        self.assertEqual([source], calls)
+        self.assertIsNot(source, snapshot.cards["checkpoint-card"].counters)
+
+    def test_transaction_snapshot_honors_the_memo_inside_nonempty_card_fields(self):
+        state = self.state()
+        source = "fixture keyword"
+        state.cards["checkpoint-card"].temporary_keywords = [source]
+
+        snapshot = state._copy_transaction_state({id(source): "copied keyword"})
+
+        self.assertEqual(["copied keyword"], snapshot.cards["checkpoint-card"].temporary_keywords)
+
+        original = copy._deepcopy_dispatch[str]
+
+        def custom(value, memo):
+            return "custom keyword" if value is source else original(value, memo)
+
+        with patch.dict(copy._deepcopy_dispatch, {str: custom}):
+            snapshot = state.transaction_snapshot()
+        self.assertEqual(["custom keyword"], snapshot.cards["checkpoint-card"].temporary_keywords)
+        self.assertEqual([source], state.cards["checkpoint-card"].temporary_keywords)
+
     def test_transaction_snapshot_copies_mutable_history_and_shares_immutable_facts(self):
         from quorune.model import TurnHistoryEvent
 
@@ -131,15 +426,136 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         immutable = TurnHistoryEvent("player_damaged", target="A", amount=1)
         imported = TurnHistoryEvent("player_damaged", target="A", amount=1, types=["creature"])
         state.turn_history.events.extend((immutable, imported))
+        expected_wire = state.turn_history.to_dict()
+        self.assertIsNone(immutable._snapshot_shareable)
+        self.assertIsNone(imported._snapshot_shareable)
         snapshot = state.transaction_snapshot()
 
         self.assertIsNot(state.turn_history.events, snapshot.turn_history.events)
         self.assertIs(immutable, snapshot.turn_history.events[0])
         self.assertIsNot(imported, snapshot.turn_history.events[1])
+        self.assertIs(immutable._snapshot_shareable, True)
+        self.assertIs(imported._snapshot_shareable, False)
+        self.assertEqual(expected_wire, state.turn_history.to_dict())
+        self.assertNotIn("_snapshot_shareable", immutable.to_dict())
+
         snapshot.turn_history.events[1].types.append("artifact")
         snapshot.turn_history.events.pop(0)
         self.assertEqual([immutable, imported], state.turn_history.events)
         self.assertEqual(["creature"], imported.types)
+
+        warmed = state.transaction_snapshot()
+        self.assertIs(immutable, warmed.turn_history.events[0])
+        self.assertIsNot(imported, warmed.turn_history.events[1])
+        self.assertEqual(["creature"], warmed.turn_history.events[1].types)
+        self.assertEqual(expected_wire, warmed.turn_history.to_dict())
+
+    def test_legacy_transaction_layout_can_copy_history_without_a_shareability_slot(self):
+        from copy import deepcopy
+
+        from quorune.model import CardInstance, GameState, TurnHistoryEvent, _TRANSACTION_JOURNAL_TYPES
+        from quorune.native_rules import native
+
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        state = self.state()
+        row = TurnHistoryEvent("player_damaged", target="A", amount=1)
+        state.turn_history.events.append(row)
+        copied = native.copy_transaction_snapshot(
+            state, {}, GameState, CardInstance, deepcopy, object.__new__, _TRANSACTION_JOURNAL_TYPES[:8],
+        )
+        self.assertIsNone(row._snapshot_shareable)
+        self.assertIsNot(state.turn_history.events, copied.turn_history.events)
+        self.assertIs(row, copied.turn_history.events[0])
+
+    def test_stock_turn_history_wire_preserves_key_order_and_owned_arrays(self):
+        import sys
+
+        from quorune import turn_history_model as owner
+
+        rows = (
+            owner.TurnHistoryEvent("player_damaged", target="B", amount=2),
+            owner.TurnHistoryEvent(
+                "permanent_died", actor="A", object_incarnation="departed",
+                types=("creature",), creature_subtypes=("human",), token=False,
+                rules_names=("Synthetic Source",),
+            ),
+            owner.TurnHistoryEvent(
+                "spell_cast", actor="A", object_incarnation="cast",
+                types=("creature",), origin="hand", amount=2, spell_colors=("U", "R"),
+                treasure_mana_spent=1,
+            ),
+            owner.TurnHistoryEvent(
+                "permanent_entered", actor="A", object_incarnation="arrived",
+                types=("artifact",), token=False,
+            ),
+        )
+        with patch.object(owner, "_NATIVE_HISTORY_FIELDS", None):
+            expected = [row.to_dict() for row in rows]
+        asdict_calls = []
+
+        def observe(frame, event, _):
+            if event == "call" and frame.f_code is owner.asdict.__code__:
+                asdict_calls.append(True)
+
+        previous = sys.getprofile()
+        try:
+            sys.setprofile(observe)
+            actual = [row.to_dict() for row in rows]
+        finally:
+            sys.setprofile(previous)
+        self.assertEqual(json.dumps(expected), json.dumps(actual))
+        if owner._NATIVE_HISTORY_FIELDS is not None:
+            self.assertEqual([], asdict_calls)
+
+        self.assertEqual(
+            ["kind", "actor", "object_incarnation", "target", "target_kind",
+             "target_object_incarnation", "types", "amount"],
+            list(actual[0]),
+        )
+        self.assertEqual(["creature_subtypes", "token", "rules_names"], list(actual[1])[-3:])
+        self.assertEqual(["origin", "spell_colors", "treasure_mana_spent"], list(actual[2])[-3:])
+        self.assertIs(actual[3]["token"], False)
+        for row, payload in zip(rows, actual, strict=True):
+            for value in payload.values():
+                if type(value) is list:
+                    value.append("wire-only mutation")
+            self.assertNotIn("_snapshot_shareable", row.to_dict())
+        self.assertEqual(expected, [row.to_dict() for row in rows])
+
+    def test_turn_history_wire_keeps_copy_hooks_and_subclass_fields(self):
+        from dataclasses import dataclass, field
+
+        from quorune.turn_history_model import TurnHistoryEvent
+
+        row = TurnHistoryEvent("player_damaged", target="B", types=("creature",), amount=2)
+        calls = []
+
+        class CopyHook:
+            def __deepcopy__(self, memo):
+                calls.append("copy")
+                object.__setattr__(row, "types", ("artifact",))
+                return "detached"
+
+        object.__setattr__(row, "target", CopyHook())
+        payload = row.to_dict()
+        self.assertEqual(("detached", ["artifact"]), (payload["target"], payload["types"]))
+        self.assertEqual(["copy"], calls)
+
+        # A descriptor on the exact DTO still runs only in the compatibility path.
+        stock = TurnHistoryEvent("player_damaged", target="B", amount=1)
+        with patch.object(TurnHistoryEvent, "actor", property(lambda _: calls.append("getter") or "A")):
+            self.assertEqual("A", stock.to_dict()["actor"])
+        self.assertEqual(["copy", "getter"], calls)
+
+        @dataclass(frozen=True, slots=True)
+        class ExtendedFact(TurnHistoryEvent):
+            diagnostic: list = field(default_factory=list)
+
+        extended = ExtendedFact("player_damaged", target="B", diagnostic=[{"shape": ["extension"]}])
+        extra = extended.to_dict()["diagnostic"]
+        extra[0]["shape"].clear()
+        self.assertEqual([{"shape": ["extension"]}], extended.diagnostic)
 
     def test_finalized_opportunity_shares_rollback_data_and_preserves_canonical_hash(self):
         from quorune.record import authoritative_state_hash, checkpoint_state
@@ -223,14 +639,43 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         event.details["seats"] = event.visibility
         event.visibility.append("A")
         state.events = [event, event]
+        state.action_opportunities = [{"alias": event.visibility}, {"event": event}]
+        state.annotations["public_event_alias"] = event
 
         snapshot = state.transaction_snapshot()
         first, second = snapshot.events
         self.assertEqual(event, first)
         self.assertIs(first, second)
         self.assertIs(first.details["seats"], first.visibility)
+        self.assertIs(snapshot.action_opportunities[0]["alias"], first.visibility)
+        self.assertIs(snapshot.action_opportunities[1]["event"], first)
+        self.assertIs(snapshot.annotations["public_event_alias"], first)
         first.visibility.append("B")
         self.assertEqual(["A"], event.visibility)
+
+    def test_native_transaction_preserves_finalized_rollback_tail_bookmarks(self):
+        from quorune.model import Event
+        from quorune.record import authoritative_state_hash
+
+        state = self.state()
+        event = Event(1, 1, 1, "A", "beginning", "draw", "A", "draw", "Synthetic draw")
+        state.events = [event]
+        state.action_opportunities = [{"sequence": 1}]
+        state.seal_journals()
+        digest = authoritative_state_hash(state)
+        original_event, original_opportunity = state.events[0], state.action_opportunities[0]
+        with self.assertRaisesRegex(RuntimeError, "rollback fixture"):
+            with state.rollback_snapshot() as snapshot:
+                self.assertIs(state.events, snapshot.events)
+                self.assertIs(state.action_opportunities, snapshot.action_opportunities)
+                state.events.append(event)
+                state.action_opportunities.append({"sequence": 2})
+                raise RuntimeError("rollback fixture")
+        self.assertEqual(1, len(state.events))
+        self.assertEqual(1, len(state.action_opportunities))
+        self.assertIs(original_event, state.events[0])
+        self.assertIs(original_opportunity, state.action_opportunities[0])
+        self.assertEqual(digest, authoritative_state_hash(state))
 
     def test_checkpoint_envelope_hashes_the_single_isolated_export(self):
         from unittest.mock import patch
@@ -285,6 +730,41 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 self.assertEqual(stable_json(expected).encode("utf-8"), encoded)
                 self.assertNotIn(b"raw-credential", encoded)
 
+    def test_checkpoint_batches_common_members_around_the_opportunity_prefix(self):
+        from hashlib import sha256
+        from quorune import record_checkpoint as owner
+        from quorune.sealed_journal import OpportunityJournal
+
+        state = self.state()
+        state.action_opportunities = OpportunityJournal([{"id": 1, "label": "Épée\n☂"}])
+        state.annotations["large"] = 2**80
+        normalized = state.to_dict(include_ephemeral=False, copy_journal_context=False)
+        normalized.pop("monarch")
+        expected = sha256(json.dumps(normalized, sort_keys=True, ensure_ascii=False,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+        encoded_fields = []
+        original_encode = owner.stable_json_bytes
+
+        def encode(block):
+            encoded_fields.append(tuple(block))
+            return original_encode(block)
+
+        with patch.object(owner, "stable_json_bytes", side_effect=encode):
+            self.assertEqual(expected, owner.authoritative_state_hash(state))
+        before, after = encoded_fields
+        self.assertTrue(all(type(key) is str and key < "action_opportunities" for key in before))
+        self.assertTrue(all(type(key) is str and key > "action_opportunities" for key in after))
+        self.assertIn("ability_source_information_version", before)
+        self.assertIn("annotations", after)
+
+        digest, parts = owner._encode_record_checkpoint(state, externalize_opportunities=True)
+        wire = json.loads(b"".join(parts))
+        self.assertEqual(expected, digest)
+        self.assertEqual(1, wire["opportunity_journal_rows"])
+        self.assertIn("monarch", wire["state"])
+        self.assertNotIn("action_opportunities", wire["state"])
+
 
     def test_checked_record_rule_cache_requires_exact_bytes_and_authority(self):
         from quorune.record import ENGINE_VERSION, RECORD_SCHEMA_VERSION
@@ -335,6 +815,45 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 with self.assertRaises(RecordRulesMismatch):
                     load()
 
+
+    def test_verified_replay_owns_a_catalog_snapshot_per_command(self):
+        from quorune import record
+        from quorune.carddb import CardDatabase, catalog_read_epoch
+        from quorune.semantics import SemanticRegistry
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.sqlite3"
+            path.touch()
+            with CardDatabase(path) as database:
+                engine = SimpleNamespace(
+                    card_db=database, state=self.state(),
+                    permissions=SimpleNamespace(capability_for=lambda _: SimpleNamespace(token="test")),
+                )
+                digest = record.authoritative_state_hash(engine.state)
+                commands = [
+                    {"sequence": step, "principal": "A", "action": "advance",
+                     "before_state_hash": digest, "after_state_hash": digest}
+                    for step in (1, 2)
+                ]
+                leases = []
+
+                def submit(*_):
+                    lease = catalog_read_epoch(database)
+                    self.assertIsNotNone(lease)
+                    leases.append(lease)
+                    return SimpleNamespace(ok=True), None
+
+                def observe(_):
+                    self.assertIsNone(catalog_read_epoch(database))
+                    self.assertFalse(database.connection.in_transaction)
+
+                with patch.object(record, "submit_recorded_command", side_effect=submit):
+                    self.assertEqual((2, digest), record._apply_replay_commands(
+                        engine, commands, SemanticRegistry(include_builtin_packs=False),
+                        verify=True, capability_profile="commander_review",
+                        require_runtime_provenance=True, after_verified_command=observe,
+                    ))
+                self.assertIsNot(leases[0], leases[1])
 
     def test_replay_hashes_adjacent_boundaries_once_and_checks_each_recorded_value(self):
         from quorune import record
@@ -426,7 +945,243 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                 GameState.from_dict({**payload, marker: invalid})
 
 
+class RewindBoundaryPresentationTests(unittest.TestCase):
+    def test_retained_checkpoints_use_only_the_durable_timeline_and_valid_state(self):
+        from types import SimpleNamespace
+
+        from quorune.record_checkpoint import RECORD_SCHEMA_VERSION, authoritative_state_hash
+        from quorune.record_checkpoint import carry_rewind_checkpoints, newest_rewind_checkpoint, retain_rewind_checkpoint
+
+        def append_record(path, commands, revision, opportunities, *, turn=1, previous_turn=1):
+            state = {"revision": revision, "event_sequence": revision, "action_opportunities": opportunities}
+            digest = authoritative_state_hash(state)
+            commands.append({
+                "before_state_hash": commands[-1]["after_state_hash"] if commands else "0" * 64,
+                "after_state_hash": digest,
+                "client_receipt": {"state_revision": revision},
+            })
+            checkpoint = {
+                "schema_version": RECORD_SCHEMA_VERSION, "state_hash": digest,
+                "state": {key: value for key, value in state.items() if key != "action_opportunities"},
+                "opportunity_journal_rows": len(opportunities),
+            }
+            parts = [json.dumps(checkpoint).encode("utf-8")]
+            path.mkdir(parents=True, exist_ok=True)
+            current = path / "checkpoint.json"
+            replacement = path / "checkpoint.tmp"
+            replacement.write_bytes(parts[0])
+            replacement.replace(current)
+            retain_rewind_checkpoint(
+                path, SimpleNamespace(revision=revision, turn_sequence=turn, phase="ending", step="end_step"),
+                digest, parts, commands,
+                [{"turn": previous_turn, "phase": "postcombat_main", "step": "main"}],
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            original = Path(directory) / "original"
+            restored = Path(directory) / "restored"
+            opportunities = [{"id": 1}, {"id": 2}]
+            commands = []
+            append_record(original, commands, 1, opportunities[:1])
+            append_record(original, commands, 2, opportunities)
+            commands.append({"before_state_hash": commands[-1]["after_state_hash"]})
+
+            index, state = newest_rewind_checkpoint(original, commands, 2, lambda: opportunities)
+            self.assertEqual((2, opportunities), (index, state["action_opportunities"]))
+            carry_rewind_checkpoints(original, restored, commands[:1])
+            index, state = newest_rewind_checkpoint(restored, commands, 2, lambda: opportunities)
+            self.assertEqual((1, opportunities[:1]), (index, state["action_opportunities"]))
+
+            cache = original / "rewind-checkpoints"
+            newest = next(cache.glob("2-*.json.gz"))
+            newest.write_bytes(b"corrupt snapshot")
+            next((cache / "recent").glob("*/2-*.json")).write_bytes(b"corrupt snapshot")
+            fallback, _ = newest_rewind_checkpoint(original, commands, 2, lambda: opportunities)
+            self.assertEqual(1, fallback)
+
+            commands.pop()
+            append_record(original, commands, 3, opportunities, turn=4, previous_turn=3)
+            self.assertFalse((cache / "recent" / "1").exists())
+            self.assertEqual(1, newest_rewind_checkpoint(original, commands, 2, lambda: opportunities)[0])
+
+    def test_rewind_boundary_names_public_casts_only(self):
+        from quorune.record_rewind import rewind_boundaries
+
+        events = [
+            {"id": 1, "code": "stack.cast", "actor": "B", "summary": "B cast S1 Tainted Pact.",
+             "details": {"stack": "S1"}, "visibility": ["B", "spectator"]},
+            {"id": 2, "code": "stack.cast", "actor": "B", "summary": "B cast S2 Concealed card.",
+             "details": {"stack": "S2"}, "visibility": ["B"]},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            record = Path(directory)
+            rows = {
+                "events": events,
+                "commands": [{"decision_id": f"D{i}", "after_state_hash": f"hash-{i}",
+                              "client_receipt": {"state_revision": i, "event_ids": [i]}} for i in (1, 2)],
+                "decisions": [{"decision_id": f"D{i}", "after_state_hash": f"hash-{i}", "accepted": True,
+                               "seat": "B", "turn": 3, "kind": "priority", "action": "cast"} for i in (1, 2)],
+            }
+            for name, entries in rows.items():
+                (record / (name + ".jsonl")).write_text("".join(json.dumps(row) + "\n" for row in entries), encoding="utf-8")
+            newer, older = rewind_boundaries(record)
+        self.assertEqual("Tainted Pact", older["public_cast"])
+        self.assertNotIn("public_cast", newer)
+
+
 class RuntimeTrustManifestSchemaTests(unittest.TestCase):
+    def test_registry_fingerprint_preserves_canonical_bytes_and_live_values(self):
+        from hashlib import sha256
+        from quorune.record_trust import semantics_fingerprint
+        from quorune import semantics
+
+        if semantics._NATIVE_SEMANTIC_PROGRAM_MAP is None:
+            self.skipTest("native semantic fingerprint encoding is unavailable")
+
+        registry = semantics.SemanticRegistry(include_builtin_packs=False)
+        first = registry.put(semantics.SemanticProgram(key="z", label="Départ"))
+        second = registry.put(semantics.SemanticProgram(key="a", label="Arrival"))
+        first.trigger_limit = {"second": 2, "first": 1}
+        second.capability_dependencies = ["example"]
+        second.capability_closure = {"value": {"z": 2, "a": 1}}
+
+        def expected():
+            return json.dumps(
+                {"schema_version": 1, "programs": {"z": first.to_dict(), "a": second.to_dict()}},
+                sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")
+
+        encoded = semantics.canonical_registry_program_bytes(registry, 1)
+        self.assertEqual(expected(), encoded)
+        with patch("quorune.record_trust.canonical_registry_program_bytes",
+                   wraps=semantics.canonical_registry_program_bytes) as native_encode:
+            self.assertEqual(sha256(encoded).hexdigest(), semantics_fingerprint(registry))
+        native_encode.assert_called_once_with(registry, 1)
+        second.capability_closure["value"]["a"] = 7
+        self.assertEqual(expected(), semantics.canonical_registry_program_bytes(registry, 1))
+        self.assertNotEqual(encoded, expected())
+        self.assertEqual(sha256(expected()).hexdigest(), semantics_fingerprint(registry))
+
+        with patch.object(registry, "get", wraps=registry.get) as read:
+            self.assertIsNone(semantics.canonical_registry_program_bytes(registry, 1))
+            self.assertEqual(sha256(expected()).hexdigest(), semantics_fingerprint(registry))
+        self.assertEqual([("a",), ("a",), ("z",), ("z",)], [call.args for call in read.call_args_list])
+
+        first.trigger_limit["large"] = 2**80
+        self.assertIsNone(semantics.canonical_registry_program_bytes(registry, 1))
+        self.assertEqual(sha256(expected()).hexdigest(), semantics_fingerprint(registry))
+
+    def test_registry_fingerprint_preserves_live_serializer_overrides(self):
+        from quorune import record_trust, semantics
+
+        registry = semantics.SemanticRegistry(include_builtin_packs=False)
+        first = registry.put(semantics.SemanticProgram(key="a", label="First"))
+        second = registry.put(semantics.SemanticProgram(key="z", label="Second"))
+        second.trigger_limit = {"count": 1}
+
+        def expected(programs):
+            return record_trust._canonical_hash({"schema_version": 1, "programs": programs})
+
+        first_wire, second_wire = first.to_dict(), second.to_dict()
+        with patch.object(semantics, "sorted", return_value=["z"], create=True) as ordered:
+            self.assertEqual(expected({"z": second_wire}), record_trust.semantics_fingerprint(registry))
+        ordered.assert_called_once()
+
+        altered = {**second_wire, "trigger_limit": {"count": 1, "custom": True}}
+        with patch.object(semantics, "dict", return_value=altered["trigger_limit"], create=True) as construct:
+            self.assertEqual(
+                expected({"a": first_wire, "z": altered}), record_trust.semantics_fingerprint(registry),
+            )
+        construct.assert_called_once_with(second.trigger_limit)
+
+        untouched = expected({"a": first_wire, "z": second_wire})
+
+        class OffSwitch:
+            calls = 0
+
+            def __bool__(self):
+                self.calls += 1
+                return False
+
+        switch = OffSwitch()
+        with patch.object(record_trust.util, "_native_canonical_enabled", switch):
+            self.assertEqual(untouched, record_trust.semantics_fingerprint(registry))
+        self.assertEqual(1, switch.calls)
+
+        class InstanceReader:
+            def __get__(self, instance, owner):
+                if instance is None:
+                    raise AssertionError("Stock proof must not execute a class descriptor")
+                return lambda name: object.__getattribute__(instance, name)
+
+        semantics.SemanticRegistry.__getattribute__ = InstanceReader()
+        try:
+            self.assertEqual(untouched, record_trust.semantics_fingerprint(registry))
+        finally:
+            del semantics.SemanticRegistry.__getattribute__
+
+    def test_manifest_runtime_trust_copy_preserves_order_aliases_and_ownership(self):
+        from quorune import record
+        from quorune.model import PlayerState
+
+        native = record._MANIFEST_BUILTIN_COPY
+        if native is None:
+            self.skipTest("native detached copy is unavailable")
+        state = AuthoritativeCheckpointSerializationTests.state()
+        state.players = {"A": PlayerState("A", "Fixture A"), "B": PlayerState("B", "Fixture B")}
+        state.turn_order = ["A", "B"]
+        shared = {"modes": {"z": [1], "a": [2]}, "unchanged_tuple": (1, "two")}
+        trust = {"runtime_component_inventory": [shared], "semantic_handler_inventory": [shared]}
+        inputs = dict(
+            state=state, card_db=SimpleNamespace(metadata=lambda: {}), semantics=None,
+            created_at="fixture", updated_at="fixture", replay_mode="command_replay",
+            _state_hash="fixture", saved_semantics_provenance=("registry", {}),
+            runtime_trust_snapshot=trust,
+        )
+
+        with patch.object(record, "_MANIFEST_BUILTIN_COPY", wraps=native) as native_copy:
+            first = record.build_manifest(**inputs)
+        native_copy.assert_called_once_with(trust, deepcopy_compatible=True)
+        with patch.object(record, "_MANIFEST_BUILTIN_COPY", None):
+            reference = record.build_manifest(**inputs)
+        self.assertEqual(record.stable_json(reference), record.stable_json(first))
+        detached = first["runtime_trust"]
+        first_row = detached["runtime_component_inventory"][0]
+        self.assertIs(first_row, detached["semantic_handler_inventory"][0])
+        self.assertIs(first_row["unchanged_tuple"], shared["unchanged_tuple"])
+        self.assertEqual(["z", "a"], list(first_row["modes"]))
+        first_row["modes"]["z"].append(3)
+        self.assertEqual([1], shared["modes"]["z"])
+        shared["modes"]["z"].append(4)
+        self.assertEqual([1, 3], first_row["modes"]["z"])
+        self.assertEqual([1, 4], record.build_manifest(**inputs)["runtime_trust"]["runtime_component_inventory"][0]["modes"]["z"])
+
+    def test_manifest_runtime_trust_respects_custom_deepcopy_dispatch(self):
+        from quorune import record
+
+        seen = []
+
+        class ReadHook:
+            def __deepcopy__(self, _memo):
+                seen.append("value")
+                return {"value": "custom"}
+
+        value = ReadHook()
+        trust = {"nested": [value, value]}
+        copied = record._detach_manifest_runtime_trust(trust)
+        self.assertEqual(["value"], seen)
+        self.assertIs(copied["nested"][0], copied["nested"][1])
+
+        deepcopy_list = copy._deepcopy_dispatch[list]
+
+        def list_hook(items, memo):
+            seen.append("list")
+            return deepcopy_list(items, memo)
+
+        with patch.dict(copy._deepcopy_dispatch, {list: list_hook}):
+            self.assertEqual({"nested": [1]}, record._detach_manifest_runtime_trust({"nested": [1]}))
+        self.assertEqual(["value", "list"], seen)
+
     def test_current_and_known_historical_schema_versions_keep_exact_replay_identity(self):
         from quorune.record_trust import runtime_trust_provenance, _validate_runtime_trust_provenance
 
@@ -447,6 +1202,90 @@ class RuntimeTrustManifestSchemaTests(unittest.TestCase):
         for malformed in (missing,{**current,'skip_verification':True}):
             with self.subTest(malformed=tuple(malformed)),self.assertRaises(jsonschema.ValidationError):
                 validator.validate(malformed)
+
+
+class PriorManifestProjectionTests(unittest.TestCase):
+    def snapshot(self, path):
+        from quorune import record
+
+        snapshot = record._PriorManifestSnapshot()
+        value = {
+            "game_id": "fixture", "schema_version": 3, "created_at": "prior", "final_state_hash": "state",
+            "runtime_trust": {"semantic_handler_inventory": [{"operation": "fixture"}]},
+            "replay": {"engine_version": "engine", "verification": "passed", "verified_commands": 2,
+                       "mode": "command_replay", "card_program_fingerprints": {"example": "fingerprint"}},
+        }
+        record._atomic_json(path, value, _prior_manifest=snapshot)
+        if snapshot._attested is None:
+            self.skipTest("stock native manifest attestation is unavailable")
+        return snapshot, value
+
+    def test_prior_manifest_reuses_only_carried_fields_after_exact_file_revalidation(self):
+        from quorune import record
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            snapshot, value = self.snapshot(path)
+            control = path.with_name("control.json")
+            record._atomic_json(control, value)
+            self.assertEqual(control.read_bytes(), path.read_bytes())
+            with patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                previous = snapshot.read(path, "fixture")
+            decode.assert_not_called()
+            self.assertEqual({
+                "game_id": "fixture", "created_at": "prior", "final_state_hash": "state",
+                "replay": {"engine_version": "engine", "verification": "passed", "verified_commands": 2},
+            }, previous)
+
+    def test_prior_manifest_decodes_external_edits_legacy_and_different_game(self):
+        import os
+        from quorune import record
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            snapshot, value = self.snapshot(path)
+            before = path.read_bytes()
+            metadata = path.stat()
+            edit = before.replace(b'"created_at":"prior"', b'"created_at":"newer"')
+            self.assertNotEqual(before, edit)
+            self.assertEqual(len(before), len(edit))
+            path.write_bytes(edit)
+            os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            with patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                current = snapshot.read(path, "fixture")
+            decode.assert_called_once_with(path, edit)
+            self.assertEqual("newer", current["created_at"])
+            self.assertEqual(value["runtime_trust"], current["runtime_trust"])
+
+            snapshot, value = self.snapshot(path)
+            with patch.object(record, "_decode_prior_manifest", wraps=record._decode_prior_manifest) as decode:
+                self.assertEqual(value, snapshot.read(path, "different-game"))
+            decode.assert_called_once_with(path)
+
+            snapshot, _ = self.snapshot(path)
+            legacy = {"game_id": "fixture", "schema_version": 2, "created_at": "legacy"}
+            path.write_bytes(json.dumps(legacy, indent=2).replace("\n", "\r\n").encode())
+            self.assertEqual(legacy, snapshot.read(path, "fixture"))
+
+    def test_prior_manifest_preserves_invalid_utf8_errors_and_custom_read_hooks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            snapshot, _ = self.snapshot(path)
+            path.write_bytes(b"\xff")
+            with self.assertRaises(UnicodeDecodeError):
+                snapshot.read(path, "fixture")
+
+            snapshot, value = self.snapshot(path)
+            original = Path.read_text
+            reads = []
+
+            def custom_read(file, *args, **kwargs):
+                reads.append(file)
+                return original(file, *args, **kwargs)
+
+            with patch.object(Path, "read_text", custom_read):
+                self.assertEqual(value, snapshot.read(path, "fixture"))
+            self.assertEqual([path], reads)
 
 
 class GameRecordV3Tests(unittest.TestCase):

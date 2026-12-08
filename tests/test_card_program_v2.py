@@ -913,6 +913,268 @@ class CardProgramV2Tests(unittest.TestCase):
         self.assertEqual({"fixture:current", "fixture:historical"}, {fragment.semantic_key for fragment in older_values})
         self.assertEqual(["continuous", "characteristics.evaluate"], calls)
 
+    def test_static_fragment_selection_streams_custom_sources_before_sorted_trust(self):
+        from types import SimpleNamespace
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiled_ability_fragments import compiled_static_ability_fragments
+
+        def program(key, zone, event="continuous", **provenance):
+            return SimpleNamespace(key=key, active_zone=zone, event=event, ability_id="ability:fixture",
+                                   handlers=(), coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), provenance=provenance)
+
+        from quorune.event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
+
+        first = program("fixture:z", "all")
+        arrived = program("fixture:a", "graveyard", event=GRAVEYARD_SOURCE_ARRIVAL_EVENT)
+        other_face = program("fixture:b", "all", face_id="other face")
+
+        def programs_for_oracle(oracle_id):
+            self.assertEqual("fixture-oracle", oracle_id)
+            yield first
+            first.active_zone = "hand"
+            yield arrived
+            yield other_face
+
+        trusted = []
+
+        def trust(candidate):
+            trusted.append(candidate.key)
+            return True
+
+        registry = SimpleNamespace(programs_for_oracle=programs_for_oracle, runtime_handler_compatibility_enabled=False)
+        host = SimpleNamespace(semantics=registry, semantic_program_is_current_trusted=trust)
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        fragments = compiled_static_ability_fragments(host, card, record=record)
+        self.assertEqual(["fixture:a", "fixture:z"], [item.semantic_key for item in fragments])
+        self.assertEqual(["fixture:a", "fixture:b", "fixture:z"], trusted)
+
+    def test_static_fragment_selection_reads_all_borrowed_oracles_before_eligibility(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiled_ability_fragments import compiled_static_ability_fragments
+
+        calls = []
+        registry = SemanticRegistry(include_builtin_packs=False)
+        host = SimpleNamespace(
+            semantics=registry,
+            semantic_program_is_current_trusted=lambda program: calls.append("trust") or True,
+        )
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+
+        class MatchingProgram:
+            key = "fixture:mutated"
+            zone = "hand"
+            event = "continuous"
+            ability_id = "ability:fixture"
+            handlers = ()
+            coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
+            provenance = {}
+
+            @property
+            def oracle_id(self):
+                calls.append("matching Oracle")
+                return record.oracle_id
+
+            @property
+            def active_zone(self):
+                calls.append("eligibility")
+                return self.zone
+
+        matching = MatchingProgram()
+
+        class LaterProgram:
+            fail = False
+
+            @property
+            def oracle_id(self):
+                calls.append("later Oracle")
+                if self.fail:
+                    raise ValueError("later Oracle read failed")
+                matching.zone = "all"
+                return "other-oracle"
+
+        later = LaterProgram()
+        with patch.object(registry, "_oracle_candidates", return_value=(matching, later)):
+            fragments = compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual(["fixture:mutated"], [item.semantic_key for item in fragments])
+            self.assertEqual(["matching Oracle", "later Oracle"], calls[:2])
+            self.assertEqual("eligibility", calls[2])
+            self.assertIn("trust", calls)
+
+            calls.clear()
+            later.fail = True
+            with self.assertRaisesRegex(ValueError, "later Oracle read failed"):
+                compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual(["matching Oracle", "later Oracle"], calls)
+
+    def test_static_fragment_selection_borrows_stock_empty_rows_and_honors_reader_override(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.compiled_ability_fragments import compiled_static_ability_fragments
+
+        registry = SemanticRegistry(include_builtin_packs=False)
+        host = SimpleNamespace(semantics=registry, semantic_program_is_current_trusted=lambda program: True)
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        calls = []
+        reader_code = SemanticRegistry.programs_for_oracle.__code__
+
+        def profile(frame, event, _argument):
+            if event == "call" and frame.f_code is reader_code:
+                calls.append(frame.f_locals["oracle_id"])
+
+        previous = sys.getprofile()
+        try:
+            sys.setprofile(profile)
+            with characteristic_read_frame(host):
+                self.assertEqual((), compiled_static_ability_fragments(host, card, record=record))
+        finally:
+            sys.setprofile(previous)
+        self.assertEqual([], calls)
+
+        program = SimpleNamespace(key="fixture:override", active_zone="all", event="continuous",
+                                  ability_id="ability:fixture", handlers=(), provenance={},
+                                  coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,))
+        with patch.object(registry, "programs_for_oracle", return_value=[program]) as read:
+            with characteristic_read_frame(host):
+                fragments = compiled_static_ability_fragments(host, card, record=record)
+        self.assertEqual(["fixture:override"], [fragment.semantic_key for fragment in fragments])
+        read.assert_called_once_with("fixture-oracle")
+
+    def test_static_fragment_selection_honors_reader_bound_to_another_registry(self):
+        from types import SimpleNamespace
+
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiled_ability_fragments import compiled_static_ability_fragments
+
+        receiver = SemanticRegistry(include_builtin_packs=False)
+        reader_registry = SemanticRegistry(include_builtin_packs=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        program = SimpleNamespace(
+            oracle_id=record.oracle_id, key="fixture:other-reader", active_zone="all",
+            event="continuous", ability_id="ability:fixture", handlers=(), provenance={},
+            coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+        reader_registry._oracle_candidates = lambda oracle_id: (program,)
+        receiver.programs_for_oracle = reader_registry.programs_for_oracle
+        host = SimpleNamespace(semantics=receiver, semantic_program_is_current_trusted=lambda program: True)
+
+        fragments = compiled_static_ability_fragments(host, card, record=record)
+        self.assertEqual(["fixture:other-reader"], [item.semantic_key for item in fragments])
+
+    def test_static_oracle_native_merge_allocates_only_for_eligible_programs(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune import compiled_ability_fragments as owner
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        merge = owner._NATIVE_STATIC_ORACLE_MERGE
+        if merge is None:
+            self.skipTest("The loaded native extension predates guarded static Oracle merging")
+        registry = SemanticRegistry(include_builtin_packs=False)
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        eligible = SimpleNamespace(
+            key="fixture:eligible", oracle_id=record.oracle_id, active_zone="all",
+            event="continuous", ability_id="ability:fixture", handlers=(), provenance={},
+            coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+        nonmatching = SimpleNamespace(oracle_id="other-oracle")
+        trusted = []
+        host = SimpleNamespace(
+            semantics=registry, semantic_program_is_current_trusted=lambda program: trusted.append(program) or True,
+        )
+        native_results = []
+
+        def inspect_merge(*args):
+            selected = merge(*args)
+            native_results.append(selected)
+            return selected
+
+        with (
+            patch.object(registry, "_oracle_candidates", side_effect=((), (nonmatching,), (eligible,))),
+            patch.object(owner, "_NATIVE_STATIC_ORACLE_MERGE", side_effect=inspect_merge),
+            patch.object(owner, "_merge_current_static_programs", side_effect=AssertionError("legacy merge wrapper")),
+        ):
+            self.assertEqual((), owner.compiled_static_ability_fragments(host, card, record=record))
+            self.assertEqual((), owner.compiled_static_ability_fragments(host, card, record=record))
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+
+        self.assertEqual([None, None, {eligible.key: eligible}], native_results)
+        self.assertEqual([eligible.key], [fragment.semantic_key for fragment in fragments])
+        self.assertEqual([eligible], trusted)
+
+    def test_static_oracle_selection_honors_live_reader_code_and_selector(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune import compiled_ability_fragments as owner
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        registry = SemanticRegistry(include_builtin_packs=False)
+        host = SimpleNamespace(semantics=registry, semantic_program_is_current_trusted=lambda _: True)
+        card = SimpleNamespace(zone="battlefield", active_face=None, face_down=False)
+        record = SimpleNamespace(oracle_id="fixture-oracle", faces=())
+        override = SimpleNamespace(
+            key="fixture:override", active_zone="all", event="continuous",
+            ability_id="ability:fixture", handlers=(), provenance={},
+            coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
+        registry.fixture_oracle_override = (override,)
+
+        def replaced_reader(self, oracle_id, *, active_zone=None, event=None):
+            return self.fixture_oracle_override
+
+        reader = SemanticRegistry.programs_for_oracle
+        original_code = reader.__code__
+        reader.__code__ = replaced_reader.__code__
+        try:
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+        finally:
+            reader.__code__ = original_code
+
+        with (
+            patch.object(registry, "_oracle_candidates", return_value=()),
+            patch.object(owner.native, "select_oracle_programs", return_value=(override,)) as selector,
+        ):
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            selector.assert_called_once_with((), record.oracle_id, None, None)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+
+        registry.candidate_lookups = []
+        override.oracle_id = record.oracle_id
+
+        def replaced_candidates(self, oracle_id):
+            self.candidate_lookups.append(oracle_id)
+            return self.fixture_oracle_override
+
+        candidates = SemanticRegistry._oracle_candidates
+        original_code = candidates.__code__
+        candidates.__code__ = replaced_candidates.__code__
+        try:
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual([record.oracle_id], registry.candidate_lookups)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+        finally:
+            candidates.__code__ = original_code
+
+        other = SemanticRegistry(include_builtin_packs=False)
+        other._programs[override.key] = override
+        with patch.object(registry, "_oracle_candidates", other._oracle_candidates):
+            fragments = owner.compiled_static_ability_fragments(host, card, record=record)
+            self.assertEqual([override.key], [fragment.semantic_key for fragment in fragments])
+
     def test_legacy_registry_without_compatibility_flag_retains_v3_adapter(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "semantics.json"

@@ -1,3 +1,5 @@
+import { nativePriorityActivityHold, nativeRemainsOfCapturedStack, nativeSelectedPriorityStop, nativeTurnYieldProgress } from "./nativeBrowserRules.ts";
+
 type AutoPassAction = {
   action: string;
   id?: string;
@@ -55,6 +57,8 @@ export function findSafeAutoPass<T extends AutoPassAction>(
 // The projected stack is top-first. Only removing a prefix can resolve the
 // captured stack without introducing, reordering, or changing its objects.
 export function remainsOfCapturedStack(captured: readonly string[], current: readonly string[]): boolean {
+  const native = nativeRemainsOfCapturedStack(captured, current);
+  if (native !== undefined) return native;
   const offset = captured.length - current.length;
   return offset >= 0 && current.every((item, index) => captured[offset + index] === item);
 }
@@ -97,6 +101,10 @@ export function sourcePriorityYieldStatus(scope: string | undefined, offer: Sour
 export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null; releasedThreat?: string };
 
 export function turnYieldProgress(scope: TurnYieldScope | null, gameId: string, turn: number, activeSeat: string) {
+  if (scope) {
+    const native = nativeTurnYieldProgress(scope.gameId, scope.seat, scope.startedTurn, gameId, turn, activeSeat);
+    if (native !== undefined) return native;
+  }
   if (!scope || scope.gameId !== gameId || turn < scope.startedTurn) return "inactive";
   return turn > scope.startedTurn && activeSeat === scope.seat ? "returned" : "passing";
 }
@@ -130,6 +138,9 @@ export const PRIORITY_STOPS = [
   { id: "cleanup", phase: "end", label: "Cleanup priority" },
 ] as const;
 
+const priorityStopIds = PRIORITY_STOPS.map(({ id }) => id);
+const priorityStopLabels = PRIORITY_STOPS.map(({ label }) => label);
+
 export type PriorityStop = typeof PRIORITY_STOPS[number]["id"];
 export type EmptyPriorityHolds = { steps: PriorityStop[]; preserve_empty: boolean };
 
@@ -137,6 +148,9 @@ export function selectedPriorityStop(
   phase: string, step: string, firstStrike: boolean, damageStep: number, selected: readonly PriorityStop[],
   nextIsMine = false, hasAttackers = true,
 ): string | undefined {
+  const native = nativeSelectedPriorityStop(phase, step, firstStrike, damageStep, selected, nextIsMine, hasAttackers,
+    priorityStopIds, priorityStopLabels);
+  if (native !== undefined) return native || undefined;
   if (selected.length === 0) return undefined;
   if (step === "end_step" && nextIsMine && selected.includes("before_my_turn")) return "End step before your turn";
   const currentStep = step === "combat_damage" && firstStrike && damageStep === 1 ? "first_strike_damage" : step;
@@ -169,6 +183,9 @@ export function priorityActivityHold(
   current: PriorityActivity,
   holds: { stack: boolean; graveyard: boolean },
 ): string | undefined {
+  const native = nativePriorityActivityHold(acknowledged.stack, current.stack, acknowledged.graveyard, current.graveyard,
+    acknowledged.graveyardStack, current.graveyardStack, holds.stack, holds.graveyard);
+  if (native !== undefined) return native || undefined;
   if (holds.graveyard && (current.graveyard !== acknowledged.graveyard
     || current.graveyardStack.some((ref) => !acknowledged.graveyardStack.includes(ref)))) return "Graveyard activity";
   if (holds.stack && current.stack.some((ref) => !acknowledged.stack.includes(ref))) return "New object on the stack";

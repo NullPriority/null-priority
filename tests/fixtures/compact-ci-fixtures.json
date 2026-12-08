@@ -665,6 +665,72 @@
       "symbol": "CastTriggerSacrificeCounterTests.program"
     },
     {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
+      "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_observed_catalog_lease_end_cannot_reuse_the_row_in_a_replacement_transaction"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The native preload test builds a database from this fixture and selects an existing Oracle row before probing absent identities.",
+      "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_native_battlefield_preload_is_batched_and_expires_with_the_catalog_pin"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
+      "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_pinned_catalog_reads_share_rows_and_rulings_across_frames"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
+      "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_request_catalog_source_reuses_decoded_row_but_rechecks_live_trust"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
+      "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_source_rulings_refresh_after_external_catalog_commit"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
+      "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_stock_catalog_source_skips_record_copy_but_checks_complete_row_and_overrides"
+    },
+    {
       "card_names": [
         "Chameleon Spirit"
       ],
@@ -8393,6 +8459,7 @@
     "tests/fixtures/death-keyword-absence-cards.json",
     "tests/fixtures/decayed-cards.json",
     "tests/fixtures/deck-alias-collision-cards.json",
+    "tests/fixtures/deck-editor-exact-token-cards.json",
     "tests/fixtures/declare-attack-cast-window-cards.json",
     "tests/fixtures/declared-attack-against-opponent-cards.json",
     "tests/fixtures/declared-attacker-controller-life-cards.json",

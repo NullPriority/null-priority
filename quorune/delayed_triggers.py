@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import copy
 from typing import Mapping, Sequence
+from _quorune_rules_native import native_same_turn_draw_schedule, native_same_turn_entry_draw_matches
 
 from .model import DelayedTrigger, StackItem
 from .turn_creature_cast_draw_model import (
     TURN_CREATURE_CAST_DRAW_FIELD,
-    TURN_CREATURE_CAST_DRAW_LABEL,
-    validate_turn_creature_cast_draw_effect,
+    TURN_PERMANENT_ENTRY_DRAW_VERSION, turn_draw_mode,
     validate_turn_creature_cast_draw_trigger,
 )
 
@@ -119,18 +119,21 @@ def schedule_turn_creature_cast_draw(host, effect, *, actor):
     from .rules.delayed_draw_capability_shapes import is_closed_turn_creature_cast_draw_program
     from .trigger_processing import schedule_delayed_trigger
 
-    validate_turn_creature_cast_draw_effect(effect, actor=actor)
+    version = turn_draw_mode(effect, actor=actor)
     source = ResolutionEffectSource.from_effect(effect)
     item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
     if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True):
         raise ValueError("Same-turn creature-cast draw requires the resolving spell's controller")
     program = host.semantics.get(item.semantic_key)
-    if program is None or not is_closed_turn_creature_cast_draw_program(program):
+    if (program is None or not is_closed_turn_creature_cast_draw_program(program)
+            or turn_draw_mode(program.effects[0]) != version
+            or (version == TURN_PERMANENT_ENTRY_DRAW_VERSION and not host.semantic_program_is_current_trusted(program))):
         raise ValueError("Same-turn creature-cast draw requires its original resolving program")
+    event, label, condition = native_same_turn_draw_schedule(version)
     return schedule_delayed_trigger(
-        host, controller=actor, label=TURN_CREATURE_CAST_DRAW_LABEL, event_kind="spell.cast",
-        condition={TURN_CREATURE_CAST_DRAW_FIELD: 1}, stack_template={},
+        host, controller=actor, label=label, event_kind=event,
+        condition=condition, stack_template={},
         once=False, expires_turn_sequence=host.state.turn_sequence,
     ).ref
 
@@ -139,6 +142,8 @@ def turn_creature_cast_draw_matches(trigger, context):
     from .rules.spell_cast_events import SpellCastEvent
 
     validate_turn_creature_cast_draw_trigger(trigger)
+    if trigger.condition[TURN_CREATURE_CAST_DRAW_FIELD] == TURN_PERMANENT_ENTRY_DRAW_VERSION:
+        return native_same_turn_entry_draw_matches(context, trigger.controller)
     cast = SpellCastEvent.from_context(context)
     return cast.controller == trigger.controller and "creature" in cast.types
 
@@ -148,6 +153,27 @@ def turn_creature_cast_draw_occurrence_context(state, trigger, context):
             or not turn_creature_cast_draw_matches(trigger, context)):
         raise ValueError("Same-turn creature-cast draw requires its current qualifying cast")
     return {"dynamic_effects": [{"op": "draw", "player": trigger.controller, "count": 1, "private": True}]}
+
+
+def collect_same_turn_entry_draws(host, context, pending):
+    if not host.state.delayed_triggers:
+        return
+    from .trigger_processing import TriggerProcessingOwner
+
+    owner = TriggerProcessingOwner(host)
+    for trigger in host.state.delayed_triggers:
+        if (trigger.active and trigger.event_kind == "permanent.enter"
+                and trigger.condition.get(TURN_CREATURE_CAST_DRAW_FIELD) == TURN_PERMANENT_ENTRY_DRAW_VERSION
+                and trigger.expires_turn_sequence == host.state.turn_sequence
+                and turn_creature_cast_draw_matches(trigger, context)):
+            pending.append(owner.materialize_delayed_trigger(trigger, event_context=context))
+
+
+def expire_same_turn_entry_draws(state):
+    for trigger in state.delayed_triggers:
+        if (trigger.active and trigger.event_kind == "permanent.enter"
+                and trigger.condition.get(TURN_CREATURE_CAST_DRAW_FIELD) == TURN_PERMANENT_ENTRY_DRAW_VERSION):
+            trigger.active = False
 
 
 __all__ = ["materialize_delayed_trigger"]

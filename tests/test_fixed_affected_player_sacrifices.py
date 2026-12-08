@@ -1073,3 +1073,117 @@ class GroupedSacrificePermanentReturnNativeTests(InheritedNativeFixture, unittes
             changed = compile_oracle_card(card, **options)
         self.assertNotEqual("exact", changed.status)
         self.assertTrue(changed.material_residuals)
+
+
+class GroupedCreatureWalkerHandReturnTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Pay the River Toll"
+    WALKER = "Vela of the River Road"
+    CREATURE = "Brookside Yowler"
+    MATERIAL = (
+        "Each player sacrifices a creature or planeswalker of their choice. If you sacrificed a permanent this way, "
+        "you may return another permanent card from your graveyard to your hand."
+    )
+
+    choose_sacrifice = GroupedSacrificePermanentReturnNativeTests.choose_sacrifice
+
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basics = "Generic Bound Plains"
+        records = [row for row in base["cards"] if row["name"] in {commander, basics}]
+
+        def row(index, name, kind, text="", stats=(None, None), loyalty=None):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{929500 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": text, "mana_cost": "{W}", "cmc": 1,
+                    "colors": ["W"], "color_identity": ["W"], "power": stats[0], "toughness": stats[1],
+                    "loyalty": loyalty, "keywords": []}
+
+        records.extend((
+            row(0, cls.SOURCE, "Sorcery", cls.MATERIAL),
+            row(1, cls.WALKER, "Legendary Planeswalker — Vela", loyalty="3"),
+            row(2, cls.CREATURE, "Creature — Cat", stats=("1", "2")),
+        ))
+        document = folder / "original-sacrifice-hand-return.json"
+        document.write_text(json.dumps({**base, "cards": records, "rulings": []}), encoding="utf-8")
+        path = folder / "original-sacrifice-hand-return.sqlite3"
+        build_fixture_database([document], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Independent grouped hand return", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
+        ], [commander])
+
+    def test_hand_return_has_distinct_destination_and_commit_revision(self):
+        from quorune.rules.any_number_sacrifice import ANY_NUMBER_SACRIFICE_FIELD, any_number_sacrifice_parts
+        from quorune.rules.committed_sacrifice_permanent_return import (
+            HAND_CAPABILITY, HAND_CHOICE_VERSION, HAND_COMMIT_VERSION, HAND_DOMAIN,
+            sacrifice_then_permanent_return_effect,
+        )
+
+        card = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(card, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        effect, = node.effects
+        self.assertIsNone(node.target_schema)
+        self.assertIn(HAND_CAPABILITY, node.capability_dependencies)
+        domain, recipe = any_number_sacrifice_parts(effect)
+        self.assertEqual(HAND_DOMAIN, domain)
+        self.assertEqual(HAND_COMMIT_VERSION, effect[ANY_NUMBER_SACRIFICE_FIELD]["schema_version"])
+        self.assertEqual(HAND_CHOICE_VERSION, recipe["selection"]["schema_version"])
+        self.assertNotEqual(sacrifice_then_permanent_return_effect(), effect)
+        bad = {**effect, ANY_NUMBER_SACRIFICE_FIELD: {**effect[ANY_NUMBER_SACRIFICE_FIELD], "schema_version": 6}}
+        with self.assertRaises(ValueError):
+            any_number_sacrifice_parts(bad)
+        with patch("_quorune_rules_native.native_grouped_permanent_return_hand_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+
+    def test_group_sacrifices_actual_planeswalker_and_returns_different_owned_card_to_hand(self):
+        for owns_payment in (False, True):
+            with self.subTest(owns_payment=owns_payment):
+                game = self.session(929500 + owns_payment)
+                spell = self.add(game.engine, self.SOURCE, zone="hand", ref="independent-river-toll")
+                walker = self.add(game.engine, self.WALKER, ref="resolving-controller-walker") if owns_payment else None
+                borrowed = self.add(game.engine, self.CREATURE, ref="foreign-controlled-own-card")
+                game.engine.change_control(borrowed.object_id, "B")
+                foreign = self.add(game.engine, self.CREATURE, seat="C", ref="unrelated-foreign-creature")
+                old = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="previous-owned-permanent")
+                if walker is not None:
+                    walker.counters["loyalty"] = 3
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"W": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                self.assertEqual("choice.apnap", self.resolve(game).kind)
+                if walker is not None:
+                    self.choose_sacrifice(game, "A", walker)
+                    self.assertEqual("battlefield", game.state.cards[walker.object_id].zone)
+                self.choose_sacrifice(game, "B", borrowed)
+                self.assertEqual("battlefield", game.state.cards[borrowed.object_id].zone)
+                game = self.replay(game, load=True)
+                self.choose_sacrifice(game, "C", foreign)
+                if walker is None:
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    self.assertEqual("graveyard", game.state.cards[borrowed.object_id].zone)
+                else:
+                    self.assertEqual("graveyard", game.state.cards[walker.object_id].zone)
+                    self.assertEqual("graveyard", game.state.cards[borrowed.object_id].zone)
+                    self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                    self.assertEqual(game.state.cards[walker.object_id].zone_timestamp,
+                                     game.state.cards[foreign.object_id].zone_timestamp)
+                    game = self.replay(game, load=True)
+                    before = authoritative_state_hash(game.state)
+                    for ref in (walker.ref, foreign.ref):
+                        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "card": ref}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    returned = game.act("pilot:A", {"action_id": "choose", "card": borrowed.ref})
+                    self.assertTrue(returned.ok, returned.summary)
+                    self.assertEqual("hand", game.state.cards[borrowed.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
+                self.replay(game, load=True)

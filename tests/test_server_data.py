@@ -512,7 +512,7 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         draft = self.save(owner_auth, {**body, "public": True})
         before = self.row(draft["id"])
         path = self.public_url(draft["id"])
-        summary = {"id": draft["id"], "name": body["name"], "commanders": ["Éowyn, Shieldmaiden"]}
+        summary = {"id": draft["id"], "name": body["name"], "commanders": ["Éowyn, Shieldmaiden"], "format": "commander"}
         for query in (" CAFÉ ", "ÉOWYN", "shieldmaiden"):
             response = self.client.get(self.discovery, params={"query": query})
             self.assertEqual({"decks": [{**summary, "creator": "Public deck owner", "bracket": None}],
@@ -1416,7 +1416,7 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
         faces = [
             {"name": side, "image_uris": {
                 size: f"https://cards.scryfall.io/{size}/{side.lower()}/print.jpg"
-                for size in ("normal", "small")
+                for size in ("normal", "small", "large")
             }}
             for side in ("Front", "Back")
         ]
@@ -1446,12 +1446,17 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
                     await cache.prefetch([(card, printing), (card, printing)])
                     warmed = list(requested)
                     path, mime = await cache.get(oracle[:8], face=1, size="small", printing=coordinates)
+                    for face in (0, 1):
+                        detail, mime = await cache.get(oracle[:8], face=face, size="large", printing=coordinates)
+                        self.assertEqual(b"\xff\xd8\xff" + faces[face]["image_uris"]["large"].encode(), detail.read_bytes())
                 self.assertEqual(warmed, requested)
                 self.assertEqual("image/jpeg", mime)
                 self.assertEqual(b"\xff\xd8\xff" + faces[1]["image_uris"]["small"].encode(), path.read_bytes())
                 self.assertEqual(provider, warmed[0])
-                self.assertCountEqual(list(faces[0]["image_uris"].values()), warmed[1:-1])
-                self.assertEqual(faces[1]["image_uris"]["small"], warmed[-1])
+                self.assertCountEqual(
+                    [*faces[0]["image_uris"].values(), faces[1]["image_uris"]["large"], faces[1]["image_uris"]["small"]],
+                    warmed[1:],
+                )
 
 
     async def test_adventure_uses_the_cached_front_image_for_both_faces(self):
@@ -2086,14 +2091,15 @@ class CodexArtworkTransportTests(unittest.TestCase):
                 {"id": 1, "result": {}},
                 {"id": 2, "result": {"account": {"type": account}}},
                 {"id": 3, "result": {"config": config}},
-                {"id": 4, "result": {
+                {"id": 4, "result": {"data": [{"model": "fixture-image-model", "isDefault": True, "hidden": False}]}},
+                {"id": 5, "result": {
                     "thread": {"id": self.thread_id, "ephemeral": False},
-                    "model": "gpt-6.2-sol", "modelProvider": "openai",
+                    "model": "fixture-image-model", "modelProvider": "openai",
                     "sandbox": {"type": "readOnly", "networkAccess": False},
                     "approvalPolicy": "never", "cwd": str(thread_cwd or self.directory / "Null Priority Artwork"),
                 }},
                 *early,
-                {"id": 5, "result": {"turn": {"id": self.turn_id}}},
+                {"id": 6, "result": {"turn": {"id": self.turn_id}}},
                 *([self.image()] if events is None else events),
                 {"method": "turn/completed", "params": {
                     "threadId": self.thread_id, "turn": {"id": self.turn_id, "status": "completed"},
@@ -2107,6 +2113,19 @@ class CodexArtworkTransportTests(unittest.TestCase):
     @staticmethod
     def sent(process):
         return [json.loads(row.args[0]) for row in process.stdin.write.call_args_list]
+
+    def test_native_codex_reports_a_decline_without_accepting_text_as_an_image(self):
+        for text in ("The image tool reported output moderation.",
+                     "The requested card fields would reproduce an existing card."):
+            with self.subTest(text=text):
+                _, launch = self.connection(events=[{
+                    "method": "item/completed", "params": {
+                        "threadId": self.thread_id, "turnId": self.turn_id,
+                        "item": {"type": "agentMessage", "text": text},
+                    },
+                }])
+                with launch, self.assertRaises(self.codex.ArtworkGenerationDeclined):
+                    self.provider.edit_full_card(image=self.png, prompt="Edit the synthetic fixture.")
 
     def test_native_codex_uses_the_completed_structured_item_and_minimal_environment(self):
         unsigned_text = {
@@ -2125,18 +2144,19 @@ class CodexArtworkTransportTests(unittest.TestCase):
         self.assertEqual(str(self.home), environment["CODEX_HOME"])
         self.assertTrue(set(environment).issubset(self.codex._CHILD_ENVIRONMENT | {"CODEX_HOME"}))
         sent = self.sent(process)
-        self.assertEqual(["initialize", "initialized", "account/read", "config/read", "thread/start", "turn/start"],
+        self.assertEqual(["initialize", "initialized", "account/read", "config/read", "model/list", "thread/start", "turn/start"],
                          [row["method"] for row in sent])
         self.assertEqual({"refreshToken": False}, sent[2]["params"])
         project = self.directory / "Null Priority Artwork"
         self.assertEqual(str(project), sent[3]["params"]["cwd"])
-        self.assertEqual(str(project), sent[4]["params"]["cwd"])
+        self.assertEqual(str(project), sent[5]["params"]["cwd"])
+        self.assertEqual("fixture-image-model", sent[5]["params"]["model"])
         scratch = launch.call_args.kwargs["cwd"]
         self.assertNotEqual(project, scratch)
         self.assertFalse(scratch.exists())
         self.assertEqual([], list(project.iterdir()))
         self.assertEqual(("read-only", "never", False),
-                         tuple(sent[4]["params"][key] for key in ("sandbox", "approvalPolicy", "ephemeral")))
+                         tuple(sent[5]["params"][key] for key in ("sandbox", "approvalPolicy", "ephemeral")))
         text, skill = sent[-1]["params"]["input"]
         self.assertIn('"subject": "Fern"', text["text"])
         self.assertEqual({"type": "skill", "name": "imagegen",
@@ -2171,8 +2191,8 @@ class CodexArtworkTransportTests(unittest.TestCase):
             self.assertEqual(self.png, image)
             rows = self.sent(process)
             self.assertEqual(str(project), rows[3]["params"]["cwd"])
-            self.assertEqual(str(project), rows[4]["params"]["cwd"])
-            self.assertNotIn("threadId", rows[4]["params"])
+            self.assertEqual(str(project), rows[5]["params"]["cwd"])
+            self.assertNotIn("threadId", rows[5]["params"])
             self.assertEqual(["thread/start", "turn/start"], [row["method"] for row in rows[-2:]])
             turns.append(rows[-1]["params"]["threadId"])
             scratches.append(launched.call_args.kwargs["cwd"])

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import copy
+from copy import deepcopy as _standard_deepcopy
 import hashlib
-import json
 from typing import Any, Mapping, Sequence
+
+from .native_rules import native as _quorune_rules_native
+from .util import stable_json as canonical_json
+from .util import stable_json_bytes
 
 PROTOCOL_VERSION = "3.0"
 
@@ -12,26 +16,66 @@ class ProtocolError(ValueError):
     """Raised when a projected-state packet cannot be applied safely."""
 
 
-def canonical_json(value: Any) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-
-
 def view_hash(value: Any) -> str:
     """Return a short content hash suitable for projection resynchronization."""
 
-    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()[:20]
+    return hashlib.sha256(stable_json_bytes(value)).hexdigest()[:20]
+
+
+def detach_projection(value: Any) -> Any:
+    """Detach a projected graph with its existing Python copy protocol."""
+    if _quorune_rules_native is not None and copy.deepcopy is _standard_deepcopy:
+        return _quorune_rules_native.copy_characteristic_snapshot(
+            value, _standard_deepcopy, deepcopy_compatible=True,
+        )
+    return copy.deepcopy(value)
+
+
+def projected_oracle_prefixes(*views: Any) -> set[str]:
+    """Collect definition references from already authorized projected values."""
+    native_scan = getattr(_quorune_rules_native, "projected_oracle_prefixes", None)
+    if native_scan is not None:
+        prefixes = native_scan(views)
+        if prefixes is not None:
+            return prefixes
+
+    prefixes: set[str] = set()
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            cid = value.get("cid")
+            if cid:
+                prefixes.add(str(cid))
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    for view in views:
+        walk(view)
+    return prefixes
 
 
 def _escape_pointer(value: str) -> str:
+    if _quorune_rules_native is not None and type(value) is str:
+        try:
+            result = _quorune_rules_native.escape_pointer(value)
+        except UnicodeError:
+            result = None
+        if result is not None:
+            return result
     return value.replace("~", "~0").replace("/", "~1")
 
 
 def _unescape_pointer(value: str) -> str:
+    if _quorune_rules_native is not None and type(value) is str:
+        try:
+            result = _quorune_rules_native.unescape_pointer(value)
+        except UnicodeError:
+            result = None
+        if result is not None:
+            return result
     return value.replace("~1", "/").replace("~0", "~")
 
 
@@ -40,13 +84,21 @@ def _join(path: str, token: str | int) -> str:
     return f"{path}/{escaped}" if path else f"/{escaped}"
 
 
+def snapshot_json_patch(old: dict[str, Any], new: dict[str, Any]) -> list[dict[str, Any]]:
+    """Create a delta between builtin trees owned by the projection producer."""
+    if _quorune_rules_native is not None:
+        result = _quorune_rules_native.diff_projection(old, new, "", projected_snapshot=True)
+        if result is not None:
+            return result
+    return json_patch(old, new)
+
+
 def json_patch(old: Any, new: Any, path: str = "") -> list[dict[str, Any]]:
     """Create a compact RFC-6902-compatible add/remove/replace patch.
 
     Preserve card positions when their projected identities agree. Insertions
     and removals use a common-prefix/common-suffix edit.
     """
-
     if old == new:
         return []
 
@@ -146,6 +198,14 @@ def _parent(document: Any, path: str) -> tuple[Any, str]:
 def apply_json_patch(document: Any, operations: Sequence[Mapping[str, Any]]) -> Any:
     """Apply the supported RFC-6902 subset and return a deep-copied document."""
 
+    if _quorune_rules_native is not None and type(operations) in (list, tuple):
+        result = _quorune_rules_native.patch_projection(document, operations)
+        if result is not None:
+            return result[0]
+    return _reference_apply_json_patch(document, operations)
+
+
+def _reference_apply_json_patch(document: Any, operations: Sequence[Mapping[str, Any]]) -> Any:
     result = copy.deepcopy(document)
     for raw in operations:
         operation = str(raw.get("op") or "")

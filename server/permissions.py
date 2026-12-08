@@ -19,12 +19,14 @@ PERMISSIONS = {
     "account.credentials": ("Rotate account credentials and revoke sessions", False),
     "account.delete": ("Delete user accounts", False),
     "match.pause": ("Pause matches", True),
+    "match.performance": ("View game performance profiles", False),
     "match.resume": ("Resume matches", True),
     "match.abandon": ("Force-abandon matches", True),
     "match.codex": ("Configure and start Codex seats", False),
     "deck.codex_review": ("Request Codex deck reviews", False),
     "deck.codex_primer": ("Generate deck primers with Codex", False),
     "deck.codex_artwork": ("Generate artwork with Codex", False),
+    "deck.artwork_unlimited": ("Queue artwork without the pending-render limit", False),
 }
 
 

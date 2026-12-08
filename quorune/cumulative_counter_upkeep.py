@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Mapping
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 COUNTER_PAYMENT_CAPABILITY='cost.counter.placement_resolution'
 CUMULATIVE_COUNTER_CAPABILITY='counter.producer.cumulative_upkeep_counter_costs'
@@ -25,6 +27,10 @@ class CounterPlacementCostSpec:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is CounterPlacementCostSpec:
+            native = _generated_decode("decode_counter_placement_cost_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'schema_version','counter_name','recipient_scope'}:
             raise ValueError('Counter placement price fields are malformed')
         return cls(**value)

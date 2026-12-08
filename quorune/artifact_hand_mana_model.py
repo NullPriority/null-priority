@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .fixed_mana_abilities import FixedActivatedManaAbilitySpec, FixedManaMode
 from .replacement.immutable import FrozenMap
 
@@ -71,6 +73,10 @@ class ArtifactHandManaStep:
         return 2 * len(self.cards)
 
     def to_dict(self):
+        if type(self) is ArtifactHandManaStep:
+            native = _generated_wire("wire_artifact_hand_mana_step", self)
+            if native is not None:
+                return native
         return {"ability_id": self.ability_id, "cards": list(self.cards)}
 
     @classmethod

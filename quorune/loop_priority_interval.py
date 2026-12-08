@@ -6,6 +6,40 @@ from dataclasses import dataclass
 from .record_checkpoint import authoritative_state_hash
 
 
+_WINDOW_REFS = {"decision", "yield_change:stack", "yield_change:public"}
+
+
+def advance_priority_clocks(state, repeats, *, epochs, revisions, issues_priority=True) -> None:
+    state.priority_epoch += epochs * repeats - int(issues_priority)
+    state.revision += revisions * repeats
+
+
+def settle_projected_window(engine, *, target_choice=False) -> bool:
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    if target_choice:
+        return True
+    # An SBA can mutate the board and still leave no choice pending.
+    settled = authoritative_state_hash(engine.state)
+    return not engine._stabilize() and authoritative_state_hash(engine.state) == settled
+
+
+def open_projected_priority(engine, seat, holds) -> None:
+    priority = engine.turn_priority
+    previous_holds = priority.window_holds
+    priority.window_holds = holds
+    try:
+        priority.grant_stabilized_priority(seat)
+        engine.pump()
+    finally:
+        priority.window_holds = previous_holds
+
+
+def at_projected_priority(state, seat) -> bool:
+    pending = state.pending_decision
+    return state.priority_player == seat and pending is not None and pending.kind == "priority"
+
+
 @dataclass(frozen=True, slots=True)
 class PriorityInterval:
     refs: dict[str, int]
@@ -14,39 +48,57 @@ class PriorityInterval:
     revisions: int
 
     @classmethod
+    def measure(cls, before, after):
+        prior, current = before.ref_counters, after.ref_counters
+        if not prior.keys() <= current.keys():
+            return None
+        deltas = {}
+        for key, count in current.items():
+            delta = count - prior.get(key, 0)
+            if delta < 0:
+                return None
+            deltas[key] = delta
+        return cls(
+            deltas, after.event_sequence - before.event_sequence,
+            after.priority_epoch - before.priority_epoch, after.revision - before.revision,
+        )
+
+    def changes_only(self, *family_refs) -> bool:
+        return all(not delta or key in _WINDOW_REFS or key in family_refs for key, delta in self.refs.items())
+
+    def has_reopening_steps(self) -> bool:
+        return min(self.events, self.epochs, self.revisions, self.refs.get("decision", 0)) > 0
+
+    @classmethod
     def between(cls, before, after, *, stack_refs: int, trigger_batches: int,
                 additional_refs: Mapping[str, int] | None = None):
-        deltas = {key: count - before.ref_counters.get(key, 0) for key, count in after.ref_counters.items()}
-        changed = {key for key, delta in deltas.items() if delta}
-        allowed = {"S", "TB", "decision", "yield_change:stack", "yield_change:public"}
+        interval = cls.measure(before, after)
+        if interval is None or not interval.has_reopening_steps():
+            return None
         expected_refs = additional_refs or {}
-        if any(deltas.get(ref, 0) != expected for ref, expected in expected_refs.items()):
+        if any(interval.refs.get(ref, 0) != expected for ref, expected in expected_refs.items()):
             return None
-        allowed.update(expected_refs)
-        events = after.event_sequence - before.event_sequence
-        epochs = after.priority_epoch - before.priority_epoch
-        revisions = after.revision - before.revision
-        if (not before.ref_counters.keys() <= after.ref_counters.keys() or any(delta < 0 for delta in deltas.values())
-                or changed - allowed
-                or deltas.get("S") != stack_refs or deltas.get("TB", 0) != trigger_batches
-                or deltas.get("decision", 0) <= 0 or min(events, epochs, revisions) <= 0):
+        if (not interval.changes_only("S", "TB", *expected_refs)
+                or interval.refs.get("S") != stack_refs or interval.refs.get("TB", 0) != trigger_batches):
             return None
-        return cls(deltas, events, epochs, revisions)
+        return interval
+
+    def advance(self, state, repeats, *, event_rows=1, target_choice=False) -> None:
+        state.ref_counters = {key: value + self.refs[key] * repeats for key, value in state.ref_counters.items()}
+        # The final live grant or target continuation issues the next decision.
+        state.ref_counters["decision"] -= 1
+        advance_priority_clocks(
+            state, repeats, epochs=self.epochs, revisions=self.revisions, issues_priority=not target_choice,
+        )
+        if event_rows is not None:
+            state.event_sequence += self.events * repeats - event_rows
 
     def reopen(self, engine, seat, repeats, holds, *, summary, details, changed_players,
                target_choice=False, private_draw=(), summary_code="life.shortcut", changed_objects=()) -> bool:
         state = engine.state
-        state.ref_counters = {key: value + self.refs[key] * repeats for key, value in state.ref_counters.items()}
-        state.ref_counters["decision"] -= 1
-        state.priority_epoch += self.epochs * repeats - int(not target_choice)
-        state.revision += self.revisions * repeats
-        state.event_sequence += self.events * repeats - 1 - bool(private_draw)
-        engine.permissions.invalidate_current()
-        state.pending_decision = None
-        if not target_choice:
-            settled = authoritative_state_hash(state)
-            if engine._stabilize() or authoritative_state_hash(state) != settled:
-                return False
+        self.advance(state, repeats, event_rows=1 + bool(private_draw), target_choice=target_choice)
+        if not settle_projected_window(engine, target_choice=target_choice):
+            return False
         engine._log(seat, summary_code, summary, details, changed_players=changed_players, changed_objects=changed_objects)
         if private_draw:
             cards = [state.cards[object_id] for object_id in private_draw]
@@ -56,12 +108,5 @@ class PriorityInterval:
                         changed_players=[seat])
         if target_choice:
             return engine._begin_pending_trigger_target_selection()
-        priority = engine.turn_priority
-        previous_holds = priority.window_holds
-        priority.window_holds = holds
-        try:
-            priority.grant_stabilized_priority(seat)
-            engine.pump()
-        finally:
-            priority.window_holds = previous_holds
-        return state.priority_player == seat and state.pending_decision is not None and state.pending_decision.kind == "priority"
+        open_projected_priority(engine, seat, holds)
+        return at_projected_priority(state, seat)

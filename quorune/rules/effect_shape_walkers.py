@@ -2,11 +2,15 @@ from __future__ import annotations
 
 """Read-only traversal shared by nested capability-shaped effect programs."""
 
+from abc import get_cache_token
 from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
+
+from ..native_rules import native as _native
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +26,27 @@ _ShapeKey = int | tuple[int, ...]
 _DECODED_SHAPES: ContextVar[dict[_ShapeKey, _EffectShape] | None] = ContextVar(
     "decoded_effect_shapes", default=None,
 )
+_STOCK_MAPPING = Mapping
+_STOCK_SHAPE = _EffectShape
+_STOCK_SHAPE_INIT = _EffectShape.__init__
+_STOCK_SHAPE_INIT_CODE = _STOCK_SHAPE_INIT.__code__
+_STOCK_ID = id
+_STOCK_SCALAR_TYPES = _SCALAR_TYPES
+_NATIVE_READ_SHAPE = getattr(_native, "read_decoded_effect_shape", None)
+_NATIVE_CONTAINS_SHAPE = getattr(_native, "contains_effect_shape", None)
+
+
+@lru_cache(maxsize=1)
+def _builtin_mapping_policy(_token):
+    # A Mapping virtual registration can change which operation Python chooses
+    # first even for a builtin list, tuple, or scalar.
+    return issubclass(dict, _STOCK_MAPPING) and not any(
+        issubclass(kind, _STOCK_MAPPING) for kind in (list, tuple, type(None), *_STOCK_SCALAR_TYPES)
+    )
+
+
+def _uses_builtin_mapping_policy():
+    return Mapping is _STOCK_MAPPING and _builtin_mapping_policy(get_cache_token())
 
 
 @contextmanager
@@ -34,7 +59,18 @@ def decoded_effect_shapes():
         _DECODED_SHAPES.reset(token)
 
 
-def _read_shape(value: Any, shapes: dict[_ShapeKey, _EffectShape]) -> _EffectShape:
+def _read_shape(value: Any, shapes: dict[_ShapeKey, _EffectShape]):
+    if (_NATIVE_READ_SHAPE is not None and type(shapes) is dict and id is _STOCK_ID
+            and _SCALAR_TYPES is _STOCK_SCALAR_TYPES and _EffectShape is _STOCK_SHAPE
+            and _EffectShape.__init__ is _STOCK_SHAPE_INIT and _STOCK_SHAPE_INIT.__code__ is _STOCK_SHAPE_INIT_CODE
+            and _uses_builtin_mapping_policy()):
+        shape = _NATIVE_READ_SHAPE(value, shapes)
+        if shape is not None:
+            return shape
+    return _read_shape_python(value, shapes)
+
+
+def _read_shape_python(value: Any, shapes: dict[_ShapeKey, _EffectShape]) -> _EffectShape:
     # Validators build fresh tuples around the same decoded containers.
     # Their ordered child identities retain both order and multiplicity.
     key = tuple(map(id, value)) if type(value) is tuple else id(value)
@@ -57,7 +93,7 @@ def _read_shape(value: Any, shapes: dict[_ShapeKey, _EffectShape]) -> _EffectSha
     for child in children:
         if child is None or type(child) in _SCALAR_TYPES:
             continue
-        shape = _read_shape(child, shapes)
+        shape = _read_shape_python(child, shapes)
         effects.extend(shape.effects)
         keys.update(shape.keys)
     # Retain the source and its children so their IDs stay valid in this scope.
@@ -91,12 +127,20 @@ def nested_effect_operations(value: Any) -> set[str]:
 
 
 def contains_aftermath_kind(value: Any, kind: str) -> bool:
+    if _NATIVE_CONTAINS_SHAPE is not None and type(kind) is str and _uses_builtin_mapping_policy():
+        found = _NATIVE_CONTAINS_SHAPE(value, kind, True)
+        if found is not None:
+            return found
+    return _contains_aftermath_kind_python(value, kind)
+
+
+def _contains_aftermath_kind_python(value: Any, kind: str) -> bool:
     if isinstance(value, Mapping):
         if value.get("kind") == kind:
             return True
-        return any(contains_aftermath_kind(child, kind) for child in value.values())
+        return any(_contains_aftermath_kind_python(child, kind) for child in value.values())
     if isinstance(value, (list, tuple)):
-        return any(contains_aftermath_kind(child, kind) for child in value)
+        return any(_contains_aftermath_kind_python(child, kind) for child in value)
     return False
 
 
@@ -104,8 +148,16 @@ def contains_nested_key(value: Any, key: str) -> bool:
     shapes = _DECODED_SHAPES.get()
     if shapes is not None:
         return key in _read_shape(value, shapes).keys
+    if _NATIVE_CONTAINS_SHAPE is not None and type(key) is str and _uses_builtin_mapping_policy():
+        found = _NATIVE_CONTAINS_SHAPE(value, key, False)
+        if found is not None:
+            return found
+    return _contains_nested_key_python(value, key)
+
+
+def _contains_nested_key_python(value: Any, key: str) -> bool:
     if isinstance(value, Mapping):
-        return key in value or any(contains_nested_key(child, key) for child in value.values())
+        return key in value or any(_contains_nested_key_python(child, key) for child in value.values())
     if isinstance(value, (list, tuple)):
-        return any(contains_nested_key(child, key) for child in value)
+        return any(_contains_nested_key_python(child, key) for child in value)
     return False

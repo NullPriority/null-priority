@@ -4,7 +4,74 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Sequence
 
-from ..amass import AmassError, FixedAmassSpec
+from ..amass import AmassError, FixedAmassSpec, canonical_amass_subtype
+from ..native_rules import native
+from ..replacement.immutable import FrozenMap
+
+
+CAST_AMASS_FIELD = "cast_amass_version"
+CAST_AMASS_RECEIPT = "_cast_amass_receipt"
+CAST_AMASS_CAPABILITY = "keyword_action.amass.committed_cast_mana_value"
+
+
+def cast_amass_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
+    ]}
+
+
+def _cast_amount():
+    from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    return ScalarEffectAmountSpec(ScalarAmountOrigin.CAST_SPELL_MANA_VALUE, characteristic="mana_value", schema_version=8).to_dict()
+
+
+def cast_amass_effect(subtype):
+    return {"op": "amass", "subtype": subtype, "amount": _cast_amount(), CAST_AMASS_FIELD: 1}
+
+
+def _cast_amass_dependencies(effect):
+    from ..cast_event_amounts import CAST_MANA_VALUE_CAPABILITY
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+    if not native.is_cast_amass_compiled_payload(effect):
+        raise ValueError("Cast-amount Amass requires its complete versioned instruction")
+    subtype = effect["subtype"]
+    resolved = canonical_amass_subtype(subtype)
+    if resolved is None or subtype != resolved.title() or FrozenMap(effect["amount"]) != FrozenMap(_cast_amount()):
+        raise ValueError("Cast-amount Amass requires one canonical subtype and the committed cast amount")
+    return (CAST_AMASS_CAPABILITY, "keyword_action.amass.fixed", CAST_MANA_VALUE_CAPABILITY,
+            SCALAR_AMOUNT_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event",
+            "trigger.placement.apnap")
+
+
+def cast_amass_runtime_dependencies(program, subscriptions=None):
+    from .effect_shape_walkers import contains_nested_key
+
+    payload = (program.effects, program.handlers)
+    if not (CAST_AMASS_CAPABILITY in program.capability_dependencies or contains_nested_key(payload, CAST_AMASS_FIELD)
+            or contains_nested_key(payload, CAST_AMASS_RECEIPT)):
+        return ()
+    if (not native.closed_cast_amass_program(program, subscriptions is not None)
+            or FrozenMap(program.event_condition or {}) != FrozenMap(cast_amass_condition())):
+        raise ValueError("Cast-amount Amass requires the original untargeted controlled noncreature cast")
+    return _cast_amass_dependencies(program.effects[0])
+
+
+def bind_cast_amass_amount(host, item, effect):
+    from .spell_cast_events import SpellCastEvent
+
+    if CAST_AMASS_FIELD not in effect:
+        return effect
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or CAST_AMASS_CAPABILITY not in program.capability_dependencies
+            or not cast_amass_runtime_dependencies(program) or FrozenMap(effect) != FrozenMap(program.effects[0])):
+        raise ValueError("Cast-amount Amass lost its original trusted triggered program")
+    cast = SpellCastEvent.from_context(item.context.get("event_context"))
+    receipt = native.cast_amass_receipt(cast, item)
+    return {"op": "amass", "subtype": effect["subtype"], "amount": receipt["amount"], CAST_AMASS_RECEIPT: receipt}
 
 
 def fixed_amass_node_capabilities(
@@ -27,6 +94,11 @@ def fixed_amass_node_capabilities(
     ):
         return ()
     effect = effects[0]
+    if CAST_AMASS_FIELD in effect:
+        try:
+            return _cast_amass_dependencies(effect)
+        except (KeyError, TypeError, ValueError):
+            return ()
     if set(effect) != {"op", "subtype", "amount"} or effect.get("op") != "amass":
         return ()
     try:

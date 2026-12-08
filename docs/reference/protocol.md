@@ -136,6 +136,13 @@ returns the owner’s recent bookmarks.
 
 `GET /api/v1/me/response-times` lists recent matches for the authenticated
 human seat, including matches with no recorded samples.
+`GET /api/v1/me/game-performance` lists recent games with captured server-work
+counts. `GET /api/v1/me/game-performance/{game_id}` pages through captured work
+using an optional exclusive `before` event ID. These private diagnostics need
+the global `match.performance` permission. They contain timings, turn and
+revision numbers, and sampled repository code labels. They carry no player
+identities, inputs, credentials, or game state.
+
 `GET /api/v1/me/response-times/{game_id}` returns that account’s accepted
 action counts, elapsed totals and longest interval per turn and action.
 It reports separate counts for new windows after a pause and after a reopen.
@@ -190,11 +197,13 @@ lineage relationship. `/api/v1/me/deck-follows` lists the caller's followed
 decks. Submitting a `followed_deck_id` pins the current public revision and
 checks it again in the room write.
 
-Seated human players use the game's `rewind` resource to load recorded decision
+Human players still in the match use the game's `rewind` resource to load recorded decision
 boundaries, propose a target against a specific current revision, and vote on the
 proposal. The live game projection includes the proposal and a timeline ID
-after a successful rewind. A rewind preserves the original record, requires
-unanimous human votes, and restores an exact verified command prefix.
+after a successful rewind. Every human player still in the match must approve.
+An approved rewind preserves the original record and restores an exact verified
+command prefix. The game remains paused at the restored boundary, with the seats
+that were active at that point eligible to play again when it resumes.
 
 Add `workspace=true` to public deck detail for card catalog summaries and, for
 a current follower, published revision references. The `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` resource reads a revision, and its `copy`
@@ -230,7 +239,12 @@ Both operations recheck their permissions and leave the draft and saved
 versions intact.
 
 The saved-deck artwork workspace addresses each card by Oracle ID and face
-index. Requests that create or select artwork carry the digest of the saved
+index. A saved token resolves through its explicit Oracle ID or its exact
+pinned printing. An ambiguous same-name token has no artwork target. Artwork
+choices provide the saved entry indices for the selected identity. The public
+workspace also projects the resolved token ID for its original-card and
+artwork previews. These projections do not rewrite the saved list.
+Requests that create or select artwork carry the digest of the saved
 deck definition. An artwork revision contains only explicitly selected,
 approved candidate images. It remains available to the owner after candidate
 removal. Theme text and candidate and revision media use owner-only,
@@ -266,19 +280,84 @@ normal request authorization. Generation sends the theme and original art
 direction based on the printed card name, type, and role to the configured
 provider. Codex generation also checks the caller's live artwork permission.
 
+The owner can set `overart_source` to `printing` or `cropped` when importing
+the source illustration. Feedback with `layout: yugioh_overart_blank` uses
+the exact authorized image hash and the matching source format. Use
+`overart_source: blank` when refining a blank. The workspace identifies these
+assets with `overart_source` or `overart_blank`. The source and blank remain
+draft candidates. The default finished card uses 63 × 88 mm trim. Generated
+portraits fit proportionally before text verification, with a 1512 × 2112
+pixel target and print-density metadata. Dense PNGs may use a lower pixel
+density to fit the upload limit. The browser's print export uses 609.6 ppi.
+Existing 5:7 portraits remain valid imports. Set `overart_bleed: true` to
+request a 10% larger artwork canvas while refining an existing blank.
+Import the trimmed image as a complete card with `lettered_from` set to the matching blank candidate.
+Optional `lettering_rows` records the drawn title bounds and the positions of
+the subtitle and type for focused OCR of the submitted raster. The text
+reader checks the printed fields. An isolated numeric mana cost
+that the reader omits still requires exact glyph confirmation before approval.
+A completed OCR mismatch on an otherwise valid complete card sets
+`text_check_warning: true` on the ready candidate. The owner can approve it
+by including `accept_text_check_warning: true` with the existing exact-image,
+title, glyph, and legibility confirmations. The warning stays with that
+candidate and a replacement image receives its own check. An authorized
+automation client can send the acknowledgement during its exact-image review
+without prompting. Interactive imports require an explicit checkbox when a
+warning is present.
+
+Proxy lettering uses the display title for named references to that same
+card. The canonical subtitle, names of other cards and explicit references
+such as “a card named …” retain their Magic names. The text check accepts
+both the projected text and earlier lettering with canonical self-references.
+
+For existing portraits whose lettering has already been checked against the
+pinned card face, the operator can configure an absolute local JSON file with
+`QUORUNE_REVIEWED_PORTRAIT_PROOFS`. Each record has `deck`, `deck_revision`,
+`oracle`, `face`, `face_digest`, `image_sha256` of the original PNG bytes,
+and `display_name` (the reviewed alternate title or null). Generate
+`face_digest` using `portrait_face_digest` against the current presentation
+face. Keep these records under operator control and add one only after checking
+the exact image's visible title, rules, type, mana, and stats. An exact record
+can satisfy the lettering check on the normal owner-only complete-card
+import. Other images still require OCR. PNG validation, size limits, review
+confirmation, saved-deck binding, and publication consent apply to both.
+
+The public artwork list carries the published Oracle ID and face index for
+each image. Complete-card images identify their presentation even when they
+use the original card name.
+
 The owner can post to `/candidates/adjustment` with a current saved deck digest,
 an exact face, a candidate or artwork revision, and the source image hash.
 An optional crop supplies whole percentages for horizontal and vertical
 position and zoom. The new candidate retains the original PNG and requires
 approval of its face. Crops and display titles travel with approved revisions.
-Public artwork can include those fields when the owner publishes the revision.
+Public artwork can include those fields once the owner shares artwork for the
+public deck. Sharing follows the owner's selected artwork revision for the same
+saved deck. Switching revisions changes its image addresses. Clearing the
+artwork selection, stopping artwork sharing, or hiding the deck withdraws the
+public images.
 
-A seated player can select an immutable approved artwork revision for a match
-whose submitted deck definition matches the revision's deck digest. Match
-members can request art for an original face-up battlefield or command-zone
-card using its current public reference and face. The request verifies that
-face again before returning an image or confirming a previously authorized
-image hash. A hidden, stale, or unmatched face returns no artwork. The
+The owner can put an approved `candidate` on one `oracle` and `face`
+with `PUT /selection/face`. Supply the deck digest and current artwork
+revision in `source` (or null for an empty selection). A null candidate removes
+the custom face. The response identifies the new selected artwork revision.
+The owner-only endpoint validates the exact reviewed card face.
+
+A deck with a current public artwork grant can supply the art for face-up
+opponent cards. The server matches the exact submitted deck definition to the
+published revision. An identical copy inherits that public artwork only when
+the published match is unique. The original deck's grant takes precedence
+when a deck has an exact public source. The grant applies to public faces,
+and the seated owner's explicit match preference takes precedence.
+
+The owner of a submitted saved deck sees its selected approved artwork in the
+match by default. This private preference also applies to original cards in
+that player's own hand. A seated player can explicitly share a matching
+immutable artwork revision for the match's public battlefield and command-zone
+faces, or choose original artwork. Match artwork requests validate the
+authenticated seat, card reference, zone and current face before returning
+media or confirming an image hash. Hidden, stale and unmatched faces return no
+artwork. The
 selection is a separate presentation preference and adds no game state or
 replay fields.
 
@@ -568,6 +647,58 @@ The seated player's submitted-deck view resolves their own latest primer.
 The game's opponent primer response is restricted to seated readers and
 resolves each eligible submitted source through its current public revision.
 The response exposes the seat, deck name, and visible primer text.
+
+Owner-only deck reviews use the exact saved revision ID. The Codex review
+request can attach a report only when the submitted deck matches that revision.
+Draft and single-card replacement requests return analysis without attaching it.
+The Codex review and primer endpoints accept `Prefer: respond-async` and
+return a job ID with HTTP 202. The authenticated owner polls the job endpoint
+for the result. Review and primer jobs run in separate Codex sessions. Each
+saved deck editor has one active slot per job type, scoped by the authenticated
+owner, the editor instance, and the exact deck ID. Browser clients send
+`X-Deck-Editor-Instance` on submission and job discovery, and pass the saved
+deck ID as `deck_id` on discovery. Requests can select a model and thought
+level advertised by the Codex deck model endpoint.
+A primer generated from the exact active saved list is saved when its existing
+primer is empty, using its existing visibility. Superseded or changed revisions,
+existing primers, and requests with `keep_primer_as_draft` return a draft.
+`primer_draft_key` lets the editor match a recovered result to the input draft.
+Token discovery returns the producing cards and catalog face fields for each
+resolved token Oracle ID. Printing lookup can be constrained to that identity.
+The saved review endpoints page through one revision's reports and record
+approve or reject decisions for its suggestions. Reviews accept an optional `review_bracket` and `playstyle`. A whole-deck
+review includes the number of open Commander slots and asks for additions
+before balanced swaps. A review request requires a selected commander. A
+commander-only starting list uses the same route to produce a complete list. The response includes the target bracket for an
+accepted full build. The server verifies construction and the Game Changer
+limit using the [published Commander bracket guidance](https://magic.wizards.com/en/formats/commander).
+Its result reports the original and proposed counts.
+The proposal endpoint revalidates approved packages against the active saved
+revision. With `apply_all=true`, it revalidates every accepted package. Both
+return entries for the editor, including draft-only results.
+Saving those entries uses the ordinary deck save contract. Codex Commander
+proposals are also detached until loaded and saved by the owner.
+
+Artwork storage endpoints are owner-only. The workspace resolves an older
+saved token row through its exact printing and reports unresolved token names
+when it cannot bind the row to the current catalog. The correction endpoint
+requires an exact candidate or revision image hash. A correction uses the
+recipe recorded for that image, with the submitted correction recipe as a
+fallback when saved provenance is unavailable. Owner image reads accept
+`include_recipe=true` to compare a recipe digest. Candidate deletion with
+`draft_only=true` requires a ready, unapproved draft. The archive contains one entry per distinct image in a deck revision's
+workspace and a manifest keyed by owner, deck, artwork revision, and candidate.
+An applied face pins its image and recipe in durable artwork storage. When
+recipe provenance is available, the archive's revision face includes the
+saved brief and its SHA-256 digest. Older revisions can recover a brief from
+an exact image and presentation match with a unique saved recipe.
+Cleanup checks references in the
+artwork transaction before removing candidates or media. Public callers
+cannot read the storage inventory, archive, or decisions.
+Complete-card generation can use an original printing fetched through the
+card-image cache. The candidate pins the first successful source image for its
+retries. The generator receives the reference, the visual brief, and the
+canonical fields, and returns one complete card image for text verification.
 
 The profile community response lists the caller's friends and pending
 requests. Public profile detail includes a relationship only for its viewer.

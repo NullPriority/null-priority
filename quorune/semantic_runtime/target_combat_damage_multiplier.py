@@ -4,9 +4,10 @@ from dataclasses import dataclass
 
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousObjectIdentity
 from ..continuous_effect_state import commit_continuous_effect
+from ..native_rules import native
 from ..replacement import MultiplyAmount, ReplacementClass, ReplacementEffect
 from ..target_combat_damage_multiplier_model import (
-    MULTIPLIER_CAPABILITY, MULTIPLIER_OPERATION, ResolvedTargetCombatDamageMultiplier,
+    AFFECTED_PLAYER_MULTIPLIER_CAPABILITY, MULTIPLIER_CAPABILITY, MULTIPLIER_OPERATION, ResolvedTargetCombatDamageMultiplier,
     TURN_MULTIPLIER_CAPABILITY, TargetCombatDamageMultiplierIntent, turn_multiplier_instruction,
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
@@ -27,18 +28,43 @@ class TargetCombatDamageMultiplierHandler:
         legacy = (version == self.schema_version and set(effect) == {"op", "schema_version", "card"}
                   and type(effect.get("card")) is str)
         turn_scope = version == 2 and effect == turn_multiplier_instruction()
-        if (not (legacy or turn_scope) or effect.get("op") != self.operation
+        received_scope = version == 3 and native.damage_multiplier_recipient_is_closed(effect, self.operation, True)
+        if (not (legacy or turn_scope or received_scope) or effect.get("op") != self.operation
                 or type(version) is not int or context.source is None):
             raise SemanticNodeError("Combat damage multiplier requires its owned resolving source")
         try:
-            intent = TargetCombatDamageMultiplierIntent(context.actor, effect.get("card"), context.source.stack_ref)
+            intent = TargetCombatDamageMultiplierIntent(context.actor, effect.get("card"), context.source.stack_ref,
+                                                        recipient_player=effect.get("recipient_player"))
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
         return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
 
 
+def _apply_received_damage_multiplier(host, intent):
+    from ..rules.loyalty_damage import loyalty_damage_runtime_dependencies
+
+    item = next((row for row in host.state.stack if row.ref == intent.source_id), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if (item is None or not native.original_player_damage_multiplier_occurrence(item, intent.actor, intent.recipient_player)
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or AFFECTED_PLAYER_MULTIPLIER_CAPABILITY not in loyalty_damage_runtime_dependencies(program)):
+        raise SemanticNodeError("Received damage multiplier requires its admitted original player combat damage")
+    if intent.recipient_player not in host.active_seats:
+        return None
+    effect = ResolvedTargetCombatDamageMultiplier(
+        host._next_ref("CDM"), intent.source_id, host._next_zone_timestamp(), intent.actor, None,
+        recipient_player=intent.recipient_player,
+    )
+    commit_continuous_effect(host.state, effect)
+    host._log(intent.actor, "damage.multiplier.created", "Damage received by the player and their permanents will be doubled.",
+              {"effect_id": effect.effect_id, "recipient_player": intent.recipient_player}, importance=1)
+    return effect.effect_id
+
+
 def apply_target_combat_damage_multiplier(host, intent):
     host._require_seat(intent.actor, in_game=True)
+    if intent.recipient_player is not None:
+        return _apply_received_damage_multiplier(host, intent)
     from ..rules.loyalty_damage import loyalty_damage_runtime_dependencies
     if intent.card is None:
         item = next((row for row in host.state.stack if row.ref == intent.source_id
@@ -94,8 +120,19 @@ def _creature_combat_multiplier(effect):
     )
 
 
+def _received_player_multiplier(effect):
+    return ReplacementEffect(
+        effect_id=f"combat-damage-multiplier:{effect.effect_id}", source_id=effect.source_id,
+        event_kind="damage", replacement_class=ReplacementClass.OTHER,
+        conditions={"target_controller": {"eq": effect.recipient_player}, "target_kind": {"in": ["player", "permanent"]},
+                    "amount": {"not_in": [0]}}, operations=(MultiplyAmount("amount", 2),),
+        label="Double damage received by this player or their permanent",
+    )
+
+
 def collect_target_combat_damage_multipliers(host):
-    return tuple(_creature_combat_multiplier(effect) if effect.target is None else
+    return tuple(_received_player_multiplier(effect) if effect.recipient_player is not None else
+        _creature_combat_multiplier(effect) if effect.target is None else
         ReplacementEffect(
             effect_id=f"combat-damage-multiplier:{effect.effect_id}",
             source_id=effect.source_id,

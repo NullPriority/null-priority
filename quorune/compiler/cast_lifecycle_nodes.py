@@ -236,7 +236,7 @@ def fixed_cast_lifecycle_keyword_node(
             reason="Casting lifecycle is outside the fixed public grammar",
             blockers=(
                 "closed fixed Buyback, Dash, Escape, Foretell, Plot, Warp, or Suspend, or bare Jump-start, Rebound, or Retrace",
-                "variable, hybrid, Phyrexian, snow, nonmana, modified, copied, or granted costs",
+                "variable, unsupported hybrid, Phyrexian, snow, nonmana, modified, copied, or granted costs",
             ),
         )
     if spec.kind is FixedCastLifecycleKind.MADNESS:

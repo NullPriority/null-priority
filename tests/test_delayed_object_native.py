@@ -1,5 +1,6 @@
 """CR603.7: real combat creates delayed actions without immediate movement."""
 import json,tempfile,unittest
+from dataclasses import replace
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
@@ -68,6 +69,15 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "earthbend.sqlite3"
         fixtures = ROOT / "tests/fixtures"
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        stock = read_card_fixture(fixtures / "bound-effect-program-cards.json")
+        base = next(row for row in stock["cards"] if row["name"] == "Generic Bound Body")
+        source = {**base, "oracle_id": "00000000-0000-4000-8000-000000011794",
+                  "name": "Terrace Steward", "oracle_text":
+                  "Exhaust — {2}: Earthbend 2. Activate only during your turn.", "keywords": ["Exhaust"]}
+        staged = path.parent / "terrace-steward.json"
+        staged.write_text(json.dumps({**stock, "cards": [source], "rulings": []}), encoding="utf-8")
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
             fixtures / "mutate-casting-cards.json",
@@ -77,6 +87,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "optional-object-action-counters.json",
             fixtures / "earthbend-cards.json",
             fixtures / "per-player-query-damage-cards.json",
+            staged,
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -421,6 +432,59 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(current.tapped)
         self.assertEqual(1, sum(trigger.active for trigger in s.state.delayed_triggers))
         self.replay(s, load=True)
+
+
+    def test_intrinsic_exhaust_and_closed_own_turn_both_guard_earthbend(self):
+        for active in ("A", "B"):
+            with self.subTest(active=active):
+                game = self.session(11794 + (active == "B"))
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Terrace Steward")
+                land = self.add(game.engine, "Forest", ref="steward-own-land")
+                foreign = self.add(game.engine, "Forest", seat="B", ref="steward-foreign-land")
+                doom = self.add(game.engine, "Doom Blade", seat="B", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, actor="A", active=active, mana={"C": 4})
+                game.state.players["B"].mana_pool.update({"C": 1, "B": 1})
+                self.checkpoint(game)
+                offers = [row for row in self._ba_actions(game) if row["id"].startswith(f"activate:{source.ref}:")]
+                if active == "B":
+                    self.assertEqual([], offers)
+                    self.replay(game, load=True)
+                    continue
+                offer, = offers
+                self.assertIn(land.ref, offer["target_schema"]["groups"][0]["legal_refs"])
+                self.assertNotIn(foreign.ref, offer["target_schema"]["groups"][0]["legal_refs"])
+                base = {"action_id": offer["id"], "pay": "auto"}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {**base, "targets": [foreign.ref]}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", {**base, "targets": [land.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.resolve(game)
+                self.assertEqual(2, game.state.cards[land.object_id].counters["+1/+1"])
+                self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+                self.assertFalse(any(row["id"] == offer["id"] for row in self._ba_actions(game)))
+                self.cast(game, "B", doom, [land.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+                self.resolve(game)
+                returned = game.state.cards[land.object_id]
+                self.assertEqual(("battlefield", True, {}), (returned.zone, returned.tapped, returned.counters))
+                self.replay(game, load=True)
+
+    def test_intrinsic_exhaust_does_not_strip_an_unrepresented_timing_clause(self):
+        from quorune.abilities import parse_activated_abilities
+        from quorune.activation_usage import ActivationLimit
+        from quorune.compiler.activated_mana_nodes import _activated_effect_material
+
+        row = self.db.lookup("Terrace Steward", fuzzy=False)
+        ability, = parse_activated_abilities(card_name=row.name, oracle_text=row.oracle_text, keywords=row.keywords)
+        self.assertIs(ActivationLimit.EXHAUST_ONCE, ability.activation_limit)
+        self.assertEqual("Earthbend 2.", _activated_effect_material(ability))
+        for change in (replace(ability, activation_conditions=()), replace(ability, activation_limit=ActivationLimit.ONCE_PER_TURN),
+                       replace(ability, effect_text=ability.effect_text.replace("during your turn", "after a made-up step"))):
+            self.assertEqual(change.effect_text, _activated_effect_material(change))
 
 
 class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):

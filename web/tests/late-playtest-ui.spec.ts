@@ -145,13 +145,12 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await host.getByRole("button", { name: "Open in window" }).click();
     const viewer = await viewerWindow;
     await expect(viewer.getByTestId("card-inspector-expanded")).toBeVisible();
-    await expect(activity.getByRole("list")).toHaveCount(0);
-    await expect.poll(async () => (await battlefield.boundingBox())!.width).toBeGreaterThan(boardWithRail + 275);
-    await measureLayout("rail-collapsed-layout");
-    await host.screenshot({ path: info.outputPath("rail-collapsed.png"), animations: "disabled" });
-    await activity.getByRole("button", { name: "Show recent activity" }).click();
     await expect(activity.getByRole("list")).toBeVisible();
+    await expect.poll(async () => (await activity.boundingBox())!.height / (await sidebar.boundingBox())!.height)
+      .toBeGreaterThan(.85);
     await expect.poll(async () => (await battlefield.boundingBox())!.width).toBeLessThan(boardWithRail + 3);
+    await measureLayout("activity-expanded-layout");
+    await host.screenshot({ path: info.outputPath("activity-expanded.png"), animations: "disabled" });
     await viewer.close();
 
     await host.locator(".board-detach summary").click();

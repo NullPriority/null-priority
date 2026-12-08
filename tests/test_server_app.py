@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from contextlib import closing
+from io import BytesIO
 import json
 from pathlib import Path
 import shutil
@@ -40,12 +41,16 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime = ServerRuntime.__new__(ServerRuntime)
         runtime._game_loads = {}
         runtime._invalid_recovery = set()
+        runtime._recovering_games = {}
+        runtime.resident_commands = ()
+        runtime._acquire_game_writer = lambda _: BytesIO()
         runtime.rewinds = SimpleNamespace(public_state=lambda _: None)
         runtime._prepared_loop_source = None
         runtime.persistence = None
         runtime.hub = SimpleNamespace(notify=lambda _: None)
         runtime.turn_clocks = SimpleNamespace(observe=lambda _: None)
         runtime.game_response_times = SimpleNamespace(observe=lambda _: None)
+        runtime.game_performance = SimpleNamespace(sampler=None, observe=None)
         runtime.store = SimpleNamespace(game_codex_seats=lambda _: ())
         runtime.codex_lobby = SimpleNamespace(restore=AsyncMock())
         runtime.spectator_delay = SimpleNamespace(activate=lambda _: None)
@@ -1256,7 +1261,9 @@ class ServerApplicationTests(unittest.TestCase):
             "name": "Valakut Stoneforge", "type_line": "Land", "mana_cost": "",
             "oracle_text": "This land enters tapped.\n{T}: Add {R}.", "colors": [],
             "power": None, "toughness": None, "loyalty": None, "defense": None,
-            "index": 1, "count": 2,
+            "index": 1, "count": 2, "layout": "modal_dfc",
+            "related_faces": [card.presentation_face(0)],
+            "layout_name": "Double-faced card", "shared_print": False,
         }, image.json()["card"])
 
         upload = self.client.post(endpoint + "/candidates/import", headers=auth,
@@ -1483,14 +1490,14 @@ class ServerApplicationTests(unittest.TestCase):
 
         from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
-        from server.deck_artwork_media import PortraitReading, clean_artwork_png
+        from server.deck_artwork_media import PortraitReading, clean_artwork_png, fit_generated_portrait
 
-        def png(width, height):
+        def png(width, height, color=b"\xd9\xb6\x60"):
             def chunk(kind, data):
                 return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
             return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
                     + chunk(b"tEXt", b"Artist\x00Owner-private metadata")
-                    + chunk(b"IDAT", zlib.compress((b"\x00" + b"\xd9\xb6\x60" * width) * height))
+                    + chunk(b"IDAT", zlib.compress((b"\x00" + color * width) * height))
                     + chunk(b"IEND", b""))
 
         canvas = png(50, 70)
@@ -1505,7 +1512,7 @@ class ServerApplicationTests(unittest.TestCase):
         auth = self.auth(owner["access_token"])
         room = self.client.post("/api/v1/rooms", headers=auth, json={}).json()["room"]
         runtime = self.client.app.state.runtime
-        card = runtime.card_db.lookup("Valakut Awakening // Valakut Stoneforge", fuzzy=False)
+        card = runtime.card_db.lookup("Mountain", fuzzy=False)
         deck = DeckDefinition("Complete card deck", [DeckEntry(card.name)], [])
         saved = runtime.store.save_deck(owner["guest"]["guest_id"], room["room_id"], deck, fingerprint="portrait", preflight={})
         endpoint = "/api/v1/me/decks/" + saved["deck_id"] + "/artwork"
@@ -1513,7 +1520,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertFalse(data["full_card_verification_available"])
         revision = {"deck_revision": data["deck_revision"]}
         title = "Molten Mirror"
-        key = {**revision, "oracle": card.oracle_id, "face": 1, "kind": "full_card", "display_name": title}
+        key = {**revision, "oracle": card.oracle_id, "face": 0, "kind": "full_card", "display_name": title}
 
         def upload(**values):
             body = {**key, "png": base64.b64encode(canvas).decode("ascii"), **values}
@@ -1521,37 +1528,47 @@ class ServerApplicationTests(unittest.TestCase):
 
         self.assertEqual(503, upload().status_code)
         # A controlled reader returns the transcript of only the received sanitized pixels.
-        transcript = ("Molten Mirror", "Valakut Stoneforge", "Land", "This land enters tapped.", "{T}: Add {R}.")
+        transcript = (title, "Mountain", "Basic Land — Mountain", "({T}: Add {R}.)")
         reader = Mock(return_value=PortraitReading(digest, (50, 70), transcript))
         with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=reader):
             self.restart_client()
         self.assertTrue(self.client.get(endpoint, headers=auth).json()["full_card_verification_available"])
-        face_route = endpoint + "/faces/" + card.oracle_id + "/1"
+        face_route = endpoint + "/faces/" + card.oracle_id + "/0"
         face = self.client.get(face_route, headers=auth, params={"display_name": title}).json()
-        self.assertEqual("Valakut Stoneforge", face["card"]["name"])
+        self.assertEqual("Mountain", face["card"]["name"])
         self.assertIn("Title: Molten Mirror", face["prompt"])
-        self.assertIn("Canonical subtitle: Valakut Stoneforge", face["prompt"])
-        self.assertIn("Rules text: This land enters tapped.\n{T}: Add {R}.", face["prompt"])
+        self.assertIn("Canonical subtitle: Mountain", face["prompt"])
+        self.assertIn("Rules text: ({T}: Add {R}.)", face["prompt"])
         self.assertEqual(422, upload(png=base64.b64encode(png(50, 71)).decode("ascii")).status_code)
         reader.assert_not_called()
-        self.assertEqual(422, upload(face=0).status_code)
+        self.assertEqual(404, upload(face=1).status_code)
+        warned_candidates = set()
         for wrong in (
             ("Molten Window", *transcript[1:]),
-            (transcript[0], "Valakut Awakening", *transcript[2:]),
+            (transcript[0], "Forest", *transcript[2:]),
             (*transcript[:2], "Artifact", *transcript[3:]),
             (*transcript[:-1], "{T}: Add {U}."),
             (*transcript, "Extra"),
         ):
             reader.return_value = PortraitReading(digest, (50, 70), wrong)
             with self.subTest(wrong=wrong):
-                self.assertEqual(422, upload().status_code)
+                warned = upload()
+                self.assertEqual(201, warned.status_code, warned.text)
+                self.assertIs(True, warned.json()["text_check_warning"])
+                warned_candidates.add(warned.json()["candidate"])
         reader.return_value = PortraitReading("0" * 64, (50, 70), transcript)
         self.assertEqual(503, upload().status_code)
-        self.assertEqual([], self.client.get(endpoint, headers=auth).json()["candidates"])
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=reader):
+            self.restart_client()
+        reloaded = self.client.get(endpoint, headers=auth).json()["candidates"]
+        self.assertEqual(warned_candidates, {row["id"] for row in reloaded})
+        self.assertTrue(all(row["text_check_warning"] and row["status"] == "ready" and not row["approved"]
+                            for row in reloaded))
 
         reader.return_value = PortraitReading(digest, (50, 70), transcript)
         accepted = upload()
         self.assertEqual(201, accepted.status_code, accepted.text)
+        self.assertNotIn("text_check_warning", accepted.json())
         reader.assert_called_with(cleaned)
         candidate = accepted.json()["candidate"]
         candidate_route = endpoint + "/candidates/" + candidate
@@ -1573,13 +1590,33 @@ class ServerApplicationTests(unittest.TestCase):
         for invalid in ({"image_sha256": "0" * 64}, {"display_name": "Molten Window"}, {"rules_symbols": "{T}{U}"}):
             with self.subTest(invalid=invalid):
                 self.assertEqual(409, attest(**{**review, **invalid}).status_code)
+        warned_id = reloaded[0]["id"]
+        warned_route = endpoint + "/candidates/" + warned_id
+        warned_revision = {**request, "candidates": [warned_id]}
+
+        def approve_warned(**fields):
+            return self.client.put(warned_route + "/review", headers=auth, json={
+                **revision, "approved": True, **review, **fields,
+            })
+
+        self.assertEqual(409, approve_warned().status_code)
+        self.assertEqual(409, approve_warned(accept_text_check_warning=True, rules_symbols="{T}{U}").status_code)
+        self.assertEqual(409, approve_warned(accept_text_check_warning=True, image_sha256="0" * 64).status_code)
+        self.assertEqual(409, self.client.post(endpoint + "/revisions", headers=auth, json=warned_revision).status_code)
+        self.assertEqual(200, approve_warned(accept_text_check_warning=True).status_code)
+        stored_warned = self.client.post(endpoint + "/revisions", headers=auth, json=warned_revision)
+        self.assertEqual(201, stored_warned.status_code, stored_warned.text)
+        self.assertEqual(200, self.client.put(endpoint + "/selection", headers=auth, json={
+            **revision, "revision": stored_warned.json()["revision"],
+        }).status_code)
+        self.assertEqual(stored_warned.json()["revision"], self.client.get(endpoint, headers=auth).json()["selected_revision"])
         self.assertEqual(200, attest(**review).status_code)
         stored = self.client.post(endpoint + "/revisions", headers=auth, json=request)
         self.assertEqual(201, stored.status_code, stored.text)
         art_revision = stored.json()["revision"]
         self.assertEqual(200, self.client.put(endpoint + "/selection", headers=auth,
                          json={**revision, "revision": art_revision}).status_code)
-        art = endpoint + "/revisions/" + art_revision + "/faces/" + card.oracle_id + "/1/image"
+        art = endpoint + "/revisions/" + art_revision + "/faces/" + card.oracle_id + "/0/image"
         other, _ = self.guest("Unrelated viewer")
         for private_route in (candidate_route + "/image", art, face_route):
             self.assertEqual(404, self.client.get(private_route, headers=self.auth(other)).status_code)
@@ -1599,6 +1636,155 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, self.client.put(illustration_route + "/review", headers=auth,
                          json={**revision, "approved": True, "image_sha256": digest,
                                "legibility_confirmed": True, "display_name": title}).status_code)
+
+
+        # Complete-card feedback uses the exact prior image, including candidates with a text warning.
+        from server.deck_artwork_routes import CodexArtworkPairing
+        from server.codex_artwork_provider import CodexArtworkSettings
+
+        provider = Mock()
+        draft_bytes, revised_bytes = png(55, 77), png(60, 84, b"\xa3\x74\x50")
+        fitted_draft = fit_generated_portrait(draft_bytes)
+        fitted_revision = fit_generated_portrait(revised_bytes)
+        provider.edit_full_card.side_effect = [draft_bytes, revised_bytes, png(65, 91)]
+        self.settings = replace(self.settings, artwork_codex=(
+            CodexArtworkSettings(Path(self.temp.name) / "codex.exe"), CodexArtworkPairing(b"fixture"),
+        ))
+
+        def read_generated(body):
+            lines = (title, *transcript[1:]) if body == fitted_revision else ("Wrong title", *transcript[1:])
+            width, height = struct.unpack_from(">II", body, 16)
+            return PortraitReading(sha256(body).hexdigest(), (width, height), lines)
+
+        with patch("server.app.CodexArtworkProvider", return_value=provider), patch(
+            "server.deck_artwork_routes.windows_portrait_reader", return_value=read_generated,
+        ):
+            self.restart_client()
+        runtime = self.client.app.state.runtime
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                       ("a" * 32, "Artwork feedback owner", json.dumps(["deck.codex_artwork"])))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
+                       (owner["guest"]["guest_id"], "a" * 32))
+        self.assertTrue(self.client.get(endpoint, headers=auth).json()["full_card_editing_available"])
+
+        def edit_from(previous, previous_hash, feedback, **overrides):
+            return self.client.post(endpoint + "/candidates/feedback", headers=auth, json={
+                **key, "candidate": previous, "image_sha256": previous_hash, "feedback": feedback, **overrides,
+            })
+
+        self.assertEqual(409, edit_from(illustration, "0" * 64, "Keep the illustration.").status_code)
+        provider.edit_full_card.assert_not_called()
+        first = edit_from(illustration, digest, "Keep the illustration and add the card fields.",
+                          layout="overframe_title_band")
+        self.assertEqual(202, first.status_code, first.text)
+        self.assertIn("Overframe title band layout.", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("former level-star symbols", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("12 percent down the card", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("Type: [Basic Land/Mountain]", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("ITC Stone Serif Semibold-style small caps", provider.edit_full_card.call_args.kwargs["prompt"])
+        first_id = first.json()["candidate"]
+        first_path = endpoint + "/candidates/" + first_id
+        self.assertEqual({"status": "ready", "text_check_warning": True},
+                         self.client.get(first_path + "/status", headers=auth).json())
+        first_image = self.client.get(first_path + "/image", headers=auth).json()
+        self.assertEqual(fitted_draft, base64.b64decode(first_image["png"]))
+        self.assertIn("63 × 88 mm print trim", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(409, self.client.put(first_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": first_image["image_sha256"],
+        }).status_code)
+
+        second = edit_from(first_id, first_image["image_sha256"], "Correct the title only.")
+        self.assertEqual(202, second.status_code, second.text)
+        second_path = endpoint + "/candidates/" + second.json()["candidate"]
+        self.assertEqual({"status": "ready"}, self.client.get(second_path + "/status", headers=auth).json())
+        self.assertEqual([cleaned, fitted_draft],
+                         [call.kwargs["image"] for call in provider.edit_full_card.call_args_list])
+        self.assertIn("Correct the title only.", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertIn("Canonical subtitle: Mountain", provider.edit_full_card.call_args.kwargs["prompt"])
+        second_image = self.client.get(second_path + "/image", headers=auth).json()
+        self.assertEqual(200, self.client.put(second_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": second_image["image_sha256"],
+        }).status_code)
+
+        backing = edit_from(second.json()["candidate"], second_image["image_sha256"],
+                            "Retain all artwork and clear the print.", kind="illustration",
+                            layout="text_free_backing")
+        self.assertEqual(202, backing.status_code, backing.text)
+        backing_path = endpoint + "/candidates/" + backing.json()["candidate"]
+        self.assertEqual({"status": "ready"}, self.client.get(backing_path + "/status", headers=auth).json())
+        backing_image = self.client.get(backing_path + "/image", headers=auth).json()
+        self.assertNotIn("artwork_kind", backing_image["card"])
+        self.assertIn("text-free backing", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(fitted_revision, provider.edit_full_card.call_args.kwargs["image"])
+
+        uploaded = self.client.post(endpoint + "/candidates/import", headers=auth, json={
+            **key, "kind": "illustration", "display_name": title,
+            "overart_source": "printing", "png": base64.b64encode(canvas).decode("ascii"),
+        })
+        self.assertEqual(201, uploaded.status_code, uploaded.text)
+        original = uploaded.json()["candidate"]
+        provider.edit_full_card.side_effect = [png(500, 700), png(510, 714)]
+        patch_args = {"kind": "illustration", "layout": "yugioh_overart_blank", "display_name": title}
+        bad = edit_from(original, digest, "Extend the artwork.", overart_source="cropped", **patch_args)
+        self.assertEqual(409, bad.status_code, bad.text)
+        extended = edit_from(original, digest, "Pull the silhouette forward.", overart_source="printing", **patch_args)
+        self.assertEqual(202, extended.status_code, extended.text)
+        identifier = extended.json()["candidate"]
+        blank_path = endpoint + "/candidates/" + identifier
+        exact = self.client.get(blank_path + "/image", headers=auth).json()
+        self.assertEqual(title, exact["card"]["display_name"])
+        self.assertIn("subject itself must break the frame", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(cleaned, provider.edit_full_card.call_args.kwargs["image"])
+        rows = {row["id"]: row for row in self.client.get(endpoint, headers=auth).json()["candidates"]}
+        self.assertEqual("printing", rows[original]["overart_source"])
+        self.assertTrue(rows[identifier]["overart_blank"])
+        self.assertEqual(409, self.client.put(blank_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": exact["image_sha256"],
+        }).status_code)
+        edited = edit_from(identifier, exact["image_sha256"], "Strengthen the foreground overlap.",
+                           overart_source="blank", overart_bleed=True, **patch_args)
+        self.assertEqual(202, edited.status_code, edited.text)
+        self.assertEqual(clean_artwork_png(png(500, 700)), provider.edit_full_card.call_args.kwargs["image"])
+        self.assertIn("110%", provider.edit_full_card.call_args.kwargs["prompt"])
+        extended_row = next(row for row in self.client.get(endpoint, headers=auth).json()["candidates"]
+                            if row["id"] == edited.json()["candidate"])
+        self.assertTrue(extended_row["overart_bleed"])
+
+        cropped = self.client.post(endpoint + "/candidates/import", headers=auth, json={
+            **key, "kind": "illustration", "display_name": title,
+            "overart_source": "cropped", "png": base64.b64encode(canvas).decode("ascii"),
+        })
+        self.assertEqual(201, cropped.status_code, cropped.text)
+        provider.edit_overart_with_template.return_value = png(500, 700)
+        templated = edit_from(cropped.json()["candidate"], digest, "Keep the cropped subject.",
+                              overart_source="cropped", **patch_args)
+        self.assertEqual(202, templated.status_code, templated.text)
+        template_inputs = provider.edit_overart_with_template.call_args.kwargs
+        self.assertEqual(template_inputs["image"], cleaned)
+        self.assertEqual((504, 704), struct.unpack_from(">II", clean_artwork_png(template_inputs["template"]), 16))
+        self.assertIn("second image is the reusable Amber Overframe layout", template_inputs["prompt"])
+        self.assertIn("uniformly about 25 percent", template_inputs["prompt"])
+
+        self.assertEqual(200, self.client.put(endpoint + "/theme", headers=auth, json={
+            **revision, "theme": "Copper illustration",
+        }).status_code)
+        provider.generate_full_card.side_effect = [draft_bytes, revised_bytes]
+        generated = self.client.post(endpoint + "/candidates/generate", headers=auth, json=key)
+        self.assertEqual(202, generated.status_code, generated.text)
+        generation_path = endpoint + "/candidates/" + generated.json()["candidate"]
+        self.assertEqual({"status": "ready", "text_check_warning": True},
+                         self.client.get(generation_path + "/status", headers=auth).json())
+        self.assertEqual(200, self.client.put(generation_path + "/review", headers=auth, json={
+            **revision, "approved": True, **review, "image_sha256": first_image["image_sha256"],
+            "accept_text_check_warning": True,
+        }).status_code)
+        self.assertEqual(202, self.client.post(generation_path + "/retry", headers=auth, json=revision).status_code)
+        self.assertEqual({"status": "ready"}, self.client.get(generation_path + "/status", headers=auth).json())
+        retried = next(row for row in self.client.get(endpoint, headers=auth).json()["candidates"]
+                       if row["id"] == generated.json()["candidate"])
+        self.assertFalse(retried["approved"])
+        self.assertNotIn("text_check_warning", retried)
 
     def test_full_card_ocr_checks_names_prose_and_decimals_outside_symbol_positions(self):
         from quorune.carddb import PrintedCardFace
@@ -1628,10 +1814,79 @@ class ServerApplicationTests(unittest.TestCase):
         ):
             with self.subTest(line=position):
                 self.assertFalse(_transcript_matches((*rows[:position], replacement, *rows[position + 1:]), PrintedCardFace.from_view(face), name))
+        renamed = PrintedCardFace.from_view({
+            **face, "name": "Veyran, Voice of Duality", "mana_cost": "{1}{U}{R}",
+            "oracle_text": "Veyran gets +1/+1. A card named Veyran, Voice of Duality keeps its name.",
+        })
+        renamed_header = ("The Dark Magicians 1", renamed.name, renamed.type_line)
+        canonical = renamed.rules
+        display = "The Dark Magicians gets +1/+1. A card named Veyran, Voice of Duality keeps its name."
+        for rules in (canonical, display):
+            self.assertTrue(_transcript_matches((*renamed_header, rules, "6/6"), renamed, "The Dark Magicians"))
+        for invalid in (display.replace("+1/+1", "+2/+2"), display.replace("named Veyran, Voice of Duality",
+                                                                          "named The Dark Magicians")):
+            self.assertFalse(_transcript_matches((*renamed_header, invalid, "6/6"), renamed, "The Dark Magicians"))
+
         vanilla = {**face, "mana_cost": "{3}{B}", "oracle_text": ""}
         self.assertTrue(_transcript_matches(("Reaper King 3", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
         self.assertFalse(_transcript_matches(("Reaper King", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
         self.assertFalse(_transcript_matches(("Reaper King 4", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+        self.assertTrue(_transcript_matches(("Reaper King 3", "O", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+        self.assertTrue(_transcript_matches(("Reaper King", "3O", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+        self.assertFalse(_transcript_matches(("Reaper King", "4O", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
+
+        long_name = "Blue-Eyes White Dragon, the White Phantom Beast"
+        alternate_lines = ("Blue-Eyes White Dragon,", "the White Phantom Beast")
+        expected = PrintedCardFace.from_view(vanilla)
+        lower = (vanilla["type_line"], "6/6")
+        for header in (
+            (*alternate_lines, "3O", "Reaper King"),
+            (*alternate_lines, "Reaper King 3O"),
+            (*alternate_lines, "Reaper King", "3O"),
+            (alternate_lines[0], "3O", alternate_lines[1], "Reaper King"),
+            ("Blue-Eyes White Dragon,", "the White Phantom Beast 3O", "Reaper King"),
+        ):
+            self.assertTrue(_transcript_matches((*header, *lower), expected, long_name))
+        for header in (
+            ("Blue-Eyes White Dragon,", "the Phantom Beast", "Reaper King 3O"),
+            (*alternate_lines, "Reaper Queen 3O"),
+            (*alternate_lines, "Reaper King 4O"),
+            (alternate_lines[0], "4O", alternate_lines[1], "Reaper King"),
+            (*alternate_lines, "Reaper King 3O", "3O"),
+        ):
+            self.assertFalse(_transcript_matches((*header, *lower), expected, long_name))
+
+        sliver = PrintedCardFace.from_view({**vanilla, "type_line": "Legendary Creature — Sliver"})
+        for printed in ("[Legendary Creature/Sliver]", "[LEGENDARY CREATURE / SLIVER]"):
+            self.assertTrue(_transcript_matches((*alternate_lines, "Reaper King 3O", printed, "6/6"),
+                                                sliver, long_name))
+        for printed in ("[Creature/Sliver]", "[Legendary Creature/Dragon]", "Legendary Creature/Sliver"):
+            self.assertFalse(_transcript_matches((*alternate_lines, "Reaper King 3O", printed, "6/6"),
+                                                 sliver, long_name))
+
+        isolated = PrintedCardFace.from_view({**vanilla, "mana_cost": "{2}",
+                                             "type_line": "Artifact Creature — Shapeshifter"})
+        scanned = ("Cyber Dragon", "Reaper King", "ARTIFACT CREATURE/SHAPESHIFTER]", "6/6")
+        self.assertFalse(_transcript_matches(scanned, isolated, "Cyber Dragon"))
+        self.assertTrue(_transcript_matches(scanned, isolated, "Cyber Dragon", review_isolated_mana=True))
+        for altered in (
+            ("Cyber Dragon", "Reaper King 3", *scanned[2:]),
+            ("Cyber Dragon", "Reaper King", "Creature/Shapeshifter]", "6/6"),
+            ("Cyber Dragon", "Reaper King", scanned[2], "6/7"),
+        ):
+            self.assertFalse(_transcript_matches(altered, isolated, "Cyber Dragon", review_isolated_mana=True))
+
+        colored = PrintedCardFace.from_view({**vanilla, "mana_cost": "{W}{U}{B}{R}{G}",
+                                            "type_line": "Legendary Creature — Sliver"})
+        self.assertTrue(_transcript_matches((*[line.upper() for line in alternate_lines], "OOOAOO", "REAPER KING",
+                                            "[LEGENDARY CREATURE/SLIVER]", "6/6"), colored, long_name))
+        self.assertFalse(_transcript_matches(("BLUE-EYES BLACK DRAGON,", "THE WHITE PHANTOM BEAST", "OOOAOO",
+                                              "REAPER KING", "[LEGENDARY CREATURE/SLIVER]", "6/6"), colored, long_name))
+        for cost in ("oooaeo", "OOOAOO"):
+            self.assertTrue(_transcript_matches((*alternate_lines, cost, "Reaper King",
+                                                "[Legendary Creature/Sliver]", "6/6"), colored, long_name))
+        self.assertFalse(_transcript_matches((*alternate_lines, "ooo3o", "Reaper King",
+                                             "[Legendary Creature/Sliver]", "6/6"), colored, long_name))
 
     def test_codex_artwork_requires_live_permission_before_generation_and_retry(self):
         import base64
@@ -1744,7 +1999,7 @@ class ServerApplicationTests(unittest.TestCase):
                        "QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE": str(code_file),
                        "QUORUNE_ARTWORK_OPENAI_API_KEY": "malformed\nignored in Codex mode"}
         settings, pairing = _codex_artwork_environment(environment)
-        self.assertEqual((binary, "gpt-6.2-sol"), (settings.binary, settings.model))
+        self.assertEqual((binary, None), (settings.binary, settings.model))
         self.assertIsNone(OpenAIArtworkSettings.from_environment(environment))
         self.assertNotIn(code, repr(pairing))
         from hashlib import sha256
@@ -1897,6 +2152,12 @@ class ServerApplicationTests(unittest.TestCase):
             card.face_down = False
             card.zone = "hand"
             self.assertIsNone(subject(card.ref, 1))
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "B"))
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1, public=False),
+                             visible_match_artwork_subject(session, card.ref, 1, "A"))
+            card.face_down = True
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "A"))
+            card.face_down = False
             card.zone = "battlefield"
             card.ref = "new-public-card"
             self.assertIsNone(subject("public-card", 1))
@@ -2561,6 +2822,10 @@ class ServerApplicationTests(unittest.TestCase):
         }
         answer = {
             "brief": "Bracket 2, low budget, no tutors.", "thesis": "Grow a board through Krenko and turn it into pressure.",
+            "archetypes": ["tokens", "aggro"],
+            "roles": [{"row": 0, "roles": ["engine"]}, {"row": 2, "roles": ["ramp"]}, {"row": 181, "roles": ["mana"]}],
+            "win_lines": [{"title": "Goblin pressure", "rows": [0], "prerequisite": "Krenko can attack.",
+                           "outcome": "A wider board", "interruption": "Remove Krenko before the attack."}],
             "engine": {role: role.title() + " for the requested plan." for role in
                        ("commander", "supply", "conversion", "replenishment", "support", "finish")},
             "findings": [
@@ -2611,11 +2876,15 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual("#Mana-Ramp", data["list"][1]["tags"][0])
             self.assertEqual("commander", data["list"][0]["board"])
             self.assertIn("Whenever Krenko", data["catalog"][rows[0]["name"]]["faces"][0]["oracle_text"])
-            self.assertIn("Only if neither the brief nor", prompt)
+            self.assertIn("intended table experience", prompt)
             self.assertIn("Separate finite", prompt)
             self.assertIn("current author brief, then deck-specific", prompt)
             self.assertNotIn("Unshared primer text", prompt)
             self.assertEqual(answer["thesis"], result["thesis"])
+            self.assertEqual(["archetype:tokens", "archetype:aggro"], result["deck_tags"])
+            self.assertEqual([0, 2], [row["row"] for row in result["row_tags"]])
+            self.assertEqual(["role:ramp"], result["row_tags"][1]["tags"])
+            self.assertEqual([rows[0]["name"]], result["win_lines"][0]["cards"])
             self.assertEqual("demonstrated", result["findings"][0]["confidence"])
             self.assertEqual("conditional", result["findings"][1]["confidence"])
             self.assertEqual(["Sol Ring"], [row["name"] for row in result["packages"][0]["adds"]])
@@ -2628,6 +2897,55 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(rows[1]["printing"], adjusted[1]["printing"])
             self.assertEqual(rows[1]["tags"], adjusted[1]["tags"])
             self.assertNotIn("Arcane Signet", [entry["name"] for entry in adjusted])
+            incomplete = {**body, "entries": [rows[0], {**rows[1], "quantity": 96}, rows[2]],
+                          "review_bracket": 2, "playstyle": "Goblin combat and resilient recovery"}
+            fill = {**swap, "title": "Fill two open slots", "cuts": [],
+                    "adds": [{"name": "Mountain", "quantity": 2}]}
+            with patch.object(runtime.codex_lobby.provider, "choose", side_effect=[
+                ({"review": json.dumps({**answer, "packages": [swap]})}, "fixture"),
+                ({"review": json.dumps({**answer, "packages": [fill, swap]})}, "fixture"),
+            ]) as reviewer:
+                completion = self.client.post(options + "/review", headers=headers, json=incomplete)
+            self.assertEqual(200, completion.status_code, completion.text)
+            self.assertEqual(2, reviewer.call_count)
+            prompt = reviewer.call_args_list[0].kwargs["prompt"]
+            review_input = json.loads(prompt.split("Deck data (JSON):\n", 1)[1])
+            self.assertEqual(2, review_input["missing_slots"])
+            self.assertEqual(2, review_input["review_bracket"])
+            self.assertEqual(incomplete["playstyle"], review_input["playstyle"])
+            completed = completion.json()
+            self.assertEqual(100, completed["validation"]["starting_count"])
+            self.assertEqual([], completed["validation"]["issues"])
+            self.assertEqual(["Fill two open slots", swap["title"]], [item["title"] for item in completed["packages"]])
+            self.assertIn("Sol Ring", completed["proposed_card_details"])
+            calls_before = len(dispatched)
+            missing_commander = self.client.post(options + "/review", headers=headers, json={**body, "entries": rows[1:]})
+            self.assertEqual(422, missing_commander.status_code, missing_commander.text)
+            self.assertIn("Select a commander", missing_commander.json()["detail"])
+            self.assertEqual(calls_before, len(dispatched))
+            seed = {**body, "entries": rows[:1], "review_bracket": 2, "playstyle": "Goblin combat and recovery"}
+            full = {**swap, "title": "Build the mainboard", "cuts": [],
+                    "adds": [{"name": "Mountain", "quantity": 98}, {"name": "Sol Ring", "quantity": 1}]}
+            above_bracket = {**full, "adds": [full["adds"][0], {"name": "Mana Vault", "quantity": 1}]}
+            with patch.object(runtime.codex_lobby.provider, "choose", side_effect=[
+                ({"review": json.dumps({**answer, "packages": [above_bracket]})}, "fixture"),
+                ({"review": json.dumps({**answer, "packages": [full]})}, "fixture"),
+            ]) as reviewer:
+                complete = self.client.post(options + "/review", headers=headers, json=seed)
+            self.assertEqual(200, complete.status_code, complete.text)
+            self.assertEqual(2, reviewer.call_count)
+            self.assertIn("Bracket 2 permits 0 Game Changers. Replace: Mana Vault", reviewer.call_args.kwargs["prompt"])
+            original_prompt = reviewer.call_args_list[0].kwargs["prompt"]
+            seed_context = json.loads(original_prompt.split("Deck data (JSON):\n", 1)[1])
+            self.assertTrue(seed_context["build_from_commander"])
+            self.assertEqual(99, seed_context["missing_slots"])
+            self.assertEqual(seed["playstyle"], seed_context["playstyle"])
+            seeded = complete.json()
+            self.assertTrue(seeded["validation"]["built_from_commander"])
+            self.assertEqual(2, seeded["validation"]["target_bracket"])
+            self.assertEqual(100, sum(row["quantity"] for row in seeded["proposed_entries"]))
+            self.assertEqual(rows[0]["name"], seeded["proposed_entries"][0]["name"])
+            self.assertEqual(["Mountain", "Sol Ring"], [row["name"] for row in seeded["packages"][0]["adds"]])
             with patch.object(runtime.codex_lobby.provider, "choose", return_value=({"review": "not JSON"}, "fixture")):
                 invalid = self.client.post(options + "/review", headers=headers, json=body)
             self.assertEqual(502, invalid.status_code)
@@ -2638,7 +2956,11 @@ class ServerApplicationTests(unittest.TestCase):
                                    ('["deck.codex_primer"]', "fixture-role"))
             self.assertEqual({"review": False, "primer": True}, self.client.get(options, headers=headers).json())
             primer = self.client.post(options + "/primer", headers=headers, json=body)
-            self.assertEqual({"markdown": "## Game plan\n\nPlay a land."}, primer.json())
+            primer_text = primer.json()["markdown"]
+            self.assertTrue(primer_text.startswith("## Game plan\n\nPlay a land."))
+            self.assertIn("## Card roles", primer_text)
+            self.assertIn("**[[Arcane Signet]]**", primer_text)
+            self.assertIn("## Tutor targets", primer_text)
             self.assertEqual(2, len(dispatched))
             self.assertIn("standalone Markdown piloting reference", dispatched[1][0])
             self.assertNotIn("Review object schema", dispatched[1][0])
@@ -2647,13 +2969,74 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual("Codex deck", unchanged.name)
             self.assertIn("Arcane Signet", [row.name for row in unchanged.entries])
 
+            history_path = f"/api/v1/me/decks/{saved['id']}/reviews"
+            self.assertEqual({"reviews": [], "next_offset": None}, self.client.get(history_path, headers=headers).json())
+            with store._connection(write=True) as connection:
+                connection.execute("UPDATE access_roles SET permissions_json = ? WHERE role_id = ?",
+                                   ('["deck.codex_review", "deck.codex_primer"]', "fixture-role"))
+            requested = {**body, "review_revision": saved["id"]}
+            disagreement = self.client.post(options + "/review", headers=headers, json=requested)
+            self.assertEqual(409, disagreement.status_code, disagreement.text)
+            archived_report = self.client.post(options + "/review", headers=headers,
+                                               json={**requested, "name": saved["name"]})
+            self.assertEqual(200, archived_report.status_code, archived_report.text)
+            record = self.client.get(history_path, headers=headers).json()["reviews"][0]
+            self.assertEqual(archived_report.json()["saved_review"]["id"], record["id"])
+            self.assertEqual(saved["id"], record["revision"])
+            decision_path = f"{history_path}/{record['id']}/decision"
+            proposal_path = f"{history_path}/{record['id']}/proposal"
+            self.assertEqual(409, self.client.post(proposal_path, headers=headers).status_code)
+            rejected = self.client.put(decision_path, headers=headers, json={"package": 0, "decision": "rejected"})
+            self.assertEqual({"0": "rejected"}, rejected.json()["decisions"])
+            self.assertEqual(409, self.client.post(proposal_path, headers=headers).status_code)
+            applied_all = self.client.post(proposal_path + "?apply_all=true", headers=headers)
+            self.assertEqual(200, applied_all.status_code, applied_all.text)
+            self.assertEqual(adjusted, applied_all.json()["entries"])
+            approved = self.client.put(decision_path, headers=headers, json={"package": 0, "decision": "approved"})
+            self.assertEqual({"0": "approved"}, approved.json()["decisions"])
+            staged = self.client.post(proposal_path, headers=headers)
+            self.assertEqual(200, staged.status_code, staged.text)
+            self.assertEqual(adjusted, staged.json()["entries"])
+            self.assertEqual(unchanged.entries, store.saved_deck(guest_id, saved["id"]).entries)
+            record["decisions"] = {"0": "approved"}
+            replacement = self.client.post(options + "/review", headers=headers, json={**body, "replacement_row": 2})
+            self.assertEqual(200, replacement.status_code, replacement.text)
+            self.assertEqual(1, len(replacement.json()["packages"]))
+            self.assertNotIn("saved_review", replacement.json())
+            stranger, _ = self.guest("Unrelated deck author")
+            self.assertEqual(404, self.client.get(history_path, headers=self.auth(stranger)).status_code)
+            self.assertEqual(404, self.client.put(decision_path, headers=self.auth(stranger),
+                                                 json={"package": 0, "decision": "rejected"}).status_code)
+            build_input = {"commander": rows[0]["name"], "brief": "A straightforward Goblin token deck", "bracket": 2}
+            proposal = {"name": "Goblin march", "plan": "Go wide with Krenko.", "archetypes": ["tokens"],
+                        "cards": [{"name": "Mountain", "quantity": 98, "roles": ["mana"]},
+                                  {"name": "Sol Ring", "quantity": 1, "roles": ["ramp"]}]}
+            off_color = {**proposal, "cards": [proposal["cards"][0], {"name": "Island", "quantity": 1}]}
+            with patch.object(runtime.codex_lobby.provider, "choose", side_effect=[
+                ({"proposal": json.dumps(off_color)}, "fixture"), ({"proposal": json.dumps(proposal)}, "fixture"),
+            ]) as builder:
+                built = self.client.post(options + "/build", headers=headers, json=build_input)
+            self.assertEqual(200, built.status_code, built.text)
+            self.assertEqual(2, builder.call_count)
+            self.assertEqual(["archetype:tokens"], built.json()["deck_tags"])
+            self.assertEqual(100, sum(row["quantity"] for row in built.json()["deck"]["entries"]))
+            self.assertEqual([saved["id"]], [row["id"] for row in store.saved_decks(guest_id)])
+            latest = self.client.post("/api/v1/me/decks/draft", headers=headers,
+                                      json={"name": "Saved next revision", "entries": rows, "previous_id": saved["id"]})
+            self.assertEqual(200, latest.status_code, latest.text)
+            latest_history = f"/api/v1/me/decks/{latest.json()['deck']['id']}/reviews"
+            self.assertEqual([], self.client.get(latest_history, headers=headers).json()["reviews"])
+            self.assertEqual(record, self.client.get(history_path, headers=headers).json()["reviews"][0])
+            self.assertEqual(404, self.client.post(proposal_path, headers=headers).status_code)
+
             def revoke_during_call(**_arguments):
                 with store._connection(write=True) as connection:
                     connection.execute("DELETE FROM access_grants WHERE guest_id = ?", (guest_id,))
                 return {"markdown": "## Revoked"}, "fixture"
 
             with patch.object(runtime.codex_lobby.provider, "choose", side_effect=revoke_during_call):
-                response = self.client.post(options + "/primer", headers=headers, json=body)
+                response = self.client.post(options + "/primer", headers=headers,
+                                            json={**body, "previous_id": latest.json()["deck"]["id"]})
             self.assertEqual(403, response.status_code, response.text)
             self.assertNotIn("## Revoked", response.text)
 
@@ -3758,6 +4141,69 @@ class ServerApplicationTests(unittest.TestCase):
         )
         self.assertEqual(404, stale.status_code, stale.text)
 
+    def test_relocated_pinned_catalog_preserves_exact_bird_variant(self):
+        from hashlib import sha256
+        from unittest.mock import AsyncMock
+
+        from server.deck_tokens import deck_tokens
+
+        tmp_path = self.settings.static_dir.parent
+        printing = "38bdfde4-80b7-452e-97dd-691b46d46714"
+        wrong_printing = "7f9f2728-b8fc-4f26-a9cf-bd93213c5650"
+        bird_oracle = "ee6f463c-5dd3-4a1d-8543-7f7cf7f27f48"
+        producer_oracle = "1c9834c6-1f60-48ba-8e2f-f5188b862934"
+        token_type = "Token Creature — Bird"
+        bulk = tmp_path / "oracle-cards.jsonl"
+        bulk.write_text("\n".join(json.dumps(row) for row in [
+            {"id": printing, "oracle_id": bird_oracle, "name": "Bird", "layout": "token", "type_line": token_type},
+            {"id": wrong_printing, "oracle_id": wrong_printing, "name": "Bird", "layout": "token", "type_line": token_type},
+            {"oracle_id": producer_oracle, "layout": "normal", "all_parts": [
+                {"id": printing, "component": "token", "name": "Bird", "type_line": token_type},
+            ]},
+        ]), encoding="utf-8")
+        digest = sha256(bulk.read_bytes()).hexdigest()
+        faces = {oracle: {
+            "name": "Bird", "type_line": token_type, "power": stats, "toughness": stats,
+            "colors": color, "oracle_text": text,
+        } for oracle, stats, color, text in [(bird_oracle, "2", ["U"], "Flying"), (wrong_printing, "1", ["W"], "Flying")]}
+        source = SimpleNamespace(oracle_id=producer_oracle, name="Swan Song", raw={})
+        metadata = {"oracle_source": "F:\\\\elsewhere\\\\oracle-cards.jsonl", "oracle_source_sha256": digest}
+        database = SimpleNamespace(
+            metadata=lambda: metadata,
+            lookup=lambda _name, **_options: source,
+            by_oracle_id=lambda oracle: SimpleNamespace(
+                oracle_id=oracle, layout="token", name="Bird", faces=(), presentation_face=lambda _index: faces[oracle],
+            ),
+        )
+        images = SimpleNamespace(printing_oracle_id=AsyncMock(side_effect=AssertionError("Exact local relationship should win")))
+        result = asyncio.run(deck_tokens(database, images, ["Swan Song"], lambda card: card.name, bulk_dir=tmp_path))
+        assert result == {"tokens": [{
+            "oracle_id": bird_oracle, "name": "Bird", "card": "Bird", "sources": ["Swan Song"], "faces": [faces[bird_oracle]],
+        }], "unresolved": []}
+
+        metadata["oracle_source_sha256"] = "0" * 64
+        restored = asyncio.run(deck_tokens(database, images, ["Swan Song"], lambda card: card.name, bulk_dir=tmp_path))
+        assert restored == {"tokens": [], "unresolved": []}
+        images.printing_oracle_id.assert_not_awaited()
+
+    def test_proxy_showcases_use_the_configured_public_directory(self):
+        from dataclasses import replace
+
+        root = self.settings.static_dir.parent / "proxy-showcases"
+        sliver = root / "the-first-sliver" / "showcase"
+        veyran = root / "dark-magicians-veyran"
+        sliver.mkdir(parents=True)
+        veyran.mkdir(parents=True)
+        (sliver / "index.html").write_text("<title>The First Sliver</title>", encoding="utf-8")
+        (veyran / "showcase.html").write_text("<title>The Dark Magicians</title>", encoding="utf-8")
+        (veyran / "showcase.css").write_text("body { color: white }", encoding="utf-8")
+        with TestClient(create_app(replace(self.settings, proxy_showcase_dir=root))) as client:
+            self.assertEqual("<title>The First Sliver</title>", client.get("/proxies/the-first-sliver/showcase/").text)
+            self.assertEqual("<title>The Dark Magicians</title>", client.get("/proxies/dark-magicians-veyran/showcase.html").text)
+            self.assertEqual("body { color: white }", client.get("/proxies/dark-magicians-veyran/showcase.css").text)
+            self.assertEqual(404, client.get("/proxies/dark-magicians-veyran/missing.png").status_code)
+            self.assertEqual(200, client.get("/").status_code)
+
     def test_private_http_payloads_use_no_store_and_preserve_public_assets(self):
         from types import SimpleNamespace
         from unittest.mock import AsyncMock
@@ -4239,6 +4685,120 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertTrue((backup / "manifest.json").is_file())
         self.assertEqual(200, self.client.post(base + "/resume", headers=first, json={}).status_code)
 
+    def test_rewind_excludes_conceded_human_and_restores_their_paused_seat(self):
+        import time
+
+        game_id, tokens, _ = self.create_ready_game(first_player="B")
+        base = f"/api/v1/games/{game_id}"
+        first, second = (self.auth(token) for token in tokens[:2])
+        store = self.client.app.state.runtime.store
+
+        def observe(auth):
+            response = self.client.get(base + "/state?full=true", headers=auth)
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()
+
+        def submit(auth, action, key, choices):
+            packet = observe(auth)["packet"]
+            decision = packet["decision"]
+            response = self.client.post(base + "/commands", headers=auth, json={
+                "protocol_version": "3.0", "game_id": game_id, "command_id": key,
+                "decision_id": decision["id"], "action_id": action, "capability": decision["cap"],
+                "expected_view_revision": packet["view_revision"], "choices": choices,
+            })
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertTrue(response.json()["receipt"]["ok"], response.text)
+
+        for index in (1, 2, 3, 0):
+            submit(self.auth(tokens[index]), "keep", f"rewind-keep-{index}", {})
+        land = None
+        for passed in range(16):
+            decision = observe(second)["packet"]["decision"] or {}
+            land = next((action["id"] for action in decision.get("legal_actions", ())
+                         if action["id"].startswith("play-land:")), None)
+            if land is not None:
+                break
+            for token in tokens:
+                authorization = self.auth(token)
+                pending = observe(authorization)["packet"]["decision"]
+                if pending and pending["kind"] == "priority" and pending.get("cap"):
+                    submit(authorization, "pass", f"rewind-pass-{passed}", {})
+                    break
+            else:
+                self.fail("No player received priority before Seat B's main phase")
+        self.assertIsNotNone(land, "Seat B never reached a land play")
+        submit(second, land, "rewind-battlefield-land", {})
+        before_concession = observe(first)["packet"]["state"]["players"]["B"]
+        battlefield = [card["id"] for card in before_concession["bf"]]
+        self.assertIn(land.split(":", 1)[1], battlefield)
+        system_ids = [store.authenticate(token)["guest_id"] for token in tokens[2:]]
+        with store._connection(write=True) as connection:
+            connection.executemany("UPDATE guest_sessions SET is_system_account=1 WHERE guest_id=?",
+                                   ((guest_id,) for guest_id in system_ids))
+        submit(second, "concede", "rewind-concession", {"confirm_concede": True})
+        left = observe(second)
+        self.assertEqual("spectator", left["packet"]["principal"])
+        self.assertNotIn("B", left["game"]["active_seats"])
+        self.assertEqual(403, self.client.get(base + "/rewind", headers=second).status_code)
+        options = self.client.get(base + "/rewind", headers=first).json()
+        self.assertEqual(["A"], [voter["seat"] for voter in options["voters"]])
+        target = next(row for row in options["targets"] if row["seat"] == "B" and row["action"] == "concede")
+        from server import game_rewinds
+
+        prepare_rewind = game_rewinds.prepare_rewind
+        replay_started, release_replay = Event(), Event()
+
+        def wait_before_replay(*args, **kwargs):
+            replay_started.set()
+            if not release_replay.wait(15):
+                raise AssertionError("The stream did not report that rewind was waiting")
+            return prepare_rewind(*args, **kwargs)
+
+        with (
+            patch.object(game_rewinds, "prepare_rewind", side_effect=wait_before_replay),
+            patch("quorune.record_rewind._apply_replay_commands", side_effect=AssertionError("Replayed a saved rewind point")) as replay_commands,
+        ):
+            try:
+                response = self.client.post(base + "/rewind", headers=first, json={
+                    "revision": options["revision"], "command": target["command"],
+                })
+                self.assertEqual(200, response.status_code, response.text)
+                self.assertEqual("applying", response.json()["proposal"]["status"])
+                self.assertTrue(replay_started.wait(10))
+                self.set_existing_cookie(COOKIE_NAME, tokens[1])
+                with self.client.websocket_connect(base + "/stream", headers={"origin": "http://testserver"}) as stream:
+                    self.assertEqual({"type": "rewind_waiting"}, stream.receive_json())
+                    release_replay.set()
+                    restored_stream = stream.receive_json()
+                self.client.cookies.clear()
+                self.assertEqual("projection", restored_stream["type"])
+                self.assertEqual("pilot:B", restored_stream["packet"]["principal"])
+                self.assertEqual(target["revision"], restored_stream["game"]["state_revision"])
+            finally:
+                release_replay.set()
+        replay_commands.assert_not_called()
+        with CardDatabase(self.settings.card_db) as database:
+            replayed = replay_record(self.settings.game_root / game_id, database, verify=True)
+        self.assertTrue(replayed["ok"], replayed)
+
+        deadline = time.monotonic() + 30
+        while True:
+            restored = observe(second)
+            status = restored["game"]["rewind"]["status"]
+            if status in {"complete", "failed"} or time.monotonic() >= deadline:
+                break
+            time.sleep(.05)
+        self.assertEqual("complete", status, restored["game"])
+        self.assertEqual("paused", restored["game"]["status"])
+        self.assertEqual("pilot:B", restored["packet"]["principal"])
+        self.assertIn("B", restored["game"]["active_seats"])
+        self.assertEqual(target["revision"], restored["packet"]["view_revision"])
+        self.assertEqual(response.json()["proposal"]["id"], restored["game"]["timeline_id"])
+        for view in (restored, observe(first)):
+            board = view["packet"]["state"]["players"]["B"]
+            self.assertEqual(1, board["in"])
+            self.assertEqual(battlefield, [card["id"] for card in board["bf"]])
+
     def test_ready_room_prepares_rules_off_loop_and_start_reuses_them(self):
         from quorune import session as session_module
 
@@ -4544,6 +5104,58 @@ class ServerApplicationTests(unittest.TestCase):
                 self.assertEqual(packet["view_revision"], game["state_revision"])
                 for other, player in packet["state"]["players"].items():
                     self.assertEqual(other == seat, "hand" in player)
+
+    def test_performance_profiles_capture_real_commands_and_require_global_access(self):
+        import time
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        base = f"/api/v1/games/{game_id}"
+        endpoint = "/api/v1/me/game-performance"
+        first, other = (self.auth(token) for token in tokens)
+        runtime = self.client.app.state.runtime
+        self.assertEqual(403, self.client.get(endpoint, headers=first).status_code)
+        guest = runtime.store.authenticate(tokens[0])["guest_id"]
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                       ("performance-reader", "Profile reader", '["match.performance"]'))
+            db.execute("INSERT INTO access_grants (guest_id,role_id) VALUES (?, ?)", (guest, "performance-reader"))
+        games = self.client.get(endpoint, headers=first)
+        self.assertEqual(200, games.status_code, games.text)
+        self.assertEqual("private, no-store", games.headers["Cache-Control"])
+        self.assertIn(game_id, [item["id"] for item in games.json()["games"]])
+        self.assertEqual(403, self.client.get(endpoint + "/" + game_id, headers=other).status_code)
+        self.assertEqual(404, self.client.get(endpoint + "/" + "1" * 32, headers=first).status_code)
+        packet = self.client.get(base + "/state?full=true", headers=first).json()["packet"]
+        decision = packet["decision"]
+        reply = self.client.post(base + "/commands", headers=first, json={
+            "protocol_version": "3.0", "game_id": game_id, "command_id": "profile-action-secret",
+            "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
+            "expected_view_revision": packet["view_revision"], "choices": {},
+        })
+        self.assertTrue(reply.json()["receipt"]["ok"], reply.text)
+        for _ in range(80):
+            response = self.client.get(endpoint + "/" + game_id, headers=first)
+            self.assertEqual(200, response.status_code, response.text)
+            captures = [event for event in response.json()["events"] if event["kind"] == "command"]
+            if captures:
+                break
+            time.sleep(.04)
+        self.assertEqual(1, len(captures), response.text)
+        event = captures[0]
+        self.assertEqual(reply.json()["receipt"]["state_revision"], event["revision"])
+        self.assertIn("Rules execution", {phase["name"] for phase in event["phases"]})
+        self.assertIn("Persistence", {phase["name"] for phase in event["phases"]})
+        phases = {phase["name"]: phase for phase in event["phases"]}
+        self.assertIn("Apply rules action", {span["name"] for span in phases["Rules execution"]["spans"]})
+        self.assertIn("Write game record", {span["name"] for span in phases["Persistence"]["spans"]})
+        self.assertGreaterEqual(phases["Rules execution"]["cpu_ms"], 0)
+        self.assertNotIn(decision["cap"], response.text)
+        self.assertNotIn("profile-action-secret", response.text)
+        older = self.client.get(endpoint + "/" + game_id, headers=first, params={"before": event["id"]})
+        self.assertTrue(all(row["id"] < event["id"] for row in older.json()["events"]))
+        with runtime.store._connection(write=True) as db:
+            db.execute("DELETE FROM access_grants WHERE role_id=?", ("performance-reader",))
+        self.assertEqual(403, self.client.get(endpoint, headers=first).status_code)
 
     def test_command_progress_shows_only_the_requesting_pilots_timing(self):
         game_id, tokens, _room = self.create_ready_game(player_count=2)
@@ -5450,6 +6062,13 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, accepted_a.status_code, accepted_a.text)
         self.assertTrue(accepted_a.json()["receipt"]["ok"])
         revision_after_a = accepted_a.json()["receipt"]["state_revision"]
+
+        # A second runtime must refuse the game until the live actor drains.
+        with TestClient(create_app(self.settings)) as competing:
+            unavailable = competing.get(
+                f"/api/v1/games/{game_id}/state?full=true", headers=self.auth(tokens[1]),
+            )
+            self.assertEqual(503, unavailable.status_code, unavailable.text)
 
         before_restart = self.client.get(
             f"/api/v1/games/{game_id}/state?full=true",

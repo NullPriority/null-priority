@@ -117,14 +117,25 @@ class StarfieldOfNyxAnimationTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_native_animation_witness_detects_fixed_base_stats(self):
+        from quorune.continuous_native import _lower
         from quorune.continuous_stat_operations import apply_stat_operation
 
-        def fixed_base(state, operation, context):
+        def fixed_operation(operation):
             if operation.op == "set_power_toughness_to_mana_value":
-                operation = ContinuousOperation("set_power_toughness", (1, 1))
-            return apply_stat_operation(state, operation, context)
+                return ContinuousOperation("set_power_toughness", (1, 1))
+            return operation
 
-        with patch("quorune.continuous_stat_operations.apply_stat_operation", new=fixed_base):
+        def fixed_base(state, operation, context):
+            return apply_stat_operation(state, fixed_operation(operation), context)
+
+        def fixed_native(effects, presorted=False):
+            mutated = tuple(replace(effect, operations=tuple(map(fixed_operation, effect.operations))) for effect in effects)
+            return _lower(mutated, presorted)
+
+        with (
+            patch("quorune.continuous_stat_operations.apply_stat_operation", new=fixed_base),
+            patch("quorune.continuous_native._lower", new=fixed_native),
+        ):
             with self.assertRaisesRegex(AssertionError, r"\(3, 3\) != \(1, 1\)"):
                 self.test_actual_threshold_counts_auras_and_animates_only_other_controlled_non_auras_with_their_mana_values()
 

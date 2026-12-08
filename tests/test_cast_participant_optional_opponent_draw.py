@@ -190,13 +190,13 @@ class CastParticipantOptionalOpponentDrawTests(InheritedNativeFixture, unittest.
     def test_wrong_caster_mutation_breaks_the_actual_choice_order(self):
         from quorune.semantic_choices import optional_draw
 
-        original = optional_draw._cast_opponents
+        original = optional_draw.native.optional_group_draw_order
 
-        def wrong_participant(query, participant):
-            if participant == "B":
-                return original(query, "A")
-            return original(query, participant)
+        def wrong_participant(version, effect, *order):
+            if effect.get("cast_participant") == "B":
+                effect = {**effect, "cast_participant": "A"}
+            return original(version, effect, *order)
 
-        with patch.object(optional_draw, "_cast_opponents", side_effect=wrong_participant):
+        with patch.object(optional_draw.native, "optional_group_draw_order", side_effect=wrong_participant):
             with self.assertRaisesRegex(AssertionError, "Only the next opponent"):
                 self.test_actual_choices_precede_draws_in_order_after_source_removal_and_spell_counter()

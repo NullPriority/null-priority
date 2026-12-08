@@ -108,7 +108,7 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     await host.getByRole("button", { name: "Open in window", exact: true }).click();
     const cardViewer = await cardViewerReady;
     await expect(cardViewer.getByTestId("card-inspector-expanded")).toBeVisible();
-    await expect(activity.getByRole("list", { name: "Recent activity" })).toHaveCount(0);
+    await expect(activity.getByRole("list", { name: "Recent activity" })).toBeVisible();
     await cardViewer.close();
 
     expect(await Promise.all([viewRevision(host), viewRevision(opponent)])).toEqual(revisions);

@@ -1,4 +1,5 @@
 import type { ChoiceForm, JsonValue } from "./generated/protocol";
+import { nativeReferenceSelectionIssues, type ReferenceSelectionIssue } from "./nativeBrowserRules.ts";
 
 export type ChoiceValues = Record<string, JsonValue>;
 export type ChoiceField = Record<string, JsonValue>;
@@ -643,40 +644,51 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
   } else if (control === "refs") {
     const selected = list(value).map(String);
     const count = selected.length;
-    if (field.allowed_cardinalities !== undefined) {
-      const cardinalities = list(field.allowed_cardinalities);
-      if (!Array.isArray(field.allowed_cardinalities)
-        || !cardinalities.every((size) => typeof size === "number" && Number.isInteger(size) && size >= 0)
-        || !cardinalities.includes(count)) {
-        errors.push(`${label} requires ${cardinalities.join(" or ")} selection(s).`);
-      }
-    }
-    if (field.distinct && new Set(selected).size !== count) {
-      errors.push(`${label} requires distinct selections.`);
-    }
-    if (field.minimum !== undefined && count < Number(field.minimum)) {
-      errors.push(`${label} requires at least ${field.minimum} selection(s).`);
-    }
-    if (field.maximum !== undefined && count > Number(field.maximum)) {
-      errors.push(`${label} allows at most ${field.maximum} selection(s).`);
-    }
+    const cardinalities = list(field.allowed_cardinalities);
+    const validCardinalities = Array.isArray(field.allowed_cardinalities)
+      && cardinalities.every((size) => typeof size === "number" && Number.isInteger(size) && size >= 0);
+    const allowedSizes = field.allowed_cardinalities === undefined
+      ? undefined : validCardinalities ? cardinalities.map(Number) : [];
+    const minimum = Number(field.minimum);
+    const maximum = Number(field.maximum);
     const legalValues = field.legal_refs === undefined
       ? list(field.options).map((option) => record(option).value)
       : list(field.legal_refs);
-    const legal = new Set(legalValues.map(stringValue));
-    if (selected.some((ref) => !legal.has(ref))) {
-      errors.push(`${label} contains a selection that is no longer available.`);
+    const legal = legalValues.map(stringValue);
+    const maximal = list(field.maximal_refs).map(String);
+    const subsets = list(field.subset_maxima).map(record).map((group) => ({
+      refs: list(group.refs).map(String), maximum: Number(group.maximum),
+    }));
+    let issues = nativeReferenceSelectionIssues(
+      selected, legal, maximal, Boolean(field.distinct), minimum, maximum, allowedSizes, subsets,
+    );
+    if (!issues) {
+      const legalRefs = new Set(legal);
+      const limits = subsets.map(({ refs, maximum }) => ({ refs: new Set(refs), maximum }));
+      const fitsSubsets = (refs: string[]) => limits.every((group) =>
+        refs.filter((ref) => group.refs.has(ref)).length <= group.maximum,
+      );
+      const checks: [boolean, ReferenceSelectionIssue][] = [
+        [allowedSizes !== undefined && !allowedSizes.includes(count), "cardinality"],
+        [Boolean(field.distinct) && new Set(selected).size !== count, "distinct"],
+        [count < minimum, "minimum"],
+        [count > maximum, "maximum"],
+        [selected.some((ref) => !legalRefs.has(ref)), "unavailable"],
+        [!fitsSubsets(selected), "subset"],
+        [maximal.some((ref) => !selected.includes(ref) && fitsSubsets([...selected, ref])), "maximal"],
+      ];
+      issues = checks.filter(([applies]) => applies).map(([, issue]) => issue);
     }
-    const subsetMaxima = list(field.subset_maxima).map(record);
-    const fitsSubsets = (values: string[]) => subsetMaxima.every((group) => {
-      const refs = new Set(list(group.refs).map(String));
-      return values.filter((ref) => refs.has(ref)).length <= Number(group.maximum);
-    });
-    if (!fitsSubsets(selected)) {
-      errors.push(`${label} exceeds an applicable selection limit.`);
-    }
-    if (list(field.maximal_refs).map(String).some((ref) => !selected.includes(ref) && fitsSubsets([...selected, ref]))) {
-      errors.push(`${label} must include another eligible permanent while a selection slot remains.`);
+    for (const issue of issues) {
+      switch (issue) {
+        case "cardinality": errors.push(`${label} requires ${cardinalities.join(" or ")} selection(s).`); break;
+        case "distinct": errors.push(`${label} requires distinct selections.`); break;
+        case "minimum": errors.push(`${label} requires at least ${field.minimum} selection(s).`); break;
+        case "maximum": errors.push(`${label} allows at most ${field.maximum} selection(s).`); break;
+        case "unavailable": errors.push(`${label} contains a selection that is no longer available.`); break;
+        case "subset": errors.push(`${label} exceeds an applicable selection limit.`); break;
+        case "maximal": errors.push(`${label} must include another eligible permanent while a selection slot remains.`); break;
+      }
     }
   } else if (control === "ordered_partition") {
     const partition = record(value);
@@ -916,16 +928,35 @@ export function targetGroups(field: ChoiceField, values: ChoiceValues): ChoiceFi
   return selectedTargetGroups(field, values);
 }
 
-export function castsWithNoXTargets(form: ChoiceForm, values: ChoiceValues): boolean {
+export function visibleTargetMaximum(group: ChoiceField): number {
+  const maximum = Number(group.max ?? 1);
+  return group.distinct === true && Array.isArray(group.legal_refs)
+    ? Math.min(maximum, new Set(group.legal_refs).size)
+    : maximum;
+}
+
+export function targetSelectionPrompt(group: ChoiceField): string {
+  const minimum = Number(group.min ?? 1);
+  const maximum = visibleTargetMaximum(group);
+  if (maximum < minimum) return "Not enough eligible targets";
+  if (maximum === 0) {
+    if (group.maximum_from === "x" && group.max === 0) return "Choose 0";
+    const categories = list(group.categories);
+    return categories.length === 1 && categories[0] === "spell" ? "No eligible spells on the stack" : "No eligible targets";
+  }
+  if (minimum === 0) return `Choose up to ${maximum}`;
+  return `Choose ${minimum === maximum ? maximum : `${minimum}–${maximum}`}`;
+}
+
+export function castsWithNoTargets(form: ChoiceForm, values: ChoiceValues): boolean {
   const groups = activeFields(form, values).filter((field) => field.control === "targets").flatMap((field) => {
     const selected = record(values[stringValue(field.name)]);
     return targetGroups(field, values).map((group) => ({
       optional: group.min === 0,
-      usesX: group.maximum_from === "x",
       count: list(selected[stringValue(group.id ?? "target")]).length,
     }));
   });
-  return groups.some((group) => group.usesX) && groups.every((group) => group.optional && group.count === 0);
+  return groups.length > 0 && groups.every((group) => group.optional && group.count === 0);
 }
 
 export function targetGroupModes(field: ChoiceField): Map<string, string> {

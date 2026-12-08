@@ -622,6 +622,13 @@ def _apply_sacrifice_if_present(
             raise GameRuleError(str(exc)) from exc
         if effect.get('card') != identity.object_ref or effect.get('current_controller_sacrifices') is not True:
             raise GameRuleError('Identity-bound sacrifice requires its exact reference and controller mode')
+        from ..semantic_runtime.triggered_token_movement import denies_triggered_token_move, protected_move_cause_from_effect
+
+        blocker = host.state.cards.get(identity.object_id)
+        if blocker is not None and blocker.logical_object_id == identity.logical_object_id:
+            cause = protected_move_cause_from_effect(host, effect, blocker.controller)
+            if denies_triggered_token_move(host, blocker, "graveyard", ZoneTransitionKind.SACRIFICE, cause):
+                return None
         selections = effect.get("_replacement_selections", ()) if effect.get("sacrifice_replacement_resume") is True else ()
         return resolve_ring_blocker_sacrifice(
             host, blocker=identity, reason=reason, replacement_selections=selections,
@@ -635,12 +642,23 @@ def _apply_sacrifice_if_present(
         )
     except GameRuleError:
         return None
-    host.move_card(
+    from ..semantic_runtime.triggered_token_movement import denies_triggered_token_move, protected_move_cause_from_effect
+
+    cause = protected_move_cause_from_effect(host, effect, actor)
+    if denies_triggered_token_move(host, card, "graveyard", ZoneTransitionKind.SACRIFICE, cause):
+        return None
+    move = host.move_card
+    if cause is not None:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        move = ZoneTransitionOwner(host).move_card
+    move(
         card.object_id,
         "graveyard",
         reason=reason,
         semantic_events=True,
         transition_kind=ZoneTransitionKind.SACRIFICE,
+        **({"triggered_movement_cause": cause} if cause is not None else {}),
     )
     return card.ref
 
@@ -954,7 +972,7 @@ def _apply_grant_ability_fragment(
     reason: str,
 ) -> Any:
     from ..ability_fragments import (
-        GrantedActivatedAbilitySpec,
+        GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec,
         ability_fragment_from_dict,
         ability_fragment_to_dict,
         canonical_ability_fragments,
@@ -970,6 +988,10 @@ def _apply_grant_ability_fragment(
             if body["source"] is None:
                 return None
             source = host._resolve_object(actor, body["source"], zones={"battlefield"})
+            if isinstance(fragment, GrantedTriggeredAbilitySpec):
+                from ..rules.saga_chapter_grants import require_saga_combat_loss_grant
+
+                require_saga_combat_loss_grant(host, effect, source, fragment, actor)
         else:
             # Existing recorded games contain the unversioned reviewed opcode.
             source = host._resolve_object(
@@ -994,8 +1016,9 @@ def _apply_grant_ability_fragment(
     host._log(
         actor,
         "ability.fragment.gained",
-        (f"{source.printed_name} gained an activated ability."
-         if "schema_version" in effect else f"{source.ref} gained a typed activated ability."),
+        (f"{source.printed_name} gained a triggered ability." if isinstance(fragment, GrantedTriggeredAbilitySpec)
+         else f"{source.printed_name} gained an activated ability." if "schema_version" in effect
+         else f"{source.ref} gained a typed activated ability."),
         {
             "source": source.ref,
             "ability_id": fragment.ability_id,
@@ -1135,25 +1158,3 @@ HANDLERS = {
     'return_transformed': _apply_return_transformed,
     'sacrifice_if_present': _apply_sacrifice_if_present,
 }
-
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )

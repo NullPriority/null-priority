@@ -5,9 +5,9 @@ from typing import Any, Mapping
 
 from .loop_bounce_recast import public_bounce_recast, verify_bounce_recast
 from .loop_bounce_recast_closure import certify_bounce_recast
-from .loop_observed_record import ObservedLoopRecord, apply_observed_projection, commit_observed_projection
+from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
-from .loop_shortcut import _BounceCycle, _CYCLE_JOURNAL_FIELDS, _replay_observed_priority_cycle
+from .loop_shortcut import _BounceCycle, _CYCLE_JOURNAL_FIELDS
 from .rules.evidence import _capability_validation_snapshot
 from .shortcut_priority import observed_stack_targets
 
@@ -94,19 +94,16 @@ def _apply_bounce_recast_record(session, record, holds, *, expected=None) -> boo
         observed = result
         return True
 
-    def native_repeat():
-        return _replay_observed_priority_cycle(
-            session, record.steps, holds, consented=frozenset(seats), verify=verify, allow_candidate_growth=True,
-            allow_automatic_passes=True,
-        )
-
     def project_middle(before):
         return (
             observed is not None and certify_bounce_recast(session.engine, seat, observed, mode[0])
             and _project_recasts(session, before, seat, observed, record.repeats - 2, holds)
         )
 
-    return apply_observed_projection(session, native_repeat, project_middle, pin_deck_bindings=True)
+    return apply_observed_priority_projection(
+        session, record.steps, holds, project_middle, consented=seats, verify=verify,
+        allow_candidate_growth=True, allow_automatic_passes=True, pin_deck_bindings=True,
+    )
 
 
 def execute_with_compact_bounce_recast_record(session, proposal, holds) -> bool:

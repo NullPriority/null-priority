@@ -1,46 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, request, type FollowedDeck, type PublicDeckDetailResponse, type PublicDeckSnapshot, type SavedDeck } from "./api";
-import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
-import type { ArtworkFrameSpec } from "./artwork-frame";
+import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
-import { savedDeckPath } from "./lobbyRoutes";
+import { deckFormatLabel } from "./DeckWorkspace";
 import "./deck-discovery.css";
-
-type PublicArtworkFace = { name: string; image_url: string; card?: ArtworkFace; frame?: ArtworkFrameSpec };
 
 const publicationLabels = { curated: "Curated list", challenge: "Challenge list" };
 const revisionDateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
 });
 
-function PublicDeckArtwork({ deckId }: { deckId: string }) {
-  const [faces, setFaces] = useState<PublicArtworkFace[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void request<{ faces: PublicArtworkFace[] }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/artwork",
-      { signal: controller.signal }).then((result) => {
-      if (!controller.signal.aborted) setFaces(result.faces);
-    }).catch(() => {
-      if (!controller.signal.aborted) setFaces([]);
-    });
-    return () => controller.abort();
-  }, [deckId]);
-
-  return faces.length > 0 && <details className="deck-discovery-artwork">
+function PublicDeckArtwork({ faces, cache }: { faces: SharedArtworkFace[]; cache: DeckArtworkCache }) {
+  const [open, setOpen] = useState(false);
+  if (!faces.length) return null;
+  return <details className="deck-discovery-artwork" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>Shared artwork ({faces.length})</summary>
-    <div className="deck-discovery-artwork-grid">
+    {open && <div className="deck-discovery-artwork-grid">
       {faces.map((face) => <figure key={face.image_url}>
-        {face.card
-          ? <ArtworkCardFace face={face.card} src={face.image_url} frameSpec={face.frame}
-            onError={() => setFaces((current) => current.filter((row) => row.image_url !== face.image_url))} />
-          : <img src={face.image_url} alt={face.name + " artwork"} loading="lazy"
-            onError={() => setFaces((current) => current.filter((row) => row.image_url !== face.image_url))} />}
+        <DeckCardArtwork source={face} cache={cache} label={face.name} lazy />
         <figcaption>{face.name}</figcaption>
       </figure>)}
-    </div>
+    </div>}
   </details>;
 }
 
@@ -56,7 +39,9 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
   const [notice, setNotice] = useState("");
   const [revisionId, setRevisionId] = useState("");
   const [historical, setHistorical] = useState<PublicDeckSnapshot>();
+  const [shared, setShared] = useState<{ deckId: string; faces: SharedArtworkFace[] }>();
   const pending = useRef(false);
+  const artworkCache = useDeckArtworkCache();
   const deck = detail?.deck;
   const available = detail?.deck ? detail : undefined;
   const following = detail?.following ?? false;
@@ -67,6 +52,8 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     : undefined;
   const display = historicalPath ? historical?.deck.id === revisionId ? historical : undefined : available;
   const selected = display?.deck;
+  const artworkDeckId = historicalPath ? undefined : selected?.id;
+  const sharedFaces = artworkDeckId === shared?.deckId ? shared?.faces : undefined;
   const entries = useMemo(() => selected?.entries.map((entry) => ({ ...entry, tags: [] })) ?? [], [selected]);
   const details = display?.card_details ?? {};
   const date = selected?.saved_at ? new Date(selected.saved_at) : undefined;
@@ -98,6 +85,18 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     });
     return () => controller.abort();
   }, [historicalPath]);
+
+  useEffect(() => {
+    if (!artworkDeckId) return;
+    const controller = new AbortController();
+    void request<{ faces: SharedArtworkFace[] }>("/api/v1/public/decks/" + encodeURIComponent(artworkDeckId) + "/artwork",
+      { signal: controller.signal }).then(({ faces }) => {
+      if (!controller.signal.aborted) setShared({ deckId: artworkDeckId, faces });
+    }).catch(() => {
+      if (!controller.signal.aborted) setShared({ deckId: artworkDeckId, faces: [] });
+    });
+    return () => controller.abort();
+  }, [artworkDeckId]);
 
   async function addCopy() {
     if (pending.current || !selected) return;
@@ -209,7 +208,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
       <div className="deck-workspace-heading">
         <div>
           <h2 id="public-deck-title">{selected?.name ?? deck?.name ?? "Public deck"}</h2>
-          {deck && <span className="deck-workspace-revision">Public deck · Read-only</span>}
+          {deck && <span className="deck-workspace-revision">{deckFormatLabel(selected?.format ?? deck.format)} · Public deck · Read-only</span>}
         </div>
         <a className="deck-workspace-library-link" href="#/decks/discover">Back to Discover</a>
       </div>
@@ -227,10 +226,9 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
           aria-describedby="public-deck-copy-help" onClick={() => void addCopy()}>
           {busy === "copy" ? "Adding deck…" : "Add to Saved decks"}
         </button>}
-        {available?.is_owner && deck && <a className="deck-workspace-library-link" href={savedDeckPath(deck.id)}>Edit my deck</a>}
         {(canSave || following) && <button type="button" className="secondary-button" disabled={busy !== undefined}
           onClick={() => void updateFollow()}>{following ? "Unfollow" : "Follow"}</button>}
-        {following && lineageId && deck && !historicalPath && <button type="button" className="secondary-button"
+        {following && lineageId && deck && (!deck.format || deck.format === "commander") && !historicalPath && <button type="button" className="secondary-button"
           disabled={busy !== undefined} onClick={() => void playFollowed()}>
           {busy === "play" ? "Opening table…" : "Play followed deck"}
         </button>}
@@ -272,14 +270,15 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
         {selected.publication.note && <p className="deck-public-creator-note">{selected.publication.note}</p>}
       </section>}
       <div className="deck-workspace-content" data-overview={entries.length > 0}>
-        <DeckEditor key={selected.id} entries={entries} cardRefs={{}} cardDetails={details} browseControls />
+        <DeckEditor key={selected.id} entries={entries} cardRefs={{}} cardDetails={details} sharedArtwork={sharedFaces}
+          sharedArtworkCache={artworkCache} artworkPending={Boolean(artworkDeckId && !sharedFaces)} browseControls />
         {entries.length > 0 && <DeckWorkspaceOverview entries={entries} details={details} />}
       </div>
       {selected.primer && <details className="deck-primer-panel" open>
         <summary>Deck primer</summary>
         <DeckPrimerReader markdown={selected.primer} />
       </details>}
-      {!historicalPath && <PublicDeckArtwork key={selected.id} deckId={selected.id} />}
+      {sharedFaces && <PublicDeckArtwork key={selected.id} faces={sharedFaces} cache={artworkCache} />}
     </>}
   </section>;
 }

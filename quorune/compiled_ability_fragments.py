@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import MethodType
 from typing import Any, Protocol
 
 from .ability_fragments import (
@@ -8,7 +9,8 @@ from .ability_fragments import (
     StaticComponentScopeSpec,
     StaticComponentSpec,
     StaticAbilityFragment,
-    ability_fragment_to_dict,
+    _compiled_fragment_wire_hint,
+    canonical_ability_fragment_dicts,
     canonical_ability_fragments,
 )
 from .enchant_spec import (
@@ -18,8 +20,23 @@ from .enchant_spec import (
     TypedEnchantSpec,
 )
 from .card_programs.admission import program_has_complete_card_program_admission
+from .characteristic_read_frames import _ORACLE_SCOPE_READERS, read_oracle_program_candidates
+from .native_rules import native
 from .off_battlefield_creatures import OFF_BATTLEFIELD_SELF_CREATURE_HANDLER
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
+from .semantics import SemanticProgram, SemanticRegistry, _STANDARD_ORACLE_READ
+
+
+_STANDARD_ORACLE_READ_CODE = _STANDARD_ORACLE_READ.__code__
+_STANDARD_NATIVE_ORACLE_SELECT = getattr(native, "select_oracle_programs", None)
+_STANDARD_NATIVE_STATIC_MERGE = getattr(native, "merge_compiled_fragment_programs", None)
+_NATIVE_STATIC_ORACLE_MERGE = getattr(native, "merge_current_static_oracle_programs", None)
+_STATIC_ORACLE_READER = (
+    SemanticRegistry, MethodType, _STANDARD_ORACLE_READ, _STANDARD_ORACLE_READ_CODE,
+    native, _STANDARD_NATIVE_ORACLE_SELECT,
+    (read_oracle_program_candidates, read_oracle_program_candidates.__code__, _ORACLE_SCOPE_READERS),
+    SemanticProgram,
+)
 
 
 class CompiledAbilityFragmentHost(Protocol):
@@ -30,7 +47,7 @@ class CompiledAbilityFragmentHost(Protocol):
     def semantic_program_is_current_trusted(self, program: Any) -> bool: ...
 
 
-def _custom_fragments(card: Any) -> tuple[StaticAbilityFragment, ...]:
+def _custom_fragments(card: Any) -> list[Any] | tuple[Any, ...]:
     characteristics = dict(
         card.annotations.get("object_characteristics")
         or card.annotations.get("token_characteristics")
@@ -42,7 +59,7 @@ def _custom_fragments(card: Any) -> tuple[StaticAbilityFragment, ...]:
         raise AbilityFragmentError(
             "Custom ability_fragments must be an array"
         )
-    return canonical_ability_fragments(raw)
+    return raw
 
 
 def _face_id(record: Any, card: Any, face_name: str | None) -> str:
@@ -62,7 +79,62 @@ def compiled_static_ability_fragments(
     face_name: str | None = None,
     record: Any = None,
 ) -> tuple[StaticAbilityFragment, ...]:
-    """Return trusted, face-pinned executable static ability fragments.
+    """Return canonically ordered, trusted static fragments for the selected face."""
+    return canonical_ability_fragments(_collect_static_fragments(host, card, face_name=face_name, record=record))
+
+
+def _merge_current_static_programs(
+    semantics, oracle_id, card, programs_by_key, handler_zones, ability_zones, arrival_event,
+):
+    read = semantics.programs_for_oracle
+    # Borrow the stock Oracle candidates without changing overridden reader
+    # calls or bypassing the standard Oracle matcher for live program fields.
+    borrowed = (
+        type(semantics) is SemanticRegistry and native is not None
+        and type(read) is MethodType and read.__self__ is semantics
+        and read.__func__ is _STANDARD_ORACLE_READ
+        and read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE
+        and read.__func__.__globals__.get("_native") is native
+        and native.select_oracle_programs is _STANDARD_NATIVE_ORACLE_SELECT
+    )
+    candidates = semantics._oracle_candidates(oracle_id) if borrowed else read(oracle_id)
+    if (type(candidates) is tuple or type(candidates) is list) and not candidates:
+        return
+    if native is None:
+        raise RuntimeError("Build the native rules extension to select compiled ability fragments")
+    native.merge_compiled_fragment_programs(
+        candidates, programs_by_key, card, handler_zones, ability_zones,
+        CURRENT_ABILITY_FRAGMENT_COVERAGE, arrival_event,
+        oracle_id if borrowed else None,
+    )
+
+
+def _fragment_program_scopes(card):
+    from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
+    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
+    from .zone_transition_model import PUBLIC_ZONES
+
+    handler_zones, ability_zones = native.compiled_fragment_scopes(
+        card, PUBLIC_ZONES, PUBLIC_DISCARD_DESTINATION_SCOPE,
+    )
+    return handler_zones, ability_zones, CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAVEYARD_SOURCE_ARRIVAL_EVENT
+
+
+def stock_static_catalog_is_empty(semantics, card, oracle_id):
+    """Prove there are no relevant compiled programs for this plain source."""
+    return native.stock_static_catalog_is_empty(
+        semantics, oracle_id, card, *_fragment_program_scopes(card), _STATIC_ORACLE_READER,
+    )
+
+
+def _collect_static_fragments(
+    host: CompiledAbilityFragmentHost,
+    card: Any,
+    *,
+    face_name: str | None,
+    record: Any,
+) -> list[Any] | tuple[Any, ...]:
+    """Collect trusted, face-pinned executable static ability fragments.
 
     Oracle grammar is compiled before game execution. Runtime consumers only
     lower exact handler descriptors already pinned into SemanticPrograms.
@@ -81,7 +153,7 @@ def compiled_static_ability_fragments(
     doors = current_shared_type_doors(card)
     fragments: list[StaticAbilityFragment] = []
     semantics = host.semantics
-    programs_by_key = {}
+    programs_by_key = None
     if getattr(semantics, "runtime_handler_compatibility_enabled", True):
         programs_by_key = {
             program.key: program
@@ -102,26 +174,28 @@ def compiled_static_ability_fragments(
                 if program.handlers
             }
         )
-    from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
-    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
-    from .zone_transition_model import PUBLIC_ZONES
+    handler_zones, ability_zones, coverage, arrival_event = _fragment_program_scopes(card)
+    oracle_id = record.oracle_id
 
-    handler_zones = {"battlefield", "all"}
-    ability_zones = set(handler_zones)
-    if card.zone in {"graveyard", "stack"}:
-        ability_zones.add(card.zone)
-    if card.zone in PUBLIC_ZONES and not card.face_down:
-        ability_zones.add(PUBLIC_DISCARD_DESTINATION_SCOPE)
-    for program in semantics.programs_for_oracle(record.oracle_id):
-        # Copies retain this printed ability through the arrival that precedes token cleanup.
-        copiable_arrival = (card.zone in {"battlefield", "stack"} and program.active_zone == "graveyard"
-                            and program.event == GRAVEYARD_SOURCE_ARRIVAL_EVENT)
-        if (
-            (program.active_zone in handler_zones and program.handlers)
-            or ((program.active_zone in ability_zones or copiable_arrival)
-                and CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage)
-        ):
-            programs_by_key[program.key] = program
+    if (
+        _NATIVE_STATIC_ORACLE_MERGE is not None
+        and native is _STATIC_ORACLE_READER[4]
+        and getattr(native, "merge_compiled_fragment_programs", None) is _STANDARD_NATIVE_STATIC_MERGE
+    ):
+        programs_by_key = _NATIVE_STATIC_ORACLE_MERGE(
+            semantics, oracle_id, card, handler_zones, ability_zones,
+            coverage, arrival_event,
+            _STATIC_ORACLE_READER, programs_by_key,
+        )
+    else:
+        if programs_by_key is None:
+            programs_by_key = {}
+        _merge_current_static_programs(
+            semantics, oracle_id, card, programs_by_key, handler_zones, ability_zones,
+            arrival_event,
+        )
+    if not programs_by_key:
+        return fragments
     for program in (
         programs_by_key[key] for key in sorted(programs_by_key)
     ):
@@ -156,7 +230,7 @@ def compiled_static_ability_fragments(
                 "Static component scope parent disagrees with its program"
             )
         fragments.extend(descriptor_fragments)
-    return canonical_ability_fragments(fragments)
+    return fragments
 
 
 def compiled_enchant_spec(
@@ -220,23 +294,26 @@ def compiled_ability_fragment_dicts(
     face_name: str | None = None,
     error_type: type[Exception] | None = None,
     record: Any = None,
-) -> list[dict[str, Any]]:
+    _keyword_hint: bool = False,
+) -> list[dict[str, Any]] | tuple[list[dict[str, Any]], bool]:
     """Serialize the exact trusted fragments for characteristic evaluation."""
 
     try:
-        return [
-            ability_fragment_to_dict(fragment)
-            for fragment in compiled_static_ability_fragments(
-                host,
-                card,
-                face_name=face_name,
-                record=record,
-            )
-        ]
+        fragments = _collect_static_fragments(host, card, face_name=face_name, record=record)
+        if not _keyword_hint:
+            return canonical_ability_fragment_dicts(fragments)
+        if (record is not None and canonical_ability_fragment_dicts is _STOCK_FRAGMENT_WIRE
+                and canonical_ability_fragment_dicts.__code__ is _STOCK_FRAGMENT_WIRE_CODE):
+            return _compiled_fragment_wire_hint(fragments)
+        return canonical_ability_fragment_dicts(fragments), False
     except AbilityFragmentError as exc:
         if error_type is None:
             raise
         raise error_type(str(exc)) from exc
+
+
+_STOCK_FRAGMENT_WIRE = canonical_ability_fragment_dicts
+_STOCK_FRAGMENT_WIRE_CODE = canonical_ability_fragment_dicts.__code__
 
 
 __all__ = [

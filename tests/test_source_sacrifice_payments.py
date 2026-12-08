@@ -52,12 +52,15 @@ class SourceSacrificePaymentOwnerTests(unittest.TestCase):
 
     def test_source_control_filter_omission_is_killed(self):
         from unittest.mock import patch
-        import quorune.semantic_choices.fixed_effect_payment as owner
-        original=owner._source_sacrifice_payment_row
-        def omit_control(spec,actor,query):
-            row=query.object(spec.source_ref,zones=('battlefield',)) if spec.source_ref else None
-            return row if row is not None and not row.phased_out else None
-        with patch.object(owner,'_source_sacrifice_payment_row',side_effect=omit_control):
+        original = SnapshotSemanticChoiceQuery.object
+
+        def assume_control(query, ref, *, zones=None):
+            row = original(query, ref, zones=zones)
+            if row is not None and ref == 'SOURCE':
+                return replace(row, controller='A')
+            return row
+
+        with patch.object(SnapshotSemanticChoiceQuery, 'object', assume_control):
             result=unittest.TestResult()
             SourceSacrificePaymentOwnerTests('test_only_the_controlled_original_source_can_pay_and_stale_choices_reject').run(result)
         self.assertFalse(result.errors,result.errors);self.assertTrue(result.failures)

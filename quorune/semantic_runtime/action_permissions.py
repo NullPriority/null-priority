@@ -1,5 +1,4 @@
 from __future__ import annotations
-from ..entry_copy import copiable_oracle_id
 
 """Typed controller-wide permissions discovered from active CardPrograms."""
 
@@ -11,7 +10,6 @@ from math import ceil
 from typing import Any, Mapping, Protocol, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..card_program_faces import program_matches_face
 from ..carddb import CardDatabase
 from ..characteristic_read_frames import characteristic_read_method
 from ..continuous_conditions import (
@@ -30,7 +28,7 @@ from .component_registry import (
     exact_fields,
 )
 from .context import SemanticNodeError
-from .current_ability_components import program_has_current_ability_fragments
+from .current_ability_components import battlefield_program_sources, program_is_current_on_source
 from ..opening_reveal_model import OpeningRevealSpec,OPENING_REVEAL_CAPABILITY,OPENING_REVEAL_HANDLER
 
 
@@ -660,8 +658,12 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
         for permission, (handler_id, capability, rules) in EQUIP_ACTION_PERMISSION_HANDLERS.items()
         if capabilities.capability(capability) is not None
     )
+    from ..rules.temur_sultai_faction import LAND_HANDLER as FACTION_LAND_HANDLER,LAND_CAP as FACTION_LAND_CAP
     registry = ActionPermissionRegistry(
         (
+            StaticActionPermissionHandler(handler_id=FACTION_LAND_HANDLER,
+                permission=ActionPermissionKind.LAND_PLAY_FROM_OWN_GRAVEYARD,
+                rule_references=("116.2a","305.2","305.2a"),capability_dependencies=(FACTION_LAND_CAP,)),
             LibrarySearchRuleHandler(),
             LibrarySearchRuleHandler(handler_id=SEARCH_CONTROL_HANDLER,
                 family="permission.action.library-search-control",
@@ -753,38 +755,9 @@ def controller_action_permissions(
         return ()
     registry = default_action_permission_registry()
     permissions: list[StaticActionPermission] = []
-    for source in host._semantic_event_sources(zones={"battlefield"}):
-        if (
-            source.zone != "battlefield"
-            or source.phased_out
-        ):
-            continue
-        oracle_id = copiable_oracle_id(source)
-        if oracle_id.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
-            continue
-        programs = host.semantics.runtime_handler_programs_for_oracle(
-            oracle_id,
-            active_zone="battlefield",
-            event=ACTION_PERMISSION_EVENT,
-        )
-        if not programs:
-            host.card_db.require_oracle_id(oracle_id)
-            continue
-        record = host.card_record(source)
-        if record is None:
-            continue
+    for source, record, programs, _ in battlefield_program_sources(host, ACTION_PERMISSION_EVENT):
         for program in programs:
-            if (
-                not host.semantic_program_is_current_trusted(program)
-                or not program_matches_face(record, program, source)
-                or (
-                    CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-                    and not program_has_current_ability_fragments(
-                        program,
-                        host._effective_card_data(source),
-                    )
-                )
-            ):
+            if not program_is_current_on_source(host, source, record, program):
                 continue
             context = ActionPermissionSourceContext(
                 source_ref=source.ref,
@@ -794,6 +767,9 @@ def controller_action_permissions(
                 active_seats=tuple(host.active_seats),
             )
             for descriptor in program.handlers:
+                from ..rules.temur_sultai_faction import LAND_HANDLER as FACTION_LAND_HANDLER,land_is_live
+                if descriptor.get("handler_id")==FACTION_LAND_HANDLER and not land_is_live(source,descriptor):
+                    continue
                 if registry.describe(
                     str(descriptor.get("handler_id") or "")
                 ) is not None:

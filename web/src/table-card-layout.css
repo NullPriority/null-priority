@@ -176,11 +176,6 @@
 .game-shell .activity-panel { display: block; min-height: 0; }
 .game-shell .activity-panel > header { flex-wrap: wrap; gap: .15rem .4rem; }
 .game-shell .activity-panel ol { max-height: clamp(50px, 18dvh, 190px); overflow: auto; overscroll-behavior: contain; }
-.game-shell .has-active-stack .table-sidebar > .activity-panel { max-height: 18%; flex: 0 1 auto; }
-.game-shell .has-active-stack .table-sidebar .stack-panel:has(.stack-row) {
-  flex: 1 1 13rem;
-  min-height: min(10.5rem, 52%);
-}
 .game-shell .has-active-stack .stack-items { overflow-y: auto; overscroll-behavior: contain; }
 .plus-counters {
   position: absolute; z-index: 1; inset: .12rem .1rem auto auto;

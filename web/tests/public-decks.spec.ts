@@ -65,6 +65,10 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await workspace.getByRole("button", { name: "Add " + commander + " to Commander", exact: true }).click();
     const original = await saveDraft(owner, workspace);
     expect(original.public).toBe(true);
+    await owner.goto("/#/decks/" + original.id);
+    await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue(publicName);
+    await expect(workspace.getByLabel("Deck name", { exact: true })).toBeEnabled();
+    await expect(owner.getByText("Public deck · Read-only", { exact: true })).toHaveCount(0);
 
     await join(viewer, "Discovery deck recipient");
     const releaseSearch = Promise.withResolvers<void>();
@@ -90,7 +94,15 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     const detail = viewer.getByRole("region", { name: publicName, exact: true });
     const visual = detail.getByRole("region", { name: "Visual deck editor" });
     await expect(visual.getByRole("list", { name: "Deck entries" })).toContainText(commander);
-    await expect(detail.getByText("Public deck · Read-only", { exact: true })).toBeVisible();
+    await expect(detail.getByText("Commander · Public deck · Read-only", { exact: true })).toBeVisible();
+    await expect(viewer).toHaveURL(owner.url());
+    const unauthorizedStatus = await viewer.evaluate(async (id) => {
+      const response = await fetch("/api/v1/me/decks/" + id + "?workspace=true", {
+        headers: { "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "" },
+      });
+      return response.status;
+    }, original.id);
+    expect(unauthorizedStatus).toBe(404);
     await expect(visual.getByLabel("Quantity", { exact: true })).toHaveCount(0);
     const copyResponse = viewer.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith("/" + original.id + "/copy"));
     await detail.getByRole("button", { name: "Add to Saved decks", exact: true }).click();
@@ -99,7 +111,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     const copy = (await response.json()).deck;
     expect(copy.id).not.toBe(original.id);
     expect(copy).toMatchObject({ public: false, draft: { revision: 1, previous_id: null } });
-    await expect(viewer).toHaveURL(new RegExp("/decks/owned/" + copy.id + "$"));
+    await expect(viewer).toHaveURL(new RegExp("/decks/" + copy.id + "$"));
     const copyWorkspace = viewer.getByRole("region", { name: "Deck workspace", exact: true });
     const copyVisibility = copyWorkspace.getByRole("checkbox", { name: "List in Public decks" });
     await expect(copyVisibility).toBeEnabled();
@@ -156,7 +168,8 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     const original = await saveDraft(owner, workspace);
 
     await owner.goto("/#/decks/" + original.id);
-    const ownDetail = owner.getByRole("region", { name: initialName, exact: true });
+    const ownDetail = owner.getByRole("region", { name: "Deck workspace", exact: true });
+    await expect(name).toHaveValue(initialName);
     await expect(ownDetail.getByText("0 followers · 0 unique viewers", { exact: true })).toBeVisible();
     await expect(ownDetail.getByRole("button", { name: "Follow", exact: true })).toHaveCount(0);
     await expect(ownDetail.getByRole("button", { name: "Add to Saved decks", exact: true })).toHaveCount(0);
@@ -265,7 +278,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     const visibility = workspace.getByLabel("List in Public decks", { exact: true });
     await title.fill(firstTitle);
     await visibility.uncheck();
-    await workspace.getByRole("combobox", { name: "Public deck type", exact: true }).selectOption({ label: "Challenge list" });
+    await workspace.getByRole("combobox", { name: "Discover label", exact: true }).selectOption({ label: "Challenge list" });
     await workspace.getByLabel("Creator note").fill(note);
     await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
     await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
@@ -337,7 +350,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     await expect(imported.getByText("100 cards to import", { exact: true })).toBeVisible();
     await imported.getByRole("button", { name: "Replace draft contents", exact: true }).click();
     await expect(imported.getByLabel("Deck name", { exact: true })).toHaveValue(firstTitle);
-    await expect(imported.getByRole("combobox", { name: "Public deck type", exact: true })).toHaveValue("");
+    await expect(imported.getByRole("combobox", { name: "Discover label", exact: true })).toHaveValue("");
   } finally {
     await viewerContext.close();
   }

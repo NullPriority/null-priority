@@ -99,7 +99,8 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
       ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
       : activityRowSummary(describeEvent(event), tableSeat(event.actor) || undefined);
     return <ActivityEventText text={text} cards={event.private ? undefined : event.cards}
-      visibleCards={fullScreen || event.private ? undefined : byName} onInspect={onInspect} />;
+      visibleCards={fullScreen || event.private ? undefined : byName} onInspect={onInspect}
+      previewOnHover={fullScreen && !event.private} />;
   }
   const filterControl = <button type="button" className="link-button" aria-expanded={filtersOpen}
     aria-controls={filtersId} onClick={() => setFiltersOpen((open) => !open)}>Filters</button>;

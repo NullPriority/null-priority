@@ -52,7 +52,7 @@ from ...convoke import (
 from ...evoke import EVOKE_PAYMENT_FIELD, evoke_payment_marker, validate_evoke_payment_marker
 from ...hand_exile_evoke_model import HandExileEvokeSpec
 from ...util import stable_json
-from ...object_query import object_matches_query, object_query_result
+from ...object_query import count_characteristic_matches, object_query_result, standard_object_matchers_active
 from ...printed_mana_cost_model import cast_snow_payment_kwargs
 from ..action_proposals import CastCostOption
 from ..next_spell_payment import with_next_spell_payments
@@ -224,7 +224,12 @@ def _with_kicker_cost(
         for value in optional_costs
     ):
         return None
-    optional_costs.append(kicker.cast_cost_option())
+    from ...paired_kicker import PairedManaKickerSpec
+
+    if isinstance(kicker, PairedManaKickerSpec):
+        optional_costs.extend(kicker.cast_cost_options())
+    else:
+        optional_costs.append(kicker.cast_cost_option())
     result["optional_costs"] = optional_costs
     return result
 
@@ -590,21 +595,24 @@ def _apply_affinity(
         )
     except (CastingPaymentKeywordError, KeyError, TypeError) as exc:
         raise ValueError("Typed Affinity payment is malformed") from exc
-    count = 0
-    for object_id in host.state.players[seat].zones["battlefield"]:
-        card = host.state.cards[object_id]
-        if card.controller != seat or card.phased_out:
-            continue
-        effective = host._effective_card_data(card)
-        row = object_query_result(
-            card,
-            effective,
-            type_parts=host._type_parts(str(effective.get("type_line") or "")),
-            known_to_actor=True,
-            attached_to_ref=None,
-        )
-        if any(object_matches_query(row, query) for query in spec.queries_any):
-            count += 1
+    def controlled_permanents():
+        for object_id in host.state.players[seat].zones["battlefield"]:
+            card = host.state.cards[object_id]
+            if card.controller == seat and not card.phased_out:
+                yield card
+
+    def rows():
+        for card in controlled_permanents():
+            effective = host._effective_card_data(card)
+            yield object_query_result(
+                card, effective, type_parts=host._type_parts(str(effective.get("type_line") or "")),
+                known_to_actor=True, attached_to_ref=None,
+            )
+
+    if spec.quality == "tokens" and standard_object_matchers_active():
+        count = sum(bool(card.is_token) for card in controlled_permanents())
+    else:
+        count = count_characteristic_matches(rows(), spec.queries_any)
     option["requirements"]["GENERIC"] = max(
         0, int(option["requirements"]["GENERIC"]) - count
     )
@@ -876,12 +884,12 @@ def _find_improvise_plan(
         ):
             best = (reduced, list(selected))
             return
-        if index >= len(candidates):
-            return
-        search(index + 1, selected)
-        selected.append(candidates[index])
-        search(index + 1, selected)
-        selected.pop()
+        # Visit the same skip-first subsets without quoting the unchanged
+        # selection again at every skipped position.
+        for position in range(len(candidates) - 1, index - 1, -1):
+            selected.append(candidates[position])
+            search(position + 1, selected)
+            selected.pop()
 
     search(0, [])
     return best
@@ -1129,7 +1137,8 @@ def _apply_additional_costs(
         except AdditionalCostError:
             return False
         if counter_cost is not None:
-            if len(mandatory_costs) != 1:
+            from ..graveyard_three_cast import is_kotis_use
+            if len(mandatory_costs) != 1 and not (is_kotis_use(option) and len(mandatory_costs)==2):
                 return False
             if counter_cost.schema_version == 2:
                 from .blight_costs import payable_blight_cast_candidates
@@ -1184,8 +1193,9 @@ def _apply_additional_costs(
             from ..fixed_payment_groups import fixed_life_zone_costs
             from ...public_alternative_costs import is_life_and_blue_hand_exile_price_option
 
+            from ..graveyard_three_cast import is_kotis_use
             if len(mandatory_costs) != 1 and not (
-                fixed_life_random_costs(mandatory_costs) or fixed_life_zone_costs(mandatory_costs)
+                (is_kotis_use(option) and (len(mandatory_costs)==2 or fixed_life_zone_costs(mandatory_costs[:-1]))) or fixed_life_random_costs(mandatory_costs) or fixed_life_zone_costs(mandatory_costs)
                 or is_life_and_blue_hand_exile_price_option(option, mandatory_costs)
             ):
                 return False

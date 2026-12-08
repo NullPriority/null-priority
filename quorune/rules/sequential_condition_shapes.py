@@ -25,7 +25,10 @@ def sequential_condition_node_capabilities(*,effects,target_schema,mechanic_ids)
 
 def sequential_condition_runtime_dependencies(program):
     from .counter_recipient_control import counter_recipient_control_program_dependencies
+    from .ordered_upkeep_power_results import ordered_upkeep_power_program_dependencies
 
+    if ordered_upkeep := ordered_upkeep_power_program_dependencies(program):
+        return ordered_upkeep
     if counter_controller := counter_recipient_control_program_dependencies(program):
         return counter_controller
     effects=program.effects

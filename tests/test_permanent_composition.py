@@ -2501,26 +2501,76 @@ class CompositionCharacteristicTests(unittest.TestCase):
 
     def test_copied_source_snapshot_stops_at_copy_layer_without_static_collection(self):
         from types import SimpleNamespace
-        from unittest.mock import patch
         from quorune.composition_characteristics import copied_static_source_fragments,composition_copiable_values
         from quorune.copiable_program_source import CopiableProgramSourceSpec
         from quorune.characteristic_evaluation import evaluate_card_characteristics
-        from quorune.continuous_effect_model import ContinuousEffect,ContinuousOperation,Layer
+        from quorune.continuous_effect_model import (
+            ContinuousEffect,ContinuousEffectDuration,ContinuousEffectOrigin,ContinuousOperation,Layer,
+        )
         root,stored=self.stored()
         late=ContinuousEffect('later-loss',root.object_id,Layer.ABILITY,'6',50,
-            (ContinuousOperation('remove_all_abilities'),))
+            (ContinuousOperation('remove_all_abilities'),),origin=ContinuousEffectOrigin.RESOLUTION,
+            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+            locked_objects=(Identity(root.object_id,root.logical_object_id),))
         def collect_forbidden(*_args,**_kwargs):self.fail('Copy-layer source capture must not collect static effects')
-        host=SimpleNamespace(state=None,card_record=lambda _card:None,
+        host=SimpleNamespace(state=SimpleNamespace(continuous_effects=[late]),card_record=lambda _card:None,
             _compiled_base_characteristics=lambda *_args,**_kwargs:composition_copiable_values(stored),
             _effective_card_data=collect_forbidden,
             _apply_layered_characteristic_annotations=lambda card,base,**kwargs:evaluate_card_characteristics(card,base,
                 runtime_effects=kwargs['runtime_effects'],maximum_layer=kwargs['maximum_layer']))
-        with patch('quorune.continuous_effect_state.active_resolution_effects',return_value=(late,)):
-            snapshot=copied_static_source_fragments(host,root)
-            self.assertTrue(any(isinstance(fragment,CopiableProgramSourceSpec) for fragment in snapshot))
-            plain=CompositionSnapshotTests().card(face_down=False,active_face=None)
-            host._compiled_base_characteristics=collect_forbidden
-            self.assertIsNone(copied_static_source_fragments(host,plain))
+        snapshot=copied_static_source_fragments(host,root)
+        self.assertTrue(any(isinstance(fragment,CopiableProgramSourceSpec) for fragment in snapshot))
+        plain=CompositionSnapshotTests().card(face_down=False,active_face=None)
+        host._compiled_base_characteristics=collect_forbidden
+        self.assertIsNone(copied_static_source_fragments(host,plain))
+
+    def test_copied_source_preflight_keeps_custom_annotation_read_order(self):
+        from types import SimpleNamespace
+        from quorune.composition_characteristics import copied_static_source_fragments
+        from quorune.copiable_program_source import CopiableProgramSourceSpec
+
+        reads = []
+
+        class ObservedDict(dict):
+            def get(self, key, default=None):
+                reads.append(key)
+                return super().get(key, default)
+
+        reference = CopiableProgramSourceSpec('synthetic-oracle', 'front')
+        plane = ObservedDict(ability_fragments=[reference])
+        card = SimpleNamespace(
+            zone='battlefield', annotations=ObservedDict(token_characteristics=plane),
+            permanent_composition=None,
+        )
+        host = SimpleNamespace(
+            state=SimpleNamespace(continuous_effects=[]),
+            card_record=lambda card: None,
+            _compiled_base_characteristics=lambda *_args, **_kwargs: {},
+            _apply_layered_characteristic_annotations=lambda *_args, **_kwargs: {'ability_fragments': [reference]},
+        )
+        self.assertEqual(copied_static_source_fragments(host, card), (reference,))
+        self.assertEqual(reads, ['copy_overrides', 'object_characteristics', 'token_characteristics', 'ability_fragments'])
+
+    def test_empty_copy_annotation_planes_keep_the_live_fragment_reader(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from quorune import composition_characteristics as owner
+        from quorune.copiable_program_source import CopiableProgramSourceSpec
+
+        reference = CopiableProgramSourceSpec('synthetic-oracle', 'front')
+        card = SimpleNamespace(zone='battlefield', permanent_composition=None)
+        host = SimpleNamespace(
+            state=SimpleNamespace(continuous_effects=[]),
+            card_record=lambda card: None,
+            _compiled_base_characteristics=lambda *_args, **_kwargs: {},
+            _apply_layered_characteristic_annotations=lambda *_args, **_kwargs: {'ability_fragments': [reference]},
+        )
+        for plane, expected in (({}, ()), ({'ability_fragments': []}, [])):
+            with self.subTest(plane=plane):
+                card.annotations = {'copy_overrides': plane}
+                with patch.object(owner, '_has_copiable_program_sources', return_value=True) as read:
+                    self.assertEqual(owner.copied_static_source_fragments(host, card), (reference,))
+                read.assert_called_once_with(expected)
 
     def test_copied_and_granted_static_occurrence_ties_keep_legacy_integer_order(self):
         from quorune.card_programs.runtime import _granted_characteristic_timestamp_order

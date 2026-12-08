@@ -217,6 +217,11 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
     Copy recipes keep their separate owner. Legacy token references without an
     explicit definition retain their existing compatibility path.
     """
+    from .contract_aura_token import token_dependencies as contract_token_dependencies,target as contract_target
+    if isinstance(value,Mapping) and value.get("op")=="create_token" and value.get("name")=="Contract":
+        required=contract_token_dependencies(value,contract_target())
+        if not required:raise ValueError("Contract token payload must retain its exact attachment and child")
+        return required
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
     from .linked_exile_owner_tokens import FIELD as LINKED_OWNER_TOKEN_FIELD
 
@@ -283,6 +288,11 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
         and "target" in value
     )
     target_dependencies = ("target.revalidate_resolution",) if targeted else ()
+    from .red_green_mana_token import dependencies as red_green_mana_dependencies
+    if isinstance(value, Mapping) and (red_green := red_green_mana_dependencies(value)):
+        return red_green
+    if isinstance(value, Mapping) and (named_mana := _named_three_mana_token_dependencies(value)):
+        return named_mana
     from .fixed_basic_land_token import fixed_basic_land_token_payload_dependencies
 
     land = fixed_basic_land_token_payload_dependencies(value)
@@ -367,6 +377,25 @@ def token_decayed_definition_dependencies(
         ("combat.trigger.decayed", DECLARATION_COMPONENT_CAPABILITY_ID)
         if printed else ()
     )
+
+
+def _named_three_mana_token_dependencies(effect):
+    from ..fixed_token_production import (
+        NAMED_THREE_MANA_TOKEN_CAPABILITY, NAMED_THREE_MANA_TOKEN_PROFILE, named_three_mana_token,
+    )
+    from ..replacement.immutable import FrozenMap
+
+    characteristics = effect.get("characteristics")
+    if (effect.get("op") != "create_token" or not isinstance(characteristics, Mapping)
+            or characteristics.get("activated_ability_profile") != NAMED_THREE_MANA_TOKEN_PROFILE):
+        return ()
+    try:
+        exact = FrozenMap(effect) == FrozenMap(named_three_mana_token(effect["name"])) and type(effect["quantity"]) is int
+    except (KeyError, TypeError, ValueError):
+        exact = False
+    if not exact:
+        raise ValueError("A named three-mana token requires its exact fixed artifact and paid activation")
+    return ("token.creation.fixed_definition", "mana.activated.fixed_output", NAMED_THREE_MANA_TOKEN_CAPABILITY)
 
 
 _CREATURE_KEYWORDS = frozenset(
@@ -669,6 +698,10 @@ def _fixed_creature_effect_closure(
 def _fixed_token_effect_closure(
     effect: Mapping[str, Any],
 ) -> tuple[tuple[str, ...], set[str]] | None:
+    from .contract_aura_token import token_dependencies as contract_token_dependencies,target as contract_target
+    if effect.get("op")=="create_token" and effect.get("name")=="Contract":
+        required=contract_token_dependencies(effect,contract_target())
+        return (required,{_TOKEN_MECHANIC}) if required else None
     if not fixed_token_effect_shape_is_closed(effect):
         return None
     from ..fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY
@@ -678,6 +711,16 @@ def _fixed_token_effect_closure(
         named_mana_life_token, replicated_ring_token_effect,
     )
 
+    from .red_green_mana_token import dependencies as red_green_mana_dependencies
+    try:
+        red_green = red_green_mana_dependencies(effect)
+        if red_green:
+            return red_green, {_TOKEN_MECHANIC, "fixed-named-token"}
+        three_mana = _named_three_mana_token_dependencies(effect)
+    except (TypeError, ValueError):
+        return None
+    if three_mana:
+        return three_mana, {_TOKEN_MECHANIC, "fixed-named-token"}
     if effect["characteristics"].get("activated_ability_profile") == TOKEN_MANA_LIFE_PROFILE:
         try:
             if effect != named_mana_life_token(effect["name"]):
@@ -767,6 +810,11 @@ def graveyard_target_token_copy_runtime_dependencies(program):
 
 
 def post_entry_copy_grant_runtime_dependencies(program):
+    from .unique_enchantment_copy import unique_enchantment_copy_dependencies
+
+    fixed_aura_copy = unique_enchantment_copy_dependencies(program)
+    if fixed_aura_copy:
+        return fixed_aura_copy
     from ..token_copy_recipes import POST_ENTRY_COPY_GRANT_VERSION
     from .effect_shape_walkers import nested_effects
 
@@ -793,6 +841,12 @@ def post_entry_copy_grant_runtime_dependencies(program):
 
 
 def _copy_recipe_capabilities(effect, target_schema, mechanics):
+    from .unique_enchantment_copy import (
+        marks_unique_enchantment_copy, unique_enchantment_copy_node_capabilities,
+    )
+
+    if marks_unique_enchantment_copy(effect):
+        return unique_enchantment_copy_node_capabilities((effect,), target_schema, mechanics)
     if has_occurrence_copy_recipient(effect):
         from .token_copy_recipients import occurrence_copy_recipient_node_dependencies
 
@@ -1421,8 +1475,12 @@ def token_creation_component_mechanics(effects, parent_mechanics):
         return parent_mechanics
     if "target" in effect and "cr-115-targets" in parent_mechanics:
         mechanics.add("cr-115-targets")
+    from .red_green_mana_token import PROFILE as RED_GREEN_PROFILE
+
     if (effect.get('op') == 'create_token'
-            and isinstance(characteristics, Mapping) and characteristics.get('ability_fragments')):
+            and isinstance(characteristics, Mapping)
+            and (characteristics.get('ability_fragments')
+                 or characteristics.get('activated_ability_profile') == RED_GREEN_PROFILE)):
         closure = _fixed_token_effect_closure(effect)
         if closure is not None:
             # A validated definition supplies canonical names for numeric keywords.

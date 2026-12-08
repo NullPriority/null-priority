@@ -8,7 +8,7 @@ from .stack_controller_payment_cost import (
     STACK_CONTROLLER_PAYMENT_CAPABILITY, STACK_CONTROLLER_PAYMENT_MECHANIC,
     STACK_CONTROLLER_DESTINATION_PAYMENT_VERSION, STACK_CONTROLLER_FOLLOWUP_PAYMENT_CAPABILITY,
     STACK_CONTROLLER_FOLLOWUP_PAYMENT_VERSION, STACK_CONTROLLER_QUANTITY_PAYMENT_VERSION,
-    TARGET_ANNOUNCEMENT_PAYMENT_VERSION, target_announcement_payment_cost,
+    TARGET_ANNOUNCEMENT_PAYMENT_VERSION, PROTECTED_TARGET_PAYMENT_FIELD, target_announcement_payment_cost,
     compiled_stack_controller_payment_cost, counter_payment_followup,
 )
 from ..zone_trigger_events import COUNTER_DESTINATION_FIELD
@@ -69,7 +69,11 @@ def controlled_sliver_opponent_target_announcement_condition() -> dict[str, Any]
     ]}
 
 
-def target_announcement_payment_condition_is_closed(condition: Any) -> bool:
+def target_announcement_payment_condition_is_closed(condition: Any, *, protected=False) -> bool:
+    if protected:
+        from .target_announcements import protected_target_announcement_condition
+
+        return thaw_value(condition) == protected_target_announcement_condition()
     return (
         source_opponent_target_announcement_condition_is_closed(condition)
         or thaw_value(condition) == controlled_sliver_opponent_target_announcement_condition()
@@ -97,9 +101,10 @@ def stack_controller_payment_node_capabilities(
             target_announcement_payment_cost(effect)
         except (TypeError, ValueError, KeyError):
             return ()
-        from .target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY
+        from .target_announcements import PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_CAPABILITY
 
-        return (STACK_CONTROLLER_PAYMENT_CAPABILITY, "stack.counter.effect", TARGET_ANNOUNCEMENT_CAPABILITY)
+        protected = (PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY,) if PROTECTED_TARGET_PAYMENT_FIELD in effect else ()
+        return (STACK_CONTROLLER_PAYMENT_CAPABILITY, "stack.counter.effect", TARGET_ANNOUNCEMENT_CAPABILITY, *protected)
     try:
         payment = compiled_stack_controller_payment_cost(effect)
     except (TypeError, ValueError, KeyError):
@@ -132,6 +137,14 @@ def stack_controller_payment_node_capabilities(
 
 
 def is_closed_stack_controller_payment_program(program: Any) -> bool:
+    from .counter_power_tax import counter_power_tax_program_dependencies
+
+    try:
+        scoped = set(counter_power_tax_program_dependencies(program))
+    except (TypeError, ValueError, KeyError):
+        return False
+    if scoped:
+        return scoped <= set(program.capability_dependencies)
     dependencies = set(stack_controller_payment_node_capabilities(
         effects=program.effects, target_schema=program.target_schema,
         mechanic_ids=program.coverage,
@@ -142,6 +155,10 @@ def is_closed_stack_controller_payment_program(program: Any) -> bool:
 def stack_controller_payment_scope_dependencies(program: Any) -> tuple[str, ...]:
     """Revalidate the independent target roles of a composed payment clause."""
     from .effect_shape_walkers import nested_effects
+    from .counter_power_tax import counter_power_tax_program_dependencies
+
+    if scoped := counter_power_tax_program_dependencies(program):
+        return scoped
     from .whole_hand_counter_payment import whole_hand_counter_runtime_dependencies
 
     if required := whole_hand_counter_runtime_dependencies(program):
@@ -149,10 +166,16 @@ def stack_controller_payment_scope_dependencies(program: Any) -> tuple[str, ...]
     if any(effect.get("op") == "counter_unless_pay"
             and effect.get("schema_version") == TARGET_ANNOUNCEMENT_PAYMENT_VERSION
             for effect in nested_effects(program.effects)):
-        from .target_announcements import TARGET_ANNOUNCEMENT_EVENT
+        from .target_announcements import PROTECTED_TARGET_ANNOUNCEMENT_EVENT, TARGET_ANNOUNCEMENT_EVENT
 
-        if ((program.event, program.active_zone) != (TARGET_ANNOUNCEMENT_EVENT, "battlefield")
-                or not target_announcement_payment_condition_is_closed(program.event_condition)):
+        protected = any(PROTECTED_TARGET_PAYMENT_FIELD in effect for effect in nested_effects(program.effects))
+        expected_event = PROTECTED_TARGET_ANNOUNCEMENT_EVENT if protected else TARGET_ANNOUNCEMENT_EVENT
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if ((program.event, program.active_zone) != (expected_event, "battlefield")
+                or not target_announcement_payment_condition_is_closed(program.event_condition, protected=protected)
+                or protected and (program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+                                  or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage)):
             raise ValueError("Target announcement payment requires an exact opponent target occurrence scope")
         owned = stack_controller_payment_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,

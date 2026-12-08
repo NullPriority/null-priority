@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Protocol
 
+from .characteristic_read_frames import read_characteristic_fields
 from .counter_removal import (
     commit_counter_removals,
     CounterRemoval,
@@ -479,6 +480,9 @@ def dispatch_tap_state_occurrence(
     context = tap_state_occurrence_context(
         host, card, reason=reason, declared_attacker=declared_attacker,
     )
+    if tapped:
+        from .rules.first_tap_untap import capture_first_tap
+        context.update(capture_first_tap(host, card))
     from .trigger_processing import collect_trigger_items, enqueue_trigger_batch
     pending = collect_trigger_items(
         host, "permanent.tap" if tapped else "permanent.untap", context,
@@ -494,7 +498,7 @@ def tap_state_occurrence_context(
     host: TapStateHost, card: Any, *, reason: str, declared_attacker: bool = False,
 ) -> dict[str, Any]:
     """Seal one committed member for semantic and delayed trigger collectors."""
-    data = host._effective_card_data(card)
+    data = read_characteristic_fields(host, card, ("type_line", "colors", "keywords"))
     types, subtypes, supertypes = host._type_parts(str(data.get("type_line") or ""))
     return {
         "card": card.ref,

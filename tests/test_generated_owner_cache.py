@@ -393,10 +393,12 @@ class GeneratedOwnerCacheTests(unittest.TestCase):
             )
         )
         self.assertIn("quorune/oracle_ir.py", compiler_inputs)
-        self.assertNotIn(
+        # Target/effect assurance follows live trigger and observer owners.
+        self.assertIn(
             "quorune/characteristic_evaluation_host.py",
             compiler_inputs,
         )
+        self.assertNotIn("server/app.py", compiler_inputs)
         self.assertIn("tests-source", architecture.input_groups)
         self.assertIn("tests/**/*.json", groups.patterns("tests-source"))
         self.assertIn("tests-source", compact_dependencies.input_groups)

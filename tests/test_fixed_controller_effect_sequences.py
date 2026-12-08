@@ -64,6 +64,17 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
              "oracle_text": "When Surveyor of the Reed Banks enters, recruit.", "keywords": []},
             {**scout, "oracle_id": "00000000-0000-4000-8000-000000011702", "name": "Mire Salvager",
              "oracle_text": "Dredge 1", "keywords": ["Dredge"]},
+            {**scout, "oracle_id": "00000000-0000-4000-8000-000000011713",
+             "name": "West Ditch Watch", "oracle_text":
+                 "Whenever an opponent casts their second noncreature spell each turn, recruit.",
+             "keywords": []},
+            {**scout, "oracle_id": "00000000-0000-4000-8000-000000011714",
+             "name": "Pocket Almanac", "mana_cost": "{0}", "cmc": 0,
+             "type_line": "Instant", "power": None, "toughness": None,
+             "oracle_text": "Draw a card.", "keywords": []},
+            {**scout, "oracle_id": "00000000-0000-4000-8000-000000011715",
+             "name": "Wrenwatch Lookout", "mana_cost": "{0}", "cmc": 0,
+             "oracle_text": "Flash", "keywords": ["Flash"]},
         ))
         fixture = directory / "recruit.json"
         fixture.write_text(json.dumps({**generic, "cards": cards}), encoding="utf-8")
@@ -166,9 +177,10 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
 
         row = self.db.lookup("Surveyor of the Reed Banks")
         raw = json.loads((Path(__file__).parents[1] / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [capability for capability in raw["capabilities"] if capability["id"] != CAPABILITY]
-        raw["aggregates"] = [aggregate for aggregate in raw["aggregates"] if CAPABILITY not in aggregate["capabilities"]]
+        denied = next(capability for capability in raw["capabilities"] if capability["id"] == CAPABILITY)
+        denied.update(status="blocked", blockers=["Recruit capability withheld for review"])
         unavailable = CapabilityRegistry(raw)
+        unavailable.mark_evidence_verified(self.registry.evidence_fingerprint)
         compile_row = lambda record, registry: compile_oracle_card(
             record, capability_registry=registry, capability_profile="commander_review",
         )
@@ -202,6 +214,127 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard", session.state.cards[selected.object_id].zone)
         with self.assertRaisesRegex(AssertionError, "wrong number of tokens"):
             self.assert_token_count(session, 1)
+
+
+    def _qualified_recruit_cast(self, session, source):
+        actor = source.controller
+        for _ in range(4):
+            principal, = session.pending_principals()
+            if principal == f"pilot:{actor}":
+                break
+            result = session.act(principal, {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        else:
+            self.fail(f"Expected a priority offer for {actor}")
+        actions = session.packet(principal, full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer = next(row for row in actions if row.get("card") == source.ref)
+        result = session.act(principal, {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_qualified_cast_recruit_counts_each_opponent_and_replays_private_discard(self):
+        harness = FixedConniveRuntimeTests
+        session = harness.session(self, 11713)
+        engine = session.engine
+        source = harness.add(self, engine, "West Ditch Watch")
+        discard = harness.add(self, engine, "Generic Bound Body", zone="hand", ref="watch-discard")
+        control = harness.add(self, engine, "Pocket Almanac", zone="hand", ref="almanac-a1")
+        creature = harness.add(self, engine, "Wrenwatch Lookout", seat="B", zone="hand", ref="lookout-b1")
+        first_b = harness.add(self, engine, "Pocket Almanac", seat="B", zone="hand", ref="almanac-b1")
+        first_c = harness.add(self, engine, "Pocket Almanac", seat="C", zone="hand", ref="almanac-c1")
+        second_b = harness.add(self, engine, "Pocket Almanac", seat="B", zone="hand", ref="almanac-b2")
+        third_b = harness.add(self, engine, "Pocket Almanac", seat="B", zone="hand", ref="almanac-b3")
+        self.assertTrue(engine.semantics.programs_for_oracle(source.oracle_id))
+        harness.ready(self, session, control, {})
+        harness.checkpoint(self, session)
+
+        for without_trigger in (control, creature, first_b, first_c):
+            with self.subTest(cast=without_trigger.ref):
+                self._qualified_recruit_cast(session, without_trigger)
+                self.assertFalse(any(item.source_object_id == source.object_id for item in engine.state.stack))
+                self.assertIsNone(harness.resolve(self, session))
+
+        self._qualified_recruit_cast(session, second_b)
+        self.assertEqual(1, sum(item.source_object_id == source.object_id for item in engine.state.stack))
+        before_draw = len(session.state.players["A"].zones["hand"])
+        decision = harness.resolve(self, session)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, list(decision.actors)))
+        self.assertEqual(before_draw + 1, len(session.state.players["A"].zones["hand"]),
+                         "Qualified cast Recruit omitted the controller's mandatory draw")
+        self.assertNotIn(discard.ref, json.dumps(session.packet("pilot:B", full=True)))
+        self.assertFalse(session.act("pilot:B", {"action_id": "choose", "cards": [discard.ref]}).ok)
+        result = session.act("pilot:A", {"action_id": "choose", "cards": [discard.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
+        self.assert_token_count(session, 1)
+        self.assertIsNone(harness.resolve(self, session))
+        self._qualified_recruit_cast(session, third_b)
+        self.assertFalse(any(item.source_object_id == source.object_id for item in engine.state.stack))
+        self.assertIsNone(harness.resolve(self, session))
+        harness.replay(self, session)
+
+    def test_qualified_cast_recruit_missing_draw_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self.test_qualified_cast_recruit_counts_each_opponent_and_replays_private_discard()
+        original = native.bind_registered_recruit
+
+        def skip_new_cast_draw(item, effect, program, *args):
+            bound = original(item, effect, program, *args)
+            if program.event == "spell.cast" and "_recruit_stage" not in effect and bound["_recruit_stage"] == "draw":
+                return {**bound, "_recruit_stage": "discard"}
+            return bound
+
+        with patch.object(native, "bind_registered_recruit", side_effect=skip_new_cast_draw):
+            with self.assertRaisesRegex(AssertionError, "Qualified cast Recruit omitted the controller's mandatory draw"):
+                self.test_qualified_cast_recruit_counts_each_opponent_and_replays_private_discard()
+
+    def test_qualified_cast_recruit_retains_closed_trigger_and_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.recruit import bind_recruit_instruction, opposing_qualified_cast_conditions
+
+        capability = "hand.recruit.opposing_qualified_cast"
+        row = self.db.lookup("West Ditch Watch")
+        exact = compile_oracle_card(row, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.to_dict())
+        raw = json.loads((Path(__file__).parents[1] / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] != capability]
+        raw["aggregates"] = [item for item in raw["aggregates"] if capability not in item["capabilities"]]
+        untrusted = CapabilityRegistry(raw)
+        denied = compile_oracle_card(row, capability_registry=untrusted, capability_profile="commander_review")
+        self.assertNotEqual("exact", denied.status)
+        for text in (
+            "Whenever you cast your second noncreature spell each turn, recruit.",
+            "Whenever an opponent casts their second creature spell each turn, recruit.",
+            "Whenever an opponent casts their second noncreature spell each turn, you may recruit.",
+        ):
+            rejected = compile_oracle_card(replace(row, oracle_text=text), capability_registry=self.registry,
+                                           capability_profile="commander_review")
+            self.assertNotEqual("exact", rejected.status)
+        harness = FixedConniveRuntimeTests
+        session = harness.session(self, 11714)
+        source = harness.add(self, session.engine, "West Ditch Watch")
+        program, = session.engine.semantics.programs_for_oracle(source.oracle_id)
+        condition = opposing_qualified_cast_conditions()[1]
+        forged = replace(program, event_condition={"field": "controller", "op": "ne", "value": "$source.controller"})
+        self.assertTrue(any(code.startswith("runtime_recruit:invalid:") for code in
+            bind_semantic_program_runtime(forged, capability_registry=self.registry, profile="commander_review")["blockers"]))
+        from types import SimpleNamespace
+        from quorune.replacement.immutable import thaw_value
+        item = SimpleNamespace(kind="triggered_ability", controller="A", targets=[], source_object_id=source.object_id,
+                               context={"event": "spell.cast", "controller": "B", "stack": "S8", "object_id": "c8",
+                                        "logical_object_id": "c8@2", "types": ["instant"],
+                                        "intervening_condition": thaw_value(condition)})
+        effect = {**program.effects[0], "player": "A"}
+        self.assertEqual({"op": "recruit", "player": "A", "version": 1, "_recruit_stage": "draw"},
+                         bind_recruit_instruction(item, effect, program))
+        for stale in ({"controller": "A"}, {"types": ["creature"]}, {"stack": ""},
+                      {"intervening_condition": {}}, {"copied_from_stack": True, "controller": "A"}):
+            previous = item.context
+            item.context = {**previous, **stale}
+            with self.subTest(stale=stale), self.assertRaises(ValueError):
+                bind_recruit_instruction(item, effect, program)
+            item.context = previous
 
 
 class FixedConniveRuntimeTests(unittest.TestCase):
@@ -1516,6 +1649,127 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual(event_count, len(engine.state.events))
 
+
+from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class PaidConvokedConniveTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Murmur Beneath the Bridge", "Instant", "{2}{B}", 3, ["B"], None, None,
+             "Convoke\nDestroy target creature or planeswalker. Each creature that convoked this spell connives.", ["Convoke"]),
+            ("Expedition Drummer", "Artifact Creature — Golem", "{2}", 2, [], "2", "3", "", []),
+            ("Discardable Tool", "Artifact", "{2}", 2, [], None, None, "", []),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original committed Convoke receipt and connive order fixtures", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{124600 + i:012d}", "name": name, "mana_cost": mana,
+             "cmc": value, "type_line": type_line, "oracle_text": oracle_text, "colors": colors, "color_identity": colors,
+             "power": power, "toughness": toughness, "layout": "normal", "keywords": keywords,
+             "legalities": {"commander": "legal"}}
+            for i, (name, type_line, mana, value, colors, power, toughness, oracle_text, keywords) in enumerate(specs)]}
+        fixture = folder / "paid-convoked-connive.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        path = folder / "paid-convoked-connive.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original paid Connive", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _cast(self, *, pay_with_creatures):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(124600)
+        game.state.config.semantic_policy = "trusted_only"
+        original = self.add(game.engine, "Murmur Beneath the Bridge", zone="hand")
+        victims = [self.add(game.engine, "Expedition Drummer", ref=f"paid-drummer-{i}") for i in range(2)]
+        unrelated = self.add(game.engine, "Expedition Drummer", ref="untapped-unpaid-drummer")
+        foreign = self.add(game.engine, "Expedition Drummer", seat="C", ref="foreign-drummer")
+        discard = [self.add(game.engine, "Discardable Tool", zone="hand", ref=f"offered-discard-{i}") for i in range(2)]
+        self.assert_closed(game, original)
+        self.prepare(game, mana={"C": 0 if pay_with_creatures else 2, "B": 1})
+        self.checkpoint(game)
+        offer = self.action(game, "A", original)
+        command = {"action_id": offer["id"], "targets": [victims[0].ref], "pay": "auto"}
+        prior = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "convoke_cards": [foreign.ref]}).ok)
+        self.assertEqual(prior, authoritative_state_hash(game.state))
+        if pay_with_creatures:
+            command["convoke_cards"] = [row.ref for row in victims]
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        return game, victims, unrelated, discard
+
+    def _verify_paid(self):
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.convoked_connive import RECEIPT
+
+        game, paid, unrelated, discard = self._cast(pay_with_creatures=True)
+        cast = game.state.stack[-1]
+        self.assertEqual({row.logical_object_id for row in paid},
+            {row["logical_object_id"] for row in cast.context[RECEIPT]["rows"]})
+        self.assertTrue(all(game.state.cards[row.object_id].tapped for row in paid))
+        self.assertFalse(game.state.cards[unrelated.object_id].tapped)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual("graveyard", game.state.cards[paid[0].object_id].zone)
+        command = {"action_id": "choose", "cards": [paid[0].ref, paid[1].ref]}
+        prior = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertFalse(game.act("pilot:A", {**command, "cards": [paid[0].ref, unrelated.ref]}).ok)
+        self.assertEqual(prior, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        ordered = game.act("pilot:A", command)
+        self.assertTrue(ordered.ok, ordered.summary)
+        for index, tool in enumerate(discard):
+            before = game.state.players["A"].zones["hand"]
+            self.assertIn(tool.object_id, before)
+            accepted = game.act("pilot:A", {"action_id": "choose", "cards": [tool.ref]})
+            self.assertTrue(accepted.ok, accepted.summary)
+            if index == 0:
+                self.assertEqual(0, game.state.cards[paid[1].object_id].counters.get("+1/+1", 0))
+                self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        self.assertEqual(1, game.state.cards[paid[1].object_id].counters.get("+1/+1", 0))
+        self.assertEqual(0, game.state.cards[unrelated.object_id].counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+    def test_only_actual_paid_creatures_connive_in_chosen_order_even_after_destruction(self):
+        self._verify_paid()
+
+    def test_no_convokers_finishes_without_new_draws_or_choices_and_mutation_is_observed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules import convoked_connive as owner
+
+        game, paid, _, _ = self._cast(pay_with_creatures=False)
+        original = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+        retained = tuple(cap for cap in original.capability_dependencies if cap != owner.CAPABILITY)
+        altered = replace(original, capability_dependencies=retained,
+            capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            altered, capability_registry=self.registry, profile="commander_review")["strict"])
+        before = len(game.state.players["A"].zones["hand"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[paid[0].object_id].zone)
+        self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+        self._verify_paid()
+        original = owner.read_convoked_connive_objects
+        with patch.object(owner, "read_convoked_connive_objects", side_effect=lambda value: original(value)[1:]):
+            with self.assertRaises(AssertionError):
+                self._verify_paid()
 
 if __name__ == "__main__":
     unittest.main()

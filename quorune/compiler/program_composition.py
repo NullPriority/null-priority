@@ -414,7 +414,12 @@ def _source_admission_context(nodes, ir):
         set(node.mechanics).intersection((ENCHANTED_DEPARTURE_RETURN_MECHANIC, REATTACHMENT_MECHANIC))
         for node in nodes
     )
-    requires_declared_source = (face_up_requires_complete_source or copy_requires_complete_source
+    from ..cast_event_amounts import CAST_LOCKED_TEMPLATE, cast_locked_node_dependencies
+
+    cast_locked = any(node.template_id == CAST_LOCKED_TEMPLATE and cast_locked_node_dependencies(
+        effects=node.effects, target_schema=node.target_schema, mechanic_ids=node.mechanics,
+    ) for node in nodes)
+    requires_declared_source = (face_up_requires_complete_source or copy_requires_complete_source or cast_locked
                                 or discard_exile_requires_complete_source
                                 or attached_departure_requires_complete_source
                                 or cast_replacement_requires_complete_source
@@ -712,10 +717,10 @@ def programs_from_generated_ir(
             )
             if program is not None:
                 programs.append(program)
-    if record.layout == "transform" and len(ir.faces) > 1:
+    if record.layout in {"transform", "modal_dfc"} and len(ir.faces) > 1:
         from .activated_ability_catalog import qualify_colliding_activation_faces
 
-        programs = qualify_colliding_activation_faces(programs)
+        programs = qualify_colliding_activation_faces(programs, layout=record.layout)
     from .fuse_programs import with_fused_programs
     return with_fused_programs(programs, capability_registry=capability_registry, capability_profile=capability_profile)
 

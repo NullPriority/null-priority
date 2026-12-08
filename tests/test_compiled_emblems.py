@@ -26,6 +26,322 @@ import test_source_self_optional_results as source_fixture
 import test_emblem_creation as creation_fixture
 
 
+class ModalFaceActivationRegistrationTests(InheritedNativeFixture, unittest.TestCase):
+    FRONT = "Canal Mask"
+    BACK = "Vey, Flood Archivist"
+    SOURCE = f"{FRONT} // {BACK}"
+    SCOUT = "Foamway Scout"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        front = {
+            "name": cls.FRONT, "mana_cost": "{W}", "type_line": "Creature — Wizard",
+            "power": "1", "toughness": "3", "colors": ["W"],
+            "oracle_text": (
+                "When this creature enters, each opponent reveals their hand. For each opponent, "
+                "exile a creature card they revealed this way until this creature leaves the battlefield.\n"
+                "{X}: Choose a creature card exiled with this creature with mana value X. "
+                "This creature becomes a copy of that card."
+            ),
+        }
+        back = {
+            "name": cls.BACK, "mana_cost": "{2}{W}", "type_line": "Legendary Planeswalker — Vey",
+            "loyalty": "6", "colors": ["W"],
+            "oracle_text": (
+                f'As this planeswalker enters, you get an emblem with "You may play cards exiled with {cls.BACK}, '
+                'and you may spend mana as though it were mana of any color to cast those spells."\n'
+                "+2: Exile the top card of each player's library.\n"
+                "-3: Exile target artifact or creature.\n-8: Exile all graveyards. Add {R}{R}{R}."
+            ),
+        }
+        source = {
+            "oracle_id": "00000000-0000-4000-8000-000000099410", "name": cls.SOURCE,
+            "mana_cost": "", "cmc": 1, "type_line": f'{front["type_line"]} // {back["type_line"]}',
+            "oracle_text": "", "layout": "modal_dfc", "card_faces": [front, back],
+        }
+        scout = {
+            "oracle_id": "00000000-0000-4000-8000-000000099411", "name": cls.SCOUT,
+            "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Scout", "oracle_text": "",
+            "power": "2", "toughness": "2", "layout": "normal",
+        }
+        fixture = folder / "modal-face-activation-collision.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [
+            {**row, "colors": ["W"], "color_identity": ["W"], "keywords": [],
+             "released_at": "2026-01-01", "legalities": {"commander": "legal"}}
+            for row in (source, scout)
+        ]}), encoding="utf-8")
+        database = folder / "modal-face-activation-collision.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Modal activation registration", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(cls.SOURCE, 1),
+            DeckEntry("Generic Bound Plains", 98),
+        ], [commander])
+
+    def test_normal_deck_check_registers_both_exact_face_local_catalog_keys(self):
+        from quorune.compiler.activated_ability_catalog import activated_abilities_from_program
+        from quorune.preflight import card_semantic_status
+        from quorune.semantics import SemanticRegistry
+        from server.deck_readiness import assess_deck
+
+        registry = SemanticRegistry()
+        report = assess_deck(self.db, self.deck, registry=registry)
+        (checked,) = (row for row in report["cards"] if row["name"] == self.SOURCE)
+        self.assertEqual("fully_playable", checked["status"], checked["unresolved"])
+        self.assertEqual([], checked["unresolved"])
+        self.assertTrue(checked["card_program_runtime_binding"]["strict_capability_ready"])
+        record = self.db.lookup(self.SOURCE, fuzzy=False)
+        slots = {
+            program.provenance["face_id"]: program
+            for program in registry.programs_for_oracle(record.oracle_id, event="activate")
+            if any(ability.ability_id == "ab2" for ability in activated_abilities_from_program(program))
+        }
+        self.assertEqual({self.FRONT, self.BACK}, set(slots))
+        self.assertEqual(f"{record.oracle_id}:ability:ab2", slots[self.FRONT].key)
+        self.assertEqual(f"{record.oracle_id}:ability:ab2:face:{self.BACK}", slots[self.BACK].key)
+        back = slots[self.BACK]
+        for provenance in ({**back.provenance, "face_id": self.FRONT},
+                           {**back.provenance, "source_span": {**back.provenance["source_span"], "line": 3}}):
+            changed = bind_semantic_program_runtime(
+                replace(back, provenance=provenance), capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertFalse(changed["strict"], changed)
+        for face, unresolved in ((self.FRONT, "ab2"), (self.BACK, "ab5")):
+            program = slots[face]
+            (catalog,) = activated_abilities_from_program(program)
+            self.assertEqual(program.key, catalog.builtin_semantic_key)
+            self.assertEqual("trusted", program.trust_level)
+            registry.remove(program.key)
+            status = card_semantic_status(record, registry, db=self.db, capability_registry=self.registry)
+            self.assertIn(f"activated_ability:{unresolved}", status["unresolved"])
+            registry.put(program)
+
+    def _slot_action(self, game, source):
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next(row for row in rows if row.get("source") == source.ref and row.get("ability") == "ab2")
+
+    def test_same_printed_activation_slot_resolves_the_active_faces_distinct_effect(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+        from quorune.linked_ability_exile_state import record_linked_ability_exile
+        from quorune.linked_exile_return_model import ExiledObjectIdentity
+        from quorune.rules.linked_loyalty_emblem_play import EXILE_FIELD
+
+        front = self.session(9941001)
+        source = self.add(front.engine, self.SOURCE)
+        scout = self.add(front.engine, self.SCOUT, seat="B", zone="exile")
+        original = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+        record_linked_ability_exile(front.engine, source=original, ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR,
+                                    objects=(ExiledObjectIdentity(scout.object_id, scout.ref, scout.logical_object_id),))
+        self.prepare(front, mana={"C": 1})
+        self.checkpoint(front)
+        action = self._slot_action(front, source)
+        self.assertFalse(action.get("target_schema"))
+        result = front.act("pilot:A", {"action_id": action["id"], "x": 1, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(f"{source.oracle_id}:ability:ab2", front.state.stack[-1].semantic_key)
+        self.assertEqual("semantic.choice", self.resolve(front).kind)
+        selected = front.act("pilot:A", {"action_id": "choose", "objects": [scout.ref]})
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertIsNone(self.resolve(front))
+        self.assertEqual(self.SCOUT, front.engine.display_name(source.object_id))
+        self.replay(front, load=True)
+
+        back = self.session(9941002)
+        source = self.add(back.engine, self.SOURCE, zone="hand")
+        tops = tuple(self.add(back.engine, self.SCOUT, seat=seat, zone="library", ref=f"modal-top-{seat}")
+                     for seat in "ABCD")
+        self.prepare(back, mana={"C": 2, "W": 1})
+        self.checkpoint(back)
+        rows = back.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(row for row in rows if row.get("card") == source.ref and row.get("face") == self.BACK)
+        result = back.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(back))
+        self.assertEqual(self.BACK, back.state.cards[source.object_id].active_face)
+        self.priority(back, "A")
+        action = self._slot_action(back, source)
+        result = back.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(f"{source.oracle_id}:ability:ab2:face:{self.BACK}", back.state.stack[-1].semantic_key)
+        self.assertIsNone(self.resolve(back))
+        self.assertEqual(8, back.state.cards[source.object_id].counters["loyalty"])
+        self.assertTrue(all(back.state.cards[card.object_id].zone == "exile"
+                            and EXILE_FIELD in back.state.cards[card.object_id].annotations for card in tops))
+        self.replay(back, load=True)
+
+
+class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
+    SOURCE = "Vale, Rift Chronicler"
+    SCOUT = "Ashway Scout"
+    REMOVE = "Abrupt Departure"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        prototype = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        source = {
+            "oracle_id": "00000000-0000-4000-8000-000000099121", "name": cls.SOURCE,
+            "mana_cost": "{R}", "cmc": 1, "type_line": "Legendary Planeswalker — Vale",
+            "loyalty": "8", "colors": ["R"], "color_identity": ["R"], "keywords": [],
+            "oracle_text": (
+                f'As this planeswalker enters, you get an emblem with "You may play cards exiled with {cls.SOURCE}, '
+                "and you may spend mana as though it were mana of any color to cast those spells.\"\n"
+                "+2: Exile the top card of each player's library.\n"
+                "-3: Exile target artifact or creature.\n-8: Exile all graveyards. Add {R}{R}{R}."
+            ),
+        }
+        scout = {
+            "oracle_id": "00000000-0000-4000-8000-000000099122", "name": cls.SCOUT,
+            "mana_cost": "{W}", "cmc": 1, "type_line": "Creature — Scout", "oracle_text": "Vigilance",
+            "colors": ["W"], "color_identity": ["W"], "keywords": ["Vigilance"], "power": "1", "toughness": "3",
+        }
+        removal = {
+            "oracle_id": "00000000-0000-4000-8000-000000099123", "name": cls.REMOVE,
+            "mana_cost": "{W}", "cmc": 1, "type_line": "Instant", "oracle_text": "Destroy target permanent.",
+            "colors": ["W"], "color_identity": ["W"], "keywords": [],
+        }
+        fixture = directory / "linked-loyalty-emblem.json"
+        fixture.write_text(json.dumps({
+            **prototype, "rulings": [],
+            "cards": [*prototype["cards"][:2], *(
+                {**row, "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"}}
+                for row in (source, scout, removal)
+            )],
+        }), encoding="utf-8")
+        path = directory / "linked-loyalty-emblem.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        chief = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original linked loyalty emblem", [
+            DeckEntry(chief, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [chief])
+
+    def _enter(self, game, source):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.rules.linked_loyalty_emblem_play import EMBLEM_FIELD
+
+        self.assert_closed(game, source)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game), "the emblem is created as the planeswalker enters without a trigger")
+        current = game.state.cards[source.object_id]
+        emblem, = (card for card in game.state.cards.values() if card.object_kind == "emblem")
+        self.assertEqual(("A", "A", "command"), (emblem.owner, emblem.controller, emblem.zone))
+        self.assertIn(emblem.object_id, game.state.players["A"].zones["command"])
+        identity = ContinuousObjectIdentity(current.object_id, current.logical_object_id)
+        self.assertEqual({"schema_version": 1, "source": identity.to_dict(), "controller": "A"},
+                         emblem.annotations.get(EMBLEM_FIELD), "the emblem must record the actual entering incarnation")
+        return identity
+
+    def _activate(self, game, source, delta, targets=()):
+        self.priority(game, "A")
+        current = game.state.cards[source.object_id]
+        ability, = (value for value in game.engine._activated_abilities(current) if value.loyalty_delta == delta)
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offered, = (row for row in rows if row.get("source") == source.ref and row.get("ability") == ability.ability_id)
+        command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def _assert_receipt(self, game, identity, card):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.rules.linked_loyalty_emblem_play import EXILE_FIELD, LinkedLoyaltyExileReceipt
+
+        current = game.state.cards[card.object_id]
+        self.assertEqual("exile", current.zone)
+        witness = LinkedLoyaltyExileReceipt(identity, ContinuousObjectIdentity(current.object_id, current.logical_object_id))
+        self.assertEqual(witness.to_dict(), current.annotations.get(EXILE_FIELD),
+                         "linked exile must record the actual public arrival")
+
+    def test_all_player_library_tops_join_the_original_emblem_and_replay(self):
+        from quorune.rules.linked_loyalty_emblem_play import EXILE_FIELD
+
+        game = self.session(927151)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        tops = tuple(self.add(game.engine, self.SCOUT, seat=seat, zone="library", ref=f"linked-top-{seat}")
+                     for seat in "ABCD")
+        unrelated = self.add(game.engine, self.SCOUT, seat="B", zone="exile", ref="unrelated-prior-exile")
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        identity = self._enter(game, source)
+        game = self.replay(game, load=True)
+        self._activate(game, source, 2)
+        self.assertIsNone(self.resolve(game))
+        for top in tops:
+            self._assert_receipt(game, identity, top)
+        self.assertNotIn(EXILE_FIELD, game.state.cards[unrelated.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_original_target_receipt_survives_the_source_leaving_before_resolution(self):
+        game = self.session(927152)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        selected = self.add(game.engine, self.SCOUT, seat="B")
+        removal = self.add(game.engine, self.REMOVE, zone="hand")
+        self.prepare(game, mana={"R": 1, "W": 1})
+        self.checkpoint(game)
+        identity = self._enter(game, source)
+        self._activate(game, source, -3, [selected.ref])
+        self.cast(game, "A", removal, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self._assert_receipt(game, identity, selected)
+        self.replay(game, load=True)
+
+    def test_graveyard_group_joins_the_original_stamp_before_independent_red_mana(self):
+        game = self.session(927153)
+        source = self.add(game.engine, self.SOURCE, zone="hand")
+        buried = tuple(self.add(game.engine, self.SCOUT, seat=seat, zone="graveyard", ref=f"linked-buried-{seat}")
+                       for seat in "ABCD")
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        identity = self._enter(game, source)
+        self._activate(game, source, -8)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for card in (*buried, source):
+            self._assert_receipt(game, identity, card)
+        self.assertEqual(3, game.state.players["A"].mana_pool["R"])
+        self.replay(game, load=True)
+
+    def test_linked_family_withdrawal_does_not_admit_a_partial_entry_or_raw_role(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.linked_loyalty_emblem import CAPABILITY
+
+        original = self.db.lookup(self.SOURCE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(original, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertTrue(all(CAPABILITY in node.capability_dependencies for node in ir.faces[0].nodes))
+        mutated = replace(original, oracle_text=original.oracle_text.replace("+2:", "+1:"))
+        self.assertNotEqual("exact", compile_oracle_card(mutated, **options).status)
+        base = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row, = [value for value in base["capabilities"] if value["id"] == CAPABILITY]
+        row.update(status="blocked", blockers=["withdrawn linked source authority"])
+        withdrawn = CapabilityRegistry(base)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        options["capability_registry"] = withdrawn
+        self.assertNotEqual("exact", compile_oracle_card(original, **options).status)
+
+    def test_emblem_and_actual_arrival_mutants_fail_the_original_native_path(self):
+        with patch("quorune.emblems.emblem_source_fields", return_value={}):
+            with self.assertRaisesRegex(AssertionError, "the emblem must record"):
+                self.test_all_player_library_tops_join_the_original_emblem_and_replay()
+        with patch("quorune.effect_runtime.linked_loyalty_emblem.LinkedLoyaltyExileReceipt") as receipt:
+            receipt.return_value.to_dict.return_value = {}
+            with self.assertRaisesRegex(AssertionError, "linked exile must record"):
+                self.test_all_player_library_tops_join_the_original_emblem_and_replay()
+
+
 class CompiledEmblemValueTests(unittest.TestCase):
     def specification(self):
         from quorune.emblem_program_model import CompiledEmblemSpec, EmblemAbilityProgram
@@ -662,3 +978,181 @@ class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertIn("flying", game.engine._combat_keywords(current))
                     self.assertNotIn("robot", game.engine._effective_type_parts(current)[1])
                 self.replay(game, load=True)
+
+
+class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        stock = read_card_fixture(original)
+        body = next(row for row in stock["cards"] if row["name"] == "Generic Bound Body")
+        spell = {**body, "type_line": "Instant", "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None}
+        cards = [
+            {**body, "oracle_id": "3c970f43-17da-4187-a084-efd53b579067", "name": "Ral, Crackling Wit",
+             "type_line": "Legendary Planeswalker — Ral", "mana_cost": "{2}{U}{R}", "cmc": 4,
+             "loyalty": "4", "power": None, "toughness": None,
+             "colors": ["R", "U"], "color_identity": ["R", "U"], "keywords": [],
+             "oracle_text": (
+                 "Whenever you cast a noncreature spell, put a loyalty counter on Ral.\n"
+                 "+1: Create a 1/1 blue and red Otter creature token with prowess.\n"
+                 "−3: Draw three cards, then discard two cards.\n"
+                 '−10: Draw three cards. You get an emblem with "Instant and sorcery spells you cast have storm." '
+                 "(Whenever you cast an instant or sorcery spell, copy it for each spell cast before it this turn.)"
+             )},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012264", "name": "Harbor Cartographer",
+             "type_line": "Legendary Planeswalker — Cartographer", "loyalty": "3", "power": None, "toughness": None,
+             "oracle_text": '-2: Draw two cards. You get an emblem with "Instant and sorcery spells you cast have storm."'},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012265", "name": "Needle Map", "oracle_text": "You gain 1 life."},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012266", "name": "Tethered Gale",
+             "oracle_text": "Storm\nYou gain 1 life.", "keywords": ["Storm"]},
+            {**spell, "oracle_id": "00000000-0000-4000-8000-000000012267", "name": "Wind Plate",
+             "type_line": "Artifact", "oracle_text": ""},
+        ]
+        fixture = folder / "command-storm-original.json"
+        fixture.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "command-storm.sqlite3"
+        build_fixture_database([original, fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original command Storm", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _activate_ral(self, game, ral, ability_id):
+        self.priority(game, "A")
+        result = game.act("pilot:A", {"action_id": f"activate:{ral.ref}:{ability_id}", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+
+    def _order_ral_triggers(self, game):
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        batch, = [group for queue in game.state.pending_trigger_batches for group in queue.groups if group.controller == "A"]
+        result = game.act("pilot:A", {"action_id": "order", "triggers": [item.ref for item in batch.items]})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_actual_ral_creates_a_prowess_otter_and_draws_before_discarding(self):
+        game = self.session(208141)
+        ral = self.add(game.engine, "Ral, Crackling Wit")
+        ral.counters["loyalty"] = 4
+        artifact = self.add(game.engine, "Wind Plate", zone="hand")
+        self.prepare(game)
+        self.checkpoint(game)
+        self._activate_ral(game, ral, "ab2")
+        self.assertIsNone(self.resolve(game))
+        otter, = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        effective = game.engine._effective_card_data(otter)
+        self.assertIn("Otter", effective["type_line"])
+        self.assertEqual({"U", "R"}, set(effective["colors"]))
+        self.assertEqual((1, 1), tuple(game.engine._numeric_stat(otter.object_id, stat) for stat in ("power", "toughness")))
+        self.cast_for(game, "A", artifact)
+        self._order_ral_triggers(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(6, game.state.cards[ral.object_id].counters["loyalty"])
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(otter.object_id, stat) for stat in ("power", "toughness")))
+        self.replay(game)
+
+        game = self.session(208142)
+        ral = self.add(game.engine, "Ral, Crackling Wit")
+        ral.counters["loyalty"] = 4
+        self.prepare(game)
+        self.checkpoint(game)
+        hand = game.state.players["A"].zones["hand"]
+        count = len(hand)
+        self._activate_ral(game, ral, "ab3")
+        self.assertIsNotNone(self.resolve(game))
+        self.assertEqual(count + 3, len(hand))
+        discarded = list(hand[:2])
+        result = game.act("pilot:A", {"action_id": "choose", "cards": [game.state.cards[card].ref for card in discarded]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(count + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertTrue(all(game.state.cards[card].zone == "graveyard" for card in discarded))
+        self.replay(game)
+
+    def test_actual_ral_ultimate_draws_three_and_grants_working_storm(self):
+        game = self.session(208143)
+        ral = self.add(game.engine, "Ral, Crackling Wit")
+        ral.counters["loyalty"] = 10
+        first = self.add(game.engine, "Wind Plate", zone="hand")
+        spell = self.add(game.engine, "Needle Map", zone="hand")
+        self.assert_closed(game, ral)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_for(game, "A", first)
+        self.assertIsNone(self.resolve(game))
+        before = len(game.state.players["A"].zones["hand"])
+        self._activate_ral(game, ral, "ab4")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 3, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual([("A", "command")], [(card.controller, card.zone) for card in game.state.cards.values()
+                                               if card.object_kind == "emblem"])
+        life = game.state.players["A"].life
+        self.cast_for(game, "A", spell)
+        self._order_ral_triggers(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life + 2, game.state.players["A"].life)
+        self.replay(game)
+
+    def _storm_game(self):
+        from quorune.storm import STORM_SEMANTIC_KEY
+
+        game = self.session(122641)
+        engine = game.engine
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(engine, "Harbor Cartographer")
+        source.counters["loyalty"] = 3
+        foreign = self.add(engine, "Needle Map", seat="B", zone="hand")
+        artifact = self.add(engine, "Wind Plate", zone="hand")
+        natural = self.add(engine, "Tethered Gale", zone="hand")
+        for card in (source, foreign, artifact, natural):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        before = len(game.state.events)
+        self.assertIsNone(self.resolve(game))
+        codes = [event.code for event in game.state.events[before:]]
+        self.assertEqual(["card.draw", "card.draw", "emblem.create"], [code for code in codes if code in {"card.draw", "emblem.create"}])
+        emblem, = [card for card in game.state.cards.values() if card.object_kind == "emblem"]
+        self.assertEqual(("A", "command"), (emblem.controller, emblem.zone))
+        self.cast_for(game, "B", foreign)
+        self.assertFalse(any(row.semantic_key == STORM_SEMANTIC_KEY for row in game.state.stack))
+        self.resolve(game)
+        self.cast_for(game, "A", artifact)
+        self.assertFalse(any(row.semantic_key == STORM_SEMANTIC_KEY for row in game.state.stack),
+                         "A noninstant artifact must not get a command Storm instance")
+        self.resolve(game)
+        return game, natural
+
+    def test_command_storm_adds_one_instance_to_existing_printed_storm_and_replays(self):
+        from quorune.storm import STORM_SEMANTIC_KEY
+
+        game, natural = self._storm_game()
+        start = game.state.players["A"].life
+        self.cast_for(game, "A", natural)
+        decision = game.state.pending_decision
+        self.assertEqual(("trigger.order", ["A"]), (decision.kind, list(decision.actors)))
+        batch, = [group for queue in game.state.pending_trigger_batches for group in queue.groups if group.controller == "A"]
+        items = [item for item in batch.items if item.get("semantic_key") == STORM_SEMANTIC_KEY]
+        self.assertEqual(2, len(items))
+        self.assertTrue(all(item["context"]["copy_count"] == 2 for item in items))
+        self.assertEqual([1, 2], [item["context"]["storm_instance"] for item in items])
+        result = game.act("pilot:A", {"action_id": "order", "triggers": [item.ref for item in items]})
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(start + 5, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_ignoring_the_storm_spell_type_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self._storm_game()
+        with patch.object(native, "qualifies_for_command_storm", return_value=True):
+            with self.assertRaisesRegex(AssertionError, "A noninstant artifact must not get"):
+                self._storm_game()

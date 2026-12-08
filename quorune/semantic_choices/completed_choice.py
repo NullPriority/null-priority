@@ -18,16 +18,23 @@ from ..zone_trigger_events import ZoneTransitionKind
 from .model import SemanticChoiceCompletion, SemanticChoiceContinuation, SemanticChoiceError
 
 
+# The host derives movement provenance again from the live resolving stack item.
+_HOST_INTENT_FIELDS = frozenset({"triggered_movement_cause"})
+
+
 def _intent_types():
     from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
     from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
+    from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
     from ..targeted_graveyard_cast_model import GraveyardCastIntent
-    from ..rules.discarded_card_cast import DiscardedCardCastIntent
+    from .linked_resolution_intents import LINKED_RESOLUTION_INTENT_TYPES
     from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
     from ..rules.ripple_resolution_model import ResolveRippleCastIntent,RippleBottomIntent
     return {cls.__name__:cls for cls in (
-        GraveyardCastIntent, DiscardedCardCastIntent, GraveyardLibraryCostBatchIntent, GraveyardExileLifeResultIntent,
+        GraveyardCastIntent, *LINKED_RESOLUTION_INTENT_TYPES,
+        GraveyardLibraryCostBatchIntent, GraveyardExileLifeResultIntent,
         MultiownerFrontFaceGraveyardReturnIntent,
+        OpposingHandCreatureExileIntent,
         ExileGraveyardCopiesIntent,
         ResolveRippleCastIntent,RippleBottomIntent,typed.ResolvingSharedTypeLibraryPlayIntent,
         typed.ResolveQualifiedLibraryCastIntent, typed.SettleNamedCardCopyIntent,
@@ -45,6 +52,7 @@ def _intent_types():
 
 def _value_types():
     from ..graveyard_exile_result_model import GraveyardExileLifeResultSpec
+    from ..rules.sphinx_attack_mill_cast import SphinxMillFollowup
     from ..fixed_hand_putback_model import FixedHandPutbackOrder
     from ..ripple_model import RippleSpec,RippleCastSnapshot
     from ..rules.ripple_resolution_model import RippleResolutionState
@@ -56,7 +64,7 @@ def _value_types():
     from ..entry_counter_model import EffectEntryCounter
     from ..reflexive_trigger_model import ReflexivePaidCreatureSnapshot
     from ..scalar_effect_amount_model import PaidCreatureStatSnapshot
-    return {cls.__name__:cls for cls in (RippleSpec,RippleCastSnapshot,RippleResolutionState,FixedHandPutbackOrder, ConnivingObject, CounterPlacementAmount, EffectEntryCounter, LibraryArrivalOrder,
+    return {cls.__name__:cls for cls in (SphinxMillFollowup, RippleSpec,RippleCastSnapshot,RippleResolutionState,FixedHandPutbackOrder, ConnivingObject, CounterPlacementAmount, EffectEntryCounter, LibraryArrivalOrder,
                                          DepartedLibraryArrivalOrder, LibrarySelectionObjectIdentity,
                                          ReflexivePaidCreatureSnapshot, PaidCreatureStatSnapshot, GraveyardExileLifeResultSpec, PermanentSpellCopySpec)}
 
@@ -86,7 +94,8 @@ def _restore(value):
 
 
 def _intent_data(intent):
-    values = {field.name: getattr(intent, field.name) for field in fields(intent)}
+    values = {field.name: getattr(intent, field.name) for field in fields(intent)
+              if field.name not in _HOST_INTENT_FIELDS}
     if isinstance(intent, typed.PlaceCountersIntent) and intent.effect_generated:
         values.pop("effect_generated")
     if isinstance(intent, typed.QueueReflexiveTriggerIntent):
@@ -161,7 +170,7 @@ def decode_remaining_completion(value):
         cls=_intent_types().get(encoded['kind']);values=encoded['fields']
         if cls is None or not isinstance(values, Mapping):
             raise SemanticChoiceError('Completed choice intent has unknown kind or fields')
-        expected_fields = {field.name for field in fields(cls)}
+        expected_fields = {field.name for field in fields(cls)} - _HOST_INTENT_FIELDS
         if cls is typed.GraveyardCastIntent and "assist_payment" not in values:
             expected_fields.remove("assist_payment")
         if cls is typed.PlaceCountersIntent and "effect_generated" not in values:

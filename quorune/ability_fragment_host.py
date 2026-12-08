@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import MethodType
 from typing import Any
 
 from .ability_fragments import (
@@ -18,6 +19,7 @@ from .compiled_activated_abilities import (
     compiled_activated_ability_dicts,
 )
 from .enchant_spec import EnchantSpec
+from .characteristic_read_frames import read_characteristic_field
 
 
 class AbilityFragmentHostMixin:
@@ -29,6 +31,9 @@ class AbilityFragmentHostMixin:
         from .face_down_copy import current_face_down_copy_values
         status_values=current_face_down_copy_values(self,card)
         if status_values is not None:return status_values
+        from .rules.first_main_named_copy import latest_named_copy_values
+        if named_copy := latest_named_copy_values(self,card):
+            return named_copy
         if card.permanent_composition is not None:
             from .composition_characteristics import composition_values_for_copy
 
@@ -71,9 +76,7 @@ class AbilityFragmentHostMixin:
 
         try:
             return canonical_ability_fragments(
-                self._effective_card_data(card).get(
-                    "ability_fragments", ()
-                )
+                read_characteristic_field(self, card, "ability_fragments", ())
             )
         except AbilityFragmentError as exc:
             if error_type is None:
@@ -108,6 +111,21 @@ class AbilityFragmentHostMixin:
             record=record,
         )
 
+    def _compiled_fragment_fields(self, card, record, error_type):
+        """Read compiled fragments and the keyword-scope hint from one owner."""
+        read_fragments = self._compiled_ability_fragment_dicts
+        if (type(read_fragments) is MethodType and read_fragments.__self__ is self
+                and read_fragments.__func__ is _STOCK_HOST_FRAGMENT_READ
+                and _STOCK_HOST_FRAGMENT_READ.__code__ is _STOCK_HOST_FRAGMENT_CODE
+                and compiled_ability_fragment_dicts is _STOCK_COMPILED_FRAGMENT_READ
+                and compiled_ability_fragment_dicts.__code__ is _STOCK_COMPILED_FRAGMENT_CODE
+                and static_keyword_scope_keywords is _STOCK_KEYWORD_SCOPE_READ
+                and static_keyword_scope_keywords.__code__ is _STOCK_KEYWORD_SCOPE_CODE):
+            return compiled_ability_fragment_dicts(
+                self, card, error_type=error_type, record=record, _keyword_hint=True,
+            )
+        return read_fragments(card, error_type=error_type, record=record), False
+
     def _compiled_base_characteristics(
         self,
         card: Any,
@@ -115,6 +133,7 @@ class AbilityFragmentHostMixin:
         *,
         error_type: type[Exception] | None = None,
         public_zone_front_faces: bool = False,
+        _retain_activated_models: bool = False,
     ) -> dict[str, Any]:
         if getattr(card,'permanent_composition',None) is not None:
             from .composition_characteristics import composition_copiable_values
@@ -143,12 +162,8 @@ class AbilityFragmentHostMixin:
         base.update(fuse_characteristic_values(card))
         from .rules.current_face_keywords import current_printed_face_keywords
         base['keywords']=current_printed_face_keywords(self,card,record,base)
-        base["ability_fragments"] = self._compiled_ability_fragment_dicts(
-            card,
-            error_type=error_type,
-            record=record,
-        )
-        scoped_keywords = {
+        base["ability_fragments"], no_scope = self._compiled_fragment_fields(card, record, error_type)
+        scoped_keywords = () if no_scope else {
             keyword.casefold()
             for keyword in static_keyword_scope_keywords(
                 base["ability_fragments"]
@@ -160,13 +175,27 @@ class AbilityFragmentHostMixin:
                 for keyword in base.get("keywords", ())
                 if str(keyword).casefold() not in scoped_keywords
             ]
-        base["activated_abilities"] = compiled_activated_ability_dicts(
-            self,
-            card,
-            error_type=error_type,
-            record=record,
-        )
+        activation_catalog = compiled_activated_ability_dicts
+        if (_retain_activated_models and activation_catalog is _STOCK_ACTIVATION_CATALOG
+                and activation_catalog.__code__ is _STOCK_ACTIVATION_CATALOG_CODE):
+            base["activated_abilities"] = activation_catalog(
+                self, card, error_type=error_type, record=record, _retain_models=True,
+            )
+        else:
+            base["activated_abilities"] = activation_catalog(
+                self, card, error_type=error_type, record=record,
+            )
         return base
+
+
+_STOCK_ACTIVATION_CATALOG = compiled_activated_ability_dicts
+_STOCK_ACTIVATION_CATALOG_CODE = _STOCK_ACTIVATION_CATALOG.__code__
+_STOCK_HOST_FRAGMENT_READ = AbilityFragmentHostMixin._compiled_ability_fragment_dicts
+_STOCK_HOST_FRAGMENT_CODE = _STOCK_HOST_FRAGMENT_READ.__code__
+_STOCK_COMPILED_FRAGMENT_READ = compiled_ability_fragment_dicts
+_STOCK_COMPILED_FRAGMENT_CODE = compiled_ability_fragment_dicts.__code__
+_STOCK_KEYWORD_SCOPE_READ = static_keyword_scope_keywords
+_STOCK_KEYWORD_SCOPE_CODE = static_keyword_scope_keywords.__code__
 
 
 __all__ = ["AbilityFragmentHostMixin"]

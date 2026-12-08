@@ -11,6 +11,12 @@ TRIGGER_ONCE_PER_TURN_CAPABILITY = "trigger.usage.once_per_turn"
 DEPARTURE_TRIGGER_LIMIT_CAPABILITY = 'trigger.usage.departure_incarnation'
 OPTIONAL_RESULT_LIMIT_CAPABILITY = 'trigger.usage.once_per_turn_optional_result'
 ENCHANTMENT_COPY_LIMIT_VERSION = 6
+SACRIFICE_RETURN_LIMIT_VERSION = 7
+COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION = 8
+_OPTIONAL_RESULT_LIMIT_VERSIONS = {
+    3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION, SACRIFICE_RETURN_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION,
+}
+_CONTROLLER_OPTIONAL_RESULT_LIMIT_VERSIONS = {4, 5, ENCHANTMENT_COPY_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION}
 OPTIONAL_RESULT_LIMIT_KIND = 'optional_result_once_per_turn'
 EVENT_SOURCE_USAGE_CONTEXT = 'event_source_trigger_usage'
 OPTIONAL_RESULT_USED_HISTORY = 'trigger_optional_result_used'
@@ -44,9 +50,9 @@ class TriggerLimitSpec:
     source_scope: str | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2} | _OPTIONAL_RESULT_LIMIT_VERSIONS:
             raise ValueError("Unsupported trigger-limit schema version")
-        expected_kind = OPTIONAL_RESULT_LIMIT_KIND if self.schema_version in {3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION} else 'once_per_turn'
+        expected_kind = OPTIONAL_RESULT_LIMIT_KIND if self.schema_version in _OPTIONAL_RESULT_LIMIT_VERSIONS else 'once_per_turn'
         if self.kind != expected_kind:
             raise ValueError("Unsupported trigger usage limit")
         expected_scope = 'event_incarnation' if self.schema_version == 2 else None
@@ -74,7 +80,7 @@ def departure_trigger_limit_event(event: str, condition: Mapping[str,Any] | None
 
 def trigger_limit_capabilities(value: Mapping[str,Any]) -> tuple[str,...]:
     spec=TriggerLimitSpec.from_dict(value)
-    if spec.schema_version in {3, ENCHANTMENT_COPY_LIMIT_VERSION}:
+    if spec.schema_version in {3, ENCHANTMENT_COPY_LIMIT_VERSION, SACRIFICE_RETURN_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION}:
         return (OPTIONAL_RESULT_LIMIT_CAPABILITY,)
     if spec.schema_version == 5:
         from .target_player_query_amounts import MAIN_PHASE_OPPONENT_MANA_CAPABILITY
@@ -156,6 +162,16 @@ def validate_program_trigger_limit(program: Any) -> None:
         raise ValueError('Optional result limits require one supported controller choice')
     if spec.schema_version == ENCHANTMENT_COPY_LIMIT_VERSION and not supported_enchantment_entry_copy_limit(program):
         raise ValueError("The enchantment copy limit requires its original controlled-entry instruction")
+    if spec.schema_version == COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION:
+        from .combat_enchantment_copy import runtime_dependencies as combat_copy_dependencies
+
+        if not combat_copy_dependencies(program):
+            raise ValueError("Combat copy limit requires its original exact ability")
+    if spec.schema_version == SACRIFICE_RETURN_LIMIT_VERSION:
+        from .sacrifice_lesser_return import program_dependencies
+
+        program_dependencies(program)
+        permitted = True
     if spec.schema_version == 5:
         from .target_player_query_amounts import main_phase_opponent_mana_program_requirements
 
@@ -169,20 +185,30 @@ def validate_program_trigger_limit(program: Any) -> None:
 
 def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str]:
     """Bind the physical source for triggers that resolve against its current incarnation."""
+    from .source_counter_cast_value import source_threshold_cast_incarnation_context
+
+    threshold = source_threshold_cast_incarnation_context(source, program)
+    if threshold is not None:
+        return threshold
     from ..attack_batch_model import DECLARED_ATTACK_POWER_COVERAGE
     from .color_retaining_copy import is_closed_retained_color_upkeep_program
     from .graveyard_aura_entry import GRAVEYARD_AURA_ENTRY_TEMPLATE
     from .persistent_self_copy_trigger import is_closed_persistent_self_copy_trigger
     from .departure_counter_copy import DEPARTURE_COUNTER_COPY_CAPABILITY
     from ..fixed_counter_movement_model import OPTIONAL_COMBAT_ALL_COUNTER_MOVEMENT_CAPABILITY
+    from .resolved_land_name import TEMPLATE as RESOLVED_LAND_NAME_TEMPLATE
 
     from .modal_selection import has_distinct_turn_trigger_modes
+    from .combat_enchantment_copy import CAPABILITY as COMBAT_ENCHANTMENT_COPY_CAPABILITY
+    if COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies:
+        return {'source_logical_object_id':source.logical_object_id}
 
     if (has_distinct_turn_trigger_modes(program.target_schema)
             or {DEPARTURE_COUNTER_COPY_CAPABILITY, OPTIONAL_COMBAT_ALL_COUNTER_MOVEMENT_CAPABILITY}.intersection(program.capability_dependencies)
             or "source_entry_cast_intervening" in program.coverage
             or DECLARED_ATTACK_POWER_COVERAGE in program.coverage
             or program.provenance.get("template_id") == GRAVEYARD_AURA_ENTRY_TEMPLATE
+            or program.provenance.get("template_id") == RESOLVED_LAND_NAME_TEMPLATE
             or is_closed_retained_color_upkeep_program(program)
             or is_closed_persistent_self_copy_trigger(program)):
         return {"source_logical_object_id": source.logical_object_id}
@@ -234,11 +260,13 @@ def optional_result_usage_binding(host: Any, item: Any) -> Mapping[str, Any] | N
     if program is None or program.trigger_limit is None:
         return None
     spec = TriggerLimitSpec.from_dict(program.trigger_limit)
-    if spec.schema_version not in {3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION}:
+    if spec.schema_version not in _OPTIONAL_RESULT_LIMIT_VERSIONS:
         return None
     validate_program_trigger_limit(program)
     binding = _pending_usage(item)
-    allowed = {"triggered_ability", "triggered_ability_copy"} if spec.schema_version in {5, ENCHANTMENT_COPY_LIMIT_VERSION} else {"triggered_ability"}
+    allowed = {"triggered_ability"}
+    if spec.schema_version in _OPTIONAL_RESULT_LIMIT_VERSIONS - {3, 4}:
+        allowed.add("triggered_ability_copy")
     if (item.kind not in allowed or binding is None or binding['ability_id'] != program.ability_id
             or binding['logical_object_id'] != item.context.get('source_logical_object_id')
             or binding['turn_sequence'] > host.state.turn_sequence):
@@ -247,7 +275,7 @@ def optional_result_usage_binding(host: Any, item: Any) -> Mapping[str, Any] | N
     if (object_id != binding['object_id'] or not incarnation.isascii() or not incarnation.isdecimal()
             or len(incarnation) > 1 and incarnation.startswith('0')):
         raise ValueError('Optional trigger result source incarnation is malformed')
-    return {**binding, "controller": item.controller} if spec.schema_version in {4, 5, ENCHANTMENT_COPY_LIMIT_VERSION} else binding
+    return {**binding, "controller": item.controller} if spec.schema_version in _CONTROLLER_OPTIONAL_RESULT_LIMIT_VERSIONS else binding
 
 
 def optional_result_usage_available(state: Any, binding: Mapping[str, Any]) -> bool:
@@ -271,8 +299,8 @@ def trigger_usage_plan(state: Any, source: Any, program: Any, pending: Any, *, g
     from ..activation_usage import trigger_usage_available
     spec=TriggerLimitSpec.from_dict(program.trigger_limit)
     validate_program_trigger_limit(program)
-    if spec.schema_version in {3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION}:
-        controller = source.controller if spec.schema_version in {4, 5, ENCHANTMENT_COPY_LIMIT_VERSION} else None
+    if spec.schema_version in _OPTIONAL_RESULT_LIMIT_VERSIONS:
+        controller = source.controller if spec.schema_version in _CONTROLLER_OPTIONAL_RESULT_LIMIT_VERSIONS else None
         if not _optional_result_available(state, source.logical_object_id, program.key, controller=controller):
             return None
         return TriggerUsagePlan(None, allows_multipliers=True)

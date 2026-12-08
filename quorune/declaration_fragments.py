@@ -2,10 +2,37 @@ from __future__ import annotations
 
 """Closed domain values for combat declaration static abilities."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping
 
 from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+from quorune.native_rules import native as _native, translated_wire as _generated_decode
+
+
+_DECLARATION_DESCRIPTOR_READER = ContextVar("quorune_declaration_descriptor_reader", default=None)
+
+
+@contextmanager
+def declaration_descriptor_read_scope(reader):
+    token = _DECLARATION_DESCRIPTOR_READER.set(reader)
+    try:
+        yield
+    finally:
+        _DECLARATION_DESCRIPTOR_READER.reset(token)
+
+
+def read_compiled_descriptor(value, decode, *, can_reuse=None):
+    reader = _DECLARATION_DESCRIPTOR_READER.get()
+    return decode(value) if reader is None else reader(value, decode, can_reuse=can_reuse)
+
+
+_STOCK_WIRE_LIST = list
+_DECLARATION_PREDICATE_WIRE = getattr(_native, "wire_declaration_predicate", None)
+_DECLARATION_RESTRICTION_WIRE = getattr(_native, "wire_declaration_restriction", None)
+_STOCK_DECLARATION_WIRE = (_DECLARATION_PREDICATE_WIRE, _DECLARATION_RESTRICTION_WIRE)
+
 
 
 def bound_block_requirement_condition_is_closed(condition: FixedPublicStateConditionSpec) -> bool:
@@ -117,6 +144,10 @@ class AttachedGoadSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttachedGoadSpec":
+        if cls is AttachedGoadSpec:
+            native = _generated_decode("decode_attached_goad_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"source_subtype", "schema_version"}:
             raise ValueError("Attached goad has a closed schema")
         return cls(source_subtype=value["source_subtype"], schema_version=value["schema_version"])
@@ -434,6 +465,17 @@ class StatComparison:
         )
 
 
+_PREDICATE_SEQUENCES = {
+    "types_any", "types_none", "supertypes_any", "supertypes_none", "subtypes_any", "subtypes_none",
+    "colors_any", "colors_none", "keywords_any", "keywords_none",
+}
+_PREDICATE_ARRAYS = _PREDICATE_SEQUENCES | {"additional_stats"}
+_PREDICATE_FLAGS = ("token", "goaded", "tapped", "enchanted", "has_any_counter")
+_PREDICATE_FIELDS = frozenset({*_PREDICATE_ARRAYS, *_PREDICATE_FLAGS, "stat"})
+_PREDICATE_SCHEMAS = {_PREDICATE_FIELDS, _PREDICATE_FIELDS - {"has_any_counter"},
+                      _PREDICATE_FIELDS | {"mana_value_even"}}
+
+
 @dataclass(frozen=True, slots=True)
 class DeclarationObjectPredicate:
     """Declarative battlefield-object filter for declaration components."""
@@ -469,6 +511,9 @@ class DeclarationObjectPredicate:
         )
 
     def to_dict(self) -> dict[str, object]:
+        if (type(self) is DeclarationObjectPredicate and _DECLARATION_PREDICATE_WIRE is not None
+                and list is _STOCK_WIRE_LIST):
+            return _DECLARATION_PREDICATE_WIRE(self)
         return {
             "types_any": list(self.types_any),
             "types_none": list(self.types_none),
@@ -494,49 +539,18 @@ class DeclarationObjectPredicate:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "DeclarationObjectPredicate":
-        sequence_fields = {
-            "types_any",
-            "types_none",
-            "supertypes_any",
-            "supertypes_none",
-            "subtypes_any",
-            "subtypes_none",
-            "colors_any",
-            "colors_none",
-            "keywords_any",
-            "keywords_none",
-        }
-        expected = {
-            *sequence_fields,
-            "token",
-            "goaded",
-            "stat",
-            "additional_stats",
-            "tapped",
-            "enchanted",
-            "has_any_counter",
-        }
-        if not isinstance(value, Mapping) or frozenset(value) not in {
-            frozenset(expected),
-            frozenset(expected - {"has_any_counter"}),
-            frozenset(expected | {"mana_value_even"}),
-        } or ("mana_value_even" in value and value["mana_value_even"] is not True):
+        if (not isinstance(value, Mapping) or frozenset(value) not in _PREDICATE_SCHEMAS
+                or ("mana_value_even" in value and value["mana_value_even"] is not True)):
             raise ValueError(
                 "Declaration object predicates have a closed schema"
             )
-        for field in sequence_fields | {"additional_stats"}:
+        for field in _PREDICATE_ARRAYS:
             if not isinstance(value[field], list):
                 raise ValueError("Declaration predicate sequences must be arrays")
-        for field in sequence_fields:
+        for field in _PREDICATE_SEQUENCES:
             if any(type(item) is not str for item in value[field]):
                 raise ValueError("Declaration predicate values must be strings")
-        for field in (
-            "token",
-            "goaded",
-            "tapped",
-            "enchanted",
-            "has_any_counter",
-        ):
+        for field in _PREDICATE_FLAGS:
             if value.get(field) is not None and type(value.get(field)) is not bool:
                 raise ValueError(
                     "Declaration predicate flags must be booleans or null"
@@ -549,7 +563,7 @@ class DeclarationObjectPredicate:
         ):
             raise ValueError("Additional declaration stats must be objects")
         return cls(
-            **{field: tuple(value[field]) for field in sequence_fields},
+            **{field: tuple(value[field]) for field in _PREDICATE_SEQUENCES},
             token=value["token"],
             goaded=value["goaded"],
             stat=StatComparison.from_dict(stat) if stat is not None else None,
@@ -793,6 +807,12 @@ def declaration_condition_from_dict(
     raise ValueError(f"Unknown or malformed declaration condition {kind!r}")
 
 
+_RESTRICTION_FIELDS = frozenset({
+    "template_id", "declarations", "scope", "mode", "count", "subject", "opposing", "matching",
+    "condition", "applies_when_condition", "option_relation", "includes_planeswalkers",
+})
+
+
 @dataclass(frozen=True, slots=True)
 class DeclarationRestrictionTemplate:
     """One reviewed whole-line declaration restriction."""
@@ -875,6 +895,9 @@ class DeclarationRestrictionTemplate:
         return _mechanics(self.declarations)
 
     def to_dict(self) -> dict[str, object]:
+        if (type(self) is DeclarationRestrictionTemplate and _DECLARATION_RESTRICTION_WIRE is not None
+                and list is _STOCK_WIRE_LIST):
+            return _DECLARATION_RESTRICTION_WIRE(self)
         return {
             "template_id": self.template_id,
             "declarations": list(self.declarations),
@@ -894,21 +917,15 @@ class DeclarationRestrictionTemplate:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "DeclarationRestrictionTemplate":
-        expected = {
-            "template_id",
-            "declarations",
-            "scope",
-            "mode",
-            "count",
-            "subject",
-            "opposing",
-            "matching",
-            "condition",
-            "applies_when_condition",
-            "option_relation",
-            "includes_planeswalkers",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
+        if cls is _RESTRICTION_WIRE_MODELS[0][0] and type(value) is dict:
+            return read_compiled_descriptor(
+                value, cls._from_wire, can_reuse=_stock_unconditioned_restriction_codec,
+            )
+        return cls._from_wire(value)
+
+    @classmethod
+    def _from_wire(cls, value: Mapping[str, Any]) -> "DeclarationRestrictionTemplate":
+        if not isinstance(value, Mapping) or set(value) != _RESTRICTION_FIELDS:
             raise ValueError(
                 "Declaration restriction fragments have a closed schema"
             )
@@ -949,6 +966,46 @@ class DeclarationRestrictionTemplate:
             option_relation=value["option_relation"],
             includes_planeswalkers=value["includes_planeswalkers"],
         )
+
+
+_RESTRICTION_WIRE_MODELS = (
+    (DeclarationRestrictionTemplate, ("_from_wire", "__init__", "__post_init__")),
+    (DeclarationObjectPredicate, ("from_dict", "__init__")),
+    (StatComparison, ("from_dict", "__init__", "__post_init__")),
+)
+_MISSING_CODEC_MEMBER = object()
+_RESTRICTION_WIRE_MEMBERS = tuple(
+    (model, name, member, function, getattr(function, "__code__", None))
+    for model, methods in _RESTRICTION_WIRE_MODELS
+    for name in (*methods, "__new__", "__getattribute__")
+    for member in (vars(model).get(name, _MISSING_CODEC_MEMBER),)
+    for function in (member.__func__ if type(member) is classmethod else member,)
+)
+_STOCK_DECLARATIONS_VALIDATOR = _validate_declarations
+_STOCK_DECLARATIONS_VALIDATOR_CODE = _validate_declarations.__code__
+
+
+def _stock_unconditioned_restriction_codec(value: dict) -> bool:
+    return (all(type(key) is str for key in value) and value.get("condition") is None
+            and DeclarationObjectPredicate is _RESTRICTION_WIRE_MODELS[1][0]
+            and StatComparison is _RESTRICTION_WIRE_MODELS[2][0]
+            and _validate_declarations is _STOCK_DECLARATIONS_VALIDATOR
+            and _validate_declarations.__code__ is _STOCK_DECLARATIONS_VALIDATOR_CODE
+            and all(vars(model).get(name, _MISSING_CODEC_MEMBER) is member and getattr(function, "__code__", None) is code
+                    for model, name, member, function, code in _RESTRICTION_WIRE_MEMBERS))
+
+
+def _declaration_wire_reuse_is_stock() -> bool:
+    return (list is _STOCK_WIRE_LIST
+            and _DECLARATION_PREDICATE_WIRE is not None
+            and _DECLARATION_PREDICATE_WIRE is _STOCK_DECLARATION_WIRE[0]
+            and _DECLARATION_RESTRICTION_WIRE is not None
+            and _DECLARATION_RESTRICTION_WIRE is _STOCK_DECLARATION_WIRE[1])
+
+
+_DECLARATION_WIRE_REUSE = (
+    DeclarationRestrictionTemplate, DeclarationObjectPredicate, _declaration_wire_reuse_is_stock,
+) if _declaration_wire_reuse_is_stock() else None
 
 
 __all__ = [

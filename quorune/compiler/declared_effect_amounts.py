@@ -327,6 +327,29 @@ def _announced_x_spell_compiler(fallback):
     return compile_announced_x
 
 
+def _cast_locked_draw_life_compiler(fallback):
+    from _quorune_rules_native import parse_cast_locked_draw_life
+
+    from ..cast_event_amounts import CAST_LOCKED_MECHANICS, CAST_LOCKED_TEMPLATE, cast_locked_draw_life_effects
+    from .public_characteristic_aggregates import public_characteristic_aggregate
+
+    def compile_effect(text, **context):
+        parsed = parse_cast_locked_draw_life(text, re.fullmatch, re.sub)
+        if parsed is not None:
+            query, multiplier = parsed
+            scalar = public_characteristic_aggregate(query)
+            if scalar is not None:
+                try:
+                    effects = cast_locked_draw_life_effects(scalar.aggregate, multiplier)
+                except ValueError:
+                    pass
+                else:
+                    return CAST_LOCKED_TEMPLATE, effects, None, CAST_LOCKED_MECHANICS
+        return fallback(text, **context)
+
+    return compile_effect
+
+
 def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
                                    compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
     """Compile the effect with the declarations available during casting."""
@@ -427,6 +450,8 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         from .variable_library_selection_templates import actual_mana_spent_library_spell_compiler
         selected = cast_origin_spell_compiler(selected, source_name=face_name or record.name)
         selected = actual_mana_spent_library_spell_compiler(selected)
+        if 'X' not in symbols:
+            selected = _cast_locked_draw_life_compiler(selected)
     if is_spell:
         from .ordered_graveyard_reanimation_templates import compile_ordered_graveyard_reanimation
         selected = partial(compile_ordered_graveyard_reanimation, fallback=selected)
@@ -571,6 +596,19 @@ def is_closed_declared_amount_program(program: Any, *, required_dependencies: Se
 
     if is_closed_devour_entry_result_program(program):
         return True
+
+    from ..cast_event_amounts import CAST_LOCKED_TEMPLATE
+
+    if program.provenance.get("template_id") == CAST_LOCKED_TEMPLATE:
+        from _quorune_rules_native import cast_locked_promotion_native
+
+        from ..rules.casting.spell_context import cast_locked_program_dependencies
+
+        try:
+            required = cast_locked_program_dependencies(program, require_admission=False)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return cast_locked_promotion_native(program, required_dependencies, required)
 
     from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
     from ..rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristic_set_node_capabilities

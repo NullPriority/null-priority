@@ -21,6 +21,7 @@ from ..fixed_token_production import (
     fixed_ordinary_token_name,
     mana_life_token_name,
     named_mana_life_token,
+    named_three_mana_token, named_three_mana_token_name,
 )
 from .direct_target import direct_permanent_target_spec
 from .fixed_numbers import fixed_number
@@ -340,6 +341,12 @@ def _fixed_named_token_template(
     *,
     compile_inner: Callable[[str], FixedTokenCreationTemplate | None],
 ) -> FixedTokenCreationTemplate | None:
+    if normalized.casefold().startswith("create ") and (name := named_three_mana_token_name(normalized)):
+        return FixedTokenCreationTemplate(
+            template_id="create-fixed-named-three-mana-token-v1",
+            effect=named_three_mana_token(name),
+            mechanics=(FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "cr-111-tokens", "fixed-named-token"),
+        )
     if normalized.casefold().startswith("create ") and (mana_token_name := mana_life_token_name(normalized)):
         return FixedTokenCreationTemplate(
             template_id="create-fixed-named-mana-life-token-v1",

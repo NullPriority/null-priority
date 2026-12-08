@@ -26,6 +26,10 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.casting.model import CastProposalError
 from ..rules.casting.proposal import _aura_spell_target_schema
 from ..rules.linked_exile_copy_cast import LINKED_EXILE_CAST_PRODUCER, require_linked_copy_cast
+from ..rules.legendary_hand_reveal import (
+    CAPABILITY as LEGENDARY_HAND_REVEAL, PRODUCER as LEGENDARY_HAND_REVEAL_PRODUCER,
+    begin_legendary_hand_reveal, require_legendary_exile_choice,
+)
 from ..semantic_runtime.intents import MadnessChoiceIntent
 from ..stack_resolution import complete_stack_resolution
 from ..suspend import (
@@ -54,6 +58,7 @@ _ONE_SHOT_EXILE_CAST_PRODUCERS = frozenset(
         CIPHER_CAST_PRODUCER,
         PARADIGM_CAST_PRODUCER,
         LINKED_EXILE_CAST_PRODUCER,
+        LEGENDARY_HAND_REVEAL_PRODUCER,
     }
 )
 _MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
@@ -78,6 +83,7 @@ def _one_shot_log_code(producer: str) -> str:
         CIPHER_CAST_PRODUCER: "cipher.cast.resolve",
         PARADIGM_CAST_PRODUCER: "paradigm.cast.resolve",
         LINKED_EXILE_CAST_PRODUCER: "linked.exile.copy.cast.resolve",
+        LEGENDARY_HAND_REVEAL_PRODUCER: "legendary.reveal.resolve",
     }.get(producer, "")
 
 
@@ -308,6 +314,10 @@ class OneShotExileCastChoiceOwnerMixin:
         )
 
     def _begin_intrinsic_exile_cast_resolution(self, item: StackItem) -> bool:
+        program = self.semantics.get(item.semantic_key) if item.semantic_key else None
+        if program is not None and LEGENDARY_HAND_REVEAL in program.capability_dependencies:
+            begin_legendary_hand_reveal(self, item)
+            return True
         if item.semantic_key == PARADIGM_TRIGGER_KEY:
             from ..rules.paradigm import begin_paradigm_copy_cast
             begin_paradigm_copy_cast(self, item)
@@ -585,6 +595,10 @@ class OneShotExileCastChoiceOwnerMixin:
             require_linked_copy_cast(self, item, card, actor=item.controller)
             if cleanup_cards or maximum_mana_value is not None:
                 raise GameRuleError("A linked copy has no search or exile cleanup")
+        if producer == LEGENDARY_HAND_REVEAL_PRODUCER:
+            require_legendary_exile_choice(self, item, card, cleanup_cards)
+            if maximum_mana_value is not None:
+                raise GameRuleError("The exiled legendary card has no face-specific cast ceiling")
         options = self._one_shot_exile_cast_options(
             actor=item.controller,
             card=card,
@@ -736,7 +750,8 @@ class OneShotExileCastChoiceOwnerMixin:
                 [card.object_id for card in cleanup_cards],
                 owner=next(iter(owners)),
                 randomization_key=item.stack_id,
-                reason="Cascade random-bottom cleanup",
+                reason=("Legendary cast prefix random-bottom cleanup" if producer == LEGENDARY_HAND_REVEAL_PRODUCER
+                        else "Cascade random-bottom cleanup"),
             )
         self._remove_resolving_choice_item(item)
         self._log(
@@ -758,11 +773,7 @@ class OneShotExileCastChoiceOwnerMixin:
             return
         self._grant_priority(self.state.active_player)
 
-    def _complete_one_shot_exile_cast_choice(self, decision: Any) -> None:
-        selection, payload = self._decode_one_shot_exile_cast_choice(decision)
-        actor = decision.actors[0]
-        producer = str(payload["producer"])
-        linked_copy = producer == LINKED_EXILE_CAST_PRODUCER
+    def _one_shot_exile_selection(self, selection, payload, actor, producer, *, linked_copy, legendary_prefix):
         expected_semantic_key = _one_shot_semantic_key(producer)
         item = next(
             (
@@ -770,7 +781,8 @@ class OneShotExileCastChoiceOwnerMixin:
                 for candidate in self.state.stack
                 if candidate.ref == selection.stack_ref
                 and candidate.stack_id == payload["resolution_stack_id"]
-                and (linked_copy or candidate.semantic_key == expected_semantic_key or producer == CIPHER_CAST_PRODUCER
+                and (linked_copy or legendary_prefix or candidate.semantic_key == expected_semantic_key
+                     or producer == CIPHER_CAST_PRODUCER
                      and str(candidate.semantic_key or '').startswith(CIPHER_TRIGGER_KEY + ':'))
                 and candidate.controller == actor
             ),
@@ -789,6 +801,8 @@ class OneShotExileCastChoiceOwnerMixin:
         cleanup_cards = tuple(
             self._current_exiled_identity(row) for row in cleanup_rows
         )
+        if legendary_prefix:
+            require_legendary_exile_choice(self, item, candidate, cleanup_cards)
         if (
             (
                 producer == EXILE_CAST_PRODUCER_CASCADE
@@ -797,6 +811,17 @@ class OneShotExileCastChoiceOwnerMixin:
             or candidate.ref != selection.source_ref
         ):
             raise GameRuleError("Exile-cast candidate detached from cleanup")
+        return item, candidate, cleanup_cards
+
+    def _complete_one_shot_exile_cast_choice(self, decision: Any) -> None:
+        selection, payload = self._decode_one_shot_exile_cast_choice(decision)
+        actor = decision.actors[0]
+        producer = str(payload["producer"])
+        linked_copy = producer == LINKED_EXILE_CAST_PRODUCER
+        legendary_prefix = producer == LEGENDARY_HAND_REVEAL_PRODUCER
+        item, candidate, cleanup_cards = self._one_shot_exile_selection(
+            selection, payload, actor, producer, linked_copy=linked_copy, legendary_prefix=legendary_prefix,
+        )
         maximum = payload["maximum_mana_value"]
         if (
             producer == EXILE_CAST_PRODUCER_CASCADE
@@ -834,11 +859,11 @@ class OneShotExileCastChoiceOwnerMixin:
                 if key not in {"action", "cast", "choice", "option"}
             }
         )
-        if linked_copy and (
+        if (linked_copy or legendary_prefix) and (
             cast_response.get("card", candidate.ref) != candidate.ref
             or type(cast_response.get("x", 0)) is not int or cast_response.get("x", 0) != 0
         ):
-            raise GameRuleError("A linked copy cast requires the offered card and zero X")
+            raise GameRuleError("This free cast requires the offered card and zero X")
         requested_face = str(cast_response.get("face") or "") or None
         requested_option = str(cast_response.get("cost_option") or "") or None
         matches = [

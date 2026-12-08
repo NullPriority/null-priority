@@ -953,15 +953,9 @@ pre-push paths enforce the same closure. A missing fixture therefore fails at
 the dependency boundary instead of surfacing much later as unrelated runtime
 test errors.
 
-For a full Windows pull-request matrix, PR Plan publishes its audited compact
-dependency report with the existing generated-owner receipt. Functional Windows
-jobs download the artifact by the ID emitted from that plan in the same
-workflow run. Each job checks the current source and upstream owner identities,
-the exact committed report content, and the transferred file hashes before
-building its isolated compact database. The Windows generated-validation shard
-independently rebuilds and compares the full report. The Windows compatibility,
-main-smoke, nightly, and local validation paths continue to run their existing
-closure checks. After installing a verified cloud bundle, pre-push can reuse its
+The Ubuntu pull-request matrix, focused Windows compatibility suite, and
+nightly functional suites use the same declared compact fixture closure.
+After installing a verified cloud bundle, pre-push can reuse its
 compact dependency artifact when the source, owner inputs, and installed report
 bytes match. A missing or invalid proof triggers the full closure check.
 
@@ -1003,8 +997,8 @@ authority change to obtain this exception.
 
 For an ordinary change that needs complete pre-merge certification, apply
 `ci-complete` before its next source event. The existing high-risk planner
-then selects every primary module, both operating systems, package checks and
-the complete browser groups. Its complete receipt is eligible for the normal
+selects every primary module on Ubuntu, focused Windows compatibility, both
+package checks and the complete browser groups. Its complete receipt is eligible for the normal
 content-identical exact-main reuse. A label edit alone does not start a matrix.
 
 `.github/workflows/ci.yml` runs these independent jobs:
@@ -1225,8 +1219,8 @@ commit because commit identity is deliberately not the equivalence boundary;
 a materially different tree, missing/stale receipt, failed gate, direct push,
 or mismatched GitHub coordinate fails closed.
 
-`.github/workflows/main-broad.yml` runs the complete primary partition on both
-operating systems, every full browser group, both wheel paths, generated and
+`.github/workflows/main-broad.yml` runs the complete primary partition on Ubuntu,
+every full browser group, both wheel paths, generated and
 repository validation, and complete interaction assurance unless the merge has
 a valid `complete` receipt for the same source and generated-output tree. In
 that case only plan, compact merge verification, main smoke, and publication
@@ -1247,7 +1241,8 @@ which requires the exact failed base and the complete high-risk gate. A later
 successful exact-main run clears red state. The `CI metrics` observer records
 both paths without participating in certification.
 
-`.github/workflows/nightly.yml` owns expensive breadth:
+`.github/workflows/nightly.yml` runs daily at 07:17 UTC on GitHub's
+default branch. It can also be dispatched manually. It owns expensive breadth:
 
 - every deterministic primary Python shard on Ubuntu and Windows, launched in
   one slow-first matrix with six concurrent jobs and strict result
@@ -1298,21 +1293,17 @@ overlays: they preserve focused change-impact routing while neutral
 duration.
 
 The PR workflow has a checked public concurrency budget of 20 jobs and reserves
-at least two slots for recovery. `scripts/ci_plan.py` derives the functional
-matrix and both OS limits from the actual browser and Windows impact modes:
+at least two for recovery. Ubuntu runs the functional shards. Windows runs
+one focused compatibility job and a wheel check when the package gate calls
+for it. The full Windows functional matrix runs in nightly assurance.
 
-| Browser mode | Windows mode | Ubuntu functional | Windows | Browser | Peak | Reserve |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| smoke | compatibility | 12 | 1 | 1 | 17 | 3 |
-| full | compatibility | 11 | 1 | 3 | 18 | 2 |
-| smoke | full | 6 | 8 | 1 | 18 | 2 |
-| full | full | 5 | 7 | 3 | 18 | 2 |
+| Browser mode | Ubuntu functional | Windows compatibility | Browser | Peak | Reserve |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| smoke | 12 | 1 | 1 | 17 | 3 |
+| full | 11 | 1 | 3 | 18 | 2 |
 
 Three fixed jobs cover generated validation and the two package builds.
-Changing a matrix without reconciling all four budgets fails the focused CI
-policy tests. When the full Windows matrix is selected, the remaining shard
-slots are divided by a checked 4:5 Ubuntu-to-Windows duration weight. This keeps
-the slower Windows tail from dominating while preserving two recovery slots.
+Planning checks each mode against the recovery reserve.
 The declared matrix order is also significant: GitHub creates
 matrix jobs in declaration order, so `platform/test-shards.json` owns a
 slow-first order derived from exact-head duration artifacts.
@@ -1344,9 +1335,8 @@ deleting a test module:
 .\.venv\Scripts\python.exe scripts/test_shards.py validate
 ```
 
-Every functional primary shard is directly reproducible on Windows and can
-write the same compact result record consumed by public certification and
-metrics:
+Every nightly functional Windows shard is directly reproducible locally. It
+writes the same compact result record consumed by certification and metrics:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/test_shards.py run functional-01 `
@@ -1370,8 +1360,8 @@ count or shard allocation.
 `generated-validation` is a primary shard, not a second full-discovery pass,
 and uses the sequential backend on both operating systems. The complete
 Windows and nightly OS partitions therefore execute every discovered test
-module exactly once per platform. `windows-compat` remains an intentionally
-overlapping focused suite and never runs alongside the full Windows matrix.
+module exactly once per platform. `windows-compat` remains the intentionally overlapping focused
+Windows suite for pull requests.
 The launch order places generated validation first so its measured long
 sequential workload overlaps functional shards instead of starting in the last
 wave. The remaining launch order uses complete observed cross-platform job

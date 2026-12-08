@@ -32,12 +32,14 @@ from .activation_condition_model import (
 )
 from .activation_restriction_composition import activation_restriction_from_effect
 from .activated_ability_descriptor import (
-    ABILITY_LOCAL_MANA_REDUCTION_FIELD, SOURCE_COUNTER_PLACEMENT_COST,
+    ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS, SOURCE_COUNTER_PLACEMENT_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
     SOURCE_HAND_RETURN_FIELD, SOURCE_HAND_RETURN_OFFER, source_hand_return_mana_price,
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
     TOP_LIBRARY_EXILE_FIELD, decode_source_counter_placement_cost, source_library_bottom_mana_price, validate_activated_ability_descriptor,
 )
+from .characteristic_read_frames import read_compiled_descriptor
+from . import native_rules
 from .cumulative_counter_upkeep import CounterPlacementCostSpec
 from .activation_cost_modifiers import (
     AbilityLocalManaReduction, ability_local_mana_reduction_from_dict, ability_local_reduction_origin_is_supported,
@@ -211,6 +213,8 @@ class ActivatedAbility:
         validate_energy_reanimation_ability(self)
         from .rules.announced_artifact_sacrifice_return import validate_announced_artifact_sacrifice_ability
         validate_announced_artifact_sacrifice_ability(self)
+        from .rules.named_counter_bounce import validate_named_counter_bounce_ability
+        validate_named_counter_bounce_ability(self)
         validate_announced_hand_discard_ability(self)
         from .rules.selected_untap_price import validate_untap_activation
         validate_untap_activation(self)
@@ -271,8 +275,11 @@ class ActivatedAbility:
 
     @property
     def chooses_activation_x(self) -> bool:
+        from .rules.activation_counter_cost import announced_named_counter_cost
+
         return (self.loyalty_x or self.announced_x_symbols is not None or self.variable_colored_reveal_price is not None
                 or self.announced_energy_reanimation or announced_subtype_sacrifice_choice(self) is not None
+                or announced_named_counter_cost(self) is not None
                 or announced_hand_discard_choice(self) is not None
                 or any(choice.count_parameter is not None for choice in self.choices))
 
@@ -560,6 +567,46 @@ class ActivatedAbility:
         return result
 
 
+_COMPILED_ACTIVATION_MODELS = getattr(native_rules.native, "CompiledActivationModels", None)
+
+
+def compiled_activation_models(value):
+    """Expose typed rows only to the internal characteristic evaluator."""
+    if type(value) is _COMPILED_ACTIVATION_MODELS:
+        return value.models
+    return None
+
+
+def activation_wire(value):
+    models = compiled_activation_models(value)
+    return [ability.to_dict() for ability in models] if models is not None else value
+
+
+def snapshot_activation_models(abilities, *, retain=False):
+    """Materialize ordered wire values, or keep exact typed rows for an internal read."""
+    if retain and _COMPILED_ACTIVATION_MODELS is not None:
+        abilities = tuple(abilities)
+        if abilities and all(type(ability) is ActivatedAbility for ability in abilities):
+            return _COMPILED_ACTIVATION_MODELS(abilities)
+    return [ability.to_dict() for ability in abilities]
+
+
+def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbility:
+    """Reuse immutable ordinary descriptors during one verified read scope."""
+    decode = ActivatedAbility.from_dict
+    native = native_rules.native
+    if (
+        native is None or type(value) is not dict
+        or len(value) != len(ACTIVATED_ABILITY_DESCRIPTOR_FIELDS)
+        or value.get("choices") != [] or value.get("activation_conditions") != []
+        or any(value.get(field) is not None for field in (
+            "target_schema", "activation_limit", "dynamic_mana_output", "color_set_mana_output",
+        ))
+    ):
+        return decode(value)
+    return read_compiled_descriptor(value, decode)
+
+
 def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:
     price = source_hand_return_mana_price if ability.source_hand_return else source_library_bottom_mana_price
     if (
@@ -805,9 +852,9 @@ def _ability_zones(
     *,
     line: str,
     cost_text: str,
-    effect_text: str,
     keyword_prefix: str | None,
     keywords: Iterable[str],
+    discard_source: bool,
 ) -> tuple[str, ...]:
     lower_line = line.casefold()
     lower_cost = cost_text.casefold()
@@ -816,9 +863,7 @@ def _ability_zones(
 
     if prefix == "channel" or ("channel" in keyword_set and lower_line.startswith("channel")):
         return ("hand",)
-    if prefix in {"cycling", "forecast"}:
-        return ("hand",)
-    if "discard this card" in lower_cost and (prefix or "channel" in keyword_set):
+    if discard_source or prefix in {"cycling", "forecast"}:
         return ("hand",)
     from .fixed_mana_abilities import HAND_EXILE_MANA_COSTS
 
@@ -1204,6 +1249,10 @@ def _source_counter_removal_cost(
 
 
 def _cost_choice(lower: str) -> CostChoice | None:
+    from _quorune_rules_native import native_legendary_graveyard_exile_cost
+    if native_legendary_graveyard_exile_cost(lower):
+        from .rules.legendary_graveyard_turn_play import cost_choice
+        return cost_choice()
     sacrifice = _SACRIFICE_CHOICE.match(lower)
     if sacrifice:
         return CostChoice(
@@ -1397,9 +1446,9 @@ def _parse_activated_line(
             zones=_ability_zones(
                 line=line,
                 cost_text=actual_cost,
-                effect_text=effect_text,
                 keyword_prefix=keyword_override or keyword_prefix,
                 keywords=keywords,
+                discard_source=cost.discard_source,
             ),
             mana=cost.mana,
             complex_symbols=cost.complex_symbols,

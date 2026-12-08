@@ -8,6 +8,7 @@ from .kicker import (
     POSITIVE_GENERIC_KICKER_X, supports_positive_generic_kicker,
 )
 from .nonmana_kicker import FixedNonmanaKickerSpec
+from .paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid, PairedManaKickerSpec
 from .semantic_runtime.kicker import default_fixed_mana_kicker_registry
 
 
@@ -22,7 +23,7 @@ class CompiledKickerHost(Protocol):
 def compiled_kicker_spec(
     host: CompiledKickerHost,
     card: Any,
-) -> FixedManaKickerSpec | FixedNonmanaKickerSpec | None:
+) -> FixedManaKickerSpec | FixedNonmanaKickerSpec | PairedManaKickerSpec | None:
     """Return one complete-card-admitted source-pinned Kicker descriptor."""
 
     record = host.card_record(card)
@@ -36,7 +37,7 @@ def compiled_kicker_spec(
     ):
         return None
     registry = default_fixed_mana_kicker_registry()
-    result: list[FixedManaKickerSpec | FixedNonmanaKickerSpec] = []
+    result: list[FixedManaKickerSpec | FixedNonmanaKickerSpec | PairedManaKickerSpec] = []
     for program in host.semantics.runtime_handler_programs_for_oracle(
         record.oracle_id,
         active_zone="all",
@@ -70,8 +71,9 @@ def compiled_fixed_mana_kicker_spec(host,card):
 
 def validate_kicker_commit(host,card,option,*,announced_x=None):
     paid_x = option.get(POSITIVE_GENERIC_KICKER_X)
+    paired = option.get(PAIRED_KICKER_PAID_FIELD)
     if str(option.get('kind') or '').casefold() != KICKER_MECHANIC_ID:
-        if paid_x is not None:
+        if paid_x is not None or paired is not None:
             raise ValueError('Only a Kicker cost may bind its announced X')
         return
     spec=compiled_kicker_spec(host,card)
@@ -82,6 +84,12 @@ def validate_kicker_commit(host,card,option,*,announced_x=None):
             raise ValueError('The sealed Kicker X changed before commit')
     elif paid_x is not None:
         raise ValueError('The sealed fixed Kicker cost cannot bind X')
+    if isinstance(spec, PairedManaKickerSpec):
+        receipt = PairedKickerPaid.from_dict(paired)
+        if receipt.fingerprint != spec.fingerprint or receipt.prices != spec.prices:
+            raise ValueError("The original selected Kicker pieces are stale")
+    elif paired is not None:
+        raise ValueError("Only a represented paired Kicker can carry selected pieces")
     if isinstance(spec,FixedNonmanaKickerSpec):
         from .replacement.immutable import thaw_value
         expected=[thaw_value(v) for v in spec.additional_costs]

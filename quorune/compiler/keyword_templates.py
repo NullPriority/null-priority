@@ -37,9 +37,9 @@ _TYPECYCLING = re.compile(
 
 def printed_keyword_parts(material_line: str) -> tuple[str, ...]:
     """Keep commas belonging to a single represented printed keyword."""
-    from .ward_cost_templates import is_fixed_mana_life_ward_clause
+    from .ward_cost_templates import is_qualified_ward_clause
 
-    if is_fixed_mana_life_ward_clause(material_line):
+    if is_qualified_ward_clause(material_line):
         return (material_line.strip().rstrip("."),)
     return tuple(part.strip() for part in re.split(
         r";|,(?!\s*(?:and\s+)?from\b)", material_line.rstrip("."), flags=re.I))
@@ -65,6 +65,9 @@ def keyword_mechanics(
 
     known = {keyword.casefold() for keyword in card_keywords}
     if "companion" in known:
+        from ..rules.activated_companion import matches_keyword as activated_companion_matches
+        if activated_companion_matches(text):
+            return ('companion',)
         from ..rules.commander_companion_roles import SINGLETON_COMPANION_CLAUSE
 
         if " ".join(text.split()).casefold() == SINGLETON_COMPANION_CLAUSE:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from ..announced_damage import (
+    ALLOCATED_DAMAGE_RIDERS_FIELD,
     ANNOUNCED_DAMAGE_EFFECT_FIELD,
     DAMAGE_ALLOCATION_FIELD,
     TURN_DAMAGE_MAXIMUM,
@@ -28,6 +29,11 @@ _VARIABLE_DIVIDED_DAMAGE = re.compile(
     r"(?P<turn_damage>the greatest amount of damage dealt by a source to a permanent or player this turn)))?\."
     r"(?: If X is (?P<double_from>6) or more, (?P=source) deals twice X damage divided as you choose among them instead\.)?",
     re.IGNORECASE,
+)
+_ALLOCATED_DAMAGE_RIDERS = re.compile(
+    r"(?P<allocation>.+?\.) Tap each creature dealt damage this way\. "
+    r"Players dealt damage this way can[\u2019\x27]t cast noncreature spells this turn\.",
+    re.I,
 )
 _DIRECT_RECIPIENTS = {
     "targets": "any target",
@@ -98,7 +104,9 @@ def fixed_announced_damage_template(text: str, *, card_name: str, allow_source_p
 
 
 def variable_announced_damage_template(text: str, *, card_name: str, has_cast_x: bool):
-    match = _VARIABLE_DIVIDED_DAMAGE.fullmatch(text.strip())
+    material = " ".join(text.split())
+    riders = _ALLOCATED_DAMAGE_RIDERS.fullmatch(material)
+    match = _VARIABLE_DIVIDED_DAMAGE.fullmatch(riders["allocation"] if riders is not None else material)
     if match is None:
         return None
     recipient = _VARIABLE_RECIPIENTS.get(match["domain"].casefold())
@@ -133,6 +141,11 @@ def variable_announced_damage_template(text: str, *, card_name: str, has_cast_x:
         )
     except (TypeError, ValueError):
         return None
+    if riders is not None and (
+        not has_cast_x or spec != VariableDamageAllocationSpec()
+        or recipient != "any target" or match["count"].casefold() != "any number of"
+    ):
+        return None
     group = dict(direct.target_schema)
     del group["count"]
     group.update(min=0, max=2 if match["count"].casefold() == "up to two" else 0)
@@ -141,4 +154,6 @@ def variable_announced_damage_template(text: str, *, card_name: str, has_cast_x:
         "op": "damage_fixed_set", "source": "$source", "amount": spec.to_dict(),
         ANNOUNCED_DAMAGE_EFFECT_FIELD: True,
     }
+    if riders is not None:
+        return "damage-committed-allocated-riders-v1", ({**effect, ALLOCATED_DAMAGE_RIDERS_FIELD: 1},), schema, direct.mechanics
     return VARIABLE_DAMAGE_TEMPLATE_ID, (effect,), schema, direct.mechanics

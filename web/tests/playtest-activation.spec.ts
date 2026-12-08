@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { startRoomGame } from "./support/startup";
-import { submitSingleCleanupDiscard } from "./support/playtest";
+import { projectedPacket, submitSingleCleanupDiscard } from "./support/playtest";
 import { driveUntil, viewRevision } from "./support/progress";
 import { list, record } from "../src/choices";
 import type { DecisionPacket, JsonValue } from "../src/generated/protocol";
@@ -47,12 +47,6 @@ test("@browser-rules @mana-action @playtest-activation selected creature costs w
   })));
   const pages = await Promise.all(contexts.map((context) => context.newPage()));
   const [host, ...opponents] = pages;
-  let packet: DecisionPacket | undefined;
-  host.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
-    if (typeof payload !== "string") return;
-    const message = JSON.parse(payload) as { type: string; packet?: DecisionPacket };
-    if (message.type === "projection") packet = message.packet;
-  }));
   const seats = ["A", "B", "C", "D"];
   const ownBoard = host.locator("[data-own-battlefield='true']");
   const tray = host.getByTestId("decision-panel");
@@ -130,10 +124,11 @@ test("@browser-rules @mana-action @playtest-activation selected creature costs w
     await expect(host.locator(".card-action-hint").filter({ hasText: /^Info$/i })).toHaveCount(0);
 
     const passTurn = host.getByRole("button", { name: "Pass turn", exact: true });
-    await host.getByTestId("auto-pass-toggle").click();
-    await expect(host.getByTestId("auto-pass-toggle")).toContainText("Full control");
+    const autoPass = host.getByTestId("auto-pass-toggle");
+    await autoPass.click();
+    await expect(autoPass).toContainText("Full control");
     await expect(passTurn).toBeEnabled();
-    await host.getByTestId("auto-pass-toggle").click();
+    await autoPass.click();
     const chooseRusalkaCost = async (captureAim = false) => {
       await onBoard("Plagued Rusalka").click();
       await expect(dock).toContainText("{B}");
@@ -158,6 +153,9 @@ test("@browser-rules @mana-action @playtest-activation selected creature costs w
     expect(await viewRevision(host)).toBe(uncommittedRevision);
     await chooseRusalkaCost(true);
     await capture("rusalka-target-mana-and-sacrifice");
+    // Hold the priority window needed to add Seer's ability above Rusalka's.
+    await autoPass.click();
+    await expect(autoPass).toContainText("Full control");
     const activation = commandReceipt(host);
     await submit(host, dock.getByTestId("submit-choice"));
     expect((await (await activation).json()).receipt.code).toBe("accepted");
@@ -167,7 +165,8 @@ test("@browser-rules @mana-action @playtest-activation selected creature costs w
     await expect(onBoard("Ornithopter")).toHaveClass(/target-highlight/);
     await expect(host.getByTestId("target-arrow-layer")).toHaveAttribute("data-arrow-count", "1");
 
-    const seerOffer = packet?.decision?.legal_actions.find((action) => action.action === "activate"
+    const packet: DecisionPacket = await projectedPacket(host);
+    const seerOffer = packet.decision?.legal_actions.find((action) => action.action === "activate"
       && String(action.label ?? "").includes("Viscera Seer"));
     const typedCost = record(list(record(seerOffer?.cost_summary as JsonValue | undefined).choose_cost)[0]);
     const costField = seerOffer?.form?.fields.find((field) => field.name === "cost_cards");

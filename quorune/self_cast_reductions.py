@@ -7,6 +7,7 @@ from enum import Enum
 import re
 from typing import Any, Mapping, Protocol
 
+from .cast_cost_modifiers import EXPERIENCE_COST_METRIC_KIND, validate_experience_cost_metric
 from .counter_names import CounterStateError, normalized_counter_name
 from .drawing import drawn_this_turn
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
@@ -56,6 +57,7 @@ class CastReductionMetricKind(str, Enum):
     OPPONENT_HAND_COUNT = "opponent_hand_count"
     OPPONENT_COUNT = "opponent_count"
     OPPONENT_MAXIMUM_ARTIFACT_COUNT = "opponent_maximum_artifact_count"
+    CONTROLLER_EXPERIENCE = EXPERIENCE_COST_METRIC_KIND
 
 
 class CastReductionTurnFact(str, Enum):
@@ -184,6 +186,13 @@ class CastReductionMetric:
     public_state: FixedPublicStateConditionSpec | None = None
 
     def _validate_extended_shape(self) -> bool:
+        if self.kind is CastReductionMetricKind.CONTROLLER_EXPERIENCE:
+            if (type(self.schema_version) is not int or self.schema_version != 7 or self.queries != ()
+                    or self.minimum is not None or self.maximum is not None or self.require_all is not False
+                    or self.color is not None or self.turn_fact is not None or self.counter_name is not None
+                    or self.aggregate is not None or self.public_state is not None):
+                raise SelfCastReductionError("Experience pricing requires its exact unscaled controller value")
+            return True
         if self.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT:
             if (type(self.schema_version) is not int or self.schema_version != 6
                     or self.queries != (OPPONENT_ARTIFACT_COUNT_QUERY,)
@@ -488,6 +497,8 @@ class CastReductionMetric:
             raise SelfCastReductionError("Cast-reduction metrics have a closed schema")
         if value.get("schema_version") == 6 and set(value) != extended:
             raise SelfCastReductionError("Maximum opponent count requires its exact versioned fields")
+        if value.get("schema_version") == 7 and set(value) != extended:
+            raise SelfCastReductionError("Experience pricing requires its exact versioned fields")
         if (value.get('schema_version')==3)!=('aggregate' in value):
             raise SelfCastReductionError('Aggregate metric fields must match their version')
         if (value.get('schema_version')==5)!=('public_state' in value):
@@ -495,6 +506,8 @@ class CastReductionMetric:
         if not isinstance(value["queries"], list):
             raise SelfCastReductionError("Cast-reduction queries must be an array")
         try:
+            if value["kind"] == EXPERIENCE_COST_METRIC_KIND:
+                validate_experience_cost_metric(value)
             return cls(
                 schema_version=value["schema_version"],
                 kind=CastReductionMetricKind(value["kind"]),
@@ -533,6 +546,8 @@ class SelfSpellCostReductionTerm:
         object.__setattr__(self, "reduction", _mana_pairs(dict(self.reduction)))
         if not isinstance(self.metric, CastReductionMetric):
             raise SelfCastReductionError("Self-reduction terms require one typed metric")
+        if self.metric.kind is CastReductionMetricKind.CONTROLLER_EXPERIENCE:
+            raise SelfCastReductionError("Experience pricing belongs to the exact public controller modifier")
         if (self.metric.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT
                 and self.reduction != (("GENERIC", 1),)):
             raise SelfCastReductionError("Maximum opponent artifact count reduces one generic mana per artifact")
@@ -831,6 +846,41 @@ def _source_cost_multiplier(host, metric, source):
     return max(0, value)
 
 
+def _permanent_colors(host: SelfCastReductionHost, seat: str) -> int:
+    colors: set[str] = set()
+    for object_id in host.state.players[seat].zones["battlefield"]:
+        card = host.state.cards.get(object_id)
+        if card is None or card.controller != seat or card.phased_out:
+            continue
+        colors.update(
+            str(value).upper()
+            for value in host._effective_card_data(card).get("colors", ())
+            if str(value).upper() in set("WUBRG")
+        )
+    return len(colors)
+
+
+def _opponent_colorless_lands(host: SelfCastReductionHost, seat: str) -> int:
+    count = 0
+    for other, player in host.state.players.items():
+        if other == seat or not player.in_game:
+            continue
+        for object_id in player.zones["battlefield"]:
+            card = host.state.cards.get(object_id)
+            if card is None or card.phased_out:
+                continue
+            effective = host._effective_card_data(card)
+            types, _subtypes, _supertypes = host._type_parts(
+                str(effective.get("type_line") or "")
+            )
+            if "land" in types and "C" in {
+                str(value).upper()
+                for value in effective.get("produced_mana", ())
+            }:
+                count += 1
+    return count
+
+
 def cast_reduction_multiplier(
     host: SelfCastReductionHost,
     seat: str,
@@ -848,6 +898,12 @@ def cast_reduction_multiplier(
         return int(current_creature_attacking_controller(host, seat))
     if metric.kind is CastReductionMetricKind.PUBLIC_COUNTER_TOTAL:
         return public_player_permanent_counter_total(host)
+    if metric.kind is CastReductionMetricKind.CONTROLLER_EXPERIENCE:
+        from .rules.experience_results import current_experience_counters
+
+        if source is None or source.controller != seat or source.zone != "battlefield" or source.phased_out:
+            raise SelfCastReductionError("Experience pricing requires its current controller's battlefield source")
+        return current_experience_counters(host.state, seat)
     if metric.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT:
         return max(_any_opponent_query_counts(host, seat, metric.queries[0]), default=0)
     if metric.kind in {CastReductionMetricKind.SOURCE_POWER, CastReductionMetricKind.SOURCE_COUNTER_COUNT}:
@@ -882,17 +938,7 @@ def cast_reduction_multiplier(
     if metric.kind is CastReductionMetricKind.PARTY_SIZE:
         return _party_size(host, seat)
     if metric.kind is CastReductionMetricKind.PERMANENT_COLOR_COUNT:
-        colors: set[str] = set()
-        for object_id in host.state.players[seat].zones["battlefield"]:
-            card = host.state.cards.get(object_id)
-            if card is None or card.controller != seat or card.phased_out:
-                continue
-            colors.update(
-                str(value).upper()
-                for value in host._effective_card_data(card).get("colors", ())
-                if str(value).upper() in set("WUBRG")
-            )
-        return len(colors)
+        return _permanent_colors(host, seat)
     if metric.kind is CastReductionMetricKind.DISTINCT_NAME_COUNT:
         query = metric.queries[0]
         return len(
@@ -914,24 +960,7 @@ def cast_reduction_multiplier(
             and (metric.maximum is None or value <= metric.maximum)
         )
     if metric.kind is CastReductionMetricKind.OPPONENT_COLORLESS_LAND_COUNT:
-        count = 0
-        for other, player in host.state.players.items():
-            if other == seat or not player.in_game:
-                continue
-            for object_id in player.zones["battlefield"]:
-                card = host.state.cards.get(object_id)
-                if card is None or card.phased_out:
-                    continue
-                effective = host._effective_card_data(card)
-                types, _subtypes, _supertypes = host._type_parts(
-                    str(effective.get("type_line") or "")
-                )
-                if "land" in types and "C" in {
-                    str(value).upper()
-                    for value in effective.get("produced_mana", ())
-                }:
-                    count += 1
-        return count
+        return _opponent_colorless_lands(host, seat)
     if metric.kind is CastReductionMetricKind.OPPONENT_COUNT_DIFFERENCE:
         opponent_query, controller_query = metric.queries
         controller_count = len(_matching_cards(host, seat, controller_query))

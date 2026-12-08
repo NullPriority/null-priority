@@ -9,6 +9,7 @@ from . import regex_working_set as re
 from typing import Any, Callable, Mapping
 
 from ..util import stable_json
+from ..replacement.immutable import freeze_value, thaw_value
 from ..rules.optional_draw_discard import optional_draw_discard_is_closed
 from .effect_template_result import CompiledEffectTemplate, EffectTemplate
 
@@ -80,12 +81,12 @@ class FixedOptionalEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
         object.__setattr__(
             self,
             "_component_effects",
-            deepcopy(tuple(self._component_effects)),
+            tuple(thaw_value(freeze_value(self._component_effects))),
         )
         object.__setattr__(
             self,
             "_target_schema",
-            deepcopy(self._target_schema),
+            thaw_value(freeze_value(self._target_schema)),
         )
 
     @property

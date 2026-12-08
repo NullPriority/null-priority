@@ -374,3 +374,140 @@ class MainPhaseOptionalExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 replace(card, oracle_text=text), capability_registry=self.registry, capability_profile=profile,
             ).status)
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class OriginalFirstCombatOutcomesTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Dawn Parade Marshal", "2", "4",
+             "Whenever you attack, if it's the first combat phase of the turn, untap all attacking creatures. "
+             "They gain first strike until end of turn. After this phase, there is an additional combat phase."),
+            ("Brimstone Surveyor", "2", "4",
+             "Whenever one or more creatures you control with power 7 or greater deal combat damage to a player, "
+             "untap all creatures you control. If it's the first combat phase of your turn, "
+             "there is an additional combat phase after this phase."),
+            ("Redbank Giant", "7", "8", ""),
+            ("Siltbank Runner", "3", "4", ""),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original actual combat ordinal and committed large damage groups", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{125301 + i:012d}", "name": name, "mana_cost": "{2}", "cmc": 2,
+             "type_line": "Creature — Human", "oracle_text": oracle_text, "colors": [], "color_identity": [],
+             "power": power, "toughness": toughness, "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for i, (name, power, toughness, oracle_text) in enumerate(specs)]}
+        fixture = folder / "original-first-combat-outcomes.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        path = folder / "original-first-combat-outcomes.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("First actual combat", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _first_attack(self):
+        game = self.session(125300)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Dawn Parade Marshal")
+        attacker = self.add(game.engine, "Siltbank Runner", ref="first-combat-attacker")
+        idle = self.add(game.engine, "Siltbank Runner", ref="first-combat-nonattacker")
+        attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertFalse(game.state.cards[attacker.object_id].tapped)
+        self.assertIn("first strike", game.engine._combat_keywords(game.state.cards[attacker.object_id]))
+        self.assertNotIn("first strike", game.engine._combat_keywords(game.state.cards[idle.object_id]))
+        self.assertEqual(1, game.state.extra_combat_phases)
+        self.attack(game, [(attacker, "B")])
+        self.assertEqual(2, game.state.turn_history.combat_phases_begun)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertTrue(game.state.cards[attacker.object_id].tapped)
+        self.replay(game, load=True)
+
+    def _power_damage_group(self):
+        game = self.session(125310)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Brimstone Surveyor")
+        first, other = [self.add(game.engine, "Redbank Giant", ref=f"power-seven-{i}") for i in range(2)]
+        idle = self.add(game.engine, "Siltbank Runner")
+        foreign = self.add(game.engine, "Siltbank Runner", seat="C", ref="siltbank-runner-c")
+        first.acquired_control_turn_count = other.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        idle.tapped = foreign.tapped = True
+        self.checkpoint(game)
+        self.attack(game, [(first, "B"), (other, "B")])
+        self.until(game, lambda current: current.state.step == "combat_damage")
+        observers = [item for item in game.state.stack if item.source_object_id == source.object_id]
+        self.assertEqual(1, len(observers))
+        self.assertEqual({first.logical_object_id, other.logical_object_id},
+                         set(observers[0].context["qualifying_damage_creatures"]))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertTrue(all(not game.state.cards[row.object_id].tapped for row in (first, other, idle)))
+        self.assertTrue(game.state.cards[foreign.object_id].tapped)
+        self.assertEqual(1, game.state.extra_combat_phases)
+        self.replay(game, load=True)
+
+    def test_actual_first_combat_untaps_attackers_grants_strike_and_does_not_repeat(self):
+        self._first_attack()
+
+    def test_powerful_creatures_damaging_one_player_create_one_untap_and_one_extra_phase(self):
+        self._power_damage_group()
+
+    def test_treating_inserted_combat_as_first_is_detected_by_live_attack(self):
+        from unittest.mock import patch
+
+        self._first_attack()
+        with patch("quorune.extra_combat_model.first_combat_phase_holds", return_value=True):
+            with self.assertRaises(AssertionError):
+                self._first_attack()
+
+    def test_omitting_committed_combat_power_qualification_breaks_the_native_group(self):
+        from unittest.mock import patch
+        from quorune.rules.first_combat_outcomes import native
+
+        self._power_damage_group()
+        with patch.object(native, "meets_committed_damage_power_threshold", return_value=False):
+            with self.assertRaises(AssertionError):
+                self._power_damage_group()
+
+    def test_first_combat_outcome_scope_requires_independent_authority(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        specifications = [('Dawn Parade Marshal', 'turn.phase.first_attack_untap_first_strike_extra_combat'), ('Brimstone Surveyor', 'turn.phase.first_own_combat_power_damage_untap')]
+        for index, (name, capability) in enumerate(specifications):
+            with self.subTest(name=name):
+                game = self.session(125890 + index)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if capability in p.capability_dependencies]
+                retained = tuple(c for c in program.capability_dependencies if c != capability)
+                without = replace(program, capability_dependencies=retained,
+                    capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+                self.assertFalse(bind_semantic_program_runtime(
+                    without, capability_registry=self.registry, profile="commander_review")["strict"])

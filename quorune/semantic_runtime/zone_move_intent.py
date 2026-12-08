@@ -2,12 +2,13 @@ from __future__ import annotations
 
 """Immutable zone-movement intents and replacement selection values."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, TYPE_CHECKING
 
 from ..entry_counter_model import EffectEntryCounter
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from ..zone_trigger_events import ZoneTransitionKind
+from ..triggered_token_movement_model import TriggeredTokenMovementCause
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..public_zone_moves import FixedMixedZoneExileSpec, PublicZoneMoveSetSpec, PUBLIC_AURA_ENTRY_VERSIONS
 from ..rules.public_exile_result_model import PublicExileFollowup
@@ -15,6 +16,7 @@ from ..fractional_quantity_model import HalfQuantitySpec
 from ..query_effect_amount_model import OpponentHandMillCount
 from ..selected_graveyard_mill_count import SelectedGraveyardMillCount
 from ..rules.milled_creature_tokens import MilledCreatureTokens
+from ..rules.sphinx_attack_mill_cast import SphinxMillFollowup
 from ..rules.committed_mill_cards import (
     MillAdventuresToHand, MilledManaDamage, MillOneCreatureToHand, MillOneLandToHandWithTownLife,
 )
@@ -32,6 +34,11 @@ from ..library_order_model import DepartedLibraryArrivalOrder, LibraryArrivalOrd
 if TYPE_CHECKING:
     from ..rules.entry_subtype_grants import EntryEnchantmentForm
 from ..public_zone_moves import PublicBattlefieldController
+
+
+def _validate_triggered_move_actor(cause, actor):
+    if cause is not None and (not isinstance(cause, TriggeredTokenMovementCause) or cause.actor != actor):
+        raise ValueError("Triggered movement cause must retain the explicit move actor")
 
 
 def _freeze_replacement_selections(
@@ -76,8 +83,10 @@ class MoveObjectsSimultaneouslyIntent:
     library_order: LibraryArrivalOrder | None = None
     discard_effect_origin: DiscardEffectOrigin | None = None
     entry_life_payment_refs: tuple[str, ...] = ()
+    triggered_movement_cause: TriggeredTokenMovementCause | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_triggered_move_actor(self.triggered_movement_cause, self.actor)
         if (
             type(self.actor) is not str
             or not self.actor
@@ -174,6 +183,24 @@ class LinkedGraveyardManaExileIntent(MoveObjectsSimultaneouslyIntent):
             raise ValueError("Linked graveyard mana requires the original three-target public exile")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OpposingHandCreatureExileIntent(MoveObjectsSimultaneouslyIntent):
+    """One committed simultaneous batch from the controller's public hand choice."""
+
+    receipt: FrozenMap
+
+    def __post_init__(self) -> None:
+        from ..rules.opposing_hand_creature_exile import validate_opposing_hand_exile_receipt
+
+        MoveObjectsSimultaneouslyIntent.__post_init__(self)
+        if (not self.object_refs or self.expected_zones != ("hand",) or self.destination != "exile"
+                or self.owned_only or self.controlled_only or self.transition_kind is not ZoneTransitionKind.ORDINARY):
+            raise ValueError("Opposing hand creatures require their original simultaneous exile")
+        receipt = FrozenMap(self.receipt)
+        validate_opposing_hand_exile_receipt(receipt, actor=self.actor, refs=self.object_refs)
+        object.__setattr__(self, "receipt", receipt)
+
+
 @dataclass(frozen=True, slots=True)
 class FrontFaceGraveyardCreatureReturnIntent(MoveObjectsSimultaneouslyIntent):
     """Return the selected owned creature cards using their legal printed fronts."""
@@ -236,12 +263,14 @@ class ZoneMoveIntent:
     cloak_entry: bool = False
     transformed_entry: bool = False
     entry_enchantment: EntryEnchantmentForm | None = None
+    triggered_movement_cause: TriggeredTokenMovementCause | None = field(default=None, kw_only=True)
 
     @property
     def library_face_down_entry(self) -> bool:
         return self.manifest_entry or self.cloak_entry
 
     def __post_init__(self) -> None:
+        _validate_triggered_move_actor(self.triggered_movement_cause, self.actor)
         if (
             type(self.manifest_entry) is not bool or type(self.cloak_entry) is not bool
             or self.manifest_entry and self.cloak_entry
@@ -343,8 +372,10 @@ class MovePublicZoneSetIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     followup: PublicExileFollowup | None = None
     aura_target_refs: FrozenMap | None = None
+    triggered_movement_cause: TriggeredTokenMovementCause | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_triggered_move_actor(self.triggered_movement_cause, self.actor)
         if isinstance(self.spec, FixedMixedZoneExileSpec) and (
             self.followup is not None or self.aura_target_refs is not None
         ):
@@ -449,6 +480,9 @@ class MillCardsIntent:
         elif isinstance(self.followup, MilledPermanentRecovery):
             if players or self.actor != self.player or type(self.count) is not int or self.count != 3:
                 raise ValueError("Permanent recovery requires its controller's fixed three-card Mill")
+        elif isinstance(self.followup, SphinxMillFollowup):
+            if type(self.count) is not int or self.count!=self.followup.count or self.actor not in players:
+                raise ValueError('Sphinx Mill requires its exact all-player declaration count')
         elif self.followup is not None and (
             not isinstance(self.followup, MilledCreatureTokens) or type(self.count) is not int or self.actor not in players
         ):
@@ -466,6 +500,10 @@ def simultaneous_move_intent_identity(
     if isinstance(intent, GraveyardLibraryCostBatchIntent):
         return 'graveyard_library_cost_batch', intent.identity()
 
+    from .opponent_land_prefix_intent import INTENT_KIND, OpponentLandPrefixMoveIntent
+
+    if isinstance(intent, OpponentLandPrefixMoveIntent):
+        return INTENT_KIND, intent.identity()
     identity = {
         "actor": intent.actor,
         "object_refs": list(intent.object_refs),
@@ -489,6 +527,8 @@ def simultaneous_move_intent_identity(
         )
     if isinstance(intent, GroupedLibraryLandReturnIntent):
         identity["grouped_library_land_return"] = {"schema_version": 1, "graveyard_owner": intent.graveyard_owner}
+    if isinstance(intent, OpposingHandCreatureExileIntent):
+        identity["opposing_hand_creature_exile"] = thaw_value(intent.receipt)
     from .linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
     if isinstance(intent, LinkedLandfallSettlementIntent):
         identity["linked_landfall_settlement"] = {

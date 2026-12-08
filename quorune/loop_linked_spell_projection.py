@@ -3,8 +3,10 @@
 from collections import Counter
 from dataclasses import replace
 
+from .loop_priority_interval import (
+    PriorityInterval, at_projected_priority, open_projected_priority, settle_projected_window,
+)
 from .mana import ManaPlanError, auto_plan_payment
-from .record_checkpoint import authoritative_state_hash
 
 
 def project_linked_spell_repeats(session, before, plan, extra: int, holds) -> bool:
@@ -28,16 +30,11 @@ def project_linked_spell_repeats(session, before, plan, extra: int, holds) -> bo
            or copy.zone_change_counter != 2 or copy.object_id != host._stable_runtime_id("copy-object", copy.ref)
            for copy in templates):
         return False
-    deltas = {key: value - before.ref_counters.get(key, 0) for key, value in counters.items()}
-    changed = {key for key, delta in deltas.items() if delta}
-    event_step = state.event_sequence - before.event_sequence
-    epoch_step = state.priority_epoch - before.priority_epoch
-    revision_step = state.revision - before.revision
+    interval = PriorityInterval.measure(before, state)
     timestamp_step = state.timestamp_sequence - before.timestamp_sequence
-    if (not before.ref_counters.keys() <= counters.keys() or any(value < 0 for value in deltas.values())
-            or changed - {"O", "S", "decision", "yield_change:stack", "yield_change:public"}
-            or (deltas.get("O"), deltas.get("S"), timestamp_step) != (casts_per_repeat, 2 * casts_per_repeat, 3 * casts_per_repeat)
-            or min(event_step, epoch_step, revision_step, deltas.get("decision", 0)) < 1):
+    if (interval is None or not interval.has_reopening_steps() or not interval.changes_only("O", "S")
+            or (interval.refs.get("O"), interval.refs.get("S"), timestamp_step)
+            != (casts_per_repeat, 2 * casts_per_repeat, 3 * casts_per_repeat)):
         return False
 
     facts = state.turn_history.events[len(before.turn_history.events):]
@@ -94,25 +91,11 @@ def project_linked_spell_repeats(session, before, plan, extra: int, holds) -> bo
     state.spell_resolution_name_ledger = replace(ledger, cast_history=cast_history)
     state.players[seat].mana_pool.update(pool)
     state.timestamp_sequence += timestamp_step * extra
-    state.ref_counters = {key: value + deltas[key] * extra for key, value in counters.items()}
-    state.ref_counters["decision"] -= 1
-    state.priority_epoch += epoch_step * extra - 1
-    state.revision += revision_step * extra
-    state.event_sequence += event_step * extra - 1
-    host.permissions.invalidate_current()
-    state.pending_decision = None
-    settled = authoritative_state_hash(state)
-    if host._stabilize() or authoritative_state_hash(state) != settled:
+    interval.advance(state, extra)
+    if not settle_projected_window(host):
         return False
     host._log(seat, "loop.linked_spell", f"Cast and resolved {extra * casts_per_repeat} approved linked copies.",
               {"repeats": extra, "source": plan.source, "mana_gain": {color: amount * extra for color, amount in plan.total_gain()}},
               changed_players=[seat])
-    priority = host.turn_priority
-    previous_holds = priority.window_holds
-    priority.window_holds = holds
-    try:
-        priority.grant_stabilized_priority(seat)
-        host.pump()
-    finally:
-        priority.window_holds = previous_holds
-    return state.priority_player == seat and state.pending_decision is not None and state.pending_decision.kind == "priority"
+    open_projected_priority(host, seat, holds)
+    return at_projected_priority(state, seat)

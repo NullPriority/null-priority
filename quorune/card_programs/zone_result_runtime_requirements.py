@@ -3,12 +3,37 @@
 from __future__ import annotations
 
 from ..rules.hand_inspection_capability_shapes import selected_hand_reveal_discard_runtime_dependencies
+from ..rules.opposing_hand_creature_exile import opposing_hand_exile_program_dependencies
 from ..rules.paradigm import paradigm_runtime_dependencies
 from ..rules.token_copy_recipients import target_copy_recipient_runtime_dependencies
 from ..rules.spell_self_exile import (
     conditional_spell_return_runtime_dependencies,
     spell_self_bottom_runtime_dependencies, spell_self_exile_runtime_dependencies, spell_self_shuffle_runtime_dependencies,
 )
+
+
+def collect_additional_zone_runtime_requirements(program, required, blockers):
+    from ..rules.casting.spell_context import cast_locked_program_dependencies
+    from ..rules.one_revealed_card_placement import scry_revealed_land_or_draw_runtime_dependencies
+    from ..rules.qualified_destruction import same_name_anchored_destruction_runtime_dependencies
+    from ..rules.ring_capability_shapes import ring_color_search_runtime_dependencies
+
+    try:
+        required.update(cast_locked_program_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_cast_locked_amount:invalid:{exc}")
+    try:
+        required.update(scry_revealed_land_or_draw_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_scry_revealed_land_or_draw:invalid:{exc}")
+    try:
+        required.update(same_name_anchored_destruction_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_same_name_anchored_destruction:invalid:{exc}")
+    try:
+        required.update(ring_color_search_runtime_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_ring_legendary_color_search:invalid:{exc}")
 
 
 def target_death_return_runtime_dependencies(program):
@@ -161,11 +186,13 @@ def _source_position_and_graveyard_requirements(program):
     from ..rules.artifact_graveyard_cast_activation import artifact_graveyard_cast_runtime_dependencies
     from ..rules.loot_transform_graveyard import loot_transform_runtime_dependencies
     from ..rules.loyalty_graveyard_cast import loyalty_graveyard_cast_runtime_dependencies
+    from ..rules.source_sac_graveyard_cast import runtime_dependencies as source_sac_graveyard_cast_dependencies
     from ..rules.owner_library_position_shapes import owner_library_position_runtime_dependencies
     from ..rules.searched_library_pairs import searched_pair_runtime_dependencies
 
     return (*owner_library_position_runtime_dependencies(program), *loot_transform_runtime_dependencies(program),
             *loyalty_graveyard_cast_runtime_dependencies(program),
+            *source_sac_graveyard_cast_dependencies(program),
             *artifact_graveyard_cast_runtime_dependencies(program),
             *departure_artifact_return_runtime_dependencies(program), *searched_pair_runtime_dependencies(program))
 
@@ -216,9 +243,11 @@ def _source_bound_zone_move_resolvers():
     from ..rules.death_battlefield_return import death_battlefield_return_runtime_dependencies
     from ..rules.reanimation_toughness_life import returned_toughness_life_program_dependencies
     from ..rules.discarded_card_exile import discarded_card_exile_runtime_dependencies
+    from ..rules.controller_public_counter_amount import controller_public_counter_count_program_dependencies
     from ..rules.hand_or_top_reveal import reveal_program_dependencies
 
     return (
+        (controller_public_counter_count_program_dependencies, "controller_public_counter_count"),
         (discarded_card_exile_runtime_dependencies, "discarded_card_exile"),
         (reveal_program_dependencies, "hand_or_library_top_creature_reveal"),
         (private_opponent_library_cast_program_dependencies, 'private_opponent_library_cast'),
@@ -319,6 +348,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (spell_self_bottom_runtime_dependencies, 'spell_self_bottom'),
         (conditional_spell_return_runtime_dependencies, 'conditional_spell_return'),
         (selected_hand_reveal_discard_runtime_dependencies, 'selected_hand_reveal_discard'),
+        (opposing_hand_exile_program_dependencies, 'opposing_hand_creature_exile'),
         (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
         (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
         (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
@@ -374,3 +404,15 @@ def _zone_move_runtime_requirements(program, required, blockers):
             required.update(resolver(program))
         except (ValueError, TypeError) as exc:
             blockers.add(f'runtime_{label}:invalid:{exc}')
+
+
+def is_closed_target_death_return_program(program) -> bool:
+    from ..delayed_object_model import TARGET_DEATH_BATTLEFIELD_CAPABILITY, TARGET_DEATH_RETURN_CAPABILITY
+
+    if not {TARGET_DEATH_BATTLEFIELD_CAPABILITY, TARGET_DEATH_RETURN_CAPABILITY}.intersection(program.capability_dependencies):
+        return False
+    try:
+        required = target_death_return_runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)

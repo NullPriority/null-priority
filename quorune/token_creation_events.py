@@ -8,6 +8,7 @@ from typing import Any, Mapping, Sequence, TYPE_CHECKING
 from .counter_placement_events import dispatch_prepared_counter_events
 from .permanent_event_state_model import BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD
 from .replacement_effects import ReplacementChoiceRequired
+from .shared_creature_type_model import canonical_creature_types
 from .token_creation_batch_model import TOKEN_CREATION_BATCH_EVENT, TokenCreationBatchFact
 from .token_creation_identity import token_copy_snapshot
 from .trigger_processing import enqueue_trigger_batch
@@ -81,9 +82,11 @@ def _record_creation(host: TokenCreationHost, creation: CommittedTokenCreation, 
         entry_occurrences.append((card.logical_object_id, tuple(sorted(types)), tuple(sorted(subtypes))))
     history = getattr(host.state, "turn_history", None)
     entry_token = True if getattr(history, "permanent_entry_token_history_version", None) == 1 else None
+    track_subtypes = getattr(history, "entry_creature_subtype_history_version", None) == 1
     for identity, types, subtypes in entry_occurrences:
         host._record_turn_history(
             "permanent_entered", actor=controller, object_incarnation=identity, types=types, token=entry_token,
+            creature_subtypes=canonical_creature_types(subtypes) if track_subtypes else None,
         )
         record_food_entry_history(host, controller=controller, incarnation=identity, types=types, subtypes=subtypes)
     return previous_quantity
@@ -132,7 +135,13 @@ def publish_token_creations(
     contexts = tuple(_entry_contexts(host, creation, reason) for creation in creations)
     from .rules.unpaid_creature_entry import GROUP_FIELD, token_members
 
+    from .rules.opposing_token_copy import CAPABILITY as OPPOSING_TOKEN_COPY, TOKEN_CREATION_GROUP
+
     unpaid_members = token_members(host, contexts)
+    opposing_group = None
+    if any(OPPOSING_TOKEN_COPY in program.capability_dependencies
+           for program in host.semantics.programs_for_event("permanent.enter")):
+        opposing_group = next((entry["card_object_identity"] for entries in contexts for entry in entries), None)
     trigger_batch: list[Any] = []
     if prepared_counters is not None:
         dispatch_prepared_counter_events(host, prepared_counters, reason=reason, trigger_batch=trigger_batch, results=counter_results)
@@ -143,6 +152,8 @@ def publish_token_creations(
             if getattr(host.state, BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD, None) == 1:
                 entry = {**context, "putting_player": creation.controller}
             permanent_entry = {**entry, GROUP_FIELD: unpaid_members} if unpaid_members else entry
+            if opposing_group is not None:
+                permanent_entry = {**permanent_entry, TOKEN_CREATION_GROUP: opposing_group}
             host._dispatch_semantic_event("permanent.enter", permanent_entry, trigger_batch=trigger_batch)
             for card_type in ("artifact", "creature", "land", "enchantment"):
                 if card_type in entry["types"]:

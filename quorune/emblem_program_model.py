@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .native_rules import native
 from .received_damage_model import FIXED_DAMAGE_REMAINDER_CAPABILITY, is_command_fixed_damage_remainder
 from .rules.turn_cast_grant_model import (
     COMMAND_GRAVEYARD_CAST_CAPABILITY, COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_GRANT_EVENT,
@@ -17,6 +18,8 @@ EMBLEM_CHILD_COVERAGE = 'compiled-emblem-child'
 EMBLEM_PROGRAM_ANNOTATION = 'compiled_emblem_v1'
 EMBLEM_LAND_MANA_CAPABILITY = "object.emblem.controlled_land_subtype_mana"
 EMBLEM_LAND_MANA_COVERAGE = "command-emblem-controlled-land-mana"
+DRAW_THEN_EMBLEM_MECHANIC = "fixed-draw-then-command-emblem"
+DRAW_THEN_EMBLEM_CAPABILITY = "activation.loyalty.draw_then_command_emblem"
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +143,33 @@ def _emblem_land_mana_dependencies(program):
     return (EMBLEM_LAND_MANA_CAPABILITY, "continuous.ability.fixed_query_grant")
 
 
+def command_storm_program_dependencies(program):
+    from .semantic_runtime.command_storm_grants import (
+        COMMAND_STORM_CAPABILITY, COMMAND_STORM_COVERAGE, COMMAND_STORM_HANDLER, CommandStormGrantHandler,
+    )
+
+    marked = COMMAND_STORM_COVERAGE in program.coverage or any(
+        descriptor.get("handler_id") == COMMAND_STORM_HANDLER for descriptor in program.handlers
+    )
+    if not marked:
+        return ()
+    if not native.valid_command_storm_program(program) or COMMAND_STORM_COVERAGE not in program.coverage:
+        raise ValueError("A command Storm grant requires the exact registered emblem ability")
+    CommandStormGrantHandler().validate(program.handlers[0])
+    return (COMMAND_STORM_CAPABILITY, EMBLEM_PROGRAM_CAPABILITY)
+
+
+def _draw_then_emblem_capabilities(effects, target_schema):
+    from .semantic_runtime.command_storm_grants import COMMAND_STORM_CAPABILITY
+
+    if target_schema is not None or len(effects) != 2 or not native.fixed_controller_draw_before_emblem(effects[0]):
+        return ()
+    required = compiled_emblem_effect_dependencies(effects[1])
+    if COMMAND_STORM_CAPABILITY not in required:
+        return ()
+    return (*required, DRAW_THEN_EMBLEM_CAPABILITY, "zone.draw.library_to_hand")
+
+
 def compiled_emblem_runtime_dependencies(program):
     from .delayed_object_model import (
         ARTIFACT_GRAVEYARD_RETURN_DEPENDENCIES, ARTIFACT_GRAVEYARD_RETURN_EVENT,
@@ -152,7 +182,7 @@ def compiled_emblem_runtime_dependencies(program):
 
     required = {
         *emblem_cast_target_control_dependencies(program), *command_step_program_dependencies(program),
-        *_emblem_land_mana_dependencies(program),
+        *_emblem_land_mana_dependencies(program), *command_storm_program_dependencies(program),
     }
     def visit(value):
         if isinstance(value, Mapping):
@@ -188,6 +218,17 @@ def compiled_emblem_runtime_dependencies(program):
         if ability.mana_ability or ability.builtin_semantic_key != program.key or ability.loyalty_delta != cost:
             raise ValueError("An emblem then a tapped land search must use its own paid loyalty activation")
         required.update(continuation)
+    if DRAW_THEN_EMBLEM_MECHANIC in program.coverage or DRAW_THEN_EMBLEM_CAPABILITY in program.capability_dependencies:
+        from .semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        ordered = _draw_then_emblem_capabilities(program.effects, program.target_schema)
+        if (not ordered or not native.closed_draw_then_emblem_activation(program)
+                or CompiledEmblemSpec.from_dict(program.effects[1]["emblem"]).oracle_id != program.oracle_id):
+            raise ValueError("The draw then emblem sequence requires its exact untargeted loyalty activation")
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if ability.mana_ability or ability.builtin_semantic_key != program.key or ability.loyalty_delta != program.cost_schema["loyalty_delta"]:
+            raise ValueError("The draw then emblem sequence changed its original loyalty payment")
+        required.update(ordered)
     command_cast = program.active_zone == 'command' and program.event == TURN_CAST_GRANT_EVENT
     if command_cast:
         if not program.handlers or any(h.get('handler_id') != COMMAND_GRAVEYARD_CAST_HANDLER for h in program.handlers):
@@ -215,6 +256,8 @@ def compiled_emblem_node_capabilities(*, effects, target_schema, mechanic_ids):
     if target_schema is not None or not effects:
         return ()
     try:
+        if DRAW_THEN_EMBLEM_MECHANIC in mechanic_ids:
+            return _draw_then_emblem_capabilities(effects, target_schema)
         emblem = compiled_emblem_effect_dependencies(effects[0])
         if len(effects) == 1:
             return emblem
@@ -231,4 +274,5 @@ def is_closed_compiled_emblem_program(program):
         target_schema=program.target_schema, mechanic_ids=program.coverage)
     if not required or not set(required) <= set(program.capability_dependencies):
         return False
-    return CompiledEmblemSpec.from_dict(program.effects[0]['emblem']).oracle_id == program.oracle_id
+    index = 1 if DRAW_THEN_EMBLEM_MECHANIC in program.coverage else 0
+    return CompiledEmblemSpec.from_dict(program.effects[index]['emblem']).oracle_id == program.oracle_id

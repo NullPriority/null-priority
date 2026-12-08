@@ -27,6 +27,24 @@ def _has_opponent_graveyard_activation_gate(ability):
 
 
 def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timing):
+    from ..rules.legendary_graveyard_turn_play import template as legendary_graveyard_template
+    from ..rules.loot_spell_discard_life import template as loot_spell_template, node_capabilities as loot_spell_capabilities
+    from ..rules.mixed_target_ordered_results import template as mixed_result_template
+    from ..rules.opponent_defensive_removal import template as defensive_removal_template
+    from ..rules.source_sac_graveyard_cast import template as source_sac_graveyard_template
+
+    if result := source_sac_graveyard_template(ability, text, public_timing=public_timing):
+        return result
+    if result := legendary_graveyard_template(ability):
+        return result
+    if result := mixed_result_template(ability):
+        return result
+    if result := defensive_removal_template(ability):
+        return result
+    if result := loot_spell_template(text):
+        cost = activated_ability_cost(ability, public_timing=public_timing)
+        if loot_spell_capabilities(result[1], result[2], "battlefield", cost):
+            return result
     surface = " ".join(text.split()).replace("’", "'")
     if (
         ability.sorcery_speed and ability.zones == ("battlefield",) and not ability.mana_ability
@@ -97,6 +115,19 @@ def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timin
 
 def loot_transform_and_graveyard_cast_gate(**scope):
     mechanics = set(scope["mechanics"])
+    from ..rules import legendary_graveyard_turn_play, loot_spell_discard_life, mixed_target_ordered_results, opponent_defensive_removal, source_sac_graveyard_cast
+
+    for owner in (source_sac_graveyard_cast, legendary_graveyard_turn_play, mixed_target_ordered_results,
+                  loot_spell_discard_life, opponent_defensive_removal):
+        if owner.MECHANIC in mechanics:
+            required = owner.node_capabilities(
+                scope["effects"], scope["target_schema"], scope["active_zone"], scope["cost_schema"],
+            )
+            if not required:
+                return DependencyGate(blockers=(f"capability:{owner.CAPABILITY}",))
+            return explicit_capabilities_gate(
+                required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+            )
     from ..targeted_graveyard_cast_model import (
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_MECHANIC, first_paid_graveyard_cast,
     )

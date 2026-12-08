@@ -21,7 +21,10 @@ from ..continuous_effect_model import (
     ContinuousOperation, Layer,
 )
 from ..object_predicate import ObjectQuerySpec
-from ..public_history_query_model import PublicHistoryQuerySpec, SPELL_ORIGIN_HISTORY_CAPABILITY, matching_public_history_events
+from ..native_rules import native
+from ..public_history_query_model import (
+    PUBLIC_HISTORY_QUERY_CAPABILITY, PublicHistoryQuerySpec, SPELL_ORIGIN_HISTORY_CAPABILITY, matching_public_history_events,
+)
 from ..rules.cast_cascade_grants import announced_cascade_instances
 from ..turn_history import treasure_funded_casts_this_turn
 from .component_registry import exact_fields
@@ -29,6 +32,7 @@ from .context import SemanticNodeError
 
 
 CASCADE_GRANT_CAPABILITY = "continuous.ability.battlefield_cascade_grant"
+FIRST_CAST_CASCADE_CAPABILITY = "continuous.ability.first_controller_cast_cascade_grant"
 FIRST_EXILE_CASCADE_CAPABILITY = "continuous.ability.first_exile_cast_cascade_grant"
 FIRST_TREASURE_CASCADE_CAPABILITY = "continuous.ability.first_treasure_cast_cascade_grant"
 CASCADE_GRANT_EVENT = "spell.cast.keyword.grant"
@@ -43,6 +47,7 @@ class BattlefieldCascadeGrantSpec:
     instances: int = 1
     first_exile_cast: bool = False
     first_treasure_cast: bool = False
+    first_cast: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.predicate, ObjectQuerySpec):
@@ -67,6 +72,12 @@ class BattlefieldCascadeGrantSpec:
             )
         ):
             raise ValueError("First-Treasure Cascade requires its exact unfiltered cast")
+        if not native.ordinary_first_cast_cascade_flag(self.first_cast) or (
+            self.first_cast and (self.first_exile_cast or self.first_treasure_cast or self.origin is not None
+                                or self.predicate != ObjectQuerySpec() or self.minimum_mana_value is not None
+                                or self.instances != 1)
+        ):
+            raise ValueError("First-spell Cascade requires its exact unfiltered cast")
         if (self.predicate != closed_predicate or self.predicate.colorless is False
                 or self.predicate.commander is False or self.origin not in (("exile",) if self.first_exile_cast else (None, "hand"))
                 or (self.minimum_mana_value is not None and (
@@ -78,19 +89,21 @@ class BattlefieldCascadeGrantSpec:
         return {"predicate": self.predicate.to_dict(), "origin": self.origin,
                 "minimum_mana_value": self.minimum_mana_value, "instances": self.instances,
                 **({"first_exile_cast": True} if self.first_exile_cast else {}),
-                **({"first_treasure_cast": True} if self.first_treasure_cast else {})}
+                **({"first_treasure_cast": True} if self.first_treasure_cast else {}),
+                **({"first_cast": True} if self.first_cast else {})}
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> BattlefieldCascadeGrantSpec:
         fields = {"predicate", "origin", "minimum_mana_value", "instances"}
-        markers = {"first_exile_cast", "first_treasure_cast"}
+        markers = {"first_exile_cast", "first_treasure_cast", "first_cast"}
         if (not isinstance(value, Mapping) or not fields <= set(value) <= fields | markers
                 or any(value[marker] is not True for marker in markers & value.keys())):
             raise ValueError("Battlefield Cascade grant fields are closed")
         return cls(ObjectQuerySpec.from_dict(value["predicate"]), value["origin"],
                    value["minimum_mana_value"], value["instances"],
                    first_exile_cast=value.get("first_exile_cast", False),
-                   first_treasure_cast=value.get("first_treasure_cast", False))
+                   first_treasure_cast=value.get("first_treasure_cast", False),
+                   first_cast=value.get("first_cast", False))
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +155,13 @@ def first_treasure_cascade_runtime_dependencies(program):
     return _first_cast_cascade_dependencies(
         program, marker="first_treasure_cast", capability=FIRST_TREASURE_CASCADE_CAPABILITY,
     )
+
+
+def first_controller_cast_cascade_dependencies(program):
+    dependencies = _first_cast_cascade_dependencies(
+        program, marker="first_cast", capability=FIRST_CAST_CASCADE_CAPABILITY,
+    )
+    return (*dependencies, PUBLIC_HISTORY_QUERY_CAPABILITY) if dependencies else ()
 
 
 def current_battlefield_keyword_grants(host, seat, handler, *, include_copies=False):
@@ -293,6 +313,7 @@ def stack_cascade_grant_effects(host, card):
 
 
 _EXILE_CAST_HISTORY = PublicHistoryQuerySpec("spell_cast", schema_version=2, origin="exile")
+_ORDINARY_CAST_HISTORY = PublicHistoryQuerySpec("spell_cast")
 
 
 def first_exile_cascade_specs_after_payment(host, spell):
@@ -315,6 +336,32 @@ def first_treasure_cascade_specs_after_payment(host, spell, *, treasure_spent):
         return ()
     return tuple(SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.CASCADE)
                  for _, _, spec in _current_grants(host, spell.controller) if spec.first_treasure_cast)
+
+
+def first_controller_cast_cascade_specs_after_payment(host, spell):
+    if (spell.context.get(CAST_ANNOUNCEMENT_MARKER) is True
+            or not _supports_first_controller_cascade(host)
+            or matching_public_history_events(host.state, spell.controller, _ORDINARY_CAST_HISTORY)):
+        return ()
+    return tuple(SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.CASCADE)
+                 for _, _, spec in _current_grants(host, spell.controller) if spec.first_cast)
+
+
+def _recorded_first_controller_caster(host, card):
+    history = host.state.turn_history
+    if (history is None or history.turn_sequence != host.state.turn_sequence
+            or not _supports_first_controller_cascade(host)):
+        return None
+    for event in history.events:
+        if event.kind == "spell_cast" and event.object_incarnation == card.logical_object_id and event.actor:
+            casts = matching_public_history_events(host.state, event.actor, _ORDINARY_CAST_HISTORY)
+            return event.actor if casts and casts[0] == event else None
+    return None
+
+
+def _supports_first_controller_cascade(host):
+    return any(FIRST_CAST_CASCADE_CAPABILITY in program.capability_dependencies
+               for program in host.semantics.programs_for_event(CASCADE_GRANT_EVENT))
 
 
 def _recorded_first_treasure_caster(host, card):
@@ -351,10 +398,13 @@ def battlefield_cascade_stack_effects(host, card, spell):
     if not isinstance(origin, str) or not origin:
         return ()
     current = tuple(_current_grants(host, spell.controller))
-    grants = tuple(grant for grant in current if not (grant[2].first_exile_cast or grant[2].first_treasure_cast))
+    grants = tuple(grant for grant in current
+                   if not (grant[2].first_exile_cast or grant[2].first_treasure_cast or grant[2].first_cast))
     exile_caster = _recorded_first_exile_caster(host, card) if origin == "exile" else None
     treasure_caster = _recorded_first_treasure_caster(host, card)
-    for caster, marker in ((exile_caster, "first_exile_cast"), (treasure_caster, "first_treasure_cast")):
+    ordinary_caster = _recorded_first_controller_caster(host, card)
+    for caster, marker in ((exile_caster, "first_exile_cast"), (treasure_caster, "first_treasure_cast"),
+                           (ordinary_caster, "first_cast")):
         if caster is not None:
             candidates = current if caster == spell.controller else _current_grants(host, caster)
             grants += tuple(grant for grant in candidates if getattr(grant[2], marker))
@@ -371,7 +421,7 @@ def battlefield_cascade_stack_effects(host, card, spell):
             operations=_cascade_operations(spec.instances),
             origin=ContinuousEffectOrigin.STATIC_ABILITY,
             applies=replace(spec.predicate, zones=("stack",),
-                            controller=None if spec.first_exile_cast or spec.first_treasure_cast
+                            controller=None if spec.first_exile_cast or spec.first_treasure_cast or spec.first_cast
                             else source.controller),
         )
         for source, component, spec in grants

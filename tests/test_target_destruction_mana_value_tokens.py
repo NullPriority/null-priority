@@ -204,3 +204,107 @@ class TargetDestructionManaValueTokenTests(InheritedNativeFixture, unittest.Test
                 candidate = replace(original, oracle_text=original.oracle_text.replace(before, after))
                 lowered = compile_oracle_card(candidate, capability_registry=self.registry, capability_profile=PROFILE)
                 self.assertNotEqual("exact", lowered.status)
+
+
+class TargetExileManaValueTokenTests(InheritedNativeFixture, unittest.TestCase):
+    SPELL = "Displace the Foundry"
+    METAL = "Mirrored Grain Hopper"
+    CREATURE = "Lantern Courier"
+    ZERO = "Idle Gear"
+    BOUNCE = "Unlock the Workshop"
+    MATERIAL = (
+        "Exile target artifact or creature. Create X 1/1 colorless Drone artifact creature tokens, "
+        "where X is that permanent's mana value."
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        plains = "Generic Bound Plains"
+        rows = [row for row in base["cards"] if row["name"] in {commander, plains}]
+
+        def row(index, name, kind, mana_cost, value, text="", stats=(None, None)):
+            return {**base["cards"][0], "oracle_id": f"00000000-0000-4000-8000-{925400 + index:012d}",
+                    "name": name, "type_line": kind, "oracle_text": text, "mana_cost": mana_cost, "cmc": value,
+                    "colors": ["W"] if "W" in mana_cost else [], "color_identity": ["W"] if "W" in mana_cost else [],
+                    "power": stats[0], "toughness": stats[1], "keywords": []}
+
+        rows.extend((
+            row(0, cls.SPELL, "Sorcery", "{W}", 1, cls.MATERIAL),
+            row(1, cls.METAL, "Artifact", "{3}", 3),
+            row(2, cls.CREATURE, "Creature — Advisor", "{1}{W}", 2, stats=("2", "3")),
+            row(3, cls.ZERO, "Artifact", "{0}", 0),
+            row(4, cls.BOUNCE, "Instant", "{W}", 1, "Return target permanent to its owner's hand."),
+        ))
+        fixture = folder / "original-exile-quantity.json"
+        fixture.write_text(json.dumps({**base, "cards": rows, "rulings": []}), encoding="utf-8")
+        path = folder / "original-exile-quantity.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Public original target mana value", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(plains, 30),
+        ], [commander])
+
+    def test_exile_artifact_creature_tokens_require_exact_separate_authority(self):
+        from unittest.mock import patch
+        from quorune.rules.target_destruction_mana_value_tokens import TARGET_EXILE_MANA_TOKEN_CAPABILITY
+
+        record = self.db.lookup(self.SPELL, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        opened = compile_oracle_card(record, **options)
+        self.assertEqual("exact", opened.status, opened.material_residuals)
+        node, = opened.faces[0].nodes
+        self.assertIn(TARGET_EXILE_MANA_TOKEN_CAPABILITY, node.capability_dependencies)
+        self.assertNotIn(TARGET_DESTRUCTION_MANA_TOKEN_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(("artifact", "creature"), tuple(node.target_schema["types_any"]))
+        self.assertEqual("exile_permanent", node.effects[0]["op"])
+        self.assertEqual(TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT.to_dict(), dict(node.effects[1]["quantity"]))
+        for wrong in (self.MATERIAL.replace("artifact or creature", "enchantment"),
+                      self.MATERIAL.replace("permanent's mana value", "permanent's toughness"),
+                      self.MATERIAL.replace("colorless Drone artifact", "red Drone")):
+            with self.subTest(wrong=wrong):
+                self.assertNotEqual("exact", compile_oracle_card(replace(record, oracle_text=wrong), **options).status)
+        with patch("_quorune_rules_native.native_target_mana_value_token_grammar", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+    def test_exile_uses_mandatory_original_value_and_replays_only_legal_targets(self):
+        for index, (name, count, leaves_first) in enumerate((
+            (self.METAL, 3, False), (self.CREATURE, 2, False), (self.ZERO, 0, False),
+            (self.CREATURE, 0, True),
+        )):
+            with self.subTest(card=name, leaves_first=leaves_first):
+                game = self.session(392540 + index)
+                spell = self.add(game.engine, self.SPELL, zone="hand", ref="ordered-exile-spell")
+                target = self.add(game.engine, name, seat="B", ref="original-exile-target")
+                bounce = self.add(game.engine, self.BOUNCE, seat="B", zone="hand", ref="public-removal-response")
+                wrong = self.add(game.engine, "Generic Bound Plains", seat="B", ref="wrong-land-target")
+                for card in (spell, target, bounce):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"W": 1})
+                game.state.players["B"].mana_pool["W"] = 1
+                self.checkpoint(game)
+                offer = self.action(game, "A", spell)
+                refs = offer["target_schema"]["groups"][0]["legal_refs"]
+                self.assertIn(target.ref, refs)
+                self.assertNotIn(wrong.ref, refs)
+                self.cast(game, "A", spell, [target.ref])
+                if leaves_first:
+                    self.cast(game, "B", bounce, [target.ref])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand" if leaves_first else "exile", game.state.cards[target.object_id].zone)
+                tokens = [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
+                self.assertEqual(count, len(tokens))
+                for token in tokens:
+                    types, subtypes, _ = game.engine._effective_type_parts(token)
+                    self.assertTrue({"artifact", "creature"} <= set(types))
+                    self.assertIn("drone", subtypes)
+                    self.assertEqual(("A", "A", 1, 1),
+                                     (token.owner, token.controller, game.engine._numeric_stat(token.object_id, "power"),
+                                      game.engine._numeric_stat(token.object_id, "toughness")))
+                self.replay(game, load=True)

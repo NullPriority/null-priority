@@ -77,7 +77,8 @@ def _player_protection_components(normalized, *, source_name):
 def player_target_protection_node(
     *, node_id, line, material_line, span, source_name, capability_registry, capability_profile, residuals,
 ):
-    compiled = _player_protection_components(material_line.casefold().rstrip("."), source_name=source_name)
+    from ..rules.opponent_player_protection import compiler_component
+    compiled = compiler_component(material_line) or _player_protection_components(material_line.casefold().rstrip("."), source_name=source_name)
     if compiled is None:
         return None
     return runtime_handler_node(

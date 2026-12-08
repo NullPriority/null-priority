@@ -222,8 +222,10 @@ def source_relative_damage_runtime_dependencies(program):
 
 TARGETED_DEALT_LIFE_GAIN_CAPABILITY = "damage.target.dealt_life_gain"
 
+from .opponent_damage_target import opponent_damage_target_schema
 
 _FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
+    "opponent_or_their_creature_or_planeswalker": opponent_damage_target_schema(),
     "any_target": {
         "zones": ["player", "battlefield"],
         "categories": ["player", "permanent"],
@@ -269,6 +271,7 @@ _FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
 }
 _PLAYER_DAMAGE_DOMAINS = frozenset(
     {
+        "opponent_or_their_creature_or_planeswalker",
         "any_target",
         "player_or_planeswalker",
         "opponent_or_planeswalker",
@@ -278,6 +281,7 @@ _PLAYER_DAMAGE_DOMAINS = frozenset(
 )
 _PERMANENT_DAMAGE_DOMAINS = frozenset(
     {
+        "opponent_or_their_creature_or_planeswalker",
         "any_target",
         "creature",
         "creature_or_planeswalker",
@@ -416,6 +420,8 @@ def _fixed_direct_damage_capabilities(
         ),
         None,
     )
+    if domain == "opponent_or_their_creature_or_planeswalker" and type(schema.get("count")) is not int:
+        return ()
     direct_target = None
     if domain is None and direct_permanent_target_schema_is_closed(schema):
         direct_target = DirectPermanentTargetSpec.from_target_schema(schema)
@@ -601,6 +607,8 @@ def damage_death_exile_scope_is_closed(effect, target_schema) -> bool:
 
 
 def _announced_damage_capabilities(effect, target_schema, mechanics) -> tuple[str, ...]:
+    from .allocated_damage_riders import allocated_damage_rider_dependencies
+
     schema = dict(target_schema or {})
     if set(schema) != {"groups", DAMAGE_ALLOCATION_FIELD}:
         return ()
@@ -633,7 +641,11 @@ def _announced_damage_capabilities(effect, target_schema, mechanics) -> tuple[st
     base = _fixed_direct_damage_capabilities(direct, group, mechanics)
     if not base:
         return ()
-    return tuple(sorted({*base, *allocation_capabilities, "damage.batch.fixed_set", "target.revalidate_resolution"}))
+    try:
+        riders = allocated_damage_rider_dependencies(effect, group=group, max_targets=maximum)
+    except ValueError:
+        return ()
+    return tuple(sorted({*base, *allocation_capabilities, *riders, "damage.batch.fixed_set", "target.revalidate_resolution"}))
 
 
 def variable_damage_allocation_program_requirements(program) -> tuple[str, ...]:
@@ -641,7 +653,11 @@ def variable_damage_allocation_program_requirements(program) -> tuple[str, ...]:
     if (program.event != "resolve" or not program.ability_id.startswith("spell:")
             or len(program.effects) != 1 or variable_damage_allocation(schema) is None):
         raise ValueError("Variable damage allocation requires one complete cast-time spell result")
+    from ..announced_damage import ALLOCATED_DAMAGE_RIDERS_CAPABILITY
+
     required = _announced_damage_capabilities(program.effects[0], schema, program.coverage)
+    if ALLOCATED_DAMAGE_RIDERS_CAPABILITY in required and (program.active_zone != "stack" or program.handlers):
+        raise ValueError("Committed damage riders require their closed resolving spell frame")
     if not required:
         raise ValueError("Variable damage allocation requires matching effect and target totals")
     return required
@@ -698,6 +714,10 @@ def fixed_damage_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed fixed-damage vocabulary."""
+    if isinstance(target_schema, Mapping) and "excluded_player_seat" in target_schema:
+        from .event_player_targets import first_cast_other_player_damage_node_capabilities
+
+        return first_cast_other_player_damage_node_capabilities(effects, target_schema, tuple(mechanic_ids))
     # Delegating recognizers may inspect an iterable before declining it.
     # Preserve the same mechanics for every independently owned shape.
     mechanic_ids = tuple(mechanic_ids)

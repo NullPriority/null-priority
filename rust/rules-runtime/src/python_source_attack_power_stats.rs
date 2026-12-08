@@ -1,0 +1,74 @@
+use crate::source_attack_power_stats as rules;
+use pyo3::prelude::*;
+use pyo3::types::{PyInt, PyMapping};
+use std::collections::BTreeSet;
+
+#[pyfunction]
+fn parse_source_attack_power_stats(text: &str) -> Option<(String, String, u16, i64, i64)> {
+    rules::source_attack_power_stat_clause(text).map(|parsed| {
+        (
+            parsed.source.to_owned(),
+            parsed.result_source.to_owned(),
+            parsed.threshold,
+            parsed.power,
+            parsed.toughness,
+        )
+    })
+}
+
+#[pyfunction]
+fn source_attack_power_program_scope(program: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let coverage = program.getattr("coverage")?;
+    Ok(program.getattr("event")?.eq("creature.attacks")?
+        && program.getattr("active_zone")?.eq("battlefield")?
+        && program.getattr("target_schema")?.is_none()
+        && program.getattr("cost_schema")?.is_none()
+        && !program.getattr("handlers")?.is_truthy()?
+        && program.getattr("trigger_limit")?.is_none()
+        && !coverage.contains("intervening_condition")?
+        && !coverage.contains("one_or_more_event_batch")?
+        && !program.getattr("requires_arbiter")?.is_truthy()?)
+}
+
+#[pyfunction]
+fn source_attack_power_stat_is_closed(effects: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if effects.len()? != 1 {
+        return Ok(false);
+    }
+    let effect = effects.get_item(0)?;
+    let Ok(mapping) = effect.cast::<PyMapping>() else {
+        return Ok(false);
+    };
+    let keys = mapping
+        .keys()?
+        .extract::<Vec<String>>()?
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    let expected = ["op", "card", "power", "toughness"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    if keys != expected
+        || !effect
+            .get_item("op")?
+            .eq("modify_stats_until_end_of_turn")?
+        || !effect.get_item("card")?.eq("$source.zone_object")?
+    {
+        return Ok(false);
+    }
+    let power = effect.get_item("power")?;
+    let toughness = effect.get_item("toughness")?;
+    Ok(power.is_exact_instance_of::<PyInt>()
+        && toughness.is_exact_instance_of::<PyInt>()
+        && (!power.eq(0)? || !toughness.eq(0)?))
+}
+
+pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(parse_source_attack_power_stats, module)?)?;
+    module.add_function(wrap_pyfunction!(source_attack_power_program_scope, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        source_attack_power_stat_is_closed,
+        module
+    )?)?;
+    Ok(())
+}

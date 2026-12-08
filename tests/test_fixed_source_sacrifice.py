@@ -39,7 +39,7 @@ class FixedSourceSacrificeModelTests(unittest.TestCase):
         for key, value in changes.items():
             setattr(card, key, value)
         calls = []
-        host = SimpleNamespace(state=SimpleNamespace(cards={'source-id': card}),
+        host = SimpleNamespace(state=SimpleNamespace(cards={'source-id': card}, stack=[]),
             move_objects_simultaneously_intent=lambda intent: calls.append(intent) or ('source-ref',))
         return host, card, calls
 

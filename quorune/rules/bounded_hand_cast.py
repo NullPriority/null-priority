@@ -11,10 +11,12 @@ from ..bounded_hand_cast_model import (
     EQUIPPED_DAMAGE_HAND_CAST_VERSION, EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY,
     equipped_damage_hand_cast_effect, is_equipped_damage_hand_cast_effect,
     BOUNDED_HAND_CAST_FIELD, COUNTER_ARTIFACT_HAND_CAST_VERSION, is_counter_artifact_hand_cast_effect,
+    OWN_COMBAT_HAND_CAST_CAPABILITY, OWN_COMBAT_HAND_CAST_VERSION, is_own_combat_hand_cast_effect,
 )
 from ..characteristic_evaluation import type_parts
 from ..discover_model import discover_options_fingerprint
 from ..errors import GameRuleError, StateInvariantError
+from ..native_rules import native
 from ..public_quantity_reductions import public_mana_value
 from ..replacement.immutable import FrozenMap, thaw_value
 from .casting.face_queries import offered_cast_methods, prospective_cast_card
@@ -52,6 +54,31 @@ def damaged_player_hand_cast_runtime_dependencies(program):
             or FrozenMap(program.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION):
         raise ValueError("The inspected hand cast requires the original source's combat damage to a player")
     return bounded_hand_cast_payload_dependencies(effects[0])
+
+
+def own_combat_hand_cast_runtime_dependencies(program):
+    effects = tuple(program.effects)
+    marked = tuple(effect for effect in nested_effects((*effects, *program.handlers))
+                   if is_own_combat_hand_cast_effect(effect))
+    if not marked and OWN_COMBAT_HAND_CAST_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (not native.own_combat_free_cast_program(program) or effects != marked
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or FrozenMap(program.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION):
+        raise ValueError("Controller hand casting requires the original source's committed player combat damage")
+    return bounded_hand_cast_payload_dependencies(effects[0])
+
+
+def _require_own_combat_hand_cast(host, item):
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    try:
+        required = own_combat_hand_cast_runtime_dependencies(program) if program is not None else ()
+        if (not required or not set(required) <= set(program.capability_dependencies)
+                or not host.semantic_program_is_current_trusted(program)
+                or not native.own_combat_free_cast_item(item, host.state.players)):
+            raise ValueError("The controller hand cast lost its original committed damage occurrence")
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
 
 
 EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE = "equipped-player-combat-damage-draw-hand-cast-v1"
@@ -174,7 +201,7 @@ def damaged_player_hand_inspection_owner(host, *, item, actor, effect):
 
 
 def _permits_proposed_spell(spec, effective):
-    if spec.schema_version == DAMAGED_PLAYER_HAND_CAST_VERSION:
+    if spec.schema_version in (DAMAGED_PLAYER_HAND_CAST_VERSION, OWN_COMBAT_HAND_CAST_VERSION):
         return True
     if spec.schema_version == 2:
         types, _, _ = type_parts(effective["type_line"])
@@ -270,6 +297,8 @@ def _option_pairs(host, actor, spec, *, item=None):
         owner = _require_damage_recipient_hand(host, item, spec)
         if owner not in host.active_seats:
             return ()
+    if spec.schema_version == OWN_COMBAT_HAND_CAST_VERSION:
+        _require_own_combat_hand_cast(host, item)
     player = host.state.players[owner]
     for object_id in player.zones['hand']:
         card = host.state.cards[object_id]

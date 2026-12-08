@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DeckPrimerVisibility, SavedDeckPrimer } from "./api";
+import { cardReferenceMarkdown, remarkCardReferences } from "./primerCardMarkdown";
 import "./deck-primer.css";
 
 export const blankPrimer: SavedDeckPrimer = { markdown: "", visibility: "public" };
@@ -14,9 +15,31 @@ const Markdown = lazy(() => import("react-markdown").then(
 ));
 
 export function DeckPrimerReader({ markdown }: { markdown: string }) {
-  return <Suspense fallback={<p role="status">Loading deck primer…</p>}>
-    <PrimerContent markdown={markdown} />
-  </Suspense>;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [expanded, setExpanded] = useState(false);
+
+  return <>
+    <div className="deck-primer-reader-actions">
+      <button type="button" className="secondary-button" onClick={() => {
+        dialog.current?.showModal();
+        setExpanded(true);
+      }}>Expand primer</button>
+    </div>
+    <Suspense fallback={<p role="status">Loading deck primer…</p>}>
+      <PrimerContent markdown={markdown} />
+    </Suspense>
+    <dialog ref={dialog} className="deck-primer-dialog" aria-labelledby={title} onClose={() => setExpanded(false)}>
+      {expanded && <>
+        <header><h2 id={title}>Read primer</h2>
+          <button type="button" className="secondary-button" autoFocus onClick={() => dialog.current?.close()}>Close</button>
+        </header>
+        <Suspense fallback={<p role="status">Loading deck primer…</p>}>
+          <PrimerContent markdown={markdown} />
+        </Suspense>
+      </>}
+    </dialog>
+  </>;
 }
 
 function PrimerContent({ markdown }: { markdown: string }) {
@@ -45,7 +68,7 @@ function PrimerContent({ markdown }: { markdown: string }) {
       </li>)}</ul>
     </nav>}
     <div ref={scroll} className="deck-primer-scroll" tabIndex={0} role="region" aria-label="Primer text">
-      <div ref={content}><Markdown skipHtml disallowedElements={["img"]}>{markdown}</Markdown></div>
+      <div ref={content}><Markdown skipHtml disallowedElements={["img"]} remarkPlugins={[remarkCardReferences]} components={cardReferenceMarkdown}>{markdown}</Markdown></div>
     </div>
   </div>;
 }
@@ -97,7 +120,7 @@ export function DeckPrimerEditor({ deckId, publicDraft, value, saved, editingOnM
       </div>
       {preview ? value.markdown.trim() ? <DeckPrimerReader markdown={value.markdown} /> : <p>No primer text yet.</p>
         : <label>Primer Markdown
-          <textarea ref={textarea} disabled={locked} rows={9} maxLength={24000} value={value.markdown}
+          <textarea ref={textarea} disabled={locked} rows={9} maxLength={64_000} value={value.markdown}
             onChange={(event) => onChange({ ...value, markdown: event.target.value })} />
         </label>}
     </div> : saved.markdown ? <DeckPrimerReader markdown={saved.markdown} />

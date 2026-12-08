@@ -522,6 +522,10 @@ class PreparedZoneChange:
                 else self.event.payload.get("entry_chosen_jeskai_temur_faction"))
 
     @property
+    def entry_chosen_temur_sultai_faction(self) -> str | None:
+        return None if self.event is None else self.event.payload.get("entry_chosen_temur_sultai_faction")
+
+    @property
     def resolved_destination_controller(self) -> str | None:
         if self.event is None or self.destination != "battlefield":
             return self.destination_controller
@@ -668,6 +672,7 @@ class PreparedZoneChange:
             (EntryDesignationKind.BASIC_LAND_TYPE, self.entry_chosen_basic_land_type),
             (EntryDesignationKind.FACTION, self.entry_chosen_faction),
             (EntryDesignationKind.JESKAI_TEMUR_FACTION, self.entry_chosen_jeskai_temur_faction),
+            (EntryDesignationKind.TEMUR_SULTAI_FACTION, self.entry_chosen_temur_sultai_faction),
         ):
             if value is not None:
                 try:

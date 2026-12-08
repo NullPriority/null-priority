@@ -1,37 +1,27 @@
 from __future__ import annotations
 
-from . import regex_working_set as re
+from ..native_rules import native
 from .dependency_gate import dependency_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from ..rules.main_phase_combat_model import (
-    CONTROLLED_ATTACKERS_MECHANIC, IMMEDIATE_COMBAT_MECHANIC, MAIN_COMBAT_MECHANIC,
+    CONTROLLED_ATTACKERS_MECHANIC, ENTRY_NEXT_ATTACK_UNTAP_MECHANIC, IMMEDIATE_COMBAT_MECHANIC, MAIN_COMBAT_MECHANIC,
     MainPhaseCombatInstruction, main_phase_combat_effect,
 )
 
 
-_PRINTED = re.compile(
-    r"After this main phase, there are two additional combat phases\. "
-    r"At the beginning of each combat this turn, untap all creatures that attacked this turn\.",
-    re.IGNORECASE,
-)
-_IMMEDIATE = re.compile(
-    r"Untap all creatures that attacked this turn\. After this main phase, there is an additional "
-    r"combat phase followed by an additional main phase\.",
-    re.IGNORECASE,
-)
-_CONTROLLED_ATTACKERS = re.compile(
-    r"Untap all creatures you control that attacked this turn\. If it['’]s your main phase, "
-    r"there is an additional combat phase after this phase, followed by an additional main phase\.",
-    re.IGNORECASE,
-)
 _TEMPLATE = f"{MAIN_COMBAT_MECHANIC}-v1"
 
 
 def controlled_attacker_combat_template(text):
-    if _CONTROLLED_ATTACKERS.fullmatch(text) is None:
+    route = native.main_phase_combat_material_version(" ".join(text.casefold().replace("’", "'").split()))
+    if route == MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS.value:
+        mechanic = CONTROLLED_ATTACKERS_MECHANIC
+    elif route == MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP.value:
+        mechanic = ENTRY_NEXT_ATTACK_UNTAP_MECHANIC
+    else:
         return None
-    effect = main_phase_combat_effect(MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS)
-    return f"{CONTROLLED_ATTACKERS_MECHANIC}-v1", (effect,), None, (CONTROLLED_ATTACKERS_MECHANIC,)
+    effect = main_phase_combat_effect(MainPhaseCombatInstruction(route))
+    return f"{mechanic}-v1", (effect,), None, (mechanic,)
 
 
 def compile_main_phase_combat_face(
@@ -39,14 +29,14 @@ def compile_main_phase_combat_face(
     capability_registry, capability_profile, residuals,
 ):
     printed = " ".join(row[1] for row in material_rows)
-    if _PRINTED.fullmatch(printed):
-        instruction = MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP
+    route = native.main_phase_combat_material_version(printed.casefold())
+    if route == MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP.value:
         template_id = _TEMPLATE
-    elif _IMMEDIATE.fullmatch(printed):
-        instruction = MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP
+    elif route == MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP.value:
         template_id = f"{IMMEDIATE_COMBAT_MECHANIC}-v1"
     else:
         return None
+    instruction = MainPhaseCombatInstruction(route)
     effects = (main_phase_combat_effect(instruction),)
     gate = dependency_gate(
         mechanics=(), effects=effects, target_schema=None, trusted_mechanics=trusted_mechanics,

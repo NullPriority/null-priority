@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS art_deck_batch_faces (
   state TEXT NOT NULL DEFAULT 'waiting', attempts INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (batch, position), UNIQUE(batch, oracle, face)
 );
+CREATE INDEX IF NOT EXISTS art_deck_batch_faces_candidate ON art_deck_batch_faces(candidate);
 CREATE TABLE IF NOT EXISTS art_deck_batch_cancellations (
   batch TEXT PRIMARY KEY REFERENCES art_deck_batches(id) ON DELETE CASCADE
 );
@@ -493,21 +494,10 @@ class DeckArtworkBatches:
                 rows.setdefault(key, row)
 
         if selected:
-            for row in db.execute(
-                """SELECT f.*, p.kind AS presentation_kind, p.face_digest AS presentation_digest,
-                          p.display_name, pin.face_digest AS plain_face_digest,
-                          crop.specification AS crop_specification
-                   FROM art_revision_faces f LEFT JOIN art_revision_face_presentations p
-                     ON (f.revision,f.oracle,f.face)=(p.revision,p.oracle,p.face)
-                   LEFT JOIN art_revision_face_pins pin
-                     ON (f.revision,f.oracle,f.face)=(pin.revision,pin.oracle,pin.face)
-                   LEFT JOIN art_revision_face_crops crop
-                     ON (f.revision,f.oracle,f.face)=(crop.revision,crop.oracle,crop.face)
-                   WHERE f.revision=?""", (selected,),
-            ):
+            for row in ArtworkStore._selected_faces(db, selected).values():
                 retain(row)
         for row in db.execute(
-            """SELECT c.oracle, c.face, c.asset, p.kind AS presentation_kind,
+            """SELECT c.oracle, c.face, c.asset, c.origin, c.theme, p.kind AS presentation_kind,
                       p.face_digest AS presentation_digest, p.display_name, pin.face_digest AS plain_face_digest,
                       crop.specification AS crop_specification
                FROM art_candidates c LEFT JOIN art_candidate_presentations p ON p.candidate=c.id

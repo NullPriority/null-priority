@@ -30,7 +30,7 @@ from ..resolution_characteristic_model import (
     IndefiniteTargetLandAnimationSpec, INDEFINITE_TARGET_LAND_ANIMATION_CAPABILITY, INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC,
     fixed_resolution_characteristic_instruction, TargetPlayerCreatureOverwriteSpec,
     target_player_creature_overwrite_schema, TargetCreatureAbilityLossSpec,
-    TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
+    ALL_CREATURE_ABILITY_LOSS_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
     NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, NEXT_TURN_TARGET_LAND_ANIMATION_CAPABILITY,
     NEXT_TURN_TARGET_LAND_ANIMATION_MECHANIC, NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS,
     next_turn_target_land_animation_schema,
@@ -248,6 +248,30 @@ def next_turn_land_animation_activation_capabilities(*, effects, target_schema, 
     )
 
 
+def _fixed_target_land_type_dependencies(
+    effects: Any, target_schema: Any, mechanics: set[str],
+) -> tuple[str, ...]:
+    if (len(effects) != 1 or not {"cr-611-continuous-effects", "cr-115-targets"} <= mechanics
+            or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int):
+        return ()
+    try:
+        spec, selection = fixed_resolution_characteristic_instruction(effects[0])
+    except (TypeError, ValueError, KeyError):
+        return ()
+    if (not isinstance(spec, FixedTargetLandTypeSpec) or selection != "$target.0"
+            or FrozenMap(spec.target_schema()) != FrozenMap(target_schema)):
+        return ()
+    required = (FIXED_TARGET_LAND_TYPE_CAPABILITY, BASIC_TYPE_SETTING_CAPABILITY,
+                "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution")
+    if spec.duration == "until_source_leaves":
+        return (*required, SOURCE_PRESENT_LAND_TYPE_CAPABILITY)
+    if spec.duration == "until_recipient_controller_untap":
+        return (*required, NEXT_UNTAP_LAND_TYPE_CAPABILITY)
+    if spec.duration == "until_source_battlefield_exit":
+        return (*required, SOURCE_EXIT_LAND_TYPE_CAPABILITY)
+    return required
+
+
 def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema: Any, mechanic_ids: Any) -> tuple[str, ...]:
     mechanics=set(mechanic_ids)
     from .granted_land_animation import MECHANIC as LAND_GRANT_MECHANIC, animation_target_schema, uses_granted_land_animation
@@ -277,25 +301,7 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
     if any(is_creature_subtype_set_result(effect) for effect in effects):
         return creature_subtype_set_node_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
     if FIXED_TARGET_LAND_TYPE_MECHANIC in mechanics:
-        if (len(effects) != 1 or not {"cr-611-continuous-effects", "cr-115-targets"} <= mechanics
-                or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int):
-            return ()
-        try:
-            spec, selection = fixed_resolution_characteristic_instruction(effects[0])
-        except (TypeError, ValueError, KeyError):
-            return ()
-        if (not isinstance(spec, FixedTargetLandTypeSpec) or selection != "$target.0"
-                or FrozenMap(spec.target_schema()) != FrozenMap(target_schema)):
-            return ()
-        required = (FIXED_TARGET_LAND_TYPE_CAPABILITY, BASIC_TYPE_SETTING_CAPABILITY,
-                    "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution")
-        if spec.duration == "until_source_leaves":
-            return (*required, SOURCE_PRESENT_LAND_TYPE_CAPABILITY)
-        if spec.duration == "until_recipient_controller_untap":
-            return (*required, NEXT_UNTAP_LAND_TYPE_CAPABILITY)
-        if spec.duration == "until_source_battlefield_exit":
-            return (*required, SOURCE_EXIT_LAND_TYPE_CAPABILITY)
-        return required
+        return _fixed_target_land_type_dependencies(effects, target_schema, mechanics)
     if ('cr-611-continuous-effects' not in mechanics or len(effects) != 1
             or not mechanics.intersection({PERMANENT_CHARACTERISTIC_MECHANIC,
                 INDEFINITE_SOURCE_ANIMATION_MECHANIC, INDEFINITE_ENCHANTMENT_FORM_MECHANIC,
@@ -330,6 +336,10 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
         return ()
     dependencies={PERMANENT_CHARACTERISTIC_CAPABILITY,'continuous.resolution.fixed_characteristics_until_end_of_turn',
                   *next_turn_effect_dependencies(effects[0]), *source_tap_effect_dependencies(effects[0])}
+    if effects[0].get("schema_version") == ALL_CREATURE_ABILITY_LOSS_VERSION:
+        if target_schema is not None or not isinstance(selection, ObjectQuerySpec):
+            return ()
+        return tuple(sorted({*dependencies, *object_query_capabilities(selection)}))
     if isinstance(spec, TargetPlayerCreatureOverwriteSpec):
         if target_schema != target_player_creature_overwrite_schema() or "cr-115-targets" not in mechanics:
             return ()

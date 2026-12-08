@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ..characteristic_read_frames import read_characteristic_field
+
 from typing import Any, Mapping
 
 from ..attachments import attach_objects, detach_object
@@ -29,6 +31,7 @@ from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..model import CardInstance
 from ..milling import mill_cards, MillRequest
 from ..linked_exile_return import resolve_linked_exile_return, return_linked_exiled_objects
+from .linked_loyalty_emblem import apply_linked_loyalty_emblem_exile
 from ..rules.vehicle_damage_land_play import OPERATION as EXILE_VEHICLE_DAMAGE, resolve_vehicle_damage_land_play
 from ..rules.voyage_exile import APPLY as APPLY_VOYAGE_CHOICE, resolve_voyage_choice
 from ..rules.opponents_graveyards_exile_cast import apply_exile_pool_cast, apply_return_exile_pool
@@ -48,8 +51,8 @@ from .linked_zone_movement import (
 from .stack_spell_exile import apply_stack_spell_exile
 from .recover import apply_recover_source_result
 
-_EXILE_ZONE = "exile"
 
+_EXILE_ZONE = "exile"
 
 OPERATIONS = effect_family_contract("zones-and-attachments.v1").operations
 
@@ -74,9 +77,14 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     op = operation
     if op == "move":
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
+        from ..rules.mixed_owner_library_choice import MOVE_FIELD
 
         if FIELD in effect:
             return apply_selected_commander_entry(host, effect, actor=actor, reason=reason)
+        if MOVE_FIELD in effect:
+            from .mixed_owner_library import apply as apply_mixed_owner_library
+
+            return apply_mixed_owner_library(host, effect, actor=actor, operation=op, reason=reason)
     if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
@@ -164,7 +172,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
     moved = commit_resolved_zone_movement(
-        host, card, effect, destination=destination, reason=reason, discard_origin=discard_origin,
+        host, card, effect, destination=destination, reason=reason, discard_origin=discard_origin, actor=actor,
         putting_player=actor if destination == "battlefield" and card.zone != "battlefield" else None,
         transition_kind=(ZoneTransitionKind.DISCARD if op == "discard" else ZoneTransitionKind.SACRIFICE
                          if op == "sacrifice" else ZoneTransitionKind.ORDINARY),
@@ -207,9 +215,7 @@ def _apply_prepare_graveyard_creature_aura(
     )
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(target).get(
-                "type_line"
-            )
+            read_characteristic_field(host, target, "type_line")
             or ""
         )
     )
@@ -243,9 +249,7 @@ def _apply_bestow_prepare(
     )
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(target).get(
-                "type_line"
-            )
+            read_characteristic_field(host, target, "type_line")
             or ""
         )
     )
@@ -303,9 +307,7 @@ def _apply_reanimate_attached_creature_aura(
         return None
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(creature).get(
-                "type_line"
-            )
+            read_characteristic_field(host, creature, "type_line")
             or ""
         )
     )
@@ -364,7 +366,7 @@ def _resolved_attachment_kind(
     requested: Any,
 ) -> str:
     types, subtypes, _ = host._type_parts(
-        str(host._effective_card_data(attachment).get("type_line") or "")
+        str(read_characteristic_field(host, attachment, "type_line") or "")
     )
     kind = str(
         requested
@@ -391,10 +393,10 @@ def _attachment_target_is_legal(
     if attachment_kind == "equipment":
         return equipment_attachment_is_legal(host, attachment, creature)
     attachment_types, attachment_subtypes, _ = host._type_parts(
-        str(host._effective_card_data(attachment).get("type_line") or "")
+        str(read_characteristic_field(host, attachment, "type_line") or "")
     )
     creature_types, _, _ = host._type_parts(
-        str(host._effective_card_data(creature).get("type_line") or "")
+        str(read_characteristic_field(host, creature, "type_line") or "")
     )
     if "creature" not in creature_types:
         return False
@@ -437,7 +439,7 @@ def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, a
     if uses_controlled_attachment_pair(effect):
         if attachment.controller != actor or target.controller != actor:
             return False
-        types, subtypes, _ = host._type_parts(str(host._effective_card_data(attachment).get("type_line") or ""))
+        types, subtypes, _ = host._type_parts(str(read_characteristic_field(host, attachment, "type_line") or ""))
         if "battle" in types or "aura" in subtypes and "creature" in types:
             return False
         if kind == "equipment" and "aura" in subtypes and not _attachment_target_is_legal(
@@ -455,6 +457,10 @@ def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, a
 
 def _apply_attach_instruction(host, effect, *, actor, operation, reason):
     from ..manifest import MANIFEST_ATTACHMENT_RESULT
+    from ..rules.attachment_reassignment import COMMIT_FIELD as REASSIGN_COMMIT, commit_attachment_reassignment
+
+    if REASSIGN_COMMIT in effect:
+        return commit_attachment_reassignment(host, effect, actor=actor, reason=reason)
     from ..rules.controlled_attachment_batch import COMMIT_FIELD
 
     from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as DWARF_EQUIPMENT_RESULT, apply_equipment_result
@@ -721,17 +727,13 @@ def _apply_exchange_artifact_zones(
         return None
     battlefield_types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(battlefield_card).get(
-                "type_line"
-            )
+            read_characteristic_field(host, battlefield_card, "type_line")
             or ""
         )
     )
     graveyard_types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(graveyard_card).get(
-                "type_line"
-            )
+            read_characteristic_field(host, graveyard_card, "type_line")
             or ""
         )
     )
@@ -910,7 +912,7 @@ def _apply_reanimate(
     )
     types, _, _ = host._type_parts(
         str(
-            host._effective_card_data(card).get("type_line")
+            read_characteristic_field(host, card, "type_line")
             or ""
         )
     )
@@ -1122,6 +1124,10 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.relative_exile_protection import FIELD as RELATIVE_EXILE_FIELD, apply_relative_exile_protection
+
+    if RELATIVE_EXILE_FIELD in effect:
+        return apply_relative_exile_protection(host, effect, actor=actor)
     from ..rules.entry_death_shrink import FIELD as ENTRY_DEATH_SHRINK_FIELD, apply_entry_death_shrink
 
     if ENTRY_DEATH_SHRINK_FIELD in effect:
@@ -1565,6 +1571,7 @@ HANDLERS = {
     'exile_graveyard': _apply_exile_graveyard,
     'exile_opponent_graveyards': _apply_exile_opponent_graveyards,
     'exile_opponents_graveyards_for_turn_cast': apply_exile_pool_cast,
+    'exile_for_linked_loyalty_emblem': apply_linked_loyalty_emblem_exile,
     'return_opponents_graveyard_exile_pool': apply_return_exile_pool,
     'exile_top_library_card': apply_exile_top_library_card,
     'mill': _apply_mill,
@@ -1579,25 +1586,3 @@ HANDLERS = {
     'modify_all_matching_permanents_until_end_of_turn': _apply_modify_all_matching_permanents_until_end_of_turn,
     'exchange_artifact_zones': _apply_exchange_artifact_zones,
 }
-
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )

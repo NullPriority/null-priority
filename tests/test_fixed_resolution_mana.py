@@ -133,7 +133,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
                     pieces-=residuals
                     pieces|={'residual.card_form.ordinary-saga-chapter-event-binding',
                         'residual.effect_clause.exact-typed-chapter-effect-body'}
-                supported=record.name=='Cabal Ritual'
+                supported = record.name in {'Cabal Ritual', 'Valki, God of Lies // Tibalt, Cosmic Impostor'}
                 if supported:
                     pieces-=residuals
                 ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile='commander_review')

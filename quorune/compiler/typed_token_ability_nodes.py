@@ -755,6 +755,16 @@ def _empower_jace_token_nodes(
     return (outer, *children)
 
 
+def _restore_token_stats(shell, quoted_abilities):
+    shell, missing_stats = _CREATURE_TOKEN_WITHOUT_STATS.subn(r"\g<1>0/0 ", shell, count=1)
+    if not missing_stats and len(quoted_abilities) == 1:
+        from _quorune_rules_native import native_legendary_live_token_shell
+        named_shell = native_legendary_live_token_shell(shell, quoted_abilities[0])
+        if named_shell is not None:
+            shell, missing_stats = named_shell, 1
+    return shell, missing_stats
+
+
 def typed_token_ability_nodes(
     *,
     record: Any,
@@ -823,7 +833,7 @@ def typed_token_ability_nodes(
             shell += "."
     # Reuse the fixed creature parser for color, subtype and keyword spelling.
     # The temporary pair is replaced only after both intrinsic stats are proven.
-    shell, missing_stats = _CREATURE_TOKEN_WITHOUT_STATS.subn(r"\g<1>0/0 ", shell, count=1)
+    shell, missing_stats = _restore_token_stats(shell, quoted_abilities)
     outer_nodes = compile_spell_shell(shell) if compile_spell_shell is not None else _outer_nodes(
         node_id=node_id,
         line=line,

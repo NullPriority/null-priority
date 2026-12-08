@@ -150,3 +150,18 @@ test("@browser-rules an emblem can show its exact public creation rules before a
   await expect(viewer.getByRole("region", { name: "Oracle text" })).toContainText("Draw a card.");
   await expect(viewer).not.toContainText("Hidden event text.");
 });
+
+test("@browser-rules flip status rotates the shared print independently of tapping", async ({ page }) => {
+  await mount(page, "flip");
+  const untapped = page.locator('.battlefield-card[data-card-ref="F1"]');
+  const tapped = page.locator('.battlefield-card[data-card-ref="F2"]');
+  await expect(untapped).toHaveAttribute("data-flipped", "true");
+  await expect(tapped).toHaveAttribute("data-flipped", "true");
+  await expect(untapped.locator(".battlefield-printed-face")).toHaveCSS("rotate", "180deg");
+  await expect(tapped.locator(".battlefield-printed-face")).toHaveCSS("rotate", "270deg");
+  const preview = page.getByTestId("artwork-card-face");
+  await expect(preview.locator('[data-orientation="upright"]')).toContainText("Copper lookout");
+  const inverted = preview.locator('[data-orientation="inverted"]');
+  await expect(inverted).toContainText("Indigo lookout");
+  await expect(inverted).toHaveCSS("rotate", "180deg");
+});

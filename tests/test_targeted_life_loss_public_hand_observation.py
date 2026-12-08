@@ -211,12 +211,7 @@ class TargetedLifeLossPublicHandObservationTests(InheritedNativeFixture, unittes
         self.replay(game, load=True)
 
     def test_leaving_the_exact_public_observation_uncompiled_blocks_the_original(self):
-        from quorune.compiler.target_player_sequences import _leaf
-
-        def omit_reveal(text):
-            return None if text.casefold() == "target player reveals their hand." else _leaf(text)
-
-        with patch("quorune.compiler.target_player_sequences._leaf", side_effect=omit_reveal):
+        with patch("quorune.compiler.target_player_sequences._observe_target_hand", return_value=None):
             original, _ = register_card(self.db, self.registry, NAME)
             separate, _ = register_card(self.db, self.registry, "Think Twice")
         self.assertFalse(original["strict_capability_ready"], original)

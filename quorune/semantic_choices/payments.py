@@ -917,6 +917,7 @@ class WardPaymentChoiceHandler:
         "trigger.keyword.ward.fixed_generic",
         "trigger.keyword.ward.fixed_nonmana",
         "trigger.keyword.ward.fixed_mana_and_life",
+        "trigger.keyword.ward.fixed_waterbend",
     )
     continuation_fields: tuple[str, ...] = (
         "player",
@@ -927,6 +928,7 @@ class WardPaymentChoiceHandler:
         "_life_payment",
         "_legal_objects",
         "_stack_label",
+        "_waterbend_objects", "_waterbend_payable", "_ward_stack",
     )
     private_data: tuple[str, ...] = (
         "payer hand identities for discard-one Ward",
@@ -951,7 +953,10 @@ class WardPaymentChoiceHandler:
     @staticmethod
     def _spec(effect: Mapping[str, Any]) -> WardSpec:
         try:
-            return WardSpec.from_dict(effect.get("ward_spec"))
+            spec = WardSpec.from_dict(effect.get("ward_spec"))
+            if spec.experience_cost:
+                raise SemanticChoiceError("Experience Ward must be quoted by its resolving trigger.")
+            return spec
         except (TriggerParticipationError, TypeError) as exc:
             raise SemanticChoiceError("Ward payment spec is malformed") from exc
 
@@ -986,6 +991,9 @@ class WardPaymentChoiceHandler:
                     reason="Ward target is no longer on the stack"
                 ),
             )
+        if spec.waterbend_cost is not None:
+            from .ward_waterbend import prepare_ward_waterbend
+            return prepare_ward_waterbend(effect,context,spec.waterbend_cost)
         if spec.blight_amount is not None:
             from .blight import prepare_ward_blight
 
@@ -1134,6 +1142,11 @@ class WardPaymentChoiceHandler:
         target = str(effect.get("stack") or "")
         if query.stack_object(target) is None:
             return SemanticChoiceCompletion()
+        if spec.waterbend_cost is not None:
+            from .ward_waterbend import complete_ward_waterbend
+            paid=complete_ward_waterbend(effect,response,query,spec.waterbend_cost,payer=actor)
+            return paid if paid.intents else self._counter_completion(
+                effect,actor=actor,source_controller=continuation.semantic_frame.controller,query=query,label=label)
         if spec.sacrifice_scope is not None or spec.blight_amount is not None:
             if spec.blight_amount is not None:
                 from .blight import complete_ward_blight

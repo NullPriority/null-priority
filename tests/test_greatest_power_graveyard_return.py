@@ -211,7 +211,15 @@ class GreatestPowerGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
         self.replay(game, load=True)
 
     def test_omitting_the_maximum_return_lowering_keeps_the_original_partial(self):
-        with patch.object(graveyard_return_choice_templates, "_greatest_power_return_choice", return_value=None):
+        owner = graveyard_return_choice_templates.native.GraveyardReturnChoiceCompiler
+        original = owner.graveyard_return_choice_template
+
+        def omit_greatest_power(text):
+            if "with the greatest power" in text.casefold():
+                return None
+            return original(text)
+
+        with patch.object(owner, "graveyard_return_choice_template", side_effect=omit_greatest_power):
             result, _ = register_card(self.db, self.registry, ORIGINAL)
             self.assertFalse(result["strict_capability_ready"], result)
             retained, _ = register_card(self.db, self.registry, OPTIONAL_RETURN)

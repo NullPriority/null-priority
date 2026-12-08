@@ -24,7 +24,7 @@ from .deck_discovery import (
     DeckPublicationEdit, library_draft_metadata, list_library_decks, public_deck_row, update_library_publication,
 )
 from .deck_follows import FollowedDeckSource, draft_lineage_id, followed_deck_rows
-from .deck_library_store import DeckLibraryStore
+from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
     active_revision_id, snapshot_primer, submitted_primer_rows, write_primer,
@@ -181,6 +181,7 @@ class ServerStore(DeckLibraryStore):
             initialize_spectator_delay(connection)
             initialize_deck_artwork_publications(connection)
             initialize_deck_primers(connection)
+            initialize_saved_deck_reviews(connection)
             initialize_practice(connection)
             initialize_permissions(connection)
 
@@ -914,6 +915,7 @@ class ServerStore(DeckLibraryStore):
             snapshot_primer(connection, deck_id, read_primer(connection, deck_id))
         return {"id": deck_id, "name": deck.name, "commanders": list(deck.commanders),
                 "draft": draft, "public": visible,
+                **({"format": deck.metadata["format"]} if isinstance(deck.metadata.get("format"), str) else {}),
                 **({"bracket": bracket} if bracket is not None else {}),
                 **({"publication": listing} if listing is not None else {}),
                 **({"artwork_carry": outcome} if outcome is not None else {})}
@@ -947,6 +949,17 @@ class ServerStore(DeckLibraryStore):
                 connection.execute("BEGIN")
             _share_revision_definition(connection, guest_id, deck_id)
             return read_primer(connection, deck_id) if update is None else write_primer(connection, deck_id, update)
+
+    def save_first_generated_primer(self, guest_id: str, deck_id: str, markdown: str) -> DeckPrimer | None:
+        with self._connection(write=True) as connection:
+            try:
+                _share_revision_definition(connection, guest_id, deck_id)
+            except StoreNotFound:
+                return None
+            primer = read_primer(connection, deck_id)
+            if primer["markdown"].strip():
+                return None
+            return write_primer(connection, deck_id, {**primer, "markdown": markdown})
 
     def submitted_deck_primer(self, game_id: str, guest_id: str, deck_id: str) -> str:
         with self._connection() as connection:
@@ -1715,20 +1728,25 @@ class ServerStore(DeckLibraryStore):
             "role": "spectator" if spectator else "player",
         }
 
-    def game_submitted_deck(self, game_id: str, guest_id: str) -> tuple[str, str, DeckDefinition]:
-        """Read the seat's frozen deck even if its saved library entry was removed."""
+    def game_submitted_deck(
+        self, game_id: str, guest_id: str, *, prefer_saved_source: bool = False,
+    ) -> tuple[str, str, DeckDefinition]:
+        """Read the frozen deck and optionally use its original practice source ID."""
         with self._connection() as connection:
             row = connection.execute(
-                """SELECT s.seat, d.deck_id, d.definition_json
+                """SELECT s.seat, d.deck_id, d.definition_json, setup.source_deck_id
                    FROM games g JOIN room_members m ON m.room_id=g.room_id
                    JOIN room_seats s ON s.room_id=g.room_id AND s.guest_id=m.guest_id
                    JOIN decks d ON d.deck_id=s.deck_id AND d.owner_guest_id=s.guest_id
+                   LEFT JOIN practice_rooms practice ON practice.room_id=g.room_id AND practice.owner_guest_id=s.guest_id
+                   LEFT JOIN practice_setups setup ON setup.setup_id=practice.setup_id AND setup.owner_guest_id=s.guest_id
                    WHERE g.game_id=? AND s.guest_id=? AND m.spectator=0""",
                 (game_id, guest_id),
             ).fetchone()
         if row is None:
             raise StoreForbidden("Only the submitted deck owner can select match artwork.")
-        return str(row["seat"]), str(row["deck_id"]), DeckDefinition.from_dict(json.loads(row["definition_json"]))
+        deck_id = (row["source_deck_id"] if prefer_saved_source else None) or row["deck_id"]
+        return str(row["seat"]), str(deck_id), DeckDefinition.from_dict(json.loads(row["definition_json"]))
 
     def game_summary(self, game_id: str, guest_id: str) -> dict[str, Any]:
         """Return control-plane metadata safe for a player or spectator."""

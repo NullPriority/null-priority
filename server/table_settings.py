@@ -61,6 +61,7 @@ class TablePreferencesPatch(TableLayoutFields):
     autoMana: bool | None = None
     autoPass: bool | None = None
     holdNewStack: bool | None = None
+    holdCounterableSpells: bool | None = None
     holdGraveyard: bool | None = None
     passWithOptionalActivations: bool | None = None
     priorityStops: StopList | None = None

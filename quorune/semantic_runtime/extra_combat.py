@@ -46,7 +46,8 @@ class ExtraCombatHandler:
                 raise ValueError("Extra combat untap must retain its source reference")
             grant = targeted or untap in {
                 ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR,
-                ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS,
+                ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS, ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER,
+                ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE, ExtraCombatUntap.POWER_DAMAGE_FIRST_OWN_COMBAT,
             }
             intent = ScheduleExtraCombatIntent(
                 actor=context.query.require_active_seat(context.actor),
@@ -168,7 +169,46 @@ def _execute_attacking_keywords_combat(sink, intent):
     sink.turn_steps.schedule_extra_combat(intent.actor, source=intent.source_ref)
 
 
+def _execute_equipped_first_combat(sink, intent):
+    from _quorune_rules_native import native_first_equipped_combat_attacker
+    from ..attack_transition_model import AttackTransitionEvent
+    from ..attachment_references import SourceAttachmentSnapshot
+    from ..extra_combat_model import (
+        EQUIPPED_FIRST_COMBAT_CAPABILITY, equipped_first_combat_program_dependencies,
+    )
+    from ..rules.attack_batches import recheck_equipped_first_combat_phase
+
+    item = next((entry for entry in sink.state.stack if entry.ref == intent.grant_stack_ref), None)
+    program = sink.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if (program is None or not sink.semantic_program_is_current_trusted(program)
+            or EQUIPPED_FIRST_COMBAT_CAPABILITY not in program.capability_dependencies
+            or not set(equipped_first_combat_program_dependencies(program)) <= set(program.capability_dependencies)
+            or item.controller != intent.actor or item.context.get("currently_resolving") is not True
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or (item.kind == "triggered_ability_copy" and not item.context.get("copied_from_stack"))):
+        raise SemanticNodeError("First-combat Equipment lost its trusted resolving attack ability")
+    if not recheck_equipped_first_combat_phase(sink, program, item.context):
+        return
+    attachment = SourceAttachmentSnapshot.from_dict(item.context.get("source_attachment_snapshot"))
+    transition = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
+    original = native_first_equipped_combat_attacker(transition, attachment, item)
+    card = sink.state.cards.get(original.object_id)
+    if (card is not None and card.zone == "battlefield" and not card.phased_out
+            and card.ref == original.reference and card.logical_object_id == original.logical_object_id):
+        set_permanent_tapped(sink, card.ref, actor=intent.actor, tapped=False, reason=intent.reason,
+                             logical_object_id=original.logical_object_id)
+    sink.turn_steps.schedule_extra_combat(intent.actor, source=intent.source_ref)
+
+
 def execute_extra_combat_intent(sink: Any, intent: ScheduleExtraCombatIntent) -> None:
+    if intent.untap in {ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE, ExtraCombatUntap.POWER_DAMAGE_FIRST_OWN_COMBAT}:
+        from ..rules.first_combat_outcomes import execute_first_combat_result
+
+        execute_first_combat_result(sink, intent, from_attack=intent.untap is ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE)
+        return
+    if intent.untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER:
+        _execute_equipped_first_combat(sink, intent)
+        return
     if intent.untap is ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS:
         _execute_attacking_keywords_combat(sink, intent)
         return

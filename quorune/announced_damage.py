@@ -5,16 +5,22 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Mapping, Sequence
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .characteristic_fragments import CharacteristicQuantitySpec
 from .public_characteristic_aggregate_model import (
     CONTROLLED_CREATURES_POWER_QUERY,
     PublicCharacteristicAggregateSpec,
 )
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 DAMAGE_ALLOCATION_FIELD = "damage_allocation"
 ANNOUNCED_DAMAGE_CONTEXT = "announced_damage_allocation"
 ANNOUNCED_DAMAGE_EFFECT_FIELD = "announced_allocation"
+ALLOCATED_DAMAGE_RIDERS_FIELD = "allocated_committed_damage_riders"
+ALLOCATED_DAMAGE_RIDERS_CAPABILITY = "damage.allocation.committed_creature_tap_and_player_cast_prohibition"
 ANNOUNCED_DAMAGE_CAPABILITY = "damage.batch.announced_allocation"
 VARIABLE_DAMAGE_ALLOCATION_CAPABILITY = "damage.batch.announced_variable_allocation"
 TURN_DAMAGE_MAXIMUM = "turn_damage_maximum"
@@ -33,10 +39,18 @@ class DamageAllocationSpec:
             raise ValueError("Damage allocation total is outside its versioned range")
 
     def to_dict(self) -> dict[str, int]:
+        if type(self) is DamageAllocationSpec:
+            native = _generated_wire("wire_damage_allocation_spec", self)
+            if native is not None:
+                return native
         return {"schema_version": self.schema_version, "total": self.total}
 
     @classmethod
     def from_dict(cls, value: Any) -> DamageAllocationSpec:
+        if cls is DamageAllocationSpec:
+            native = _generated_decode("decode_damage_allocation_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"schema_version", "total"}:
             raise ValueError("Bound damage allocation fields are malformed")
         return cls(value["total"], value["schema_version"])
@@ -253,12 +267,21 @@ def cast_allocation_details(
 
 
 def validate_announced_damage_effect(effect: Mapping[str, Any]) -> DamageAllocationSpec | VariableDamageAllocationSpec:
+    has_riders = ALLOCATED_DAMAGE_RIDERS_FIELD in effect
+    if has_riders:
+        version = effect[ALLOCATED_DAMAGE_RIDERS_FIELD]
+        if type(version) is not int or version != 1:
+            raise ValueError("Allocated damage requires the exact committed rider version")
+        effect = {key: value for key, value in effect.items() if key != ALLOCATED_DAMAGE_RIDERS_FIELD}
     if (set(effect) != {"op", "source", "amount", ANNOUNCED_DAMAGE_EFFECT_FIELD}
             or effect["op"] != "damage_fixed_set" or effect["source"] != "$source"
             or effect[ANNOUNCED_DAMAGE_EFFECT_FIELD] is not True):
         raise ValueError("Announced damage requires its exact source and allocation marker")
     amount = effect["amount"]
-    return VariableDamageAllocationSpec.from_dict(amount) if isinstance(amount, Mapping) else DamageAllocationSpec(amount)
+    spec = VariableDamageAllocationSpec.from_dict(amount) if isinstance(amount, Mapping) else DamageAllocationSpec(amount)
+    if has_riders and spec != VariableDamageAllocationSpec():
+        raise ValueError("Committed damage riders require the exact paid-X allocation")
+    return spec
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,10 +297,18 @@ class AllocatedDamageRecipient:
             raise ValueError("Allocated damage recipient is malformed")
 
     def to_dict(self) -> dict[str, Any]:
+        if type(self) is AllocatedDamageRecipient:
+            native = _generated_wire("wire_allocated_damage_recipient", self)
+            if native is not None:
+                return native
         return {"ref": self.ref, "logical_object_id": self.logical_object_id, "amount": self.amount}
 
     @classmethod
     def from_dict(cls, value: Any) -> AllocatedDamageRecipient:
+        if cls is AllocatedDamageRecipient:
+            native = _generated_decode("decode_allocated_damage_recipient", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"ref", "logical_object_id", "amount"}:
             raise ValueError("Allocated damage recipient fields are missing or unknown")
         return cls(**dict(value))

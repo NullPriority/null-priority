@@ -1,26 +1,21 @@
-"""Closed results of revealing one controller library card."""
+"""Adapt the native one-card reveal schema to the existing CardProgram model."""
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+
+import _quorune_rules_native as _native
+
+from ..replacement.immutable import thaw_value
+from ..util import stable_json
 
 
-REVEAL_ONE_TOP_OPERATION = "reveal_controller_library_top_for_placement"
-PLACE_REVEALED_TOP_OPERATION = "place_revealed_controller_library_top"
-ENTER_REVEALED_TOP_OPERATION = "put_revealed_library_top_onto_battlefield"
-REVEALED_LAND_OR_HAND_CAPABILITY = "library.top.revealed_land_or_hand"
-REVEALED_LAND_OR_HAND_VERSION = 2
-REVEAL_ONE_TOP_CAPABILITIES = (
-    "library.select.fixed_controller",
-    "library.select.battlefield_controller",
-    "effect.choice.optional_fixed",
-)
-_SUPPORTED = {
-    ("creature", False, "optional_bottom"),
-    ("creature", False, "graveyard"),
-    ("permanent", True, "optional_bottom"),
-    ("land", False, "hand"),
-}
-_PERMANENT_TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
+REVEAL_ONE_TOP_OPERATION = _native.REVEAL_ONE_TOP_OPERATION
+PLACE_REVEALED_TOP_OPERATION = _native.PLACE_REVEALED_TOP_OPERATION
+ENTER_REVEALED_TOP_OPERATION = _native.ENTER_REVEALED_TOP_OPERATION
+REVEAL_ONE_TOP_CAPABILITIES = _native.REVEAL_ONE_TOP_CAPABILITIES
+REVEALED_LAND_OR_HAND_CAPABILITY = _native.REVEALED_LAND_OR_HAND_CAPABILITY
+REVEALED_LAND_OR_HAND_VERSION = _native.REVEALED_LAND_OR_HAND_VERSION
+SCRY_REVEALED_LAND_OR_DRAW_CAPABILITY = _native.SCRY_REVEALED_LAND_OR_DRAW_CAPABILITY
+REVEALED_LAND_OR_DRAW_VERSION = _native.REVEALED_LAND_OR_DRAW_VERSION
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,40 +24,53 @@ class OneRevealedCardPlacement:
     entry_optional: bool
     fallback: str
 
-    def __post_init__(self) -> None:
-        if type(self.entry_optional) is not bool or (self.required_type, self.entry_optional, self.fallback) not in _SUPPORTED:
-            raise ValueError("A revealed top-card result needs its exact type test and destinations")
+    def __post_init__(self):
+        _native.revealed_one_version(self.required_type, self.entry_optional, self.fallback)
 
-    def effect(self) -> dict[str, Any]:
-        return {
-            "op": REVEAL_ONE_TOP_OPERATION, "schema_version": self.schema_version, "player": "$controller",
-            "required_type": self.required_type, "entry_optional": self.entry_optional, "fallback": self.fallback,
-        }
+    def effect(self):
+        return _native.revealed_one_effect(self.required_type, self.entry_optional, self.fallback)
 
     @property
-    def schema_version(self) -> int:
-        return REVEALED_LAND_OR_HAND_VERSION if self.fallback == "hand" else 1
+    def schema_version(self):
+        return _native.revealed_one_version(self.required_type, self.entry_optional, self.fallback)
 
     @property
-    def capabilities(self) -> tuple[str, ...]:
-        if self.fallback == "hand":
-            return (*REVEAL_ONE_TOP_CAPABILITIES, REVEALED_LAND_OR_HAND_CAPABILITY)
-        return REVEAL_ONE_TOP_CAPABILITIES
+    def capabilities(self):
+        return _native.revealed_one_caps(self.required_type, self.entry_optional, self.fallback)
 
     @classmethod
-    def from_effect(cls, effect: Mapping[str, Any], *, player: str = "$controller"):
-        if (not isinstance(effect, Mapping)
-                or set(effect) != {"op", "schema_version", "player", "required_type", "entry_optional", "fallback"}
-                or effect["op"] != REVEAL_ONE_TOP_OPERATION
-                or type(effect["schema_version"]) is not int
-                or effect["player"] != player
-                or type(effect["required_type"]) is not str or type(effect["fallback"]) is not str):
-            raise ValueError("The revealed top-card result has a closed descriptor")
-        spec = cls(effect["required_type"], effect["entry_optional"], effect["fallback"])
-        if effect["schema_version"] != spec.schema_version:
-            raise ValueError("The revealed top-card result changed its descriptor version")
-        return spec
+    def from_effect(cls, effect, *, player="$controller"):
+        return _native.revealed_one_from_effect(cls, effect, player)
 
-    def matches(self, types) -> bool:
-        return (bool(_PERMANENT_TYPES.intersection(types)) if self.required_type == "permanent"
-                else self.required_type in types)
+    def matches(self, types):
+        return _native.revealed_one_matches(self.required_type, types)
+
+
+def _fixed_scry_node_capabilities(**scope):
+    from .node_capability_shapes import fixed_scry_node_capabilities
+
+    return fixed_scry_node_capabilities(**scope)
+
+
+def _validate_activation_catalog(descriptor):
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    return ActivatedAbilityCatalogHandler().validate(descriptor)
+
+
+def _activated_ability_cost(ability):
+    from ..compiler.activated_costs import activated_ability_cost
+
+    return activated_ability_cost(ability)
+
+
+def is_revealed_land_or_draw(effect):
+    return _native.is_scry_land_choice(effect)
+
+
+def scry_revealed_land_or_draw_capabilities(*, effects, target_schema, mechanic_ids):
+    return _native.native_scry_reveal_land_capabilities(effects, target_schema, mechanic_ids, globals())
+
+
+def scry_revealed_land_or_draw_runtime_dependencies(program):
+    return _native.native_scry_reveal_land_runtime(program, globals())

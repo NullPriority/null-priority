@@ -188,6 +188,16 @@
   }
 }
 
+/* Reserve space for search controls and fit whole card rows in the remaining area. */
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-search {
+  --search-results-height: clamp(7rem, calc(var(--decision-modal-max-height) - 2 * var(--decision-modal-padding) - 12rem), 30rem);
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-search .card-choice-options {
+  --picker-card-height: min(clamp(5rem, calc(21dvh * var(--picker-card-scale, 1)), 14rem),
+    calc(var(--search-results-height) - 2.5rem));
+  block-size: var(--search-results-height);
+}
+
 .game-shell .adaptive-decision-surface[data-measuring] {
   position: fixed;
   inset: 0 auto auto 0;

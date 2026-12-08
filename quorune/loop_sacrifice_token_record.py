@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Mapping
 
 from .card_programs.binding import deck_component_binding_snapshot
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_sacrifice_token_closure import certify_sacrifice_token_projection
 from .loop_sacrifice_token_projection import project_sacrifice_token_repeats
 from .loop_sacrifice_tokens import SacrificeTokenPlan, SacrificeTokenReceipt, replay_sacrifice_token_repeat
@@ -80,7 +80,7 @@ def _apply_sacrifice_token_record(session, record: SacrificeTokenRecord, holds) 
     initial = _RollbackBoundary.capture(session)
     accepted = False
     try:
-        with pinned_oracle_program_reads(session.engine.semantics), deck_component_binding_snapshot():
+        with pinned_engine_program_reads(session.engine), deck_component_binding_snapshot():
             first = replay_sacrifice_token_repeat(session, witness, consented=consented)
             if first is None or not certify_sacrifice_token_projection(session.engine, first):
                 return False

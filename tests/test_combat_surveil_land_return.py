@@ -195,7 +195,7 @@ class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         response = {"action_id": "choose", "card": game.state.cards[top.object_id].ref}
-        with patch("quorune.semantic_choices.graveyard_return.chosen_tapped_land_move", side_effect=untapped):
+        with patch("quorune.rules.graveyard_return_choices.chosen_tapped_land_move", side_effect=untapped):
             self.assertFalse(game.act("pilot:A", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertTrue(game.act("pilot:A", response).ok)

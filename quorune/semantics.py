@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from operator import attrgetter
 import json
 import hashlib
 import marshal
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+from types import MemberDescriptorType, MethodType
 from typing import Any, Iterable, Mapping, TYPE_CHECKING
 
-from .characteristic_read_frames import characteristic_oracle_program_cache
+from .characteristic_read_frames import (
+    _ORACLE_SCOPE_READERS, _STOCK_NATIVE_ORACLE_SELECTOR, read_oracle_program_candidates,
+)
+from .native_rules import native as _native
 from .creature_power_damage_model import CREATURE_POWER_DAMAGE_OPERATION
 from .rules.event_subscriptions import FixedEventSubscriptionSet
 from .semantic_runtime import (
@@ -223,9 +228,17 @@ def _is_supported_effect_operation(operation: str, *, program: SemanticProgram) 
         or operation in default_semantic_choice_registry().operations
     ):
         return True
+    from .rules.legendary_hand_reveal import supports_legendary_hand_reveal_operation
     from .rules.linked_death_token_copy import supports_linked_death_token_copy_operation
+    from .rules import contract_aura_token, player_turn_life_repeat, postcombat_damage_life_draw, sorcerer_class_cast_damage
+    from .rules import dragon_attack_hand_entry
 
-    return supports_linked_death_token_copy_operation(program, operation)
+    return (supports_legendary_hand_reveal_operation(program, operation)
+            or supports_linked_death_token_copy_operation(program, operation)
+            or any(operation == owner.OPERATION and owner.is_closed(program) for owner in (
+                contract_aura_token, dragon_attack_hand_entry, player_turn_life_repeat,
+                postcombat_damage_life_draw, sorcerer_class_cast_damage,
+            )))
 
 
 def _validate_program_event_subscriptions(
@@ -241,6 +254,21 @@ def _validate_program_event_subscriptions(
             "A multi-event program's primary event must match its first "
             "subscription"
         )
+
+
+_PROGRAM_WIRE_FIELDS = (
+    "key", "label", "effects", "destination", "requires_arbiter", "notes", "version",
+    "oracle_id", "ability_id", "active_zone", "event", "semantic_schema_version",
+    "trust_level", "provenance", "tests", "handlers", "target_schema", "cost_schema",
+    "event_condition", "coverage",
+)
+_PROGRAM_OPTIONAL_FIELDS = ("trigger_limit", "capability_dependencies", "capability_closure")
+_PROGRAM_WIRE_VALUES = attrgetter(*_PROGRAM_WIRE_FIELDS)
+_PROGRAM_WIRE_DICT = dict
+_PROGRAM_WIRE_ZIP = zip
+_PROGRAM_CANONICAL_FIELDS = tuple(sorted((*_PROGRAM_WIRE_FIELDS, *_PROGRAM_OPTIONAL_FIELDS)))
+_PROGRAM_CANONICAL_VALUES = attrgetter(*_PROGRAM_CANONICAL_FIELDS)
+_PROGRAM_OPTIONAL_POSITIONS = tuple(_PROGRAM_CANONICAL_FIELDS.index(name) for name in _PROGRAM_OPTIONAL_FIELDS)
 
 
 @dataclass(slots=True)
@@ -419,28 +447,7 @@ class SemanticProgram:
                 raise ValueError("Trusted semantics require characterization tests")
 
     def to_dict(self) -> dict[str, Any]:
-        value = {
-            "key": self.key,
-            "label": self.label,
-            "effects": self.effects,
-            "destination": self.destination,
-            "requires_arbiter": self.requires_arbiter,
-            "notes": self.notes,
-            "version": self.version,
-            "oracle_id": self.oracle_id,
-            "ability_id": self.ability_id,
-            "active_zone": self.active_zone,
-            "event": self.event,
-            "semantic_schema_version": self.semantic_schema_version,
-            "trust_level": self.trust_level,
-            "provenance": self.provenance,
-            "tests": self.tests,
-            "handlers": self.handlers,
-            "target_schema": self.target_schema,
-            "cost_schema": self.cost_schema,
-            "event_condition": self.event_condition,
-            "coverage": self.coverage,
-        }
+        value = _PROGRAM_WIRE_DICT(_PROGRAM_WIRE_ZIP(_PROGRAM_WIRE_FIELDS, _PROGRAM_WIRE_VALUES(self)))
         if self.trigger_limit is not None:
             value["trigger_limit"] = dict(self.trigger_limit)
         if self.capability_dependencies:
@@ -506,37 +513,92 @@ class SemanticProgram:
         )
 
 
-def _record_snapshot_inputs(
+_NATIVE_SEMANTIC_SNAPSHOT_ROWS = getattr(_native, "prepare_semantic_snapshot_rows", None)
+_NATIVE_ORDERED_RECORD_JSON = getattr(_native, "ordered_record_json_bytes", None)
+_NATIVE_SEMANTIC_SNAPSHOT_PROOF = getattr(_native, "SemanticSnapshotProof", None)
+_STOCK_RECORD_JSON = json.dumps
+_STOCK_RECORD_JSON_CODE = json.dumps.__code__
+
+
+def has_stock_slots(model, namespace, names):
+    for name in names:
+        if type(name) is not str:
+            return False
+        member = namespace.get(name)
+        if (type(member) is not MemberDescriptorType
+                or member.__objclass__ is not model or member.__name__ != name):
+            return False
+    return True
+
+
+def _stock_snapshot_slots(model: type, names: tuple[str, ...]) -> bool:
+    namespace = vars(model)
+    if (model.__bases__ != (object,) or "__getattribute__" in namespace or "__getattr__" in namespace):
+        return False
+    return has_stock_slots(model, namespace, names)
+
+
+def _record_snapshot_rows(
     programs: list[tuple[str, SemanticProgram]], card_programs: list[Any],
-) -> bytes | None:
+):
     from .card_programs.model import CardProgram, CardProgramFace
 
     ability_fields = tuple(item.name for item in fields(SemanticProgram))
     card_fields = tuple(item.name for item in fields(CardProgram) if item.name not in {"faces", "abilities"})
     face_fields = tuple(item.name for item in fields(CardProgramFace))
+    layouts = ((SemanticProgram, ability_fields), (CardProgram, card_fields), (CardProgramFace, face_fields))
 
-    def values(value: Any, expected_type: type, names: tuple[str, ...]) -> tuple[Any, ...]:
+    try:
+        rows = None
+        if (_NATIVE_SEMANTIC_SNAPSHOT_ROWS is not None
+                and _stock_snapshot_slots(SemanticProgram, ability_fields)
+                and _stock_snapshot_slots(CardProgram, (*card_fields, "faces", "abilities"))
+                and _stock_snapshot_slots(CardProgramFace, face_fields)):
+            rows = _NATIVE_SEMANTIC_SNAPSHOT_ROWS(programs, card_programs, layouts)
+        if rows is not None:
+            return rows, True
+        return _ordered_snapshot_rows(programs, card_programs, layouts), False
+    except (TypeError, ValueError):
+        return None, False
+
+
+def _marshal_snapshot_key(rows) -> bytes | None:
+    if rows is None:
+        return None
+    try:
+        return hashlib.sha256(marshal.dumps(rows, 2)).digest()
+    except (TypeError, ValueError):
+        return None
+
+
+def _record_snapshot_inputs(
+    programs: list[tuple[str, SemanticProgram]], card_programs: list[Any],
+) -> bytes | None:
+    rows, _stock = _record_snapshot_rows(programs, card_programs)
+    return _marshal_snapshot_key(rows)
+
+
+def _ordered_snapshot_rows(programs, card_programs, layouts):
+    ability_layout, card_layout, face_layout = layouts
+
+    def values(value, layout):
+        expected_type, names = layout
         if type(value) is not expected_type:
             raise TypeError("Cannot fingerprint a custom program type")
         return tuple(getattr(value, name) for name in names)
 
-    try:
-        program_rows = tuple(
-            (key, values(ability, SemanticProgram, ability_fields)) for key, ability in programs
+    program_rows = tuple(
+        (key, values(ability, ability_layout)) for key, ability in programs
+    )
+    card_rows = tuple(
+        (
+            values(card, card_layout),
+            tuple(values(face, face_layout) for face in card.faces),
+            tuple(values(ability, ability_layout) for ability in card.abilities),
         )
-        card_rows = tuple(
-            (
-                values(card, CardProgram, card_fields),
-                tuple(values(face, CardProgramFace, face_fields) for face in card.faces),
-                tuple(values(ability, SemanticProgram, ability_fields) for ability in card.abilities),
-            )
-            for card in card_programs
-        )
-        # The in-memory key preserves container types and ordering, including
-        # nested metadata and printed mode order. It never enters a Game Record.
-        return hashlib.sha256(marshal.dumps((program_rows, card_rows), 2)).digest()
-    except (TypeError, ValueError):
-        return None
+        for card in card_programs
+    )
+    return program_rows, card_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -568,7 +630,7 @@ class SemanticRegistry:
         self._event_program_cache: dict[str, tuple[SemanticProgram, ...]] | None = None
         self._oracle_lookup_identity = object()
         self._card_program_cache: dict[str, Any] | None = None
-        self._record_snapshot: tuple[bytes, bytes] | None = None
+        self._record_snapshot: tuple[Any, bytes] | None = None
         self._empty_card_programs: dict[str, Any] = {}
         self._runtime_handler_compatibility: dict[
             tuple[str, str, str], tuple[SemanticProgram, ...]
@@ -731,8 +793,18 @@ class SemanticRegistry:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         card_programs = self.card_programs()
         programs = sorted(self._programs.items())
-        inputs = _record_snapshot_inputs(programs, card_programs) if reuse_unchanged else None
         prior = self._record_snapshot
+        inputs = None
+        if reuse_unchanged:
+            rows, stock = _record_snapshot_rows(programs, card_programs)
+            proof = _NATIVE_SEMANTIC_SNAPSHOT_PROOF
+            if stock and proof is not None:
+                if prior is not None and type(prior[0]) is proof and prior[0].matches(rows):
+                    inputs = prior[0]
+                else:
+                    inputs = proof.capture(rows)
+            if inputs is None:
+                inputs = _marshal_snapshot_key(rows)
         if inputs is not None and prior is not None and inputs == prior[0]:
             try:
                 existing = self.path.read_bytes()
@@ -757,7 +829,14 @@ class SemanticRegistry:
         }
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
         # Mode maps carry printed order; fingerprint canonicalization is separate.
-        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        encoded = (
+            _NATIVE_ORDERED_RECORD_JSON(payload)
+            if (_NATIVE_ORDERED_RECORD_JSON is not None and json.dumps is _STOCK_RECORD_JSON
+                and json.dumps.__code__ is _STOCK_RECORD_JSON_CODE)
+            else None
+        )
+        if encoded is None:
+            encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         temporary.write_bytes(encoded)
         temporary.replace(self.path)
         self._record_snapshot = (inputs, hashlib.sha256(encoded).digest()) if inputs is not None else None
@@ -808,27 +887,15 @@ class SemanticRegistry:
         active_zone: str | None = None,
         event: str | None = None,
     ) -> list[SemanticProgram]:
-        candidates = None
-        if type(oracle_id) is str:
-            cache = characteristic_oracle_program_cache(self)
-            if cache is not None:
-                key = (self._oracle_lookup_identity, oracle_id)
-                candidates = cache.get(key)
-                if candidates is None:
-                    candidates = tuple(
-                        program for program in self._programs.values()
-                        if program.oracle_id == oracle_id
-                    )
-                    cache[key] = candidates
-        if candidates is None:
-            candidates = self._programs.values()
-        return [
-            program
-            for program in candidates
-            if program.oracle_id == oracle_id
-            and (active_zone is None or program.active_zone == active_zone)
-            and (event is None or program.event == event)
-        ]
+        if _native is None:
+            raise RuntimeError("Build the native rules extension to read Oracle programs")
+        select = _native.select_oracle_programs
+        read = self._oracle_candidates
+        if select is _STOCK_NATIVE_ORACLE_SELECTOR and _uses_stock_candidate_reader(self, read):
+            return _SELECT_SCOPED_ORACLE_PROGRAMS(self, oracle_id, active_zone, event, None, _ORACLE_SCOPE_READERS)
+        return select(read(oracle_id), oracle_id, active_zone, event)
+
+    _oracle_candidates = read_oracle_program_candidates
 
     def runtime_handler_programs_for_oracle(
         self,
@@ -837,25 +904,31 @@ class SemanticRegistry:
         active_zone: str,
         event: str,
     ) -> list[SemanticProgram]:
-        current = sorted(
-            (
-                program
-                for program in self.programs_for_oracle(
-                    oracle_id,
-                    active_zone=active_zone,
-                    event=event,
+        program_read = self.programs_for_oracle
+        if (type(program_read) is MethodType and program_read.__self__ is self
+                and program_read.__func__ is _STANDARD_ORACLE_READ
+                and program_read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE):
+            if _native is None:
+                raise RuntimeError("Build the native rules extension to read runtime handlers")
+            read = self._oracle_candidates
+            if _uses_stock_candidate_reader(self, read):
+                current = _SELECT_SCOPED_ORACLE_PROGRAMS(
+                    self, oracle_id, active_zone, event, _PROGRAM_KEY, _ORACLE_SCOPE_READERS, _native,
                 )
-                if program.handlers
-            ),
-            key=lambda value: value.key,
-        )
+            else:
+                candidates = read(oracle_id)
+                current = [] if type(candidates) is tuple and not candidates else _native.select_oracle_programs(
+                    candidates, oracle_id, active_zone, event, _PROGRAM_KEY,
+                )
+        else:
+            current = sorted(
+                (program for program in program_read(oracle_id, active_zone=active_zone, event=event)
+                 if program.handlers),
+                key=_PROGRAM_KEY,
+            )
         if current or not self._runtime_handler_compatibility_enabled:
             return current
-        return list(
-            self._runtime_handler_compatibility.get(
-                (oracle_id, active_zone, event), ()
-            )
-        )
+        return list(self._runtime_handler_compatibility.get((oracle_id, active_zone, event), ()))
 
     def is_runtime_handler_compatibility_program(
         self,
@@ -1012,3 +1085,54 @@ class SemanticRegistry:
                 ability.key in requested for ability in program.abilities
             )
         }
+
+
+_STANDARD_ORACLE_READ = SemanticRegistry.programs_for_oracle
+_STANDARD_ORACLE_READ_CODE = _STANDARD_ORACLE_READ.__code__
+_STANDARD_ORACLE_CANDIDATE_CODE = read_oracle_program_candidates.__code__
+_SELECT_SCOPED_ORACLE_PROGRAMS = getattr(_native, "select_scoped_oracle_programs", None)
+
+
+def _uses_stock_candidate_reader(registry, read):
+    return (_SELECT_SCOPED_ORACLE_PROGRAMS is not None and type(registry) is SemanticRegistry
+            and SemanticRegistry.__getattribute__ is object.__getattribute__
+            and type(read) is MethodType and read.__self__ is registry
+            and read.__func__ is read_oracle_program_candidates
+            and read.__func__.__code__ is _STANDARD_ORACLE_CANDIDATE_CODE)
+_PROGRAM_KEY = attrgetter("key")
+
+_NATIVE_SEMANTIC_PROGRAM_MAP = getattr(_native, "canonical_semantic_program_map", None)
+_STOCK_REGISTRY_SORT = sorted
+_STOCK_PROGRAM_FIELDS = _PROGRAM_WIRE_FIELDS
+_STOCK_PROGRAM_VALUES = _PROGRAM_WIRE_VALUES
+_STOCK_FINGERPRINT_READERS = tuple(
+    (model, method.__name__, method, method.__code__)
+    for model, method in (
+        (SemanticRegistry, SemanticRegistry.keys),
+        (SemanticRegistry, SemanticRegistry.get),
+        (SemanticProgram, SemanticProgram.to_dict),
+    )
+)
+
+
+def canonical_registry_program_bytes(registry, schema_version):
+    """Encode stock declarations without building a wire dictionary for each program."""
+    if (_NATIVE_SEMANTIC_PROGRAM_MAP is None or type(registry) is not SemanticRegistry
+            or SemanticRegistry.__bases__ != (object,)
+            or sorted is not _STOCK_REGISTRY_SORT or dict is not _PROGRAM_WIRE_DICT
+            or _PROGRAM_WIRE_FIELDS is not _STOCK_PROGRAM_FIELDS
+            or _PROGRAM_WIRE_VALUES is not _STOCK_PROGRAM_VALUES):
+        return None
+    model = vars(SemanticRegistry)
+    if "__getattribute__" in model or "__getattr__" in model or "_programs" in model:
+        return None
+    namespace = vars(registry)
+    if (not all(type(key) is str for key in namespace) or "keys" in namespace or "get" in namespace
+            or any(vars(owner).get(name) is not method or method.__code__ is not code
+                   for owner, name, method, code in _STOCK_FINGERPRINT_READERS)
+            or not _stock_snapshot_slots(SemanticProgram, _PROGRAM_CANONICAL_FIELDS)):
+        return None
+    return _NATIVE_SEMANTIC_PROGRAM_MAP(
+        namespace.get("_programs"), SemanticProgram, _PROGRAM_CANONICAL_VALUES,
+        _PROGRAM_CANONICAL_FIELDS, _PROGRAM_OPTIONAL_POSITIONS, schema_version,
+    )

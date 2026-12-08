@@ -523,22 +523,40 @@ class FuseTests(unittest.TestCase):
             resolve_scalar_effect_amount(host, scoped.to_dict(), item)
 
     def test_fresh_method_target_and_order_omissions_are_killed(self):
+        from dataclasses import replace
+
         import quorune.rules.fuse_shapes as shapes
+        from quorune import scalar_effect_amounts as owner
+
         original = shapes.fused_body
+        native = owner._runtime
+
         def backwards(halves):
             effects, schema = original(halves)
             return list(reversed(effects)), schema
-        for path, replacement, method in (
-                ('quorune.rules.fuse.compiled_fuse_spec', lambda *a: None, 'test_actual_alive_well_observes_created_token'),
-                ('quorune.scalar_effect_amounts._hand_count_target', lambda item, spec: item.targets[0],
-                    'test_actual_toil_and_trouble_keep_different_player_roles')):
-            with patch(path, replacement):
-                with self.assertRaises(AssertionError, msg=path):
-                    getattr(type(self)(method), method)()
-        method = 'test_actual_alive_well_observes_created_token'
-        with patch('quorune.rules.fuse_shapes.fused_body', backwards), patch('quorune.compiler.fuse_programs.fused_body', backwards):
-            with self.assertRaises(AssertionError, msg='fused instruction order'):
-                getattr(type(self)(method), method)()
+
+        class RuntimeCountingTheFirstTarget:
+            def __getattr__(self, name):
+                return getattr(native, name)
+
+            def resolve_scalar_effect_amount(self, host, value, item, use_phased_source_lki):
+                group = value.get("target_group")
+                if group is not None and item.targets:
+                    groups = {**item.context.get("target_groups_current", item.context.get("target_groups", {})),
+                              group: [item.targets[0]]}
+                    item = replace(item, context={**item.context, "target_groups_current": groups})
+                return native.resolve_scalar_effect_amount(host, value, item, use_phased_source_lki)
+
+        with patch("quorune.rules.fuse.compiled_fuse_spec", return_value=None), self.assertRaises(AssertionError):
+            self.test_actual_alive_well_observes_created_token()
+        with patch.object(owner, "_runtime", RuntimeCountingTheFirstTarget()), self.assertRaises(AssertionError):
+            self.test_actual_toil_and_trouble_keep_different_player_roles()
+        with (
+            patch("quorune.rules.fuse_shapes.fused_body", backwards),
+            patch("quorune.compiler.fuse_programs.fused_body", backwards),
+            self.assertRaises(AssertionError, msg="fused instruction order"),
+        ):
+            self.test_actual_alive_well_observes_created_token()
 
     def half_witnesses(self, name):
         prices = {

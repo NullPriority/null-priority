@@ -6,9 +6,44 @@ from ...activated_ability_descriptor import (
     SOURCE_COUNTER_PLACEMENT_OFFER_FIELD, SOURCE_HAND_RETURN_OFFER,
     SOURCE_LIBRARY_BOTTOM_OFFER, TOP_LIBRARY_EXILE_FIELD,
 )
+from ...crew import activation_power_tap_hint
+from ...paid_activation_card_types import has_bounded_sacrifice
+from ...station import StationAbilityError, station_candidates, station_cost_choice
+from ..activation_costs import activation_choice_candidates
 from .granting_attachment import payable_granting_attachment
 from .pricing import payable_activation_mana_options
 from .commander_identity_life import current_commander_identity_life, uses_commander_identity_life
+
+
+def activation_cost_choice_hints(host, seat, source, ability, hint, *, selected, preview=False):
+    """Fill the shared cost choices for a priority hint or a priced offer."""
+    if ability.choices and (preview or not has_bounded_sacrifice(ability)):
+        hint["choose_cost"] = [
+            {
+                **choice.compact(),
+                "legal_refs": list(
+                    activation_choice_candidates(host, seat, source, choice, ability=selected)
+                ),
+            }
+            for choice in ability.choices
+        ]
+    power_tap = activation_power_tap_hint(host, seat, source, selected)
+    if power_tap is not None:
+        hint["choose_cost"] = [power_tap]
+    if station_cost_choice(selected) is not None:
+        try:
+            candidates = station_candidates(host, seat, source)
+        except StationAbilityError:
+            if not preview:
+                raise
+            candidates = ()
+        hint["choose_cost"] = [{
+            "k": "station",
+            "z": "battlefield",
+            "minimum": 1,
+            "maximum": 1,
+            "legal_refs": [candidate.ref for candidate in candidates],
+        }]
 
 
 def activation_offer_cost_hint(host, seat, source, ability, *, selected=None):
@@ -36,38 +71,9 @@ def activation_offer_cost_hint(host, seat, source, ability, *, selected=None):
             option.compact()
             for option in payable_activation_mana_options(host, seat, source, ability)
         ]
-    from ...crew import activation_power_tap_hint
-    from ...station import station_candidates, station_cost_choice
-    from ..activation_costs import activation_choice_candidates
-
-    selected = ability if selected is None else selected
-    from ...paid_activation_card_types import has_bounded_sacrifice
-    if ability.choices and not has_bounded_sacrifice(ability):
-        hint["choose_cost"] = [
-            {
-                **choice.compact(),
-                "legal_refs": list(
-                    activation_choice_candidates(host, seat, source, choice, ability=selected)
-                ),
-            }
-            for choice in ability.choices
-        ]
-    power_tap = activation_power_tap_hint(host, seat, source, selected)
-    if power_tap is not None:
-        hint["choose_cost"] = [power_tap]
-    if station_cost_choice(selected) is not None:
-        hint["choose_cost"] = [
-            {
-                "k": "station",
-                "z": "battlefield",
-                "minimum": 1,
-                "maximum": 1,
-                "legal_refs": [
-                    candidate.ref
-                    for candidate in station_candidates(host, seat, source)
-                ],
-            }
-        ]
+    activation_cost_choice_hints(
+        host, seat, source, ability, hint, selected=ability if selected is None else selected,
+    )
     fetch_types = selected.library_search_types
     if fetch_types:
         hint["search_types"] = list(fetch_types)

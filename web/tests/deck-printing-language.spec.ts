@@ -168,7 +168,7 @@ test("@browser-lifecycle compares Command Tower printings before applying a draf
   await expect(currentLabel).toHaveText("SLD #758 · English · Nonfoil");
 });
 
-test("@browser-lifecycle fits eight printings and turns pages with the wheel", async ({ page }) => {
+test("@browser-lifecycle scrolls printings on a phone and pages by keyboard", async ({ page }) => {
   const printings = Array.from({ length: 10 }, (_, index) => ({
     set_name: "Example printing " + (index + 1),
     printing: { scryfall_id: "fixture-" + index, set_code: "cmd", collector_number: String(index + 1), language: "en" },
@@ -192,19 +192,13 @@ test("@browser-lifecycle fits eight printings and turns pages with the wheel", a
   const gallery = page.getByRole("dialog", { name: "Printings for Command Tower" });
   const tiles = gallery.getByRole("list", { name: "Available printings" });
   await expect(tiles.getByRole("button")).toHaveCount(8);
-  const body = gallery.locator(".deck-gallery-body");
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-    await page.setViewportSize(viewport);
-    await expect.poll(() => body.evaluate((region) => {
-      const bounds = region.getBoundingClientRect();
-      return [...region.querySelectorAll(".deck-gallery-choice-details")].every((label) => {
-        const rect = label.getBoundingClientRect();
-        return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
-      }) && region.scrollHeight <= region.clientHeight + 1;
-    })).toBe(true);
-  }
-  await body.hover();
-  await page.mouse.wheel(0, 120);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const stage = gallery.locator(".deck-gallery-stage");
+  await expect.poll(() => stage.evaluate((region) => region.scrollHeight > region.clientHeight)).toBe(true);
+  await tiles.getByRole("button").first().focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tiles.getByRole("button").nth(1)).toBeFocused();
+  await page.keyboard.press("PageDown");
   await expect(gallery.getByText("9–10 of 10", { exact: true })).toBeVisible();
   await expect(tiles.getByRole("button")).toHaveCount(2);
   await gallery.getByRole("button", { name: "Previous", exact: true }).click();

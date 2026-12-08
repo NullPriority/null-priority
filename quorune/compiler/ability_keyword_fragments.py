@@ -16,7 +16,7 @@ from ..ability_fragments import (
 from ..aura import parse_enchant_line
 from ..cast_timing import CastTimingPermission, PRINTED_FLASH_MECHANIC
 from ..renown import RENOWN_MECHANIC_ID, RenownSpec
-from ..trigger_participation import WARD_MANA_AND_LIFE_VERSION
+from ..trigger_participation import WARD_EXPERIENCE_HANDLER_ID, WARD_MANA_AND_LIFE_VERSION
 from .ability_keyword_fragment_model import AbilityKeywordFragmentLowering
 from .keyword_templates import printed_keyword_parts
 from .ward_cost_templates import fixed_ward_spec
@@ -68,7 +68,11 @@ def _lower_fixed_public_ward(
         handlers=tuple(
             {
                 "handler_id": (
-                    "ability.trigger.ward.fixed-mana-and-life.v1"
+                    'ability.trigger.ward.fixed-waterbend.v1'
+                    if spec.waterbend_cost is not None
+                    else WARD_EXPERIENCE_HANDLER_ID
+                    if spec.experience_cost
+                    else "ability.trigger.ward.fixed-mana-and-life.v1"
                     if spec.schema_version == WARD_MANA_AND_LIFE_VERSION
                     else "ability.trigger.ward.fixed-blight.v1"
                     if spec.blight_amount is not None

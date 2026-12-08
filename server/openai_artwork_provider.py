@@ -11,6 +11,7 @@ from threading import BoundedSemaphore, Event, Thread, Timer
 from typing import Mapping, Protocol
 
 from .deck_artwork import ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, checked_theme_brief
+from .artwork_studio_direction import ArtworkDirection
 from .deck_artwork_direction import ARTWORK_REFERENCE_NOTES_LIMIT
 from .deck_artwork_media import MAX_ARTWORK_BYTES, clean_artwork_png
 
@@ -29,6 +30,10 @@ class ArtworkGenerationError(RuntimeError):
     """The generation did not return one bounded image."""
 
 
+class ArtworkGenerationDeclined(ArtworkGenerationError):
+    """The image provider explicitly declined the request."""
+
+
 def illustration_prompt(*, theme: str, subject: str, reference: str = "", feedback: str | None = None) -> str:
     if (not isinstance(theme, str) or not isinstance(subject, str) or not isinstance(reference, str)
             or (feedback is None and not theme.strip()) or len(subject) > ARTWORK_TEXT_LIMIT
@@ -38,7 +43,8 @@ def illustration_prompt(*, theme: str, subject: str, reference: str = "", feedba
         brief = checked_theme_brief(theme)
     except ValueError as exc:
         raise ArtworkGenerationError(str(exc)) from None
-    directions = {"theme": brief, "subject": subject.strip()}
+    art_notes = ArtworkDirection.from_brief(brief).for_pass("Illustration", "Style blend", "Composition", "Palette", "Lighting", "Surface")
+    directions = {"theme": art_notes or "Keep a clear focal subject and quiet negative space.", "subject": subject.strip()}
     if reference.strip():
         directions["visual_reference"] = reference.strip()
     if feedback is not None:

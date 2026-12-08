@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useState } from "react";
-import { asList, asRecord, cardImageUrl, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
+import { asList, asRecord, cardImageUrl, cardName, CardInspector, CardTile, FloatingTablePreview, visibleCardImageUrl } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -28,9 +28,10 @@ function zoneCardLabel(card: JsonValue): string {
   return data.fd && data.n !== "?" ? `${cardName(card)} · Face down` : cardName(card);
 }
 
-export function ZonePiles({ seat, player, hidden, selection, highlightedTargets, onOpen, localDock = false, yourDeck }: {
+export function ZonePiles({ seat, player, view, hidden, selection, highlightedTargets, onOpen, localDock = false, yourDeck }: {
   seat: string;
   player: Record<string, JsonValue>;
+  view: ProjectedView;
   hidden: boolean;
   selection?: TableObjectSelection | null;
   highlightedTargets: string[];
@@ -50,7 +51,7 @@ export function ZonePiles({ seat, player, hidden, selection, highlightedTargets,
         const title = labels[zone];
         const representative = zone === "ex" ? cards.find((card) => !asRecord(card).fd) ?? cards[0] : cards[0];
         const subtitle = representative ? zoneCardLabel(representative) : count === 0 ? "Empty" : "";
-        const art = representative && cardImageUrl(representative, "small");
+        const art = representative && cardImageUrl(representative, zone === "known_top" ? "large" : "small");
         const targeted = cards.some((card) => {
           const ref = String(asRecord(card).id ?? "");
           return selection?.refs.includes(ref) || highlightedTargets.includes(ref);
@@ -84,13 +85,14 @@ export function ZonePiles({ seat, player, hidden, selection, highlightedTargets,
       onClick={() => { setPeek(null); setCollapsed((current) => !current); }}>
       {collapsed ? "+" : "−"}
     </button>}
-    {peek && !hidden && <ZonePeek anchor={peek.anchor} player={player} zone={peek.zone} />}
+    {peek && !hidden && <ZonePeek anchor={peek.anchor} player={player} view={view} zone={peek.zone} />}
   </div>;
 }
 
-function ZonePeek({ anchor, player, zone }: {
+function ZonePeek({ anchor, player, view, zone }: {
   anchor: HTMLElement;
   player: Record<string, JsonValue>;
+  view: ProjectedView;
   zone: TableZone;
 }) {
   const cards = zoneCards(player, zone);
@@ -101,9 +103,10 @@ function ZonePeek({ anchor, player, zone }: {
     <div className="zone-peek" data-testid="zone-peek">
       <strong>{labels[zone]} · {count}</strong>
       {zone === "known_top" && <small>Visible top cards</small>}
-      <ul>
+      {zone === "known_top" && <CardInspector value={shown[0]} view={view} previewOnly />}
+      {(zone !== "known_top" || shown.length > 1) && <ul>
         {shown.map((card, index) => <li key={String(asRecord(card).id ?? index)}>{zoneCardLabel(card)}</li>)}
-      </ul>
+      </ul>}
       {cards.length > shown.length && <small>{cards.length - shown.length} more</small>}
     </div>
   </FloatingTablePreview>;
@@ -144,7 +147,8 @@ export function ZoneBrowser({ opened, player, dialogRef, view, selection, select
       {count === 0 && <p className="zone-empty">Empty</p>}
       {cards.length > 0 && <div className="zone-browser-layout">
         <CardPages items={cards} className={`zone-card-pages ${zone === "gy" ? "graveyard" : zone === "ex" ? "exile" : "library"}-pages`}
-          label={title} trackClassName="zone-card-grid" layout="grid" render={(card, index) => {
+          label={title} trackClassName="zone-card-grid" layout="grid"
+          artwork={(card) => visibleCardImageUrl(card, "normal", view)} render={(card, index) => {
             const ref = String(asRecord(card).id ?? "");
             const actions = !selection && seat === view.principal.split(":").at(-1) ? actionsForCard(ref) : [];
             return <CardTile key={ref || index} value={card} view={view} actions={actions} showFaceStatus showPrintedCost={false}

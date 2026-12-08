@@ -27,6 +27,7 @@ ROOM_CAST_DEPENDENCIES = (ROOM_CAST_CAPABILITY, CAPABILITY, ROOM_UNLOCK_EVENT_CA
 ACTIVATED_CAPABILITY = "casting.permission.activated_self_exile_graveyard_until_cleanup"
 ACTIVATED_TEMPLATE = "activated-self-exile-graveyard-play-turn-v3"
 ACTIVATED_INSTRUCTION = FrozenMap({"op": OPERATION, "schema_version": 3, "player": "$controller"})
+LEGENDARY_INCARNATIONS_VERSION = 4
 ACTIVATED_DEPENDENCIES = (ACTIVATED_CAPABILITY, CAPABILITY, "activation.source_zone_change.fixed",
                           "zone.change.destination_replacement")
 
@@ -72,6 +73,11 @@ def validate_graveyard_turn_instruction(effect, *, actor="$controller"):
     version = effect.get("schema_version") if isinstance(effect, Mapping) else None
     if type(version) is not int:
         raise ValueError("Graveyard turn play requires its exact player and coupled replacement")
+    if version == LEGENDARY_INCARNATIONS_VERSION:
+        from .legendary_graveyard_turn_play import validate_effect
+
+        validate_effect(effect, actor=actor)
+        return version
     instruction = {2: ROOM_CAST_INSTRUCTION, 3: ACTIVATED_INSTRUCTION}.get(version, INSTRUCTION)
     expected = {**instruction, "player": actor}
     if FrozenMap(effect) != FrozenMap(expected):
@@ -130,6 +136,12 @@ def _activated_graveyard_turn_play_program(program):
 
 
 def graveyard_turn_play_runtime_dependencies(program):
+    from .legendary_graveyard_turn_play import CAPABILITY as LEGENDARY_CAPABILITY, runtime_dependencies
+
+    if (LEGENDARY_CAPABILITY in program.capability_dependencies
+            or (program.effects and program.effects[0].get("op") == OPERATION
+                and program.effects[0].get("schema_version") == LEGENDARY_INCARNATIONS_VERSION)):
+        return runtime_dependencies(program)
     if OPERATION not in nested_effect_operations((program.effects, program.handlers)):
         return ()
     if program.effects and program.effects[0].get("schema_version") == 3:
@@ -180,8 +192,11 @@ def current_graveyard_turn_play_grants(host, seat, *, for_land=False):
 
 
 def owned_graveyard_turn_play_permission(host, seat, card, *, for_land=False):
-    return (card.owner == seat and card.zone == "graveyard" and card.is_card_object
-            and bool(current_graveyard_turn_play_grants(host, seat, for_land=for_land)))
+    if card.owner != seat or card.zone != "graveyard" or not card.is_card_object:
+        return False
+    from .legendary_graveyard_turn_play import permitted
+
+    return permitted(host, seat, card) or bool(current_graveyard_turn_play_grants(host, seat, for_land=for_land))
 
 
 def owned_graveyard_turn_play_replacements(host, active_seats):
@@ -216,6 +231,10 @@ def apply_owned_graveyard_turn_play(host, effect, *, actor, operation, reason):
     try:
         visible = {key: value for key, value in thaw_value(effect).items() if key not in {"reason", "_runtime_source"}}
         version = validate_graveyard_turn_instruction(visible, actor=actor)
+        if version == LEGENDARY_INCARNATIONS_VERSION:
+            from .legendary_graveyard_turn_play import grant
+
+            return grant(host, effect, actor=actor, reason=reason)
         source = ResolutionEffectSource.from_effect(effect)
         item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
         if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True or item.targets):

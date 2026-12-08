@@ -101,6 +101,8 @@ def temporary_copy_subject_template(text):
 
 
 def linked_exile_self_copy_template(ability, *, source_name, text, public_timing):
+    if ability.cost_text == "{X}":
+        return _announced_linked_copy_template(ability, source_name=source_name, text=text, public_timing=public_timing)
     if (ability.cost_text != "{2}" or ability.zones != ("battlefield",) or public_timing is not None
             or ability.sorcery_speed or ability.activation_conditions or ability.activation_limit is not None):
         return None
@@ -119,6 +121,23 @@ def linked_exile_self_copy_template(ability, *, source_name, text, public_timing
         LINKED_EXILE_COPY_TEMPLATE, (linked_exile_copy_effect(),),
         linked_exile_copy_target_schema(LINKED_EXILE_COPY_PAIR), ("cr-115-targets",),
     )
+
+
+def _announced_linked_copy_template(ability, *, source_name, text, public_timing):
+    from ..rules.linked_exile_copy import (
+        ANNOUNCED_LINKED_COPY_TEMPLATE, announced_linked_exile_copy_choice, is_announced_linked_copy_price,
+    )
+    from .activated_costs import activated_ability_cost
+
+    if (ability.zones != ("battlefield",) or public_timing is not None or ability.sorcery_speed
+            or ability.activation_conditions or ability.activation_limit is not None
+            or not is_announced_linked_copy_price(activated_ability_cost(ability))):
+        return None
+    source = rf"(?:{SourceReferenceSpec(source_name).regex_pattern}|this creature)"
+    if re.fullmatch(rf"Choose a creature card exiled with {source} with mana value X\. "
+                    rf"{source} becomes a copy of that card\.", " ".join(text.split()), re.I) is None:
+        return None
+    return ANNOUNCED_LINKED_COPY_TEMPLATE, (announced_linked_exile_copy_choice(),), None, ()
 
 
 def announced_artifact_self_copy_template(ability, *, source_name, text, public_timing):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..characteristic_read_frames import read_characteristic_field
 
 """Typed runtime metadata for bounded casting and activation rules."""
 
@@ -346,7 +347,7 @@ def compiled_self_zone_cast_permission(
                 set(permission.controlled_subtypes_any).intersection(
                     type_parts(
                         str(
-                            host._effective_card_data(candidate).get("type_line")
+                            read_characteristic_field(host, candidate, "type_line")
                             or ""
                         )
                     )[1]

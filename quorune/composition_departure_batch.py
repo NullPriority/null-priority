@@ -152,6 +152,7 @@ def publish_composition_departure_batch(owner,batch,committed,counter_results,co
     from .zone_trigger_processing import dispatch_committed_discard_groups, record_zone_change_history, dispatch_zone_change_occurrence
     from .counter_placement_events import dispatch_counter_event_trees
     from .rules.state_triggers import observe_public_state_triggers
+    from .rules.library_creature_arrival import dispatch_grouped_owned_land_arrivals
     from .trigger_processing import enqueue_trigger_batch
     synchronize_control_effects(owner.host,reason='physical departure batch committed')
     synchronize_citys_blessing(owner.host,reason='physical departure batch before trigger facts')
@@ -180,6 +181,8 @@ def publish_composition_departure_batch(owner,batch,committed,counter_results,co
     for _sources, facts in grouped_facts:
         dispatch_committed_discard_groups(owner.host,
             (fact for fact, _card in facts[1:]), trigger_batch=triggers)
+    dispatch_grouped_owned_land_arrivals(owner.host, (fact for _sources, facts in grouped_facts for fact, _card in facts),
+                                          trigger_batch=triggers)
     dispatch_counter_event_trees(owner.host,tuple(counter_results),reason=batch.reason,trigger_batch=triggers,results=committed_counters)
     observe_public_state_triggers(owner.host,trigger_batch=triggers)
     enqueue_trigger_batch(owner.host,triggers)

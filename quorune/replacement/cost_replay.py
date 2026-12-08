@@ -273,6 +273,10 @@ def _priority_action_cost_event_ids(
     mana_result = mana_life_replacement_event(batch, response, seat) or mana_counter_replacement_event(batch, response, seat)
     if mana_result is not None:
         return {mana_result.event_id}
+    if action == "combat_block_payment":
+        from ..rules.opponent_block_control import block_payment_cost_event_ids
+
+        return block_payment_cost_event_ids(batch, response, seat)
     if zone_life := _selected_zone_life_payment_ids(batch, response, action=action):
         return zone_life
     if WHOLE_ZONE_COST_FRAME_FIELD in response:
@@ -294,7 +298,7 @@ def _priority_action_cost_event_ids(
         "activate",
         "turn_face_up",
         "suspend",
-        "stage_cast_lifecycle",
+        "stage_cast_lifecycle", "companion_to_hand",
     } or len(batch.events) != 1:
         raise ReplacementEffectError(
             "Priority-action cost continuation is malformed"
@@ -312,7 +316,13 @@ def _priority_action_cost_event_ids(
             batch, effects, response, seat=seat, action=action,
         )
     elif event.kind == "zone.change":
-        if action in {"suspend", "stage_cast_lifecycle"}:
+        if action == 'companion_to_hand':
+            affected=event.affected_object;card_ref=response.get('card')
+            common_valid=action_valid=bool(affected is not None and affected.owner==seat
+                and payload.get('origin')=='outside' and payload.get('destination')=='hand'
+                and payload.get('object_ref')==card_ref and type(card_ref) is str and bool(card_ref)
+                and event.event_id.startswith('zone.change:') and event.event_id.endswith(':'+card_ref))
+        elif action in {"suspend", "stage_cast_lifecycle"}:
             affected = event.affected_object
             card_ref = response.get("card")
             common_valid = action_valid = bool(

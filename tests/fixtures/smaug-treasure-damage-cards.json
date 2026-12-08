@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Oracle rows for the source attack Treasure count witness",
+  "cards": [
+    {
+      "name": "Smaug the Magnificent",
+      "oracle_id": "c53b7602-5e36-4900-896c-844bf6eac22e",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Legendary Creature — Dragon",
+      "oracle_text": "Flying, haste\nWhenever Smaug attacks, he deals damage equal to the number of Treasures you control to any target.\nAt the beginning of your upkeep, create a Treasure token.",
+      "power": "4",
+      "toughness": "3",
+      "keywords": [
+        "Flying",
+        "Treasure",
+        "Haste"
+      ],
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-08-14",
+      "cmc": 4.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "name": "Goldhound",
+      "oracle_id": "b5eb72bb-897f-4911-a797-3153c31df3e0",
+      "mana_cost": "{R}",
+      "type_line": "Artifact Creature — Treasure Dog",
+      "oracle_text": "First strike\nMenace (This creature can't be blocked except by two or more creatures.)\n{T}, Sacrifice this creature: Add one mana of any color.",
+      "power": "1",
+      "toughness": "1",
+      "keywords": [
+        "First strike",
+        "Menace"
+      ],
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "produced_mana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "layout": "normal",
+      "released_at": "2022-04-29",
+      "cmc": 1.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    }
+  ],
+  "rulings": []
+}

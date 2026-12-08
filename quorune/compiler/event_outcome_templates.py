@@ -1,4 +1,6 @@
 """Closed event-bound countering, damage and player outcomes."""
+from dataclasses import replace
+
 from . import regex_working_set as re
 from .event_player_results import _event_player
 
@@ -12,7 +14,37 @@ def fixed_target_player_loss_template(text):
             target_player_loss_schema(), ("cr-115-targets",))
 
 
+def _combat_dealer_toughness_life_template(binding, body):
+    from _quorune_rules_native import native_combat_dealer_matches_condition, native_combat_dealer_text
+    from ..replacement.immutable import freeze_value, thaw_value
+    from ..rules.event_damage_sources import COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_effect
+
+    if (body == binding.body
+            and native_combat_dealer_text(re, binding.variant, binding.event.value, binding.active_zone, body)
+            and native_combat_dealer_matches_condition(thaw_value(freeze_value(binding.event_condition)), False)):
+        return (COMBAT_DEALER_TOUGHNESS_RESULT, (combat_dealer_toughness_effect(),), None, ('cr-119-life',)), True
+    return None
+
+
+def refine_combat_damage_outcome_binding(binding, template):
+    from ..replacement.immutable import thaw_value
+    from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
+    from ..rules.event_damage_sources import (
+        COMBAT_DEALER_TOUGHNESS_BINDING, COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_condition,
+    )
+
+    if template == EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE:
+        return replace(binding, public_condition=thaw_value(EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE)), False
+    if template == COMBAT_DEALER_TOUGHNESS_RESULT:
+        return replace(binding, public_condition=combat_dealer_toughness_condition(),
+                       public_template_id=COMBAT_DEALER_TOUGHNESS_BINDING), True
+    return binding, False
+
+
 def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
+    if combat_dealer := _combat_dealer_toughness_life_template(binding, body):
+        return combat_dealer
+
     from ..saga_lifecycle import (
         FINAL_SAGA_CHAPTER_RESOLVED_EVENT, FINAL_SAGA_LIFE_AMOUNT_MECHANIC, final_saga_life_drain_effect,
     )

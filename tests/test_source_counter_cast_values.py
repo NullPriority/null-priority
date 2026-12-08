@@ -140,3 +140,136 @@ class SourceCounterCastValueNativeTests(InheritedNativeFixture,unittest.TestCase
         from unittest.mock import patch
         with patch.object(SourceCounterCastValueSpec,'matches',return_value=True),self.assertRaises(AssertionError):
             self.test_actual_chalice_counters_any_caster_and_ignores_nonmatching_spell()
+
+
+class CastThresholdCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
+    OBSERVER = 'Waveglass Collector'
+    BLUE = 'Window on the Channel'
+    WHITE = 'Quiet Market'
+    ADD = 'Augment the Sill'
+    BOUNCE = 'Back to the Levee'
+    BORROW = 'Borrowed Watch'
+    TEXT = ('Whenever you cast a blue spell, if this creature has fewer than two +1/+1 counters on it, '
+            'put a +1/+1 counter on it.')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index, name, type_line, text, *, blue=False, flash=False):
+            color = 'U' if blue else 'W'
+            return {**base['cards'][0], 'oracle_id': f'00000000-0000-4000-8000-{994207 + index:012d}',
+                    'name': name, 'type_line': type_line, 'oracle_text': text, 'mana_cost':'{' + color + '}',
+                    'cmc': 1, 'colors': [color], 'color_identity': [color], 'power': '2' if flash else None,
+                    'toughness': '3' if flash else None, 'keywords': ['Flash'] if flash else []}
+
+        additions = [row(0, cls.OBSERVER, 'Creature — Scout', 'Flash\n' + cls.TEXT, flash=True),
+                     row(1, cls.BLUE, 'Instant', 'You gain 1 life.', blue=True),
+                     row(2, cls.WHITE, 'Instant', 'You gain 1 life.'),
+                     row(3, cls.ADD, 'Instant', 'Put a +1/+1 counter on target creature.'),
+                     row(4, cls.BOUNCE, 'Instant', "Return target creature to its owner's hand."),
+                     row(5, cls.BORROW, 'Instant', 'Gain control of target creature until end of turn.')]
+        fixture = folder / 'original-threshold-cast.json'
+        fixture.write_text(json.dumps({**base, 'cards': [*base['cards'][:2], *additions], 'rulings': []}), encoding='utf-8')
+        path = folder / 'original-threshold-cast.sqlite3'
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Source-owned colored cast counter threshold',
+                                  [DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
+                                  [commander])
+
+    def test_threshold_compiler_rejects_other_subject_and_withdrawn_authority(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.source_counter_cast_value import SOURCE_THRESHOLD_CAST_CAPABILITY, SOURCE_THRESHOLD_CAST_FIELD
+
+        row = self.db.lookup(self.OBSERVER, fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':'commander_review'}
+        exact = compile_oracle_card(row, **options)
+        self.assertEqual('exact', exact.status, exact.material_residuals)
+        node, = [node for node in exact.faces[0].nodes if node.event == 'spell.cast']
+        self.assertIn(SOURCE_THRESHOLD_CAST_CAPABILITY, node.capability_dependencies)
+        self.assertEqual({'schema_version': 1, 'color': 'U', 'bound': 2}, node.event_condition[SOURCE_THRESHOLD_CAST_FIELD])
+        for text in (self.TEXT.replace('this creature has', 'target creature has'),
+                     self.TEXT.replace('on it.', 'on any creature.'), self.TEXT.replace('fewer than', 'at least'),
+                     self.TEXT.replace('you cast a blue spell', 'an opponent casts a blue spell')):
+            with self.subTest(text=text):
+                result = compile_oracle_card(replace(row, oracle_text=text), **options)
+                self.assertFalse(any(SOURCE_THRESHOLD_CAST_CAPABILITY in n.capability_dependencies
+                                     for face in result.faces for n in face.nodes))
+        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [info for info in raw['capabilities'] if info['id'] != SOURCE_THRESHOLD_CAST_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        result = compile_oracle_card(row, **(options | {'capability_registry':withheld}))
+        self.assertNotEqual('exact', result.status)
+        self.assertIn('capability:missing:' + SOURCE_THRESHOLD_CAST_CAPABILITY,
+                      {reason for item in result.material_residuals for reason in item.blockers})
+
+    def _threshold_run(self, case, *, replay=True):
+        game = self.session(934207)
+        observer = self.add(game.engine, self.OBSERVER, ref='threshold-original-source')
+        observer.counters['+1/+1'] = 2 if case == 'initial-limit' else 1
+        origin = observer.logical_object_id
+        own_blue = self.add(game.engine, self.BLUE, zone='hand', ref='threshold-own-color')
+        own_white = self.add(game.engine, self.WHITE, zone='hand', ref='threshold-wrong-color')
+        foreign_blue = self.add(game.engine, self.BLUE, seat='B', zone='hand', ref='threshold-wrong-actor')
+        response = self.add(game.engine, self.ADD, zone='hand', ref='threshold-response-add')
+        bounce = self.add(game.engine, self.BOUNCE, seat='B', zone='hand')
+        borrow = self.add(game.engine, self.BORROW, seat='B', zone='hand')
+        for card in (observer, own_blue, own_white, foreign_blue, response, bounce, borrow):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={'U': 2, 'W': 3})
+        game.state.players['B'].mana_pool.update({'U': 2, 'W': 3})
+        self.checkpoint(game)
+        seat, spell = ('A', own_white) if case == 'wrong-color' else ('B', foreign_blue) if case == 'wrong-controller' else ('A', own_blue)
+        self.cast(game, seat, spell)
+        triggers = case not in {'initial-limit', 'wrong-color', 'wrong-controller'}
+        self.assertEqual(int(triggers), self.trigger_count(game, observer))
+        if triggers:
+            self.assertEqual(origin, game.state.stack[-1].context['source_logical_object_id'])
+        if case == 'response-limit':
+            self.cast(game, 'A', response, [observer.ref])
+            self.resolve_top(game)
+        if case == 'changed-control':
+            self.cast(game, 'B', borrow, [observer.ref])
+            self.resolve_top(game)
+            self.assertEqual('B', game.state.cards[observer.object_id].controller)
+        if case == 'reentered':
+            self.cast(game, 'B', bounce, [observer.ref])
+            self.resolve_top(game)
+            returned = game.state.cards[observer.object_id]
+            self.assertEqual('hand', returned.zone)
+            self.cast(game, 'A', returned)
+            self.resolve_top(game)
+            self.assertNotEqual(origin, game.state.cards[observer.object_id].logical_object_id)
+        if replay:
+            game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        expected = 0 if case == 'reentered' else 1 if case in {'wrong-color','wrong-controller'} else 2
+        self.assertEqual(expected, game.state.cards[observer.object_id].counters.get('+1/+1', 0),
+                         'the resolution must recheck the original source threshold')
+        if replay:
+            self.replay(game, load=True)
+
+    def test_current_count_spell_actor_and_exact_incarnation_recheck_on_replay(self):
+        cases = ('ordinary', 'initial-limit', 'response-limit', 'wrong-color', 'wrong-controller', 'changed-control', 'reentered')
+        for case in cases:
+            with self.subTest(case=case):
+                self._threshold_run(case)
+
+    def test_mutating_the_resolution_threshold_is_killed(self):
+        from unittest.mock import patch
+        from quorune.rules import source_counter_cast_value as source
+
+        original = source.native_source_threshold_cast_matches
+
+        def skip_recheck(condition, observer, occurrence):
+            return 'source_threshold_cast_origin' in occurrence or original(condition, observer, occurrence)
+
+        with patch.object(source, 'native_source_threshold_cast_matches', side_effect=skip_recheck):
+            with self.assertRaisesRegex(AssertionError, 'resolution must recheck the original source threshold'):
+                self._threshold_run('response-limit', replay=False)

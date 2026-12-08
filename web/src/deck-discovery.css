@@ -65,5 +65,5 @@
   margin-top: .75rem;
 }
 .deck-discovery-artwork-grid figure { min-width: 0; margin: 0; }
-.deck-discovery-artwork-grid figure > img { display: block; width: 100%; aspect-ratio: 5 / 7; object-fit: contain; }
+.deck-discovery-artwork-grid figure > img { display: block; width: 100%; aspect-ratio: 63 / 88; object-fit: contain; }
 .deck-discovery-artwork-grid figcaption { margin-top: .35rem; color: var(--muted); }

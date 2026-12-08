@@ -11,37 +11,91 @@
 }
 .deck-primer-panel[open] > summary { margin-bottom: .65rem; }
 .deck-primer-panel .deck-workspace-tools { margin-block: .65rem; }
+/* Keep reading surfaces consistent in the editor, Discover, and the match viewer. */
+.deck-primer-reader-actions { display: flex; justify-content: flex-end; }
 .deck-primer-reader {
+  --primer-text: #f1f5f8;
+  --primer-heading: #fff;
+  --primer-link: #a9d9ff;
+  --primer-border: #405060;
   display: grid;
-  grid-template-columns: minmax(8rem, 26%) minmax(0, 1fr);
+  grid-template-columns: minmax(8rem, 25%) minmax(0, 1fr);
   align-items: start;
-  gap: 1rem;
+  gap: clamp(.55rem, 2vw, 1rem);
   text-align: start;
+  color: var(--primer-text);
 }
-.deck-primer-contents {
-  max-block-size: min(47vh, 28rem);
-  overflow: auto;
-}
-.deck-primer-contents ul {
-  list-style: none;
-  margin: .35rem 0 0;
-  padding-inline: 0;
-}
-.deck-primer-contents button {
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.deck-primer-scroll {
-  max-block-size: min(47vh, 28rem);
+.deck-primer-reader:not(:has(.deck-primer-contents)) { grid-template-columns: minmax(0, 1fr); }
+.deck-primer-contents, .deck-primer-scroll {
+  max-block-size: min(63dvh, 43rem);
   overflow: auto;
   overscroll-behavior: contain;
+  border: 1px solid var(--primer-border);
+  border-radius: .5rem;
+}
+.deck-primer-contents { padding: .8rem; background: #1a2430; }
+.deck-primer-contents strong { color: var(--primer-heading); }
+.deck-primer-contents ul { list-style: none; margin: .35rem 0 0; padding-inline: 0; }
+.deck-primer-contents button {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 2rem;
+  padding: .25rem .3rem;
+  text-align: start;
   overflow-wrap: anywhere;
-  padding: .65rem;
-  border: 1px solid var(--line);
-  border-radius: .35rem;
+  color: var(--primer-link);
+  font: 600 .9375rem/1.3 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.deck-primer-contents button:is(:hover, :focus-visible) { text-decoration: underline; }
+.deck-primer-scroll {
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+  padding: clamp(.9rem, 2.7vw, 2rem);
+  background: #151d27;
+  font: 400 clamp(1rem, .95rem + .25vw, 1.125rem)/1.65 system-ui, sans-serif;
+}
+.deck-primer-scroll > div { max-inline-size: 72ch; margin-inline: auto; }
+.deck-primer-reader .deck-primer-scroll p { color: var(--primer-text); max-width: none; }
+.deck-primer-scroll :is(h1, h2, h3, h4, h5, h6, strong) { color: var(--primer-heading); }
+.deck-primer-scroll :is(h1, h2, h3, h4, h5, h6) { line-height: 1.25; margin: 1.45em 0 .5em; }
+.deck-primer-scroll > div > :first-child { margin-block-start: 0; }
+.deck-primer-scroll p, .deck-primer-scroll ul, .deck-primer-scroll ol { margin-block: .6em 1em; }
+.deck-primer-scroll li + li { margin-block-start: .35em; }
+.deck-primer-scroll a { color: var(--primer-link); text-decoration: underline; text-underline-offset: .16em; }
+.deck-primer-scroll blockquote {
+  margin-inline: 0;
+  padding-inline: 1em;
+  border-inline-start: .2em solid #729cb7;
 }
 .deck-primer-scroll pre { white-space: pre-wrap; }
+.deck-primer-dialog {
+  width: min(76rem, calc(100vw - 1rem));
+  max-height: calc(100dvh - 1rem);
+  box-sizing: border-box;
+  padding: clamp(.65rem, 2vw, 1.5rem);
+  background: #111822;
+  color: #fff;
+  border: 1px solid #405060;
+  border-radius: .75rem;
+  box-shadow: var(--shadow);
+}
+.deck-primer-dialog::backdrop { background: rgb(4 9 14 / 80%); }
+.deck-primer-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-block-end: .75rem;
+}
+.deck-primer-dialog > header h2 { margin: 0; }
+.deck-primer-dialog :is(.deck-primer-contents, .deck-primer-scroll) { max-block-size: calc(100dvh - 8rem); }
 @media (max-width: 560px) {
   .deck-primer-reader { grid-template-columns: 1fr; }
-  .deck-primer-contents { max-block-size: 6rem; }
+  .deck-primer-reader .deck-primer-contents { max-block-size: 8rem; }
+  .deck-primer-dialog .deck-primer-scroll { max-block-size: calc(100dvh - 15rem); }
+  .deck-primer-dialog .deck-primer-reader:not(:has(.deck-primer-contents)) .deck-primer-scroll {
+    max-block-size: calc(100dvh - 8rem);
+  }
 }

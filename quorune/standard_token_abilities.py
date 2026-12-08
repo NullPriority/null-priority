@@ -13,6 +13,7 @@ from .fixed_mana_results import FixedManaResultSpec, GAIN_CONTROLLER_LIFE
 from .fixed_token_production import (
     GOLD_TOKEN_MANA_ABILITY, GOLD_TOKEN_MANA_PROFILE, TOKEN_MANA_LIFE_ABILITY, TOKEN_MANA_LIFE_PROFILE,
     TAP_ANY_COLOR_TOKEN_MANA_ABILITY, TAP_ANY_COLOR_TOKEN_MANA_PROFILE,
+    NAMED_THREE_MANA_TOKEN_ABILITY, NAMED_THREE_MANA_TOKEN_PROFILE,
 )
 from .replacement.immutable import FrozenMap
 from .util import normalize_mana_bundle
@@ -26,7 +27,9 @@ from .defined_token_faces import (
 
 class StandardTokenAbilityProfile(str, Enum):
     TWO_TRANSFORM_SOURCE = INCUBATOR_TRANSFORM_PROFILE
+    TAP_RED_GREEN_MANA = "tap_red_or_green_mana_v1"
     TAP_SAC_ANY_COLOR_MANA = "tap_sac_any_color_mana_v1"
+    TAP_SAC_THREE_OF_ONE_COLOR = NAMED_THREE_MANA_TOKEN_PROFILE
     TAP_ANY_COLOR_MANA = TAP_ANY_COLOR_TOKEN_MANA_PROFILE
     SAC_ANY_COLOR_MANA = GOLD_TOKEN_MANA_PROFILE
     SAC_COLORLESS_MANA = "sac_colorless_mana_v1"
@@ -70,6 +73,19 @@ def _any_color_mana(*, tap_source: bool = True) -> ActivatedAbility:
         mana_ability=True,
         fixed_mana_outputs=tuple(
             FixedManaMode.from_bundle({color: 1}) for color in "WUBRG"
+        ),
+    )
+
+
+def _tap_sac_three_of_one_color() -> ActivatedAbility:
+    from _quorune_rules_native import native_named_three_mana_token_bundles
+
+    cost, _, output = NAMED_THREE_MANA_TOKEN_ABILITY.partition(": ")
+    ability = _any_color_mana()
+    return replace(
+        ability, oracle_line=NAMED_THREE_MANA_TOKEN_ABILITY, cost_text=cost, effect_text=output,
+        fixed_mana_outputs=tuple(
+            FixedManaMode.from_bundle({color: amount}) for color, amount in native_named_three_mana_token_bundles()
         ),
     )
 
@@ -233,7 +249,10 @@ def _junk_impulse_one() -> ActivatedAbility:
     )
 
 
+from .rules.red_green_mana_token import ability as red_green_mana_ability
+
 _STANDARD_TOKEN_ABILITIES = {
+    StandardTokenAbilityProfile.TAP_RED_GREEN_MANA: (red_green_mana_ability(),),
     StandardTokenAbilityProfile.TWO_TRANSFORM_SOURCE: (_transform_source(),),
     StandardTokenAbilityProfile.TAP_SAC_ANY_COLOR_MANA: (
         _any_color_mana(),
@@ -245,6 +264,7 @@ _STANDARD_TOKEN_ABILITIES = {
     StandardTokenAbilityProfile.SAC_ANY_COLOR_MANA: (_any_color_mana(tap_source=False),),
     StandardTokenAbilityProfile.SAC_COLORLESS_MANA: (_sacrifice_colorless(),),
     StandardTokenAbilityProfile.TAP_SAC_MANA_LIFE: (_mana_life(),),
+    StandardTokenAbilityProfile.TAP_SAC_THREE_OF_ONE_COLOR: (_tap_sac_three_of_one_color(),),
     StandardTokenAbilityProfile.TWO_TAP_SAC_GAIN_THREE_LIFE: (
         _gain_three_life(),
     ),

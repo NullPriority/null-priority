@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .ability_fragment_primitives import AbilityFragmentError
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 @dataclass(frozen=True,slots=True)
@@ -31,6 +33,10 @@ class CopiableStaticInstanceSpec:
 
     @classmethod
     def from_dict(cls,value):
+        if cls is CopiableStaticInstanceSpec:
+            native = _generated_decode("decode_copiable_static_instance_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value)!={'schema_version','semantic_key','creation_timestamp'}:
             raise AbilityFragmentError('Copied static instances have a closed wire shape')
         return cls(**dict(value))

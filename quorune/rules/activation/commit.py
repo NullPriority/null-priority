@@ -594,15 +594,15 @@ def _pay_object_and_mana_costs(
     elif vehicle_cost:
         payer_protection = {"preserve_source_id": source.object_id}
     if has_mana_payment:
+        from ..class_level_restricted_mana import class_level_context
+        base_context=draw_spend_context(host,source,ability,ability_mana_spend_context(
+            str(host._effective_card_data(source).get("type_line") or ""),
+            source_zone=source_zone,source_type_line=source_type_line,activation_id=ability.ability_id,payer=proposal.seat))
         mana_payment = host._pay_for_cost(
             proposal.seat,
             requirements,
             mana_response,
-            spend_context=draw_spend_context(host, source, ability, ability_mana_spend_context(
-                str(host._effective_card_data(source).get("type_line") or ""),
-                source_zone=source_zone, source_type_line=source_type_line,
-                activation_id=ability.ability_id, payer=proposal.seat,
-            )),
+            spend_context=class_level_context(host,source,ability,base_context),
             snow_required=snow_required,
             **payer_protection,
         )
@@ -621,6 +621,11 @@ def _pay_object_and_mana_costs(
 
 def _pay_selected_object_costs(host, proposal, source, ability, response):
     seat = proposal.seat
+    from ..exile_creature_value_mana import is_ability as is_exile_creature_mana, pay as pay_exile_creature_mana
+
+    if is_exile_creature_mana(ability):
+        payment = thaw_json(proposal.details).get("exile_creature_mana_payment")
+        return pay_exile_creature_mana(host, seat, source, ability, response, payment)
     from .announced_selected_zone_cost import announced_selected_zone_cost_choice, pay_announced_selected_zone_cost
 
     if choice := announced_selected_zone_cost_choice(ability):
@@ -1051,6 +1056,7 @@ def _publish_activation_stack_placement(host, proposal, source, ability, item, *
 def _log_committed_activation(host, proposal, source, item, ability, *, origin,
                               spent, activations, paid_objects, mana_option):
     from .commander_identity_life import activation_life_from_proposal
+    from ..activation_counter_cost import committed_counter_cost_log
 
     host._log(
         proposal.seat,
@@ -1079,16 +1085,32 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
                 mana_option.life_payment if mana_option is not None else 0
             ),
             "energy_paid": activation_energy_payment(ability, thaw_json(proposal.details).get("announced_x")),
-            "source_counter_cost": (
-                None
-                if ability.source_counter_removal_cost is None
-                else ability.source_counter_removal_cost.to_dict()
-            ),
+            "source_counter_cost": committed_counter_cost_log(ability, thaw_json(proposal.details).get("announced_x")),
         },
         importance=2,
         changed_objects=[source.object_id, *paid_objects],
         changed_players=[proposal.seat],
     )
+
+
+def _activation_source_and_mana_information(
+    host, proposal, program, source, ability, response, source_incarnation, paid_objects, paid_cost_fact,
+):
+    from ...public_quantity_mana_runtime import capture_mana_source_information
+    from ..exile_creature_value_mana import committed_information, is_ability as is_exile_creature_mana
+    from ..sacrificed_source_inheritance import capture as capture_sacrificed_source_inheritance
+
+    selected_creature_mana = is_exile_creature_mana(ability)
+    if selected_creature_mana:
+        receipt = thaw_json(proposal.details)["exile_creature_mana_payment"]
+        information = committed_information(host, receipt, paid_objects)
+    else:
+        information = capture_mana_source_information(
+            host, proposal.seat, source, ability, paid_objects=paid_objects, paid_cost_fact=paid_cost_fact,
+        )
+    sacrificed_source_facts = capture_sacrificed_source_inheritance(host, program, source)
+    origin = _commit_source_cost(host, source, ability, response, actor=proposal.seat, source_incarnation=source_incarnation)
+    return ("battlefield" if selected_creature_mana else origin), information, sacrificed_source_facts
 
 
 def _commit_activation_costs_and_stack(
@@ -1162,18 +1184,14 @@ def _commit_activation_costs_and_stack(
     paid_objects, activations, spent, special_cost_context = commit_activation_payments(
         host, proposal, source, ability, response, mana_option,
     )
-    from ...public_quantity_mana_runtime import capture_mana_source_information
-    mana_source_information = capture_mana_source_information(
-        host, proposal.seat, source, ability, paid_objects=paid_objects, paid_cost_fact=special_cost_context,
-    )
-    origin = _commit_source_cost(
-        host, source, ability, response, actor=proposal.seat, source_incarnation=source_logical_object_id,
+    origin, mana_source_information, sacrificed_source_facts = _activation_source_and_mana_information(
+        host, proposal, program, source, ability, response, source_logical_object_id, paid_objects, special_cost_context,
     )
     retain_committed_self_activation_form(source, linked_exile_context)
     record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)
     from ...transmute import finalize_transmute_discard
     finalize_transmute_discard(host, source, transmute_context)
-    source_activation_context = dict(transmute_context) or None
+    source_activation_context = {**transmute_context, **sacrificed_source_facts} or None
     if program is not None and any(
         effect.get("op") == ENCORE_EFFECT_OPERATION
         for effect in program.effects

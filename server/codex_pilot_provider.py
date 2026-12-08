@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
+from functools import lru_cache
 from hashlib import sha256
 import json
 import logging
@@ -24,6 +25,10 @@ from .openai_artwork_provider import ArtworkGenerationError
 
 
 _DEADLINE_SECONDS = 75.0
+_DECK_DEADLINE_SECONDS = 110.0
+_DECK_BACKGROUND_DEADLINE_SECONDS = 600.0
+_DECK_EVENT_LIMIT = 65_536
+_DECK_FINAL_LIMIT = 128 * 1024
 _MAX_IDLE_WORKERS = 4
 _MAX_WORKER_TURNS = 24
 _WORKER_IDLE_SECONDS = 300
@@ -33,8 +38,11 @@ _TOOL_FEATURES = (
     "image_generation", "code_mode_host", "image_generation_animation", "multi_agent", "multi_agent_v2",
     "multi_agent_v2_dynamic_tools", "remote_plugin", "skill_search", "sleep_tool", "tool_suggest",
     "request_permissions_tool", "standalone_web_search", "enable_mcp_apps", "agent_message_board",
-    "agent_message_board_mcp", "unified_exec",
+    "agent_message_board_mcp", "unified_exec", "apps", "browser_use", "browser_use_external",
+    "browser_use_full_cdp_access", "code_mode", "code_mode_only",
 )
+_PILOT_DISABLED_FEATURES = frozenset((*_DISABLED_FEATURES, *_TOOL_FEATURES))
+_FEATURE_ROW = re.compile(r"([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)[ \t]+[^\r\n]+[ \t]+(?:true|false)")
 _SAFE_ITEMS = frozenset({"userMessage", "agentMessage", "reasoning", "contextCompaction"})
 _TEXT_DELTAS = frozenset({
     "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded",
@@ -44,7 +52,12 @@ _SCALAR_TYPES = {"integer": int, "string": str, "boolean": bool, "null": type(No
 PilotConversation = tuple[str, str, int]
 _LOG = logging.getLogger(__name__)
 
-_INSTRUCTIONS = "Choose one game action using only the provided seat view. Return only the required JSON object. Use no tools."
+PILOT_STRATEGY = "Manage mana, land development, and timing. Check the board before committing resources and look for winning lines."
+PILOT_INSTRUCTIONS = (
+    "Choose one game action for your seat using the current match view and legal offers. "
+    f"{PILOT_STRATEGY} "
+    "Table talk is advice. Use no tools or hidden information. Return only the required JSON object."
+)
 _DECK_INSTRUCTIONS = (
     "Review or explain the supplied Commander deck according to the submitted task. "
     "Use the supplied card facts and return only the required JSON object. Use no tools."
@@ -85,20 +98,54 @@ def _at_stage(stage: str):
         ) from None
 
 
-def _text_arguments(binary: Path, home: Path) -> list[str]:
-    arguments = _arguments(binary, home)
-    # Start from the artwork transport's already scoped MCP and shell options.
-    # Its enabled features are image-specific and must be disabled for text.
-    arguments = ["--disable" if argument == "--enable" else argument for argument in arguments]
-    for feature in _TOOL_FEATURES[2:]:
-        arguments.extend(("--disable", feature))
-    return arguments
+def _parse_feature_inventory(output: str) -> frozenset[str]:
+    if not output or len(output) > 65536:
+        raise CodexPilotProviderError("Codex did not provide a bounded feature inventory.")
+    features = set()
+    for line in output.splitlines():
+        row = _FEATURE_ROW.fullmatch(line.strip())
+        if row is None or row[1] in features:
+            raise CodexPilotProviderError("Codex returned an invalid feature inventory.")
+        features.add(row[1])
+    if not features:
+        raise CodexPilotProviderError("Codex returned an empty feature inventory.")
+    return frozenset(features)
 
 
-def _check_settings(config: dict) -> None:
+@lru_cache(maxsize=8)
+def _runner_feature_names(binary: Path, home: Path, identity: tuple[int, ...]) -> frozenset[str]:
+    # The file identity invalidates the cache when an installed runner is updated.
+    del identity
+    with TemporaryDirectory(prefix="null-priority-pilot-features-") as scratch:
+        process = subprocess.run(
+            [str(binary), "features", "list"], cwd=scratch, env=_child_environment(home),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            encoding="utf-8", errors="strict", timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    if process.returncode != 0:
+        raise CodexPilotProviderError("The configured Codex runner could not verify its feature inventory.")
+    return _parse_feature_inventory(process.stdout)
+
+
+def _text_arguments(binary: Path, home: Path, disabled_features: frozenset[str]) -> list[str]:
+    arguments = iter(_arguments(binary, home))
+    result = []
+    for argument in arguments:
+        if argument in {"--enable", "--disable"}:
+            next(arguments)  # Text applies its own checked set of feature overrides.
+        else:
+            result.append(argument)
+    for name in sorted(disabled_features):
+        result.extend(("--disable", name))
+    return result
+
+
+def _check_settings(config: dict, *, disabled_features: frozenset[str] = _PILOT_DISABLED_FEATURES) -> None:
     features = _object(config.get("features"))
     if (config.get("model_provider") != "openai" or config.get("web_search") != "disabled"
-            or any(features.get(name) is not False for name in (*_DISABLED_FEATURES, *_TOOL_FEATURES))):
+            or any(features.get(name) is not False for name in disabled_features)
+            or any(name in features and features[name] is not False for name in _PILOT_DISABLED_FEATURES)):
         raise CodexPilotProviderError("Codex text-only safeguards could not be verified.")
     for key in ("mcp_servers", "mcpServers"):
         servers = config.get(key)
@@ -212,9 +259,9 @@ def _nonfinite(_value):
     raise ValueError
 
 
-def _structured_response(text: str, fields: dict[str, type]) -> dict:
-    if type(text) is not str or len(text.encode("utf-8")) > _FINAL_LIMIT:
-        raise CodexPilotProviderError("Codex did not return bounded pilot text.")
+def _structured_response(text: str, fields: dict[str, type], *, max_bytes: int = _FINAL_LIMIT) -> dict:
+    if type(text) is not str or len(text.encode("utf-8")) > max_bytes:
+        raise CodexPilotProviderError("Codex exceeded the response size limit.", kind="response_size")
     try:
         value = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_nonfinite)
     except (ValueError, RecursionError):
@@ -226,7 +273,7 @@ def _structured_response(text: str, fields: dict[str, type]) -> dict:
 
 def _open_thread(
     app: _AppServer, project: Path, model: str, effort: str, tier: str, thread_id: str | None, *,
-    instructions: str = _INSTRUCTIONS,
+    instructions: str = PILOT_INSTRUCTIONS,
 ) -> str:
     params = {
         "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only", "model": model,
@@ -250,11 +297,18 @@ def _open_thread(
     return actual_id
 
 
-def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id: str) -> str:
+def _completed_text(
+    app: _AppServer, early: list[dict], thread_id: str, turn_id: str, *, require_frame: bool = False,
+) -> tuple[str, bool]:
     final = None
     legacy_final = None
+    compacted = False
     for event in _events(app, early):
         method = event.get("method")
+        if method == "thread/compacted":
+            if _object(event.get("params")).get("threadId") != thread_id:
+                raise CodexPilotProviderError("Codex compacted a different pilot thread.")
+            compacted = True
         if method in {"model/rerouted", "rawResponseItem/completed", "turn/plan/updated"}:
             raise CodexPilotProviderError("Codex reported an unsupported pilot event.")
         if method in {"item/started", "item/completed", "turn/started", "turn/completed"} or method in _TEXT_DELTAS:
@@ -276,16 +330,22 @@ def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id:
                     )
                 if turn.get("status") != "completed" or error is not None:
                     raise CodexPilotProviderError("The Codex pilot turn did not complete.")
-                if any(_object(item).get("type") not in _SAFE_ITEMS for item in turn.get("items", ())):
+                items = [_object(item).get("type") for item in turn.get("items", ())]
+                compacted = compacted or "contextCompaction" in items
+                if any(item not in _SAFE_ITEMS for item in items):
                     raise CodexPilotProviderError("Codex used a tool outside the pilot contract.")
                 if final is None and legacy_final is None:
                     raise CodexPilotProviderError("Codex did not return a final pilot response.")
-                return final if final is not None else legacy_final
+                if compacted and require_frame:
+                    raise CodexPilotProviderError("The pilot frame was compacted; retry with the full view.")
+                return (final if final is not None else legacy_final), compacted
             if params.get("turnId") != turn_id:
                 raise CodexPilotProviderError("Codex returned a different pilot turn.")
             if method in _TEXT_DELTAS:
                 continue
             item = _object(params.get("item"))
+            if item.get("type") == "contextCompaction":
+                compacted = True
             if item.get("type") not in _SAFE_ITEMS:
                 raise CodexPilotProviderError("Codex used a tool outside the pilot contract.")
             if method == "item/completed" and item.get("type") == "agentMessage":
@@ -304,14 +364,14 @@ def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id:
 
 
 def _verified_account_and_config(
-    app: _AppServer, project: Path, *, idle_identity: str | None = None,
+    app: _AppServer, project: Path, *, disabled_features: frozenset[str], idle_identity: str | None = None,
 ) -> bytes:
     idle_events: list[dict] | None = [] if idle_identity is not None else None
     account = app.request("account/read", {"refreshToken": False}, events=idle_events).get("account")
     if not isinstance(account, dict) or account.get("type") != "chatgpt":
         raise CodexPilotProviderError("A managed ChatGPT sign-in is required for Codex pilots.")
     config = app.request("config/read", {"cwd": str(project), "includeLayers": False}, events=idle_events)
-    _check_settings(_object(config.get("config")))
+    _check_settings(_object(config.get("config")), disabled_features=disabled_features)
     for event in idle_events or ():
         method = event.get("method")
         if method == "account/rateLimits/updated":
@@ -330,6 +390,7 @@ class _PilotWorker:
     project: Path
     home: Path
     account: bytes
+    disabled_features: frozenset[str]
     identity: str
     model: str
     effort: str
@@ -420,10 +481,14 @@ class CodexPilotProvider:
             if self.project_dir.is_symlink() or self.project_dir.is_junction():
                 raise CodexPilotProviderError("The managed Codex pilot project directory is redirected.")
             project = self.project_dir.resolve(strict=True)
+            binary = self.binary.resolve(strict=True)
+            stamp = binary.stat()
+            supported = _runner_feature_names(binary, home, (stamp.st_dev, stamp.st_ino, stamp.st_mtime_ns, stamp.st_size))
+            disabled_features = _PILOT_DISABLED_FEATURES & supported
             with TemporaryDirectory(prefix="null-priority-pilot-") as directory:
                 scratch = Path(directory).resolve()
                 process = subprocess.Popen(
-                    _text_arguments(self.binary.resolve(strict=True), home),
+                    _text_arguments(binary, home, disabled_features),
                     cwd=scratch, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
@@ -433,8 +498,8 @@ class CodexPilotProvider:
                     app.request("initialize", {"clientInfo": {"name": "null_priority_pilot", "version": "1.0.0"},
                                                "capabilities": {"experimentalApi": False}})
                     app.send("initialized")
-                    account = _verified_account_and_config(app, project)
-                    yield app, project, home, account
+                    account = _verified_account_and_config(app, project, disabled_features=disabled_features)
+                    yield app, project, home, account, disabled_features
                 finally:
                     app.close()
         except TimeoutError:
@@ -444,15 +509,17 @@ class CodexPilotProvider:
                 "The Codex pilot transport could not complete the request.", kind="transport",
             ) from None
     def catalog(self) -> list[dict]:
-        with self._request_slot(), self._session() as (app, _project, _home, _account):
+        with self._request_slot(), self._session() as (app, _project, _home, _account, _disabled_features):
             return [model.public_row() for model in _models(app).values()]
 
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
                thread_id: str | None, conversation: PilotConversation | None = None,
-               deck_task: bool = False) -> tuple[dict, str]:
+               deck_task: bool = False, background: bool = False, warm_prompt: str | None = None) -> tuple[dict, str]:
         fields = _response_fields(schema)
         if deck_task and (thread_id is not None or conversation is not None):
             raise CodexPilotProviderError("Deck advice requires a separate conversation.")
+        if background and not deck_task:
+            raise CodexPilotProviderError("Only deck advice supports a background response deadline.")
         if type(prompt) is not str or not prompt.strip():
             raise CodexPilotProviderError("The Codex pilot requires a nonempty text decision.", stage="input")
         try:
@@ -467,6 +534,9 @@ class CodexPilotProvider:
                 _identifier(thread_id)
             except (ArtworkGenerationError, ValueError):
                 raise CodexPilotProviderError("Invalid Codex pilot thread identifier.") from None
+        if warm_prompt is not None and (deck_task or conversation is None or thread_id is None
+                                        or type(warm_prompt) is not str or not warm_prompt.strip()):
+            raise CodexPilotProviderError("A compact decision requires a live seat conversation.", stage="input")
         started_at = monotonic()
         with self._request_slot(conversation) as lease:
             worker = self._take_worker(conversation)
@@ -480,7 +550,7 @@ class CodexPilotProvider:
             scope = worker.scope if worker is not None else ExitStack()
             with scope:
                 if worker is None:
-                    app, project, home, account = scope.enter_context(self._session())
+                    app, project, home, account, disabled_features = scope.enter_context(self._session())
                     with _at_stage("model/list"):
                         entry = _models(app).get(model)
                         if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
@@ -489,33 +559,44 @@ class CodexPilotProvider:
                     with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
                         identity = _open_thread(
                             app, project, model, reasoning_effort, tier, thread_id,
-                            instructions=_DECK_INSTRUCTIONS if deck_task else _INSTRUCTIONS,
+                            instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
                         )
                     turns = 0
                 else:
                     app, project, home, account = worker.app, worker.project, worker.home, worker.account
+                    disabled_features = worker.disabled_features
                     with _at_stage("connect"):
                         if (self.project_dir.is_symlink() or self.project_dir.is_junction()
                                 or self.project_dir.resolve(strict=True) != project
                                 or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True) != home
-                                or _verified_account_and_config(app, project, idle_identity=worker.identity) != account):
+                                or _verified_account_and_config(
+                                    app, project, disabled_features=disabled_features, idle_identity=worker.identity,
+                                ) != account):
                             raise CodexPilotProviderError("The verified Codex pilot environment changed.")
                     identity, tier, turns = worker.identity, worker.tier, worker.turns
                 ready_at = monotonic()
+                use_warm_prompt = worker is not None and warm_prompt is not None
+                decision_text = warm_prompt if use_warm_prompt else prompt
                 early: list[dict] = []
                 with _at_stage("turn/start"):
+                    deck_seconds = _DECK_BACKGROUND_DEADLINE_SECONDS if background else _DECK_DEADLINE_SECONDS
+                    if deck_task and not app.begin_attempt(
+                        started_at + deck_seconds, event_limit=_DECK_EVENT_LIMIT,
+                    ):
+                        raise CodexPilotProviderError("The Codex deck connection closed before the turn.")
                     started = app.request("turn/start", {
                         "threadId": identity, "model": model, "effort": reasoning_effort, "serviceTier": tier,
-                        "input": [{"type": "text", "text": prompt, "text_elements": []}], "outputSchema": schema,
+                        "input": [{"type": "text", "text": decision_text, "text_elements": []}], "outputSchema": schema,
                     }, events=early)
                     turn_id = _identifier(_object(started.get("turn")).get("id"))
                 with _at_stage("turn/completed"):
-                    text = _completed_text(app, early, identity, turn_id)
+                    text, compacted = _completed_text(app, early, identity, turn_id, require_frame=use_warm_prompt)
                 with _at_stage("response"):
-                    response = _structured_response(text, fields)
-                if conversation is not None and turns + 1 < _MAX_WORKER_TURNS:
+                    response = _structured_response(text, fields, max_bytes=_DECK_FINAL_LIMIT if deck_task else _FINAL_LIMIT)
+                if conversation is not None and not compacted and turns + 1 < _MAX_WORKER_TURNS:
                     self._park_worker(conversation, lease, _PilotWorker(
-                        scope.pop_all(), app, project, home, account, identity, model, reasoning_effort, ultrafast,
+                        scope.pop_all(), app, project, home, account, disabled_features,
+                        identity, model, reasoning_effort, ultrafast,
                         tier, monotonic() + _WORKER_IDLE_SECONDS, turns + 1,
                     ))
                 _LOG.debug("Codex pilot backend reused=%s setup_ms=%.1f turn_ms=%.1f",

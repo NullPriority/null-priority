@@ -99,8 +99,6 @@ def _top_level_scope_text(text: str) -> str:
 
 def _two_sentence_clauses(text: str) -> tuple[str, str] | None:
     """Retain period grammar and close two top-level printed-order clauses."""
-    from .fixed_damage_life_sequences import fixed_damage_life_clauses
-    if damage_life:=fixed_damage_life_clauses(text):return damage_life
     existing = _period_sentence_clauses(text)
     if existing is not None:
         source = re.fullmatch(r'(?P<subject>this [A-Za-z]+) (?:gets|gains) [^.]+\.',existing[0],re.I)
@@ -238,14 +236,21 @@ def fixed_effect_clause_sequence_template(
     text: str,
     *,
     compile_clause: ClauseCompiler,
+    damage_life: tuple[str, str] | None = None,
 ) -> FixedEffectClauseSequenceTemplate | None:
     """Lower two complete clauses already owned independently, in order."""
+
+    from .fixed_damage_life_sequences import fixed_damage_life_clauses
 
     shared = _DAMAGE_ATTACK_REQUIREMENT.fullmatch(" ".join(text.strip().split()))
     compiled = (_fixed_upkeep_payment_clauses(text, compile_clause)
                 or _optional_controlled_token_copy_clauses(text, compile_clause))
+    if damage_life is None:
+        damage_life = fixed_damage_life_clauses(text)
     if compiled is None:
-        clauses = (shared["damage"], "Target creature attacks this turn if able.") if shared else _two_sentence_clauses(text)
+        clauses = (shared["damage"], "Target creature attacks this turn if able.") if shared else (
+            damage_life or _two_sentence_clauses(text)
+        )
         if clauses is None:
             return None
         compiled = tuple(compile_clause(clause) for clause in clauses)
@@ -257,8 +262,7 @@ def fixed_effect_clause_sequence_template(
         for template_id, effects, _target_schema, mechanics in compiled
     ):
         return None
-    from .fixed_damage_life_sequences import fixed_damage_life_clauses
-    if (fixed_damage_life_clauses(text) is not None
+    if (damage_life is not None
             and compiled[0][1][0].get('op') not in {'damage', 'damage_fixed_set', 'damage_each_opponent'}):
         # A conjoined life result inside a payment, optional result or condition
         # belongs to that instruction, rather than the surrounding trigger.

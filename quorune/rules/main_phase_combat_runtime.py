@@ -4,14 +4,16 @@ from ..affected_permanents import (
     AffectedPermanentSetSpec, PermanentControllerRelation, select_affected_permanents,
 )
 from ..continuous_effect_state import ResolutionEffectSource
+from ..native_rules import native
 from ..errors import GameRuleError
 from .main_phase_combat_model import (
-    MainPhaseCombatInstruction, attack_untap_effect, main_phase_combat_effect, main_phase_combat_instruction,
+    ENTRY_NEXT_ATTACK_EVENT, ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY, MainPhaseCombatInstruction,
+    attack_untap_effect, main_phase_combat_effect, main_phase_combat_instruction,
 )
 from ..object_predicate import ObjectQuerySpec
 from ..public_tap_state_sets import commit_public_tap_state_snapshot, snapshot_public_tap_state
 from ..replacement.immutable import thaw_value
-from .main_phase_combats import is_closed_main_phase_combat_program
+from .main_phase_combats import is_closed_main_phase_combat_program, main_phase_combat_program_dependencies
 from ..turn_history import current_turn_history_events
 
 
@@ -22,6 +24,59 @@ _LABEL = "Untap all creatures that attacked this turn"
 _CREATURE_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
 _CREATURES = AffectedPermanentSetSpec(_CREATURE_QUERY)
 _CONTROLLED_CREATURES = AffectedPermanentSetSpec(_CREATURE_QUERY, controller_relation=PermanentControllerRelation.ACTOR)
+
+
+def _untap_next_attack_effect():
+    return {"op": "set_public_tap_state", "source": None, "set": _CONTROLLED_CREATURES.to_dict(), "tapped": False}
+
+
+def recheck_entry_main_phase_combat(host, program, context, controller, source_object_id):
+    from ..extra_combat_model import own_main_phase_for_combat
+
+    if ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY not in main_phase_combat_program_dependencies(program):
+        raise ValueError("The entry main-phase result lost its original typed program")
+    native.verify_next_attack_original_entry(context, source_object_id)
+    return own_main_phase_for_combat(host.state, controller)
+
+
+def _schedule_entry_combat_and_next_attack(host, *, actor, item, source, instruction):
+    from ..extra_combat_model import own_main_phase_for_combat
+    from ..trigger_processing import schedule_delayed_trigger
+
+    incarnation = native.next_attack_original_source_identity(item)
+    if not own_main_phase_for_combat(host.state, actor):
+        return None
+    host.turn_steps.schedule_fixed_combats_after_main(actor, source=source.card_ref or source.stack_ref, instruction=instruction)
+    label = "Untap your creatures when you next attack this turn"
+    return schedule_delayed_trigger(
+        host, controller=actor, label=label, event_kind=ENTRY_NEXT_ATTACK_EVENT, condition={"player": actor},
+        stack_template={"label": label, "context": {"dynamic_effects": [_untap_next_attack_effect()]}},
+        source_object_id=item.source_object_id, source_logical_object_id=incarnation,
+        once=True, expires_turn_sequence=host.state.turn_sequence,
+    ).ref
+
+
+def append_entry_next_attack_untap(host, occurrence, trigger_batch):
+    from ..trigger_processing import TriggerProcessingOwner
+
+    state = host.state
+    if not state.delayed_triggers or not native.entry_untap_attack_context_is_current(
+        occurrence, state.active_player, state.turn_sequence,
+    ):
+        return ()
+    owner = TriggerProcessingOwner(host)
+    candidates = owner.matching_delayed_triggers(ENTRY_NEXT_ATTACK_EVENT, {"player": occurrence.active_player})
+    if not candidates:
+        return ()
+    for trigger in candidates:
+        if (not native.entry_next_attack_trigger_matches_turn(trigger, occurrence.active_player, state.turn_sequence)
+                or trigger.stack_template.get("context", {}).get("dynamic_effects") != [_untap_next_attack_effect()]):
+            raise GameRuleError("The next-attack untap requires its original controller and turn-bound continuation")
+    context = {"player": occurrence.active_player, "event_id": occurrence.transition_id,
+               "attack_transition": occurrence.to_dict()}
+    items = tuple(owner.materialize_delayed_trigger(trigger, event_context=context) for trigger in candidates)
+    trigger_batch.extend(items)
+    return tuple(item.ref for item in items)
 
 
 def _attack_history(state):
@@ -43,13 +98,18 @@ def schedule_main_phase_combats_and_untap(host, effect, *, actor):
         raise GameRuleError(str(exc)) from exc
     item = host.state.stack[-1] if host.state.stack else None
     program = host.semantics.get(item.semantic_key) if item is not None else None
-    if (item is None or item.ref != source.stack_ref or item.controller != actor or actor not in host.active_seats
-            or item.kind not in {"spell", "spell_copy"} or item.targets
-            or item.context.get("currently_resolving") is not True
+    entry = instruction is MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP
+    if (not native.original_main_phase_combat_item(item, source, actor, entry) or actor not in host.active_seats
             or program is None or not host.semantic_program_is_current_trusted(program)
             or not is_closed_main_phase_combat_program(program)
             or thaw_value(program.effects[0]) != main_phase_combat_effect(instruction)):
-        raise GameRuleError("Main-phase combats require their original resolving untargeted spell")
+        raise GameRuleError("Main-phase combats require their original resolving untargeted instruction" if entry
+                            else "Main-phase combats require their original resolving untargeted spell")
+    if entry:
+        try:
+            return _schedule_entry_combat_and_next_attack(host, actor=actor, item=item, source=source, instruction=instruction)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     _attack_history(host.state)
     source_ref = source.card_ref or source.stack_ref
     if instruction is not MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP:

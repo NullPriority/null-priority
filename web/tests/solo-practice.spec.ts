@@ -47,6 +47,7 @@ test("@browser-lifecycle solo practice reopens one saved run and can repeat its 
       const { api } = await import(module);
       await api.saveDeckDraft({
         name: "Practice draft",
+        primer: { markdown: "## Opening hand\n\nPlan an early attacker.\n\n## Tutor targets\n\nFind Plains with Evolving Wilds.", visibility: "private" },
         entries: [
           { name: "Adeline, Resplendent Cathar", quantity: 1, board: "commander" },
           { name: "Plains", quantity: 96, board: "mainboard" },
@@ -71,6 +72,14 @@ test("@browser-lifecycle solo practice reopens one saved run and can repeat its 
     const gameShell = owner.locator(".game-shell");
     await expect(gameShell).toHaveAttribute("data-game-id", gameId);
     await expect(owner.getByTestId("action-keep")).toBeVisible();
+    const primerButton = owner.getByRole("button", { name: "Primer", exact: true });
+    await primerButton.click();
+    const primer = owner.getByRole("dialog", { name: "Deck primer" });
+    await primer.getByRole("navigation", { name: "Primer contents" }).getByRole("button", { name: "Tutor targets" }).click();
+    await expect(primer.getByRole("heading", { name: "Tutor targets" })).toBeFocused();
+    await expect(primer.getByText("Find Plains with Evolving Wilds.")).toBeVisible();
+    await owner.keyboard.press("Escape");
+    await expect(primerButton).toBeFocused();
     const firstOpening = await openingHand(owner);
     expect(firstOpening).toHaveLength(7);
     const current = await practiceGame(owner, gameId);

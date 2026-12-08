@@ -65,7 +65,7 @@ class RevealedCreatureStatisticsCompilerTests(TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(
                     record(text, "Sorcery"), capability_registry=registry,
                 ).status)
-        with patch("quorune.compiler.revealed_library_top_templates.scry_revealed_creature_template", return_value=None):
+        with patch("quorune.compiler.revealed_library_top_templates._native.native_public_reveal_template", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(record(TEXT, "Sorcery"), capability_registry=registry).status)
 
     def test_reveal_withdrawal_retains_the_ordinary_scry_and_draw_owners(self):

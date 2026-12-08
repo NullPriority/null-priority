@@ -277,6 +277,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .semantic_runtime.graveyard_exile_type_outcome_intent import GraveyardExileTypeOutcomeIntent
     from .semantic_runtime.targeted_graveyard_outcome_intent import TargetedGraveyardExileOutcomeIntent
     from .semantic_runtime.targeted_exile_token_intent import CommittedTargetExileIntent
+    from .rules.exile_distributed_copy import ExileDistributedCopyIntent
     from .semantic_runtime.zone_move_intent import ReturnedCreatureCounterIntent
     from .semantic_runtime.intents import (
         DealFixedDamageSetIntent, DestroyPermanentIntent, DestroyPermanentSetIntent, DestroyPermanentTargetsIntent,
@@ -306,7 +307,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or isinstance(intent, DomainEffectIntent) and uses_counted_creature_phase_hold(intent.effect)
         or isinstance(intent, (TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
-            CommittedTargetExileIntent, ReturnedCreatureCounterIntent))
+            CommittedTargetExileIntent, ExileDistributedCopyIntent, ReturnedCreatureCounterIntent))
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
         or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
         or isinstance(intent, FixedSourceSacrificeIntent) and intent.cast_participant is not None
@@ -362,6 +363,11 @@ def apply_effect_with_replacement_choice(
     """Execute one legacy or typed effect, suspending at replacement choice."""
 
     remaining, destination, note, instruction_pointer = continuation
+    if plan is not None and item.kind in {"triggered_ability", "triggered_ability_copy"}:
+        from dataclasses import replace
+        from .semantic_runtime.triggered_token_movement import seal_triggered_token_move_intents
+
+        plan = replace(plan, intents=seal_triggered_token_move_intents(host, item, plan.intents))
     if COPIED_AURA_TOKEN_SELECTIONS in item.context:
         if not copied_token_instruction(effect):
             raise GameRuleError("Copied Aura token selections require their resolving copy recipe")
@@ -372,6 +378,11 @@ def apply_effect_with_replacement_choice(
     from .composition_ordering import composition_resolution_actor,issue_composition_order_choice
     from .resolving_library_exile import resolving_library_exile_source
     from .rules.attached_copy_payment import FALLBACK_FIELD, committed_copy_fallback
+    from .rules.unique_enchantment_copy import (
+        authorize_unique_enchantment_copy,
+        committed_unique_copy_followup,
+        marks_unique_enchantment_copy,
+    )
     from .rules.linked_death_token_copy import (
         EXILE as LINKED_DEATH_COPY_EXILE, RETURN as LINKED_DEATH_COPY_RETURN,
         commit_linked_death_copy, return_linked_death_token_cards,
@@ -389,6 +400,14 @@ def apply_effect_with_replacement_choice(
                 except ValueError as exc:
                     raise GameRuleError(str(exc)) from exc
                 committed_followup = True
+            elif marks_unique_enchantment_copy(effect):
+                authorize_unique_enchantment_copy(host, item, effect)
+                created = (host.apply_effect(effect, actor=item.controller, as_cost=False) if plan is None
+                           else execute_intent_plan(host, plan))
+                tail = committed_unique_copy_followup(host, item, effect, created)
+                if tail:
+                    remaining = (*tail, *remaining)
+                    committed_followup = True
             elif FALLBACK_FIELD in effect:
                 fallback = committed_copy_fallback(effect, player=item.controller)
                 created = (host.apply_effect(effect, actor=item.controller, as_cost=False) if plan is None
@@ -420,8 +439,11 @@ def apply_effect_with_replacement_choice(
         issue_composition_order_choice(host,item,required,effect,remaining,destination,note,instruction_pointer)
         return False
     except ReplacementChoiceRequired as required:
-        from .conditional_exile_return import ConditionalReturnChoiceRequired
+        from .conditional_exile_return import ConditionalReturnChoiceRequired, issue_owner_hand_return_resolution
         if isinstance(required, ConditionalReturnChoiceRequired):
+            if issue_owner_hand_return_resolution(host, item, required, remaining=remaining,
+                    destination=destination, note=note, instruction_pointer=instruction_pointer):
+                return False
             effect = required.return_effect()
         issue_replacement_order_choice(
             host,
@@ -604,13 +626,26 @@ def _resume_mana_replacement(
                 host, seat=restored.priority_seat, action=restored.priority_action, response=response,
             )
             return
-        event_id = (
-            (restored.damage_proposal_ids or (_mana_damage_event_id(restored.batch),))[0]
-            if restored.resume_kind == "mana_payment"
-            else _priority_action_cost_event_id(restored.batch)
-            if len(restored.batch.events) == 1
-            else _counted_activation_cost_event_id(restored)
-        )
+        if restored.priority_action == "combat_block_payment" and restored.resume_kind == "priority_action_cost":
+            from .rules.opponent_block_control import block_payment_mana_event_id
+
+            pending = next_batch_replacement_choice(restored.batch, restored.effects)
+            if pending is None or pending.event_order_options:
+                raise ReplacementEffectError("Delegated blocker payment lost its selected event")
+            event = restored.batch.events[pending.event_index]
+            event_id = block_payment_mana_event_id(event, response)
+            if event.kind == "zone.change" and not isinstance(selection, str):
+                if set(selection) != {"effect_id", "event_id"} or selection["event_id"] != event.event_id:
+                    raise ReplacementEffectError("Delegated blocker mana sacrifice selected the wrong event")
+                selection = selection["effect_id"]
+        else:
+            event_id = (
+                (restored.damage_proposal_ids or (_mana_damage_event_id(restored.batch),))[0]
+                if restored.resume_kind == "mana_payment"
+                else _priority_action_cost_event_id(restored.batch)
+                if len(restored.batch.events) == 1
+                else _counted_activation_cost_event_id(restored)
+            )
     except ReplacementEffectError as exc:
         raise error_type(str(exc)) from exc
     if restored.priority_action == 'activate' and len(restored.batch.events) > 1:

@@ -1118,3 +1118,124 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(compile_oracle_card(
                 card, capability_registry=self.registry, capability_profile=profile,
             ).material_residuals)
+
+
+class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = ROOT / "tests/fixtures/bound-effect-program-cards.json"
+        specs = [
+            ("Cliffbound Ferryman", "Creature — Human Scout", "{3}", 3, [], "3", "3",
+             "Whenever Cliffbound Ferryman deals combat damage to a player, "
+             "you may cast a spell from your hand without paying its mana cost."),
+            ("Pebble Cathedral", "Artifact", "{12}", 12, [], None, None, ""),
+            ("Quarry Update", "Sorcery", "{7}{G}", 8, ["G"], None, None, "Draw two cards."),
+            ("Fog Bell", "Land", "", 0, [], None, None, ""),
+        ]
+        records = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                   "source": "Original controller-relative optional free spell fixtures", "rulings": [],
+                   "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{123900 + i:012d}", "name": name,
+             "mana_cost": mana, "cmc": value, "type_line": type_line, "oracle_text": oracle_text,
+             "colors": colors, "color_identity": colors, "power": power, "toughness": toughness,
+             "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for i, (name, type_line, mana, value, colors, power, toughness, oracle_text) in enumerate(specs)]}
+        fixture = folder / "own-combat-free-cast.json"
+        fixture.write_text(json.dumps(records), encoding="utf-8")
+        database = folder / "own-combat-free-cast.sqlite3"
+        build_fixture_database([base, fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original controller hand", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _reach_private_resolution(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(123900)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Cliffbound Ferryman")
+        unrelated = self.add(game.engine, "Generic Bound Body")
+        high_price = self.add(game.engine, "Pebble Cathedral", zone="hand")
+        sorcery = self.add(game.engine, "Quarry Update", zone="hand")
+        land = self.add(game.engine, "Fog Bell", zone="hand")
+        foreign = self.add(game.engine, "Pebble Cathedral", seat="B", zone="hand", ref="defender-hidden-spell")
+        for row in (source, unrelated, high_price, sorcery):
+            self.assert_closed(game, row)
+        source.acquired_control_turn_count = unrelated.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B"), (unrelated, "C")])
+        self.until(game, lambda g: self.trigger_count(g, source) == 1)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        options = context["cast_options"]
+        own_options = {option["card"]: option for option in options}
+        self.assertTrue({high_price.ref, sorcery.ref} <= own_options.keys())
+        self.assertTrue({land.ref, foreign.ref}.isdisjoint(own_options))
+        self.assertEqual(0, sum(own_options[high_price.ref]["requirements"].values()))
+        self.assertNotIn(foreign.ref, json.dumps(context))
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(own_options[high_price.ref]["id"], json.dumps(packet))
+        command = {"action_id": "choose", "choice": "cast", "cast": {
+            "card": high_price.ref, "cost_option": own_options[high_price.ref]["id"],
+        }}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        forged = {**command, "cast": {**command["cast"], "card": foreign.ref}}
+        self.assertFalse(game.act("pilot:A", forged).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        return game, command, high_price
+
+    def test_only_original_controller_can_cast_any_legal_own_spell_or_decline(self):
+        game, command, high_price = self._reach_private_resolution()
+        decline = self.replay(game, load=True)
+        result = decline.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("hand", decline.state.cards[high_price.object_id].zone)
+        self.replay(decline, load=True)
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", game.state.cards[high_price.object_id].zone)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[high_price.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_runtime_authority_and_witness_detect_hidden_price_ceiling(self):
+        from unittest.mock import patch
+        from quorune.rules import bounded_hand_cast as owner
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.bounded_hand_cast_model import OWN_COMBAT_HAND_CAST_CAPABILITY
+
+        game, _, _ = self._reach_private_resolution()
+        item = game.state.stack[-1]
+        original = game.engine.semantics.get(item.semantic_key)
+        retained = tuple(c for c in original.capability_dependencies if c != OWN_COMBAT_HAND_CAST_CAPABILITY)
+        without = replace(original, capability_dependencies=retained,
+            capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            without, capability_registry=self.registry, profile="commander_review")["strict"])
+        inspect = owner._permits_proposed_spell
+
+        def capped(spec, effective):
+            allowed = inspect(spec, effective)
+            return allowed and owner.public_mana_value(effective) <= 8
+
+        with patch.object(owner, "_permits_proposed_spell", side_effect=capped):
+            with self.assertRaises(AssertionError):
+                self._reach_private_resolution()

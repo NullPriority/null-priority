@@ -20,11 +20,16 @@ def aggregated_public_zone_event_binding_spec(text: str, *, card_name: str | Non
     match=_PATTERN.fullmatch(text)
     if match is None:return None
     if re.search(r'\b(?:them|they|those|that (?:creature|artifact|permanent|card))\b',match['body'],re.I):return None
-    if match['nondeath'] is not None and (
-        match['subject'].casefold() != 'other creatures you control'
-        or match['verb'].casefold() != 'leave the battlefield' or match['body'].casefold() != 'draw a card.'
-    ):
-        return None
+    nondeath_experience = False
+    if match['nondeath'] is not None:
+        nondeath_experience = (match['subject'].casefold(), match['body'].casefold()) == (
+            'creatures you control', 'you get an experience counter.',
+        )
+        draw = (match['subject'].casefold(), match['body'].casefold()) == (
+            'other creatures you control', 'draw a card.',
+        )
+        if match['verb'].casefold() != 'leave the battlefield' or not (nondeath_experience or draw):
+            return None
     subject=match['subject']
     subject=re.sub(r'\b(artifacts|creatures|enchantments|lands|permanents|tokens)\b',lambda m:_TYPES[m[0].casefold()],subject,flags=re.I)
     head,*tail=subject.split(' ',1)
@@ -40,12 +45,19 @@ def aggregated_public_zone_event_binding_spec(text: str, *, card_name: str | Non
     compiled=qualified_public_zone_event_binding_spec(f"Whenever {article}{subject} {verb}, {match['body']}",card_name=card_name)
     if compiled is not None and match['nondeath'] is not None:
         from ..rules.event_subscriptions import (
-            NONDEATH_DEPARTURE_CAPABILITY, NONDEATH_DEPARTURE_TEMPLATE, grouped_nondeath_departure_condition,
+            NONDEATH_DEPARTURE_CAPABILITY, NONDEATH_DEPARTURE_TEMPLATE,
+            NONDEATH_EXPERIENCE_CAPABILITY, NONDEATH_EXPERIENCE_TEMPLATE, grouped_nondeath_departure_condition,
         )
 
+        template_id, capability = (
+            (NONDEATH_EXPERIENCE_TEMPLATE, NONDEATH_EXPERIENCE_CAPABILITY) if nondeath_experience
+            else (NONDEATH_DEPARTURE_TEMPLATE, NONDEATH_DEPARTURE_CAPABILITY)
+        )
+        result_capabilities = ("trigger.effect.fixed_event",) if nondeath_experience else ()
         compiled = replace(
-            compiled, template_id=NONDEATH_DEPARTURE_TEMPLATE, condition=grouped_nondeath_departure_condition(),
-            capabilities=(*compiled.capabilities, NONDEATH_DEPARTURE_CAPABILITY),
+            compiled, template_id=template_id,
+            condition=grouped_nondeath_departure_condition(excludes_source=not nondeath_experience),
+            capabilities=(*compiled.capabilities, capability, *result_capabilities),
         )
     return replace(compiled,variant=AGGREGATED_ZONE_VARIANT) if compiled else None
 

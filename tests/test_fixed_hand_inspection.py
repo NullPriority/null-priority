@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.hand_inspection_templates import (
     FIXED_HAND_INSPECTION_CAPABILITY,
@@ -874,6 +875,154 @@ class NonlandPermanentHandActionTests(unittest.TestCase):
         self.assertEqual('hand',engine.state.cards[artifact_land.object_id].zone)
         self.assertEqual('graveyard',engine.state.cards[spell.object_id].zone)
         self.replay(session)
+
+
+class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        rows = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        cards = list(rows["cards"][:2])
+        examples = (
+            ("Canal Interrogator", "Creature — Wizard", "When this creature enters, each opponent reveals their hand. "
+             "For each opponent, exile a creature card they revealed this way until this creature leaves the battlefield."),
+            ("Salt Canopy Traveler", "Creature — Scout", ""),
+            ("Return to Dock", "Instant", "Return target creature to its owner's hand."),
+        )
+        for index, (name, type_line, oracle_text) in enumerate(examples, start=92340):
+            cards.append({
+                "oracle_id": f"00000000-0000-4000-8000-{index:012d}", "name": name,
+                "type_line": type_line, "oracle_text": oracle_text, "mana_cost": "{0}", "cmc": 0,
+                **({"power": "2", "toughness": "2"} if type_line.startswith("Creature") else {}),
+                "colors": [], "color_identity": [], "keywords": [], "layout": "normal",
+                "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            })
+        fixture = folder / "original-public-linked-hand-exile.json"
+        fixture.write_text(json.dumps({**rows, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = folder / "original-public-linked-hand-exile.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original linked hand reveal", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _scenario(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, "Canal Interrogator", zone="hand", ref="interrogator")
+        bounce = self.add(game.engine, "Return to Dock", seat="C", zone="hand", ref="return-to-dock")
+        first = self.add(game.engine, "Salt Canopy Traveler", seat="B", zone="hand", ref="b-traveler-1")
+        second = self.add(game.engine, "Salt Canopy Traveler", seat="B", zone="hand", ref="b-traveler-2")
+        third = self.add(game.engine, "Salt Canopy Traveler", seat="D", zone="hand", ref="d-traveler")
+        self.assert_closed(game, source)
+        self.assert_closed(game, bounce)
+        self.prepare(game)
+        self.checkpoint(game)
+        return game, source, bounce, (first, second, third)
+
+    def test_public_reveal_precedes_one_per_opponent_choice_and_owner_return(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+        from quorune.linked_ability_exile_state import current_linked_ability_exile
+
+        game, source, bounce, (first, second, third) = self._scenario(9234001)
+        hand_before = {seat: len(game.state.players[seat].zones["hand"]) for seat in "BCD"}
+        self.cast(game, "A", source)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        reveals = {event.details["player"]: event.details["count"] for event in game.state.events
+                   if event.code == "hand.reveal"}
+        self.assertEqual(hand_before, reveals)
+        for viewer in "BCD":
+            view = json.dumps(game.packet("pilot:" + viewer, full=True))
+            self.assertIn(first.ref, view)
+            self.assertIn(second.ref, view)
+            self.assertIn(third.ref, view)
+        before = authoritative_state_hash(game.state)
+        for seat, cards in (("B", [first.ref, third.ref]), ("A", [first.ref, second.ref]), ("A", [first.ref])):
+            result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "cards": [second.ref, third.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        original = game.state.cards[source.object_id]
+        identity = ContinuousObjectIdentity(original.object_id, original.logical_object_id)
+        links = current_linked_ability_exile(game.engine, source=identity, ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR)
+        self.assertEqual({second.ref, third.ref}, {row.ref for row in links})
+        self.assertEqual("hand", game.state.cards[first.object_id].zone)
+        self.cast(game, "C", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((), current_linked_ability_exile(game.engine, source=identity,
+                                                         ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR))
+        for original in (second, third):
+            restored = game.state.cards[original.object_id]
+            self.assertIn(restored.object_id, game.state.players[restored.owner].zones["hand"])
+        self.replay(game, load=True)
+
+    def test_source_gone_before_resolution_still_reveals_all_opponents_without_moves(self):
+        game, source, bounce, opponents = self._scenario(9234002)
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast(game, "C", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(set("BCD"), {event.details["player"] for event in game.state.events if event.code == "hand.reveal"})
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in opponents))
+        self.replay(game, load=True)
+
+    def test_original_scope_and_direction_are_required_for_linked_ability_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.opposing_hand_creature_exile import CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup("Canal Interrogator")
+        report, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        (program,) = semantics.programs_for_oracle(record.oracle_id, event="permanent.enter.self")
+        dependencies = tuple(value for value in program.capability_dependencies if value != CAPABILITY)
+        for mutant in (
+            replace(program, event="permanent.enter"),
+            replace(program, capability_dependencies=dependencies,
+                    capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict()),
+        ):
+            result = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(result["strict"], result)
+
+    def test_redirected_movement_never_creates_a_link_and_later_exile_is_not_recaptured(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_model import OPPOSING_HAND_CREATURE_EXILE_PAIR
+        from quorune.linked_ability_exile_state import current_linked_ability_exile
+        from quorune.rules.opposing_hand_creature_exile import retain_opposing_hand_exile
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, source, _bounce, (first, _second, third) = self._scenario(9234003)
+        zones = ZoneTransitionOwner(game.engine)
+        zones.move_cards_simultaneously(((source.object_id, "battlefield"),), reason="Isolated original source")
+        original = game.state.cards[source.object_id]
+        identity = ContinuousObjectIdentity(original.object_id, original.logical_object_id)
+        before = {card.object_id: card.logical_object_id for card in (first, third)}
+        committed = zones.move_cards_simultaneously(
+            ((first.object_id, "graveyard"), (third.object_id, "exile")), reason="Synthetic committed destinations",
+        )
+        retain_opposing_hand_exile(game.engine, source=identity, stack_ref="synthetic-resolution", moved=committed, before=before)
+        links = current_linked_ability_exile(game.engine, source=identity, ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR)
+        self.assertEqual([third.ref], [row.ref for row in links])
+        zones.move_cards_simultaneously(((third.object_id, "hand"),), reason="Early departure from exile")
+        zones.move_cards_simultaneously(((third.object_id, "exile"),), reason="Later unrelated exile")
+        self.assertEqual((), current_linked_ability_exile(game.engine, source=identity,
+                                                         ability_pair=OPPOSING_HAND_CREATURE_EXILE_PAIR))
+        zones.move_cards_simultaneously(((source.object_id, "graveyard"),), reason="Original source leaves")
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.assertEqual("exile", game.state.cards[third.object_id].zone)
 
 
 if __name__ == "__main__":

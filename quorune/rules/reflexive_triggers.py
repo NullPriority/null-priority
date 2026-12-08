@@ -132,6 +132,8 @@ def dynamic_reflexive_effects(host, item):
     from .quest_counter_reflexive import CONTEXT, quest_reflexive_resolution_allowed
 
     effects = list(item.context.get("dynamic_effects") or [])
+    from .narset_discard_reflexive import bind_reflexive_damage
+    effects=bind_reflexive_damage(host,item,effects)
     if "reflexive_other_permanent_color" in item.context and not _controls_other_permanent_of_color(
         host, item.controller, item.context.get("source_logical_object_id"),
         item.context["reflexive_other_permanent_color"],

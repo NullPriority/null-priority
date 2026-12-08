@@ -775,6 +775,9 @@ class TurnStepOwner:
             importance=0,
         )
         if step == "beginning_combat":
+            from .turn_history import record_begun_combat_phase
+
+            record_begun_combat_phase(self.state)
             # CR 802.2 uses attack-multiple-players in the supported profile.
             # Unsupported CR 507.1 variants fail during game setup.
             self.state.combat = self.state.combat.fresh(
@@ -962,6 +965,9 @@ class TurnStepOwner:
             self.state,
             active_player=active,
         )
+        from .delayed_triggers import expire_same_turn_entry_draws
+
+        expire_same_turn_entry_draws(self.state)
         expire_turn_attacker_untap_triggers(self._host)
         expire_opponent_library_exile_play_permissions(self.state, active_player=active)
         self._expire_card_cleanup_state()

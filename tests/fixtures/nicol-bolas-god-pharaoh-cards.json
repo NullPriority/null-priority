@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Oracle rows for the targeted nonland exile witness",
+  "cards": [
+    {
+      "name": "Nicol Bolas, God-Pharaoh",
+      "oracle_id": "cb33e07b-9599-4979-991f-df0c43ddac31",
+      "mana_cost": "{4}{U}{B}{R}",
+      "type_line": "Legendary Planeswalker — Bolas",
+      "oracle_text": "+2: Target opponent exiles cards from the top of their library until they exile a nonland card. Until end of turn, you may cast that card without paying its mana cost.\n+1: Each opponent exiles two cards from their hand.\n−4: Nicol Bolas deals 7 damage to target opponent, creature an opponent controls, or planeswalker an opponent controls.\n−12: Exile each nonland permanent your opponents control.",
+      "loyalty": "7",
+      "keywords": [],
+      "colors": [
+        "B",
+        "R",
+        "U"
+      ],
+      "color_identity": [
+        "B",
+        "R",
+        "U"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2022-07-08",
+      "cmc": 7.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}.",
+      "keywords": [],
+      "colors": [],
+      "color_identity": [],
+      "produced_mana": [
+        "C"
+      ],
+      "layout": "normal",
+      "released_at": "2026-11-13",
+      "cmc": 1.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    }
+  ],
+  "rulings": []
+}

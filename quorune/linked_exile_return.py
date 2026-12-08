@@ -390,6 +390,10 @@ _UNRESOLVED_LINKED_EXILE_DISPATCH = object()
 
 
 def _resolve_special_linked_exile(host, effect, *, actor, reason):
+    from .rules.relative_exile_protection import FIELD as RELATIVE_EXILE_FIELD, apply_relative_exile
+
+    if RELATIVE_EXILE_FIELD in effect:
+        return apply_relative_exile(host, effect, actor=actor, reason=reason)
     from .rules.replacing_linked_exile import FIELD as REPLACING_EXILE, apply_current_exile
     from .rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, apply_exile as apply_characteristic_exile
 
@@ -521,9 +525,13 @@ def resolve_linked_exile_return(
                 raise GameRuleError("Linked exile target is phased out")
             if spec.same_name_scope is not None:
                 cards = _same_name_exile_cards(host, cards, actor=actor, scope=spec.same_name_scope)
+            from .semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause
+
+            cause = capture_triggered_token_move_cause(host, item, actor)
             moved = (
                 ZoneTransitionOwner(host).move_cards_simultaneously(
                     tuple((card.object_id, "exile") for card in cards), reason=reason,
+                    triggered_movement_cause=cause,
                     replacement_selections=tuple(effect.get("_replacement_selections") or ()),
                 )
                 if cards else ()

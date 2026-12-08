@@ -16,6 +16,7 @@ class MatchArtworkSubject:
     seat: str
     oracle: str
     face: int
+    public: bool = True
 
 
 def public_token_art_keys(session: Any) -> dict[str, str]:
@@ -53,12 +54,15 @@ def projected_token_art_keys(snapshot: dict[str, Any], candidates: dict[str, str
     }
 
 
-def visible_match_artwork_subject(session: Any, reference: str, face: int) -> MatchArtworkSubject | None:
-    """Use a serialized actor read and the table's public presentation policy."""
+def visible_match_artwork_subject(
+    session: Any, reference: str, face: int, viewer_seat: str | None = None,
+) -> MatchArtworkSubject | None:
+    """Resolve an original public card or a card in the authenticated owner's hand."""
     state = session.state
     card = next((item for item in state.cards.values() if item.ref == reference), None)
-    if (card is None or card.zone not in {"battlefield", "command"} or card.face_down or card.phased_out
-            or card.is_token or card.permanent_composition is not None or card.shared_type_doors is not None
+    own_hand = card is not None and viewer_seat == card.owner and card.zone == "hand"
+    if (card is None or (not own_hand and card.zone not in {"battlefield", "command"})
+            or card.face_down or card.phased_out or card.is_token or card.permanent_composition is not None or card.shared_type_doors is not None
             or card.annotations.get("copy_overrides") or card.annotations.get("hidden_after_owner_left")):
         return None
     initial = session.initial_checkpoint.get("state", {}).get("cards", {}).get(card.object_id)
@@ -70,7 +74,7 @@ def visible_match_artwork_subject(session: Any, reference: str, face: int) -> Ma
         return None
     projector = session.projector
     projector.state = state
-    if not projector._card_visible(card, "spectator"):
+    if not own_hand and not projector._card_visible(card, "spectator"):
         return None
     with characteristic_read_frame(session.engine):
         current = projector._effective(card).get("face", 0)
@@ -78,4 +82,4 @@ def visible_match_artwork_subject(session: Any, reference: str, face: int) -> Ma
         current = 0
     if type(current) is not int or current != face:
         return None
-    return MatchArtworkSubject(card.owner, card.oracle_id, face)
+    return MatchArtworkSubject(card.owner, card.oracle_id, face, public=not own_hand)

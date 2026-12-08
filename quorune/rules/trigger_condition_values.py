@@ -80,6 +80,13 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         CAST_CREATURE_SET_COPY_CONDITION, cast_creature_set_copy_condition_value,
     )
     try:
+        from .event_subscriptions import LEGENDARY_LAND_PLAY_FIELD, committed_legendary_land_play
+        from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_FIELD, opponent_monarch_condition_holds
+
+        if field == LEGENDARY_LAND_PLAY_FIELD:
+            return True, committed_legendary_land_play(host, condition, source, context)
+        if field == OPPONENT_MONARCH_UPKEEP_FIELD:
+            return True, opponent_monarch_condition_holds(host, condition, source.controller)
         from .loyalty_permission_programs import LOYALTY_ABSENCE_FIELD, absent_planeswalker_loyalty_value
 
         if field == LOYALTY_ABSENCE_FIELD:
@@ -160,6 +167,10 @@ def _extended_action_condition_actual(host,condition,*,source,context):
 
         if field == PAID_CAST_POWER_FIELD:
             return True, paid_cast_power_actual(host, condition, context, source)
+        from .source_counter_cast_value import SOURCE_THRESHOLD_CAST_FIELD, source_threshold_cast_holds
+
+        if field == SOURCE_THRESHOLD_CAST_FIELD:
+            return True, source_threshold_cast_holds(condition, source, context)
         if field == 'cast_mana_value_matches_source_counter':
             from .source_counter_cast_value import SourceCounterCastValueSpec
             return True,SourceCounterCastValueSpec.from_condition(condition).matches(source,context)

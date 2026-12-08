@@ -55,7 +55,14 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
             self.assertIs(ActivationLimit.TWICE_PER_TURN, ability.activation_limit)
 
         keeps_the_typed_limit()
-        with patch.object(activation_restriction_composition, "TWICE_PER_TURN_RESTRICTION", "unsupported timing."):
+        native = activation_restriction_composition.native
+        match = native.compiled_activation_restriction_suffix
+
+        def omit_twice(text):
+            result = match(text)
+            return None if result is not None and result[0] == "twice" else result
+
+        with patch.object(native, "compiled_activation_restriction_suffix", side_effect=omit_twice):
             with self.assertRaises(AssertionError):
                 keeps_the_typed_limit()
         ability, = parse_activated_abilities(card_name="Test Creature", oracle_text=text)

@@ -272,12 +272,14 @@ class CompoundTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
             return plan
         with patch.object(DestroyPermanentTargetSetHandler,'lower',sequential),self.assertRaises(AssertionError):
             type(self)('test_actual_simultaneous_departure_keeps_the_dying_observer_for_every_creature').test_actual_simultaneous_departure_keeps_the_dying_observer_for_every_creature()
-        import quorune.semantic_runtime.fixed_target_set_handlers as owner
-        project=owner._fixed_target_fields
-        def repeated(effect,context,**options):
-            values=project(effect,context,**options)
-            return (tuple(effect['cards']),*values[1:]) if effect.get('target_roles') else values
-        with patch.object(owner,'_fixed_target_fields',repeated):
+        def repeated(handler, effect, context):
+            plan = original(handler, effect, context)
+            if not effect.get('target_roles') or not plan.intents:
+                return plan
+            intent, = plan.intents
+            return replace(plan, intents=(replace(intent, object_refs=tuple(effect['cards'])),))
+
+        with patch.object(DestroyPermanentTargetSetHandler, 'lower', repeated):
             result=unittest.TestResult()
             type(self)('test_actual_decimate_accepts_one_object_in_two_roles_and_moves_it_once').run(result)
         self.assertFalse(result.wasSuccessful())

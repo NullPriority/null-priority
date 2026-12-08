@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import copy
+from hashlib import sha256
 import unittest
+from unittest.mock import patch
 
+from quorune.replacement import immutable
 from quorune.replacement.operations import ReplacementOperationError
 from quorune.replacement_effects import (
     AffectedObject,
@@ -47,6 +50,100 @@ def effect(
 
 
 class ReplacementImmutabilityTests(unittest.TestCase):
+    def test_frozen_fingerprint_uses_the_exact_native_wire_with_legacy_fallback(self):
+        from quorune.util import stable_json
+
+        if immutable._NATIVE_FROZEN_BYTES is None:
+            self.skipTest("Build the native frozen encoder")
+        raw = {"z": ["Épée\n☂", -0.0], "a": (False, immutable.FrozenMap({"nested": []}))}
+        expected = sha256(stable_json(immutable.thaw_value(immutable.freeze_value(raw))).encode("utf-8")).hexdigest()
+        with patch.object(immutable, "thaw_value", side_effect=AssertionError("Encoded by thawing")):
+            self.assertEqual(expected, immutable_fingerprint(raw))
+
+        calls = []
+
+        class CustomMap(immutable.FrozenMap):
+            def __getitem__(self, key):
+                calls.append(key)
+                return 2**100
+
+        raw = CustomMap({"wide": 1})
+        calls.clear()
+        encoded = stable_json({"wide": 2**100}).encode("utf-8")
+        self.assertEqual(sha256(encoded).hexdigest(), immutable_fingerprint(raw))
+        self.assertEqual(["wide"], calls)
+
+    def test_freeze_preserves_python_iteration_and_invalid_field_paths(self):
+        fields = []
+
+        class Field(str):
+            def __format__(self, spec):
+                fields.append(spec)
+                return "custom"
+
+        class Values(tuple):
+            def __iter__(self):
+                return iter((None, object()))
+
+        with self.assertRaisesRegex(immutable.ImmutableValueError, r"custom\[1\] must contain"):
+            immutable.freeze_value(Values(), field=Field("original"))
+        self.assertEqual(["", ""], fields)
+
+        with self.assertRaises(immutable.ImmutableValueError) as error:
+            immutable.freeze_value({"\ud800": [float("inf")]})
+        self.assertEqual("mapping.\ud800[0] must contain only canonical JSON values", str(error.exception))
+
+    def test_exact_json_shape_keeps_depth_and_coercion_boundaries(self):
+        from quorune.util import is_exact_json_value
+
+        self.assertTrue(is_exact_json_value({"a": [False, None, float("inf")]}, depth=2))
+        self.assertFalse(is_exact_json_value({"a": []}, depth=1))
+        self.assertTrue(is_exact_json_value({"a": None}, depth=1))
+        self.assertTrue(is_exact_json_value([[]], depth=2**120))
+        self.assertFalse(is_exact_json_value({"a": ("tuple",)}))
+        self.assertFalse(is_exact_json_value({1: "key"}))
+
+    def test_thaw_preserves_order_and_returns_independent_nested_values(self):
+        shared = immutable.FrozenMap({"z": ["unchanged"], "a": None})
+        frozen = immutable.FrozenMap({"right": shared, "left": shared})
+        expected = {"left": {"a": None, "z": ["unchanged"]}, "right": {"a": None, "z": ["unchanged"]}}
+
+        result = immutable.thaw_value(frozen)
+        self.assertEqual(expected, result)
+        self.assertEqual(["left", "right"], list(result))
+        self.assertEqual(["a", "z"], list(result["left"]))
+        result["left"]["z"].append("new")
+        self.assertEqual(["unchanged"], result["right"]["z"])
+        self.assertEqual(expected, immutable.thaw_value(frozen))
+
+    def test_thaw_preserves_subclass_iteration_and_deep_fallback(self):
+        class CustomMap(immutable.FrozenMap):
+            def __getitem__(self, key):
+                return "overridden"
+
+        class CustomTuple(tuple):
+            def __iter__(self):
+                return iter(("custom",))
+
+        mixed = (CustomMap({"value": 1}), CustomTuple(("original",)))
+        self.assertEqual([{"value": "overridden"}, ["custom"]], immutable.thaw_value(mixed))
+        depth = 260
+        nested = "leaf"
+        for _ in range(depth):
+            nested = (nested,)
+        thawed = immutable.thaw_value(nested)
+        for _ in range(depth):
+            self.assertIs(type(thawed), list)
+            thawed, = thawed
+        self.assertEqual("leaf", thawed)
+
+        class CyclicMap(immutable.FrozenMap):
+            def items(self):
+                return (("self", self),)
+
+        with self.assertRaises(RecursionError):
+            immutable.thaw_value(CyclicMap())
+
     def test_token_multiplier_operation_rejects_wrong_event_without_mutation(self):
         operation = MultiplyTokenCreation(
             factor=2,

@@ -273,11 +273,10 @@ def opponent_draw_reward(item):
 
 
 def _distinct_draw_receipt(item, observer):
-    if (
-        item.ref != observer.stack_ref or item.controller != observer.controller
-        or item.kind != "spell" or item.context.get("currently_resolving") is not True
-    ):
-        raise DrawError("The opponent draw receipt does not match its resolving spell")
+    from ..native_rules import native
+
+    if not native.distinct_draw_matches_resolving_item(item, observer):
+        raise DrawError("The observed draw receipt does not match its resolving instruction")
     try:
         return DistinctOpponentDrawReceipt.from_dict(item.context.get(DISTINCT_DRAW_RECEIPT), observer)
     except ValueError as exc:
@@ -310,6 +309,43 @@ def prepare_distinct_draw_followup(host, item, effect, instruction_pointer):
     if receipt.drawers:
         return {"op": "draw", "player": item.controller, "count": len(receipt.drawers), "private": True}
     return None
+
+
+def prepare_selected_draw_life_resolution(host, item, effect):
+    from ..native_rules import native
+    from ..rules.event_optional_draw_shapes import (
+        EVENT_OPTIONAL_DRAW_FIELD, TABLE_DRAW_LIFE_VERSION,
+        table_draw_life_runtime_dependencies,
+    )
+    from ..rules.public_life_gain_scopes import PUBLIC_LIFE_GAIN_FIELD, SELECTED_PUBLIC_LIFE_GAIN_VERSION
+    from ..target_cardinality import ordered_selected_players
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not native.selected_draw_item_is_resolving_activation(item)
+            or not table_draw_life_runtime_dependencies(program)):
+        raise DrawError("Selected draw life requires the registered source's resolving activation")
+    amount = native.validate_selected_draw_life_offer(program.effects[0], False)
+    if effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TABLE_DRAW_LIFE_VERSION:
+        return native.selected_draw_offer_binding(effect, item.controller, amount)
+    phase = native.selected_draw_life_phase(effect, amount)
+    observer = CountDistinctOpponentDraw(item.ref, item.controller, selected=True)
+    if phase == "draw":
+        if DISTINCT_DRAW_RECEIPT in item.context:
+            raise DrawError("The selected draw result was already started")
+        players = ordered_selected_players(effect["players"], host.apnap_order())
+        if not players:
+            return None
+        item.context[DISTINCT_DRAW_RECEIPT] = DistinctOpponentDrawReceipt(observer, tuple(sorted(players))).to_dict()
+        return {"op": "draw_each_player", "players": players, "count": 1, "private": True,
+                DISTINCT_DRAW_OBSERVER: observer.to_dict()}
+    receipt = _distinct_draw_receipt(item, observer)
+    del item.context[DISTINCT_DRAW_RECEIPT]
+    players = tuple(native.actual_drawers_in_apnap(host.apnap_order(), set(receipt.drawers)))
+    if not players:
+        return None
+    return {"op": "life", "players": players, "delta": amount,
+            PUBLIC_LIFE_GAIN_FIELD: SELECTED_PUBLIC_LIFE_GAIN_VERSION}
 
 
 def record_distinct_opponent_draw(state, observer, drawer):

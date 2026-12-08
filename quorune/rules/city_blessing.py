@@ -23,14 +23,16 @@ def award_citys_blessing(host,player,*,reason) -> bool:
 
 def synchronize_citys_blessing(host,*,reason='public state changed') -> bool:
     """Acquire from current trusted static components before trigger facts/SBAs."""
+    from .enduring_story import synchronize_enduring_story
+    story_changed=synchronize_enduring_story(host,reason=reason)
     semantics=getattr(host,'semantics',None)
-    if semantics is None or not callable(getattr(host,'_effective_ability_fragments',None)):return False
+    if semantics is None or not callable(getattr(host,'_effective_ability_fragments',None)):return story_changed
     programs={p.key:p for p in semantics.programs() if p.active_zone=='battlefield'
         and any(d.get('handler_id')==ASCEND_STATIC_HANDLER for d in p.handlers)}
-    if not programs:return False
+    if not programs:return story_changed
     candidates={seat for seat in host.active_seats if not player_has_citys_blessing(host.state.players[seat])
         and controlled_permanent_count(host.state,seat)>=10}
-    if not candidates:return False
+    if not candidates:return story_changed
     oracle_ids={p.oracle_id for p in programs.values()}
     holders=set()
     for card in host._semantic_event_sources(zones={'battlefield'}):
@@ -43,4 +45,4 @@ def synchronize_citys_blessing(host,*,reason='public state changed') -> bool:
     changed=False
     for seat in host.state.turn_order:
         if seat in holders:changed=award_citys_blessing(host,seat,reason=reason) or changed
-    return changed
+    return changed or story_changed

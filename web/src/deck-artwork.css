@@ -90,6 +90,12 @@
   justify-self: center;
 }
 
+.deck-overart-image {
+  display: block;
+  inline-size: min(100%, 22rem);
+  block-size: auto;
+}
+
 @media (min-width: 750px) {
   .deck-artwork-review[data-preview="true"] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
@@ -186,3 +192,71 @@
   object-fit: contain;
   margin-block-start: .45rem;
 }
+.artwork-storage {
+  padding: .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.artwork-storage > summary { cursor: pointer; font-weight: 700; }
+.artwork-storage > small { display: block; color: var(--muted); margin-block: .35rem; }
+.artwork-storage-list { list-style: none; margin: .6rem 0; padding: 0; max-height: 20rem; overflow: auto; }
+.artwork-storage-list li { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; padding: .3rem 0; border-top: 1px solid var(--line); }
+.artwork-storage-list label { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; flex: 1 1 12rem; }
+.artwork-storage-list label input { width: auto; }
+.deck-artwork-studio { margin-block-start: 1rem; }
+.deck-artwork-studio h3 { font-size: clamp(1.05rem, 2vw, 1.3rem); }
+.artwork-studio-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; width: 100%; max-width: 46rem; gap: clamp(.45rem, 2vw, 1.1rem); }
+.artwork-studio-comparison > div { min-width: 0; display: grid; gap: .45rem; }
+.artwork-studio-comparison > div > strong { color: var(--muted); font-size: .8rem; }
+.artwork-studio-original { display: block; width: 100%; aspect-ratio: 63 / 88; object-fit: contain; border-radius: .45rem; background: var(--surface); }
+.artwork-studio-original-unavailable { display: grid; place-items: center; padding: .5rem; text-align: center; color: var(--muted); border: 1px solid var(--line); }
+.artwork-layer-proofs { padding: .65rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.artwork-layer-proofs > summary { cursor: pointer; font-weight: 700; }
+.artwork-layer-proofs label { max-width: 24rem; margin-top: .65rem; }
+.artwork-layer-proofs figure { width: min(100%, 18rem); margin: .7rem 0 0; }
+.artwork-layer-proofs img { display: block; width: 100%; border-radius: .28rem; background: repeating-conic-gradient(#373e43 0% 25%, #20252a 0% 50%) 0 0 / 1.2rem 1.2rem; }
+.deck-artwork-review:has(.artwork-studio-comparison) { grid-template-columns: minmax(0, 1fr); }
+.deck-artwork-review .deck-artwork-preview:has(.artwork-studio-comparison) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 42rem);
+  justify-self: start;
+}
+.artwork-studio-comparison { scroll-margin-block-start: 1.5rem; }
+.artwork-draft-adjustments { width: min(100%, 42rem); display: grid; gap: .65rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .8rem; background: var(--surface-raised); }
+.artwork-draft-adjustments .quiet-button { text-transform: none; letter-spacing: normal; padding: .4rem .55rem; }
+.artwork-draft-adjustments small { color: var(--muted); }
+.artwork-draft-compare-actions [aria-pressed="true"] { background: var(--surface-soft); color: var(--accent); border-color: var(--accent); }
+.artwork-foreground-placement { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .65rem; }
+.artwork-foreground-placement label { min-width: 0; }
+.artwork-foreground-placement output { text-transform: none; color: var(--muted); }
+.artwork-edge-inspector { width: 100%; max-width: 42rem; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .65rem; }
+.artwork-edge-inspector > summary { cursor: pointer; font-weight: 700; }
+.artwork-edge-inspector label { margin-block: .65rem; }
+.artwork-edge-image { position: relative; overflow: hidden; background: var(--surface-raised); border-radius: .3rem; width: 100%; }
+.artwork-edge-image img { position: absolute; max-width: none; display: block; object-fit: fill; }
+.artwork-studio-heading, .artwork-library-heading, .artwork-gallery-heading {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .45rem .8rem;
+}
+.artwork-studio-heading span, .artwork-library-heading > span { color: var(--muted); font-size: .82rem; }
+.artwork-source-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+.artwork-upload-source { width: min(100%, 18rem); }
+.artwork-upload-source input { padding: .45rem; }
+.artwork-empty-comparison { margin-block: .2rem .75rem; }
+.artwork-empty-comparison .artwork-studio-original-unavailable { border-style: dashed; background: #0d1511; }
+.studio-primary-actions { padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.studio-primary-actions > span { color: var(--muted); }
+.artwork-recipe-shelf { display: grid; gap: .6rem; }
+.artwork-recipe-shelf details { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .6rem .7rem; }
+.artwork-recipe-shelf details > summary { cursor: pointer; font-weight: 700; margin-block: .15rem; }
+.artwork-recipe-shelf details[open] > summary { margin-block-end: .6rem; }
+.artwork-recipe-shelf details > label + .deck-artwork-actions,
+.artwork-recipe-shelf details > label + button { margin-top: .55rem; }
+.artwork-recipe-fields, .artwork-recipe-save { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
+.artwork-recipe-save > label, .artwork-recipe-fields > label { flex: 1 1 12rem; }
+.artwork-breakdown-pieces { display: grid; gap: .45rem; margin-block: .6rem; }
+.artwork-breakdown-pieces label { align-items: start; }
+.artwork-breakdown-pieces label span span { display: block; color: var(--muted); line-height: 1.32; }
+.artwork-breakdown-pieces small { color: var(--muted); font-size: .75rem; font-weight: normal; }
+
+.deck-artwork-canonical-rules { white-space: pre-wrap; }

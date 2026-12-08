@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Mapping, Protocol, Sequence
 
 from .affected_permanents import AffectedPermanentSetSpec, select_affected_permanents
+from .native_rules import native
 from .counter_names import ALL_COUNTER_AMOUNTS, EXISTING_COUNTER_AMOUNT, normalized_counter_name, is_existing_counter_amount
 from .counter_placement import CounterPlacementError, CounterPlacementHost, CounterPlacementRequest, place_counters, place_counters_on_refs
 from .counter_placement_sets import CounterPlacementSetError, resolve_counter_placement_set, CounterPlacementSetHost
@@ -81,15 +82,17 @@ def resolve_effect_counters_on_refs(host: CounterDoublingHost, *, actor, object_
 
 def resolve_effect_counter_set(host: CounterPlacementSetHost, *, actor, spec: AffectedPermanentSetSpec,
     counter_name, amount, reason, source_ref=None, replacement_selections=(), paired_loyalty_source=None,
-    source_and_subtype_identity=None, declared_attack_members=None):
-    if type(amount) is int:
+    source_and_subtype_identity=None, declared_attack_members=None, paired_loyalty_includes_source=False):
+    try:
+        named = native.named_counter_set_route(amount, paired_loyalty_source is not None or paired_loyalty_includes_source
+            or source_and_subtype_identity is not None or declared_attack_members is not None)
+    except ValueError as exc:
+        raise CounterPlacementSetError(str(exc)) from exc
+    if not named:
         return resolve_counter_placement_set(host, actor=actor, spec=spec, counter_name=counter_name,
             amount=amount, reason=reason, source_ref=source_ref, replacement_selections=replacement_selections,
             paired_loyalty_source=paired_loyalty_source, source_and_subtype_identity=source_and_subtype_identity,
-            declared_attack_members=declared_attack_members)
-    if (amount != EXISTING_COUNTER_AMOUNT or paired_loyalty_source is not None
-            or source_and_subtype_identity is not None or declared_attack_members is not None):
-        raise CounterPlacementSetError("Unsupported counter-set amount")
+            declared_attack_members=declared_attack_members, paired_loyalty_includes_source=paired_loyalty_includes_source)
     if spec.exclude_source and source_ref is None:
         raise CounterPlacementSetError("Source-excluding counter sets require a source")
     try:

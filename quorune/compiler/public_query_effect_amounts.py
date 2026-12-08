@@ -838,6 +838,12 @@ def public_query_amount_shape_context(
     from ..mana_spent_amounts import mana_color_amount_dependencies
     from ..cast_event_amounts import cast_mana_value_amount_dependencies
     from ..fixed_token_production import SEQUENTIAL_INVESTIGATE_OPERATION, sequential_investigate_count
+    from ..rules.amass_capability_shapes import CAST_AMASS_FIELD, fixed_amass_node_capabilities
+
+    if any(CAST_AMASS_FIELD in effect for effect in effects):
+        if not fixed_amass_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics):
+            return None
+        return tuple(effects), set(mechanics)
     try:
         for effect in effects:
             if effect.get("op") == SEQUENTIAL_INVESTIGATE_OPERATION:

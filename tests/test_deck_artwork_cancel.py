@@ -1,26 +1,37 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import io
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import socket
 import struct
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Barrier, Event
+from time import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 import zlib
+from zipfile import ZipFile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
 
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
 from quorune.deck import DeckEntry
+from quorune.card_printing import CardPrinting
 from scripts.build_test_database import build_fixture_database
-from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkStore
+from server.artwork_studio_layers import (
+    _composite, _image_layer, _reveal_source, _respect_glass_panel, _rigid_highlight, apply_registered_lettering,
+)
+from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkPresentation, ArtworkStore
 from server.deck_artwork_batch import BatchFace, DeckArtworkBatches, suggested_commander_title
 from server.deck_artwork_routes import register_deck_artwork_routes
+from server.deck_artwork_queue import ArtworkRenderQueue
 from server.openai_artwork_provider import _https_image_transport
 from server.store import ServerStore
 
@@ -66,6 +77,843 @@ class _CooperativeImages:
 class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_generate_all_skips_matching_applied_art_and_reuses_a_pending_review(self):
+        from server.artwork_recipe_library import ArtworkRecipeLibrary, RecipeAssignmentRequest
+
+        store = ArtworkStore(self.root / "recipes.sqlite3")
+        library = ArtworkRecipeLibrary(store)
+        deck = ArtworkDeck("owner", "deck", "d" * 64)
+        recipe = "Template recipe:\nEngraved brass"
+        digest = "a" * 64
+        presentation = ArtworkPresentation("full_card", digest, None)
+
+        def generate(oracle, brief, png, reference=None):
+            candidate, attempt, *_ = store.begin_generation(deck, oracle, 0, "", art_direction=brief,
+                                                            presentation=presentation, source_printing=reference)
+            store.finish_generation(deck, candidate, attempt, png)
+            return candidate
+
+        current = generate("commander", recipe, _GENERATED)
+        other = generate("different", "Other recipe", _RETAINED)
+        ready = generate("new-draft", recipe, _RETAINED)
+        for candidate in (current, other):
+            asset = store.image(deck, candidate).asset
+            store.review(deck, candidate, True, presentation_review=(asset, digest, None))
+        store.select_revision(deck, store.create_revision(deck, "Installed art", [current, other]))
+        # The selected asset retains its provenance even after its original draft is removed.
+        store.remove(deck, current)
+        faces = [("commander", 0), ("different", 0), ("new-draft", 0), ("different-printing", 0), ("pinned", 0)]
+        reference = {"set_code": "m20", "collector_number": "280"}
+        printing = CardPrinting.from_dict(reference)
+        pinned = generate("pinned", recipe, _RETAINED, reference)
+        generate("different-printing", recipe, _RETAINED)
+        run, lease = library.queue(deck, "all", faces, selected_recipe=recipe, source_printings={
+            ("different", 0): printing, ("different-printing", 0): printing, ("pinned", 0): printing,
+        })
+        self.assertEqual({"skipped": 1, "ready": 2, "waiting": 2}, library.queue_status(deck)["counts"])
+        projected = library.queue_status(deck)["faces"]
+        self.assertEqual(ready, projected[2]["candidate"])
+        self.assertIsNone(projected[3]["candidate"])
+        self.assertEqual(pinned, projected[4]["candidate"])
+        self.assertEqual((recipe, "different", 0), library.next_face(deck, run, lease))
+        library.release(run, lease)
+        library.assign(deck, RecipeAssignmentRequest(deck_revision=deck.digest, scope="all", name="Brass", brief=recipe))
+        resumed, second_lease = library.queue(deck, "all", faces)
+        self.assertEqual(run, resumed)
+        self.assertEqual(printing, library.source_printing(resumed, "different", 0))
+        library.release(resumed, second_lease)
+        generate("commander", "A newer draft with a different recipe", _RETAINED)
+        _, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
+                                  source_printings={("commander", 0): printing})
+        self.assertIsNone(needed)
+        self.assertEqual({"skipped": 1}, library.queue_status(deck)["counts"])
+        self.assertFalse(library.queue_status(deck)["active"])
+
+    def test_apply_all_keeps_manual_reviews_and_selects_a_single_private_revision(self):
+        from server.deck_artwork_media import portrait_face_digest
+        from quorune.carddb import PrintedCardFace
+
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artwork apply all fixture")
+        _, stranger = store.create_guest("Unrelated artwork guest")
+        names = ("Forest", "Mountain", "Valakut Awakening // Valakut Stoneforge", "Swamp")
+        deck = DeckDefinition("Batch approval", [DeckEntry(name) for name in names], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3")
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        endpoint = f"/api/v1/me/decks/{saved['id']}/artwork"
+
+        def draft(card, warning=False):
+            fields = client.get(f"{endpoint}/faces/{card.oracle_id}/0", headers=auth).json()["card"]
+            face = PrintedCardFace.from_view(fields)
+            digest = portrait_face_digest(card.oracle_id, face)
+            candidate, attempt, *_ = artwork.begin_generation(
+                key, card.oracle_id, 0, "", presentation=ArtworkPresentation("full_card", digest, None),
+                art_direction="Blue geometric fixture",
+            )
+            artwork.finish_generation(key, candidate, attempt, _GENERATED, text_check_warning=warning)
+            return card.oracle_id, candidate, attempt
+
+        ordinary = draft(catalog.lookup("Forest", fuzzy=False))
+        warned = draft(catalog.lookup("Mountain", fuzzy=False), warning=True)
+        manual = draft(catalog.lookup("Valakut Awakening // Valakut Stoneforge", fuzzy=False))
+        existing = draft(catalog.lookup("Swamp", fuzzy=False))
+        original_image = artwork.image(key, existing[1])
+        artwork.review(key, existing[1], True, presentation_review=(original_image.asset, original_image.presentation.face_digest, None))
+        prior = artwork.create_revision(key, "Original selection", [existing[1]])
+        artwork.select_revision(key, prior)
+        body = {"deck_revision": key.digest, "source": prior,
+                "candidates": [{"candidate": item[1], "attempt": item[2]} for item in (ordinary, warned, manual)]}
+        path = endpoint + "/selection/ready-drafts"
+        self.assertEqual(404, client.put(path, headers={"Authorization": f"Bearer {stranger}"}, json=body).status_code)
+        outdated = {**body, "candidates": [{**body["candidates"][0], "attempt": ordinary[2] + 1}]}
+        self.assertEqual(409, client.put(path, headers=auth, json=outdated).status_code)
+        self.assertEqual(prior, artwork.read(key)["selected_revision"])
+
+        result = client.put(path, headers=auth, json=body)
+        self.assertEqual(200, result.status_code, result.text)
+        payload = result.json()
+        self.assertEqual([{"candidate": ordinary[1], "oracle": ordinary[0], "face": 0}], payload["applied"])
+        self.assertEqual(2, payload["manual_review"])
+        workspace = client.get(endpoint, headers=auth).json()
+        self.assertEqual(payload["revision"], workspace["selected_revision"])
+        self.assertIsNone(workspace["publication"]["shared_revision"])
+        selected = next(row for row in workspace["revisions"] if row["id"] == payload["revision"])
+        self.assertEqual({ordinary[0], existing[0]}, {row["oracle"] for row in selected["faces"]})
+        self.assertEqual({ordinary[1], existing[1]}, {row["id"] for row in workspace["candidates"] if row["approved"]})
+        self.assertEqual(409, client.put(path, headers=auth, json=body).status_code)
+        unchanged = next(row for row in selected["faces"] if row["oracle"] == existing[0])
+        override = {**body, "source": payload["revision"], "candidates": body["candidates"][1:],
+                    "override_manual_review": True}
+        applied = client.put(path, headers=auth, json=override)
+        self.assertEqual(200, applied.status_code, applied.text)
+        self.assertEqual(2, applied.json()["overridden_review"])
+        self.assertEqual(0, applied.json()["manual_review"])
+        current = client.get(endpoint, headers=auth).json()
+        revision = next(row for row in current["revisions"] if row["id"] == current["selected_revision"])
+        images = {row["oracle"]: row["image_key"] for row in revision["faces"]}
+        self.assertEqual(unchanged["image_key"], images[existing[0]])
+        self.assertEqual({ordinary[0], warned[0], manual[0], existing[0]}, set(images))
+        warning = next(row for row in current["candidates"] if row["id"] == warned[1])
+        self.assertTrue(warning["text_check_warning"])
+        self.assertIsNone(current["publication"]["shared_revision"])
+
+    def test_deck_recipe_uses_all_configured_render_workers(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Recipe concurrency fixture")
+        deck = DeckDefinition("Concurrent recipe", [DeckEntry(name) for name in ("Forest", "Mountain", "Swamp")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        original = self.root / "original.png"
+        original.write_bytes(_RETAINED)
+        simultaneous = Barrier(3, timeout=10)
+
+        def edit_full_card(**_):
+            simultaneous.wait()
+            return _GENERATED
+
+        provider = SimpleNamespace(generate_full_card=Mock(), edit_full_card=Mock(side_effect=edit_full_card))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = SimpleNamespace(get=AsyncMock(return_value=(original, "image/png")))
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider, render_workers=3)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        route = f"/api/v1/me/decks/{saved['id']}/artwork/recipes/queue"
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            created = client.post(route, headers=auth, json={
+                "deck_revision": key.digest, "scope": "all", "selected_recipe": "Blue geometric test fixture",
+            })
+        self.assertEqual(202, created.status_code, created.text)
+        self.assertEqual(3, provider.edit_full_card.call_count)
+        run = client.get(route, headers=auth).json()["run"]
+        self.assertEqual({"ready": 3}, run["counts"])
+        self.assertFalse(run["active"])
+
+    def test_six_renders_keep_fifo_order_across_queue_heartbeats(self):
+        store = ArtworkStore(self.root / "queue.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "digest")
+        attempts = [store.begin_generation(deck, "card", 0, "", art_direction="ink", queued=True)[:2]
+                    for _ in range(6)]
+
+        async def exercise():
+            queue = ArtworkRenderQueue(store)
+            starts = [asyncio.Event() for _ in attempts]
+            releases = [asyncio.Event() for _ in attempts]
+            order = []
+
+            async def render(index):
+                order.append(index)
+                self.assertEqual("rendering", store.generation_status(deck, attempts[index][0])["queue_state"])
+                starts[index].set()
+                await releases[index].wait()
+                store.finish_generation(deck, *attempts[index], _GENERATED)
+
+            async def run(index):
+                await queue.run(deck, *attempts[index], lambda: render(index))
+
+            tasks = [asyncio.create_task(run(index)) for index in range(5)]
+            try:
+                await asyncio.wait_for(asyncio.gather(starts[0].wait(), starts[1].wait()), 5)
+                await asyncio.sleep(0.08)
+                tasks.append(asyncio.create_task(run(5)))
+                await asyncio.sleep(0.025)
+                self.assertEqual({0, 1}, set(order))
+                for candidate, _ in attempts[2:]:
+                    status = store.generation_status(deck, candidate)
+                    self.assertEqual("queued", status["queue_state"])
+                    self.assertIn("queued_at", status)
+                    self.assertNotIn("started_at", status)
+                for first in range(4):
+                    releases[first].set()
+                    await asyncio.wait_for(starts[first + 2].wait(), 5)
+                    self.assertEqual(list(range(2, first + 3)), order[2:])
+            finally:
+                for signal in releases:
+                    signal.set()
+                await asyncio.wait_for(asyncio.gather(*tasks), 5)
+
+        with patch("server.deck_artwork_queue._HEARTBEAT_SECONDS", 0.015):
+            asyncio.run(exercise())
+        self.assertTrue(all(store.generation_status(deck, candidate)["status"] == "ready" for candidate, _ in attempts))
+        interrupted, attempt, *_ = store.begin_generation(deck, "card", 0, "", art_direction="ink", queued=True)
+        with patch("server.deck_artwork.time", return_value=time() + 100):
+            self.assertFalse(store.claim_render(deck, interrupted, attempt, start=False))
+            self.assertEqual("generation_interrupted", store.generation_status(deck, interrupted)["failure"])
+
+    def test_recipe_library_reuses_private_ingredients_and_resumes_a_scoped_queue(self):
+        from server.artwork_recipe_library import (
+            ArtworkRecipeLibrary, IngredientRequest, RecipeAssignmentRequest, SavedRecipeRequest, recipe_matches,
+        )
+        store = ArtworkStore(self.root / "recipe-library.sqlite3")
+        library = ArtworkRecipeLibrary(store)
+        source = ArtworkDeck("owner", "deck", "a" * 64)
+        another = ArtworkDeck("owner", "other", "b" * 64)
+        foreign = ArtworkDeck("another-owner", "deck", "a" * 64)
+        ingredient = library.ingredient(source, IngredientRequest(
+            name="Dark silk", category="surface", direction="Show a narrow rim on the fabric.",
+        ))
+        brief = f"Template recipe:\nSurface [user-{ingredient}]: Show a narrow rim on the fabric."
+        library.recipe(source, SavedRecipeRequest(name="Nocturne", brief=brief))
+        library.assign(source, RecipeAssignmentRequest(name="Nocturne", brief=brief,
+                                                       deck_revision=source.digest, scope="creatures"))
+        self.assertEqual("Dark silk", library.read(another)["ingredients"][0]["name"])
+        self.assertEqual(brief, library.read(another)["recipes"][0]["brief"])
+        self.assertEqual([], library.read(another)["assignments"])
+        self.assertEqual({"ingredients": [], "recipes": [], "assignments": []}, library.read(foreign))
+        self.assertTrue(recipe_matches("creatures", "Legendary Creature — Human Soldier"))
+        self.assertFalse(recipe_matches("creatures", "Basic Land — Island"))
+        self.assertTrue(recipe_matches("lands", "Basic Land — Island"))
+        owners = [("card-a", 0), ("card-b", 0)]
+        run, lease = library.queue(source, "creatures", owners)
+        self.assertEqual((brief, "card-a", 0), library.next_face(source, run, lease))
+        library.settle_face(run, lease, "card-a", 0, "candidate-a", True)
+        library.stop(source)
+        self.assertIsNone(library.next_face(source, run, lease))
+        library.release(run, lease)
+        self.assertEqual({"ready": 1, "waiting": 1}, library.queue_status(source)["counts"])
+        resumed, next_lease = library.queue(source, "creatures", owners)
+        self.assertEqual(run, resumed)
+        self.assertEqual((brief, "card-b", 0), library.next_face(source, resumed, next_lease))
+        self.assertIsNone(library.queue_status(foreign))
+
+    def test_integrated_lettering_can_generate_and_import_without_ocr_but_requires_manual_approval(self):
+        from quorune.carddb import PrintedCardFace
+        from server.deck_artwork_media import portrait_rules_symbols
+
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Inscribed art reviewer")
+        definition = DeckDefinition("Inscription proof", [DeckEntry.from_dict({"name": "Forest"})], [])
+        saved = store.save_library_deck(owner["guest_id"], definition, fingerprint=deck_list_fingerprint(definition), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], definition)
+        queue = io.BytesIO()
+        Image.new("RGB", (63, 88), "#35543f").save(queue, format="PNG")
+        png = queue.getvalue()
+
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        provider = SimpleNamespace(generate_full_card=Mock(return_value=png))
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        base = f"/api/v1/me/decks/{saved['id']}/artwork"
+        forest = catalog.lookup("Forest", fuzzy=False)
+        card = {"deck_revision": key.digest, "oracle": forest.oracle_id, "face": 0, "kind": "full_card"}
+        theme = "Template recipe:\nLettering [inscribed-gate-hymn-lettering]: Integrate lettering into the scene."
+        self.assertEqual(409, client.post(base + "/candidates/generate", json=card, headers=auth).status_code)
+        with patch("server.deck_artwork_routes.portrait_text_matches", side_effect=AssertionError("OCR must not be invoked")):
+            generated = client.post(base + "/candidates/generate", json={**card, "art_direction": theme}, headers=auth)
+            self.assertEqual(202, generated.status_code, generated.text)
+            self.assertIn("directly to quiet surfaces", provider.generate_full_card.call_args.kwargs["prompt"])
+            imported = client.post(base + "/candidates/import", json={
+                **card, "art_direction": theme, "png": base64.b64encode(png).decode(),
+            }, headers=auth)
+            self.assertEqual(201, imported.status_code, imported.text)
+            self.assertEqual(422, client.post(base + "/candidates/import", json={
+                **card, "art_direction": theme, "png": base64.b64encode(_GENERATED).decode(),
+            }, headers=auth).status_code)
+        forest_face = PrintedCardFace.from_view(forest.presentation_face(0))
+        for candidate in (generated.json()["candidate"], imported.json()["candidate"]):
+            self.assertEqual("ready", artwork.generation_status(key, candidate)["status"])
+            proof = client.get(base + f"/candidates/{candidate}/image", headers=auth).json()
+            self.assertTrue(proof["card"]["manual_text_review"])
+            review = {
+                "deck_revision": key.digest, "approved": True, "image_sha256": proof["image_sha256"],
+                "legibility_confirmed": True, "glyphs_confirmed": True, "mana_symbols": "",
+                "rules_symbols": portrait_rules_symbols(forest_face),
+            }
+            path = base + f"/candidates/{candidate}/review"
+            self.assertEqual(409, client.put(path, json=review, headers=auth).status_code)
+            self.assertEqual(409, client.put(path, json={
+                **review, "image_sha256": "0" * 64, "accept_text_check_warning": True,
+            }, headers=auth).status_code)
+            accepted = client.put(path, json={**review, "accept_text_check_warning": True}, headers=auth)
+            self.assertEqual(200, accepted.status_code, accepted.text)
+
+    def test_narrow_generated_art_is_recomposed_once_and_submission_is_idempotent(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Portrait correction artist")
+        definition = DeckDefinition("Portrait correction", [DeckEntry.from_dict({"name": "Forest"})], [])
+        saved = store.save_library_deck(owner["guest_id"], definition, fingerprint=deck_list_fingerprint(definition), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], definition)
+
+        def png(size):
+            buffer = io.BytesIO()
+            Image.new("RGB", size, "#304337").save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        raw = png((873, 1801))
+        provider = SimpleNamespace(generate_full_card=Mock(return_value=raw),
+                                   edit_full_card=Mock(return_value=png((630, 880))))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        base = f"/api/v1/me/decks/{saved['id']}/artwork"
+        oracle = catalog.lookup("Forest", fuzzy=False).oracle_id
+        identifier = "d" * 32
+        body = {"deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card",
+                "submission_id": identifier,
+                "art_direction": "Template recipe:\nLettering [inscribed-gate-hymn-lettering]: Texture."}
+        response = client.post(base + "/candidates/generate", json=body, headers=auth)
+        self.assertEqual(202, response.status_code, response.text)
+        self.assertEqual(identifier, response.json()["candidate"])
+        self.assertEqual("ready", artwork.generation_status(key, identifier)["status"])
+        with Image.open(io.BytesIO(artwork.image(key, identifier).png)) as corrected:
+            self.assertEqual((1512, 2112), corrected.size)
+        provider.generate_full_card.assert_called_once()
+        provider.edit_full_card.assert_called_once()
+        self.assertIn("wrong canvas", provider.edit_full_card.call_args.kwargs["prompt"])
+        self.assertEqual(raw, provider.edit_full_card.call_args.kwargs["image"])
+        duplicate = client.post(base + "/candidates/generate", json=body, headers=auth)
+        self.assertEqual(202, duplicate.status_code, duplicate.text)
+        self.assertEqual("ready", duplicate.json()["status"])
+        self.assertEqual(1, provider.generate_full_card.call_count)
+
+    def test_pending_render_limit_is_shared_by_an_owner_across_decks(self):
+        store = ArtworkStore(self.root / "art.sqlite3")
+        first = ArtworkDeck("owner", "first", "revision")
+        second = ArtworkDeck("owner", "second", "revision")
+        for _ in range(5):
+            store.begin_generation(first, "forest", 0, "", art_direction="ink", pending_limit=5)
+        with self.assertRaisesRegex(ArtworkConflict, "5 pending"):
+            store.begin_generation(second, "forest", 0, "", art_direction="ink", pending_limit=5)
+        store.begin_generation(second, "forest", 0, "", art_direction="ink", pending_limit=None)
+
+    def test_complete_card_printing_reference_is_pinned_and_reused_on_retry(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Original printing artist")
+        deck = DeckDefinition("Printing reference", [DeckEntry.from_dict({
+            "name": "Forest", "printing": {"set_code": "m21", "collector_number": "274"},
+        })], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        original = self.root / "original.png"
+        original.write_bytes(_RETAINED)
+        cache = SimpleNamespace(get=AsyncMock(return_value=(original, "image/png")))
+        provider = SimpleNamespace(generate_full_card=Mock(), edit_full_card=Mock(return_value=_GENERATED))
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = cache
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            art = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        art.theme(key, "Complete card style: Ink and geometric frame.")
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        route = f"/api/v1/me/decks/{saved['id']}/artwork"
+        oracle = catalog.lookup("Forest", fuzzy=False).oracle_id
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            response = client.post(route + "/candidates/generate", headers=auth, json={
+                "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card", "use_original_printing": True,
+            })
+            self.assertEqual(202, response.status_code, response.text)
+            candidate = response.json()["candidate"]
+            self.assertEqual((True, _RETAINED), art.printing_reference(key, candidate))
+            self.assertEqual(_GENERATED, art.image(key, candidate).png)
+            self.assertEqual(_RETAINED, provider.edit_full_card.call_args.kwargs["image"])
+            self.assertIn("Title: Forest", provider.edit_full_card.call_args.kwargs["prompt"])
+            self.assertIn("Ink and geometric frame", provider.edit_full_card.call_args.kwargs["prompt"])
+            cache.get.assert_awaited_once_with(oracle, face=0, size="png", printing=deck.entries[0].printing)
+            original.write_bytes(_GENERATED)
+            retry = client.post(route + f"/candidates/{candidate}/retry", headers=auth, json={"deck_revision": key.digest})
+            self.assertEqual(202, retry.status_code, retry.text)
+            self.assertEqual(_RETAINED, provider.edit_full_card.call_args.kwargs["image"])
+            self.assertEqual(2, provider.edit_full_card.call_count)
+            self.assertEqual(1, cache.get.await_count)
+            provider.generate_full_card.assert_not_called()
+
+            base = {"set_code": "m20", "collector_number": "280", "language": "en"}
+            response = client.post(route + "/candidates/generate", headers=auth, json={
+                "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card", "source_printing": base,
+            })
+            self.assertEqual(202, response.status_code, response.text)
+            self.assertEqual("queued", response.json()["queue_state"])
+            cache.get.assert_awaited_with(oracle, face=0, size="png", printing=CardPrinting.from_dict(base))
+            self.assertEqual((True, _GENERATED), art.printing_reference(key, response.json()["candidate"]))
+
+    def test_correct_existing_artwork_passes_pinned_pixels_and_original_recipe(self):
+        from hashlib import sha256
+
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artist correcting an existing card")
+        deck = DeckDefinition("Corrections", [DeckEntry("Forest")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        recipe = "Preserve the distinctive original blue ink treatment."
+        provider = SimpleNamespace(generate_full_card=Mock(return_value=_RETAINED),
+                                   edit_full_card=Mock(return_value=_GENERATED))
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {token}"}
+        route = f"/api/v1/me/decks/{saved['id']}/artwork"
+        request = {"deck_revision": key.digest, "oracle": catalog.lookup("Forest", fuzzy=False).oracle_id, "face": 0}
+        with patch("server.deck_artwork_routes.fit_generated_portrait", side_effect=lambda png: png), \
+                patch("server.deck_artwork_routes.portrait_text_matches", return_value=True), \
+                patch("server.deck_artwork_feedback.fit_generated_portrait", side_effect=lambda png: png), \
+                patch("server.deck_artwork_feedback.portrait_text_matches", return_value=True):
+            created = client.post(route + "/candidates/generate", headers=auth, json={
+                **request, "kind": "full_card", "art_direction": recipe,
+            })
+            self.assertEqual(202, created.status_code, created.text)
+            candidate = created.json()["candidate"]
+            accepted = client.put(route + f"/candidates/{candidate}/review", headers=auth, json={
+                "deck_revision": key.digest, "approved": True, "image_sha256": sha256(_RETAINED).hexdigest(),
+                "legibility_confirmed": True, "glyphs_confirmed": True, "rules_symbols": "{T}{G}",
+            })
+            self.assertEqual(200, accepted.status_code, accepted.text)
+            applied = artwork.create_revision(key, "Original saved artwork", [candidate])
+            artwork.theme(key, "Unrelated current deck theme")
+            image_url = route + f"/revisions/{applied}/faces/{request['oracle']}/0/image?include_recipe=true"
+            self.assertEqual(sha256(recipe.encode()).hexdigest(), client.get(image_url, headers=auth).json()["recipe_sha256"])
+            blocked = client.delete(route + f"/candidates/{candidate}?draft_only=true", headers=auth)
+            self.assertEqual(409, blocked.status_code, blocked.text)
+            drafts = []
+            for source in ({"candidate": candidate}, {"revision": applied}):
+                edited = client.post(route + "/candidates/feedback", headers=auth, json={
+                    **request, **source, "image_sha256": sha256(_RETAINED).hexdigest(),
+                    "feedback": "Replace only the distant tree with a lake.", "correction_recipe": "Fallback theme",
+                })
+                self.assertEqual(202, edited.status_code, edited.text)
+                drafts.append(edited.json()["candidate"])
+                self.assertEqual(_GENERATED, artwork.image(key, drafts[-1]).png)
+                call = provider.edit_full_card.call_args.kwargs
+                self.assertEqual(_RETAINED, call["image"])
+                self.assertIn(recipe, call["prompt"])
+                self.assertIn("Replace only the distant tree with a lake.", call["prompt"])
+                self.assertNotIn("Fallback theme", call["prompt"])
+                self.assertNotIn("Unrelated current deck theme", call["prompt"])
+
+            for draft in drafts:
+                discarded = client.delete(route + f"/candidates/{draft}?draft_only=true", headers=auth)
+                self.assertEqual(200, discarded.status_code, discarded.text)
+                self.assertEqual(404, client.get(route + f"/candidates/{draft}/image", headers=auth).status_code)
+            self.assertEqual(_RETAINED, artwork.image(key, applied, face=(request["oracle"], 0)).png)
+            with artwork.connection() as db:
+                self.assertIsNone(db.execute("SELECT 1 FROM art_assets WHERE hash=?",
+                                             (sha256(_GENERATED).hexdigest(),)).fetchone())
+
+    def test_omitted_foreground_keeps_registration_without_accepting_an_opaque_png(self):
+        transparent = io.BytesIO()
+        Image.new("RGBA", (70, 70)).save(transparent, format="PNG")
+        control = _image_layer(transparent.getvalue(), needs_alpha=True, allow_empty=True)
+        with Image.open(io.BytesIO(control)) as image:
+            self.assertEqual((1008, 1408), image.size)
+            self.assertEqual((0, 0), image.getchannel("A").getextrema())
+        opaque = io.BytesIO()
+        Image.new("RGB", (70, 100), "#171823").save(opaque, format="PNG")
+        with self.assertRaisesRegex(ValueError, "real alpha"):
+            _image_layer(opaque.getvalue(), needs_alpha=True, allow_empty=True)
+
+    def test_glass_calibration_follows_a_bounded_pane_without_lightening_its_frame(self):
+        frame = Image.new("RGBA", (120, 170))
+        paint = ImageDraw.Draw(frame)
+        paint.rectangle((5, 126, 114, 165), fill="#ddaf68")
+        paint.rectangle((8, 129, 111, 162), fill="#21152c")
+        encoded = io.BytesIO()
+        frame.save(encoded, format="PNG")
+        with Image.open(io.BytesIO(_respect_glass_panel(encoded.getvalue(), 204))) as pane:
+            self.assertEqual((33, 21, 44, 204), pane.getpixel((60, 146)))
+            self.assertEqual((221, 175, 104, 255), pane.getpixel((6, 146)))
+            self.assertEqual((0, 0, 0, 0), pane.getpixel((0, 146)))
+        unbounded = io.BytesIO()
+        Image.new("RGBA", (120, 170), "#21152c").save(unbounded, format="PNG")
+        self.assertEqual(unbounded.getvalue(), _respect_glass_panel(unbounded.getvalue(), 204))
+
+    def test_rigid_crossing_retains_the_source_bevel_without_exposing_the_sky(self):
+        art = Image.new("RGB", (1008, 1408), "#243950")
+        color = ImageDraw.Draw(art)
+        color.rectangle((0, 620, 190, 624), fill="#e1ecf4")
+        color.rectangle((0, 625, 190, 626), fill="#67717e")
+        mask = Image.new("L", art.size)
+        ImageDraw.Draw(mask).rectangle((0, 613, 190, 636), fill=255)
+        actual = _rigid_highlight(art, mask)
+        self.assertEqual(255, actual.getpixel((48, 622)))
+        self.assertEqual(255, actual.getpixel((48, 626)))
+        self.assertEqual(0, actual.getpixel((48, 630)))
+        def png(image):
+            data = io.BytesIO()
+            image.save(data, format="PNG")
+            return data.getvalue()
+
+        frame = Image.new("RGBA", art.size, "#a87337")
+        guide = Image.new("RGBA", art.size)
+        guide.putalpha(mask.point(lambda value: value * 249 // 255))
+        source = _reveal_source(png(art), png(frame), png(guide), expand=False, rigid=True)
+        with Image.open(io.BytesIO(_composite(png(frame), source))) as result:
+            self.assertEqual(art.getpixel((48, 622)), result.getpixel((48, 622)))
+            self.assertEqual(art.getpixel((48, 626)), result.getpixel((48, 626)))
+            self.assertEqual((168, 115, 55), result.getpixel((48, 630)))
+
+    def test_foreground_restores_the_source_edge_and_lettering_cannot_repaint_it(self):
+        def png(image):
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        base = Image.new("RGBA", (120, 168), "#243950")
+        rail = Image.new("RGBA", base.size)
+        guide = Image.new("RGBA", base.size)
+        ImageDraw.Draw(base).line((0, 62, 88, 62), fill="#e1ecf4", width=2)
+        for x in (0, 96):
+            ImageDraw.Draw(rail).rectangle((x, 33, x + 18, 112), fill="#926438")
+        ImageDraw.Draw(guide).line((0, 62, 13, 62), fill=(12, 5, 3, 255), width=2)
+        overlay = _reveal_source(png(base), png(rail), png(guide))
+        proof = _composite(_composite(png(base), png(rail)), overlay)
+        with Image.open(io.BytesIO(proof)) as result:
+            self.assertTrue(all(result.getpixel((x, 62)) == (225, 236, 244) for x in range(35)))
+            self.assertEqual((146, 100, 56), result.getpixel((105, 62)))
+        ink = Image.new("RGBA", base.size)
+        ImageDraw.Draw(ink).rectangle((5, 6, 38, 13), fill="#ffffff")
+        printed = apply_registered_lettering(proof, png(ink))
+        with Image.open(io.BytesIO(proof)) as before, Image.open(io.BytesIO(printed)) as after:
+            self.assertEqual(before.crop((0, 24, 120, 124)).tobytes(), after.crop((0, 24, 120, 124)).tobytes())
+        ink.putpixel((5, 62), (255, 0, 0, 255))
+        with self.assertRaisesRegex(ValueError, "title and rules"):
+            apply_registered_lettering(proof, png(ink))
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            apply_registered_lettering(proof, png(ink.resize((116, 168))))
+
+    def test_layered_candidate_keeps_the_deck_theme_and_exposes_only_owned_proofs(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Studio owner")
+        _, foreign = store.create_guest("Another user")
+        deck = DeckDefinition("Studio", [DeckEntry("Forest", board="commander")], ["Forest"])
+        saved = store.save_library_deck(
+            owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None,
+        )
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+
+        def render_png(image):
+            data = io.BytesIO()
+            image.save(data, format="PNG")
+            return data.getvalue()
+
+        paper = render_png(Image.new("RGB", (72, 100), "#25415a"))
+        frame = Image.new("RGBA", (72, 100))
+        frame.paste("#bd9c71", (0, 0, 72, 8))
+        foreground = Image.new("RGBA", (72, 100))
+        foreground.paste("#d19937", (2, 8, 14, 82))
+        provider = SimpleNamespace(
+            generate_full_card=Mock(return_value=paper),
+            edit_full_card=Mock(side_effect=[render_png(frame), render_png(foreground)]),
+        )
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=Mock()):
+            art = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        art.theme(key, "Saved deck theme")
+        client = self.enterContext(TestClient(app))
+        owner_headers = {"Authorization": f"Bearer {token}"}
+        path = f"/api/v1/me/decks/{saved['id']}/artwork"
+        recipe = (
+            "Quiet brass\n\nTemplate recipe:\n"
+            "Illustration [woodcut]: Use carved hatch marks.\n"
+            "Style blend [watercolor]: background; Soften the distant sky with an ink wash.\n"
+            "Frame [borderless]: Keep the outside trim rail-free.\n"
+            "Rules panel [smoked-glass]: Use an even dark rules surface.\n"
+            "Lettering [engraved]: Add an engraved serif heading.\n"
+            "Overart effects [luminous-beam]: weave/bold/left; Keep one unbroken beam.\n"
+            "Overart effects [soft-fog]: behind/subtle/right; Keep the blue fog at ground level."
+        )
+        with patch("server.deck_artwork_routes.portrait_text_matches", return_value=False):
+            response = client.post(path + "/candidates/generate", headers=owner_headers, json={
+                "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card",
+                "display_name": "Whisperwood", "art_direction": recipe, "layered": True,
+            })
+        self.assertEqual(202, response.status_code, response.text)
+        candidate = response.json()["candidate"]
+        workspace = client.get(path, headers=owner_headers).json()
+        self.assertEqual("Saved deck theme", workspace["theme"])
+        self.assertTrue(workspace["cards"][0]["commander"])
+        self.assertTrue(workspace["candidates"][0]["layered"])
+        self.assertEqual("lettering_required", workspace["candidates"][0]["failure"])
+
+        def apply_ink(identifier, *, warning=False):
+            endpoint = path + f"/candidates/{identifier}/lettering"
+            ink_proof = client.get(endpoint, headers=owner_headers).json()
+            self.assertEqual(404, client.get(endpoint, headers={"Authorization": f"Bearer {foreign}"}).status_code)
+            with Image.open(io.BytesIO(base64.b64decode(ink_proof["png"]))) as backing:
+                letters = Image.new("RGBA", backing.size)
+            ImageDraw.Draw(letters).rectangle((20, 35, 140, 70), fill="#fff7e8")
+            with patch("server.deck_artwork_routes.portrait_text_matches", return_value=not warning):
+                result = client.put(endpoint, headers=owner_headers, json={
+                    "deck_revision": key.digest, "image_sha256": ink_proof["image_sha256"],
+                    "png": base64.b64encode(render_png(letters)).decode("ascii"),
+                })
+            self.assertEqual(200, result.status_code, result.text)
+            self.assertEqual(warning, result.json().get("text_check_warning", False))
+            return ink_proof
+
+        printed_proof = apply_ink(candidate, warning=True)
+        self.assertEqual("engraved", printed_proof["lettering_style"])
+        art_prompt = provider.generate_full_card.call_args.kwargs["prompt"]
+        frame_call, foreground_call = [call.kwargs for call in provider.edit_full_card.call_args_list]
+        self.assertIn("Quiet brass", art_prompt)
+        self.assertIn("carved hatch marks", art_prompt)
+        self.assertIn("only for the background", art_prompt)
+        self.assertIn("blue fog at ground level", art_prompt)
+        self.assertNotIn("even dark rules surface", art_prompt)
+        self.assertIn("even dark rules surface", frame_call["prompt"])
+        self.assertIn("trim rail-free", frame_call["prompt"])
+        self.assertNotIn("carved hatch marks", frame_call["prompt"])
+        self.assertIn("unbroken beam", foreground_call["prompt"])
+        self.assertIn("left edge", foreground_call["prompt"])
+        self.assertNotIn("blue fog at ground level", foreground_call["prompt"])
+        self.assertNotEqual(frame_call["image"], foreground_call["image"])
+        self.assertNotIn("even dark rules surface", foreground_call["prompt"])
+        self.assertNotIn("[woodcut]", art_prompt)
+        layers = path + f"/candidates/{candidate}/layers"
+        index = client.get(layers, headers=owner_headers)
+        self.assertEqual(["illustration", "frame", "foreground", "composite"], index.json()["roles"])
+        self.assertEqual(404, client.get(layers + "/frame", headers={"Authorization": f"Bearer {foreign}"}).status_code)
+        proof = client.get(layers + "/frame", headers=owner_headers)
+        self.assertIn("no-store", proof.headers["Cache-Control"])
+        with Image.open(io.BytesIO(base64.b64decode(proof.json()["png"]))) as alpha:
+            self.assertEqual((0, 255), alpha.getchannel("A").getextrema())
+        self.assertEqual("ready", art.generation_status(key, candidate)["status"])
+        archive_file = self.root / "studio.zip"
+        art.write_deck_archive(archive_file, key, "Studio", deck.name)
+        with ZipFile(archive_file) as archive:
+            manifest_name = next(name for name in archive.namelist() if name.endswith("/manifest.json"))
+            manifest = json.loads(archive.read(manifest_name))
+            native_proofs = manifest["candidates"][0]["layer_proofs"]
+            self.assertEqual({"illustration", "frame", "foreground", "composite"}, set(native_proofs))
+            self.assertTrue(any(name.endswith("/" + native_proofs["frame"] + ".png") for name in archive.namelist()))
+        provider.generate_full_card.reset_mock()
+        provider.edit_full_card.reset_mock()
+        provider.edit_full_card.side_effect = [render_png(frame), render_png(foreground)]
+        response = client.post(path + "/candidates/generate", headers=owner_headers, json={
+            "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card", "layered": True,
+        })
+        self.assertEqual(202, response.status_code, response.text)
+        retry_id = response.json()["candidate"]
+        self.assertTrue(art.generation_status(key, retry_id)["editable_draft"])
+        self.assertEqual(4, art.generation_status(key, retry_id)["layer_proofs"])
+        retry = client.post(path + f"/candidates/{retry_id}/retry", headers=owner_headers,
+                            json={"deck_revision": key.digest})
+        self.assertEqual(202, retry.status_code, retry.text)
+        apply_ink(retry_id)
+        self.assertEqual("ready", art.generation_status(key, retry_id)["status"])
+        self.assertEqual(1, provider.generate_full_card.call_count)
+        self.assertEqual(2, provider.edit_full_card.call_count)
+        starting = client.get(path + f"/candidates/{candidate}/image", headers=owner_headers).json()
+        original_illustration = art.studio_layer_image(key, candidate, "illustration")
+        original_frame = art.studio_layer_image(key, candidate, "frame")
+        provider.edit_full_card.reset_mock()
+        provider.edit_full_card.side_effect = [render_png(foreground)]
+        with patch("server.deck_artwork_routes.portrait_text_matches", return_value=True):
+            result = client.post(path + "/candidates/feedback", headers=owner_headers, json={
+                "deck_revision": key.digest, "oracle": forest, "face": 0, "kind": "full_card",
+                "candidate": candidate, "image_sha256": starting["image_sha256"],
+                "focus": "foreground", "art_direction": recipe, "feedback": "Bring the existing tip forward.",
+            })
+        self.assertEqual(202, result.status_code, result.text)
+        revised = result.json()["candidate"]
+        apply_ink(revised)
+        self.assertEqual("ready", art.generation_status(key, revised)["status"])
+        self.assertEqual(1, provider.edit_full_card.call_count)
+        edit_prompt = provider.edit_full_card.call_args_list[0].kwargs["prompt"]
+        self.assertIn("Bring the existing tip forward", edit_prompt)
+        self.assertNotIn("blue fog at ground level", edit_prompt)
+        self.assertEqual(original_illustration, art.studio_layer_image(key, revised, "illustration"))
+        self.assertEqual(original_frame, art.studio_layer_image(key, revised, "frame"))
+        chart = client.get(path, headers=owner_headers).json()
+        edited_row = next(row for row in chart["candidates"] if row["id"] == revised)
+        self.assertTrue(edited_row["editable_layers"])
+        self.assertEqual("foreground", edited_row["studio_focus"])
+        self.assertEqual("Whisperwood", edited_row["display_name"])
+        before_path = path + f"/candidates/{revised}/before"
+        before = client.get(before_path, headers=owner_headers)
+        self.assertEqual(starting["png"], before.json()["png"])
+        self.assertEqual(404, client.get(before_path, headers={"Authorization": f"Bearer {foreign}"}).status_code)
+        art.remove(key, candidate)
+        self.assertEqual(starting["png"], client.get(before_path, headers=owner_headers).json()["png"])
+
+    def test_applied_artwork_preserves_exact_recipe_after_candidate_deletion_and_sweep(self):
+        from hashlib import sha256
+
+        database = self.root / "artwork.sqlite3"
+        store = ArtworkStore(database)
+        DeckArtworkBatches(store)
+        deck = ArtworkDeck("owner", "deck", "f" * 64)
+        oracle = "a" * 36
+        digest = "1" * 64
+        original = "Synthetic original recipe: matte paper and cool shadows"
+        replacement = "Synthetic replacement recipe: deep halation"
+        presentation = ArtworkPresentation("full_card", digest, None)
+
+        def make_draft(brief):
+            candidate, attempt, *_ = store.begin_generation(deck, oracle, 0, "", presentation=presentation,
+                                                             art_direction=brief)
+            store.finish_generation(deck, candidate, attempt, _GENERATED)
+            return candidate, attempt
+
+        candidate, _ = make_draft(original)
+        image = store.image(deck, candidate)
+        store.review(deck, candidate, True, presentation_review=(image.asset, digest, None))
+        first = store.create_revision(deck, "Approved art", [candidate])
+        store.select_revision(deck, first)
+        with store.connection(write=True) as db:
+            db.execute("DELETE FROM art_revision_face_recipes")
+        store = ArtworkStore(database)
+        self.assertEqual(original, store.image(deck, first, face=(oracle, 0)).recipe_brief)
+
+        candidate2, attempt = make_draft(replacement)
+        second = store.apply_ready_faces(deck, first, [(candidate2, attempt)], lambda *_: (digest, False))["revision"]
+        self.assertNotEqual(first, second)
+        with store.connection() as db:
+            self.assertEqual({(oracle, 0)}, store.matching_recipe_faces(db, deck, replacement))
+            self.assertEqual(set(), store.matching_recipe_faces(db, deck, original))
+
+        store.remove(deck, candidate)
+        store.remove(deck, candidate2)
+        store.sweep_unused(int(time()) + 366 * 86400)
+        for revision, recipe in ((first, original), (second, replacement)):
+            image = store.image(deck, revision, face=(oracle, 0))
+            self.assertEqual((_GENERATED, recipe), (image.png, image.recipe_brief))
+
+        archive = self.root / "deck-artwork.zip"
+        store.write_deck_archive(archive, deck, "Owner", "Deck")
+        with ZipFile(archive) as output:
+            data = json.loads(output.read(next(name for name in output.namelist() if name.endswith("/manifest.json"))))
+            recipes = {row["revision"]: (row["recipe_brief"], row["recipe_sha256"]) for row in data["revision_faces"]}
+            self.assertEqual((original, sha256(original.encode()).hexdigest()), recipes[first])
+            self.assertEqual((replacement, sha256(replacement.encode()).hexdigest()), recipes[second])
+            self.assertEqual(1, len([name for name in output.namelist() if name.endswith(".png")]))
+
+    def test_storage_retention_preserves_revisions_holds_and_other_owners(self):
+        catalog_path = self.root / "cards.sqlite3"
+        build_fixture_database([_FIXTURE], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Artwork Owner")
+        _, other_token = store.create_guest("Other Player")
+        deck = DeckDefinition("Brass / Observatory", [DeckEntry("Forest")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            artwork = register_deck_artwork_routes(app, self.root / "art.sqlite3")
+        client = self.enterContext(TestClient(app))
+        path = f"/api/v1/me/decks/{saved['id']}/artwork"
+        auth = {"Authorization": f"Bearer {token}"}
+        outsider = {"Authorization": f"Bearer {other_token}"}
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        retained = artwork.add_upload(key, forest, 0, _RETAINED)
+        artwork.review(key, retained, True)
+        revision = artwork.create_revision(key, "Approved set", [retained])
+        artwork.select_revision(key, revision)
+        shared_bytes = artwork.add_upload(key, forest, 0, _RETAINED)
+        expired = artwork.add_upload(key, forest, 0, _GENERATED)
+        kept = artwork.add_upload(key, forest, 0, _png(b"\x11\x22\x33"))
+        removable = artwork.add_upload(key, forest, 0, _png(b"\x12\x24\x36"))
+        now = int(time())
+        cutoff = now - 91 * 24 * 60 * 60
+        with artwork.connection(write=True) as connection:
+            connection.execute("UPDATE art_candidate_activity SET touched=? WHERE candidate<>?", (cutoff, removable))
+        self.assertEqual(404, client.get(path + "/storage", headers=outsider).status_code)
+        hold = client.put(path + f"/storage/candidates/{kept}", headers=auth,
+                          json={"deck_revision": key.digest, "keep": True})
+        self.assertEqual(200, hold.status_code, hold.text)
+        archive = client.get(path + "/storage/archive", headers=auth)
+        self.assertEqual(200, archive.status_code, archive.text[:250] if archive.status_code != 200 else "")
+        with ZipFile(io.BytesIO(archive.content)) as bundle:
+            root = f"artwork-owner--{owner['guest_id'][:8]}/brass-observatory--{saved['id']}"
+            manifest = json.loads(bundle.read(root + "/manifest.json"))
+            self.assertEqual(revision, manifest["selected_revision"])
+            self.assertEqual(4, len([name for name in bundle.namelist() if name.endswith(".png")]))
+        self.assertEqual(404, client.get(path + "/storage/archive", headers=outsider).status_code)
+        self.assertEqual(1, artwork.sweep_unused(now))
+        with artwork.connection() as connection:
+            self.assertIsNone(connection.execute("SELECT 1 FROM art_candidates WHERE id=?", (expired,)).fetchone())
+        self.assertEqual(_RETAINED, artwork.image(key, revision, face=(forest, 0)).png)
+        self.assertEqual(_RETAINED, artwork.image(key, shared_bytes).png)
+        rows = {row["id"]: row for row in client.get(path + "/storage", headers=auth).json()["unused"]}
+        self.assertIsNone(rows[kept]["expires_at"])
+        self.assertNotIn(retained, rows)
+        refused = client.post(path + "/storage/remove-unused", headers=auth,
+                              json={"deck_revision": key.digest, "candidates": [kept, removable]})
+        self.assertEqual(409, refused.status_code, refused.text)
+        removed = client.post(path + "/storage/remove-unused", headers=auth,
+                              json={"deck_revision": key.digest, "candidates": [removable]})
+        self.assertEqual({"removed": 1}, removed.json())
 
     def test_owner_cancels_active_face_and_resumes_with_sample_and_completed_images(self):
         provider = _CooperativeImages()
@@ -361,6 +1209,56 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(current, new_image)
         self.assertEqual(previous, first)
         self.assertEqual(generate.call_count, 3)
+
+    def test_saved_artwork_is_private_by_default_and_original_choice_can_disable_it(self):
+        from quorune.match_artwork_subject import MatchArtworkSubject
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.root / "private-match-art.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "1" * 64)
+        card = MatchArtworkSubject("A", "0b92ff5b-94cf-44e1-9528-f8119ac8cf48", 0)
+        candidate = store.add_upload(deck, card.oracle, card.face, _RETAINED)
+        store.review(deck, candidate, True)
+        revision = store.create_revision(deck, "Saved proxy", [candidate])
+        store.select_revision(deck, revision)
+
+        self.assertFalse(store.status("match")["active"])
+        self.assertIsNone(store.public_image("match", card))
+        self.assertEqual(_RETAINED, store.public_image("match", card, own_deck=deck).png)
+        self.assertIsNone(store.public_image("match", card, own_deck=ArtworkDeck("owner", "deck", "2" * 64)))
+        self.assertEqual({"default_revision": revision, "original": False}, store.own_preference("match", "A", deck))
+        store.select("match", "A", deck, revision)
+        self.assertEqual(_RETAINED, store.public_image("match", card).png)
+        store.select("match", "A", deck, None)
+        self.assertTrue(store.own_preference("match", "A", deck)["original"])
+        self.assertIsNone(store.public_image("match", card, own_deck=deck))
+        store.select("match", "A", deck, None, use_default=True)
+        self.assertEqual(_RETAINED, store.public_image("match", card, own_deck=deck).png)
+        self.assertIsNone(store.public_image("match", card))
+
+    def test_shared_deck_fallback_is_public_only_and_respects_the_seats_choice(self):
+        from quorune.match_artwork_subject import MatchArtworkSubject
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.root / "opponent-match-art.sqlite3")
+        source = ArtworkDeck("publisher", "public-deck", "1" * 64)
+        opponent = ArtworkDeck("opponent", "copy", "1" * 64)
+        subject = MatchArtworkSubject("C", "0b92ff5b-94cf-44e1-9528-f8119ac8cf48", 0)
+        public_candidate = store.add_upload(source, subject.oracle, subject.face, _RETAINED)
+        store.review(source, public_candidate, True)
+        shared = store.create_revision(source, "Published proxy", [public_candidate])
+        self.assertEqual(_RETAINED, store.public_image("match", subject, shared_revision=shared).png)
+        hidden = MatchArtworkSubject("C", subject.oracle, subject.face, public=False)
+        self.assertIsNone(store.public_image("match", hidden, shared_revision=shared))
+        store.select("match", "C", opponent, None)
+        self.assertIsNone(store.public_image("match", subject, shared_revision=shared))
+        store.select("match", "C", opponent, None, use_default=True)
+        self.assertEqual(_RETAINED, store.public_image("match", subject, shared_revision=shared).png)
+        private_candidate = store.add_upload(opponent, subject.oracle, subject.face, _GENERATED)
+        store.review(opponent, private_candidate, True)
+        chosen = store.create_revision(opponent, "Explicit match proxy", [private_candidate])
+        store.select("match", "C", opponent, chosen)
+        self.assertEqual(_GENERATED, store.public_image("match", subject, shared_revision=shared).png)
 
     def test_approved_frame_is_immutable_and_part_of_the_match_cache_key(self):
         from quorune.match_artwork_subject import MatchArtworkSubject

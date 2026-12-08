@@ -108,10 +108,27 @@
   font: 650 .59rem/1.1 system-ui, sans-serif;
   white-space: nowrap;
 }
-.battlefield-art-counter-marker[data-counter-type="lore"] {
-  border-color: #789ab4;
-  background: #16252e;
-  color: #cae8ff;
+.battlefield-lore-badge, .battlefield-burden-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .25em;
+  min-inline-size: 0;
+  padding-inline: .21em;
+  color: #e3d4aa;
+  font: 700 .69rem/1.05 var(--mono);
+}
+.battlefield-burden-badge { color: var(--ink); white-space: nowrap; }
+.battlefield-lore-icon {
+  inline-size: .7em;
+  block-size: .77em;
+  border: 1px solid currentColor;
+  border-radius: .12em;
+  background: repeating-linear-gradient(to bottom, transparent 0 .12em, currentColor .12em .19em)
+    center / .37em .4em no-repeat;
+}
+@container table-seat (max-width: 125px) {
+  .battlefield-lore-badge { font-size: .59rem; }
+  .battlefield-lore-icon { display: none; }
 }
 .battlefield-art-counter-name { text-transform: capitalize; }
 .battlefield-art-counter-initial { display: none; }
@@ -142,6 +159,8 @@
 .game-shell .battlefield-row[data-packed-battlefield] {
   overflow-x: hidden;
   overflow-y: auto;
+  /* Packing reads clientWidth. Keep it stable when a wrapped row starts scrolling. */
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 .game-shell .battlefield-row[data-packed-battlefield] .battlefield-card:has(> .battlefield-card-footer) {

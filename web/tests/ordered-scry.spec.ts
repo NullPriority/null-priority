@@ -116,7 +116,9 @@ async function verifyExactReplay(page: Page) {
     python,
     [path.join(repository, "simctl.py"), "replay", record, "--db", cardDb],
     { cwd: repository, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-  );
+  ).catch((error: Error & { stdout?: string; stderr?: string }) => {
+    throw new Error([error.message.trim(), error.stdout?.trim(), error.stderr?.trim()].filter(Boolean).join("\n"), { cause: error });
+  });
   const replay = JSON.parse(stdout.trim()) as {
     ok?: boolean;
     mode?: string;
@@ -164,6 +166,14 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
   const { hostContext, opponentContext, host, opponent } = await startDuel(browser);
   const pages = [host, opponent] as const;
   try {
+    // The driver submits each pass. Keep both clients from appending commands
+    // while the replay subprocess reads the record on disk.
+    await Promise.all(pages.map(async (page) => {
+      const autoPass = page.getByTestId("auto-pass-toggle");
+      await expect(autoPass).toBeEnabled();
+      if (await autoPass.getAttribute("aria-pressed") === "true") await autoPass.click();
+      await expect(autoPass).toHaveAttribute("aria-pressed", "false");
+    }));
     await submitImmediateAction(host, "keep");
     await submitImmediateAction(opponent, "keep");
 
@@ -216,6 +226,9 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
     await expect(host.getByTestId("game-status")).toHaveText("Paused");
     await expect(opponent.getByTestId("game-status")).toHaveText("Paused");
     await Promise.all([host.reload(), opponent.reload()]);
+    await Promise.all(pages.map((page) =>
+      expect(page.getByTestId("auto-pass-toggle")).toHaveAttribute("aria-pressed", "false"),
+    ));
     const minimize = host.getByTestId("contextual-decision").getByRole("button", { name: "Minimize choice" });
     if (await minimize.isVisible()) await minimize.click();
     await openGameMenu(host);

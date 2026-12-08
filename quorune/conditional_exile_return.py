@@ -12,7 +12,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from .conditional_exile_model import (
-    ConditionalExileBinding, conditional_departure_return_objects, conditional_source_remains,
+    ConditionalExileBinding, conditional_departure_destinations, conditional_departure_return_objects,
+    conditional_source_remains,
 )
 from .continuous_effect_model import ContinuousObjectIdentity
 from .errors import GameRuleError
@@ -218,19 +219,33 @@ def decode_conditional_return(continuation_type, value, batch, effects):
     from .replacement.immutable import FrozenMap
     from .replacement.model import ReplacementEffectError
     from .replacement.replay import _decode_combat_selections
-    if any(event.kind != 'zone.change' or event.payload.get('origin') != 'exile'
-           or event.payload.get('destination') != 'battlefield' for event in batch.events):
-        raise ReplacementEffectError('Conditional return continuation has an invalid movement')
     try:
         bindings=tuple(ConditionalExileBinding.from_dict(item) for item in value['conditional_bindings'])
         departures=tuple(ContinuousObjectIdentity.from_dict(item) for item in value['conditional_departures'])
         if not bindings or not departures or any(binding.source not in departures for binding in bindings):
             raise ValueError('Conditional return bindings differ from specified departures')
+        by_object = (conditional_departure_destinations(bindings, departures)
+                     if _has_owner_hand_return(bindings) else None)
+        for event in batch.events:
+            destination = 'battlefield'
+            if by_object is not None:
+                if event.affected_object is None:
+                    raise ValueError('Conditional return must move a retained object')
+                identity, destination = by_object[event.affected_object.object_id]
+                if event.payload.get('logical_object_id') != identity.logical_object_id:
+                    raise ValueError('Conditional return changed the original exile incarnation')
+            if (event.kind != 'zone.change' or event.payload.get('origin') != 'exile'
+                    or event.payload.get('destination') != destination):
+                raise ValueError('Conditional return continuation has an invalid movement')
         targets=value['conditional_aura_targets']
         held_ids={identity.object_id for binding in bindings for identity in binding.objects}
         if not isinstance(targets,Mapping) or set(targets)-held_ids or any(type(ref) is not str or not ref for ref in targets.values()):
             raise ValueError('Conditional return Aura selections are malformed')
-        if value['completed_choice'] is not None:
+        if _is_resolution_parent(value['completed_choice']):
+            if by_object is None:
+                raise ValueError('Resolution parent requires an owner-hand return')
+            _decode_resolution_parent(value['completed_choice'])
+        elif value['completed_choice'] is not None:
             from .semantic_choices.completed_choice import decode_remaining_completion
             decode_remaining_completion(value['completed_choice'])
     except (TypeError,ValueError,KeyError) as exc:
@@ -245,7 +260,10 @@ def decode_conditional_return(continuation_type, value, batch, effects):
 def resume_conditional_return(host: Any, restored: Any, selection: Any) -> None:
     from .replacement.immutable import thaw_value
     values=restored.thaw_effect()
-    if values['completed_choice'] is not None:
+    parent = values['completed_choice']
+    if _is_resolution_parent(parent):
+        _validate_resolution_parent(host, parent)
+    elif parent is not None:
         from .semantic_choices.completed_choice import validate_completed_choice_parent
         validate_completed_choice_parent(host,values['completed_choice'])
     bindings=tuple(ConditionalExileBinding.from_dict(item) for item in values['bindings'])
@@ -260,7 +278,10 @@ def resume_conditional_return(host: Any, restored: Any, selection: Any) -> None:
     except ConditionalReturnAuraChoiceRequired as required:
         issue_conditional_aura_choice(host,required,values['completed_choice'])
         return
-    if values['completed_choice'] is not None:
+    if _is_resolution_parent(parent):
+        host._continue_resolution(stack_ref=parent['stack_ref'], effects=parent['remaining'],
+            destination=parent['destination'], note=parent['note'], instruction_pointer=parent['instruction_pointer'] + 1)
+    elif parent is not None:
         from .semantic_choices.completed_choice import resume_completed_choice
         resume_completed_choice(host,values['completed_choice'])
     elif not host._stabilize():
@@ -315,7 +336,9 @@ def resume_conditional_aura_choice(host: Any, decision: Any, *, error_type: type
         item=next((item for item in host.state.stack if item.ref==continuation.stack_ref),None)
         if item is None:raise error_type('Completed conditional Aura choice parent disappeared')
         host._validate_semantic_frame(continuation.semantic_frame.to_dict(),item)
-    if data['parent'] is not None and data['parent'].get('kind') not in {'completed_semantic_choice','prepared_semantic_request'}:
+    if _is_resolution_parent(data['parent']):
+        _validate_resolution_parent(host, data['parent'])
+    elif data['parent'] is not None and data['parent'].get('kind') not in {'completed_semantic_choice','prepared_semantic_request'}:
         parent=data['parent']
         if not isinstance(parent,Mapping) or set(parent)!={'stack_ref','remaining','destination','note','instruction_pointer','semantic_frame'}:
             raise error_type('Conditional Aura return parent frame is malformed')
@@ -336,10 +359,15 @@ def resume_conditional_aura_choice(host: Any, decision: Any, *, error_type: type
     except ConditionalReturnAuraChoiceRequired as required:
         issue_conditional_aura_choice(host,required,data['parent']);return
     except ConditionalReturnChoiceRequired as required:
-        if data['parent'] is not None and data['parent'].get('kind') in {'completed_semantic_choice','prepared_semantic_request'}:
+        if _is_resolution_parent(data['parent']) or (
+                data['parent'] is not None and data['parent'].get('kind') in {'completed_semantic_choice','prepared_semantic_request'}):
             issue_conditional_return_choice(host,required,data['parent'])
         elif data['parent'] is not None:
             parent=data['parent'];item=next(value for value in host.state.stack if value.ref==parent['stack_ref'])
+            if issue_owner_hand_return_resolution(host, item, required, remaining=parent['remaining'],
+                    destination=parent['destination'], note=parent['note'],
+                    instruction_pointer=parent['instruction_pointer']):
+                return
             from .replacement_decisions import issue_replacement_order_choice
             issue_replacement_order_choice(host,item=item,effect=required.return_effect(),remaining=parent['remaining'],
                 destination=parent['destination'],note=parent['note'],instruction_pointer=parent['instruction_pointer'],required=required)
@@ -372,6 +400,44 @@ class ConditionalReturnChoiceRequired(ReplacementChoiceRequired):
         return {'op': 'return_linked_exiled_objects', 'objects': [value.to_dict() for value in identities.values()],
             'spec': LinkedExileReturnSpec().to_dict(), '_replacement_selections': list(self.selections),
             **({'_aura_target_refs':dict(self.aura_targets)} if self.aura_targets else {})}
+
+
+def _has_owner_hand_return(bindings) -> bool:
+    return any(binding.return_destination == 'hand' for binding in bindings)
+
+
+def _is_resolution_parent(parent) -> bool:
+    return isinstance(parent, Mapping) and parent.get('kind') == 'conditional_return_resolution'
+
+
+def _decode_resolution_parent(parent):
+    if (set(parent) != {'kind', 'stack_ref', 'remaining', 'destination', 'note', 'instruction_pointer', 'semantic_frame'}
+            or not isinstance(parent['remaining'], (tuple, list))
+            or any(not isinstance(effect, Mapping) for effect in parent['remaining'])
+            or not isinstance(parent['semantic_frame'], Mapping)
+            or type(parent['stack_ref']) is not str or not parent['stack_ref']
+            or type(parent['instruction_pointer']) is not int or parent['instruction_pointer'] < 0):
+        raise ValueError('Conditional hand return lost its resolving continuation')
+    return parent
+
+
+def _validate_resolution_parent(host, parent):
+    parent = _decode_resolution_parent(parent)
+    item = next((item for item in host.state.stack if item.ref == parent['stack_ref']), None)
+    if item is None or item.context.get('currently_resolving') is not True:
+        raise GameRuleError('Conditional hand return parent stopped resolving')
+    host._validate_semantic_frame(parent['semantic_frame'], item)
+
+
+def issue_owner_hand_return_resolution(host, item, required, *, remaining, destination, note, instruction_pointer):
+    if not _has_owner_hand_return(required.bindings):
+        return False
+    issue_conditional_return_choice(host, required, _decode_resolution_parent({
+        'kind': 'conditional_return_resolution', 'stack_ref': item.ref, 'remaining': list(remaining),
+        'destination': destination, 'note': note, 'instruction_pointer': instruction_pointer,
+        'semantic_frame': host._semantic_frame(item, instruction_pointer=instruction_pointer),
+    }))
+    return True
 
 
 class ConditionalReturnAuraChoiceRequired(AuraEntryChoiceRequired):
@@ -407,6 +473,8 @@ def return_after_source_departures(
     """Commit the second one-shot effect after actual specified departures."""
     try:
         cards = conditional_departure_return_objects(bindings, departed_sources, host.state.cards)
+        destinations = ({key: row[1] for key, row in conditional_departure_destinations(bindings, departed_sources).items()}
+                        if _has_owner_hand_return(bindings) else {})
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
     if any(conditional_source_remains(source, host.state.cards) for source in departed_sources):
@@ -429,9 +497,11 @@ def return_after_source_departures(
         raise GameRuleError('Conditional return owner is unavailable')
     try:
         return tuple(ZoneTransitionOwner(host).move_cards_simultaneously(
-            tuple((card.object_id, 'battlefield') for card in cards),
+            tuple((card.object_id, destinations.get(card.object_id, 'battlefield')) for card in cards),
             reason='conditional exile source left the battlefield',
-            destination_controllers=controllers, replacement_selections=replacement_selections,
+            destination_controllers={key: value for key, value in controllers.items()
+                                     if destinations.get(key, 'battlefield') == 'battlefield'},
+            replacement_selections=replacement_selections,
             aura_target_refs=aura_target_refs, entry_faces=entry_faces,
         ))
     except ReplacementChoiceRequired as required:

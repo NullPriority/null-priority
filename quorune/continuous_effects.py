@@ -1,5 +1,7 @@
 from __future__ import annotations
+
 from .banding_model import LEGENDARY_BANDING
+from .native_rules import native as _quorune_rules_native
 from .qualified_hexproof import keyword_is_removed as ordinary_keyword_is_removed, keyword_type_terms
 from .landwalk_vocabulary import LANDWALK_KEYWORDS
 
@@ -26,11 +28,11 @@ from .ability_fragments import (
     StaticComponentSpec,
     StaticAbilityFragment,
     ability_fragment_from_dict,
-    ability_fragment_to_dict,
+    canonical_ability_fragment_dicts,
     canonical_ability_fragments,
     toxic_specs,
 )
-from .abilities import ActivatedAbility
+from .abilities import ActivatedAbility, snapshot_activation_models
 from .replacement.immutable import thaw_value
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .intrinsic_land_abilities import intrinsic_land_mana_abilities
@@ -79,7 +81,15 @@ class CharacteristicState:
     )
     _copied_static_tracking: bool = field(default=False,init=False,repr=False,compare=False)
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(
+        self, *, _ordered_categories=None, _ordered_prohibited=None, _retain_activated_models=False,
+    ) -> dict[str, Any]:
+        if _ordered_categories is None:
+            card_types, subtypes, supertypes, colors = map(
+                sorted, (self.card_types, self.subtypes, self.supertypes, self.colors),
+            )
+        else:
+            card_types, subtypes, supertypes, colors = map(list, _ordered_categories)
         result = {
             "name": self.name,
             "controller": self.controller,
@@ -87,20 +97,15 @@ class CharacteristicState:
             "mana_value": self.mana_value,
             "text": self.text,
             "executable_text": self.executable_text,
-            "supertypes": sorted(self.supertypes),
-            "card_types": sorted(self.card_types),
-            "subtypes": sorted(self.subtypes),
-            "colors": sorted(self.colors),
+            "supertypes": supertypes,
+            "card_types": card_types,
+            "subtypes": subtypes,
+            "colors": colors,
             "abilities": list(self.abilities),
-            "ability_fragments": [
-                ability_fragment_to_dict(value)
-                for value in canonical_ability_fragments(
-                    self.ability_fragments
-                )
-            ],
-            "activated_abilities": [
-                ability.to_dict() for ability in self.activated_abilities
-            ],
+            "ability_fragments": canonical_ability_fragment_dicts(self.ability_fragments),
+            "activated_abilities": snapshot_activation_models(
+                self.activated_abilities, retain=_retain_activated_models,
+            ),
             "power": self.power,
             "toughness": self.toughness,
             "loyalty": self.loyalty,
@@ -108,7 +113,9 @@ class CharacteristicState:
             "copiable_values": dict(self.copiable_values),
         }
         if self.prohibited_keywords:
-            result['prohibited_keywords'] = sorted(self.prohibited_keywords)
+            result['prohibited_keywords'] = (
+                sorted(self.prohibited_keywords) if _ordered_prohibited is None else list(_ordered_prohibited)
+            )
         return result
 
 
@@ -178,10 +185,12 @@ def _ability_presence_dependency_ids(
     if not (effect.applies.keywords_all or effect.applies.keywords_none):
         return frozenset()
     required = {value.casefold() for value in (*effect.applies.keywords_all,*effect.applies.keywords_none)}
+    from .rules.opponent_defensive_removal import removes_any
 
     def changes_required_ability(candidate: ContinuousEffect) -> bool:
         return any(
             operation.op == "remove_all_abilities"
+            or (operation.op == "remove_defensive_keyword_families" and removes_any(required))
             or (operation.op == "remove_landwalk_abilities"
                 and (required.intersection(LANDWALK_KEYWORDS) or "landwalk" in required))
             or (
@@ -200,77 +209,54 @@ def _ability_presence_dependency_ids(
     )
 
 
-def _dependency_order(
-    effects: Sequence[ContinuousEffect], *, dependency_order_version: int | None,
-) -> tuple[list[ContinuousEffect], list[tuple[str, ...]]]:
-    """Order by characteristic definition, dependency, then timestamp."""
-
-    by_id = {effect.effect_id: effect for effect in effects}
-    candidates = tuple(by_id.values())
-    dependencies = {
-        effect.effect_id: set(effect.depends_on) | _ability_presence_dependency_ids(effect, candidates)
-        for effect in candidates
-    }
-    remaining = set(by_id)
-    ordered: list[ContinuousEffect] = []
-    cycles: list[tuple[str, ...]] = []
-
-    def order_key(effect_id: str) -> tuple[bool, int, str]:
-        effect = by_id[effect_id]
-        return not effect.characteristic_defining, effect.timestamp, effect_id
-
-    while remaining:
-        active = {effect_id: dependencies[effect_id] & remaining for effect_id in remaining}
-        ready = sorted((effect_id for effect_id, required in active.items() if not required), key=order_key)
-        if ready:
-            ordered.extend(by_id[effect_id] for effect_id in ready)
-            remaining.difference_update(ready)
-            continue
-
-        if dependency_order_version is None:
-            # Stored games with no version keep the historical fallback.
-            cycle = tuple(sorted(remaining, key=order_key))
-            cycles.append(cycle)
-            ordered.extend(by_id[effect_id] for effect_id in cycle)
-            break
-
-        from .continuous_type_dependencies import _dependency_cycle_ready
-
-        cycle = _dependency_cycle_ready(active, order_key)
-        cycles.append(cycle)
-        members = set(cycle)
-        for effect_id in members:
-            dependencies[effect_id].difference_update(members)
-    return ordered, cycles
-
-
 def order_continuous_effects(
     effects: Iterable[ContinuousEffect],
     *,
     dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION,
 ) -> tuple[list[ContinuousEffect], list[tuple[str, ...]]]:
+    """Bind live ability dependencies and order them in the shared layer owner."""
     values = tuple(effects)
-    effect_ids = [effect.effect_id for effect in values]
+    effect_ids = tuple(effect.effect_id for effect in values)
     if len(set(effect_ids)) != len(effect_ids):
         raise ContinuousEffectError(
             "Continuous effect IDs must be unique during evaluation"
         )
+    if not values:
+        return [], []
+    native_order = getattr(_quorune_rules_native, "order_layer_effects", None)
+    if native_order is None:
+        raise RuntimeError("Build the native rules extension to order continuous effects")
     groups: dict[tuple[int, int], list[ContinuousEffect]] = {}
     for effect in values:
-        sublayer_rank = _SUBLAYER_ORDER.get(
-            (effect.layer, effect.sublayer),
-            0,
+        position = int(effect.layer), _SUBLAYER_ORDER.get((effect.layer, effect.sublayer), 0)
+        groups.setdefault(position, []).append(effect)
+    grouped_effects = []
+    rows = []
+    for position, group in sorted(groups.items()):
+        grouped_effects.extend(group)
+        rows.extend(
+            (*position, effect.characteristic_defining, effect.timestamp, effect.effect_id,
+             (*effect.depends_on, *_ability_presence_dependency_ids(effect, group)))
+            for effect in group
         )
-        groups.setdefault(
-            (int(effect.layer), sublayer_rank), []
-        ).append(effect)
-    ordered: list[ContinuousEffect] = []
-    cycles: list[tuple[str, ...]] = []
-    for key in sorted(groups):
-        group, group_cycles = _dependency_order(groups[key], dependency_order_version=dependency_order_version)
-        ordered.extend(group)
-        cycles.extend(group_cycles)
-    return ordered, cycles
+    legacy = dependency_order_version is None
+    try:
+        result = native_order(rows, legacy)
+    except (OverflowError, UnicodeEncodeError):
+        # Rank fields that exceed the native row's range in their original order.
+        timestamps = {stamp: i for i, stamp in enumerate(sorted({row[3] for row in rows}))}
+        identifiers = {key: f"{i:016x}" for i, key in enumerate(sorted(effect_ids))}
+        result = native_order([
+            (layer, sublayer, defining, timestamps[stamp], identifiers[key],
+             tuple(identifiers[item] for item in depends if item in identifiers))
+            for layer, sublayer, defining, stamp, key, depends in rows
+        ], legacy)
+    if result is None:
+        raise ContinuousEffectError("Continuous effect IDs must be unique during evaluation")
+    ordered, cycles = result
+    return [grouped_effects[index] for index in ordered], [
+        tuple(grouped_effects[index].effect_id for index in cycle) for cycle in cycles
+    ]
 
 
 def _as_words(value: Any) -> set[str]:
@@ -390,6 +376,9 @@ def _apply_ability_operation(
                 and not any(ability.casefold().endswith("walk") and ability.casefold() != "landwalk"
                             for ability in state.abilities)):
             state.abilities = [ability for ability in state.abilities if ability.casefold() != "landwalk"]
+    elif op == "remove_defensive_keyword_families":
+        from .rules.opponent_defensive_removal import apply_layer
+        apply_layer(state)
     elif op == "remove_color_protection":
         prior_fragments = state.ability_fragments
         state.ability_fragments = [fragment for fragment in prior_fragments if not (
@@ -448,7 +437,12 @@ def _apply_ability_operation(
 def _apply_creature_subtype_change(state, operation, value):
     if not any(kind.casefold() in {"creature", "kindred"} for kind in state.card_types):
         return
-    state.subtypes = {word for word in state.subtypes if canonical_creature_subtype(word) is None}
+    if operation == 'set_creature_subtypes' and tuple(value) == ('borg',):
+        from .type_subtype_vocabulary import correlated_subtypes
+        noncreature = tuple(kind for kind in state.card_types if kind.casefold() not in {'creature','kindred'})
+        state.subtypes = correlated_subtypes(state.subtypes, noncreature)
+    else:
+        state.subtypes = {word for word in state.subtypes if canonical_creature_subtype(word) is None}
     if operation == "set_creature_subtype":
         state.subtypes.add(value.title())
     elif operation == "set_creature_subtypes":
@@ -632,6 +626,11 @@ def _matches_effect_recipient(effect, state, context, memberships):
     return matched
 
 
+_STANDARD_LAYER_OWNERS = (
+    _matches, _matches_effect_recipient, _apply_operation, order_continuous_effects, object_matches_query,
+)
+
+
 def evaluate_continuous_effects(
     base: CharacteristicState,
     effects: Iterable[ContinuousEffect],
@@ -639,6 +638,7 @@ def evaluate_continuous_effects(
     context: Mapping[str, Any] | None = None,
     type_order=None,
     track_temporary_pt: bool = False,
+    _retain_activated_models: bool = False,
 ) -> ContinuousEvaluation:
     # Reusing a state must rebuild derived abilities at the layer boundary.
     # Remove only descriptors this evaluator actually created, preserving the
@@ -662,6 +662,19 @@ def evaluate_continuous_effects(
             inapplicable.append(effect.effect_id)
             continue
         present.append(effect)
+    if (_quorune_rules_native is not None and all(owner is standard for owner, standard in zip(
+                (_matches, _matches_effect_recipient, _apply_operation, order_continuous_effects, object_matches_query),
+                _STANDARD_LAYER_OWNERS,
+            ))):
+        from .continuous_native import evaluate_static_layers
+
+        native_result = evaluate_static_layers(
+            base, present, context, inapplicable, track_temporary_pt=track_temporary_pt,
+            type_order=type_order if type_order is not None else context.get("type_order"),
+            _retain_activated_models=_retain_activated_models,
+        )
+        if native_result is not None:
+            return native_result
     from .continuous_type_dependencies import (
         bind_type_applicability_dependencies, effects_with_live_type_recipient_scopes,
         retain_active_type_recipient_scopes,
@@ -693,6 +706,7 @@ def evaluate_continuous_effects(
             ContinuousEffectRelation.SOURCE_BLOCK_COUNTERPART_OBJECT,
             ContinuousEffectRelation.SOURCE_COUNTER_PLACEMENT_RECIPIENT,
             ContinuousEffectRelation.SOURCE_ATTACK_HISTORY_RECIPIENT,
+            ContinuousEffectRelation.SOURCE_NAMED_LAND_RECIPIENT,
         }:
             object_id = str(context.get("object_id") or "")
             logical_object_id = str(
@@ -766,7 +780,7 @@ def evaluate_continuous_effects(
             base.toughness - stat_baseline[1] if base.toughness is not None and stat_baseline[1] is not None else None,
         )
     return ContinuousEvaluation(
-        characteristics=base.snapshot(),
+        characteristics=base.snapshot(_retain_activated_models=_retain_activated_models),
         applied_effects=tuple(applied),
         dependency_cycles=tuple(cycles),
         inapplicable_effects=tuple(inapplicable),

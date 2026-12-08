@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 CHOSEN_TYPE_CAST_COST_HANDLER_ID = "modification.cast-cost.chosen-creature-type.v1"
@@ -18,6 +22,20 @@ SPELL_MANA_FLOOR_TEMPLATE = "untapped-spell-mana-floor-v1"
 
 class CastCostModifierError(ValueError):
     """A public spell-cost modifier descriptor is malformed."""
+
+
+EXPERIENCE_COST_METRIC_KIND = "controller_experience_count"
+
+
+def validate_experience_cost_metric(value: Mapping[str, Any]) -> None:
+    expected = {
+        "schema_version": 7, "kind": EXPERIENCE_COST_METRIC_KIND, "queries": [],
+        "minimum": None, "maximum": None, "require_all": False, "color": None,
+        "turn_fact": None, "counter_name": None,
+    }
+    if (type(value.get("schema_version")) is not int or not isinstance(value.get("queries"), list)
+            or value.get("require_all") is not False or value != expected):
+        raise CastCostModifierError("Experience pricing requires its exact unscaled controller value")
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,10 +51,18 @@ class FixedSpellManaFloorSpec:
             raise CastCostModifierError("The untapped spell minimum requires its versioned three-mana floor")
 
     def to_dict(self) -> dict[str, int]:
+        if type(self) is FixedSpellManaFloorSpec:
+            native = _generated_wire("wire_fixed_spell_mana_floor_spec", self)
+            if native is not None:
+                return native
         return {"minimum_mana": self.minimum_mana, "schema_version": self.schema_version}
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> FixedSpellManaFloorSpec:
+        if cls is FixedSpellManaFloorSpec:
+            native = _generated_decode("decode_fixed_spell_mana_floor_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"minimum_mana", "schema_version"}:
             raise CastCostModifierError("The untapped spell minimum has a closed cost descriptor")
         return cls(value["minimum_mana"], value["schema_version"])
@@ -145,6 +171,7 @@ class PublicCastCostModifierSpec:
             raise CastCostModifierError(
                 "Ordinal cast modifiers require turn-journaled spell types"
             )
+
 
     @property
     def predicate(self) -> ObjectQuerySpec:
@@ -348,6 +375,15 @@ class PublicCastCostModifierV2Spec:
             raise CastCostModifierError(
                 "Ordinal cast modifiers require turn-journaled spell types"
             )
+        if self.multiplier is not None and self.multiplier.get("kind") == EXPERIENCE_COST_METRIC_KIND:
+            validate_experience_cost_metric(self.multiplier)
+            if (self.schema_version != 2 or self.affected_controller is not CastCostAffectedController.SOURCE_CONTROLLER
+                    or self.predicates_any != (ObjectQuerySpec(types_any=("instant", "sorcery")),)
+                    or self.mana_adjustment != (("GENERIC", -1),)
+                    or self.minimum_mana_value is not None or self.maximum_mana_value is not None
+                    or self.cast_origin_zones or self.excluded_cast_origin_zones or self.spell_qualification is not None
+                    or self.turn_relation is not CastCostTurnRelation.ANY or self.ordinal is not CastCostOrdinal.ANY):
+                raise CastCostModifierError("Experience pricing reduces only the controller's instant or sorcery spells")
 
     @property
     def generic_adjustment(self) -> int:

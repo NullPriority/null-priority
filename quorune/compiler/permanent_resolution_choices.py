@@ -3,10 +3,12 @@
 from ..counter_placement_targets import controlled_creature_vigilance_counter_choice_effect
 from ..rules.permanent_resolution_choices import (
     COUNTER_KEYWORDS_MECHANICS, TYPE_DESTRUCTION_MECHANICS,
+    CONTROLLED_CREATURE_PROTECTION_MECHANICS, controlled_creature_protection_choice,
     controlled_counter_keywords_choice, permanent_type_destruction_choice,
-    token_then_vigilance_counter_dependencies,
+    SPARE_PERMANENT_MECHANICS, spare_permanent_destruction_choice, token_then_vigilance_counter_dependencies,
 )
 from . import regex_working_set as re
+from _quorune_rules_native import native_spare_destruction_text
 from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 from .token_templates import fixed_token_creation_effect_template
 
@@ -28,6 +30,9 @@ def permanent_resolution_choice_template(text):
             return "fixed-token-then-vigilance-counter-choice-v1", effects, None, mechanics
         return None
     normalized = " ".join(text.casefold().split())
+    if normalized == "choose a creature you control. it gains indestructible until end of turn.":
+        return ("fixed-controlled-creature-indestructible-choice-v1",
+                (controlled_creature_protection_choice(),), None, CONTROLLED_CREATURE_PROTECTION_MECHANICS)
     if normalized == (
         "put a +1/+1 counter on a creature you control. "
         "it gains vigilance and trample until end of turn."
@@ -35,4 +40,7 @@ def permanent_resolution_choice_template(text):
         return "fixed-controlled-counter-keywords-v1", (controlled_counter_keywords_choice(),), None, COUNTER_KEYWORDS_MECHANICS
     if normalized == "choose artifact or enchantment. destroy all permanents of the chosen type.":
         return "fixed-chosen-permanent-type-destruction-v1", (permanent_type_destruction_choice(),), None, TYPE_DESTRUCTION_MECHANICS
+    if version := native_spare_destruction_text(normalized):
+        template = "fixed-spare-permanent-then-destroy-v1" if version == 1 else "fixed-spare-optional-creature-destroy-rest-v2"
+        return template, (spare_permanent_destruction_choice(version),), None, SPARE_PERMANENT_MECHANICS
     return None

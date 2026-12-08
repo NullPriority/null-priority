@@ -178,6 +178,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 })
                 self.assertIn("capability:closure_binding_mismatch", bind(stale)["blockers"])
                 self.assertEqual((1, 1), (inventory.call_count, fingerprint.call_count))
+                self.assertIn("inventory", fingerprint.call_args.kwargs)
                 self.assertEqual(1, handler_fingerprint.call_count)
             self.assertEqual(expected, bind())
             self.assertEqual((2, 2), (inventory.call_count, fingerprint.call_count))
@@ -295,6 +296,80 @@ class CardProgramTrustTests(unittest.TestCase):
             self.assertEqual((scry,), tuple(shapes.nested_effects(tuple(parts))))
             self.assertFalse(shapes.contains_nested_key(tuple(parts), "count"))
         self.assertEqual((scry,), tuple(deferred))
+
+    def test_effect_shape_search_keeps_custom_hooks_and_short_circuit_order(self):
+        from collections import UserDict
+        from unittest.mock import patch
+
+        from quorune.rules import effect_shape_walkers as shapes
+
+        class Untouched(UserDict):
+            def get(self, key, default=None):
+                raise AssertionError("later mapping was inspected")
+
+            def __contains__(self, key):
+                raise AssertionError("later mapping was inspected")
+
+        self.assertTrue(shapes.contains_nested_key([{"target": None}, Untouched()], "target"))
+        self.assertTrue(shapes.contains_aftermath_kind([{"kind": "draw"}, Untouched()], "draw"))
+
+        keys = []
+
+        class CustomKey(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                keys.append(other)
+                return super().__eq__(other)
+
+        self.assertTrue(shapes.contains_nested_key({CustomKey("target"): None}, "target"))
+        self.assertEqual(["target"], keys)
+
+        comparisons = []
+
+        class CustomKind:
+            def __eq__(self, other):
+                comparisons.append(other)
+                return other == "draw"
+
+        self.assertTrue(shapes.contains_aftermath_kind([{"kind": CustomKind()}, Untouched()], "draw"))
+        self.assertEqual(["draw"], comparisons)
+        with patch.object(shapes, "Mapping", type("AlternateMapping", (), {})):
+            self.assertFalse(shapes.contains_nested_key({"target": None}, "target"))
+            self.assertFalse(shapes.contains_aftermath_kind({"kind": "draw"}, "draw"))
+
+    def test_effect_shape_cycles_use_reference_errors_and_lazy_iteration_stays_live(self):
+        from unittest.mock import patch
+
+        from quorune.rules import effect_shape_walkers as shapes
+
+        cycle = []
+        cycle.append(cycle)
+        self.assertTrue(shapes.contains_nested_key([{"target": None}, cycle], "target"))
+        self.assertTrue(shapes.contains_aftermath_kind([{"kind": "draw"}, cycle], "draw"))
+        with self.assertRaises(RecursionError):
+            shapes.contains_nested_key(cycle, "target")
+        with self.assertRaises(RecursionError):
+            shapes.contains_aftermath_kind(cycle, "draw")
+        with shapes.decoded_effect_shapes(), self.assertRaises(RecursionError):
+            tuple(shapes.nested_effects(cycle))
+
+        parent, child = {"op": "sequence"}, {"op": "draw"}
+        deferred = shapes.nested_effects(parent)
+        self.assertIs(parent, next(deferred))
+        parent["effects"] = [child]
+        self.assertEqual((child,), tuple(deferred))
+
+        deep = child
+        for _ in range(96):
+            deep = [deep]
+        self.assertTrue(shapes.contains_nested_key(deep, "op"))
+        with shapes.decoded_effect_shapes():
+            self.assertEqual((child,), tuple(shapes.nested_effects(deep)))
+        with patch.object(shapes, "_EffectShape", wraps=shapes._EffectShape) as factory:
+            with shapes.decoded_effect_shapes():
+                self.assertEqual((child,), tuple(shapes.nested_effects(child)))
+            factory.assert_called_once()
 
     def test_corrected_bare_subtype_anthem_supersedes_only_matching_reviewed_source(self):
         from dataclasses import replace
@@ -693,6 +768,8 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.mana.public-quantity",
                 "ability.activated.mana.source-chosen-color",
                 "ability.activated.mana.land-play-output",
+                "mana.production.token_tap_life_combination",
+                "mana.production.exile_controlled_creature_value_plus_one",
                 "ability.activated.fixed-counter-keyword",
                 "ability.activated.cycling",
                 "ability.activated.crew",
@@ -749,6 +826,10 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.static.protection",
                 "ability.static.player_target_protection",
                 "ability.static.controller_turn_player_hexproof",
+                "ability.static.controller_opponent_protection",
+                "ability.static.triggered_token_movement_prohibition",
+                "ability.static.enduring_story_subtype_multiplier",
+                "ability.static.storied",
                 "ability.static.venture_limit",
                 "ability.static.start_your_engines",
                 "ability.static.prototype",
@@ -789,10 +870,13 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.cost.blitz_commander_history_reduction",
                 "casting.cost.minimum_mana.untapped_source",
                 "casting.cost.modifier.fixed_query",
+                "casting.cost.command_or_battlefield_other_subtype",
+                "cost.modification.controller_plot_generic",
                 "casting.cost.optional_life_colored_reduction",
                 "casting.permission.source_once_per_turn",
                 "casting.permission.source_graveyard_exile",
                 "casting.permission.source_graveyard_permanent_types",
+                "casting.permission.own_turn_creature_graveyard_three_other_exile",
                 "casting.permission.source_graveyard_retrace",
                 "casting.permission.source_tapped_entry",
                 "casting.permission.command_owned_graveyard",
@@ -883,6 +967,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.ability.battlefield_ripple_grant",
                 "continuous.ability.nontoken_riot_grant",
                 "continuous.ability.conditional_stack_cascade",
+                "continuous.command_spell_storm",
                 "continuous.ability.conditional_flash",
                 "continuous.ability.owned_off_battlefield_flash",
                 "continuous.ability.public_state_color_grant",
@@ -951,10 +1036,12 @@ class CardProgramTrustTests(unittest.TestCase):
                 "replacement.fixed_additional_token",
                 "replacement.token_quantity",
                 "replacement.token.creature_definition",
+                "token.creation.choose_creature_definition_replacement",
                 "replacement.token.predefined_artifact_set",
                 "replacement.life.gain.addition",
                 "replacement.life.gain.to_loss",
                 "replacement.life.gain.multiplier",
+                "replacement.life.loss.multiplier",
                 "replacement.random.controller_extra_ignore_lowest",
                 "life.gain.prohibition",
                 "life.total.prohibition",
@@ -1000,6 +1087,8 @@ class CardProgramTrustTests(unittest.TestCase):
                 "permanent.transform.opponent_designation",
                 "rule.cleanup.fixed_hand_size_adjustment",
                 "rule.cleanup.fixed_hand_size_setting",
+                "continuous.characteristics.controller_experience_stats",
+                "continuous.ability.chosen_name_land_mana",
                 "restriction.activation.chosen_name_nonmana",
                 "restriction.activation.fixed_public",
                 "permission.activation.boast_twice",
@@ -1058,7 +1147,7 @@ class CardProgramTrustTests(unittest.TestCase):
         )
 
     def test_structural_catalog_binding_validates_metadata_without_excusing_rules(self):
-        from dataclasses import replace
+        from dataclasses import fields, replace
 
         record = replace(
             _bolt(), type_line="Land", oracle_text=(
@@ -1084,6 +1173,7 @@ class CardProgramTrustTests(unittest.TestCase):
 
         # Use untrusted input objects so the binding boundary itself is tested,
         # rather than relying on SemanticProgram's earlier descriptor check.
+        catalog_fields = {field.name: getattr(catalog, field.name) for field in fields(catalog)}
         descriptor = copy.deepcopy(dict(catalog.handlers[0]))
         for change in (
             {"schema_version": 999},
@@ -1092,7 +1182,7 @@ class CardProgramTrustTests(unittest.TestCase):
         ):
             with self.subTest(change=change):
                 malformed = SimpleNamespace(**{
-                    **vars_for_binding(catalog),
+                    **catalog_fields,
                     "handlers": ({**descriptor, **change},),
                 })
                 rejected = bind_semantic_program_runtime(
@@ -1108,7 +1198,7 @@ class CardProgramTrustTests(unittest.TestCase):
         ):
             with self.subTest(change=change):
                 behavioral = SimpleNamespace(**{
-                    **vars_for_binding(catalog), **change,
+                    **catalog_fields, **change,
                 })
                 rejected = bind_semantic_program_runtime(
                     behavioral, capability_registry=self.capabilities,
@@ -1120,14 +1210,6 @@ class CardProgramTrustTests(unittest.TestCase):
                         "capability:undeclared_runtime_dependency:zone.draw.library_to_hand",
                         rejected["blockers"],
                     )
-
-
-def vars_for_binding(program):
-    return {field: getattr(program, field) for field in (
-        "ability_id", "key", "effects", "handlers", "capability_dependencies",
-        "capability_closure", "trust_level", "provenance", "tests",
-        "coverage", "target_schema", "cost_schema", "event_condition", "event", "active_zone",
-    )}
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@ import {
   useEffect,
   useState,
 } from "react";
+import { asList, asRecord } from "./CardSurface";
+import type { ProjectedView } from "./protocol";
 
 type DockRef = Dispatch<SetStateAction<HTMLDivElement | null>>;
 
@@ -43,9 +45,17 @@ function writePixels(node: HTMLElement, property: string, value: number | undefi
   if (node.style.getPropertyValue(property) !== formatted) node.style.setProperty(property, formatted);
 }
 
-export function useTableDockClearance(): [DockRef, CSSProperties | undefined] {
+export function useTableDockClearance(gameId: string, view: ProjectedView | null): [DockRef, CSSProperties | undefined, boolean] {
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [clearance, setClearance] = useState(0);
+  const turn = asRecord(view?.state.turn);
+  const turnKey = view ? `${gameId}/${turn.seq}/${turn.active}` : "";
+  const [turnDock, setTurnDock] = useState({ key: "", hasHand: false });
+  if (turnKey && turnDock.key !== turnKey) {
+    const seat = view?.principal.split(":").at(-1) ?? "";
+    const player = asRecord(asRecord(view?.state.players)[seat]);
+    setTurnDock({ key: turnKey, hasHand: asList(player.hand).length > 0 });
+  }
 
   useEffect(() => {
     if (!dock) return undefined;
@@ -97,5 +107,5 @@ export function useTableDockClearance(): [DockRef, CSSProperties | undefined] {
   const style = clearance > 0
     ? { "--table-dock-clearance": `${clearance}px` } as CSSProperties
     : undefined;
-  return [setDock, style];
+  return [setDock, style, turnDock.hasHand];
 }

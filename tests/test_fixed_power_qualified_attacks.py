@@ -262,3 +262,105 @@ class FixedPowerQualifiedAttackNativeTests(InheritedNativeFixture, unittest.Test
                 for name in names:
                     ready, _ = register_card(self.db, registry, name)
                     self.assertEqual(name != MACCREADY, ready['strict_capability_ready'], (name, ready['blockers']))
+
+
+class SourceAttackPublicPowerOccurrenceTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.compact_ci_dependencies import read_card_fixture
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        original = FIXTURES / "bound-effect-program-cards.json"
+        base = read_card_fixture(original)
+        body = next(card for card in base["cards"] if card["name"] == "Generic Bound Body")
+        cards = [
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012246", "name": "Gale Sentry", "power": "2",
+             "toughness": "2", "oracle_text": "When Gale Sentry attacks while you control a creature with power 5 or greater, this creature gets +1/+3 until end of turn."},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012247", "name": "Cliff Signal", "power": "5",
+             "toughness": "3", "oracle_text": ""},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012248", "name": "Breakwater Strike", "type_line": "Instant",
+             "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None, "colors": ["B"],
+             "color_identity": ["B"], "oracle_text": "Destroy target creature."},
+            {**body, "oracle_id": "00000000-0000-4000-8000-000000012249", "name": "Slate Favor", "type_line": "Instant",
+             "mana_cost": "{0}", "cmc": 0, "power": None, "toughness": None, "colors": ["G"],
+             "color_identity": ["G"], "oracle_text": "Target creature gets +4/+4 until end of turn."},
+        ]
+        fixture = folder / "source-attack-power-original.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = folder / "source-attack-power.sqlite3"
+        build_fixture_database([original, fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original power attack threshold", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _power_attack_game(self, *, borrowed=False):
+        game = self.session(122461 + borrowed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Gale Sentry")
+        helper = self.add(game.engine, "Cliff Signal", seat="B" if borrowed else "A")
+        destroy = self.add(game.engine, "Breakwater Strike", seat="B", zone="hand")
+        boost = self.add(game.engine, "Slate Favor", zone="hand")
+        source.acquired_control_turn_count = -1
+        for card in (source, destroy, boost):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"G": 1})
+        game.state.players["B"].mana_pool.update({"B": 1})
+        self.checkpoint(game)
+        return game, source, helper, destroy, boost
+
+    def test_source_attack_power_is_checked_at_declaration_and_not_again(self):
+        game, source, helper, destroy, _ = self._power_attack_game()
+        self.attack(game, [(source, "C")])
+        trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+        self.assertEqual([], trigger.targets)
+        self.cast(game, "B", destroy, [helper.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[helper.object_id].zone)
+        self.assertIn(trigger.ref, [item.ref for item in game.state.stack])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual((3, 5), tuple(game.engine._numeric_stat(source.object_id, name) for name in ("power", "toughness")))
+        self.replay(game, load=True)
+
+    def test_opponent_and_late_qualifiers_do_not_create_a_source_attack_trigger(self):
+        game, source, _, _, boost = self._power_attack_game(borrowed=True)
+        self.attack(game, [(source, "C")])
+        self.assertEqual(0, self.trigger_count(game, source), "A foreign high-power creature wrongly qualified the original attack")
+        self.cast(game, "A", boost, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(6, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game, load=True)
+
+    def test_source_attack_occurrence_denies_intervening_or_unscoped_payload(self):
+        from quorune.rules.qualified_attacks import SOURCE_ATTACK_POWER_STATS_CAPABILITY
+
+        source = self.db.lookup("Gale Sentry", fuzzy=False)
+        admitted, semantics = register_card(self.db, self.registry, source.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted)
+        program, = semantics.programs_for_oracle(source.oracle_id)
+        self.assertIn(SOURCE_ATTACK_POWER_STATS_CAPABILITY, program.capability_dependencies)
+        for altered in (replace(program, coverage=(*program.coverage, "intervening_condition")),
+                        replace(program, event_condition={"field": "card", "op": "eq", "value": "$source.ref"}),
+                        replace(program, effects=({**program.effects[0], "card": "$target.0"},))):
+            binding = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=PROFILE)
+            self.assertFalse(binding["strict"], binding)
+
+    def test_source_attack_foreign_qualification_mutation_is_killed(self):
+        from quorune.native_rules import native
+
+        self.test_opponent_and_late_qualifiers_do_not_create_a_source_attack_trigger()
+        original = native.parse_source_attack_power_stats
+
+        def remove_power_minimum(text):
+            plan = original(text)
+            if plan is None:
+                return None
+            source, result, _, power, toughness = plan
+            return source, result, 0, power, toughness
+
+        with patch.object(native, "parse_source_attack_power_stats", side_effect=remove_power_minimum):
+            with self.assertRaisesRegex(AssertionError, "wrongly qualified the original attack"):
+                self.test_opponent_and_late_qualifiers_do_not_create_a_source_attack_trigger()

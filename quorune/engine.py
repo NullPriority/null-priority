@@ -1,5 +1,7 @@
 from __future__ import annotations
-from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
+from .characteristic_read_frames import (
+    characteristic_read_frame, characteristic_read_method, read_characteristic_field, read_characteristic_fields,
+)
 
 from .target_source import stack_targeting_source
 from .entry_copy import copiable_oracle_id
@@ -180,6 +182,7 @@ from .selection.exile_cast import OneShotExileCastChoiceOwnerMixin
 from .selection.public_choice import PublicChoiceOwnerMixin
 from . import turn_counter_coordination
 from .impulse_access import temporary_play_permission_for_view
+from .rules.ward_experience import ward_price_on_resolution
 from .opponent_library_exile import current_opponent_library_exile_play_permission, opponent_library_exile_spend_context
 from . import untap_step_coordination
 from . import haste
@@ -990,14 +993,15 @@ class CommanderEngine(
 
     def card_record(self, value: str | CardInstance) -> CardRecord | None:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
-        if copiable_oracle_id(card).startswith(
+        oracle_id = copiable_oracle_id(card)
+        if oracle_id.startswith(
             ("custom-token:", "custom-copy:", "custom-emblem:")
         ):
             return None
-        return self.card_db.by_oracle_id(copiable_oracle_id(card))
+        return self.card_db.by_oracle_id(oracle_id)
 
     def display_name(self, object_id: str) -> str:
-        return str(self._effective_card_data(object_id).get("name") or self.state.cards[object_id].printed_name)
+        return str(read_characteristic_field(self, object_id, "name") or self.state.cards[object_id].printed_name)
 
     def _resolve_object(
         self,
@@ -1108,7 +1112,7 @@ class CommanderEngine(
             return
         _, subtypes, _ = self._type_parts(
             str(
-                self._effective_card_data(battle).get("type_line")
+                read_characteristic_field(self, battle, "type_line")
                 or ""
             )
         )
@@ -2731,7 +2735,7 @@ class CommanderEngine(
             card = self.state.cards[object_id]
             if card.controller != seat or card.phased_out:
                 continue
-            type_line = str(self._effective_card_data(card).get("type_line") or "").casefold()
+            type_line = str(read_characteristic_field(self, card, "type_line") or "").casefold()
             if "legendary" in type_line and "creature" in type_line:
                 total += 1
         return total
@@ -2781,7 +2785,7 @@ class CommanderEngine(
                 if choice.another and card.object_id == source.object_id:
                     raise GameRuleError("An 'another' cost cannot use the ability source")
                 if choice.card_type:
-                    type_line = str(self._effective_card_data(card).get("type_line") or "").casefold()
+                    type_line = str(read_characteristic_field(self, card, "type_line") or "").casefold()
                     if choice.card_type not in type_line:
                         raise GameRuleError(f"{card.ref} is not a {choice.card_type}")
                 used.append(card.object_id)
@@ -2999,7 +3003,7 @@ class CommanderEngine(
         card: CardInstance,
     ) -> bool:
         types, _, _ = self._type_parts(
-            str(self._effective_card_data(card).get("type_line") or "")
+            str(read_characteristic_field(self, card, "type_line") or "")
         )
         return bool(
             "creature" in types
@@ -3029,11 +3033,13 @@ class CommanderEngine(
         spend_context: str | None = None,
         snow_required: int = 0,
         preserve_source_id: str | None = None,
+        life_budget: int | None = None,
     ) -> bool:
         from .cost_payments import cost_is_affordable
 
         return cost_is_affordable(self, seat, requirements, exclude_sources=exclude_sources,
-            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id)
+            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id,
+            life_budget=life_budget)
 
 
     @staticmethod
@@ -3250,7 +3256,7 @@ class CommanderEngine(
     ) -> int:
         spend_context = self._spell_mana_spend_context(
             str(
-                self._effective_card_data(card).get("type_line")
+                read_characteristic_field(self, card, "type_line")
                 or ""
             )
         )
@@ -3506,7 +3512,7 @@ class CommanderEngine(
                         "op": "ward_counter_unless_pay",
                         "player": str(item.context["payer"]),
                         "stack": str(item.context["target_stack"]),
-                        "ward_spec": dict(item.context["ward_spec"]),
+                        "ward_spec": ward_price_on_resolution(self.state.players, item),
                     }
                 ],
                 None,
@@ -4219,7 +4225,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -4549,7 +4555,7 @@ class CommanderEngine(
                     continue
                 _, attachment_subtypes, _ = self._type_parts(
                     str(
-                        self._effective_card_data(attachment).get("type_line")
+                        read_characteristic_field(self, attachment, "type_line")
                         or ""
                     )
                 )
@@ -4857,7 +4863,7 @@ class CommanderEngine(
         if target is None or target.controller != source.controller:
             return False
         target_types, _, _ = self._type_parts(
-            str(self._effective_card_data(target).get("type_line") or "")
+            str(read_characteristic_field(self, target, "type_line") or "")
         )
         return "planeswalker" in target_types
 
@@ -5184,7 +5190,7 @@ class CommanderEngine(
             blocker = self.state.cards[object_id]
             blocker_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(blocker).get("type_line")
+                    read_characteristic_field(self, blocker, "type_line")
                     or ""
                 )
             )
@@ -5371,7 +5377,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -5399,7 +5405,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -5436,7 +5442,7 @@ class CommanderEngine(
             return None
         card_types, _, _ = self._type_parts(
             str(
-                self._effective_card_data(battle).get("type_line")
+                read_characteristic_field(self, battle, "type_line")
                 or ""
             )
         )
@@ -5460,7 +5466,7 @@ class CommanderEngine(
             return None
         card_types, _, _ = self._type_parts(
             str(
-                self._effective_card_data(planeswalker).get("type_line")
+                read_characteristic_field(self, planeswalker, "type_line")
                 or ""
             )
         )
@@ -5673,7 +5679,7 @@ class CommanderEngine(
                 continue
             card_types, _, _ = self._type_parts(
                 str(
-                    self._effective_card_data(card).get("type_line")
+                    read_characteristic_field(self, card, "type_line")
                     or ""
                 )
             )
@@ -5746,14 +5752,17 @@ class CommanderEngine(
             for blocker, options in problem.domains.items()
         }
         from .banding_model import projected_attack_bands
+        from .rules.opponent_block_control import chooser as block_control_chooser
+        block_chooser=block_control_chooser(self.state,defender)
         bands = projected_attack_bands(self.state.combat, self.state.cards)
         self.permissions.issue(
             kind="combat.blockers",
             role="pilot",
-            actors=[defender],
+            actors=[block_chooser],
             allowed_actions=["block"],
             payload_by_actor={
-                defender: {
+                block_chooser: {
+                    **({'defender':defender} if block_chooser!=defender else {}),
                     "attackers": attackers,
                     "blockers": blockers,
                     "legal_blocks": legal_blocks,
@@ -5770,11 +5779,17 @@ class CommanderEngine(
                     },
                 }
             },
+            **({'continuation':{'delegated_blocker_defender':defender}} if block_chooser!=defender else {}),
         )
 
     def _complete_blockers(self, decision: Any) -> None:
-        defender = decision.actors[0]
-        response = decision.responses[defender]
+        block_chooser = decision.actors[0]
+        defender = decision.continuation.get('delegated_blocker_defender',block_chooser)
+        response = decision.responses[block_chooser]
+        if defender!=block_chooser:
+            from .rules.opponent_block_control import chooser as block_control_chooser
+            if block_control_chooser(self.state,defender)!=block_chooser:
+                raise GameRuleError('The delegated blocker chooser changed')
         from .rules.block_declaration import validate_block_assignments, committed_block_mapping
         with characteristic_read_frame(self):
             chosen, canonical = validate_block_assignments(
@@ -5793,6 +5808,11 @@ class CommanderEngine(
             canonical,
             payer=defender,
         )
+        if defender!=block_chooser and sum(requirements.values()):
+            from .rules.opponent_block_control import issue_block_payment
+            issue_block_payment(self,defender=defender,chooser=block_chooser,blocks=canonical,
+                                requirements=requirements,selected_costs=selected_costs)
+            return
         spent = normalize_mana_bundle(None)
         activations: list[dict[str, Any]] = []
         if sum(requirements.values()):
@@ -6064,7 +6084,7 @@ class CommanderEngine(
         if card is None or defender not in self.active_seats:
             return False
         card_types, _, _ = self._type_parts(
-            str(self._effective_card_data(card).get("type_line") or "")
+            str(read_characteristic_field(self, card, "type_line") or "")
         )
         if kind == "planeswalker":
             return (
@@ -6238,7 +6258,7 @@ class CommanderEngine(
 
     def _numeric_stat(self, object_id: str, stat: str) -> int:
         card = self.state.cards[object_id]
-        data = self._effective_card_data(card)
+        data = read_characteristic_fields(self, card, ("type_line", stat))
         value = exact_numeric_characteristic(card, data, stat)
         return value if value is not None else 0
 
@@ -6310,7 +6330,7 @@ class CommanderEngine(
     def _has_world_supertype(self, card: CardInstance) -> bool:
         _, _, supertypes = self._type_parts(
             str(
-                self._effective_card_data(card).get("type_line")
+                read_characteristic_field(self, card, "type_line")
                 or ""
             )
         )
@@ -6984,3 +7004,30 @@ class CommanderEngine(
                 raise GameRuleError("Cannot auto-pass live priority; submit explicit pass/yield decisions")
             self._advance_step()
         raise GameRuleError(f"Did not reach {target} within {max_transitions} transitions")
+
+
+_STOCK_LIVE_OBSERVER_READERS = tuple(
+    (name, reader, reader.__code__)
+    for name in (
+        "_effective_card_data", "_effective_card_evaluation", "_read_effective_card_data",
+        "_read_live_compiled_base", "_read_compiled_base", "_compiled_base_characteristics",
+        "_compiled_ability_fragment_dicts", "card_record", "semantic_program_is_current_trusted",
+        "_apply_layered_characteristic_annotations", "_attachment_public_state",
+        "_effective_static_component_key_map", "_read_static_component_fragments",
+        "_battlefield_program_characteristic_effects",
+    )
+    for reader in (getattr(CommanderEngine, name),)
+)
+_STOCK_OBSERVER_CATALOG_READ = CardDatabase.by_oracle_id
+_STOCK_OBSERVER_CATALOG_CODE = _STOCK_OBSERVER_CATALOG_READ.__code__
+
+
+def _uses_stock_live_observer_host(host):
+    if (type(host) is not CommanderEngine or CommanderEngine.__getattribute__ is not object.__getattribute__
+            or type(host.state) is not GameState):
+        return False
+    catalog = host.card_db
+    return (type(catalog) is CardDatabase and CardDatabase.__getattribute__ is object.__getattribute__
+            and "by_oracle_id" not in vars(catalog)
+            and vars(CardDatabase).get("by_oracle_id") is _STOCK_OBSERVER_CATALOG_READ
+            and _STOCK_OBSERVER_CATALOG_READ.__code__ is _STOCK_OBSERVER_CATALOG_CODE)

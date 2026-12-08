@@ -19,6 +19,8 @@ from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_eff
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
 from .target_land_type_model import FIXED_TARGET_LAND_TYPE_VERSION, FixedTargetLandTypeSpec
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 PERMANENT_CHARACTERISTIC_MECHANIC = "fixed-source-characteristics-until-end-of-turn"
@@ -48,6 +50,7 @@ LOYALTY_TARGET_LAND_ANIMATION_VERSION = 38
 INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION = 39
 TARGET_PLAYER_CREATURE_OVERWRITE_VERSION = 31
 TARGET_CREATURE_ABILITY_LOSS_VERSION = 32
+ALL_CREATURE_ABILITY_LOSS_VERSION = 40
 NEXT_TURN_TARGET_LAND_ANIMATION_VERSION = 33
 NEXT_TURN_TARGET_LAND_ANIMATION_MECHANIC = "untap-retaining-land-animation-next-turn"
 NEXT_TURN_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.untap_land_animation_next_turn"
@@ -70,6 +73,7 @@ FIXED_CHARACTERISTIC_INSTRUCTION_VERSIONS = frozenset({
     DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, TARGET_CARD_TYPE_ADDITION_VERSION,
     INDEFINITE_TARGET_LAND_ANIMATION_VERSION, FIXED_TARGET_LAND_TYPE_VERSION,
     TARGET_PLAYER_CREATURE_OVERWRITE_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION,
+    ALL_CREATURE_ABILITY_LOSS_VERSION,
     NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
     COUNTED_TARGET_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION,
     GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
@@ -561,6 +565,10 @@ class FixedResolutionSubtypeSettingSpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is FixedResolutionSubtypeSettingSpec:
+            native = _generated_decode("decode_fixed_resolution_subtype_setting_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"subtype"}:
             raise ValueError("The creature subtype setting is malformed")
         return cls(value["subtype"])
@@ -582,6 +590,10 @@ class TargetPlayerCreatureOverwriteSpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is TargetPlayerCreatureOverwriteSpec:
+            native = _generated_decode("decode_target_player_creature_overwrite_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {"form"}:
             raise ValueError("Player creature overwrite fields are closed")
         return cls(value["form"])
@@ -612,6 +624,16 @@ class TargetCreatureAbilityLossSpec:
         return ((Layer.ABILITY, "6", (ContinuousOperation("remove_all_abilities"),)),)
 
 
+def all_creature_ability_loss_effect():
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+    return {
+        "op": CHARACTERISTIC_OPERATION,
+        "schema_version": ALL_CREATURE_ABILITY_LOSS_VERSION,
+        "characteristics": TargetCreatureAbilityLossSpec().to_dict(),
+        "predicate": query.to_dict(),
+    }
+
+
 def target_creature_ability_loss_schema():
     return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
             "controller_relation": "opponent", "count": 1}
@@ -637,11 +659,16 @@ class ChosenCreatureTypeResult(str, Enum):
     NONMATCHING_CREATURE_RETURN = "nonmatching_creature_return"
     OWN_GRAVEYARD_CREATURE_RETURN = "own_graveyard_creature_return"
     REVEAL_UNTIL_ENTRY = "reveal_until_entry"
+    OTHER_CONTROLLED_PERMANENT_PROTECTION = "other_controlled_permanent_protection"
+
+    @property
+    def schema_version(self):
+        return 2 if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION else 1
 
     def choice_effect(self) -> dict[str, Any]:
         return {
             "op": "choose_creature_type",
-            CHOSEN_CREATURE_TYPE_RESULT_FIELD: {"schema_version": 1, "result": self.value},
+            CHOSEN_CREATURE_TYPE_RESULT_FIELD: {"schema_version": self.schema_version, "result": self.value},
         }
 
     @classmethod
@@ -657,11 +684,13 @@ class ChosenCreatureTypeResult(str, Enum):
             not isinstance(result, Mapping)
             or set(result) != {"schema_version", "result"}
             or type(result["schema_version"]) is not int
-            or result["schema_version"] != 1
             or type(result["result"]) is not str
         ):
             raise ValueError("Chosen creature type result has a closed versioned outcome")
-        return cls(result["result"])
+        scope = cls(result["result"])
+        if result["schema_version"] != scope.schema_version:
+            raise ValueError("Chosen creature type result has a closed versioned outcome")
+        return scope
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
@@ -676,6 +705,13 @@ class ChosenCreatureTypeResult(str, Enum):
             from .rules.chosen_type_library_entry import CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY
             return (CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY, "library.select.reveal_until_controller",
                     "library.select.battlefield_controller", "library.shuffle.fixed_controller")
+        if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION:
+            return (
+                CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY,
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Hexproof"],
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Indestructible"],
+            )
         result = {
             self.CONTROLLED_PERMANENT_DRAW: "zone.draw.library_to_hand",
             self.NONMATCHING_CREATURE_STATS: "continuous.resolution.fixed_characteristics_until_end_of_turn",
@@ -683,11 +719,14 @@ class ChosenCreatureTypeResult(str, Enum):
         }[self]
         return CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY, result
 
-    def battlefield_query(self, subtype: str, *, actor: str) -> ObjectQuerySpec:
+    def battlefield_query(self, subtype: str, *, actor: str, exclude_source: str | None = None) -> ObjectQuerySpec:
         if self in {self.REVEAL_UNTIL_ENTRY, self.OWN_GRAVEYARD_CREATURE_RETURN}:
             raise ValueError("This chosen creature type applies outside the battlefield")
         if type(subtype) is not str or subtype not in CREATURE_SUBTYPES:
             raise ValueError("Chosen creature type result requires one canonical creature type")
+        if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION:
+            return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,),
+                                   exclude_ref=exclude_source)
         if self is self.CONTROLLED_PERMANENT_DRAW:
             return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,))
         return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_subtypes=(subtype,))
@@ -846,6 +885,10 @@ def fixed_resolution_characteristic_instruction(
         if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
             raise ValueError("Counted animation must use the original targeted land")
         return spec, card
+    if type(version) is int and version == ALL_CREATURE_ABILITY_LOSS_VERSION:
+        if thaw_value(value) != all_creature_ability_loss_effect():
+            raise ValueError("Ability loss requires the exact public creature set")
+        return TargetCreatureAbilityLossSpec(), ObjectQuerySpec.from_dict(value["predicate"])
     if type(version) is int and version == TARGET_CREATURE_ABILITY_LOSS_VERSION:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
             raise ValueError("Ability loss needs one exact target instruction")

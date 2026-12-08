@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any, Sequence
 
-from quorune.carddb import CardDatabase, file_sha256
-from quorune.util import iter_jsonl
+from quorune.carddb import CardDatabase, CardRecord, file_sha256
+from quorune.deck import DeckEntry
+from quorune.util import iter_jsonl, normalize_card_name
 
-from .data import CardImageCache
+if TYPE_CHECKING:
+    from .data import CardImageCache
 
 
 _TOKEN_LAYOUTS = {"token", "double_faced_token"}
@@ -63,9 +65,72 @@ def _token_index(source: str, expected_sha: str):
         return {}, {}, {}
 
 
-def _deck_token_links(database: CardDatabase, names: list[str]):
+def resolve_saved_deck_card(database: CardDatabase, entry: DeckEntry) -> CardRecord | None:
+    from _quorune_rules_native import resolve_saved_deck_card as resolve_native
+
+    return resolve_native(database, entry, normalize_card_name(entry.name))
+
+
+async def bind_saved_artwork_tokens(
+    database: CardDatabase, entries: list[DeckEntry], images: CardImageCache,
+) -> list[DeckEntry]:
+    """Recover legacy token IDs from their exact saved printings for artwork only."""
+    tokens = [index for index, entry in enumerate(entries)
+              if entry.board == "tokens" and not entry.token_oracle_id and entry.printing is not None]
+    if not tokens:
+        return entries
+
+    def unresolved():
+        return [index for index in tokens if resolve_saved_deck_card(database, entries[index]) is None]
+
+    async def bind(index: int) -> tuple[int, DeckEntry]:
+        entry = entries[index]
+        printing = entry.printing
+        assert printing is not None
+        provider_id = printing.provider_id or ""
+        if not printing.scryfall_id and _UUID.fullmatch(provider_id):
+            printing = replace(printing, scryfall_id=provider_id)
+        try:
+            oracle = await images.oracle_for_printing(printing)
+        except (KeyError, OSError, ValueError):
+            return index, entry
+        pinned = replace(entry, token_oracle_id=oracle)
+        card = await asyncio.to_thread(resolve_saved_deck_card, database, pinned)
+        return index, pinned if card is not None else entry
+
+    missing = await asyncio.to_thread(unresolved)
+    if not missing:
+        return entries
+    repaired = list(entries)
+    for index, entry in await asyncio.gather(*(bind(index) for index in missing)):
+        repaired[index] = entry
+    return repaired
+
+
+def saved_deck_artwork_faces(database: CardDatabase, entries: Sequence[DeckEntry]) -> list[dict]:
+    from _quorune_rules_native import saved_deck_artwork_faces as artwork_faces_native
+
+    return artwork_faces_native(database, entries, normalize_card_name)
+
+
+def project_saved_token_oracles(
+    database: CardDatabase, entries: Sequence[DeckEntry], published: list[dict],
+) -> None:
+    from _quorune_rules_native import project_saved_token_oracles as project_tokens_native
+
+    project_tokens_native(database, entries, published, normalize_card_name)
+
+
+def _deck_token_links(database: CardDatabase, names: list[str], bulk_dir: Path | None):
     metadata = database.metadata()
-    parts, exact, by_type = _token_index(metadata.get("oracle_source", ""), metadata.get("oracle_source_sha256", ""))
+    source = metadata.get("oracle_source", "")
+    digest = metadata.get("oracle_source_sha256", "")
+    parts, exact, by_type = _token_index(source, digest)
+    if not parts and bulk_dir is not None and source and digest:
+        # A sealed catalog may have been built on a different host. Use only
+        # the hash-matched copy in the configured bulk directory.
+        relocated = bulk_dir / Path(source.replace("\\", "/")).name
+        parts, exact, by_type = _token_index(str(relocated), digest)
     links: dict[TokenLink, set[str]] = {}
     for name in dict.fromkeys(names):
         try:
@@ -77,8 +142,8 @@ def _deck_token_links(database: CardDatabase, names: list[str]):
     return links, exact, by_type
 
 
-async def deck_tokens(database: CardDatabase, images: CardImageCache, names: list[str], card_summary):
-    links, exact, by_type = await asyncio.to_thread(_deck_token_links, database, names)
+async def deck_tokens(database: CardDatabase, images: CardImageCache, names: list[str], card_summary, *, bulk_dir: Path | None = None):
+    links, exact, by_type = await asyncio.to_thread(_deck_token_links, database, names, bulk_dir)
     candidates = {}
     unresolved = set()
     slots = asyncio.Semaphore(4)
@@ -101,11 +166,15 @@ async def deck_tokens(database: CardDatabase, images: CardImageCache, names: lis
         except KeyError:
             unresolved.add(link.name)
             return
-        if token.layout not in _TOKEN_LAYOUTS:
+        faces = [token.presentation_face(index) for index in range(len(token.faces) or 1)]
+        if token.layout not in _TOKEN_LAYOUTS or not any(
+            face["name"] == link.name and face["type_line"] == link.type_line for face in faces
+        ):
+            unresolved.add(link.name)
             return
         entry = candidates.setdefault(token.oracle_id, {
             "oracle_id": token.oracle_id, "name": token.name,
-            "card": card_summary(token), "sources": set(),
+            "card": card_summary(token), "sources": set(), "faces": faces,
         })
         entry["sources"].update(sources)
 

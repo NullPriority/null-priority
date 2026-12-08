@@ -3,7 +3,6 @@ from __future__ import annotations
 """Compile ordinary CR 716 Class structure around typed child abilities."""
 
 from dataclasses import dataclass, replace
-from . import regex_working_set as re
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..ability_fragments import (
@@ -20,6 +19,7 @@ from ..class_levels import (
     FixedClassLevelAbilitySpec,
     class_level_handler_descriptor,
 )
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.treasure_paid_cast import TEMPLATE as TREASURE_PAID_CAST_TEMPLATE
 from ..util import mana_cost_to_vector
@@ -33,12 +33,6 @@ from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 CLASS_REMINDER_TEMPLATE_ID = "class-lifecycle-reminder-v1"
 CLASS_LEVEL_ACTIVATION_TEMPLATE_ID = "class-level-activation-v1"
 CLASS_LEVEL_SCOPE_TEMPLATE_ID = "class-level-static-scope-v1"
-_LEVEL_LINE = re.compile(
-    r"^(?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+):\s*"
-    r"Level\s+(?P<level>[23])$",
-    re.IGNORECASE,
-)
-_LEVEL_SIGNAL = re.compile(r":\s*Level\s+\d+\s*$", re.IGNORECASE)
 _CYCLE_SENSITIVE_FRAGMENT_KINDS = frozenset(
     {
         "dynamic_power_toughness",
@@ -86,52 +80,17 @@ def parse_class_context(
         or material_rows[0][1]
     ):
         return None
-    matched_rows = tuple(
-        (index, _LEVEL_LINE.fullmatch(material_line))
-        for index, (_line, material_line, _span) in enumerate(material_rows)
-        if _LEVEL_LINE.fullmatch(material_line) is not None
-    )
-    signaled_rows = tuple(
-        index
-        for index, (_line, material_line, _span) in enumerate(material_rows)
-        if _LEVEL_SIGNAL.search(material_line) is not None
-    )
-    if (
-        len(matched_rows) != 2
-        or signaled_rows != tuple(index for index, _match in matched_rows)
-        or tuple(int(match.group("level")) for _index, match in matched_rows)
-        != (2, 3)
-        or matched_rows[0][0] <= 1
-        or matched_rows[1][0] <= matched_rows[0][0] + 1
-        or matched_rows[1][0] >= len(material_rows) - 1
-    ):
+    matched_rows = native.parsed_class_levels([material for _line, material, _span in material_rows])
+    if matched_rows is None:
         return None
     parsed: list[ParsedClassLevel] = []
-    for position, (activation_row, match) in enumerate(matched_rows):
-        cost_text = match.group("cost").upper()
+    for position, (activation_row, level, cost_text) in enumerate(matched_rows):
         mana_cost, complex_symbols = mana_cost_to_vector(cost_text)
         if complex_symbols:
             return None
-        end = (
-            matched_rows[position + 1][0]
-            if position + 1 < len(matched_rows)
-            else len(material_rows)
-        )
-        member_lines = frozenset(
-            material_rows[index][2].line
-            for index in range(activation_row + 1, end)
-        )
-        if not member_lines:
-            return None
-        parsed.append(
-            ParsedClassLevel(
-                level=int(match.group("level")),
-                cost_text=cost_text,
-                mana_cost=FrozenMap(mana_cost),
-                activation_row=activation_row,
-                member_lines=member_lines,
-            )
-        )
+        end = matched_rows[position + 1][0] if position + 1 < len(matched_rows) else len(material_rows)
+        member_lines = frozenset(material_rows[index][2].line for index in range(activation_row + 1, end))
+        parsed.append(ParsedClassLevel(level, cost_text, FrozenMap(mana_cost), activation_row, member_lines))
     return ParsedClassContext(0, (parsed[0], parsed[1]))
 
 
@@ -148,13 +107,7 @@ def class_compilation_rows(
 
 
 def _is_static_declaration(node: OracleNode) -> bool:
-    return bool(
-        node.handlers
-        or (
-            node.kind == "keyword_ability"
-            and node.capability_dependencies
-        )
-    )
+    return native.class_node_is_static(node.kind, bool(node.handlers), bool(node.capability_dependencies))
 
 
 def _semantic_key(
@@ -215,30 +168,40 @@ _SCOPED_CLASS_TEMPLATES = {
 
 def treasure_paid_cast_node(*, node_id, line, material_line, span,
                             capability_registry, capability_profile, residuals):
-    if " ".join(material_line.replace("’", "'").casefold().split()) != (
-        "whenever you cast a spell, if mana from a treasure was spent to cast it, "
-        "this class deals damage equal to that spell's mana value to each opponent."
-    ):
+    selected = native.paid_cast_result_route(" ".join(material_line.replace("’", "'").casefold().split()))
+    if selected is None:
         return None
     from ..cast_event_amounts import CAST_MANA_VALUE_CAPABILITY
-    from ..rules.treasure_paid_cast import CAPABILITY, MECHANICS, damage_effect, event_condition
+    from ..rules.treasure_paid_cast import (
+        CAPABILITY, DRAW_LOSS_DEPENDENCIES, DRAW_LOSS_MECHANICS, MECHANICS, damage_effect, event_condition,
+    )
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
 
+    result, amount = selected
+    if result == "class-damage":
+        dependencies = (CAPABILITY, CAST_MANA_VALUE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY)
+        mechanics = MECHANICS
+        effects = (damage_effect(),)
+        template = TREASURE_PAID_CAST_TEMPLATE
+    else:
+        dependencies = DRAW_LOSS_DEPENDENCIES
+        mechanics = DRAW_LOSS_MECHANICS
+        effects = native.paid_cast_draw_loss(amount)
+        template = native.PAID_CAST_FIXED_DRAW_LOSS_TEMPLATE
     gate = explicit_capabilities_gate(
-        (CAPABILITY, CAST_MANA_VALUE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY),
-        capability_registry=capability_registry, capability_profile=capability_profile,
+        dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
     )
     blocked = (append_residual(
         residuals, kind="dependency_contract", text=line, span=span,
-        reason="Treasure-paid cast damage requires the actual payment and sealed spell value owners",
+        reason="Treasure-paid cast result requires the committed payment and result owners",
         blockers=gate.blockers,
     ),) if gate.blockers else ()
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="spell.cast", event_condition=event_condition(), lowerable=True, exact=not blocked,
-        template_id=TREASURE_PAID_CAST_TEMPLATE, effects=(damage_effect(),),
-        mechanics=("cr-603-handling-triggered-abilities", *MECHANICS),
+        template_id=template, effects=effects,
+        mechanics=("cr-603-handling-triggered-abilities", *mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
         residual_ids=blocked, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
@@ -316,19 +279,10 @@ def _keyword_members(
 ) -> tuple[str, ...]:
     if node.kind != "keyword_ability":
         return ()
-    by_normalized = {
-        keyword.casefold(): keyword for keyword in printed_keywords
-    }
-    return tuple(
-        sorted(
-            {
-                by_normalized[mechanic.casefold()]
-                for mechanic in node.mechanics
-                if mechanic.casefold() in by_normalized
-            },
-            key=str.casefold,
-        )
-    )
+    return tuple(native.class_keyword_members(
+        [(keyword.casefold(), keyword) for keyword in printed_keywords],
+        {mechanic.casefold() for mechanic in node.mechanics},
+    ))
 
 
 def _scope_descriptor(

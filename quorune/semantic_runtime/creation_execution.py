@@ -16,6 +16,9 @@ def execute_creation_intent(sink,intent):
     if isinstance(intent,IncubateIntent):
         from ..incubate_execution import execute_incubate_intent
         return intent.controller,execute_incubate_intent(sink,intent)
+    from ..rules.exile_distributed_copy import DistributedExileCopiesIntent, commit_distributed_exile_copies
+    if isinstance(intent, DistributedExileCopiesIntent):
+        return intent.actor, commit_distributed_exile_copies(sink, intent)
     if isinstance(intent, DistributedTokenCreationIntent):
         from ..token_creation import create_distributed_tokens
 

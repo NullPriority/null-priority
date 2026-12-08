@@ -1,0 +1,25 @@
+.deck-custom-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  aspect-ratio: 63 / 88;
+  isolation: isolate;
+  background: var(--surface-raised);
+}
+.deck-custom-art-image {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.deck-custom-art[data-custom-ready] > .deck-custom-art-image { visibility: visible; }
+.deck-custom-art > img,
+.deck-custom-art-image > img,
+.deck-custom-art-image > .artwork-card-face {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+.deck-editor-tile-art[data-custom-art] { aspect-ratio: 63 / 88; }
+.deck-editor-tile-art[data-custom-art] img { object-fit: contain; }

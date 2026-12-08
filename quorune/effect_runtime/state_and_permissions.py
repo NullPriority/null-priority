@@ -659,25 +659,3 @@ HANDLERS = {
     'next_spell_uncounterable': _apply_next_spell_improvise_or_next_spell_uncounterable,
     'veil_of_summer': _apply_veil_of_summer,
 }
-
-
-def apply_effect(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(
-            f"Unsupported owned effect {operation!r}"
-        )
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )

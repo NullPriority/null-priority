@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .replacement.immutable import thaw_value
+from .replacement.immutable import FrozenMap, thaw_value
 from .object_predicate import ObjectQuerySpec
 from .target_numeric import TargetNumericCharacteristic, TargetNumericComparison, TargetNumericCharacteristicSpec
 
@@ -89,6 +89,8 @@ class GreatestPowerSacrificeSpec:
         cls, effect: Mapping[str, Any], *, actor: str = "$controller",
     ) -> "GreatestPowerSacrificeSpec":
         raw = effect.get(GREATEST_POWER_SACRIFICE_FIELD)
+        if isinstance(raw, Mapping) and raw.get("schema_version") == TARGETED_GREATEST_MANA_VERSION:
+            return parse_targeted_greatest_mana_effect(effect, actor=actor)
         if not isinstance(raw, Mapping) or type(raw.get("schema_version")) is not int:
             raise ValueError("Greatest-power sacrifice requires its exact descriptor version")
         if raw["schema_version"] == 1 and set(raw) == {"schema_version", "lost_life_only"}:
@@ -294,3 +296,42 @@ class GreatestPowerSacrificeLifeResult:
             if raw["schema_version"] == 6 and set(raw) == fields | {"create_treasure"} and raw["create_treasure"] is True:
                 return cls(raw["player"], raw["incarnation"], create_treasure=True)
         raise ValueError("Sacrifice life requires its exact committed-result descriptor")
+
+TARGETED_GREATEST_MANA_VERSION = 5
+
+
+def _targeted_greatest_mana_player_schema():
+    return {'zones':['player'],'categories':['player'],'player_relation':'opponent','count':1}
+
+
+def targeted_greatest_mana_effect(actor='$controller', target='$target.0'):
+    predicate = ObjectQuerySpec(zones=('battlefield',),types_any=('creature','planeswalker'))
+    return {'op':'choose_cards_apnap','actor':actor,'players':[target],'target':target,'zone':'battlefield',
+            'predicate':predicate.to_dict(),'count':1,'then':'sacrifice',
+            'prompt':'Choose a creature or planeswalker you control with the greatest mana value to sacrifice.',
+            GREATEST_POWER_SACRIFICE_FIELD:{'schema_version':TARGETED_GREATEST_MANA_VERSION,'metric':'mana_value','target_opponent_only':True}}
+
+
+@dataclass(frozen=True,slots=True)
+class TargetedGreatestManaSacrifice:
+    target_player: str
+    mana_value: bool = True
+    opponent_only: bool = True
+    lost_life_only: bool = False
+
+    @property
+    def target_schema(self):return _targeted_greatest_mana_player_schema()
+    @property
+    def predicate(self):return ObjectQuerySpec(zones=('battlefield',),types_any=('creature','planeswalker'))
+    def effect(self,*,actor='$controller'):return targeted_greatest_mana_effect(actor,self.target_player)
+
+
+def parse_targeted_greatest_mana_effect(value, *, actor='$controller'):
+    if not isinstance(value,Mapping):raise ValueError('Targeted greatest mana sacrifice requires an object')
+    target=value.get('target')
+    if (type(target) is not str or not target or actor=='$controller' and target!='$target.0'
+            or actor!='$controller' and (target.startswith('$') or target==actor)):
+        raise ValueError('Targeted greatest mana sacrifice lost its affected opponent')
+    if type(value.get('count')) is not int or FrozenMap(value)!=FrozenMap(targeted_greatest_mana_effect(actor,target)):
+        raise ValueError('Targeted greatest mana sacrifice requires its exact union and ranked choice')
+    return TargetedGreatestManaSacrifice(target)

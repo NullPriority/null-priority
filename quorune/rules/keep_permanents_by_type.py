@@ -28,7 +28,7 @@ class KeepPermanentsByType:
 
     def __post_init__(self):
         if type(self.mode) is not str or self.mode not in {
-            "nonland_self_choice", "nonland_controller_choice", "land_self_choice",
+            "nonland_self_choice", "nonland_controller_choice", "nonland_paid_controller_choice", "land_self_choice",
             OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE,
             CONTROLLER_CREATURE_KEEP_MODE, KEEP_CREATURE_OR_PLANESWALKER_MODE,
         }:
@@ -66,10 +66,10 @@ class KeepPermanentsByType:
         return tuple((kind, (kind,)) for kind in self.types)
 
     def chooser(self, controller, affected):
-        return controller if self.mode in {"nonland_controller_choice", CONTROLLER_CREATURE_KEEP_MODE} else affected
+        return controller if self.mode in {"nonland_controller_choice", "nonland_paid_controller_choice", CONTROLLER_CREATURE_KEEP_MODE} else affected
 
     def can_keep(self, types):
-        return self.mode not in {"nonland_self_choice", OPPONENT_NONLAND_KEEP_MODE} or "land" not in types
+        return self.mode not in {"nonland_self_choice", "nonland_paid_controller_choice", OPPONENT_NONLAND_KEEP_MODE} or "land" not in types
 
     def can_sacrifice(self, types):
         if self.creatures_only:
@@ -97,6 +97,8 @@ class KeepPermanentsByType:
 
 
 def keep_by_type_capabilities(effect, target_schema):
+    from .mythos_keep_types import FIELD as MYTHOS_FIELD,node_capabilities as mythos_capabilities
+    if MYTHOS_FIELD in effect:return mythos_capabilities((effect,),target_schema,())
     if target_schema is not None:
         raise ValueError("Keeping a permanent is a public choice without targets")
     scope = KeepPermanentsByType.from_effect(effect)
@@ -132,6 +134,8 @@ def keeper_and_cast_prohibition_dependencies(effects, target_schema):
 
 
 def keep_by_type_runtime_dependencies(program):
+    from .mythos_keep_types import FIELD as MYTHOS_FIELD,runtime_dependencies as mythos_dependencies
+    if any(MYTHOS_FIELD in effect for effect in program.effects):return mythos_dependencies(program)
     marked = tuple(effect for effect in nested_effects((*program.effects, *program.handlers))
                    if effect.get("op") == KEEP_PERMANENTS_BY_TYPE_OPERATION)
     if not marked and not {KEEP_PERMANENTS_BY_TYPE_CAPABILITY, OPPONENT_KEEP_TYPES_CAPABILITY,

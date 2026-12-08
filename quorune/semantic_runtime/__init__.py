@@ -413,6 +413,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .graveyard_recycling import GraveyardRecyclingHandler
     from .private_hand_collections import SelectedHandEntryHandler
     from .distributed_token_creation import DistributedTokenCreationHandler
+    from .exile_distributed_copy import DistributedExileCopiesHandler
     from .token_mill_repeat import TokenMillRepeatHandler
     from .library_bottom_results import LibraryBottomResultHandler
     from .earthbend_handlers import EARTHBEND_HANDLERS
@@ -431,6 +432,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             SelectedHandEntryHandler(),
             CreateCompiledEmblemHandler(),
             DistributedTokenCreationHandler(),
+            DistributedExileCopiesHandler(),
             TokenMillRepeatHandler(),
             LibraryBottomResultHandler(),
             RevealEachLibraryTopHandler(),

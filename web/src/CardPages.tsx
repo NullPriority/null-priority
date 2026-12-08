@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { useArtworkPreload } from "./cardArtworkPreload";
 
 type PageLayout = "row" | "column" | "grid";
 
@@ -76,7 +77,7 @@ export function CardPageControls({ label, page, pages, onPage }: {
   </div>;
 }
 
-export function CardPages<T>({ items, label, layout = "row", className, trackClassName, style, testId, heading, focusKey = "", render }: {
+export function CardPages<T>({ items, label, layout = "row", className, trackClassName, style, testId, heading, focusKey = "", artwork, render }: {
   items: readonly T[];
   label: string;
   layout?: PageLayout;
@@ -86,9 +87,12 @@ export function CardPages<T>({ items, label, layout = "row", className, trackCla
   testId?: string;
   heading?: ReactNode;
   focusKey?: string;
+  artwork?: (item: T) => string | undefined;
   render: (item: T, index: number) => ReactNode;
 }) {
   const { track, page, pages, start, end, goTo } = useCardPages(items.length, layout, focusKey);
+  const ahead = Math.min(12, Math.max(1, end - start));
+  useArtworkPreload(artwork ? [...items.slice(end, end + ahead), ...items.slice(Math.max(0, start - ahead), start)].map(artwork) : [], "nearby");
   return <div className={["card-pages", className].filter(Boolean).join(" ")} role="group" aria-label={label} style={style}>
     {(heading || pages > 1) && <div className="card-page-heading">
       {heading}

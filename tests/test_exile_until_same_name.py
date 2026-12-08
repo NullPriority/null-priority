@@ -26,7 +26,10 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "repeated-library-exile.sqlite3"
-        build_fixture_database(ROOT / "tests/fixtures/repeated-library-exile-cards.json", path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/repeated-library-exile-cards.json",
+            ROOT / "tests/fixtures/public-zone-quantity-cards.json",
+        ], path)
         outcomes.MatchOutcomeRulesTests.use_database.__func__(cls, path)
 
     def offer(self, game, pact):
@@ -77,6 +80,37 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         self.settle(game)
         self.assertEqual("hand", game.state.cards[first.object_id].zone)
         self.assertEqual("library", game.state.cards[later.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_continuing_pact_to_empty_library_wins_with_oracles_pending_trigger(self):
+        game = self.witnessed_match(6082503)
+        oracle = self.add(game.engine, "Thassa's Oracle", zone="hand")
+        pact = self.add(game.engine, "Tainted Pact", zone="hand")
+        for object_id in tuple(game.state.players['A'].zones['library']):
+            game.engine.move_card(object_id, 'exile', log=False)
+        island = self.add(game.engine, "Island", zone="library", ref="pact-combo-island")
+        swamp = self.add(game.engine, "Swamp", zone="library", ref="pact-combo-swamp")
+        for card in (oracle, pact):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={'U': 2, 'B': 1, 'C': 1})
+        self.checkpoint(game)
+        self.cast_for(game, 'A', oracle, reserve={'B': 1, 'C': 1})
+        self.resolve_top(game)
+        self.assertEqual(oracle.object_id, game.state.stack[-1].source_object_id)
+        self.cast_for(game, 'A', pact)
+        self.assertEqual('semantic.choice', self.resolve(game).kind)
+
+        for ref in (swamp.ref, island.ref):
+            decision = game.packet('pilot:A', full=True)['decision']
+            self.assertEqual('offer_repeated_library_exile_card', decision['ctx']['operation'])
+            self.assertEqual([ref], [row['id'] for row in decision['ctx']['objects']])
+            field, = decision['legal_actions'][0]['form']['fields']
+            self.assertEqual(('objects', 'refs', 0, 1), (field['name'], field['control'], field['minimum'], field['maximum']))
+            result = game.act('pilot:A', {'action_id': 'choose', 'objects': []})
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual([], game.state.players['A'].zones['library'])
+        self.resolve_top(game)
+        self.assertEqual('A', game.state.winner)
         self.replay(game, load=True)
 
     def test_incomplete_authority_does_not_admit_the_spell(self):

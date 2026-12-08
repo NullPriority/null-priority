@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+import _quorune_rules_native as _native
+
 from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
 from ..rules.one_revealed_card_placement import (
@@ -38,14 +40,7 @@ def _unpack_revealed(effect, query, actor):
 
 
 def _result_options(spec, row, *, after_entry, entry_possible):
-    if after_entry or spec.entry_optional and not entry_possible:
-        return ("put_on_bottom", "keep")
-    if spec.matches(row.types):
-        # Declining the optional permanent entry may still take its printed bottom result.
-        return ("put_onto_battlefield", "put_on_bottom", "keep") if spec.entry_optional else ("put_onto_battlefield",)
-    if spec.fallback == "hand":
-        return ("put_into_hand",)
-    return ("put_on_bottom", "keep") if spec.fallback == "optional_bottom" else ("put_into_graveyard",)
+    return _native.revealed_placement_options(spec, row, after_entry, entry_possible)
 
 
 def _movement(choice, actor, stack_ref, row, identity, reason):
@@ -66,8 +61,12 @@ def _movement(choice, actor, stack_ref, row, identity, reason):
     ),)
 
 
-def _entry_effect(actor, identity):
-    return FrozenMap({"op": ENTER_REVEALED_TOP_OPERATION, "player": actor, "revealed_card": identity.to_dict()})
+def _entry_effect(actor, identity, *, tapped=False):
+    return FrozenMap(_native.native_revealed_entry_effect(actor, identity, tapped))
+
+
+def _draw_effect(actor):
+    return FrozenMap(_native.native_revealed_draw_effect(actor))
 
 
 def revealed_card_entry_choice_facts(host, actor, effect):
@@ -129,13 +128,15 @@ class RevealedCardPlacementHandler:
             raise SemanticChoiceError("Revealed top-card placement belongs to the resolving controller")
         if self.operation == REVEAL_ONE_TOP_OPERATION:
             try:
-                OneRevealedCardPlacement.from_effect(effect, player=actor)
+                spec = OneRevealedCardPlacement.from_effect(effect, player=actor)
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
             row = _current_library_top(context.query, actor)
             if row is None:
+                draw = (_draw_effect(actor),) if _native.revealed_top_requires_draw(spec) else ()
                 return SemanticChoicePreparation(
-                    None, FrozenMap(effect), auto_continue=AutoContinue("The controller's library is empty."),
+                    None, FrozenMap(effect),
+                    auto_continue=AutoContinue("The controller's library is empty.", prepend_effects=draw),
                 )
             followup = FrozenMap({
                 **effect, "op": PLACE_REVEALED_TOP_OPERATION, "_revealed_card": _identity(row).to_dict(),
@@ -161,7 +162,12 @@ class RevealedCardPlacementHandler:
             return SemanticChoicePreparation(
                 None, FrozenMap(effect),
                 auto_continue=AutoContinue("Put the revealed card onto the battlefield.",
-                                           prepend_effects=(_entry_effect(actor, identity),)),
+                    prepend_effects=(_entry_effect(actor, identity, tapped=_native.revealed_top_requires_draw(spec)),),
+                ),
+            )
+        if options == ("draw",):
+            return SemanticChoicePreparation(
+                None, FrozenMap(effect), auto_continue=AutoContinue("Draw a card.", prepend_effects=(_draw_effect(actor),)),
             )
         if len(options) == 1:
             return SemanticChoicePreparation(
@@ -196,7 +202,7 @@ class RevealedCardPlacementHandler:
                 _entry_effect(actor, identity),
                 FrozenMap({**effect, "_after_entry": True}),
             ))
-        if choice in {"put_into_graveyard", "put_into_hand"}:
+        if choice in {"put_into_graveyard", "put_into_hand", "draw"}:
             raise SemanticChoiceError("Mandatory placement cannot be submitted as a choice")
         return SemanticChoiceCompletion(intents=_movement(choice, actor, continuation.stack_ref, row, identity, reason))
 

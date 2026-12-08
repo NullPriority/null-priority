@@ -23,6 +23,9 @@ FIXED_DELAYED_TOKEN_CAPABILITY_ID = "trigger.delayed.fixed_token_creation"
 TYPED_TOKEN_ABILITY_CAPABILITY_ID = "token.creation.typed_ability_definition"
 TYPED_TOKEN_ABILITY_MECHANIC_ID = "fixed-token-typed-ability-definition"
 TOKEN_LITERAL_NAME_VERSION_FIELD = "literal_token_name_version"
+NAMED_THREE_MANA_TOKEN_PROFILE = "tap_sac_three_of_one_color_v1"
+NAMED_THREE_MANA_TOKEN_ABILITY = "{T}, Sacrifice this token: Add three mana of any one color."
+NAMED_THREE_MANA_TOKEN_CAPABILITY = "token.creation.named_fixed_three_mana"
 TOKEN_MANA_LIFE_PROFILE = "tap_sac_red_or_green_gain_two_life_v1"
 TOKEN_MANA_LIFE_ABILITY = "{T}, Sacrifice this token: Add {R} or {G}. You gain 2 life."
 GOLD_TOKEN_MANA_PROFILE = "sac_any_color_mana_v1"
@@ -73,6 +76,24 @@ def named_mana_life_token(name: str) -> dict[str, Any]:
         "characteristics": {
             "type_line": "Token Artifact", "colors": [], "display_text": TOKEN_MANA_LIFE_ABILITY,
             TOKEN_LITERAL_NAME_VERSION_FIELD: 1, "activated_ability_profile": TOKEN_MANA_LIFE_PROFILE,
+        },
+    }
+
+
+def named_three_mana_token_name(effect_text: str) -> str | None:
+    from _quorune_rules_native import native_named_three_mana_token_name
+
+    return native_named_three_mana_token_name(" ".join(effect_text.split()), re)
+
+
+def named_three_mana_token(name: str) -> dict[str, Any]:
+    if type(name) is not str or len(name) > 100 or re.fullmatch(_MANA_LIFE_TOKEN_NAME, name) is None or name != name.strip():
+        raise FixedTokenProductionError("A named mana token requires its exact printed name")
+    return {
+        "op": "create_token", "controller": "$controller", "name": name, "quantity": 1,
+        "characteristics": {
+            "type_line": "Token Artifact", "colors": [], "display_text": NAMED_THREE_MANA_TOKEN_ABILITY,
+            TOKEN_LITERAL_NAME_VERSION_FIELD: 1, "activated_ability_profile": NAMED_THREE_MANA_TOKEN_PROFILE,
         },
     }
 

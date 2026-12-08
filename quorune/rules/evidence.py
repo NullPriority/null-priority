@@ -3,16 +3,21 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from collections import OrderedDict
+from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
 import re
 from threading import RLock
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
+from ..native_rules import native as _native
 from ..util import stable_json
-from . import evidence_storage
+from . import component_resolution, evidence_storage
 from .evidence_storage import read_evidence_document
+
+if TYPE_CHECKING:
+    from .capabilities import _NormalizedRegistryBacking
 
 
 CAPABILITY_EVIDENCE_SCHEMA_VERSION = 1
@@ -313,12 +318,15 @@ class _VerifiedEvidenceFingerprintCache:
         self._lock = RLock()
 
     def fingerprint(self, registry, path):
+        from .capabilities import _json_decoder_policy
+
         path = Path(path)
-        text = path.read_text(encoding="utf-8")
+        source = path.read_bytes()
         functions = (
-            validate_capability_evidence_index, _checked_evidence_declarations, _exact_fields, _strings, _hash,
+            validate_capability_evidence_index, _checked_evidence_declarations, _exact_fields, _verified_strings,
+            _strings, _hash, component_resolution.decode_utf8_source,
             stable_json, evidence_storage.unpack_evidence_document,
-            json.loads, json.dumps, hashlib.sha256, type(registry).capabilities,
+            hashlib.sha256, type(registry).capabilities,
             type(registry).profiles.fget, type(registry).fingerprint.fget,
         )
         policy = (
@@ -326,17 +334,19 @@ class _VerifiedEvidenceFingerprintCache:
             _TEST_ID, Mapping,
             CAPABILITY_EVIDENCE_SCHEMA_VERSION, frozenset(EVIDENCE_CLASSES),
             frozenset(MINIMUM_TRUSTED_EVIDENCE), frozenset(_INDEX_FIELDS),
-            frozenset(_DECLARATION_FIELDS), type(registry),
+            frozenset(_DECLARATION_FIELDS), type(registry), _json_decoder_policy(),
         )
         key = (str(path.resolve()), registry.fingerprint,
-               hashlib.sha256(text.encode("utf-8")).hexdigest(), policy)
+               hashlib.sha256(source).hexdigest(), policy)
         with self._lock:
             if key in self._entries:
                 self._entries.move_to_end(key)
                 return self._entries[key]
             # Validate the same captured bytes that established identity; a
             # second path read could certify different content under this key.
-            value = evidence_storage.unpack_evidence_document(json.loads(text))
+            value = evidence_storage.unpack_evidence_document(
+                json.loads(component_resolution.decode_utf8_source(source))
+            )
             fingerprint = validate_capability_evidence_index(value, registry=registry, _owns_document=True)
             self._entries[key] = fingerprint
             while len(self._entries) > self.capacity:
@@ -347,13 +357,72 @@ class _VerifiedEvidenceFingerprintCache:
 _DEFAULT_EVIDENCE_FINGERPRINT_CACHE = _VerifiedEvidenceFingerprintCache()
 
 
+@dataclass(frozen=True, slots=True)
+class _PreparedRegistry:
+    path: Path
+    source: bytes
+    root: Path
+    manifest: Any
+    backing: _NormalizedRegistryBacking
+
+
+_SOURCE_MANIFEST_TYPE = getattr(_native, "CapabilitySourceManifest", None)
+_SOURCE_MANIFEST_MATCHES = getattr(_SOURCE_MANIFEST_TYPE, "matches", None)
+
+
+class _VerifiedRegistryBackingCache:
+    """Keep one exact component-source proof and privately normalized registry."""
+
+    def __init__(self):
+        self._entry: _PreparedRegistry | None = None
+        self._lock = RLock()
+
+    def registry(self, registry_path):
+        from . import capabilities
+
+        registry_type = capabilities.CapabilityRegistry
+        stock_policy = capabilities._STOCK_REGISTRY_PREPARATION_POLICY
+        if (
+            _SOURCE_MANIFEST_TYPE is None
+            or getattr(_native, "CapabilitySourceManifest", None) is not _SOURCE_MANIFEST_TYPE
+            or _SOURCE_MANIFEST_TYPE.matches is not _SOURCE_MANIFEST_MATCHES
+            or component_resolution._COMPONENT_SOURCES.get() is not None
+            or capabilities._registry_preparation_policy() != stock_policy
+        ):
+            return registry_type.from_path(registry_path)
+
+        path = Path(registry_path).absolute()
+        source = path.read_bytes()
+        root = component_resolution.component_source_root()
+        with self._lock:
+            entry = self._entry
+        if (
+            entry is not None and entry.path == path and entry.root == root and entry.source == source
+            and entry.manifest.matches() and capabilities._registry_preparation_policy() == stock_policy
+        ):
+            return registry_type._from_normalized_backing(entry.backing)
+
+        with component_resolution._component_source_snapshot(capture_bytes=True) as sources:
+            registry = registry_type._from_registry_text(component_resolution.decode_utf8_source(source))
+        if sources.source_bytes is not None and capabilities._registry_preparation_policy() == stock_policy:
+            manifest = _SOURCE_MANIFEST_TYPE(
+                list(sources.containing_directories.items()), list(sources.files.items()), list(sources.source_bytes.items()),
+            )
+            prepared = _PreparedRegistry(path, source, sources.root, manifest, registry._normalized_backing())
+            with self._lock:
+                self._entry = prepared
+        return registry
+
+
+_DEFAULT_REGISTRY_BACKING_CACHE = _VerifiedRegistryBackingCache()
+
+
 def _load_verified_default_capability_registry(registry_path):
-    from .capabilities import CapabilityRegistry
 
     batch = _VALIDATION_REGISTRY.get()
     if batch is not None and "registry" in batch:
         return batch["registry"]
-    registry = CapabilityRegistry.from_path(registry_path)
+    registry = _DEFAULT_REGISTRY_BACKING_CACHE.registry(registry_path)
     fingerprint = _DEFAULT_EVIDENCE_FINGERPRINT_CACHE.fingerprint(
         registry, DEFAULT_CAPABILITY_EVIDENCE
     )

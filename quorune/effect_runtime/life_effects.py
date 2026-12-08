@@ -28,6 +28,7 @@ from ..semantic_runtime.life_replacements import (
     LifeReplacementHost,
 )
 from ..semantic_runtime.life_prohibitions import collect_life_gain_permissions
+from .owned_dispatch import apply_owned_effect
 
 
 OPERATIONS = effect_family_contract("life-effects.v2").operations
@@ -558,16 +559,7 @@ def apply_effect(
     operation: str,
     reason: str,
 ) -> Any:
-    handler = HANDLERS.get(operation)
-    if handler is None:
-        raise GameRuleError(f"Unsupported owned effect {operation!r}")
-    return handler(
-        host,
-        effect,
-        actor=actor,
-        operation=operation,
-        reason=reason,
-    )
+    return apply_owned_effect(HANDLERS, host, effect, actor=actor, operation=operation, reason=reason)
 
 
 __all__ = ["apply_effect", "HANDLERS", "OPERATIONS"]

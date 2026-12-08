@@ -3,14 +3,20 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import venv
 import zipfile
 
-from quorune.python_runtime import REQUIRES_PYTHON, require_supported_python
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
+
+# The wheel under test is installed later in a clean environment.
+_RUNTIME_POLICY = runpy.run_path(str(Path(__file__).resolve().parents[1] / "quorune" / "python_runtime.py"))
+REQUIRES_PYTHON = _RUNTIME_POLICY["REQUIRES_PYTHON"]
+require_supported_python = _RUNTIME_POLICY["require_supported_python"]
 
 
 def _wheel_requires_python(wheel: Path) -> str | None:

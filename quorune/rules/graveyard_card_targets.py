@@ -683,6 +683,13 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
 
     if GRAVEYARD_CAST_MECHANIC not in mechanic_ids:
         return ()
+    from .subtype_graveyard_play import FIELD as SUBTYPE_PLAY, subtype_play_node_dependencies
+
+    if effects and SUBTYPE_PLAY in effects[0]:
+        try:
+            return subtype_play_node_dependencies(effects, target_schema)
+        except (TypeError, ValueError, KeyError):
+            return ()
     if effects and is_bounded_graveyard_cast(effects[-1]):
         try:
             validate_graveyard_cast_effect(effects[-1])
@@ -727,6 +734,10 @@ def targeted_graveyard_cast_runtime_dependencies(program):
         is_bounded_graveyard_cast,
     )
     from .effect_shape_walkers import contains_nested_key
+    from .subtype_graveyard_play import subtype_play_program_dependencies
+
+    if subtype_play := subtype_play_program_dependencies(program):
+        return subtype_play
 
     effects = tuple(effect for effect in program.effects if effect.get("op") == GRAVEYARD_CAST_OPERATION)
     marked_paid = (FIRST_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
@@ -889,6 +900,10 @@ def public_graveyard_return_target_spec(schema: Mapping[str, Any]) -> PublicGrav
 
 
 def targeted_graveyard_return_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .death_toughness_return import PREDICATE, death_toughness_node_capabilities
+
+    if isinstance(target_schema, Mapping) and target_schema.get("predicate") == PREDICATE:
+        return death_toughness_node_capabilities(effects, target_schema, mechanic_ids)
     if isinstance(target_schema, Mapping) and "source_exclusion" in target_schema:
         from .source_excluding_graveyard_returns import source_excluding_graveyard_return_node_capabilities
 
@@ -940,6 +955,13 @@ def public_graveyard_return_runtime_dependencies(program):
     return required
 
 
+def same_turn_own_permanent_return_schema():
+    from ..target_history import GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD
+
+    return {**OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.PERMANENT_CARD).to_target_schema(),
+            "token": False, GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD: True}
+
+
 def targeted_own_graveyard_return_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -959,11 +981,19 @@ def targeted_own_graveyard_return_node_capabilities(
         or not isinstance(target_schema, Mapping)
     ):
         return ()
+    effect = effects[0]
+    if (target_schema == same_turn_own_permanent_return_schema()
+            and target_schema["graveyard_from_battlefield_this_turn"] is True
+            and target_schema["token"] is False and type(target_schema["count"]) is int
+            and effect == {"op": GRAVEYARD_RETURN_OPERATION, "card": "$target.0"}):
+        from ..public_zone_moves import PublicZoneSeatRelation, same_turn_graveyard_return_history_query
+
+        return ("card.return.own_graveyard_to_owner_hand", "target.revalidate_resolution",
+                *same_turn_graveyard_return_history_query(PublicZoneSeatRelation.ACTOR).capability_dependencies)
     try:
         OwnGraveyardCardTargetSpec.from_target_schema(target_schema)
     except (GraveyardCardTargetError, TypeError):
         return ()
-    effect = effects[0]
     if (
         set(effect) != {"op", "card"}
         or effect.get("op") != "return_graveyard_card_to_owner_hand"

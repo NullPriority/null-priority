@@ -109,6 +109,13 @@ from .temporary_occurrence_copy import temporary_occurrence_copy_node_capabiliti
 
 
 from .source_counter_mill_choice import source_counter_mill_node_capabilities
+from .dragon_attack_hand_entry import node_capabilities as dragon_attack_hand_entry_capabilities
+from .optional_hand_plot import node_capabilities as optional_hand_plot_capabilities
+from .optional_saga_death_returns import node_capabilities as optional_saga_return_capabilities
+from .pirate_damage_control import node_capabilities as pirate_damage_control_capabilities
+from .player_turn_life_repeat import node_capabilities as player_turn_life_capabilities
+from .saga_treasure_sacrifice import node_capabilities as saga_treasure_sacrifice_capabilities
+from .shrine_reveal_entry import node_capabilities as shrine_reveal_entry_capabilities
 
 from .recipient_counter_damage import recipient_counter_damage_node_capabilities
 
@@ -121,10 +128,17 @@ from .apnap_type_return import type_return_node_capabilities
 from .prior_qualified_cast_copy import prior_cast_copy_node_capabilities
 
 from .magecraft_rummage_ordinal import magecraft_ordinal_node_capabilities
-
-from .magecraft_rummage_ordinal import magecraft_ordinal_node_capabilities
+from .contract_aura_token import node_capabilities as contract_aura_node_capabilities
+from .player_graveyard_selected_shuffle import node_capabilities as player_graveyard_shuffle_capabilities
 
 _TURN_SCHEDULE_NODE_RESOLVERS = (
+    dragon_attack_hand_entry_capabilities,
+    optional_hand_plot_capabilities,
+    optional_saga_return_capabilities,
+    saga_treasure_sacrifice_capabilities,
+    shrine_reveal_entry_capabilities,
+    player_turn_life_capabilities,
+    pirate_damage_control_capabilities,
     source_counter_mill_node_capabilities,
     recipient_counter_damage_node_capabilities,
     controller_graveyard_mana_node_capabilities,
@@ -132,7 +146,8 @@ _TURN_SCHEDULE_NODE_RESOLVERS = (
     type_return_node_capabilities,
     prior_cast_copy_node_capabilities,
     magecraft_ordinal_node_capabilities,
-    magecraft_ordinal_node_capabilities,
+    contract_aura_node_capabilities,
+    player_graveyard_shuffle_capabilities,
     fixed_end_turn_node_capabilities,
     fixed_extra_turn_node_capabilities,
     fixed_next_turn_control_node_capabilities,
@@ -183,10 +198,14 @@ def _effect_node_resolvers():
     from .attack_event_results import attack_event_characteristic_capabilities
     from .crew_capability_shapes import vehicle_animation_node_capabilities
     from .controller_end_step_hand_refill import node_capabilities as end_step_refill_capabilities
+    from .optional_entry_tap_proliferate import entry_tap_proliferate_capabilities
+    from .resolved_land_name import node_capabilities as resolving_land_name_capabilities
 
     return (
         devour_entry_result_node_capabilities,
         end_step_refill_capabilities,
+        entry_tap_proliferate_capabilities,
+        resolving_land_name_capabilities,
         colored_hand_reveal_node_capabilities,
         library_result_node_capabilities,
         reanimation_entry_counter_node_capabilities,
@@ -331,11 +350,14 @@ def effect_node_capabilities(
     from .paid_vehicle_equipment_search import node_capabilities as paid_equipment_search_capabilities
     from .replacing_linked_exile import node_capabilities as replacing_linked_exile_capabilities
     from .linked_power_toughness_exile import node_capabilities as linked_characteristic_exile_capabilities
+    from ..cast_event_amounts import cast_locked_node_dependencies
+    from .relative_exile_protection import relative_exile_protection_node_capabilities
 
     resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities, creature_draw_wipe_capabilities,
                  attack_token_damage_capabilities, upkeep_subtype_capabilities, artifact_animation_capabilities,
                  vehicle_dwarf_equipment_capabilities, paid_equipment_search_capabilities,
-                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities)
+                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities, cast_locked_node_dependencies,
+                 relative_exile_protection_node_capabilities)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

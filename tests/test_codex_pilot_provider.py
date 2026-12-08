@@ -1,9 +1,11 @@
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 import unittest
 from unittest.mock import Mock, patch
 
+from server import codex_artwork_provider as transport
 from server import codex_pilot_provider as owner
 
 
@@ -23,6 +25,7 @@ class Transcript:
         self.text = text or '{"action_index": 0, "choices_json": "{}"}'
         self.extra_event = extra_event
         self.calls = []
+        self.begin_attempt = Mock(return_value=True)
 
     def request(self, method, params, *, events=None):
         self.calls.append((method, params))
@@ -56,6 +59,9 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.addCleanup(base.cleanup)
         self.work = Path(base.name).resolve()
         self.provider = owner.CodexPilotProvider(self.work / "codex.exe", project_parent=self.work)
+        feature_probe = patch.object(owner, "_runner_feature_names", return_value=owner._PILOT_DISABLED_FEATURES)
+        feature_probe.start()
+        self.addCleanup(feature_probe.stop)
 
     def use(self, **kwargs):
         project = self.provider.project_dir
@@ -63,7 +69,7 @@ class CodexPilotProviderTests(unittest.TestCase):
 
         @contextmanager
         def session():
-            yield app, project, self.work, b"test-account"
+            yield app, project, self.work, b"test-account", owner._PILOT_DISABLED_FEATURES
 
         self.provider._session = session
         return app
@@ -86,6 +92,7 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertEqual(({"action_index": 0, "choices_json": "{}"}, _THREAD), self.choose())
         self.assertEqual("thread/start", app.calls[-2][0])
         self.assertFalse(app.calls[-2][1]["ephemeral"])
+        self.assertEqual(owner.PILOT_INSTRUCTIONS, app.calls[-2][1]["baseInstructions"])
         self.assertEqual("default", app.calls[-2][1]["serviceTier"])
         self.assertEqual("default", app.calls[-1][1]["serviceTier"])
         self.assertEqual(("high", "test-model", _SCHEMA), tuple(app.calls[-1][1][key] for key in
@@ -94,6 +101,7 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertEqual("thread/resume", app.calls[-2][0])
         self.assertEqual(_THREAD, app.calls[-2][1]["threadId"])
         self.assertIs(True, app.calls[-2][1]["excludeTurns"])
+        self.assertEqual(owner.PILOT_INSTRUCTIONS, app.calls[-2][1]["baseInstructions"])
         self.assertEqual("ultrafast", app.calls[-2][1]["serviceTier"])
         self.assertEqual("ultrafast", app.calls[-1][1]["serviceTier"])
         self.assertEqual("low", app.calls[-1][1]["effort"])
@@ -111,6 +119,7 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertIn("Use no tools.", thread["baseInstructions"])
         self.assertEqual("read-only", thread["sandbox"])
         self.assertEqual(schema, app.calls[-1][1]["outputSchema"])
+        self.assertEqual(owner._DECK_EVENT_LIMIT, app.begin_attempt.call_args.kwargs["event_limit"])
         with self.assertRaises(owner.CodexPilotProviderError):
             self.choose(deck_task=True, schema=schema, thread_id=_THREAD)
         self.assertNotIn("thread/resume", [method for method, _ in app.calls])
@@ -118,6 +127,50 @@ class CodexPilotProviderTests(unittest.TestCase):
         pilot = self.use()
         self.choose()
         self.assertIn("Choose one game action", pilot.calls[-2][1]["baseInstructions"])
+        pilot.begin_attempt.assert_not_called()
+
+    def test_deck_advice_can_complete_after_more_events_than_a_pilot_turn_allows(self):
+        schema = {"type": "object", "additionalProperties": False, "required": ["review"],
+                  "properties": {"review": {"type": "string"}}}
+
+        def with_stream(text):
+            transcript = self.use(text=text)
+            process = Mock()
+            process.poll.return_value = None
+            app = transport._AppServer(process, monotonic() + 10)
+            app.incoming = Mock()
+            app.incoming.get.return_value = transcript.receive()
+
+            def receive_after_deltas():
+                app.events = transport._EVENT_LIMIT
+                return app.receive()
+
+            transcript.begin_attempt = app.begin_attempt
+            transcript.receive = receive_after_deltas
+            return app
+
+        report = "x" * (transport._EVENT_LIMIT + owner._FINAL_LIMIT)
+        deck_stream = with_stream('{"review":"' + report + '"}')
+        self.assertEqual(({"review": report}, _THREAD), self.choose(deck_task=True, schema=schema))
+        self.assertGreater(deck_stream.events, transport._EVENT_LIMIT)
+        deck_stream.events = owner._DECK_EVENT_LIMIT
+        with self.assertRaises(owner.ArtworkGenerationError):
+            deck_stream.receive()
+
+        pilot_stream = with_stream('{"action_index":0,"choices_json":"{}"}')
+        with self.assertRaises(owner.CodexPilotProviderError) as captured:
+            self.choose()
+        self.assertEqual("turn/completed", captured.exception.stage)
+        self.assertEqual(transport._EVENT_LIMIT, pilot_stream.event_limit)
+
+    def test_structured_response_retains_a_separate_exact_limit_for_pilot_text(self):
+        payload = '{"choices_json":"' + ("x" * owner._FINAL_LIMIT) + '"}'
+        with self.assertRaises(owner.CodexPilotProviderError) as captured:
+            owner._structured_response(payload, {"choices_json": str})
+        self.assertEqual("response_size", captured.exception.kind)
+        oversized = '{"review":"' + ("x" * owner._DECK_FINAL_LIMIT) + '"}'
+        with self.assertRaises(owner.CodexPilotProviderError):
+            owner._structured_response(oversized, {"review": str}, max_bytes=owner._DECK_FINAL_LIMIT)
 
     def test_seat_threads_share_one_project_while_provider_scratch_stays_private(self):
         project = self.work / "Null Priority Pilots"
@@ -199,8 +252,9 @@ class CodexPilotProviderTests(unittest.TestCase):
             self.choose(conversation=key)
             first = len(app.calls)
             app.close.assert_not_called()
-            self.choose(thread_id=_THREAD, conversation=key)
+            self.choose(thread_id=_THREAD, conversation=key, warm_prompt="compact frame")
             self.assertEqual(["account/read", "config/read", "turn/start"], [call[0] for call in app.calls[first:]])
+            self.assertEqual("compact frame", app.calls[-1][1]["input"][0]["text"])
             launch.assert_called_once()
             app.begin_attempt.assert_called_once()
             app.close.assert_not_called()
@@ -211,11 +265,26 @@ class CodexPilotProviderTests(unittest.TestCase):
             self.assertEqual(2, sum(call[0] == "turn/start" for call in app.calls))
             app.close.assert_called_once()
 
-            self.choose(thread_id=_THREAD, conversation=("game-2", "B", 1))
+            self.choose(thread_id=_THREAD, conversation=("game-2", "B", 1), warm_prompt="unused compact frame")
+            self.assertEqual("fixture", app.calls[-1][1]["input"][0]["text"])
             self.assertEqual(2, launch.call_count)
             self.provider.retire_game("game-2")
             self.assertEqual(2, app.close.call_count)
         self.provider.close()
+
+    def test_compaction_rejects_compact_response_but_allows_a_full_frame(self):
+        app = Transcript(self.work, extra_event={
+            "method": "item/completed",
+            "params": {"threadId": _THREAD, "turnId": _TURN, "item": {"type": "contextCompaction"}},
+        })
+        for require_frame in (False, True):
+            early = []
+            app.request("turn/start", {}, events=early)
+            if require_frame:
+                with self.assertRaisesRegex(owner.CodexPilotProviderError, "retry with the full view"):
+                    owner._completed_text(app, early, _THREAD, _TURN, require_frame=True)
+            else:
+                self.assertEqual((app.text, True), owner._completed_text(app, early, _THREAD, _TURN))
 
     def test_unexpected_idle_turn_event_discards_worker_before_next_prompt(self):
         self.provider.project_dir.mkdir()
@@ -381,7 +450,7 @@ class CodexPilotProviderTests(unittest.TestCase):
 
     def test_child_arguments_managed_configuration_and_environment(self):
         (self.work / "config.toml").write_text("[mcp_servers.fixture]\ncommand='unused'\n", encoding="utf-8")
-        args = owner._text_arguments(self.work / "codex.exe", self.work)
+        args = owner._text_arguments(self.work / "codex.exe", self.work, owner._PILOT_DISABLED_FEATURES)
         self.assertNotIn("--enable", args)
         self.assertIn("mcp_servers.fixture.enabled=false", args)
         disabled = {args[index + 1] for index, value in enumerate(args) if value == "--disable"}
@@ -400,6 +469,29 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertEqual(str(self.work), environment["CODEX_HOME"])
         self.assertNotIn("OPENAI_API_KEY", environment)
         self.assertNotIn("QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE", environment)
+
+    def test_launch_uses_default_stdio_and_only_supported_feature_flags(self):
+        discovered = owner._parse_feature_inventory(
+            "shell_tool   stable true\napps   under development  true\nguardianv2.thread_context   removed false\n"
+        )
+        self.assertIn("guardianv2.thread_context", discovered)
+        disabled = discovered & owner._PILOT_DISABLED_FEATURES
+        args = owner._text_arguments(self.work / "codex.exe", self.work, disabled)
+        self.assertEqual([str(self.work / "codex.exe"), "app-server"], args[:2])
+        self.assertNotIn("--stdio", args)
+        self.assertNotIn("--listen", args)
+        self.assertEqual({"apps", "shell_tool"}, {args[i + 1] for i, value in enumerate(args) if value == "--disable"})
+        config = {"model_provider": "openai", "web_search": "disabled",
+                  "features": {"shell_tool": False, "apps": False}}
+        owner._check_settings(config, disabled_features=disabled)
+        with self.assertRaisesRegex(owner.CodexPilotProviderError, "safeguards"):
+            owner._check_settings({**config, "features": {**config["features"], "image_generation": True}},
+                                  disabled_features=disabled)
+        with self.assertRaisesRegex(owner.CodexPilotProviderError, "safeguards"):
+            owner._check_settings({**config, "features": {"apps": False}}, disabled_features=disabled)
+        for bad in ("", "shell_tool no-status", "apps stable false\napps stable true"):
+            with self.subTest(bad=bad), self.assertRaises(owner.CodexPilotProviderError):
+                owner._parse_feature_inventory(bad)
 
     def test_non_chatgpt_session_stops_before_catalog_or_turn(self):
         self.provider.binary.touch()

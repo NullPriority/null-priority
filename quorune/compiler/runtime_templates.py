@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..characteristic_fragments import CHOSEN_COLOR_DEFINITION_TEMPLATE
+from ..rules.eminence_subtype_costs import compiler_component as eminence_component
 from .activation_restriction_templates import (
     static_activation_restriction_handler,
 )
@@ -100,7 +101,8 @@ def _trigger_multiplier_template(text: str,source_name=None) -> StaticRuntimeTem
     return StaticRuntimeTemplate(
         compiled=compiled,
         kind="static_ability",
-        event="continuous",
+        event=compiled[1]["event"],
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if compiled[1]["event"] != "continuous" else (),
         dependency_reason=(
             "generic trigger multiplication depends on an untrusted "
             "rules capability"
@@ -286,6 +288,11 @@ def _source_permanent_participation_template(
                 "runtime capability"
             ),
         )
+    eminence = eminence_component(text, card_name=source_name or 'source')
+    if eminence is not None:
+        return StaticRuntimeTemplate(compiled=eminence,kind='static_ability',event='cast.cost.modify',active_zone='all',
+            runtime_coverage=('static_ability',CURRENT_ABILITY_FRAGMENT_COVERAGE),
+            dependency_reason='Command-or-battlefield cost reduction requires its original current source and spell subtype.')
     loyalty_cost_modifier = static_loyalty_cost_modifier_handler(text)
     if loyalty_cost_modifier is not None:
         return StaticRuntimeTemplate(
@@ -588,15 +595,53 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
     )
 
 
+def _self_experience_ward_runtime_template(text: str, *, source_name: str) -> StaticRuntimeTemplate | None:
+    from ..rules.source_references import SourceReferenceSpec
+    from ..semantic_runtime.ward_experience_fragment import WARD_EXPERIENCE_STATIC_DESCRIPTOR, WardExperienceStaticGrantHandler
+    from .ward_cost_templates import fixed_ward_spec
+
+    matched = re.fullmatch(r"(?P<subject>.+?) has (?P<ward>ward .+)", " ".join(text.split()), re.I)
+    if matched is None:
+        return None
+    subject = matched["subject"]
+    if subject.casefold() not in {"this creature", "this permanent"} and not SourceReferenceSpec(source_name).matches(subject):
+        return None
+    spec = fixed_ward_spec(matched["ward"])
+    if spec is None or not spec.experience_cost:
+        return None
+    return StaticRuntimeTemplate(
+        compiled=("self-experience-ward-static-v1", dict(WARD_EXPERIENCE_STATIC_DESCRIPTOR),
+                  WardExperienceStaticGrantHandler().capability_dependencies),
+        kind="static_ability", event="characteristics.evaluate",
+        dependency_reason="Self-granted Ward requires its original source and experience price",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    )
+
+
 def _continuous_static_runtime_template(
     text: str,
     *,
     source_name: str | None,
     source_is_class: bool,
 ) -> StaticRuntimeTemplate | None:
+    if not source_is_class and re.fullmatch(
+        r'(?:lands with the chosen name have|each land with the chosen name has) "\{t\}: add \{c\}\."[.]?',
+        text.strip(), re.I,
+    ):
+        from ..replacement.immutable import thaw_value
+        from ..rules.resolved_land_name import GRANT_TEMPLATE
+        from ..semantic_runtime.chosen_name_land_mana import ChosenNameLandManaHandler, DESCRIPTOR
+
+        return StaticRuntimeTemplate(
+            compiled=(GRANT_TEMPLATE, thaw_value(DESCRIPTOR), ChosenNameLandManaHandler().capability_dependencies),
+            kind="static_ability",
+            event="characteristics.evaluate", dependency_reason="Chosen-name mana requires its exact land ownership",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        )
     if source_name is not None and not source_is_class:
         definition = (_self_characteristic_runtime_template(text, source_name=source_name)
-                      or _attacking_count_bushido_runtime_template(text, source_name=source_name))
+                      or _attacking_count_bushido_runtime_template(text, source_name=source_name)
+                      or _self_experience_ward_runtime_template(text, source_name=source_name))
         if definition is not None:
             return definition
     from .keyword_prohibition_templates import opponent_keyword_prohibition_handler
@@ -934,6 +979,24 @@ def _conditional_stack_cascade_template(text, *, source_name):
 
 
 def _permanent_static_runtime_template(text, *, source_name, source_is_class, capability_profile):
+    from ..rules.plot_cost_reduction import EVENT as PLOT_COST_EVENT, compiled_plot_cost_reduction
+
+    if not source_is_class and (plot_price := compiled_plot_cost_reduction(text)):
+        return StaticRuntimeTemplate(
+            compiled=plot_price, kind="static_ability", event=PLOT_COST_EVENT,
+            active_zone="battlefield", runtime_coverage=("static_ability", CURRENT_ABILITY_FRAGMENT_COVERAGE),
+            dependency_reason="Plot price reduction requires its current controller and original special action",
+        )
+    from .experience_results import experience_static_modifier
+
+    if source_name is not None and not source_is_class:
+        experience = experience_static_modifier(text, source_name=source_name)
+        if experience is not None:
+            return StaticRuntimeTemplate(
+                compiled=experience, kind="static_ability", event="characteristics.evaluate",
+                dependency_reason="The exact experience modifier requires its current-controller layer owner",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            )
     if re.fullmatch(r"Creature cards in graveyards and libraries can't enter the battlefield\.?", text.strip(), re.I):
         from ..semantic_runtime.entry_admission import (
             ENTRY_ADMISSION_CAPABILITY, ENTRY_ADMISSION_EVENT, creature_card_entry_prohibition_descriptor,
@@ -1114,7 +1177,9 @@ def static_runtime_template(
         )
     static_life = static_life_handler(text)
     if static_life is not None:
-        from ..semantic_runtime.life_replacements import LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID
+        from ..semantic_runtime.life_replacements import (
+            LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID,
+        )
 
         return StaticRuntimeTemplate(
             compiled=static_life,
@@ -1122,10 +1187,10 @@ def static_runtime_template(
             event="life.change",
             runtime_coverage=(
                 (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                if static_life[1]["handler_id"] == LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID else ()
+                if static_life[1]["handler_id"] in {LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID} else ()
             ),
             dependency_reason=(
-                "generic life-gain replacement depends on an untrusted "
+                "generic life-change replacement depends on an untrusted "
                 "rules capability"
             ),
         )

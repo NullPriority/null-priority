@@ -2,26 +2,52 @@
 
 from collections.abc import Mapping
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..continuous_effect_state import ResolutionEffectSource
 from ..delayed_object_model import (
     OBJECT_TIMINGS, RESOLVE_OBJECT_ACTION, SCHEDULE_OBJECT_ACTION, SOURCE_DEATH_HAND_CAPABILITY,
-    SOURCE_DEATH_HAND_DEPENDENCIES, SOURCE_DEATH_HAND_EVENT,
+    SOURCE_DEATH_HAND_DEPENDENCIES,
     CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY, CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES,
-    CONTROLLED_DEATH_DELAYED_RETURN_EVENT, controlled_death_delayed_return_condition,
+    controlled_death_delayed_return_condition,
     uses_controlled_death_delayed_return, uses_source_death_hand_return,
     validate_delayed_object_instruction,
 )
 from ..errors import GameRuleError
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS, decode_death_battlefield_arrivals
 from .effect_shape_walkers import nested_effects
 
 
 CONTROLLED_DEATH_OBSERVER = "controlled_death_delayed_observer"
+OTHER_DEATH_HAND_OBSERVER = "other_death_owner_hand_observer"
+OTHER_DEATH_HAND_CAPABILITY = "trigger.delayed.other_controlled_death_owner_hand"
+MULTICOLOR_DEATH_HAND_FIELD = "other_multicolored_death_owner_hand_v1"
+MULTICOLOR_DEATH_HAND_CAPABILITY = "trigger.delayed.other_multicolored_death_owner_hand"
+MULTICOLOR_DEATH_HAND_TEMPLATE = "other-controlled-multicolored-death-owner-hand-next-end-step-v1"
+OTHER_DEATH_HAND_DEPENDENCIES = (
+    OTHER_DEATH_HAND_CAPABILITY, *SOURCE_DEATH_HAND_DEPENDENCIES, "trigger.event.qualified_zone_change",
+)
+
+
+MULTICOLOR_DEATH_HAND_DEPENDENCIES = (
+    MULTICOLOR_DEATH_HAND_CAPABILITY, *SOURCE_DEATH_HAND_DEPENDENCIES, "trigger.event.qualified_zone_change",
+)
+
+
+def other_death_hand_condition():
+    return native.delayed_other_owner_hand_condition(False)
+
+
+def multicolor_death_hand_condition():
+    return native.delayed_other_owner_hand_condition(True)
 
 
 def capture_controlled_death_observer(source, program):
+    if MULTICOLOR_DEATH_HAND_CAPABILITY in program.capability_dependencies:
+        return {OTHER_DEATH_HAND_OBSERVER: source.controller, MULTICOLOR_DEATH_HAND_FIELD: 1,
+                "source_logical_object_id": source.logical_object_id}
+    if OTHER_DEATH_HAND_CAPABILITY in program.capability_dependencies:
+        return {OTHER_DEATH_HAND_OBSERVER: source.controller}
     if CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY in program.capability_dependencies:
         return {CONTROLLED_DEATH_OBSERVER: source.controller}
     return {}
@@ -29,68 +55,55 @@ def capture_controlled_death_observer(source, program):
 
 def source_death_hand_runtime_dependencies(program):
     effects = tuple(nested_effects((program.effects, program.handlers, program.target_schema)))
-    controlled = (CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY in program.capability_dependencies
-                  or any(uses_controlled_death_delayed_return(effect) for effect in effects))
-    if not controlled and not (any(uses_source_death_hand_return(effect) for effect in effects)
-                               or SOURCE_DEATH_HAND_CAPABILITY in program.capability_dependencies):
+    mode = native.delayed_return_program_mode(
+        CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY in program.capability_dependencies
+        or any(uses_controlled_death_delayed_return(effect) for effect in effects),
+        OTHER_DEATH_HAND_CAPABILITY in program.capability_dependencies,
+        SOURCE_DEATH_HAND_CAPABILITY in program.capability_dependencies
+        or any(uses_source_death_hand_return(effect) for effect in effects),
+        MULTICOLOR_DEATH_HAND_CAPABILITY in program.capability_dependencies
+        or program.provenance.get("template_id") == MULTICOLOR_DEATH_HAND_TEMPLATE,
+    )
+    if mode is None:
         return ()
-    event = CONTROLLED_DEATH_DELAYED_RETURN_EVENT if controlled else SOURCE_DEATH_HAND_EVENT
-    condition = FrozenMap(controlled_death_delayed_return_condition()) if controlled else None
+    if mode == "source-hand":
+        condition = None
+        dependencies = SOURCE_DEATH_HAND_DEPENDENCIES
+    elif mode == "other-multicolor-hand":
+        condition = FrozenMap(multicolor_death_hand_condition())
+        dependencies = MULTICOLOR_DEATH_HAND_DEPENDENCIES
+    elif mode == "other-hand":
+        condition = FrozenMap(other_death_hand_condition())
+        dependencies = OTHER_DEATH_HAND_DEPENDENCIES
+    else:
+        condition = FrozenMap(controlled_death_delayed_return_condition())
+        dependencies = CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES
     actual_condition = FrozenMap(program.event_condition) if program.event_condition is not None else None
-    if ((program.event, program.active_zone) != (event, "battlefield")
-            or actual_condition != condition or program.target_schema is not None
-            or program.cost_schema is not None or program.handlers or len(program.effects) != 1
-            or controlled and (program.trigger_limit is not None
-                               or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage)):
+    if not native.delayed_return_program_has_scope(program, mode, actual_condition == condition):
         raise ValueError("Delayed death return requires one original untargeted death trigger")
     effect = validate_delayed_object_instruction(program.effects[0], compiled=True)
-    recognizes = uses_controlled_death_delayed_return if controlled else uses_source_death_hand_return
+    recognizes = uses_controlled_death_delayed_return if mode == "controlled-battlefield" else uses_source_death_hand_return
     if not recognizes(effect):
         raise ValueError("Delayed death return changed its original destination and observer scope")
-    return CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES if controlled else SOURCE_DEATH_HAND_DEPENDENCIES
-
+    return dependencies
 
 
 def bind_source_death_hand_return(effect, item):
     facts = item.context
-    identity = facts.get("source_logical_object_id")
-    death_identity = facts.get("card_object_identity")
-    controlled = uses_controlled_death_delayed_return(effect)
-    if (item.kind != "triggered_ability" or facts.get("event") != "permanent.graveyard"
-            or facts.get("from") != "battlefield" or facts.get("to") != "graveyard"
-            or type(identity) is not str or not identity or not item.source_object_id
-            or type(death_identity) is not str or not death_identity):
-        raise ValueError("Delayed death return lost its original battlefield occurrence")
-    if controlled:
-        _require_source_or_controlled_death(item, identity, death_identity)
-    elif death_identity != identity:
-        raise ValueError("Delayed owner-hand return lost its original source death")
+    expected_object = native.validate_delayed_death_occurrence(item, uses_controlled_death_delayed_return(effect))
     arrivals = decode_death_battlefield_arrivals(facts.get(DEATH_BATTLEFIELD_ARRIVALS))
     if facts.get("composition") is None and arrivals:
         row, = arrivals
-        expected_object_id = death_identity.rpartition("@")[0] if controlled else item.source_object_id
-        if (row.object_id != expected_object_id or row.reference != facts.get("card")
-                or row.owner != facts.get("owner") or row.zone_change_counter != facts.get("card_zone_change_counter")):
+        if not native.delayed_return_arrival_matches(facts, row, expected_object):
             raise ValueError("Delayed death return has a different physical graveyard arrival")
     return {**effect, "object": [row.to_dict() for row in arrivals]}
-
-
-def _require_source_or_controlled_death(item, source_identity, death_identity):
-    facts = item.context
-    observer = facts.get(CONTROLLED_DEATH_OBSERVER)
-    if type(observer) is not str or not observer:
-        raise ValueError("Delayed battlefield return lost its death-time source controller")
-    if item.controller != observer and not facts.get("copied_from_stack"):
-        raise ValueError("Delayed battlefield return changed its resolving controller")
-    if death_identity != source_identity and (facts.get("previous_controller") != observer
-            or facts.get("token") is not False or "creature" not in facts.get("types", ())):
-        raise ValueError("Delayed battlefield return lost the original nontoken controlled creature")
 
 
 def _resolving_item(host, effect, actor):
     source = ResolutionEffectSource.from_effect(effect)
     item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
-    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+    if (item is None or (item.kind != "triggered_ability" and not native.delayed_other_multicolor_copy_matches(item))
+            or item.controller != actor
             or item.context.get("currently_resolving") is not True):
         raise ValueError("Delayed owner-hand return requires its original resolving trigger")
     return item
@@ -102,16 +115,23 @@ def _schedule_return(host, item, actor, instruction, arrivals):
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not source_death_hand_runtime_dependencies(program)
+            or (OTHER_DEATH_HAND_OBSERVER in item.context) != bool(
+                {OTHER_DEATH_HAND_CAPABILITY, MULTICOLOR_DEATH_HAND_CAPABILITY}.intersection(program.capability_dependencies))
+            or (MULTICOLOR_DEATH_HAND_FIELD in item.context)
+            != (MULTICOLOR_DEATH_HAND_CAPABILITY in program.capability_dependencies)
             or FrozenMap(instruction) != FrozenMap(bind_source_death_hand_return(program.effects[0], item))):
         raise ValueError("Delayed death return does not match its original ability")
     future = {**instruction, "op": RESOLVE_OBJECT_ACTION}
     future.pop("timing")
     label = ("Return the original graveyard card under your control" if uses_controlled_death_delayed_return(instruction)
              else "Return the original graveyard card to its owner's hand")
+    delayed_context = {"dynamic_effects": [future]}
+    if MULTICOLOR_DEATH_HAND_CAPABILITY in program.capability_dependencies:
+        delayed_context[MULTICOLOR_DEATH_HAND_FIELD] = 1
     return schedule_delayed_trigger(
         host, controller=actor, label=label,
         event_kind="step.begin", condition=OBJECT_TIMINGS["next_end_step"],
-        stack_template={"context": {"dynamic_effects": [future]}}, once=True,
+        stack_template={"context": delayed_context}, once=True,
         source_object_id=item.source_object_id, source_logical_object_id=item.context["source_logical_object_id"],
         referred_object_ids=tuple(row.object_id for row in arrivals),
     ).ref

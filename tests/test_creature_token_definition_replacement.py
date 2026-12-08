@@ -671,3 +671,117 @@ class PrimalVigorNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(all((token.controller, token.owner) == ("B", "B") for token in tokens))
         self.assertEqual(1, len({token.zone_timestamp for token in tokens}))
         self.replay(game, load=True)
+
+
+class OriginalOptionalTokenDefinitionsTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Workshop Animal Booth", "Enchantment",
+             "If you would create one or more tokens, you may instead create that many "
+             "2/2 green Cat creature tokens with haste or that many 3/1 green Dog creature tokens with vigilance."),
+            ("Gather Spare Coins", "Instant", "Create two tapped Treasure tokens."),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original optional creation replacement outcomes and quantity", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{125401 + i:012d}", "name": name, "mana_cost": "{0}", "cmc": 0,
+             "type_line": type_line, "oracle_text": oracle_text, "colors": [], "color_identity": [],
+             "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
+            for i, (name, type_line, oracle_text) in enumerate(specs)]}
+        fixture = folder / "token-definition-alternatives.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        path = folder / "token-definition-alternatives.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original replacement choice", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _resolve_outcome(self, *, outcome):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(125400)
+        game.state.config.semantic_policy = "trusted_only"
+        provider = self.add(game.engine, "Workshop Animal Booth")
+        own = self.add(game.engine, "Gather Spare Coins", zone="hand")
+        foreign = self.add(game.engine, "Gather Spare Coins", seat="B", zone="hand", ref="spare-coins-b")
+        for spell in (provider, own, foreign):
+            self.assert_closed(game, spell)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_for(game, "B", foreign)
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", own)
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        available = {row["id"].rsplit(":", 1)[1]: row["id"] for row in choices}
+        self.assertEqual({"cat", "dog", "unchanged"}, set(available))
+        command = {"action_id": "choose", "replacement": available[outcome]}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        a = [row for row in game.state.cards.values() if row.is_token and row.zone == "battlefield" and row.controller == "A"]
+        b = [row for row in game.state.cards.values() if row.is_token and row.zone == "battlefield" and row.controller == "B"]
+        self.assertEqual((2, 2), (len(a), len(b)))
+        expected = {"cat": ("cat", 2, 2, "haste"), "dog": ("dog", 3, 1, "vigilance"),
+                    "unchanged": ("treasure", None, None, None)}[outcome]
+        for row in a:
+            effective = game.engine._effective_card_data(row)
+            self.assertIn(expected[0], game.engine._type_parts(effective["type_line"])[1])
+            self.assertTrue(row.tapped)
+            if expected[3]:
+                self.assertEqual(expected[1:3], (int(effective["power"]), int(effective["toughness"])))
+                self.assertIn(expected[3], game.engine._combat_keywords(row))
+        self.assertTrue(all("treasure" in game.engine._type_parts(game.engine._effective_card_data(row)["type_line"])[1] for row in b))
+        self.replay(game, load=True)
+
+    def test_all_three_options_share_one_replacement_and_preserve_tapped_quantity(self):
+        for outcome in ("cat", "dog", "unchanged"):
+            with self.subTest(outcome=outcome):
+                self._resolve_outcome(outcome=outcome)
+
+    def test_skipping_substitution_is_detected_by_actual_creature_creation(self):
+        from unittest.mock import patch
+
+        self._resolve_outcome(outcome="dog")
+        with patch("quorune.rules.token_definition_alternatives.apply_selected_token_definition"):
+            with self.assertRaises(AssertionError):
+                self._resolve_outcome(outcome="dog")
+
+    def test_optional_token_definition_scope_requires_independent_authority(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        specifications = [('Workshop Animal Booth', 'token.creation.choose_creature_definition_replacement')]
+        for index, (name, capability) in enumerate(specifications):
+            with self.subTest(name=name):
+                game = self.session(125890 + index)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if capability in p.capability_dependencies]
+                retained = tuple(c for c in program.capability_dependencies if c != capability)
+                without = replace(program, capability_dependencies=retained, trust_level="provisional",
+                    capability_closure=self.registry.closure(retained, profile="commander_review").to_dict()
+                    if retained else None)
+                self.assertFalse(bind_semantic_program_runtime(
+                    without, capability_registry=self.registry, profile="commander_review")["strict"])

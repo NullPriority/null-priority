@@ -89,7 +89,9 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
     await expect(heldInCombat).toBeVisible();
     await expect(hostDock.getByRole("button", { name: "Cancel pass turn", exact: true })).toHaveCount(0);
 
-    await hostDock.getByRole("button", { name: "Pass turn", exact: true }).click();
+    const resume = hostDock.getByRole("button", { name: "Pass turn anyway", exact: true });
+    await expect(resume).toBeEnabled();
+    await resume.click();
     for (const next of others.slice(1)) {
       const land = next.getByTestId("decision-panel").locator('[data-testid^="action-play-land:"]').first();
       await driveTo(others, land, info, "A later opponent can play a land while Seat A is still yielding");

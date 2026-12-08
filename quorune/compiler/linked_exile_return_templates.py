@@ -53,6 +53,30 @@ _OWNER_NEXT_END_STEP = re.compile(
     r"Exile up to one target artifact or creature[.] Return that card to the battlefield under "
     r"its owner['’]s control at the beginning of that player['’]s next end step[.]", re.I,
 )
+_ANNOUNCED_ARTIFACT_CREATURE_EXILE = re.compile(
+    r"Exile X target (?:artifacts and/or creatures|creatures and/or artifacts)\.", re.I,
+)
+_ANNOUNCED_OWNER_RETURN = re.compile(
+    r"(?:Return (?:the exiled cards|those cards) to the battlefield under their owners['’] control "
+    r"at the beginning of the next end step|At the beginning of the next end step, "
+    r"return (?:the exiled cards|those cards) to the battlefield under their owners['’] control)\.", re.I,
+)
+
+
+def announced_artifact_creature_return_template(text):
+    from ..rules.linked_exile_return_shapes import announced_artifact_creature_return_target_schema
+
+    normalized = " ".join(text.split())
+    exile, separator, returning = normalized.partition(". ")
+    if (not separator or not _ANNOUNCED_ARTIFACT_CREATURE_EXILE.fullmatch(exile + ".")
+            or not _ANNOUNCED_OWNER_RETURN.fullmatch(returning)):
+        return None
+    spec = LinkedExileReturnSpec(timing="next_end_step")
+    binding = "blink:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:24]
+    common = {"op": LINKED_EXILE_RETURN_OPERATION, "binding_id": binding, "spec": spec.to_dict()}
+    effects = ({**common, "phase": "exile", "cards": "$targets"}, {**common, "phase": "return"})
+    return ("linked-artifact-creature-return-mana-x-v1", effects,
+            announced_artifact_creature_return_target_schema(), (LINKED_EXILE_RETURN_MECHANIC, "cr-115-targets"))
 
 
 def _owner_next_end_step_template(text):

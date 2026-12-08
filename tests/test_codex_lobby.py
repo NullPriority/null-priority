@@ -21,6 +21,7 @@ from quorune.carddb import CardDatabase
 from quorune.record import replay_record
 from server import ServerSettings, create_app
 from server.codex_lobby import CodexLobbySettings
+from server.codex_pilot_provider import PILOT_INSTRUCTIONS
 
 
 _DECK = "Commander:\n1 Yargle and Multani\n\nDeck:\n99 Swamp"
@@ -87,6 +88,107 @@ class CodexLobbyTests(TestCase):
         })
         self.assertEqual(pairing.parent, configured.project_parent)
         self.assertIsNone(CodexLobbySettings(configured.binary, configured.pairing_key).project_parent)
+
+    def test_deck_review_and_primer_jobs_run_independently_with_selected_settings(self):
+        runtime = self.app.state.runtime
+        with runtime.store._connection(write=True) as database:
+            owner = database.execute("SELECT guest_id FROM guest_sessions WHERE display_name=?", ("Host",)).fetchone()["guest_id"]
+            database.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
+                "test-deck-advice", "Deck advice", '["deck.codex_review", "deck.codex_primer"]',
+            ))
+            database.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)", (owner, "test-deck-advice"))
+        release = Event()
+        calls = []
+        primer = ("## Piloting\n\n" + "Play a land first. " * 1500 + "\n\n"
+                  "## Tutor targets\n\nNo tutors.\n\n"
+                  "## Card roles\n\n### Commander\n\n- Yargle and Multani wins with combat damage.\n\n"
+                  "### Lands\n\n- Swamp pays for early plays.")
+
+        def choose(**request):
+            calls.append(request)
+            assert release.wait(5)
+            if "review" in request["schema"]["properties"]:
+                result = {"brief": "Fixture review", "thesis": "Develop a board.", "findings": [], "packages": [],
+                          "engine": dict.fromkeys(("commander", "supply", "conversion", "replenishment", "support", "finish"),
+                                                  "Use the cards in the deck.")}
+                return {"review": json.dumps(result)}, str(uuid4())
+            return {"markdown": primer}, str(uuid4())
+
+        base = "/api/v1/me/deck-editor/codex/"
+        queue = {**self.host, "Prefer": "respond-async"}
+        body = {"name": "Deck advice fixture", "entries": [
+            {"name": "Yargle and Multani", "board": "commander", "quantity": 1},
+            {"name": "Swamp", "board": "mainboard", "quantity": 99},
+        ]}
+        settings = {"review": {"model": "gpt-6.2-sol", "reasoning_effort": "high"},
+                    "primer": {"model": "fixture-primer", "reasoning_effort": "medium"}}
+        models = self.provider.catalog() + [
+            {"id": "fixture-primer", "label": "Primer model", "reasoning_efforts": ["medium"], "ultrafast": False},
+        ]
+        with patch.object(self.provider, "choose", side_effect=choose), patch.object(self.provider, "catalog", return_value=models):
+            config = self.client.get(base + "models", headers=self.host).json()
+            self.assertEqual({"model": "gpt-6.2-sol", "reasoning_effort": "low"}, config["defaults"])
+            invalid = self.client.post(base + "primer", headers=self.host,
+                                       json={**body, "model": "fixture-primer", "reasoning_effort": "high"})
+            self.assertEqual(422, invalid.status_code, invalid.text)
+            saved = self.client.post("/api/v1/me/decks/draft", headers=self.host, json=body)
+            self.assertEqual(200, saved.status_code, saved.text)
+            deck_id = saved.json()["deck"]["id"]
+            active = base + "jobs/active?deck_id=" + deck_id
+            primer_path = f"/api/v1/me/decks/{deck_id}/primer"
+            empty_private = {"markdown": "", "visibility": "private"}
+            self.assertEqual(200, self.client.put(primer_path, headers=self.host, json=empty_private).status_code)
+            draft = {**body, "previous_id": deck_id}
+            jobs = []
+            try:
+                for instance in ("a" * 32, "b" * 32):
+                    editor = {**queue, "X-Deck-Editor-Instance": instance}
+                    started = []
+                    for purpose, choice in settings.items():
+                        response = self.client.post(base + purpose, headers=editor, json={**draft, **choice})
+                        self.assertEqual(202, response.status_code, response.text)
+                        job = response.json()["job_id"]
+                        started.append({"job_id": job, "purpose": purpose})
+                        self.assertEqual(404, self.client.get(base + "jobs/" + job, headers=self.friend).status_code)
+                        self.assertEqual({"status": "pending"}, self.client.get(base + "jobs/" + job, headers=self.host).json())
+                        self.assertEqual(409, self.client.post(base + purpose, headers=editor, json=draft).status_code)
+                    self.assertEqual({"jobs": started}, self.client.get(active, headers=editor).json())
+                    jobs.extend(started)
+                self.assertEqual({"jobs": []}, self.client.get(active, headers=self.host).json())
+                self.assertEqual({"jobs": []}, self.client.get(active, headers=self.friend).json())
+            finally:
+                release.set()
+            saved_primers = []
+            for item in jobs:
+                job, purpose = item["job_id"], item["purpose"]
+                deadline = monotonic() + 5
+                while (status := self.client.get(base + "jobs/" + job, headers=self.host).json())["status"] == "pending":
+                    self.assertLess(monotonic(), deadline)
+                    sleep(.02)
+                self.assertEqual("complete", status["status"])
+                self.assertIn("thesis" if purpose == "review" else "markdown", status["result"])
+                if purpose == "primer":
+                    self.assertEqual(primer, status["result"]["markdown"])
+                    if committed := status["result"].get("saved_primer"):
+                        saved_primers.append(committed)
+            expected = {"markdown": primer, "visibility": "private"}
+            self.assertEqual([expected], saved_primers)
+            self.assertEqual(expected, self.client.get(primer_path, headers=self.host).json())
+            self.assertEqual({"jobs": []}, self.client.get(active, headers=self.host).json())
+            changed = self.client.post(base + "primer", headers=self.host, json={
+                **draft, **settings["primer"], "name": "Unsaved changed deck",
+            })
+            self.assertEqual(200, changed.status_code, changed.text)
+            self.assertNotIn("saved_primer", changed.json())
+            self.assertEqual(expected, self.client.get(primer_path, headers=self.host).json())
+        self.assertEqual(4, len({item["job_id"] for item in jobs}))
+        self.assertEqual(5, len(calls))
+        self.assertTrue(all(request["deck_task"] and request["thread_id"] is None for request in calls))
+        self.assertEqual(4, sum(request["background"] for request in calls))
+        for request in calls:
+            purpose = "review" if "review" in request["schema"]["properties"] else "primer"
+            self.assertEqual(settings[purpose]["model"], request["model"])
+            self.assertEqual(settings[purpose]["reasoning_effort"], request["reasoning_effort"])
 
     def guest(self, name, tab):
         headers = {"X-Commander-Tab": tab}
@@ -497,8 +599,13 @@ class CodexLobbyTests(TestCase):
         self.assertEqual(2, len(calls))
         self.assertEqual([None, None], [call["thread_id"] for call in calls])
         for call in calls:
+            self.assertIn(PILOT_INSTRUCTIONS, call["prompt"])
+            self.assertNotIn("warm_prompt", call)
             prompt = json.loads(call["prompt"].splitlines()[-1])
             self.assertEqual("C", prompt["seat"])
+            self.assertEqual(_PROFILE, prompt["advisory_profile"])
+            self.assertIn("players", prompt["game"])
+            self.assertTrue(prompt["offers"])
             self.assertNotIn("capability", prompt)
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual((new_id, 1), db.execute(

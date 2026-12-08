@@ -1,44 +1,81 @@
-"""Typed cast-time mana-value comparison with public source counters."""
-from collections.abc import Mapping
+"""Python descriptor adapter for the native public source-counter cast family."""
 from dataclasses import dataclass
-import math,re
-FIELD = 'cast_mana_value_matches_source_counter'
-CAPABILITY = 'trigger.condition.cast_mana_value_source_counter'
-@dataclass(frozen=True,slots=True)
+
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..replacement.immutable import freeze_value, thaw_value
+from .effect_shape_walkers import contains_nested_key
+
+from _quorune_rules_native import (
+    SOURCE_COUNTER_CAST_CAPABILITY as CAPABILITY,
+    SOURCE_COUNTER_CAST_EVENT_CAPABILITY,
+    SOURCE_COUNTER_CAST_FIELD as FIELD,
+    decode_source_counter_cast,
+    source_counter_cast_matches,
+    source_counter_cast_runtime_dependencies as _equal_runtime_dependencies,
+    native_source_threshold_cast_matches,
+    native_source_threshold_receipt,
+    native_validate_source_threshold_program,
+    validate_source_counter_cast,
+    wire_source_counter_cast,
+)
+
+
+@dataclass(frozen=True, slots=True)
 class SourceCounterCastValueSpec:
     counter_name: str
     schema_version: int = 1
+
     def __post_init__(self):
-        if (type(self.schema_version)is not int or self.schema_version!=1 or type(self.counter_name)is not str or len(self.counter_name)>40
-                or re.fullmatch(r'[a-z][a-z0-9]*(?:[ -][a-z0-9]+)*',self.counter_name)is None):
-            raise ValueError('Cast comparison requires one canonical public counter name')
-    def condition(self):return {'field':FIELD,'op':'truthy','value':True,'schema_version':1,'counter':self.counter_name}
+        validate_source_counter_cast(self.counter_name, self.schema_version)
+
+    def condition(self):
+        return wire_source_counter_cast(self.counter_name)
+
     @classmethod
-    def from_condition(cls,value):
-        if (not isinstance(value,Mapping) or set(value)!={'field','op','value','schema_version','counter'}
-                or value['field']!=FIELD or value['op']!='truthy' or value['value']is not True):
-            raise ValueError('Cast-source counter condition fields are closed')
-        return cls(value['counter'],value['schema_version'])
+    def from_condition(cls, value):
+        return cls(*decode_source_counter_cast(value))
+
     @property
-    def capabilities(self):return (CAPABILITY,'trigger.event.normalized_spell_cast')
-    def matches(self,source,context):
-        counters=getattr(source,'counters',None);value=context.get('mana_value')
-        if not isinstance(counters,Mapping):raise ValueError('Source counter information is unavailable')
-        count=counters.get(self.counter_name,0)
-        if type(count)is not int or count<0 or type(value)not in (int,float) or not math.isfinite(value) or value<0:
-            raise ValueError('Cast comparison needs nonnegative represented numeric facts')
-        return value==count
+    def capabilities(self):
+        return CAPABILITY, SOURCE_COUNTER_CAST_EVENT_CAPABILITY
+
+    def matches(self, source, context):
+        return source_counter_cast_matches(self.counter_name, source, context)
+
+
+SOURCE_THRESHOLD_CAST_FIELD = "source_threshold_cast_counter"
+SOURCE_THRESHOLD_CAST_CAPABILITY = "trigger.condition.source_cast_counter_below"
+SOURCE_THRESHOLD_CAST_TEMPLATE = "source-pinned-colored-cast-counter-threshold-v1"
+SOURCE_THRESHOLD_CAST_COVERAGE = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", SOURCE_THRESHOLD_CAST_TEMPLATE)
+SOURCE_THRESHOLD_CAST_DEPENDENCIES = (
+    SOURCE_THRESHOLD_CAST_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "counter.producer.fixed_effect",
+)
+
+
+def source_threshold_cast_holds(condition, source, context):
+    return native_source_threshold_cast_matches(thaw_value(freeze_value(condition)), source, context)
+
 
 def source_counter_cast_runtime_dependencies(program):
-    required=set()
-    def visit(value):
-        if isinstance(value,Mapping):
-            if value.get('field')==FIELD:
-                spec=SourceCounterCastValueSpec.from_condition(value)
-                if program.event!='spell.cast' or program.active_zone!='battlefield':
-                    raise ValueError('Counter comparison requires a battlefield cast subscription')
-                required.update(spec.capabilities)
-            for child in value.values():visit(child)
-        elif isinstance(value,(list,tuple)):
-            for child in value:visit(child)
-    visit(program.event_condition);return tuple(sorted(required))
+    ordinary = _equal_runtime_dependencies(program)
+    if not (SOURCE_THRESHOLD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or SOURCE_THRESHOLD_CAST_TEMPLATE in getattr(program, "coverage", ())
+            or getattr(program, "provenance", {}).get("template_id") == SOURCE_THRESHOLD_CAST_TEMPLATE
+            or contains_nested_key(program.event_condition, SOURCE_THRESHOLD_CAST_FIELD)):
+        return ordinary
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None or len(program.effects) != 1
+            or "one_or_more_event_batch" in program.coverage
+            or not set(SOURCE_THRESHOLD_CAST_COVERAGE) <= set(program.coverage)):
+        raise ValueError("The source counter threshold needs its untargeted original cast and source placement")
+    native_validate_source_threshold_program(thaw_value(program.event_condition), thaw_value(program.effects[0]))
+    return (*ordinary, *SOURCE_THRESHOLD_CAST_DEPENDENCIES)
+
+
+def source_threshold_cast_incarnation_context(source, program):
+    if SOURCE_THRESHOLD_CAST_CAPABILITY not in program.capability_dependencies:
+        return None
+    source_counter_cast_runtime_dependencies(program)
+    return native_source_threshold_receipt(source.logical_object_id, source.controller)

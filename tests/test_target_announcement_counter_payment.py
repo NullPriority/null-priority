@@ -537,3 +537,261 @@ class DiffusionSliverTargetPaymentTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(1, game.engine._numeric_stat(changeling.object_id, "power"))
         self.replay(game, load=True)
+
+
+class ProtectedControllerTargetPaymentTests(InheritedNativeFixture, unittest.TestCase):
+    OBSERVER = 'Warden of Glass Halls'
+    BODY = 'Lantern Envoy'
+    SPELL = 'Cracked Prism'
+    ABILITY = 'Tidewatch Ringer'
+    COUNTER = 'Lift the Latch'
+    SILENCE = 'Quiet the Hall'
+    TEXT = ('Whenever you or a permanent you control becomes the target of a spell or ability an opponent '
+            'controls, counter that spell or ability unless its controller pays {1}.')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index,name,kind,text):
+            creature = kind.startswith('Creature')
+            return {**base['cards'][0],'oracle_id':f'00000000-0000-4000-8000-{994241+index:012d}',
+                    'name':name,'type_line':kind,'oracle_text':text,'mana_cost':'{W}','cmc':1,
+                    'colors':['W'],'color_identity':['W'],'power':'2' if creature else None,
+                    'toughness':'4' if creature else None,'keywords':[]}
+
+        rows = [row(0,cls.OBSERVER,'Creature — Scout',cls.TEXT),row(1,cls.BODY,'Creature — Scout',''),
+                row(2,cls.SPELL,'Instant','This spell deals 2 damage to any target.'),
+                row(3,cls.ABILITY,'Creature — Scout','{0}: This creature deals 1 damage to any target.'),
+                row(4,cls.COUNTER,'Instant','Counter target spell.'),
+                row(5,cls.SILENCE,'Instant','Until end of turn, each creature target player controls loses all abilities '
+                                             'and becomes a blue Frog with base power and toughness 1/1.')]
+        fixture = folder / 'original-protected-target-tax.json'
+        fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
+        path = folder / 'original-protected-target-tax.sqlite3'
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Distinct player and permanent occurrence tax',
+                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+
+    def _scope(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.target_announcements import PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY, PROTECTED_TARGET_ANNOUNCEMENT_EVENT
+
+        card = self.db.lookup(self.OBSERVER,fuzzy=False)
+        options = {'capability_registry':self.registry,'capability_profile':PROFILE}
+        result = compile_oracle_card(card,**options)
+        self.assertEqual('exact',result.status,result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertEqual(PROTECTED_TARGET_ANNOUNCEMENT_EVENT,node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertIn(PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY,node.capability_dependencies)
+        self.assertEqual(1,node.effects[0]['cost']['GENERIC'])
+        self.assertEqual(2,target_announcement_counter_payment_effect()['cost']['GENERIC'])
+        for text in (self.TEXT.replace('you or a permanent you control','a permanent you control'),
+                     self.TEXT.replace(' an opponent controls',''),self.TEXT.replace('pays {1}','pays {2}')):
+            with self.subTest(text=text):
+                candidate = compile_oracle_card(replace(card,oracle_text=text),**options)
+                self.assertFalse(any(PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY in n.capability_dependencies
+                                     for face in candidate.faces for n in face.nodes))
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertNotEqual('exact',compile_oracle_card(card,**(options|{'capability_registry':withheld})).status)
+
+    def test_current_one_mana_scope_and_old_two_mana_wire_are_distinct(self):
+        self._scope()
+
+    def test_mutating_the_protected_scope_lowering_is_killed(self):
+        with patch('quorune.compiler.target_announcement_bindings.native_target_tax_text',return_value=2):
+            with self.assertRaises(AssertionError):
+                self._scope()
+
+    def _tax_case(self, case):
+        from quorune.rules.target_announcements import PROTECTED_TARGET_ANNOUNCEMENT_EVENT
+
+        game = self.session(934241)
+        observer = self.add(game.engine,self.OBSERVER,ref='protected-target-observer')
+        defender = self.add(game.engine,self.BODY,ref='protected-permanent')
+        opponent = self.add(game.engine,self.ABILITY,seat='B',ref='targeting-ability-source')
+        hostile = self.add(game.engine,self.SPELL,seat='B',zone='hand',ref='protected-target-hostile')
+        own = self.add(game.engine,self.SPELL,zone='hand',ref='protected-target-own-cast')
+        counter = self.add(game.engine,self.COUNTER,zone='hand',ref='remove-the-underlying-spell')
+        silence = self.add(game.engine,self.SILENCE,zone='hand',ref='silence-the-protected-observer')
+        for source in (observer,opponent,hostile,own,counter,silence):
+            self.assert_closed(game,source)
+        self.prepare(game,mana={'W':3})
+        game.state.players['B'].mana_pool.update({'W':1,'C':1})
+        self.checkpoint(game)
+        if case == 'silenced':
+            self.cast(game,'A',silence,['A'])
+            self.assertEqual(0,self.trigger_count(game,observer))
+            self.assertIsNone(self.resolve(game))
+        if case == 'ability':
+            self.priority(game,'B')
+            packet = game.packet('pilot:B',full=True)
+            action, = (offer for offer in packet['decision']['ctx']['legal']['actions']
+                       if offer['id'].startswith(f'activate:{opponent.ref}:'))
+            outcome = game.act('pilot:B',{'action_id':action['id'],'targets':[defender.ref],'pay':'auto'})
+            self.assertTrue(outcome.ok,outcome.summary)
+        else:
+            target = 'C' if case == 'foreign-recipient' else defender.ref if case == 'permanent' else 'A'
+            self.cast(game,'A' if case == 'same-controller' else 'B',own if case == 'same-controller' else hostile,[target])
+        triggered = case not in {'foreign-recipient','same-controller','silenced'}
+        self.assertEqual(int(triggered),self.trigger_count(game,observer))
+        original = game.state.stack[0]
+        if triggered:
+            trigger = game.state.stack[-1]
+            self.assertEqual(PROTECTED_TARGET_ANNOUNCEMENT_EVENT,trigger.context['event'])
+            self.assertEqual(original.stack_id,trigger.context['stack_id'])
+            self.assertEqual('permanent' if case in {'ability','permanent'} else 'player',trigger.context['target_kind'])
+        life = game.state.players['A'].life
+        if case == 'no-stack-object':
+            self.cast(game,'A',counter,[original.ref])
+            self.resolve_top(game)
+            self.assertFalse(any(row.stack_id == original.stack_id for row in game.state.stack))
+        game = self.replay(game,load=True)
+        if triggered and case != 'no-stack-object':
+            self.assertIsNotNone(self.resolve(game))
+            self.assertEqual(['pilot:B'],game.pending_principals())
+            payload = game.packet('pilot:B',full=True)['decision']
+            self.assertEqual(original.ref,payload['ctx']['target_stack'])
+            self.assertEqual(1,payload['ctx']['cost']['GENERIC'])
+            before = authoritative_state_hash(game.state)
+            rejected = game.act('pilot:A',{'action_id':'choose','pay':True})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before,authoritative_state_hash(game.state))
+            accepted = game.act('pilot:B',{'action_id':'choose','pay':case != 'ability'})
+            self.assertTrue(accepted.ok,accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life-2 if case in {'player','same-controller','silenced'} else life,game.state.players['A'].life)
+        self.assertEqual(2 if case == 'permanent' else 0,game.state.cards[defender.object_id].marked_damage)
+        self.replay(game,load=True)
+
+    def test_exact_player_permanent_ability_and_stale_stack_payment_replay(self):
+        for case in ('player','permanent','ability','foreign-recipient','same-controller','silenced','no-stack-object'):
+            with self.subTest(case=case):
+                self._tax_case(case)
+class OrderedCounterPowerTaxTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        specs = [
+            ("Tollgate Bloom", "Instant", "{X}{G}{U}", 2, ["G", "U"], None, None,
+             "Put X +1/+1 counters on target creature you control. "
+             "Then counter up to one target spell unless its controller pays mana equal to the greatest power among creatures you control."),
+            ("Rose Quarry Guard", "Creature — Dwarf", "{2}", 2, [], "2", "3", ""),
+            ("Overlook Patrol", "Creature — Bird", "{3}", 3, [], "3", "4", ""),
+            ("Pond Report", "Instant", "{0}", 0, [], None, None, "Draw a card."),
+            ("Dismiss the Lantern", "Instant", "{0}", 0, [], None, None, "Return target creature to its owner's hand."),
+        ]
+        data = {"schema_version": 1, "fixture_kind": "public_exact-list_card_data",
+                "source": "Original grouped counter and spell payment fixtures", "rulings": [],
+                "cards": [
+            {"oracle_id": f"00000000-0000-4000-8000-{124200 + index:012d}", "name": name, "mana_cost": mana,
+             "cmc": value, "type_line": type_line, "oracle_text": oracle_text, "colors": colors,
+             "color_identity": colors, "power": power, "toughness": toughness, "layout": "normal",
+             "keywords": [], "legalities": {"commander": "legal"}}
+            for index, (name, type_line, mana, value, colors, power, toughness, oracle_text) in enumerate(specs)]}
+        fixture = folder / "ordered-counter-power.json"
+        fixture.write_text(json.dumps(data), encoding="utf-8")
+        dbpath = folder / "ordered-counter-power.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], dbpath)
+        cls.db = CardDatabase(dbpath)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Ordered counters and toll", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def _cast_then_tax(self, *, departed, optional, x=2):
+        game = self.session(124201)
+        game.state.config.semantic_policy = "trusted_only"
+        creature = self.add(game.engine, "Rose Quarry Guard")
+        self.add(game.engine, "Overlook Patrol")
+        original = self.add(game.engine, "Pond Report", seat="B", zone="hand")
+        source = self.add(game.engine, "Tollgate Bloom", zone="hand")
+        dismiss = self.add(game.engine, "Dismiss the Lantern", seat="C", zone="hand")
+        for row in (source, original, dismiss):
+            self.assert_closed(game, row)
+        game.state.players["B"].mana_pool["C"] = 4
+        self.prepare(game, mana={"C": x, "G": 1, "U": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "B", original)
+        original_item = game.state.stack[-1]
+        self.priority(game, "A")
+        offer = self.action(game, "A", source)
+        targets = [{"group": "clause_0", "ref": creature.ref}]
+        if not optional:
+            targets.append({"group": "clause_1", "ref": original_item.ref})
+        result = game.act("pilot:A", {"action_id": offer["id"], "targets": targets, "x": x, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        if departed:
+            self.cast_for(game, "C", dismiss, [creature.ref])
+            self.resolve_top(game)
+            self.assertEqual("hand", game.state.cards[creature.object_id].zone)
+        if optional:
+            self.resolve_top(game)
+        else:
+            decision = self.resolve(game)
+            self.assertEqual(["B"], decision.actors)
+            ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
+            self.assertEqual(original_item.ref, ctx["target_stack"])
+            self.assertEqual(3 if departed or x == 0 else 4, ctx["cost"]["GENERIC"])
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", {"action_id": "choose", "pay": True}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(0 if departed else x, game.state.cards[creature.object_id].counters.get("+1/+1", 0))
+        return game, original
+
+    def test_power_toll_observes_committed_counters_and_partial_target_legality(self):
+        for departed, x in ((False, 2), (True, 2), (False, 0)):
+            with self.subTest(departed=departed, x=x):
+                game, spell = self._cast_then_tax(departed=departed, optional=False, x=x)
+                game = self.replay(game, load=True)
+                result = game.act("pilot:B", {"action_id": "choose", "pay": False})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertFalse(any(item.card_object_id == spell.object_id for item in game.state.stack))
+                self.replay(game, load=True)
+
+    def test_stack_target_can_be_omitted_without_stopping_counter_placement(self):
+        game, spell = self._cast_then_tax(departed=False, optional=True)
+        self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+        self.resolve_top(game)
+        self.replay(game, load=True)
+
+    def test_reading_one_less_power_is_detected_by_native_ordered_payment_witness(self):
+        from unittest.mock import patch
+        from quorune.rules.counter_power_tax import CAPABILITY
+        from quorune.rules import stack_controller_payment_cost as payment
+
+        witness = dict(departed=False, optional=False, x=2)
+        game, _ = self._cast_then_tax(**witness)
+        program = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+        retained = tuple(c for c in program.capability_dependencies if c != CAPABILITY)
+        altered = replace(program, capability_dependencies=retained,
+            capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            altered, capability_registry=self.registry, profile="commander_review")["strict"])
+        binder = payment.bind_stack_controller_quantity_payment
+
+        def wrong_amount(host, effect, *, resolve):
+            result = binder(host, effect, resolve=resolve)
+            return {**result, "cost": {**result["cost"], "GENERIC": result["cost"]["GENERIC"] - 1}}
+
+        with patch.object(payment, "bind_stack_controller_quantity_payment", side_effect=wrong_amount):
+            with self.assertRaises(AssertionError):
+                self._cast_then_tax(**witness)

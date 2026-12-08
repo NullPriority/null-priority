@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_hexproof as native
 import test_splice as splice_tests
 from test_controller_creature_keyword_absence import register_card
@@ -31,6 +32,301 @@ CONTROL = "River Claim"
 LAND_RETURN_ARCHITECT = "Tameshi, Reality Architect"
 PROFILE = "commander_review"
 FIXTURES = ROOT / "tests" / "fixtures"
+
+
+class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
+    FOUNDRY = "Trial Foundry"
+    COURIER = "Ember Courier"
+    DUAL = "Clockwork Navigator"
+    EMPTY = "Cinder Pebble"
+    ARCANE = "Aether Lesson"
+    HAMLET = "Warden's Waypost"
+    CROSSING = "Slate Crossing"
+    BOG = "Quiet Waterway"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        data = json.loads((FIXTURES / "bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        prototype = data["cards"][0]
+
+        def row(number, name, cost, types, text, **fields):
+            return {**prototype, "oracle_id": f"00000000-0000-4000-8000-{number:012d}",
+                    "name": name, "mana_cost": cost, "type_line": types, "oracle_text": text,
+                    "cmc": fields.pop("cmc", 0), "keywords": [], **fields}
+
+        cards = [
+            row(78120, cls.FOUNDRY, "", "Land", "{T}: Add {C}.\n"
+                "{T}: Choose target commander that entered the battlefield this turn. "
+                "Put a +1/+1 counter on it if it is a creature and a loyalty counter on it if it is a planeswalker.",
+                power=None, toughness=None, produced_mana=["C"]),
+            row(78121, cls.COURIER, "{2}{W}", "Creature — Scout", "Whenever you cast a Spirit or Arcane spell, "
+                "you may put an ember counter on this creature.\n"
+                "{1}, {T}, Remove X ember counters from this creature: Return target creature with mana value X "
+                "or less to its owner's hand.", cmc=3),
+            row(78122, cls.DUAL, "{2}{W}", "Legendary Creature Planeswalker — Advisor", "", cmc=3, loyalty="2"),
+            row(78123, cls.EMPTY, "", "Artifact Creature — Construct", ""),
+            row(78124, cls.ARCANE, "{W}", "Kindred Instant — Arcane Spirit", "Draw a card.", cmc=1,
+                power=None, toughness=None),
+            row(78125, cls.HAMLET, "", "Land", 'When this land enters, choose the name of a land card.\n'
+                "Activated abilities of sources with the chosen name can't be activated unless they're mana abilities.\n"
+                'Each land with the chosen name has "{T}: Add {C}."\n{T}: Add {C}.',
+                power=None, toughness=None, produced_mana=["C"]),
+            row(78126, cls.CROSSING, "", "Land", "{T}: Draw a card.", power=None, toughness=None),
+            row(78127, cls.BOG, "", "Land", "{T}: Draw a card.", power=None, toughness=None),
+        ]
+        fixture = directory / "authentic-counter-activations.json"
+        fixture.write_text(json.dumps({**data, "cards": [*data["cards"][:2], *cards], "rulings": []}), encoding="utf-8")
+        database = directory / "authentic-counter-activations.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        chief = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Original counter activation cases", [
+            DeckEntry(chief, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [chief])
+
+    def activation(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (action for action in actions if action["id"].startswith(f"activate:{source.ref}:")
+                  and action.get("target_schema"))
+        return offer
+
+    def reject_unchanged(self, game, actor, command):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{actor}", command)
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_commander_entry_counter_riders_share_the_original_foreign_target_and_replay(self):
+        game = self.session(851201)
+        source = self.add(game.engine, self.FOUNDRY)
+        target = self.add(game.engine, self.DUAL, seat="B")
+        old = self.add(game.engine, "Generic Bound Commander", seat="C", ref="inactive-command")
+        decoy = self.add(game.engine, self.EMPTY, seat="B")
+        self.assertGreater(game.state.turn_sequence, 0)
+        target.is_commander = old.is_commander = True
+        target.entered_battlefield_turn_sequence = decoy.entered_battlefield_turn_sequence = game.state.turn_sequence
+        target.counters["loyalty"] = 2
+        self.prepare(game, mana={})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        action = self.activation(game, source)
+        refs = action["target_schema"]["legal_refs"]
+        self.assertIn(target.ref, refs)
+        self.assertNotIn(old.ref, refs)
+        self.assertNotIn(decoy.ref, refs)
+        command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
+        self.reject_unchanged(game, "D", command)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        final = game.state.cards[target.object_id]
+        self.assertEqual(("+1/+1", "loyalty"), tuple(sorted(final.counters)))
+        self.assertEqual(1, final.counters["+1/+1"], "the creature rider must place one +1/+1 counter")
+        self.assertEqual(3, final.counters["loyalty"], "the planeswalker rider must place one loyalty counter")
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertTrue(any(event.code == "counter.add" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_commander_entry_rider_native_shape_distinguishes_none_one_both_and_old_incarnation(self):
+        from _quorune_rules_native import commander_entry_counter_riders
+        from quorune.rules.commander_entry_counter_riders import FIELD, INSTRUCTION, TARGET, node_capabilities
+
+        for creature, walker, expected in (
+            (False, False, []), (True, False, ["+1/+1"]),
+            (False, True, ["loyalty"]), (True, True, ["+1/+1", "loyalty"]),
+        ):
+            self.assertEqual(expected, commander_entry_counter_riders(True, 1, 1, creature, walker))
+        self.assertIsNone(commander_entry_counter_riders(False, 1, 1, True, True))
+        self.assertIsNone(commander_entry_counter_riders(True, 1, 2, True, True))
+        source = self.db.lookup(self.FOUNDRY)
+        node = next(n for n in compile_oracle_card(source, capability_registry=self.registry,
+                                                  capability_profile=PROFILE).faces[0].nodes if n.target_schema)
+        args = dict(effects=(INSTRUCTION,), target_schema=TARGET, mechanics=node.mechanics,
+                    active_zone="battlefield", cost_schema=node.cost)
+        self.assertTrue(node_capabilities(**args))
+        for changes in ({"effects": ({**INSTRUCTION, FIELD: True},)},
+                        {"target_schema": {**TARGET, "controller_relation": "you"}},
+                        {"cost_schema": {**node.cost, "tap_source": False}}):
+            self.assertFalse(node_capabilities(**{**args, **changes}))
+
+    def test_named_resource_activation_zero_and_overpayment_use_the_same_original_bounds(self):
+        for x in (0, 2):
+            self._named_resource_activation_case(x)
+
+    def _named_resource_activation_case(self, x):
+        game = self.session(851220 + x)
+        courier = self.add(game.engine, self.COURIER)
+        zero = self.add(game.engine, self.EMPTY, seat="C")
+        low = self.add(game.engine, "Generic Bound Commander", seat="B")
+        high = self.add(game.engine, self.DUAL, seat="D")
+        high.counters["loyalty"] = 2
+        courier.acquired_control_turn_count = -1
+        courier.counters.update(ember=2, charge=5)
+        self.prepare(game, mana={"C": 1})
+        self.assert_closed(game, courier)
+        self.checkpoint(game)
+        offer = self.activation(game, courier)
+        bounds = offer["target_schema"]["x_bounds_by_ref"]
+        self.assertEqual({"minimum": 0, "maximum": 2}, bounds[zero.ref])
+        self.assertEqual({"minimum": 1, "maximum": 2}, bounds[low.ref])
+        self.assertNotIn(high.ref, bounds)
+        target = zero if x == 0 else low
+        command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto", "x": x}
+        for invalid in ({"x": True}, {"x": 3}, {"x": 0, "targets": [low.ref]}):
+            self.reject_unchanged(game, "A", {**command, **invalid})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        source = game.state.cards[courier.object_id]
+        self.assertEqual(2 - x, source.counters.get("ember", 0))
+        self.assertEqual(5, source.counters["charge"])
+        self.assertTrue(source.tapped)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        entry, = (event for event in game.state.events if event.code == "stack.activate"
+                  and event.details.get("source") == courier.ref)
+        self.assertEqual({"schema_version": 3, "counter_name": "ember", "amount": x},
+                         entry.details["source_counter_cost"])
+        self.replay(game, load=True)
+
+    def test_qualified_cast_counter_decline_and_double_match_use_one_original_offer(self):
+        game = self.session(851231)
+        courier = self.add(game.engine, self.COURIER)
+        first = self.add(game.engine, self.ARCANE, zone="hand", ref="first-qualified-spell")
+        second = self.add(game.engine, self.ARCANE, zone="hand", ref="second-qualified-spell")
+        self.prepare(game, mana={"W": 2})
+        self.assert_closed(game, courier)
+        self.checkpoint(game)
+        for spell, choice, count in ((first, "decline", 0), (second, "put", 1)):
+            self.cast(game, "A", spell)
+            decision = self.resolve(game)
+            self.assertEqual("semantic.choice", decision.kind)
+            self.assertEqual(["A"], list(decision.actors))
+            command = {"action_id": "choose", "choice": choice}
+            self.reject_unchanged(game, "B", command)
+            accepted = game.act("pilot:A", command)
+            self.assertTrue(accepted.ok, accepted.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(count, game.state.cards[courier.object_id].counters.get("ember", 0))
+        self.replay(game, load=True)
+
+    def test_resolving_land_name_grants_only_current_matching_lands_and_replays(self):
+        from quorune.rules.resolved_land_name import DESIGNATION_FIELD
+        from quorune.semantic_runtime.activation_restrictions import current_activation_prohibitions
+
+        game = self.session(851250)
+        source = self.add(game.engine, self.HAMLET, zone="hand")
+        matching = self.add(game.engine, self.CROSSING, seat="B")
+        other = self.add(game.engine, self.BOG, seat="C")
+        self.prepare(game, mana={})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        command = game.act("pilot:A", {"action_id": f"play-land:{source.ref}"})
+        self.assertTrue(command.ok, command.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertNotIn(DESIGNATION_FIELD, game.state.cards[source.object_id].annotations)
+        game = self.replay(game, load=True)
+        self.reject_unchanged(game, "B", {"action_id": "choose", "card_name": self.CROSSING})
+        self.reject_unchanged(game, "A", {"action_id": "choose", "card_name": self.EMPTY})
+        command = game.act("pilot:A", {"action_id": "choose", "card_name": self.CROSSING.lower()})
+        self.assertTrue(command.ok, command.summary)
+        self.assertIsNone(self.resolve(game))
+        current, comparison = (game.state.cards[card.object_id] for card in (matching, other))
+        nonmana, = (ability for ability in game.engine._activated_abilities(current) if not ability.mana_ability)
+        grants = [ability for ability in game.engine._activated_abilities(current) if ability.mana_ability]
+        self.assertEqual(1, len(grants), "the matching land must receive one grant")
+        grant, = grants
+        self.assertTrue(current_activation_prohibitions(game.engine, current, nonmana))
+        self.assertFalse(current_activation_prohibitions(game.engine, current, grant))
+        self.assertFalse(any(ability.mana_ability for ability in game.engine._activated_abilities(comparison)))
+        self.priority(game, "B")
+        action = game.act("pilot:B", {"action_id": f"activate:{current.ref}:{grant.ability_id}", "pay": "auto"})
+        self.assertTrue(action.ok, action.summary)
+        self.assertEqual(1, game.state.players["B"].mana_pool["C"])
+        self.assertTrue(any(event.code == "card.name.chosen" and event.details["card_name"] == self.CROSSING
+                            for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_land_name_link_rejects_old_or_unrelated_designations_and_nonlands(self):
+        from types import SimpleNamespace
+        from _quorune_rules_native import chosen_name_lands
+        from quorune.entry_designations import resolve_entry_card_name
+        from quorune.rules.resolved_land_name import DESIGNATION_FIELD, current_linked_land_names, land_name_designation_fact
+
+        self.assertEqual(self.CROSSING, resolve_entry_card_name(self.db, self.CROSSING, nonland=False, land_only=True))
+        with self.assertRaises(ValueError):
+            resolve_entry_card_name(self.db, self.EMPTY, nonland=False, land_only=True)
+        scope = SimpleNamespace(oracle_id="setter-rule", provenance={"face_id": "front"})
+        other = SimpleNamespace(oracle_id="unrelated-rule", provenance={"face_id": "front"})
+        source = SimpleNamespace(logical_object_id="source:4", annotations={"chosen_name": self.CROSSING})
+        self.assertEqual((), current_linked_land_names(source, scope))
+        source.annotations[DESIGNATION_FIELD] = land_name_designation_fact(source, scope, self.CROSSING)
+        self.assertEqual((self.CROSSING,), current_linked_land_names(source, scope))
+        self.assertEqual((), current_linked_land_names(source, other))
+        source.logical_object_id = "source:5"
+        self.assertEqual((), current_linked_land_names(source, scope))
+        canonical = self.CROSSING.casefold()
+        self.assertEqual([("correct", "correct:1")], chosen_name_lands(canonical, [
+            ("correct", "correct:1", True, [canonical]),
+            ("nonland", "nonland:1", False, [canonical]),
+            ("other", "other:1", True, ["another name"]),
+        ]))
+
+    def test_authored_native_witnesses_kill_counter_and_name_scope_omissions(self):
+        import _quorune_rules_native as native_rules
+        from quorune.semantic_runtime.intents import SetCardDesignationIntent
+
+        original_riders = native_rules.commander_entry_counter_riders
+        def only_creature(*args):
+            return [value for value in (original_riders(*args) or []) if value != "loyalty"]
+
+        with patch.object(native_rules, "commander_entry_counter_riders", only_creature):
+            with self.assertRaisesRegex(AssertionError, "the planeswalker rider must place one loyalty counter"):
+                self.test_commander_entry_counter_riders_share_the_original_foreign_target_and_replay()
+        original_counter = native_rules.named_counter_activation_x
+        def do_not_debit(available, requested=None):
+            accepted = original_counter(available, requested)
+            return 0 if accepted is not None and requested is not None else accepted
+
+        with patch.object(native_rules, "named_counter_activation_x", do_not_debit):
+            with self.assertRaisesRegex(AssertionError, "0 != 2"):
+                self._named_resource_activation_case(2)
+        with patch.object(native_rules, "chosen_name_lands", return_value=[]):
+            with self.assertRaisesRegex(AssertionError, "matching land must receive"):
+                self.test_resolving_land_name_grants_only_current_matching_lands_and_replays()
+
+        def drop_scope(**kwargs):
+            kwargs.pop("land_name_scope", None)
+            return SetCardDesignationIntent(**kwargs)
+
+        with patch("quorune.semantic_choices.scalar.SetCardDesignationIntent", side_effect=drop_scope):
+            with self.assertRaises(AssertionError):
+                self.test_resolving_land_name_grants_only_current_matching_lands_and_replays()
+
+    def test_exact_counter_and_name_authority_withdrawals_disable_only_dependents(self):
+        from quorune.rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_CAPABILITY
+        from quorune.rules.commander_entry_counter_riders import CAPABILITY as COMMANDER_RIDERS
+        from quorune.rules.resolved_land_name import CAPABILITY as LAND_NAME_CHOICE, GRANT_CAPABILITY
+
+        path = ROOT / "quorune" / "rules" / "capability-registry.json"
+        for name, capability in ((self.FOUNDRY, COMMANDER_RIDERS), (self.COURIER, ANNOUNCED_NAMED_COUNTER_CAPABILITY),
+                                 (self.HAMLET, LAND_NAME_CHOICE), (self.HAMLET, GRANT_CAPABILITY)):
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            row, = (row for row in raw["capabilities"] if row["id"] == capability)
+            row.update(status="blocked", blockers=["scoped original witness withdrawal"])
+            withdrawn = CapabilityRegistry(raw)
+            withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+            original = self.db.lookup(name, fuzzy=False)
+            rejected = compile_oracle_card(original, capability_registry=withdrawn, capability_profile=PROFILE)
+            self.assertEqual("partial", rejected.status)
+            unaffected = "triggered_ability" if name == self.COURIER else "mana_ability"
+            self.assertTrue(any(node.exact and node.kind == unaffected for node in rejected.faces[0].nodes))
 
 
 class CastXEqualityCompilerTests(unittest.TestCase):

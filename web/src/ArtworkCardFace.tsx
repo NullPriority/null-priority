@@ -1,5 +1,6 @@
 import { type CSSProperties, useId, useLayoutEffect, useRef } from "react";
 import { ManaText } from "./ManaText";
+import { proxyRulesText } from "./proxyRulesText";
 import { artworkCropStyle, type ArtworkCrop, type ArtworkFrameSpec } from "./artwork-frame";
 import "./artwork-card-face.css";
 
@@ -15,15 +16,21 @@ export type ArtworkFace = {
   defense: string | null;
   index: number;
   count: number;
+  layout_name?: string;
+  related_faces?: ArtworkFace[];
+  shared_print?: boolean;
+  shared_rules?: readonly string[];
+  manual_text_review?: boolean;
   artwork_kind?: "full_card";
   display_name?: string;
   crop?: ArtworkCrop;
 };
 
-export function ArtworkCardFace({ face, src, frameSpec, onLoad, onError }: {
+export function ArtworkCardFace({ face, src, frameSpec, loading, onLoad, onError }: {
   face: ArtworkFace;
   src: string;
   frameSpec?: ArtworkFrameSpec;
+  loading?: "eager" | "lazy";
   onLoad?: () => void;
   onError?: () => void;
 }) {
@@ -56,7 +63,7 @@ export function ArtworkCardFace({ face, src, frameSpec, onLoad, onError }: {
   if (face.artwork_kind === "full_card") {
     return <div className="artwork-card-face" data-kind="full_card" data-testid="artwork-card-face">
       <img className="artwork-card-portrait" src={src} alt={"Complete card for " + (face.display_name ? face.display_name + " (" + face.name + ")" : face.name)}
-        draggable={false} onLoad={onLoad} onError={onError} />
+        draggable={false} loading={loading} decoding="async" onLoad={onLoad} onError={onError} />
     </div>;
   }
 
@@ -64,13 +71,31 @@ export function ArtworkCardFace({ face, src, frameSpec, onLoad, onError }: {
   const stats = face.power != null && face.toughness != null ? face.power + "/" + face.toughness : null;
   const title = face.display_name?.trim() || face.name;
   const named = title !== face.name;
-  const continuous = Boolean(face.oracle_text && frameSpec && frameSpec.rules !== "paper");
+  const rulesText = proxyRulesText(face.oracle_text, face.name, title);
+  const continuous = Boolean(rulesText && frameSpec && frameSpec.rules !== "paper");
   const frameColors = frameSpec ? {
     "--frame-edge": frameSpec.edge, "--frame-metal": frameSpec.metal,
     "--frame-inlay": frameSpec.inlay, "--frame-paper": frameSpec.paper,
   } as CSSProperties : undefined;
   const sceneImage = <img className="artwork-card-scene-image" src={src} alt={"Alternate artwork for " + face.name}
-    draggable={false} style={artworkCropStyle(face.crop)} onLoad={onLoad} onError={onError} />;
+    draggable={false} loading={loading} decoding="async" style={artworkCropStyle(face.crop)} onLoad={onLoad} onError={onError} />;
+  if (face.layout_name === "Flip card" && face.shared_print && face.related_faces?.length === 1) {
+    const parts = [face, ...face.related_faces].sort((first, second) => first.index - second.index);
+    return <div className="artwork-card-face flip-print-preview" data-color={color} style={frameColors}
+      aria-label={parts.map(part => part.name).join(" // ")} data-testid="artwork-card-face">
+      {sceneImage}
+      {parts.map(part => {
+        const partTitle = part.display_name?.trim() || part.name;
+        return <div key={part.index} className="flip-print-part" data-orientation={part.index === 0 ? "upright" : "inverted"}>
+          <div className="flip-print-title"><strong>{partTitle}</strong>
+            {part.index === 0 && part.mana_cost && <ManaText text={part.mana_cost} className="mana-cost" />}</div>
+          <small>{part.type_line}</small>
+          <div className="flip-print-rules"><ManaText text={proxyRulesText(part.oracle_text, part.name, partTitle)} /></div>
+          {part.power != null && part.toughness != null && <strong className="flip-print-stats">{part.power}/{part.toughness}</strong>}
+        </div>;
+      })}
+    </div>;
+  }
   return <div className="artwork-card-face" ref={frame} data-color={color} data-named={named || undefined}
     data-frame-template={frameSpec?.template} data-rules-treatment={frameSpec?.rules} style={frameColors} data-testid="artwork-card-face">
     <div className="artwork-card-frame">
@@ -86,8 +111,8 @@ export function ArtworkCardFace({ face, src, frameSpec, onLoad, onError }: {
           {named && <small className="artwork-card-original" data-testid="artwork-card-original">{face.name}</small>}
         </div>
         <div className="artwork-card-type">{face.type_line}</div>
-        {face.oracle_text && <div ref={rules} className="artwork-card-rules" data-testid="artwork-card-rules">
-          <div className="artwork-card-rules-copy"><ManaText text={face.oracle_text} /></div>
+        {rulesText && <div ref={rules} className="artwork-card-rules" data-testid="artwork-card-rules">
+          <div className="artwork-card-rules-copy"><ManaText text={rulesText} /></div>
         </div>}
       </div>
       <div className="artwork-card-footer">

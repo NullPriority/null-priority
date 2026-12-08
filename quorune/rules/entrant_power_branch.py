@@ -19,6 +19,12 @@ ENTRANT_GREATEST_POWER_DRAW_TEMPLATE = "entrant-greatest-power-optional-draw-v2"
 ENTRANT_STAT_GAP_LIFE_CAPABILITY = "resolution.effect.entrant_stat_gap_life_loss"
 ENTRANT_STAT_GAP_LIFE_TEMPLATE = "entrant-stat-gap-opponent-life-loss-v1"
 ENTRANT_STAT_GAP_LIFE_VERSION = 3
+ENTRANT_COMPARE_SOURCE_COUNTER_VERSION = 4
+ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE = "entrant-source-power-counter-v4"
+ENTRANT_COMPARE_SOURCE_COUNTER_CAPABILITY = "resolution.effect.entrant_source_power_counter"
+ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT = "controlled_other_entry_power_counter"
+STARTING_SOURCE_POWER_CONTEXT = "original_entry_counter_source_power"
+
 ENTRANT_POWER_BRANCH_FIELD = "entrant_power_branch_version"
 ENTRANT_POWER_CONTEXT = "entrant_power_before_departure"
 ENTRANT_CONTROLLER_LKI = "capture_entrant_controller_with_power"
@@ -41,6 +47,45 @@ def entrant_power_branch_effect(minimum, count):
 
 def entrant_greatest_power_draw_effect():
     return {"op": OPERATION, ENTRANT_POWER_BRANCH_FIELD: 2, "player": "$controller"}
+
+
+def entrant_source_power_counter_effect():
+    return {"op": OPERATION, ENTRANT_POWER_BRANCH_FIELD: ENTRANT_COMPARE_SOURCE_COUNTER_VERSION,
+            "player": "$controller"}
+
+
+def entrant_source_power_counter_seen(program):
+    return any(FrozenMap(effect) == FrozenMap(entrant_source_power_counter_effect()) for effect in program.effects)
+
+
+def entrant_source_power_counter_condition():
+    from .entry_and_death_characteristics import creature_entry_pump_condition
+
+    return creature_entry_pump_condition()
+
+
+def original_entry_counter_source_power(program, source):
+    if not entrant_source_power_counter_seen(program):
+        return {}
+    if source.zone != "battlefield" or not source.object_id or not source.logical_object_id or not source.ref:
+        raise ValueError("Entrant counter requires its original battlefield source")
+    return {STARTING_SOURCE_POWER_CONTEXT: {
+        "object_id": source.object_id, "logical_object_id": source.logical_object_id, "ref": source.ref, "power": None,
+    }}
+
+
+def _source_counter_parts(effect, *, actor="$controller", bound=False):
+    expected = {**entrant_source_power_counter_effect(), "player": actor}
+    if bound:
+        expected["recipient"] = effect.get("recipient")
+        recipient = expected["recipient"]
+        if recipient is not None and (type(recipient) is not str or not recipient or recipient.startswith("$")):
+            raise ValueError("An entrant counter recipient must be its original public incarnation")
+        expected["source"] = effect.get("source")
+        if type(expected["source"]) is not str or not expected["source"] or expected["source"].startswith("$"):
+            raise ValueError("An entrant counter branch requires the original source reference")
+    if type(effect.get(ENTRANT_POWER_BRANCH_FIELD)) is not int or FrozenMap(effect) != FrozenMap(expected):
+        raise ValueError("Entrant source-power counters require the complete fixed choice of recipients")
 
 
 def entrant_stat_gap_life_effect():
@@ -98,6 +143,13 @@ def entrant_power_branch_capabilities(effect, target_schema=None):
         )
     if target_schema is not None:
         raise ValueError("The untargeted entrant-power branches require their original scope")
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION:
+        _source_counter_parts(effect)
+        return (
+            ENTRANT_COMPARE_SOURCE_COUNTER_CAPABILITY, "resolution.effect.public_condition",
+            "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            "counter.producer.fixed_event_object", "counter.producer.fixed_effect",
+        )
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == 2:
         _greatest_power_draw_parts(effect)
         return (
@@ -123,10 +175,13 @@ def entrant_power_branch_runtime_dependencies(program):
         raise ValueError("Entrant power requires its original creature entry")
     effect = program.effects[0]
     greatest = effect[ENTRANT_POWER_BRANCH_FIELD] == 2
-    if program.event_condition != (OTHER_CREATURE_ENTRY if greatest else CONTROLLED_CREATURE_ENTRY):
+    scoped = effect[ENTRANT_POWER_BRANCH_FIELD] == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION
+    expected = (entrant_source_power_counter_condition() if scoped else
+                OTHER_CREATURE_ENTRY if greatest else CONTROLLED_CREATURE_ENTRY)
+    if FrozenMap(program.event_condition or {}) != FrozenMap(expected):
         raise ValueError("Entrant power requires its original creature entry predicate")
     stat_gap = effect[ENTRANT_POWER_BRANCH_FIELD] == ENTRANT_STAT_GAP_LIFE_VERSION
-    if (greatest or stat_gap) and CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
+    if (greatest or stat_gap or scoped) and CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
         raise ValueError("Entrant characteristic results require current source ability discovery")
     return entrant_power_branch_capabilities(effect, program.target_schema)
 
@@ -209,8 +264,22 @@ def pin_entrant_power_departures(host, cards, *, error_type):
 
     try:
         pin_trigger_context_entry(host, ENTRANT_POWER_CONTEXT, capture)
+        pin_trigger_context_entry(host, STARTING_SOURCE_POWER_CONTEXT, lambda context: _pin_counter_source_power(
+            host, departing, context.get(STARTING_SOURCE_POWER_CONTEXT),
+        ))
     except (KeyError, TypeError, ValueError) as exc:
         raise error_type(str(exc)) from exc
+
+
+def _pin_counter_source_power(host, departing, source):
+    if (not isinstance(source, Mapping) or set(source) != {"object_id", "logical_object_id", "ref", "power"}
+            or any(type(source[key]) is not str or not source[key] for key in ("object_id", "logical_object_id", "ref"))
+            or source["power"] is not None and type(source["power"]) is not int):
+        raise ValueError("Entrant counter source power snapshot is malformed")
+    card = departing.get(source["object_id"])
+    if _current_entrant(card, source["logical_object_id"], source["ref"]):
+        return {**source, "power": _power(host, card)}
+    return None
 
 
 def _greatest_power_draw_recipient(host, item, card, *, current, identity):
@@ -258,7 +327,43 @@ def _bind_entrant_stat_gap_life(host, effect, item, *, resolve):
     return {**effect, "player": item.controller, "target": target, "count": abs(power - toughness)}
 
 
+def _bind_source_power_counter(host, effect, item):
+    from _quorune_rules_native import native_entry_counter_selects_entrant
+
+    _source_counter_parts(effect)
+    source = item.context.get(STARTING_SOURCE_POWER_CONTEXT)
+    _pin_counter_source_power(host, {}, source)
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
+            or source["object_id"] != item.source_object_id
+            or source["logical_object_id"] != item.context.get("source_logical_object_id")
+            or ENTRANT_POWER_CONTEXT not in item.context):
+        raise ValueError("Entrant counter requires the original scoped trigger and source")
+    entrant_id, identity, reference = _entry_identity(item.context.get("event"), item.context)
+    if identity == source["logical_object_id"] or item.context.get("controller") != item.controller:
+        raise ValueError("Entrant counter requires another committed controlled entry")
+    entrant = host.state.cards.get(entrant_id)
+    live = _current_entrant(entrant, identity, reference)
+    if live:
+        entrant_power = _power(host, entrant)
+    else:
+        retained = item.context[ENTRANT_POWER_CONTEXT]
+        if (not isinstance(retained, Mapping) or set(retained) != {"logical_object_id", "power"}
+                or retained["logical_object_id"] != identity or type(retained["power"]) is not int):
+            raise ValueError("Entrant counter requires its original last-known power")
+        entrant_power = retained["power"]
+    source_card = host.state.cards.get(source["object_id"])
+    source_live = _current_entrant(source_card, source["logical_object_id"], source["ref"])
+    source_power = _power(host, source_card) if source_live else source["power"]
+    if type(source_power) is not int:
+        raise ValueError("Entrant counter requires its original source's last-known power")
+    entrant_selected = native_entry_counter_selects_entrant(entrant_power, source_power)
+    recipient = reference if entrant_selected and live else source["ref"] if not entrant_selected and source_live else None
+    return {**effect, "player": item.controller, "recipient": recipient, "source": source["ref"]}
+
+
 def bind_entrant_power_branch(host, effect, item, *, resolve):
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION:
+        return _bind_source_power_counter(host, effect, item)
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_STAT_GAP_LIFE_VERSION:
         return _bind_entrant_stat_gap_life(host, effect, item, resolve=resolve)
     greatest = effect.get(ENTRANT_POWER_BRANCH_FIELD) == 2
@@ -287,6 +392,14 @@ def bind_entrant_power_branch(host, effect, item, *, resolve):
 
 
 def resolved_entrant_power_branch(effect, actor, stack_controller, *, active_seats=()):
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION:
+        _source_counter_parts(effect, actor=actor, bound=True)
+        if actor != stack_controller:
+            raise ValueError("Entrant counter must resolve for its original trigger controller")
+        if effect["recipient"] is None:
+            return ()
+        return (FrozenMap({"op": "place_counters", "card": effect["recipient"], "counter": "+1/+1",
+                           "amount": 1, "source": effect["source"]}),)
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_STAT_GAP_LIFE_VERSION:
         _stat_gap_life_parts(effect, actor=actor, bound=True)
         target = effect["target"]

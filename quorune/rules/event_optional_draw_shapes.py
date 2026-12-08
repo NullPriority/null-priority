@@ -1,5 +1,6 @@
 """Bind optional draw choices and recipients to closed public occurrences."""
 from collections.abc import Mapping
+from ..native_rules import native
 from ..compiler.event_optional_draw_results import (
     EVENT_OPTIONAL_DRAW_FIELD, EVENT_OPTIONAL_DRAW_CAPABILITY, EVENT_OPTIONAL_DRAW_MECHANIC,
 )
@@ -19,6 +20,36 @@ ACCEPTED_TOKEN_CREATORS_FIELD = "accepted_token_creators"
 CAST_OPPONENT_DRAW_STAGE_FIELDS = frozenset({"player", "cast_draw_order", "cast_draw_choices"})
 TABLE_DRAW_STAGE_FIELDS = frozenset({"player", "table_draw_order", "table_draw_choices"})
 
+TABLE_DRAW_LIFE_VERSION = 10
+TABLE_DRAW_LIFE_CAPABILITY = "resolution.optional_draw.selected_committed_life"
+TABLE_DRAW_LIFE_PHASE = "selected_draw_life_phase"
+TABLE_DRAW_LIFE_DEPENDENCIES = (
+    TABLE_DRAW_LIFE_CAPABILITY, EVENT_OPTIONAL_DRAW_CAPABILITY, "zone.draw.library_to_hand",
+    "zone.draw.result_generated_ordering", "life.change.effect", "life.gain.fixed_public_scope",
+)
+
+
+def table_draw_life_runtime_dependencies(program):
+    from ..compiler.activated_costs import plain_tap_activation_price_is_closed
+    from .effect_shape_walkers import nested_effects
+
+    if not (TABLE_DRAW_LIFE_CAPABILITY in program.capability_dependencies
+            or any(effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TABLE_DRAW_LIFE_VERSION
+                   or TABLE_DRAW_LIFE_PHASE in effect for effect in nested_effects((program.effects, program.handlers)))):
+        return ()
+    if (not native.selected_draw_program_is_activation(program)
+            or not plain_tap_activation_price_is_closed(program.cost_schema)):
+        raise ValueError("The table draw reward requires its original standalone tap activation")
+    native.validate_selected_draw_life_offer(program.effects[0], False)
+    return TABLE_DRAW_LIFE_DEPENDENCIES
+
+
+def selected_draw_life_effects(players, amount):
+    return (
+        {"op": "draw_each_player", TABLE_DRAW_LIFE_PHASE: "draw", "players": tuple(players)},
+        {"op": "life", TABLE_DRAW_LIFE_PHASE: "life", "delta": amount},
+    )
+
 
 def tempting_draw_token_effects(token):
     draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
@@ -34,24 +65,9 @@ def _tempting_draw_token_payload_dependencies(effect, *, materialized):
     from ..replacement.immutable import thaw_value
     from .token_creation_capability_shapes import distributed_token_creation_payload_dependencies
 
-    fields = {"op", EVENT_OPTIONAL_DRAW_FIELD, "cast_participant", "count", "private", "token"}
-    caster = effect.get("cast_participant")
-    token = effect.get("token")
-    if materialized:
-        if (type(caster) is not str or not caster or caster != caster.strip() or caster.startswith("$")):
-            raise ValueError("The opponent offer requires the original spell controller")
-        if CAST_OPPONENT_DRAW_STAGE_FIELDS <= set(effect):
-            fields |= CAST_OPPONENT_DRAW_STAGE_FIELDS
-    elif caster != "$controller":
-        raise ValueError("The opponent offer requires its original controller reference")
-    if (set(effect) != fields or effect["op"] != "offer_draw"
-            or type(effect[EVENT_OPTIONAL_DRAW_FIELD]) is not int
-            or type(effect["count"]) is not int or effect["count"] != 1 or effect["private"] is not True
-            or not isinstance(token, Mapping) or token.get("controller") != caster):
-        raise ValueError("The opponent offer requires a closed draw and matching token")
+    token = native.validate_group_optional_draw_payload(effect, TEMPTING_DRAW_TOKEN_VERSION, materialized)
     projected_token = {**thaw_value(token), "controller": "$controller"}
-    if (not fixed_token_effect_shape_is_closed(projected_token) or token["quantity"] != 1
-            or "tapped" in token or not str(token["characteristics"].get("type_line", "")).startswith("Token Creature — ")):
+    if not fixed_token_effect_shape_is_closed(projected_token) or not native.ordinary_tempting_creature_token(token):
         raise ValueError("The opponent offer requires one ordinary creature token")
     tokens = distributed_token_creation_payload_dependencies({
         "op": FIXED_DISTRIBUTED_TOKEN_OPERATION, "controller": "$controller",
@@ -77,8 +93,8 @@ def _tempting_draw_token_program_dependencies(program):
     if not any(effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TEMPTING_DRAW_TOKEN_VERSION
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if ((program.event, program.active_zone) != ("resolve", "stack")
-            or program.cost_schema is not None or program.handlers or program.event_condition is not None):
+    if (not native.optional_draw_program_scope(program, "resolve", "stack", 3, False, False)
+            or program.event_condition is not None):
         raise ValueError("An opponent offer with repeats requires its original resolving spell")
     owned = _tempting_draw_token_node_capabilities(program.effects, program.target_schema)
     if not owned:
@@ -101,19 +117,7 @@ def table_draw_attack_restriction_effect():
 def _table_draw_attack_restriction_payload_dependencies(effect, *, materialized):
     from ..next_turn_attack_restriction_model import ATTACK_RESTRICTION_CAPABILITY
 
-    expected = table_draw_attack_restriction_effect()
-    fields = set(effect)
-    if materialized:
-        player = effect.get("protected_player")
-        if type(player) is not str or not player or player != player.strip() or player.startswith("$"):
-            raise ValueError("Optional table draws require their materialized trigger controller")
-        expected["protected_player"] = player
-        if TABLE_DRAW_STAGE_FIELDS <= fields:
-            fields -= TABLE_DRAW_STAGE_FIELDS
-    if (fields != set(expected) or type(effect.get(EVENT_OPTIONAL_DRAW_FIELD)) is not int
-            or type(effect.get("count")) is not int or effect.get("private") is not True
-            or any(effect.get(key) != value for key, value in expected.items())):
-        raise ValueError("Optional table draws require the closed one-card offer and protected player")
+    native.validate_group_optional_draw_payload(effect, TABLE_DRAW_ATTACK_RESTRICTION_VERSION, materialized)
     return (EVENT_OPTIONAL_DRAW_CAPABILITY, "resolution.event_player.fixed_result",
             "zone.draw.library_to_hand", ATTACK_RESTRICTION_CAPABILITY)
 
@@ -125,9 +129,7 @@ def _table_draw_attack_restriction_program_dependencies(program):
     if not any(effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TABLE_DRAW_ATTACK_RESTRICTION_VERSION
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if ((program.event, program.active_zone) != ("step.begin", "battlefield")
-            or program.cost_schema is not None or program.target_schema is not None or program.handlers
-            or "one_or_more_event_batch" in program.coverage or len(program.effects) != 1
+    if (not native.optional_draw_program_scope(program, "step.begin", "battlefield", 1, True, True)
             or not isinstance(program.event_condition, Mapping)
             or FrozenMap(program.event_condition) != FrozenMap(controller_end_step_condition())):
         raise ValueError("Optional table draws require the original controller's end-step occurrence")
@@ -141,21 +143,7 @@ def cast_opponent_optional_draw_effect():
 
 
 def _cast_opponent_draw_payload_dependencies(effect, *, materialized):
-    expected = cast_opponent_optional_draw_effect()
-    fields = set(effect)
-    if materialized:
-        caster = effect.get("cast_participant")
-        if type(caster) is not str or not caster or caster != caster.strip() or caster.startswith("$"):
-            raise ValueError("Optional cast opponent draws require their materialized caster")
-        expected["cast_participant"] = caster
-        if CAST_OPPONENT_DRAW_STAGE_FIELDS <= fields:
-            fields -= CAST_OPPONENT_DRAW_STAGE_FIELDS
-    if (fields != set(expected)
-            or type(effect.get(EVENT_OPTIONAL_DRAW_FIELD)) is not int
-            or type(effect.get("count")) is not int
-            or effect.get("private") is not True
-            or any(effect.get(key) != value for key, value in expected.items())):
-        raise ValueError("Optional cast opponent draws require the closed one-card offer")
+    native.validate_group_optional_draw_payload(effect, CAST_OPPONENT_DRAW_VERSION, materialized)
     return (EVENT_OPTIONAL_DRAW_CAPABILITY, "resolution.event_player.fixed_result",
             "zone.draw.library_to_hand", "trigger.event.normalized_spell_cast")
 
@@ -168,12 +156,9 @@ def _cast_opponent_draw_program_dependencies(program):
     if not any(effect.get(EVENT_OPTIONAL_DRAW_FIELD) == CAST_OPPONENT_DRAW_VERSION
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
-            or program.cost_schema is not None or program.target_schema is not None or program.handlers
-            or "one_or_more_event_batch" in program.coverage
+    if (not native.optional_draw_program_scope(program, "spell.cast", "battlefield", 1, True, True)
             or not isinstance(program.event_condition, Mapping)
-            or FrozenMap(program.event_condition) != FrozenMap(noncreature_cast_condition())
-            or len(program.effects) != 1):
+            or FrozenMap(program.event_condition) != FrozenMap(noncreature_cast_condition())):
         raise ValueError("Optional cast opponent draws require one unqualified noncreature spell-cast occurrence")
     required = _cast_opponent_draw_payload_dependencies(program.effects[0], materialized=False)
     return (*required, "trigger.effect.fixed_event", "trigger.placement.apnap")
@@ -187,16 +172,7 @@ def defending_controller_draw_effect():
 def _defending_controller_draw_payload_dependencies(effect, *, materialized):
     from ..combat_removal import COMBAT_REMOVAL_CAPABILITY
 
-    expected = defending_controller_draw_effect()
-    if materialized:
-        for key in ("player", "drawer"):
-            seat = effect.get(key)
-            if type(seat) is not str or not seat or seat != seat.strip() or seat.startswith("$"):
-                raise ValueError("Defending-player draw requires its materialized chooser and drawer")
-            expected[key] = seat
-    if (effect != expected or type(effect.get(EVENT_OPTIONAL_DRAW_FIELD)) is not int
-            or type(effect.get("count")) is not int or effect.get("private") is not True):
-        raise ValueError("Defending-player draw requires its exact private draw and combat result")
+    native.optional_draw_seat_payload(effect, DEFENDING_CONTROLLER_DRAW_VERSION, materialized)
     return (EVENT_OPTIONAL_DRAW_CAPABILITY, "resolution.event_player.fixed_result",
             "zone.draw.library_to_hand", "permanent.untap.effect", COMBAT_REMOVAL_CAPABILITY)
 
@@ -207,9 +183,7 @@ def _defending_controller_draw_program_dependencies(program):
     if not any(effect.get(EVENT_OPTIONAL_DRAW_FIELD) == DEFENDING_CONTROLLER_DRAW_VERSION
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
-            or program.cost_schema is not None or program.target_schema is not None or program.handlers
-            or "one_or_more_event_batch" in program.coverage or len(program.effects) != 1
+    if (not native.optional_draw_program_scope(program, "creature.attacks", "battlefield", 1, True, True)
             or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}):
         raise ValueError("Defending-player draw requires the exact original attack occurrence")
     required = _defending_controller_draw_payload_dependencies(program.effects[0], materialized=False)
@@ -228,17 +202,11 @@ def damage_dealer_draw_condition():
 def _damage_dealer_draw_payload_dependencies(effect, *, materialized):
     from ..target_controller_information import is_damage_dealer_controller_reference
 
-    if (set(effect) != {"op", "player", "drawer", "count", "private", EVENT_OPTIONAL_DRAW_FIELD}
-            or effect.get("op") != "offer_draw" or type(effect.get(EVENT_OPTIONAL_DRAW_FIELD)) is not int
-            or effect[EVENT_OPTIONAL_DRAW_FIELD] not in _DAMAGE_DEALER_DRAW_VERSIONS
-            or type(effect.get("count")) is not int or effect["count"] != 1
-            or effect.get("private") is not True or effect.get("drawer") != effect.get("player")):
+    version = effect.get(EVENT_OPTIONAL_DRAW_FIELD)
+    if type(version) is not int or version not in _DAMAGE_DEALER_DRAW_VERSIONS:
         raise ValueError("Damage dealer draw requires one complete private draw for its chooser")
-    controller = effect["player"]
-    if materialized:
-        if type(controller) is not str or not controller or controller.startswith("$"):
-            raise ValueError("Damage dealer draw requires a materialized current or last-known controller")
-    elif not is_damage_dealer_controller_reference(controller):
+    controller = native.optional_draw_seat_payload(effect, version, materialized)
+    if not materialized and not is_damage_dealer_controller_reference(controller):
         raise ValueError("Damage dealer draw must use the original damage dealer's controller")
     dependencies = (DAMAGE_DEALER_DRAW_CAPABILITY, EVENT_OPTIONAL_DRAW_CAPABILITY,
                     "resolution.event_player.fixed_result", "zone.draw.library_to_hand")
@@ -254,12 +222,9 @@ def _damage_dealer_draw_program_dependencies(program):
     if not any(effect.get(EVENT_OPTIONAL_DRAW_FIELD) in _DAMAGE_DEALER_DRAW_VERSIONS
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if ((program.event, program.active_zone) != ("damage.dealt", "battlefield")
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or "one_or_more_event_batch" in program.coverage
+    if (not native.optional_draw_program_scope(program, "damage.dealt", "battlefield", 1, True, True)
             or not isinstance(program.event_condition, Mapping)
-            or FrozenMap(program.event_condition) != FrozenMap(damage_dealer_draw_condition())
-            or len(program.effects) != 1):
+            or FrozenMap(program.event_condition) != FrozenMap(damage_dealer_draw_condition())):
         raise ValueError("Damage dealer draw requires the exact creature combat damage to a source opponent occurrence")
     required = _damage_dealer_draw_payload_dependencies(program.effects[0], materialized=False)
     return (*required, "trigger.effect.fixed_event", "trigger.event.normalized_damage",
@@ -272,6 +237,9 @@ def validate_event_optional_draw_payload(effect, *, materialized=False):
     if uses_target_entry_draw(effect):
         return target_entry_draw_payload_dependencies(effect, materialized=materialized)
 
+    if isinstance(effect, Mapping) and effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TABLE_DRAW_LIFE_VERSION:
+        native.validate_selected_draw_life_offer(effect, materialized)
+        return TABLE_DRAW_LIFE_DEPENDENCIES
     if isinstance(effect, Mapping) and effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TEMPTING_DRAW_TOKEN_VERSION:
         return _tempting_draw_token_payload_dependencies(effect, materialized=materialized)
     if isinstance(effect, Mapping) and effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TABLE_DRAW_ATTACK_RESTRICTION_VERSION:
@@ -285,20 +253,7 @@ def validate_event_optional_draw_payload(effect, *, materialized=False):
     if isinstance(effect, Mapping) and effect.get(EVENT_OPTIONAL_DRAW_FIELD) == 2:
         from .event_creature_controller_results import death_controller_draw_payload_dependencies
         return death_controller_draw_payload_dependencies(effect, materialized=materialized)
-    if (not isinstance(effect, Mapping)
-            or set(effect) != {'op', 'player', 'drawer', 'count', 'private', EVENT_OPTIONAL_DRAW_FIELD}
-            or effect.get('op') != 'offer_draw' or type(effect.get(EVENT_OPTIONAL_DRAW_FIELD)) is not int
-            or effect[EVENT_OPTIONAL_DRAW_FIELD] != 1 or type(effect.get('count')) is not int
-            or effect['count'] < 1 or effect.get('private') is not True):
-        raise ValueError('Event optional draw requires the complete version-one private fixed draw')
-    player = effect.get('player')
-    if player != effect.get('drawer'):
-        raise ValueError('The sealed event participant must both choose and draw')
-    if materialized:
-        if type(player) is not str or not player or player.startswith('$'):
-            raise ValueError('The event draw participant must already be materialized')
-    elif player != '$context.defending_player':
-        raise ValueError('Only the represented defending-player reference is admitted')
+    native.optional_draw_seat_payload(effect, 1, materialized)
     return (EVENT_OPTIONAL_DRAW_CAPABILITY, 'resolution.event_player.fixed_result', 'zone.draw.library_to_hand')
 
 
@@ -362,6 +317,8 @@ def event_optional_draw_runtime_dependencies(program):
         return defender
     if table := _table_draw_attack_restriction_program_dependencies(program):
         return table
+    if table_life := table_draw_life_runtime_dependencies(program):
+        return table_life
     required = set()
     def visit(value):
         if isinstance(value, Mapping):
@@ -390,7 +347,8 @@ def is_closed_event_optional_draw_program(program):
                     or _damage_dealer_draw_program_dependencies(program)
                     or _cast_opponent_draw_program_dependencies(program)
                     or _defending_controller_draw_program_dependencies(program)
-                    or _table_draw_attack_restriction_program_dependencies(program))
+                    or _table_draw_attack_restriction_program_dependencies(program)
+                    or table_draw_life_runtime_dependencies(program))
     except (KeyError, TypeError, ValueError):
         return False
     if required:

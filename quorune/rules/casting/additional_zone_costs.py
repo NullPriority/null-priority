@@ -244,6 +244,10 @@ def _select_granted_escape_zone_cost(host, seat, source, option, costs, response
 
 def select_zone_change_additional_cost(host,seat,source,option,costs,response,*,position,hint,choice_schema):
     """Select a closed price without paying it or choosing a random subset."""
+    from ..graveyard_three_cast import select_cost as select_three_other_cost
+    special=select_three_other_cost(host,seat,source,option,costs,response,position=position,hint=hint,
+                                   choice_schema=choice_schema,ordinary=select_zone_change_additional_cost)
+    if special is not None:return special
     from ..random_discard_additional_cost import RANDOM_SPELL_COST_KIND,select_random_spell_cost
     if costs[position].get('kind')==RANDOM_SPELL_COST_KIND:
         return select_random_spell_cost(host,seat,source,costs,response,position=position,choice_schema=choice_schema)

@@ -134,6 +134,10 @@ def _spell_only_result(text: str, compile_atomic: EffectCompiler, compile_paymen
 
 
 def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
+    from .convoked_connive import convoked_connive_template
+
+    if payment_connive := convoked_connive_template(text):
+        return payment_connive
     from ..temporary_graveyard_escape import targeted_escape_template
     from .targeted_graveyard_cast_templates import graveyard_flashback_set_template, targeted_graveyard_flashback_template
     from .opponents_graveyards_exile_cast import opponents_graveyards_exile_cast_template
@@ -226,6 +230,11 @@ def reviewed_contextual_effect_template(
     **source_context: Any,
 ) -> CompiledEffectTemplate:
     """Bind source context before composing the same closed leaf owners."""
+    if source_context.get("source_is_permanent"):
+        from ..rules.opponent_nonland_permission import template as opponent_nonland_template
+
+        if scan := opponent_nonland_template(text):
+            return scan
     # These instructions own the complete resolving operation.
     from .reanimation_templates import returned_creature_counters_template
 
@@ -237,6 +246,11 @@ def reviewed_contextual_effect_template(
 
         if offer := tempting_draw_token_template(text):
             return offer
+    if source_context.get("source_is_permanent"):
+        from .experience_results import experience_draw_damage_template
+
+        if experience := experience_draw_damage_template(text, card_name):
+            return experience
 
     def atomic_with_characteristics(body: str) -> CompiledEffectTemplate:
         from .fight_excess_mana_templates import fight_excess_mana_template
@@ -380,6 +394,10 @@ def reviewed_effect_template_composition(
     """Preserve owned linked instructions before generic clause composition."""
     from .permanent_resolution_choices import permanent_resolution_choice_template
     from .mill_templates import committed_mill_card_template
+    from .library_search_templates import spent_colors_library_cast_template
+
+    if paid_colors_search := spent_colors_library_cast_template(text):
+        return paid_colors_search
 
     from .proliferate_templates import counter_snapshot_proliferate_template
 

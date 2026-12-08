@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from common import ROOT, keep_all, make_session
+from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase
 from quorune.damage import (
@@ -949,3 +950,105 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.TestCase):
+    OBSERVER = 'Lantern Pressure Valve'
+    DEALER = 'Basin Lookout'
+    RETREAT = 'Dislodged Mooring'
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from test_damage_replacement_model import NamedSourceDamageModifierShapeTests
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_bytes())
+
+        def row(index, name, kind, body, **stats):
+            return dict(base['cards'][0]) | dict(oracle_id=f'00000000-0000-4000-8000-{993290 + index:012d}',
+                name=name, oracle_text=body, type_line=kind, mana_cost='{W}', cmc=1,
+                colors=['W'], color_identity=['W'], power=None, toughness=None, keywords=[]) | stats
+
+        rows = [row(0, cls.OBSERVER, 'Enchantment', NamedSourceDamageModifierShapeTests.TEXT),
+                row(1, cls.DEALER, 'Creature — Scout', '{0}: This creature deals 1 damage to any target.', power='1', toughness='8'),
+                row(2, cls.RETREAT, 'Instant', "Return target permanent to its owner's hand.")]
+        fixture = folder / 'original-source-counter-damage.json'
+        fixture.write_text(json.dumps({**base, 'cards': [*base['cards'][:2], *rows], 'rulings': []}), encoding='utf-8')
+        path = folder / 'original-source-counter-damage.sqlite3'
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = 'Generic Bound Commander'
+        cls.deck = DeckDefinition('Original source-held damage counters', [DeckEntry(commander, 1, 'commander'),
+                                  DeckEntry('Generic Bound Plains', 30)], [commander])
+
+    def _ping(self, game, seat, dealer, target):
+        self.priority(game, seat)
+        packet = game.packet(f'pilot:{seat}', full=True)
+        chosen, = (row for row in packet['decision']['ctx']['legal']['actions'] if row['id'].startswith(f'activate:{dealer.ref}:'))
+        result = game.act(f'pilot:{seat}', {'action_id':chosen['id'], 'targets':[target], 'pay':'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+
+    def _original_case(self, initial, movement, *, replay=True):
+        game = self.session(934290 + initial)
+        modifier = self.add(game.engine, self.OBSERVER, ref='counter-damage-modifier')
+        modifier.counters.update({'charge': initial, 'time': 11})
+        origin = modifier.logical_object_id
+        opposing_modifier = self.add(game.engine, self.OBSERVER, seat='D', ref='other-controller-modifier')
+        opposing_modifier.counters['charge'] = 12
+        friendly = self.add(game.engine, self.DEALER, ref='counter-damage-friendly')
+        friendly.acquired_control_turn_count = -1
+        friendly.counters['charge'] = 9
+        foreign = self.add(game.engine, self.DEALER, seat='C', ref='counter-damage-foreign')
+        own_target = self.add(game.engine, self.DEALER, ref='counter-damage-own-recipient')
+        enemy_target = self.add(game.engine, self.DEALER, seat='B', ref='counter-damage-enemy-recipient')
+        retreat = self.add(game.engine, self.RETREAT, zone='hand')
+        for i in range(2):
+            self.add(game.engine, 'Generic Bound Plains', ref=f'counter-damage-land-{i}')
+        for card in (modifier, opposing_modifier, friendly, foreign, retreat):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        if movement != 'stays':
+            self.cast(game, 'A', retreat, [modifier.ref])
+            self.assertIsNone(self.resolve(game))
+            returning = game.state.cards[modifier.object_id]
+            self.assertEqual('hand', returning.zone)
+            if movement == 'reenters':
+                self.cast(game, 'A', returning)
+                self.assertIsNone(self.resolve(game))
+                later = game.state.cards[modifier.object_id]
+                self.assertNotEqual(origin, later.logical_object_id)
+                self.assertEqual(0, later.counters.get('charge', 0))
+        if replay:
+            game = self.replay(game, load=True)
+        extra = initial if movement == 'stays' else 0
+        initial_life = game.state.players['B'].life
+        self._ping(game, 'A', friendly, 'B')
+        self.assertEqual(initial_life - 1 - extra, game.state.players['B'].life,
+                         'the additional damage must use active modifier counters only')
+        self._ping(game, 'A', friendly, enemy_target.ref)
+        self._ping(game, 'A', friendly, own_target.ref)
+        self.assertEqual(1 + extra, game.state.cards[enemy_target.object_id].marked_damage)
+        self.assertEqual(1, game.state.cards[own_target.object_id].marked_damage)
+        initial_life = game.state.players['A'].life
+        self._ping(game, 'C', foreign, 'A')
+        self.assertEqual(initial_life - 1, game.state.players['A'].life)
+        if replay:
+            self.replay(game, load=True)
+
+    def test_actual_damage_distinguishes_zero_departure_reentry_and_true_source(self):
+        for starting, movement in ((2, 'stays'), (0, 'stays'), (2, 'departs'), (2, 'reenters')):
+            with self.subTest(starting=starting, movement=movement):
+                self._original_case(starting, movement)
+
+    def test_mutating_the_live_counter_operand_is_killed(self):
+        from unittest.mock import patch
+
+        with patch('quorune.semantic_runtime.damage_replacements.native_source_counter_damage_amount', return_value=4):
+            with self.assertRaisesRegex(AssertionError, 'additional damage must use active modifier counters only'):
+                self._original_case(2, 'stays', replay=False)

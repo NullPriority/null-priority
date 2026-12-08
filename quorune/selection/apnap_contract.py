@@ -73,6 +73,13 @@ def greatest_power_sacrifice_players(host, effect, continuation):
     kinds = {"activated_ability"} if spec.lost_life_only else {"spell", "spell_copy"}
     if item.kind not in kinds and not _is_greatest_power_loyalty_result(host, item, spec):
         raise GameRuleError("Greatest-power sacrifice has the wrong resolving object kind")
+    from ..power_sacrifice_model import TargetedGreatestManaSacrifice
+    from ..rules.targeted_greatest_mana_sacrifice import require_resolving_opponent
+    if isinstance(spec,TargetedGreatestManaSacrifice):
+        try:
+            return [require_resolving_opponent(host,item,spec.target_player)]
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if spec.opponent_only:
         from ..rules.gift_graveyard_spells import require_resolving_greatest_power_opponent
 

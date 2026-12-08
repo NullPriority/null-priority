@@ -57,10 +57,12 @@ def fixed_mana_kicker_keyword_node(
     if mechanics != (KICKER_MECHANIC_ID,):
         return None
     from .nonmana_kicker import nonmana_kicker_keyword_node
+    from ..paired_kicker import PAIRED_KICKER_CAPABILITY, paired_kicker_descriptor, paired_kicker_spec
     nonmana=nonmana_kicker_keyword_node(node_id=node_id,line=line,material_line=material_line,span=span,
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
     if nonmana is not None:return nonmana
-    spec = compile_fixed_mana_kicker(
+    paired = paired_kicker_spec(material_line)
+    spec = paired or compile_fixed_mana_kicker(
         material_line=material_line,
         oracle_line=line,
         line_index=span.line - 1,
@@ -95,7 +97,8 @@ def fixed_mana_kicker_keyword_node(
             residual_ids=(residual_id,),
         )
     gate = explicit_capability_gate(
-        POSITIVE_GENERIC_KICKER_CAPABILITY if spec.has_positive_generic_x else KICKER_CAPABILITY_ID,
+        PAIRED_KICKER_CAPABILITY if paired is not None else (
+            POSITIVE_GENERIC_KICKER_CAPABILITY if spec.has_positive_generic_x else KICKER_CAPABILITY_ID),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
@@ -122,9 +125,9 @@ def fixed_mana_kicker_keyword_node(
         event=KICKER_RUNTIME_EVENT,
         lowerable=True,
         exact=not residual_ids,
-        template_id=("single-positive-generic-x-kicker-v2" if spec.has_positive_generic_x
-                     else "single-fixed-mana-kicker-v1"),
-        handlers=(kicker_cost_handler_descriptor(spec),),
+        template_id=("paired-fixed-mana-kicker-v1" if paired is not None else (
+            "single-positive-generic-x-kicker-v2" if spec.has_positive_generic_x else "single-fixed-mana-kicker-v1")),
+        handlers=(paired_kicker_descriptor(paired) if paired is not None else kicker_cost_handler_descriptor(spec),),
         runtime_coverage=("optional_additional_mana_cost", "kicked_cast_fact"),
         mechanics=mechanics,
         residual_ids=residual_ids,

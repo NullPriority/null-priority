@@ -22,6 +22,7 @@ from .counter_placement import (
 )
 from .characteristic_read_frames import characteristic_read_method
 from .creature_subtypes import canonical_creature_subtype
+from .native_rules import native
 from .object_query import ObjectQueryResult
 from .object_predicate import ObjectQuerySpec
 from .util import stable_json
@@ -29,6 +30,7 @@ from .util import stable_json
 
 PAIRED_PLANESWALKER_LOYALTY_FIELD = "paired_other_planeswalker_loyalty_version"
 PAIRED_PLANESWALKER_LOYALTY_CAPABILITY = "counter.producer.paired_creature_and_planeswalker"
+PAIRED_ALL_PLANESWALKERS_CAPABILITY = "counter.producer.paired_creatures_and_all_planeswalkers"
 
 
 SOURCE_AND_CONTROLLED_SUBTYPE_FIELD = "source_and_controlled_subtype_counter_version"
@@ -44,40 +46,16 @@ def uses_source_target_counter_batch(effect):
 
 def source_target_counter_batch_projection(effect, *, bound=False):
     """Validate the paired placement and return its existing one-object form."""
-    from .replacement.immutable import FrozenMap
-
-    keys = {"op", "card", "placements", "source"} | _SOURCE_TARGET_COUNTER_BATCH_FIELDS
-    # The ordinary bound handler validates its own additional runtime fields.
-    fields_match = keys <= set(effect) if bound else keys == set(effect)
-    if (not fields_match or effect["op"] != "place_counter_batch"
-            or type(effect[SOURCE_TARGET_COUNTER_BATCH_VERSION_FIELD]) is not int
-            or effect[SOURCE_TARGET_COUNTER_BATCH_VERSION_FIELD] != 1):
-        raise ValueError("The paired counter batch requires its exact versioned fields")
-    target, source = effect["card"], effect[SOURCE_TARGET_COUNTER_BATCH_CARD_FIELD]
-    if bound:
-        if (type(target) is not str or not target or target.startswith("$")
-                or source is not None and (type(source) is not str or not source or source.startswith("$")
-                                           or source == target or source != effect["source"])):
-            raise ValueError("The paired counter batch requires the resolved other creature and optional original source")
-    elif (target, source, effect["source"]) != ("$target.0", "$source.zone_object", "$source"):
-        raise ValueError("The paired counter batch requires its original two subject bindings")
-    expected = FrozenMap({"placements": [
-        {"counter": "+1/+1", "amount": 1}, {"counter": "lifelink", "amount": 1},
-    ]})
-    placements = effect["placements"]
-    if (not isinstance(placements, (list, tuple)) or FrozenMap({"placements": placements}) != expected
-            or any(type(value["amount"]) is not int for value in placements)):
-        raise ValueError("The paired placement requires exactly one +1/+1 and one lifelink counter for each subject")
-    return {key: value for key, value in effect.items() if key not in _SOURCE_TARGET_COUNTER_BATCH_FIELDS}
+    return native.project_paired_source_target_counter_batch(
+        effect, bound, SOURCE_TARGET_COUNTER_BATCH_VERSION_FIELD, SOURCE_TARGET_COUNTER_BATCH_CARD_FIELD,
+    )
 
 
 def validate_counter_set_recipient_authority(intent, counter_name):
     """Validate the fixed counter-set recipient authority before resolution."""
     identity = intent.paired_loyalty_source
-    if identity is not None and (
-        not isinstance(identity, tuple) or len(identity) != 2
-        or any(type(value) is not str or not value for value in identity)
-        or intent.source_ref is None or counter_name != "+1/+1" or type(intent.amount) is not int or intent.amount != 1
+    if not native.counter_pair_source_authority(
+        identity, intent.paired_loyalty_includes_source, intent.source_ref, counter_name, intent.amount,
     ):
         raise ValueError("Paired loyalty requires its original source and one fixed +1/+1 placement")
     source_and_subtype = intent.source_and_subtype_identity
@@ -123,19 +101,12 @@ def controlled_nonflying_counter_subjects() -> AffectedPermanentSetSpec:
 
 def controlled_nonflying_counter_payload_dependencies(effect) -> tuple[str, ...]:
     """Validate the represented characteristic exclusion before binding the batch."""
-    if effect.get("op") != "place_counters_on_set":
-        return ()
-    affected = effect.get("set")
-    query = affected.get("query") if isinstance(affected, Mapping) else None
-    if not isinstance(query, Mapping) or not query.get("keywords_none"):
-        return ()
     from .replacement.immutable import FrozenMap
 
-    if (set(effect) != {"op", "source", "set", "counter", "amount"}
-            or effect["source"] != "$source" or effect["counter"] != "flying"
-            or type(effect["amount"]) is not int or effect["amount"] != 1
-            or FrozenMap(affected) != FrozenMap(controlled_nonflying_counter_subjects().to_dict())):
-        raise ValueError("A negative keyword counter set requires one flying counter on each controlled creature without flying")
+    if not native.controlled_nonflying_counter_attachment(
+        effect, controlled_nonflying_counter_subjects, FrozenMap,
+    ):
+        return ()
     return (
         "counter.producer.fixed_permanent_set_effect",
         "state_query.permanent.public_state_predicate",
@@ -144,12 +115,15 @@ def controlled_nonflying_counter_payload_dependencies(effect) -> tuple[str, ...]
     )
 
 
+def _receipt_counter_subjects():
+    return controlled_counter_subjects("creature", exclude_source=True).to_dict()
+
+
 def bind_counter_receipt_source_exclusion(host, item, effect):
     """Exclude the original source of a receipt-qualified creature-set result."""
-    if (not isinstance(effect, Mapping) or effect.get("op") != "place_counters_on_set"
-            or effect.get("counter") != "+1/+1"
-            or type(effect.get("amount")) is not int or effect["amount"] != 1
-            or effect.get("set") != controlled_counter_subjects("creature", exclude_source=True).to_dict()):
+    if not native.counter_receipt_represents_original_set(
+        effect, _receipt_counter_subjects,
+    ):
         return effect
     from .public_history_query_model import SOURCE_COUNTER_RECEIPT_CAPABILITY
 
@@ -215,8 +189,7 @@ def source_power_combat_target_haste_effect():
 
 
 def _matches_source_power_combat_binding(binding):
-    return (type(binding) is str and (binding == _SOURCE_POWER_COMBAT_COUNTER_BINDING
-            or binding.endswith(":" + _SOURCE_POWER_COMBAT_COUNTER_BINDING)))
+    return native.source_power_combat_binding_matches(binding, _SOURCE_POWER_COMBAT_COUNTER_BINDING)
 
 
 def is_source_power_combat_counter_amount(amount):
@@ -246,14 +219,14 @@ def source_power_combat_counter_projection(effect):
 
     if not uses_source_power_combat_counter_set(effect) or not is_source_power_combat_counter_amount(effect["amount"]):
         raise CounterPlacementSetError("Source-power counters require the declared source-power amount")
-    projected = {**thaw_value(effect), "amount": 2}
     expected = (
         source_power_combat_target_counter_effect() if effect.get("op") == "place_counters"
         else source_power_combat_counter_effect()
     )
-    if projected != {**expected, "amount": 2}:
-        raise CounterPlacementSetError("Source-power counters require their exact controlled creature recipients")
-    return projected
+    try:
+        return native.counter_set_scalar_replacement(dict(thaw_value(effect)), expected)
+    except ValueError as exc:
+        raise CounterPlacementSetError(str(exc)) from exc
 
 
 def source_power_combat_counter_sequence_projection(effects):
@@ -266,7 +239,7 @@ def source_power_combat_counter_sequence_projection(effects):
     if len(effects) == 1:
         return (counter,)
     haste = thaw_value(effects[1])
-    if counter["op"] != "place_counters" or haste != source_power_combat_target_haste_effect():
+    if not native.source_power_counter_followup_is_closed(counter, haste, source_power_combat_target_haste_effect()):
         raise CounterPlacementSetError("Source-power counters may only precede haste on their original target")
     return counter, haste
 
@@ -275,9 +248,7 @@ def source_power_combat_target_counter_node_capabilities(effects, target_schema)
     from .query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
     from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
 
-    if (not effects or effects[0].get("op") != "place_counters"
-            or target_schema != source_power_combat_counter_target_schema()
-            or type(target_schema["count"]) is not int or target_schema["source_exclusion"] is not True):
+    if not native.source_power_combat_counter_target_fields(effects, target_schema, source_power_combat_counter_target_schema()):
         return ()
     try:
         projected = source_power_combat_counter_sequence_projection(effects)
@@ -306,10 +277,9 @@ def source_power_combat_counter_program_dependencies(program):
     if not haste and not any(uses_source_power_combat_counter_set(effect)
                              for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if (not program.effects or (program.event, program.active_zone) != ("step.begin", "battlefield")
-            or thaw_value(program.event_condition) != SOURCE_POWER_COMBAT_COUNTER_CONDITION
-            or program.cost_schema is not None or program.handlers
-            or not program.ability_id.startswith("trigger:")):
+    if not native.source_power_combat_counter_program_scope(
+        program, thaw_value(program.event_condition) == SOURCE_POWER_COMBAT_COUNTER_CONDITION,
+    ):
         raise CounterPlacementSetError("Source-power counters require the controller's beginning-of-combat trigger")
     if haste and len(program.effects) != 2:
         raise CounterPlacementSetError("The source-power haste result requires both printed instructions")
@@ -328,6 +298,9 @@ def source_power_combat_counter_program_dependencies(program):
 
 
 def scalar_counter_set_program_dependencies(program):
+    from .rules.combat_source_power_subtype import runtime_dependencies
+    if required := runtime_dependencies(program):
+        return required
     from .rules.source_death_legendary_counters import source_death_legendary_counter_program_dependencies
 
     return (source_death_legendary_counter_program_dependencies(program)
@@ -335,12 +308,7 @@ def scalar_counter_set_program_dependencies(program):
 
 
 def source_and_controlled_subtype_dependencies(effect, *, source_ref="$source"):
-    if (not isinstance(effect, Mapping) or set(effect) != {
-            "op", "source", "set", "counter", "amount", SOURCE_AND_CONTROLLED_SUBTYPE_FIELD,
-        } or effect["op"] != "place_counters_on_set" or effect["source"] != source_ref
-        or effect["counter"] != "+1/+1" or type(effect["amount"]) is not int or effect["amount"] != 1
-        or type(effect[SOURCE_AND_CONTROLLED_SUBTYPE_FIELD]) is not int
-        or effect[SOURCE_AND_CONTROLLED_SUBTYPE_FIELD] != 1):
+    if not native.paired_counter_source_and_subtype_fields(effect, source_ref, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD):
         raise CounterPlacementSetError("Source and subtype require one closed fixed counter instruction")
     spec = AffectedPermanentSetSpec.from_dict(effect["set"])
     subtypes = spec.query.subtypes_all
@@ -350,12 +318,9 @@ def source_and_controlled_subtype_dependencies(effect, *, source_ref="$source"):
 
 
 def _has_source_and_subtype_counter(value):
-    if isinstance(value, Mapping):
-        return SOURCE_AND_CONTROLLED_SUBTYPE_FIELD in value or any(
-            _has_source_and_subtype_counter(child) for child in value.values())
-    if isinstance(value, (list, tuple)):
-        return any(_has_source_and_subtype_counter(child) for child in value)
-    return False
+    from .rules.effect_shape_walkers import contains_nested_key
+
+    return contains_nested_key(value, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD)
 
 
 def source_and_controlled_subtype_program_dependencies(program):
@@ -363,24 +328,25 @@ def source_and_controlled_subtype_program_dependencies(program):
         raise ValueError("Source and subtype counters belong only to the fixed triggered result")
     if not _has_source_and_subtype_counter(program.effects):
         return ()
-    if (len(program.effects) != 1 or program.event != "artifact.graveyard"
-            or program.active_zone != "battlefield" or program.event_condition is not None
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or "one_or_more_event_batch" in program.coverage):
+    if not native.closed_source_subtype_program(program):
         raise ValueError("Source and subtype counters require one ordinary original artifact departure")
     return source_and_controlled_subtype_dependencies(program.effects[0])
 
 
-def paired_planeswalker_loyalty_dependencies(effect, *, source_ref="$source"):
-    if (not isinstance(effect, Mapping) or set(effect) != {
-            "op", "source", "set", "counter", "amount", PAIRED_PLANESWALKER_LOYALTY_FIELD,
-        } or effect["op"] != "place_counters_on_set" or effect["source"] != source_ref
-        or effect["counter"] != "+1/+1" or type(effect["amount"]) is not int or effect["amount"] != 1
-        or type(effect[PAIRED_PLANESWALKER_LOYALTY_FIELD]) is not int
-        or effect[PAIRED_PLANESWALKER_LOYALTY_FIELD] != 1
-        or AffectedPermanentSetSpec.from_dict(effect["set"]) != controlled_counter_subjects("creature")):
+def paired_planeswalker_loyalty_includes_source(effect, *, source_ref="$source"):
+    try:
+        include = native.paired_planeswalker_loyalty_includes_source(effect, source_ref, PAIRED_PLANESWALKER_LOYALTY_FIELD)
+    except ValueError as exc:
+        raise CounterPlacementSetError(str(exc)) from exc
+    if AffectedPermanentSetSpec.from_dict(effect["set"]) != controlled_counter_subjects("creature"):
         raise CounterPlacementSetError("Paired loyalty requires both fixed controlled sets and the original source")
-    return ("counter.producer.fixed_permanent_set_effect", PAIRED_PLANESWALKER_LOYALTY_CAPABILITY)
+    return include
+
+
+def paired_planeswalker_loyalty_dependencies(effect, *, source_ref="$source"):
+    includes_source = paired_planeswalker_loyalty_includes_source(effect, source_ref=source_ref)
+    capability = PAIRED_ALL_PLANESWALKERS_CAPABILITY if includes_source else PAIRED_PLANESWALKER_LOYALTY_CAPABILITY
+    return ("counter.producer.fixed_permanent_set_effect", capability)
 
 
 class CounterPlacementSetError(ValueError):
@@ -438,9 +404,7 @@ class CounterPlacementSetSnapshot:
             )
         object_ids = tuple(value.object_id for value in permanents)
         logical_ids = tuple(value.logical_object_id for value in permanents)
-        if len(object_ids) != len(set(object_ids)) or len(logical_ids) != len(
-            set(logical_ids)
-        ):
+        if not native.unique_counter_set_snapshot(object_ids, logical_ids):
             raise CounterPlacementSetError(
                 "Counter-set snapshots require unique permanent identities"
             )
@@ -543,14 +507,16 @@ def source_and_controlled_subtype_counter_requests(snapshot, current_source, *, 
     ) for object_id, permanent in selected.items())
 
 
-def _paired_planeswalker_requests(host, actor, source_ref, identity):
+def _paired_planeswalker_requests(host, actor, source_ref, identity, *, includes_source):
     object_id, original_incarnation = identity
     source = host.state.cards.get(object_id)
-    source_is_current = (source is not None and source.zone == "battlefield"
-                         and source.logical_object_id == original_incarnation)
+    exclude_source = native.counter_pair_source_exclusion(
+        includes_source, source is not None and source.zone == "battlefield",
+        source is not None and source.logical_object_id == original_incarnation,
+    )
     walkers = snapshot_counter_placement_set(
         host, actor=actor, source_ref=source_ref,
-        spec=controlled_counter_subjects("planeswalker", exclude_source=source_is_current),
+        spec=controlled_counter_subjects("planeswalker", exclude_source=exclude_source),
     )
     return _set_counter_requests(walkers, actor=actor, counter_name="loyalty", amount=1, source_ref=source_ref)
 
@@ -566,6 +532,7 @@ def resolve_counter_placement_set(
     source_ref: str | None = None,
     replacement_selections: Sequence[str | dict[str, Any]] = (),
     paired_loyalty_source: tuple[str, str] | None = None,
+    paired_loyalty_includes_source: bool = False,
     source_and_subtype_identity: tuple[str, str] | None = None,
     declared_attack_members: tuple[tuple[str, str], ...] | None = None,
 ) -> tuple[CounterPlacementResult, ...]:
@@ -587,6 +554,10 @@ def resolve_counter_placement_set(
         raise CounterPlacementSetError(
             "Source-excluding counter sets require a source"
         )
+    if not native.counter_pair_source_authority(
+        paired_loyalty_source, paired_loyalty_includes_source, source_ref, normalized_counter, amount,
+    ):
+        raise CounterPlacementSetError("Paired loyalty requires its original source and fixed paired counters")
     if declared_attack_members is not None:
         from .rules.attack_batches import current_declared_attack_counter_recipients, declared_attack_counter_set
 
@@ -620,7 +591,9 @@ def resolve_counter_placement_set(
             snapshot, current_source, actor=actor, source_ref=source_ref,
         )
     if paired_loyalty_source is not None:
-        requests += _paired_planeswalker_requests(host, actor, source_ref, paired_loyalty_source)
+        requests += _paired_planeswalker_requests(
+            host, actor, source_ref, paired_loyalty_source, includes_source=paired_loyalty_includes_source,
+        )
     try:
         return place_counters(host, requests, selections=replacement_selections, reason=reason)
     except CounterPlacementError as exc:

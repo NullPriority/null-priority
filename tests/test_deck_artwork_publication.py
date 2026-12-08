@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import base64
+from hashlib import sha256
+from io import BytesIO
+import json
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
@@ -11,23 +14,140 @@ import zlib
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from quorune import CardDatabase, DeckDefinition, deck_list_fingerprint
+from quorune.carddb import PrintedCardFace, build_card_database
+from quorune.card_printing import CardPrinting
 from quorune.deck import DeckEntry
 from scripts.build_test_database import build_fixture_database
 from server.deck_artwork import ArtworkCarry, ArtworkDeck
-from server.deck_artwork_media import clean_artwork_png
-from server.deck_artwork_routes import register_deck_artwork_routes
+from server.deck_artwork_media import clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
+from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
+from server.deck_tokens import resolve_saved_deck_card
+from server.deck_workspace import _register_public_deck_routes
 from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME
 from server.store import ServerStore
 
 
-def _png(color: bytes) -> bytes:
+def _png(color: bytes, width: int = 1, height: int = 1) -> bytes:
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(b"\x00" + color)) + chunk(b"IEND", b""))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\x00" + color * width) * height)) + chunk(b"IEND", b""))
+
+
+class ArtworkPrintTrimTests(unittest.TestCase):
+    def test_generated_png_fits_magic_trim_with_print_density_and_no_clipping(self):
+        for width, height in ((80, 120), (100, 140), (126, 176)):
+            with self.subTest(size=(width, height)):
+                colors = ((223, 46, 41), (23, 122, 57), (203, 116, 28), (36, 61, 187))
+                source = Image.new("RGB", (width, height))
+                source.paste(colors[0], (0, 0, width // 2, height // 2))
+                source.paste(colors[1], (width // 2, 0, width, height // 2))
+                source.paste(colors[2], (0, height // 2, width // 2, height))
+                source.paste(colors[3], (width // 2, height // 2, width, height))
+                buffer = BytesIO()
+                source.save(buffer, format="PNG")
+                result = fit_generated_portrait(buffer.getvalue())
+                with Image.open(BytesIO(result)) as printed:
+                    self.assertEqual((1512, 2112), printed.size)
+                    self.assertEqual((609.6, 609.6), printed.info["dpi"])
+                    self.assertEqual(list(colors), [printed.getpixel(point) for point in (
+                        (380, 16), (1130, 16), (380, 2095), (1130, 2095),
+                    )])
+
+    def test_generated_square_is_rejected_as_a_card_portrait(self):
+        with self.assertRaisesRegex(ValueError, "portrait card"):
+            fit_generated_portrait(_png(b"\x01\x02\x03", 63, 63))
+
+
+class ArtworkPrintedLayoutTests(unittest.TestCase):
+    def test_flip_print_labels_both_orientations_even_with_title_band_style(self):
+        from dataclasses import replace
+        from server.deck_artwork_media import portrait_prompt
+
+        front = PrintedCardFace("Copper Lookout", "{1}", "Creature", "Fixture front rules.", "1", "2",
+                                None, None, (), 0, 2, "flip")
+        reverse = replace(front, name="Indigo Lookout", mana_cost="", rules="Fixture reverse rules.", index=1)
+        prompt = portrait_prompt(replace(reverse, related=(front,)), "", overframe_title_band=True)
+        self.assertIn("Part 1: Copper Lookout\nOrientation: upright (0 degrees).", prompt)
+        self.assertIn("Part 2: Indigo Lookout\nOrientation: upside down (180 degrees).", prompt)
+
+    def test_flip_upload_from_either_half_uses_one_artwork_candidate(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        catalog_path = root / "flip.sqlite3"
+        fixture = Path(__file__).parent / "fixtures" / "activated-self-transform-cards.json"
+        build_fixture_database([fixture], catalog_path)
+        catalog = self.enterContext(CardDatabase(catalog_path))
+        card = catalog.lookup("Faithful Squire // Kaiso, Memory of Loyalty", fuzzy=False)
+        deck = DeckDefinition("Shared flip artwork fixture", [DeckEntry(card.name)], [])
+        store = ServerStore(root / "server.sqlite3")
+        guest, credential = store.create_guest("Flip artwork fixture owner")
+        saved = store.save_library_deck(guest["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        register_deck_artwork_routes(app, root / "artwork.sqlite3")
+        client = self.enterContext(TestClient(app))
+        auth = {"Authorization": f"Bearer {credential}"}
+        endpoint = f"/api/v1/me/decks/{saved['id']}/artwork"
+        workspace = client.get(endpoint, headers=auth).json()
+        self.assertTrue(workspace["cards"][0]["shared_print"])
+        png = base64.b64encode(_png(b"\x34\x52\x76", 63, 88)).decode()
+        body = {"deck_revision": workspace["deck_revision"], "oracle": card.oracle_id, "png": png, "kind": "full_card"}
+        reverse = client.post(endpoint + "/candidates/import", headers=auth, json={**body, "face": 1})
+        front = client.post(endpoint + "/candidates/import", headers=auth, json={**body, "face": 0})
+        self.assertEqual(201, reverse.status_code, reverse.text)
+        self.assertEqual(201, front.status_code, front.text)
+        self.assertEqual(0, reverse.json()["face"])
+        self.assertEqual(front.json()["candidate"], reverse.json()["candidate"])
+        choices = client.get(endpoint, headers=auth).json()["candidates"]
+        self.assertEqual([(0, front.json()["candidate"])], [(row["face"], row["id"]) for row in choices])
+
+    def test_structured_parts_order_and_reverse_face_fields(self):
+        from dataclasses import replace
+        from server.deck_artwork_media import portrait_mana_symbols, portrait_prompt, portrait_rules_symbols, printed_layout
+
+        base = PrintedCardFace("Fire", "{1}{R}", "Instant", "Fire deals 2 damage.", None, None, None, None, (), 0, 2, "split")
+        ice = replace(base, name="Ice", mana_cost="{1}{U}", rules="Tap target permanent. Draw a card.", index=1)
+        prompt = portrait_prompt(replace(ice, related=(base,)), "", integrated_lettering=True)
+        self.assertLess(prompt.index("Part 1: Fire"), prompt.index("Part 2: Ice"))
+        self.assertEqual("{1}{R}{1}{U}", portrait_mana_symbols(replace(ice, related=(base,))))
+        self.assertEqual("", portrait_rules_symbols(replace(ice, related=(base,))))
+        aftermath = replace(base, related=(replace(ice, rules="Aftermath\nDraw a card."),))
+        self.assertEqual("Aftermath", printed_layout(aftermath))
+        self.assertIn("quarter-turn", portrait_prompt(aftermath, ""))
+        shared = "Fuse (You may cast one or both halves of this card from your hand.)"
+        fuse_face = replace(base, rules=f"{base.rules}\n{shared}",
+                            related=(replace(ice, rules=f"{ice.rules}\n{shared}"),))
+        fuse_prompt = portrait_prompt(fuse_face, "")
+        self.assertIn("Shared rules: " + shared, fuse_prompt)
+        self.assertEqual(1, fuse_prompt.count(shared))
+        saga_creature = replace(base, layout="saga", type_line="Enchantment Creature — Saga Dragon")
+        self.assertEqual("Saga creature", printed_layout(saga_creature))
+        battle = replace(base, layout="transform", type_line="Battle — Siege", defense="3", related=(ice,))
+        battle_prompt = portrait_prompt(battle, "")
+        self.assertIn("Separate face reference: Ice", battle_prompt)
+        self.assertIn("Printed stats: 3", battle_prompt)
+        self.assertNotIn(ice.rules, battle_prompt)
+
+        for layout, kind, expected in (
+            ("normal", "Legendary Planeswalker — Liliana", "Planeswalker"),
+            ("saga", "Enchantment — Saga", "Saga"),
+            ("leveler", "Creature — Knight", "Level up"),
+            ("class", "Enchantment — Class", "Class"),
+            ("case", "Enchantment — Case", "Case"),
+            ("prototype", "Artifact Creature — Golem", "Prototype"),
+            ("split", "Enchantment — Room", "Room"),
+            ("adventure", "Creature — Giant", "Adventure"),
+            ("flip", "Creature — Human", "Flip card"),
+            ("modal_dfc", "Sorcery", "Double-faced card"),
+        ):
+            with self.subTest(layout=layout, kind=kind):
+                face = replace(base, layout=layout, type_line=kind)
+                self.assertEqual(expected, printed_layout(face))
+                self.assertIn(f"Printed layout: {expected}.", portrait_prompt(face, ""))
 
 
 class DeckArtworkPublicationTests(unittest.TestCase):
@@ -99,6 +219,129 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(set(response.json()), {"faces"})
         return response.json()["faces"]
 
+    def test_saved_token_printing_resolves_complete_face_across_workspace_and_carry(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        template = json.loads((Path(__file__).parent / "fixtures" / "hand-library-redraw-cards.json").read_text(encoding="utf-8"))
+        source = template["cards"][0]
+        blue = "00000000-0000-4000-8000-000000000001"
+        red = "00000000-0000-4000-8000-000000000002"
+        small = "00000000-0000-4000-8000-000000000003"
+        blue_print = "10000000-0000-4000-8000-000000000001"
+        red_print = "10000000-0000-4000-8000-000000000002"
+        small_print = "10000000-0000-4000-8000-000000000003"
+
+        def token(oracle, printing, color, power, rules):
+            return {**source, "oracle_id": oracle, "id": printing, "name": "Bird",
+                    "layout": "token", "type_line": "Token Creature — Bird",
+                    "colors": [color], "color_identity": [color], "mana_cost": "", "cmc": 0,
+                    "power": power, "toughness": power, "oracle_text": rules, "keywords": [rules],
+                    "image_uris": {"normal": f"https://cards.scryfall.io/normal/front/1/0/{printing}.jpg"}}
+
+        fixture = root / "tokens.jsonl"
+        fixture.write_text("".join(json.dumps(card) + "\n" for card in (
+            token(blue, blue_print, "U", "2", "Flying"),
+            token(red, red_print, "R", "2", "Haste"),
+            token(small, small_print, "W", "1", "Flying"),
+        )), encoding="utf-8")
+        rulings = root / "rulings.jsonl"
+        rulings.write_text("", encoding="utf-8")
+        catalog = root / "tokens.sqlite3"
+        build_card_database(fixture, rulings, catalog)
+        cards = self.enterContext(CardDatabase(catalog))
+        self.owner.app.state.runtime.card_db = cards
+        _register_public_deck_routes(self.owner.app, lambda _cards, _names: {})
+        blue_row = DeckEntry("Bird", board="tokens", printing=CardPrinting(provider_id=blue_print))
+        red_row = DeckEntry("Bird", board="tokens", printing=CardPrinting(scryfall_id=red_print), token_oracle_id=red)
+        unknown = DeckEntry("Bird", board="tokens")
+        conflicting = DeckEntry("Bird", board="tokens", printing=CardPrinting(scryfall_id=blue_print), token_oracle_id=red)
+        self.assertIsNone(resolve_saved_deck_card(cards, unknown))
+        self.assertIsNone(resolve_saved_deck_card(cards, conflicting))
+        deck = DeckDefinition("Exact tokens", [blue_row, red_row, unknown], [])
+        deck_id = self._save(self.owner_id, deck, public=True)["id"]
+        base = f"/api/v1/me/decks/{deck_id}/artwork"
+        saved = self.owner.get(base)
+        self.assertEqual(200, saved.status_code, saved.text)
+        data = saved.json()
+        self.assertEqual([(blue, [0]), (red, [1])],
+                         [(row["oracle"], row["entry_indices"]) for row in data["cards"]])
+        self.assertEqual(404, self.owner.get(base + f"/faces/{small}/0").status_code)
+        for oracle, color, rules in ((blue, "U", "Flying"), (red, "R", "Haste")):
+            result = self.owner.get(base + f"/faces/{oracle}/0")
+            self.assertEqual(200, result.status_code, result.text)
+            card = result.json()["card"]
+            self.assertEqual(("Bird", "Token Creature — Bird", "", [color], rules, "2", "2"),
+                             tuple(card[key] for key in ("name", "type_line", "mana_cost", "colors",
+                                                          "oracle_text", "power", "toughness")))
+        preview = self.anonymous.get(f"/api/v1/public/decks/{deck_id}?workspace=true").json()["deck"]
+        self.assertEqual([blue, red, None], [row.get("token_oracle_id") for row in preview["entries"]])
+        self.assertNotIn("provider_id", preview["entries"][0].get("printing", {}))
+        self.assertIsNone(self.store.saved_deck(self.owner_id, deck_id).entries[0].token_oracle_id)
+        carry = ArtworkCarry.from_decks("0" * 64, "0" * 32, cards,
+                                      DeckDefinition("Source", [blue_row], []),
+                                      DeckDefinition("Target", [red_row], []))
+        self.assertEqual({}, carry.current_faces)
+
+    def test_reviewed_portrait_matches_exact_deck_face_and_file_and_still_requires_approval(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        card = self.catalog.lookup("Forest", fuzzy=False)
+        printed = PrintedCardFace.from_view(card.presentation_face(0))
+        png = _png(b"\x12\x42\x52", 63, 88)
+        manifest = root / "reviewed.json"
+        record = {
+            "deck": self.id, "deck_revision": self.digest, "oracle": card.oracle_id, "face": 0,
+            "face_digest": portrait_face_digest(card.oracle_id, printed), "image_sha256": sha256(png).hexdigest(),
+            "display_name": None,
+        }
+        wrong_shape = _png(b"\x12\x42\x52", 63, 63)
+        manifest.write_text(json.dumps([record, {**record, "image_sha256": sha256(wrong_shape).hexdigest()}]), encoding="utf-8")
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=self.store, card_db=self.catalog)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            register_deck_artwork_routes(app, self.store.path.with_name("deck-artwork.sqlite3"),
+                                         reviewed_portraits=load_reviewed_portrait_proofs(manifest))
+        anonymous = self.enterContext(TestClient(app))
+        owner = self.enterContext(TestClient(app))
+        owner.cookies.set(COOKIE_NAME, self.owner.cookies.get(COOKIE_NAME))
+        owner.cookies.set(CSRF_COOKIE_NAME, self.owner.cookies.get(CSRF_COOKIE_NAME))
+        upload = {
+            "deck_revision": self.digest, "oracle": card.oracle_id, "face": 0,
+            "kind": "full_card", "png": base64.b64encode(png).decode(),
+        }
+
+        def write(method, suffix, body):
+            return owner.request(method, self.private + suffix, headers=self.headers, json=body)
+
+        self.assertEqual(403, anonymous.post(self.private + "/candidates/import", json=upload).status_code)
+        self.assertEqual(409, write("POST", "/candidates/import", {**upload, "deck_revision": "0" * 64}).status_code)
+        self.assertEqual(503, write("POST", "/candidates/import", {**upload, "display_name": "Wrong title"}).status_code)
+        altered = base64.b64encode(_png(b"\x12\x42\x53", 63, 88)).decode()
+        self.assertEqual(503, write("POST", "/candidates/import", {**upload, "png": altered}).status_code)
+        self.assertEqual(422, write("POST", "/candidates/import",
+                                    {**upload, "png": base64.b64encode(wrong_shape).decode()}).status_code)
+        other = self.catalog.lookup("Arjun, the Shifting Flame", fuzzy=False)
+        self.assertEqual(503, write("POST", "/candidates/import", {**upload, "oracle": other.oracle_id}).status_code)
+
+        result = write("POST", "/candidates/import", upload)
+        self.assertEqual(result.status_code, 201, result.text)
+        candidate = result.json()["candidate"]
+        selection = {"deck_revision": self.digest, "name": "Reviewed showcase", "candidates": [candidate]}
+        self.assertEqual(409, write("POST", "/revisions", selection).status_code)
+        reviewed = write("PUT", f"/candidates/{candidate}/review", {
+            "deck_revision": self.digest, "approved": True, "image_sha256": sha256(clean_artwork_png(png)).hexdigest(),
+            "legibility_confirmed": True, "glyphs_confirmed": True, "rules_symbols": portrait_rules_symbols(printed),
+        })
+        self.assertEqual(200, reviewed.status_code, reviewed.text)
+        created = write("POST", "/revisions", selection)
+        self.assertEqual(201, created.status_code, created.text)
+        revision = {"deck_revision": self.digest, "revision": created.json()["revision"]}
+        self.assertEqual(200, write("PUT", "/selection", revision).status_code)
+        self._save(self.owner_id, self.deck, previous=self.id, public=True)
+        self.assertEqual(200, write("PUT", "/publication", revision).status_code)
+        [published] = anonymous.get(self.public).json()["faces"]
+        self.assertEqual((card.oracle_id, 0, "full_card"),
+                         (published["oracle"], published["face"], published["card"]["artwork_kind"]))
+        self.assertEqual(clean_artwork_png(png), anonymous.get(published["image_url"]).content)
+
     def test_published_face_has_approved_crop_and_title_without_private_reference(self):
         from hashlib import sha256
 
@@ -148,7 +391,7 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(self._write("PUT", "/publication", **{**body, "deck_revision": "0" * 64}).status_code, 409)
         self.assertEqual(self._publication(selected), {"publication": {"deck_public": True, "shared_revision": selected}})
         [published] = self._visible_faces()
-        self.assertEqual(set(published), {"name", "image_url"})
+        self.assertEqual(set(published), {"name", "oracle", "face", "image_url"})
         self.assertEqual(published["name"], "Forest")
         self.assertEqual(self._visible_faces(client=self.visitor), [published])
         url = published["image_url"]
@@ -178,6 +421,36 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(self.anonymous.get(copy_url).json(), {"faces": []})
         self.assertEqual(self.anonymous.get(url.replace(self.id, copied_id)).status_code, 404)
         self.assertNotIn(b"artwork", self.store.public_deck_export(self.id))
+
+    def test_owner_can_replace_a_single_public_face_at_the_same_deck_url(self):
+        old = _png(b"\x00\xff\x00")
+        replacement = _png(b"\xef\xff\xff")
+        oracle, first = self._candidate("Forest", old, approved=True)
+        _, revised = self._candidate("Forest", replacement, approved=True)
+        other_oracle, other = self._candidate("Arjun, the Shifting Flame", old, approved=True)
+        revision = self._write("POST", "/revisions", name="Initial artwork", candidates=[first, other]).json()["revision"]
+        self._write("PUT", "/selection", revision=revision).raise_for_status()
+        self._save(self.owner_id, self.deck, previous=self.id, public=True)
+        self._publication(revision)
+        before = {face["oracle"]: face for face in self._visible_faces()}
+        body = {"deck_revision": self.digest, "oracle": oracle, "face": 0, "source": revision, "candidate": revised}
+        self.assertEqual(404, self.visitor.put(self.private + "/selection/face", headers=self.headers, json=body).status_code)
+        self.assertEqual(409, self._write("PUT", "/selection/face", **{**body, "candidate": other}).status_code)
+        changed = self._write("PUT", "/selection/face", **body)
+        self.assertEqual(200, changed.status_code, changed.text)
+        updated = changed.json()["revision"]
+        self.assertNotEqual(revision, updated)
+        self.assertEqual(409, self._write("PUT", "/selection/face", **body).status_code)
+        after = {face["oracle"]: face for face in self._visible_faces(client=self.visitor)}
+        self.assertEqual(set(before), set(after))
+        self.assertEqual(404, self.visitor.get(before[oracle]["image_url"]).status_code)
+        self.assertEqual(clean_artwork_png(replacement), self.visitor.get(after[oracle]["image_url"]).content)
+        self.assertEqual(clean_artwork_png(old), self.visitor.get(after[other_oracle]["image_url"]).content)
+        removal = self._write("PUT", "/selection/face", **{**body, "source": updated, "candidate": None})
+        self.assertEqual(200, removal.status_code, removal.text)
+        self.assertEqual([other_oracle], [face["oracle"] for face in self._visible_faces()])
+        self._publication(None)
+        self.assertEqual(self._visible_faces(), [])
 
     def test_revocation_cannot_be_undone_by_reselecting_or_relisting_a_deck(self):
         _, candidate = self._candidate("Forest", _png(b"\x00\xff\x00"), approved=True)

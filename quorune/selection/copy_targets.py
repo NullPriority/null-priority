@@ -266,9 +266,12 @@ def stack_copy_context(target: Any, groups: Mapping[str, Sequence[str]], snapsho
                        *, permanent_spell: bool, characteristics: Mapping[str, Any]) -> dict[str, Any]:
     """Copy decisions and resolution context without rebinding kept targets."""
     from ..beheld_exile_state import PAID_BEHELD_EXILE_FIELD
+    from ..cast_event_amounts import inherited_cast_locked_copy_fields
 
     context = copy.deepcopy(dict(target.context))
     context.pop(PAID_BEHELD_EXILE_FIELD, None)
+    if target.kind in {"spell", "spell_copy"}:
+        context.update(inherited_cast_locked_copy_fields(target.context))
     return {**context,
             "target_groups": {key: list(values) for key, values in groups.items()},
             "target_snapshots": copy.deepcopy(dict(snapshots)),

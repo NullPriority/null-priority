@@ -67,6 +67,10 @@ def bind_source_relative_damage(host, effect, item, *, resolve):
 
 def needs_stack_damage_source(value):
     if isinstance(value, Mapping):
+        from .damage_discard_sacrifice import OPERATION as MIXED_TARGET_DAMAGE
+        from .mixed_target_ordered_results import OPERATION as ORDERED_TARGET_DAMAGE
+        if value.get('op') in {MIXED_TARGET_DAMAGE,ORDERED_TARGET_DAMAGE} and value.get('source')=='$source':
+            return True
         from .linked_landfall_play import EXPLORE_SETTLE_FIELD
 
         if EXPLORE_SETTLE_FIELD in value and value.get("source") == "$source":
@@ -164,6 +168,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
         from .event_damage_sources import event_damage_departure_updates
         from ..event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
         dealer_updates = event_damage_departure_updates(host, frames, departing, phase_out=phase_out)
+        from .sorcerer_class_cast_damage import departure_updates as cast_damage_departure_updates,SNAPSHOT as CAST_DAMAGE_SNAPSHOT
+        cast_updates=cast_damage_departure_updates(host,frames,departing)
         ordinary_frames = () if phase_out else frames
         for item in ordinary_frames:
             context = item.get('context', {})
@@ -190,6 +196,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             data = batch.to_dict(); changed = False
             for group in data['groups']:
                 for item in group['items']:
+                    if item['ref'] in cast_updates:
+                        item.setdefault('context', {})[CAST_DAMAGE_SNAPSHOT] = deepcopy(cast_updates[item['ref']]); changed = True
                     if item['ref'] in updates:
                         item.setdefault('context', {})[SOURCE_DAMAGE_CONTEXT] = deepcopy(updates[item['ref']]); changed = True
                     if item['ref'] in dealer_updates:
@@ -197,6 +205,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             if changed:
                 pending.append((index, PendingTriggerBatch.from_dict(data)))
         for item in host.state.stack:
+            if item.ref in cast_updates:
+                item.context[CAST_DAMAGE_SNAPSHOT] = deepcopy(cast_updates[item.ref])
             if item.ref in updates:
                 item.context[SOURCE_DAMAGE_CONTEXT] = deepcopy(updates[item.ref])
             if item.ref in dealer_updates:

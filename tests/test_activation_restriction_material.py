@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -248,7 +247,15 @@ class ActivationRestrictionMaterialTests(unittest.TestCase):
 
     def test_punctuation_loss_omission_is_killed_by_a_fresh_complete_source(self):
         method='test_all_originals_have_complete_normal_registration'
-        with patch('quorune.compiler.activated_mana_nodes._ACTIVATION_RESTRICTION_PREFIX',re.compile(r'^(?P<effect>.+?)\.?\s+activate only ',re.I)):
+        from quorune.compiler.activated_mana_nodes import native
+
+        original = native.compiled_activation_restriction_prefix
+
+        def omit_punctuation(material):
+            prefix = original(material)
+            return prefix.removesuffix('.') if prefix is not None else None
+
+        with patch.object(native, 'compiled_activation_restriction_prefix', side_effect=omit_punctuation):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
     def test_fair_native_gate_real_cost_search_filter_and_unconditional_mana(self):

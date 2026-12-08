@@ -7,7 +7,8 @@ import logging
 from pathlib import Path
 import re
 from time import monotonic
-from typing import Any, Callable, Literal, Mapping, Protocol, TypeVar
+from typing import Any, Awaitable, Callable, Literal, Mapping, Protocol, TypeVar
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import Field, ValidationError, model_validator
@@ -18,17 +19,34 @@ from quorune.deck_imports import DeckImportError, public_deck_source
 from quorune.runtime import BROWSER_RESUMABLE_PAUSE_KINDS, GameActor
 
 from .codex_seat_config import CodexSeatConfig, DEFAULT_CODEX_CALL_LIMIT, MAX_CODEX_CALL_LIMIT
+from .codex_pilot_provider import CodexPilotProviderError
 from .deck_readiness import has_integrity_blocker
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .permissions import has_permission, require_live_permission
 from .room_rules import RoomRulesWarmup
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
+from .table_emotes import CodexTableTalk
 
 
 _PAIRING_FORMAT = r"[A-Za-z0-9_-]{32,128}"
 _DISABLED = "Codex seats are unavailable on this server."
 _LOG = logging.getLogger(__name__)
 _Body = TypeVar("_Body", bound=StrictModel)
+_DECK_ADVICE_JOB_LIMIT = 64
+_DECK_ADVICE_JOB_TTL = 15 * 60
+DeckAdvicePurpose = Literal["review", "primer"]
+DeckAdviceScope = tuple[str, str | None, str | None]
+
+
+@dataclass(slots=True)
+class _DeckAdviceJob:
+    scope: DeckAdviceScope
+    purpose: DeckAdvicePurpose
+    primer_draft_key: str | None = None
+    task: asyncio.Task[None] | None = None
+    finished_at: float | None = None
+    result: dict | None = None
+    error: tuple[int, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +83,7 @@ class CodexLobby:
         self.settings = settings
         self.store = store
         self.hub = hub
+        self.table_talk = CodexTableTalk()
         self.provider = None
         if settings and settings.pairing_key:
             from .codex_pilot_provider import CodexPilotProvider
@@ -80,6 +99,8 @@ class CodexLobby:
         self._tasks: dict[str, tuple[GameActor, asyncio.Task[None]]] = {}
         self._closed = False
         self._retirements: set[asyncio.Task[None]] = set()
+        self._deck_advice_jobs: dict[str, _DeckAdviceJob] = {}
+        self._deck_advice_running: set[tuple[DeckAdviceScope, DeckAdvicePurpose]] = set()
 
     def require_provider(self) -> None:
         if self.provider is None:
@@ -98,29 +119,146 @@ class CodexLobby:
                 self._catalog_until = monotonic() + 300
             return self._catalog
 
-    async def deck_advice(self, *, prompt: str, schema: dict, authorize: Callable[[], None]) -> dict:
+    @staticmethod
+    def _deck_model_settings(catalog: list[dict[str, Any]], model_id: str | None = None,
+                             reasoning_effort: str | None = None) -> tuple[str, str]:
+        if not catalog:
+            raise HTTPException(503, "No Codex model is available for deck advice.")
+        model = next((item for item in catalog if item["id"] == model_id), None) if model_id else catalog[0]
+        if model is None:
+            raise HTTPException(422, "The selected Codex model is unavailable.")
+        efforts = model["reasoning_efforts"]
+        default_effort = "medium" if "medium" in efforts else efforts[0]
+        if reasoning_effort is not None and reasoning_effort not in efforts:
+            raise HTTPException(422, "The selected thought level is unavailable for this Codex model.")
+        return model["id"], reasoning_effort or default_effort
+
+    async def deck_advice_models(self) -> dict:
+        catalog = await self.catalog()
+        if not catalog:
+            return {"models": [], "defaults": None}
+        model, effort = self._deck_model_settings(catalog)
+        return {"models": catalog, "defaults": {"model": model, "reasoning_effort": effort}}
+
+    async def deck_advice(self, *, prompt: str, schema: dict, authorize: Callable[[], None],
+                          background: bool = False, model_id: str | None = None,
+                          reasoning_effort: str | None = None) -> dict:
         self.require_provider()
         provider = self.provider
         assert provider is not None
         catalog = await self.catalog()
-        if not catalog:
-            raise HTTPException(503, "No Codex model is available for deck advice.")
-        model = catalog[0]
-        efforts = model["reasoning_efforts"]
-        effort = "medium" if "medium" in efforts else efforts[0]
+        model, effort = self._deck_model_settings(catalog, model_id, reasoning_effort)
 
         def request():
             authorize()
             return provider.choose(
-                prompt=prompt, schema=schema, model=model["id"], reasoning_effort=effort,
-                ultrafast=False, thread_id=None, deck_task=True,
+                prompt=prompt, schema=schema, model=model, reasoning_effort=effort,
+                ultrafast=False, thread_id=None, deck_task=True, background=background,
             )[0]
 
         try:
             async with self._provider_slots:
                 return await asyncio.to_thread(request)
+        except CodexPilotProviderError as exc:
+            _LOG.warning("Codex deck request failed stage=%s kind=%s", exc.stage, exc.kind)
+            if exc.kind == "timeout":
+                raise HTTPException(504, "Codex ran out of time while preparing this deck report. Try again.") from None
+            raise HTTPException(503, "Codex could not complete this deck request. Try again.") from None
         except (RuntimeError, OSError, TimeoutError):
             raise HTTPException(503, "Codex could not complete this deck request. Try again.") from None
+
+    def _prune_deck_advice_jobs(self) -> None:
+        cutoff = monotonic() - _DECK_ADVICE_JOB_TTL
+        for identity, job in tuple(self._deck_advice_jobs.items()):
+            if job.finished_at is not None and job.finished_at <= cutoff:
+                del self._deck_advice_jobs[identity]
+
+    def _claim_deck_advice(self, scope: DeckAdviceScope, purpose: DeckAdvicePurpose) -> None:
+        if self._closed:
+            raise HTTPException(503, "Codex deck advice is temporarily unavailable.")
+        if (scope, purpose) in self._deck_advice_running:
+            raise HTTPException(409, f"A Codex deck {purpose} is already running in this deck editor.")
+        self._deck_advice_running.add((scope, purpose))
+
+    async def run_deck_advice(
+        self, scope: DeckAdviceScope, purpose: DeckAdvicePurpose, operation: Callable[[], Awaitable[dict]],
+    ) -> dict:
+        self._claim_deck_advice(scope, purpose)
+        try:
+            return await operation()
+        finally:
+            self._deck_advice_running.discard((scope, purpose))
+
+    def start_deck_advice(
+        self, scope: DeckAdviceScope, purpose: DeckAdvicePurpose, operation: Callable[[], Awaitable[dict]],
+        *, primer_draft_key: str | None = None,
+    ) -> str:
+        self._prune_deck_advice_jobs()
+        if len(self._deck_advice_jobs) >= _DECK_ADVICE_JOB_LIMIT:
+            oldest = min(
+                (identity for identity, job in self._deck_advice_jobs.items() if job.finished_at is not None),
+                key=lambda identity: self._deck_advice_jobs[identity].finished_at or 0,
+                default=None,
+            )
+            if oldest is None:
+                raise HTTPException(503, "The deck advice queue is busy. Try again shortly.")
+            del self._deck_advice_jobs[oldest]
+        self._claim_deck_advice(scope, purpose)
+
+        identity = uuid4().hex
+        job = _DeckAdviceJob(scope, purpose, primer_draft_key)
+        self._deck_advice_jobs[identity] = job
+
+        async def run() -> None:
+            try:
+                job.result = await operation()
+            except HTTPException as exc:
+                job.error = (exc.status_code, exc.detail)
+            except Exception as exc:
+                _LOG.error("Unexpected deck advice job failure purpose=%s type=%s", purpose, type(exc).__name__)
+                job.error = (500, "Codex could not complete this deck request.")
+            finally:
+                job.finished_at = monotonic()
+                self._deck_advice_running.discard((scope, purpose))
+
+        job.task = asyncio.create_task(run(), name="codex-deck-" + purpose + "-" + identity)
+        return identity
+
+    def active_deck_advice(self, scope: DeckAdviceScope) -> dict:
+        self._prune_deck_advice_jobs()
+        jobs = []
+        latest_primer = None
+        for identity, job in self._deck_advice_jobs.items():
+            if job.scope != scope:
+                continue
+            reference = {"job_id": identity, "purpose": job.purpose}
+            if job.primer_draft_key is not None:
+                reference["primer_draft_key"] = job.primer_draft_key
+            if job.finished_at is None:
+                jobs.append(reference)
+            if job.purpose == "primer":
+                latest_primer = (reference, job)
+        if latest_primer:
+            reference, job = latest_primer
+            if job.primer_draft_key and job.result is not None:
+                jobs.append(reference)
+        return {"jobs": jobs}
+
+    def deck_advice_job(self, owner: str, identity: str) -> _DeckAdviceJob:
+        self._prune_deck_advice_jobs()
+        job = self._deck_advice_jobs.get(identity)
+        if job is None or job.scope[0] != owner:
+            raise HTTPException(404, "Codex deck request not found.")
+        return job
+
+    def deck_advice_status(self, owner: str, identity: str) -> dict:
+        job = self.deck_advice_job(owner, identity)
+        if job.error is not None:
+            status, detail = job.error
+            raise HTTPException(status, detail)
+        if job.result is not None:
+            return {"status": "complete", "result": job.result}
+        return {"status": "pending"}
 
     def start(
         self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
@@ -142,6 +280,7 @@ class CodexLobby:
             authorize=lambda: self.store.require_codex_host_permission(game_id),
             provider_slots=self._provider_slots,
             game_slot=self._game_slots.setdefault(game_id, asyncio.Semaphore(1)),
+            table_talk=lambda seat: self.table_talk.visible(game_id, target=seat),
         ), name=f"codex-pilots-{game_id}")
         self._tasks[game_id] = actor, task
         task.add_done_callback(lambda done: self._finish(game_id, done))
@@ -217,6 +356,7 @@ class CodexLobby:
     async def close(self) -> None:
         self._closed = True
         tasks = [task for _, task in self._tasks.values()]
+        tasks.extend(job.task for job in self._deck_advice_jobs.values() if job.task is not None and not job.task.done())
         for task in tasks:
             task.cancel()
         if tasks:

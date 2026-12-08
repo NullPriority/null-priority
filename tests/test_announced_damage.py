@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from common import ROOT
 import test_any_number_targets as controls
 import test_soulbond as combat_controls
 from quorune.announced_damage import (
+    ALLOCATED_DAMAGE_RIDERS_CAPABILITY, ALLOCATED_DAMAGE_RIDERS_FIELD,
     ANNOUNCED_DAMAGE_CAPABILITY, ANNOUNCED_DAMAGE_CONTEXT, VARIABLE_DAMAGE_ALLOCATION_CAPABILITY,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -42,7 +44,23 @@ class AnnouncedDamageTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'announced-damage.sqlite3'
         fixtures = ROOT / 'tests/fixtures'
+        witness = Path(cls.temp.name) / "original-allocated-damage-riders.json"
+        originals = (
+            ("Split Ember Verdict", "Instant",
+             "Split Ember Verdict deals X damage divided as you choose among any number of targets. "
+             "Tap each creature dealt damage this way. Players dealt damage this way can't cast noncreature spells this turn.",
+             "{X}{R}{W}", 2, [], {}),
+            ("Cloaked Ridge Scout", "Creature — Scout", "Flash", "{0}", 0, ["Flash"], {"power": "1", "toughness": "1"}),
+        )
+        rows = [
+            {"oracle_id": f"76437f03-d3c0-4eb7-a6fa-da7cc36b{index:04d}", "name": name, "type_line": type_line,
+             "oracle_text": text, "mana_cost": cost, "cmc": mv, "keywords": keywords,
+             "colors": [], "color_identity": [], "layout": "normal", "legalities": {"commander": "legal"}, **stats}
+            for index, (name, type_line, text, cost, mv, keywords, stats) in enumerate(originals, 1)
+        ]
+        witness.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": rows}), encoding="utf-8")
         build_fixture_database([
+            witness,
             fixtures / 'bound-effect-program-cards.json',
             fixtures / 'any-number-target-cards.json',
             fixtures / 'damage-replacement-cards.json',
@@ -636,3 +654,76 @@ class AnnouncedDamageTests(unittest.TestCase):
             with self.subTest(owner=owner), patch(f'{owner}.announced_allocation_details', return_value={}):
                 with self.assertRaises(AssertionError):
                     getattr(type(self)(witness), witness)()
+
+
+    def test_allocated_damage_applies_ordered_riders_only_to_actual_recipients(self):
+        from quorune.rules.temporary_cast_restrictions import active_temporary_cast_restrictions
+
+        game = self.session(969011)
+        spell = self.add(game.engine, "Split Ember Verdict", zone="hand")
+        tapped = self.add(game.engine, "Generic Bound Body", seat="B", ref="positive-dealt-creature")
+        prevented = self.add(game.engine, "Generic Bound Body", seat="C", ref="shielded-creature")
+        shield = self.add(game.engine, "Mending Hands", seat="B", zone="hand")
+        forbidden = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+        allowed = self.add(game.engine, "Cloaked Ridge Scout", seat="D", zone="hand")
+        self.prepare(game, mana={"R": 1, "W": 1, "C": 3})
+        game.state.players["B"].mana_pool["W"] = 1
+        game.state.players["D"].mana_pool["U"] = 1
+        self.checkpoint(game)
+        binding = self.binding(game, spell)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        targets = {tapped.ref: 1, prevented.ref: 1, "D": 1}
+        accepted = game.act("pilot:A", {
+            "action_id": self.action(game, spell)["id"], "x": 3, "targets": list(targets),
+            "choices": {"damage_allocation": targets}, "pay": "auto",
+        })
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.cast(game, "B", shield, [prevented.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[tapped.object_id].tapped, "Only the committed damaged creature gets tapped.")
+        self.assertFalse(game.state.cards[prevented.object_id].tapped)
+        self.assertEqual(39, game.state.players["D"].life)
+        self.assertEqual(40, game.state.players["C"].life)
+        restricted, = active_temporary_cast_restrictions(game.engine, "D")
+        self.assertEqual("noncreature", restricted.restriction.spell_kind)
+        self.assertFalse(any(active_temporary_cast_restrictions(game.engine, seat) for seat in "ABC"))
+        self.until(game, lambda current: list(current.pending_principals()) == ["pilot:D"])
+        offers = game.packet("pilot:D", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn("cast:" + forbidden.ref, {row["id"] for row in offers})
+        cast = game.act("pilot:D", {"action_id": "cast:" + allowed.ref, "pay": "auto"})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[allowed.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_allocated_damage_riders_fail_closed_and_native_recipient_omission_is_detected(self):
+        from quorune.announced_damage import validate_announced_damage_effect
+        from quorune.errors import GameRuleError
+        from quorune.stack_resolution import arbiter_resolution_effects
+
+        record = self.db.lookup("Split Ember Verdict")
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status)
+        node, = ir.faces[0].nodes
+        self.assertIn(ALLOCATED_DAMAGE_RIDERS_CAPABILITY, node.capability_dependencies)
+        effect, = node.effects
+        self.assertEqual(1, effect[ALLOCATED_DAMAGE_RIDERS_FIELD])
+        with self.assertRaises(ValueError):
+            validate_announced_damage_effect({**effect, ALLOCATED_DAMAGE_RIDERS_FIELD: True})
+        with self.assertRaisesRegex(GameRuleError, "original allocated spell"):
+            arbiter_resolution_effects((effect,))
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        without_owner = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        without_owner["capabilities"] = [
+            row for row in without_owner["capabilities"] if row["id"] != ALLOCATED_DAMAGE_RIDERS_CAPABILITY
+        ]
+        rejected = compile_oracle_card(
+            record, capability_registry=CapabilityRegistry(without_owner), capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", rejected.status)
+        with patch("_quorune_rules_native.committed_allocated_damage_recipients", return_value=([], [])):
+            with self.assertRaisesRegex(AssertionError, "committed damaged creature"):
+                self.test_allocated_damage_applies_ordered_riders_only_to_actual_recipients()

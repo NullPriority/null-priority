@@ -147,10 +147,11 @@ def _select_ability(
     selector: str | int | None,
     *,
     actor: str,
+    catalog: tuple[ActivatedAbility, ...] | None = None,
 ) -> ActivatedAbility:
     abilities = tuple(
         ability
-        for ability in host._activated_abilities(source)
+        for ability in (host._activated_abilities(source) if catalog is None else catalog)
         if activation_actor_allowed(host, actor, source, ability)
     )
     if not abilities and source.zone == "battlefield" and source.controller != actor:
@@ -341,8 +342,15 @@ def _activation_effect_context(
             host, source, schema_version=BOUND_TARGETING_SOURCE_VERSION,
         ).to_dict(),
     } if any(REFLEXIVE_OTHER_COLOR_FIELD in effect for effect in program.effects) and bound_reflexive_has_targets(program.effects) else {}
+    from ..narset_discard_reflexive import CAPABILITY as NARSET_DISCARD_CAPABILITY,child as narset_child
+    narset_source = {}
+    if NARSET_DISCARD_CAPABILITY in program.capability_dependencies:
+        consequence=narset_child()
+        narset_source = {TARGETING_SOURCE_CONTEXT:capture_targeting_source(
+            host,source,schema_version=BOUND_TARGETING_SOURCE_VERSION).to_dict(),
+            **fixed_damage_source_context(host,source,(consequence.effects,consequence.target_schema))}
     return (
-        allocation | reflexive_target
+        allocation | reflexive_target | narset_source
         | scalar_source_context(host, source, program.effects)
         | copy_source_context(host, source, program.effects)
         | fixed_damage_source_context(host, source, (program.effects, program.target_schema))
@@ -382,6 +390,17 @@ def _collect_activation_payment(host, actor, source, ability, response, targets,
             try: validate_activation_x_payment(host,actor,source,ability,requirements)
             except ValueError as exc: raise ActivationProposalError(str(exc),status='unpayable',reason='activation_x_unpayable') from exc
     waterbend_details={}
+    from ..token_tap_mana import is_ability as is_token_tap_mana, plan as token_tap_plan
+    if is_token_tap_mana(ability):
+        try:waterbend_details['token_tap_mana_payment']=token_tap_plan(host,actor,source,response)
+        except GameRuleError as exc:raise ActivationProposalError(str(exc),status='unpayable',reason='token_tap_mana_unpayable') from exc
+    from ..exile_creature_value_mana import is_ability as is_exile_creature_mana, plan as exile_creature_mana_plan
+
+    if is_exile_creature_mana(ability):
+        try:
+            waterbend_details["exile_creature_mana_payment"] = dict(exile_creature_mana_plan(host, actor, source, ability, response))
+        except (GameRuleError, ValueError) as exc:
+            raise ActivationProposalError(str(exc), status="unpayable", reason="creature_exile_mana_unpayable") from exc
     if not ability.mana_cost_options:
         from .pricing import activation_price_details
         waterbend_details.update(activation_price_details(host,actor,source,ability,response,targets=targets))
@@ -595,10 +614,10 @@ def _activation_choice_schema(host, seat, source, ability, hint):
     from ..hand_artifact_mana import artifact_hand_mana_payment_fields
 
     cost_type = str(host._effective_card_data(source).get("type_line") or "")
+    from ..class_level_restricted_mana import class_level_context
+    base_context=ability_mana_spend_context(cost_type,source_zone=source.zone,activation_id=ability.ability_id,payer=seat)
     fields = artifact_hand_mana_payment_fields(
-        host, seat, spend_context=ability_mana_spend_context(
-            cost_type, source_zone=source.zone, activation_id=ability.ability_id, payer=seat,
-        ),
+        host, seat, spend_context=class_level_context(host,source,ability,base_context),
         exclude_sources={source.object_id} if ability.tap_source or ability.untap_source else set(),
     )
     return {**(choices or {}), **fields} if fields else choices
@@ -611,6 +630,10 @@ def _activation_intrinsic_choice_schema(
     ability: ActivatedAbility,
     hint: Mapping[str, Any],
 ) -> dict[str, Any] | None:
+    from ..exile_creature_value_mana import is_ability as is_exile_creature_mana, offer as exile_creature_mana_offer
+
+    if is_exile_creature_mana(ability):
+        return exile_creature_mana_offer(host, seat, source, ability)
     from ..selected_counter_costs import selected_counter_cost_choice_schema
     from ...artifact_hand_mana_model import ARTIFACT_HAND_MANA_REVEAL_FIELD, is_artifact_hand_mana
     if is_artifact_hand_mana(ability):
@@ -642,6 +665,8 @@ def _activation_intrinsic_choice_schema(
         from .source_counter_choices import source_counter_cost_choice_schema
 
         cost_choice = counter_choice if counter_choice is not None else source_counter_cost_choice_schema(source, ability)
+    from ..token_tap_mana import is_ability as is_token_tap_mana, offer as token_tap_mana_offer
+    if is_token_tap_mana(ability):return token_tap_mana_offer(host,seat,source)
     if ability.mana_ability:
         from ...triggered_mana import triggered_mana_offer_schema
         from ...triggered_mana_model import TRIGGERED_MANA_OPTION_FIELD
@@ -741,6 +766,7 @@ def _build_priced_activation_offer(
     ability: ActivatedAbility,
     *,
     priced_ability: ActivatedAbility | None = None,
+    catalog: tuple[ActivatedAbility, ...] | None = None,
 ) -> ActivationProposalResult:
     """Advertise one activation at the selected quotation."""
 
@@ -752,7 +778,10 @@ def _build_priced_activation_offer(
     )
     try:
         resolved = _resolve_activation_source(host, request)
-        selected = _select_ability(host, resolved, request.ability_selector, actor=seat)
+        selected = _select_ability(
+            host, resolved, request.ability_selector, actor=seat,
+            catalog=catalog if resolved is source and type(catalog) is tuple else None,
+        )
         offer_price = priced_ability or selected
         _validate_activation_cost_contract(host, request, resolved, selected, priced_ability=offer_price)
         _validate_activation_timing_costs(host, request, resolved, offer_price)
@@ -875,13 +904,15 @@ def _build_priced_activation_offer(
     return ActivationProposalResult("payable", "payable", offer=offer, random_target_refs=random_refs)
 
 
-def build_activation_offer(host, seat, source, ability):
+def build_activation_offer(host, seat, source, ability, *, _catalog=None):
     """Advertise the printed price and, when payable, the first Equip alternative."""
-    printed = _build_priced_activation_offer(host, seat, source, ability)
+    printed = _build_priced_activation_offer(host, seat, source, ability, catalog=_catalog)
     alternate_price = zero_equip_price(host, seat, source, ability)
     if alternate_price is None:
         return printed
-    alternate = _build_priced_activation_offer(host, seat, source, ability, priced_ability=alternate_price)
+    alternate = _build_priced_activation_offer(
+        host, seat, source, ability, priced_ability=alternate_price, catalog=_catalog,
+    )
     if alternate.offer is None:
         return printed
 

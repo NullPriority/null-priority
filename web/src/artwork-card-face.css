@@ -4,7 +4,7 @@
   --artwork-ink: #221e18;
   --artwork-paper: #eee9db;
   inline-size: 100%;
-  aspect-ratio: 5 / 7;
+  aspect-ratio: 63 / 88;
   min-inline-size: 0;
   box-sizing: border-box;
   container-type: inline-size;
@@ -338,3 +338,40 @@
 .artwork-card-face[data-frame-template="enamel"] .artwork-card-scene[data-continuous="true"] .artwork-card-type {
   background: linear-gradient(155deg, #fff7fbe0, color-mix(in srgb, var(--artwork-paper) 88%, transparent));
 }
+
+.flip-print-preview {
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.flip-print-preview > .artwork-card-scene-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.flip-print-part {
+  position: absolute;
+  inset: 3% 4% auto;
+  display: grid;
+  gap: .4cqi;
+  padding: 1.5cqi;
+  border-radius: 2cqi;
+  background: rgb(19 25 24 / 94%);
+  color: #fbf5dc;
+  font-size: 3.25cqi;
+  line-height: 1.18;
+}
+.flip-print-part[data-orientation="inverted"] {
+  inset: auto 4% 3%;
+  rotate: 180deg;
+}
+.flip-print-title {
+  display: flex;
+  justify-content: space-between;
+  gap: .6cqi;
+  font-size: 4cqi;
+}
+.flip-print-rules { white-space: pre-line; }
+.flip-print-stats { justify-self: end; }

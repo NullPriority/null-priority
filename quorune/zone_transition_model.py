@@ -2,8 +2,9 @@ from __future__ import annotations
 
 """Typed boundary values for authoritative zone transitions."""
 
-import copy
 from dataclasses import dataclass
+
+from _quorune_rules_native import ZoneTransitionModel
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 from .conditional_exile_model import ConditionalExileBinding
 from .errors import GameRuleError
@@ -24,50 +25,44 @@ LIBRARY_ZONE = "library"
 
 
 def sacrifice_transition_is_prohibited(state, card, kind):
-    if kind is not ZoneTransitionKind.SACRIFICE:
-        return False
-    from .sacrifice_prohibition_model import sacrifice_is_prohibited
-
-    return sacrifice_is_prohibited(state, card)
+    return ZoneTransitionModel.sacrifice_is_prohibited(state, card, kind)
 
 
 def filter_prohibited_sacrifice_transitions(state, changes, transition_kinds):
-    if not transition_kinds:
-        return changes, transition_kinds
-    blocked = {
-        object_id for object_id, _ in changes if object_id in state.cards
-        and sacrifice_transition_is_prohibited(state, state.cards[object_id], transition_kinds.get(object_id))
-    }
-    if not blocked:
-        return changes, transition_kinds
-    return ([(object_id, zone) for object_id, zone in changes if object_id not in blocked],
-            {key: kind for key, kind in transition_kinds.items() if key not in blocked})
+    return ZoneTransitionModel.filter_prohibited(state, changes, transition_kinds)
+
+
+def zone_transition_is_prohibited(host, card, destination, kind, cause):
+    if sacrifice_transition_is_prohibited(host.state, card, kind):
+        return True
+    if cause is None:
+        return False
+    from .semantic_runtime.triggered_token_movement import denies_triggered_token_move
+
+    return denies_triggered_token_move(host, card, destination, kind, cause)
+
+
+def filter_prohibited_zone_transitions(host, changes, kinds, cause):
+    changes, kinds = filter_prohibited_sacrifice_transitions(host.state, changes, kinds)
+    if cause is None:
+        return changes, kinds
+    from .semantic_runtime.triggered_token_movement import filter_triggered_token_moves
+
+    return filter_triggered_token_moves(host, changes, kinds, cause)
 
 
 def validate_simultaneous_controllers(changes, controllers, aura_targets, active_seats):
-    change_ids = {object_id for object_id, _destination in changes}
-    if set(controllers) - change_ids or any(
-        type(value) is not str or value not in active_seats for value in controllers.values()):
-        raise GameRuleError('Simultaneous zone-move destination controllers are invalid')
-    if set(aura_targets) - change_ids or any(type(value) is not str or not value for value in aura_targets.values()):
-        raise GameRuleError('Simultaneous Aura entry selections are invalid')
+    return ZoneTransitionModel.validate_controllers(changes, controllers, aura_targets, active_seats)
 
 
 def replacement_library_position(prepared: PreparedZoneChange, position: str | int | None) -> str | int | None:
-    if prepared.destination == LIBRARY_ZONE and SELF_GRAVEYARD_SHUFFLE_RESULT in prepared.event.payload:
-        # The card joins the library before the selected replacement shuffles it.
-        return "bottom"
-    return position
+    return ZoneTransitionModel.library_position(prepared, position)
 
 
 def library_insertion_index(library_size: int, position: str | int | None) -> int:
-    if position == "top":
-        return library_size
-    if position == "bottom":
-        return 0
-    if isinstance(position, int):
-        return max(0, library_size - position + 1)
-    raise GameRuleError("Validated library position is required")
+    return ZoneTransitionModel.library_index(library_size, position)
+
+
 JOURNAL_REASON_FIELD = "reason"
 PUBLIC_ZONES = frozenset(
     {"battlefield", "graveyard", EXILE_ZONE, "command", "stack"}
@@ -218,25 +213,13 @@ class ZoneMovePlan:
         return self.manifest_entry or self.cloak_entry
 
 
-def entry_putting_player(host: ZoneTransitionHost, card: CardInstance, destination: str, player: str | None) -> str | None:
-    if player is None or getattr(host.state, "battlefield_entry_player_version", None) is None:
-        return None
-    if (card.zone == "battlefield" or destination != "battlefield"
-            or type(player) is not str or player not in host.active_seats):
-        raise GameRuleError("Putting-player authority requires a battlefield entry and an active player")
-    return player
+def entry_putting_player(host, card, destination, player):
+    return ZoneTransitionModel.entry_player(host, card, destination, player)
 
-def batch_putting_players(host: ZoneTransitionHost, changes, putting_players):
-    if putting_players is None or getattr(host.state, "battlefield_entry_player_version", None) is None:
-        return {}
-    entering = {object_id for object_id, dest in changes if dest == "battlefield"}
-    if (not isinstance(putting_players, Mapping) or set(putting_players) - entering
-            or any(type(player) is not str for player in putting_players.values())):
-        raise GameRuleError("Putting players must be seats keyed by requested battlefield entries")
-    return {
-        object_id: entry_putting_player(host, host.state.cards[object_id], "battlefield", player)
-        for object_id, player in putting_players.items()
-    }
+
+def batch_putting_players(host, changes, putting_players):
+    return ZoneTransitionModel.batch_entry_players(host, changes, putting_players)
+
 
 def capture_simultaneous_departure(
     host: ZoneTransitionHost,
@@ -245,71 +228,25 @@ def capture_simultaneous_departure(
     source_snapshot: DepartureTriggerSnapshot,
     putting_player: str | None = None,
 ) -> tuple[CardInstance, ZoneDepartureSnapshot]:
-    from .attachments import attachment_target_ref
-    from .rules.permanent_event_state import current_zone_event_characteristics
-    from .conditional_exile_model import source_conditional_bindings
-    from .death_history_names import capture_departure_rules_names
-    from .creature_power_damage import with_occurrence_power_departure
-    from .rules.linked_death_token_copy import retains_death_copy_snapshot
-    from .token_creation_identity import token_copy_snapshot
-
-    retain_copiable = (card.zone == "battlefield" and not card.is_token
-                       and retains_death_copy_snapshot(host))
-    return (
-        card,
-        ZoneDepartureSnapshot(
-            origin=card.zone,
-            controller=card.controller,
-            logical_object_id=card.logical_object_id,
-            conditional_returns=source_conditional_bindings(card) if card.zone == 'battlefield' else (),
-            characteristics=capture_departure_rules_names(host, card, with_occurrence_power_departure(
-                host, card, copy.deepcopy(current_zone_event_characteristics(host, card)),
-            )),
-            counters=dict(card.counters),
-            attachments=tuple(
-                host.state.cards[attachment_id].ref
-                for attachment_id in card.attachments
-                if attachment_id in host.state.cards
-            ),
-            attached_to=attachment_target_ref(
-                host.state.cards,
-                host.state.players,
-                card,
-            ),
-            trigger_sources=source_snapshot,
-            putting_player=putting_player,
-            copy_snapshot=token_copy_snapshot(host, card) if retain_copiable else None,
-        ),
-    )
+    return ZoneTransitionModel.capture(host, card, source_snapshot, putting_player)
 
 
 def prepare_entry_replacement_for_move(host, card, destination, *, controller, entry_characteristics,
         tapped, entry_pay_life, transition_kind, replacement_selections, prepared_replacement, library_face_down_entry,
         cloaked=False, discard_effect_origin=None):
-    """Prepare one requested entry or redirect through its canonical move owner."""
-    from .semantic_runtime.zone_replacements import prepare_zone_change_replacement
+    return ZoneTransitionModel.prepare_replacement(host, card, destination, {
+        "controller": controller,
+        "entry_characteristics": entry_characteristics,
+        "tapped": tapped,
+        "entry_pay_life": entry_pay_life,
+        "transition_kind": transition_kind,
+        "replacement_selections": replacement_selections,
+        "prepared_replacement": prepared_replacement,
+        "library_face_down_entry": library_face_down_entry,
+        "cloaked": cloaked,
+        "discard_effect_origin": discard_effect_origin,
+    })
 
-    if library_face_down_entry:
-        from .manifest import prepare_manifest_entry_replacement
-        prepared_replacement = prepare_manifest_entry_replacement(host, card,
-            controller=controller or card.owner, characteristics=entry_characteristics,
-            selections=tuple(replacement_selections), cloaked=cloaked)
-        replacement_selections = ()
-    replacement = prepare_zone_change_replacement(
-        host,
-        card,
-        destination,
-        destination_controller=controller,
-        entry_characteristics=entry_characteristics,
-        requested_tapped=bool(tapped) if tapped is not None else False,
-        entry_pay_life=entry_pay_life,
-        transition_kind=transition_kind,
-        selections=tuple(replacement_selections),
-        prepared=prepared_replacement,
-        error_type=GameRuleError,
-        discard_effect_origin=discard_effect_origin,
-    )
-    return replacement
 
 __all__ = [
     "EXILE_ZONE",
@@ -325,24 +262,10 @@ __all__ = [
 
 
 def prepare_move_entry_characteristics(host, card, enter_face, library_face_down_entry, destination, *, cloaked, meld_entry, type_setting=None):
-    if meld_entry is not None:
-        from .meld_entry import meld_entry_characteristics
-
-        return meld_entry_characteristics(card, meld_entry, destination)
-    from .entry_results import prospective_zone_entry
-
-    return prospective_zone_entry(host, card, enter_face, library_face_down_entry,
-                                  destination == "battlefield", cloaked=cloaked, type_setting=type_setting)
+    return ZoneTransitionModel.entry_characteristics(
+        host, card, enter_face, library_face_down_entry, destination, cloaked, meld_entry, type_setting,
+    )
 
 
 def prepare_move_entry_life_payment(host, replacement):
-    if not replacement.entry_life_payment:
-        return None
-    if replacement.destination != "battlefield" or replacement.resolved_destination_controller is None:
-        raise GameRuleError("Entry life payments require a battlefield controller")
-    from .life_state import LifeStateError, prepare_life_payment
-
-    try:
-        return prepare_life_payment(host, replacement.resolved_destination_controller, replacement.entry_life_payment)
-    except LifeStateError as exc:
-        raise GameRuleError(str(exc)) from exc
+    return ZoneTransitionModel.entry_life(host, replacement)

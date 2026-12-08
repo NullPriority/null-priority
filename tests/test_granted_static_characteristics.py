@@ -45,6 +45,30 @@ def chosen_subtype_record():
 
 
 class GrantedStaticCharacteristicModelTests(unittest.TestCase):
+    def test_parent_scope_exclusion_cascades_and_preserves_unrelated_components(self):
+        from types import MappingProxyType
+
+        from quorune import static_component_scope
+        from quorune.static_component_scope import StaticComponentApplicabilitySpec, StaticComponentScopeSpec
+
+        names = [f"scope-{index:02d}" for index in range(16)]
+        minimum = StaticComponentApplicabilitySpec("source_numeric_designation_at_least", "class_level", 2)
+        fragments = [StaticComponentSpec(name) for name in [*names, "unrelated"]]
+        fragments.extend(StaticComponentScopeSpec(names[index], (names[index - 1],), (),
+                                                   minimum if index == len(names) - 1 else None)
+                         for index in range(1, len(names)))
+        expected = (names[-1], "unrelated")
+        with patch.object(static_component_scope, "_cascade_static_component_removals",
+                          wraps=static_component_scope._cascade_static_component_removals) as cascade:
+            self.assertEqual(expected, static_component_keys(fragments, source_designations={"class_level": 1}))
+            cascade.assert_called_once()
+        self.assertEqual(expected, static_component_keys(
+            fragments, source_designations=MappingProxyType({"class_level": 1}),
+        ))
+        self.assertEqual(tuple([*names, "unrelated"]), static_component_keys(
+            fragments, source_designations={"class_level": 2},
+        ))
+
     def test_marker_codec_preserves_legacy_and_requires_owning_effect_time(self):
         for old in (StaticComponentSpec('printed'), StaticComponentSpec('cost', 2, 'cast.cost.modify')):
             value = old.to_dict()

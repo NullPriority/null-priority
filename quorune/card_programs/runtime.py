@@ -1,11 +1,13 @@
 from __future__ import annotations
+from quorune.native_rules import native as _native, translated_wire as _generated_wire
+
 from ..entry_copy import copiable_oracle_id
 
 from dataclasses import dataclass, field, replace
 from typing import Any, TYPE_CHECKING, Callable, Mapping, Protocol, Sequence
 
 from ..attachments import attached_object_identity,current_attached_player_seat
-from ..ability_fragments import static_component_keys
+from ..ability_fragments import canonical_ability_fragments, static_component_keys, static_component_keys_from_canonical
 from ..characteristic_query_boundary_model import characteristic_query_boundary_version
 from ..entry_designations import LINKED_PLAYER_PROTECTION_HANDLER_ID
 from ..rules.linked_entry_opponent import bound_linked_entry_player
@@ -26,8 +28,8 @@ from ..as_unblocked import CONDITIONAL_AS_UNBLOCKED_HANDLER
 from ..continuous_effects import Layer
 from ..characteristic_fragments import CharacteristicQuantitySpec
 from ..drawing.restrictions import drawn_this_turn
-from ..object_query import ObjectQueryResult, object_matches_query
-from ..permanent_designations import permanent_numeric_designations
+from ..object_query import ObjectQueryResult, ObjectQuerySpec, object_matches_query
+from ..permanent_designations import current_class_level, permanent_numeric_designations
 from ..rules.player_speed_model import player_speed
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.context import SemanticNodeError
@@ -63,6 +65,10 @@ class ContinuousEffectCollectionMetrics:
     effects_produced: int = 0
 
     def to_dict(self) -> dict[str, int]:
+        if type(self) is ContinuousEffectCollectionMetrics:
+            native = _generated_wire("wire_continuous_effect_collection_metrics", self)
+            if native is not None:
+                return native
         return {
             "collection_calls": self.collection_calls,
             "battlefield_objects_inspected": self.battlefield_objects_inspected,
@@ -80,6 +86,7 @@ class _FixedPublicStateSnapshotResolver:
     public_object_cache: dict[str, ObjectQueryResult] = field(
         default_factory=dict
     )
+    controlled_power_cache: dict[tuple[str, ObjectQuerySpec], tuple[int, int] | None] = field(default_factory=dict)
     quantity_cache: dict[tuple[str, CharacteristicQuantitySpec], int] = field(
         default_factory=dict
     )
@@ -116,28 +123,37 @@ class _FixedPublicStateSnapshotResolver:
         return object_matches_query(row, condition.predicate)
 
     def _power_aggregate_result(self, source: Any, condition: FixedPublicStateConditionSpec) -> int | None:
-        from ..public_characteristic_aggregates import reduce_public_characteristic_values
+        from ..public_characteristic_aggregates import controlled_creature_power_totals
 
         if self.public_object_resolver is None:
             return None
         aggregate = condition.aggregate
-        values = []
-        for object_id in self.state.players[source.controller].zones["battlefield"]:
+        key = (source.controller, aggregate.query)
+        if key not in self.controlled_power_cache:
+            rows = self._controlled_battlefield(source.controller)
+            self.controlled_power_cache[key] = (
+                controlled_creature_power_totals(rows, aggregate.query) if rows is not None else None
+            )
+        totals = self.controlled_power_cache[key]
+        if totals is None:
+            return None
+        total, distinct = totals
+        value = total if aggregate.reduction == "sum" else distinct
+        return int(value >= condition.amount)
+
+    def _controlled_battlefield(self, controller: str) -> tuple[ObjectQueryResult, ...] | None:
+        rows = []
+        for object_id in self.state.players[controller].zones["battlefield"]:
             card = self.state.cards.get(object_id)
             if card is None:
                 return None
-            if card.zone != "battlefield" or card.phased_out or card.controller != source.controller:
+            if card.zone != "battlefield" or card.phased_out or card.controller != controller:
                 continue
             row = self._public_object(card)
             if row is None:
                 return None
-            if object_matches_query(row, aggregate.query):
-                values.append(row.effective_power)
-        try:
-            value = reduce_public_characteristic_values(values, aggregate.reduction)
-        except ValueError:
-            return None
-        return int(value >= condition.amount)
+            rows.append(row)
+        return tuple(rows)
 
     def _greatest_creature_power_result(
         self, source: Any, condition: FixedPublicStateConditionSpec,
@@ -155,7 +171,7 @@ class _FixedPublicStateSnapshotResolver:
                 return None
             rows.append(row)
         result = current_creature_power_control(
-            rows, source.controller,
+            tuple(rows), source.controller,
             require_all=condition.fact is FixedPublicStateFact.CONTROLS_EACH_GREATEST_POWER_CREATURE,
         )
         return int(result) if result is not None else None
@@ -676,34 +692,33 @@ def _applicable_static_programs(
     source: Any,
     semantic_keys: Sequence[str],
 ) -> tuple["SemanticProgram", ...]:
-    compatibility_programs = {
-        program.key: program
-        for program in semantics.runtime_handler_programs_for_oracle(
-            copiable_oracle_id(source),
-            active_zone="battlefield",
-            event="characteristics.evaluate",
-        )
-    }
-    programs = []
-    for semantic_key in sorted(
-        {value for value in semantic_keys if type(value) is str and value}
-    ):
-        candidate = semantics.get(semantic_key) or compatibility_programs.get(
-            semantic_key
-        )
-        if (
-            candidate is not None
-            and candidate.handlers
-            and candidate.active_zone == "battlefield"
-            and candidate.event == "characteristics.evaluate"
-            and candidate.ability_id.startswith("static:")
-        ):
-            programs.append(candidate)
-    return tuple(programs)
+    if type(semantic_keys) in (tuple, list) and not semantic_keys:
+        return ()
+    if _native is None:
+        raise RuntimeError("Build the native rules extension to select static programs")
+    return _native.select_applicable_static_programs(
+        semantics, source, semantic_keys, copiable_oracle_id,
+        bool(getattr(semantics, "runtime_handler_compatibility_enabled", True)),
+    )
+
+
+_NATIVE_ANNOTATED_STATIC_FRAGMENTS = getattr(_native, "read_battlefield_static_fragments", None)
+_STOCK_ANNOTATION_MAPPING = Mapping
+_STOCK_STATIC_SELECTION = _applicable_static_programs
+_STOCK_STATIC_SELECTION_CODE = _STOCK_STATIC_SELECTION.__code__
 
 
 def _annotated_static_component_keys(source: Any) -> tuple[str, ...]:
     annotations = getattr(source, "annotations", {}) or {}
+    if _NATIVE_ANNOTATED_STATIC_FRAGMENTS is not None and Mapping is _STOCK_ANNOTATION_MAPPING:
+        fragments = _NATIVE_ANNOTATED_STATIC_FRAGMENTS(annotations)
+        if fragments is not None:
+            select = _source_static_component_keys
+            if not fragments and select is _STOCK_SOURCE_STATIC_KEYS and select.__code__ is _STOCK_SOURCE_STATIC_KEYS_CODE:
+                current_class_level(source)
+                return ()
+            return select(source, fragments)
+
     copy_overrides = annotations.get("copy_overrides")
     characteristics = (
         copy_overrides
@@ -718,13 +733,54 @@ def _annotated_static_component_keys(source: Any) -> tuple[str, ...]:
         if isinstance(characteristics, Mapping)
         else ()
     )
-    return static_component_keys(
-        (
-            *raw,
-            *(annotations.get("granted_ability_fragments") or ()),
-        ),
-        source_designations=permanent_numeric_designations(source),
+    fragments = (*raw, *(annotations.get("granted_ability_fragments") or ()))
+    return _source_static_component_keys(source, fragments)
+
+
+def _source_static_component_keys(source: Any, fragments: Sequence[Any]) -> tuple[str, ...]:
+    if type(fragments) in (tuple, list) and not fragments:
+        current_class_level(source)
+        return ()
+    return static_component_keys(fragments, source_designations=permanent_numeric_designations(source))
+
+
+_STOCK_SOURCE_STATIC_KEYS = _source_static_component_keys
+_STOCK_SOURCE_STATIC_KEYS_CODE = _STOCK_SOURCE_STATIC_KEYS.__code__
+
+
+def _base_battlefield_static_programs(
+    semantics: "SemanticRegistry", source: Any, copied_source_fragments: Sequence[Any] | None,
+) -> tuple["SemanticProgram", ...]:
+    if copied_source_fragments is not None:
+        return _applicable_static_programs(
+            semantics, source, _source_static_component_keys(source, copied_source_fragments),
+        )
+
+    copy_overrides = (getattr(source, "annotations", {}) or {}).get("copy_overrides")
+    copied_components = isinstance(copy_overrides, Mapping) and "ability_fragments" in copy_overrides
+    printed = () if copied_components else semantics.runtime_handler_programs_for_oracle(
+        copiable_oracle_id(source), active_zone="battlefield", event="characteristics.evaluate",
     )
+    programs = None
+    if type(printed) not in (tuple, list) or printed:
+        from ..card_program_faces import room_program_face_is_active
+
+        programs = {
+            program.key: program for program in printed
+            if not program.provenance.get("granted_only") and room_program_face_is_active(source, program)
+        }
+    select = _applicable_static_programs
+    annotated_keys = _annotated_static_component_keys(source)
+    if (not programs and type(annotated_keys) is tuple and not annotated_keys
+            and select is _STOCK_STATIC_SELECTION and select.__code__ is _STOCK_STATIC_SELECTION_CODE):
+        return ()
+    annotated = select(semantics, source, annotated_keys)
+    if not programs and (not annotated or len(annotated) == 1 and type(annotated[0].key) is str):
+        return annotated
+    programs = programs or {}
+    for program in annotated:
+        programs[program.key] = program
+    return tuple(programs[key] for key in sorted(programs))
 
 
 def _cipher_encoded_object(state, source, descriptor):
@@ -762,11 +818,14 @@ def _continuous_programs_for_source(
             d.get('handler_id') in {'continuous.characteristics.graveyard-public-state.v1',
                 GRAVEYARD_QUERY_GRANT_HANDLER_ID,GRAVEYARD_CONDITIONAL_GRANT_HANDLER_ID} for d in p.handlers))
     if static_component_resolver is not None:
-        programs = {program.key: program for program in _applicable_static_programs(
-            semantics, source, static_component_resolver(source))}
+        effective = _applicable_static_programs(semantics, source, static_component_resolver(source))
+        programs = {program.key: program for program in effective} if effective else None
+        base = _base_battlefield_static_programs(semantics, source, copied_source_fragments)
+        if not base and not programs:
+            return ()
+        programs = programs or {}
         registry = default_continuous_effect_component_registry()
-        for program in _continuous_programs_for_source(semantics,source,None,
-                copied_source_fragments=copied_source_fragments):
+        for program in base:
             layer = min((registry.source_component_layer(descriptor) for descriptor in program.handlers),
                 default=Layer.ABILITY)
             if layer >= Layer.ABILITY:
@@ -787,41 +846,7 @@ def _continuous_programs_for_source(
             if program.key in early_static_component_resolver(source, layer):
                 programs[program.key] = program
         return tuple(programs[key] for key in sorted(programs))
-    if copied_source_fragments is not None:
-        return _applicable_static_programs(semantics,source,static_component_keys(copied_source_fragments,
-            source_designations=permanent_numeric_designations(source)))
-    copy_overrides = (getattr(source, "annotations", {}) or {}).get(
-        "copy_overrides"
-    )
-    copied_components = (
-        isinstance(copy_overrides, Mapping)
-        and "ability_fragments" in copy_overrides
-    )
-    from ..card_program_faces import room_program_face_is_active
-    programs = {
-        program.key: program
-        for program in (
-            ()
-            if copied_components
-            else semantics.runtime_handler_programs_for_oracle(
-                copiable_oracle_id(source),
-                active_zone="battlefield",
-                event="characteristics.evaluate",
-            )
-        )
-        if not program.provenance.get('granted_only') and room_program_face_is_active(source, program)
-    }
-    programs.update(
-        {
-            program.key: program
-            for program in _applicable_static_programs(
-                semantics,
-                source,
-                _annotated_static_component_keys(source),
-            )
-        }
-    )
-    return tuple(programs[key] for key in sorted(programs))
+    return _base_battlefield_static_programs(semantics, source, copied_source_fragments)
 
 
 def _component_public_state_snapshot(
@@ -832,8 +857,11 @@ def _component_public_state_snapshot(
     from ..semantic_runtime.attached_combat_strike import EQUIPPED_COMBAT_STRIKE_HANDLER
     from ..semantic_runtime.attached_commander_protection import COMMANDER_COMPLEMENT_PROTECTION_HANDLER
 
-    if (handler_id in {EQUIPPED_COMBAT_STRIKE_HANDLER, COMMANDER_COMPLEMENT_PROTECTION_HANDLER}
-            and maximum_layer is not None and maximum_layer < Layer.ABILITY):
+    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
+
+    if (handler_id in {
+            EQUIPPED_COMBAT_STRIKE_HANDLER, COMMANDER_COMPLEMENT_PROTECTION_HANDLER, CHOSEN_LAND_MANA_HANDLER,
+        } and maximum_layer is not None and maximum_layer < Layer.ABILITY):
         return True, None
     from ..semantic_runtime.quantified_anthems import QUANTIFIED_ANTHEM_HANDLER
     from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
@@ -915,6 +943,7 @@ def _descriptor_characteristic_quantity(source,descriptor,*,quantity_resolver,ma
 def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
     from ..semantic_runtime.fixed_characteristic_settings import CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID
     from ..semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER
+    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
 
     from ..semantic_runtime.attached_combat_strike import EQUIPPED_COMBAT_STRIKE_HANDLER, equipped_block_counterpart_facts
     from ..rules.equipped_planeswalker import EQUIPPED_PLANESWALKER_HANDLER, current_equipped_creature
@@ -933,7 +962,12 @@ def _descriptor_public_type_objects(source,descriptor,*,state,resolver):
             if identity is not None:
                 participants.update((card.object_id, identity.object_id))
         return tuple(resolver._public_object(state.cards[object_id]) for object_id in sorted(participants))
-    if descriptor.get('handler_id') not in {SHARED_TYPE_ANTHEM_HANDLER, SHARED_NAME_ANTHEM_HANDLER}:
+    if descriptor.get('handler_id') == CHOSEN_LAND_MANA_HANDLER:
+        from ..rules.resolved_land_name import DESIGNATION_FIELD
+
+        if DESIGNATION_FIELD not in source.annotations:
+            return ()
+    if descriptor.get('handler_id') not in {SHARED_TYPE_ANTHEM_HANDLER, SHARED_NAME_ANTHEM_HANDLER, CHOSEN_LAND_MANA_HANDLER}:
         return None
     if descriptor.get('relation')=='source_attached_to_object' and not getattr(source,'attached_to',None):
         return None
@@ -951,11 +985,12 @@ def _continuous_program_instances(semantics,source,programs,granted_resolver,cop
         if not (program.provenance.get('granted_only') and program.ability_id.startswith('static:granted:')
             and program.event == 'characteristics.evaluate')]
     copied=copied_instances if copied_instances is not None else copied_resolver(source) if copied_resolver is not None else ()
-    by_key={program.key:program for program in programs}
-    copied_keys={key for key,_timestamp in copied}
-    result=[entry for entry in result if entry[0].key not in copied_keys]
-    result.extend((by_key[key],timestamp,f'copy:{ordinal}') for ordinal,(key,timestamp) in enumerate(copied)
-        if key in by_key)
+    if type(copied) is not tuple or copied:
+        by_key = {program.key: program for program in programs}
+        copied_keys = {key for key, _timestamp in copied}
+        result = [entry for entry in result if entry[0].key not in copied_keys]
+        result.extend((by_key[key], timestamp, f'copy:{ordinal}') for ordinal, (key, timestamp) in enumerate(copied)
+            if key in by_key)
     for ordinal, (key, timestamp) in enumerate(granted_resolver(source) if granted_resolver is not None else ()):
         program = semantics.get(key)
         if (program is None or program.provenance.get('granted_only') is not True
@@ -973,6 +1008,8 @@ def _characteristic_occurrence_order(value):
 
 
 def _granted_characteristic_timestamp_order(effects, grant_order):
+    if not grant_order:
+        return tuple(effects)
     groups = {}
     for effect in effects:
         groups.setdefault((effect.source_id, effect.layer, effect.sublayer, effect.timestamp), []).append(effect)
@@ -1098,6 +1135,20 @@ def _continuous_component_source_context(
         descriptor.get("handler_id") == ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
         and isinstance(modifier, Mapping) and modifier.get("base_stats_from_quantity") is True
     )
+    from ..semantic_runtime.chosen_name_land_mana import HANDLER as CHOSEN_LAND_MANA_HANDLER
+    from ..rules.resolved_land_name import current_linked_land_names
+
+    land_names = (current_linked_land_names(source, program)
+                  if descriptor.get("handler_id") == CHOSEN_LAND_MANA_HANDLER else ())
+    source_designations = {
+        key: value for key, value in (getattr(source, "annotations", {}) or {}).items()
+        if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
+    }
+    if land_names:
+        source_designations["resolved_land_names"] = land_names
+    from ..semantic_runtime.experience_characteristics import experience_static_quantity
+
+    resolved_quantity = experience_static_quantity(state, source, descriptor, resolved_quantity)
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
         enchanted_player=current_attached_player_seat(source,state.players),
@@ -1114,11 +1165,7 @@ def _continuous_component_source_context(
         source_counters=FrozenMap(
             getattr(source, "counters", {}) or {}
         ),
-        source_designations=FrozenMap({
-            key: value
-            for key, value in (getattr(source, "annotations", {}) or {}).items()
-            if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
-        }),
+        source_designations=FrozenMap(source_designations),
         public_state=public_state,
         resolved_quantity=None if uses_signed_base_quantity else resolved_quantity,
         resolved_base_stat_quantity=resolved_quantity if uses_signed_base_quantity else None,
@@ -1167,11 +1214,9 @@ def collect_card_program_continuous_effects(
     from ..semantic_runtime.attached_commander_protection import COMMANDER_COMPLEMENT_PROTECTION_HANDLER
 
     registry = default_continuous_effect_component_registry()
-    registered_handler_ids = frozenset(
-        str(row["handler_id"]) for row in registry.inventory()
-    )
+    registered_handler_ids = registry.handler_ids
     if handler_ids is not None:
-        registered_handler_ids &= handler_ids
+        registered_handler_ids = registered_handler_ids & handler_ids
     if metrics is not None:
         metrics.collection_calls += 1
     effects: list[ContinuousEffect] = []
@@ -1212,9 +1257,14 @@ def collect_card_program_continuous_effects(
             )
             if metrics is not None:
                 metrics.card_program_lookups += 1
-            from ..composition_characteristics import copied_static_component_instances
-            copied_instances=(copied_static_component_instances(copied_fragments,static_component_keys(copied_fragments))
-                if copied_fragments is not None else None)
+            copied_instances = None
+            if copied_fragments is not None:
+                from ..composition_characteristics import copied_static_component_instances_from_canonical
+
+                canonical = canonical_ability_fragments(copied_fragments)
+                copied_instances = copied_static_component_instances_from_canonical(
+                    canonical, static_component_keys_from_canonical(canonical),
+                )
             for program, grant_timestamp, occurrence in _continuous_program_instances(
                     semantics,source,programs,granted_characteristic_resolver,copied_characteristic_resolver,copied_instances):
                 if not program_is_trusted(program):

@@ -35,6 +35,9 @@ def static_trigger_multiplier_handler(
     """Compile the closed represented CR 603.2d static wording families."""
 
     normalized = " ".join(str(text).strip().replace("’", "'").split())
+    from ..rules.enduring_story import story_multiplier_component
+    if story := story_multiplier_component(normalized):
+        return story
     if re.match(r"^(?:mardu|jeskai) [—-] ", normalized, re.I):
         return None
     if _PANHARMONICON_PATTERN.fullmatch(normalized):

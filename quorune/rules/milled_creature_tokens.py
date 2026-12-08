@@ -68,6 +68,9 @@ class MilledCreatureTokens:
 def uses_milled_creature_tokens(effect):
     from .committed_mill_cards import uses_committed_mill_result, uses_milled_mana_damage
     from .milled_permanent_recovery import uses_milled_permanent_recovery
+    from .sphinx_attack_mill_cast import FIELD as SPHINX_MILL_FIELD
+    if isinstance(effect, Mapping) and isinstance(effect.get('followup'), Mapping) and SPHINX_MILL_FIELD in effect['followup']:
+        return False
 
     return (
         isinstance(effect, Mapping) and effect.get("op") == "mill"

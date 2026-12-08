@@ -3,7 +3,9 @@ from .event_counter_reference import event_counter_recipient_context
 from .rules.block_trigger_multiplicity import block_trigger_already_collected
 from .rules.opposing_end_step_advantage import counted_public_trigger_coverage
 from .entry_copy import copiable_oracle_id
-from .characteristic_read_frames import characteristic_read_frame, release_characteristic_reads, characteristic_read_method
+from .characteristic_read_frames import (
+    characteristic_read_frame, characteristic_read_method, read_characteristic_field, release_characteristic_reads,
+)
 from .evoke import is_evoked_annotation
 from .state_trigger_model import STATE_TRIGGER_EVENT
 from .triggered_mana_model import SOURCE_MANA_TAP_EVENT, source_mana_tap_observer_mismatch
@@ -18,7 +20,7 @@ from .ability_fragments import (
     SpellCastKeywordTriggerKind,
     SpellCastKeywordTriggerSpec,
     canonical_ability_fragments,
-    granted_triggered_specs,
+    granted_triggered_specs_for_event,
     GrantedTriggeredAbilitySpec,
     GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION,
     GRANTED_TRIGGER_PROVIDER_VERSION,
@@ -86,7 +88,9 @@ from .spell_history_transform import (
     spell_history_transform_condition_holds,
 )
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
-from .trigger_processing import enqueue_trigger_batch, trigger_occurrence_observations
+from .trigger_processing import (
+    _shared_blitz_trigger_item, _shared_evoke_trigger_item, enqueue_trigger_batch, trigger_occurrence_observations,
+)
 from .trigger_participation import (
     StaticTriggerParticipation,
     TriggerMultiplierPredicate,
@@ -277,9 +281,9 @@ def _semantic_condition_actual(
                 or list(names) != sorted(set(names))):
             raise GameRuleError("Counter-qualified zone event requires sealed counter facts")
         return names
-    from .rules.trigger_source_information import damage_history_condition_value
-    if (damage_history := damage_history_condition_value(host, field, source=source, context=context)) is not None:
-        return damage_history
+    from .rules.trigger_source_information import trigger_public_predicate_value
+    if (public_predicate := trigger_public_predicate_value(host, field, source=source, context=context)) is not None:
+        return public_predicate
     if field == FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD:
         return public_state_intervening_actual(
             host,
@@ -339,6 +343,13 @@ def _semantic_condition_actual(
             )
         except SpellHistoryTransformError as exc:
             raise GameRuleError(str(exc)) from exc
+    from .rules.combat_enchantment_copy import CONDITION as COMBAT_COPY_CONDITION, condition_actual as combat_copy_condition
+    if field == COMBAT_COPY_CONDITION:
+        return combat_copy_condition(host, condition, source, context)
+    from .rules.graveyard_entry_counters import CONDITION as GRAVEYARD_ENTRY_COUNTER_CONDITION, condition_actual as graveyard_entry_counter_actual
+
+    if field == GRAVEYARD_ENTRY_COUNTER_CONDITION:
+        return graveyard_entry_counter_actual(condition, context, source)
     if field.startswith("source_annotation."):
         from .rules.chosen_type_events import CHOSEN_TYPE_FIELD,chosen_type_event_value
         if field==CHOSEN_TYPE_FIELD:
@@ -567,14 +578,20 @@ def semantic_intervening_condition_matches(
     )
 
 
+_UNDECODED_SUBSCRIPTIONS = object()
+
+
 def _selected_event_subscription(
     program: SemanticProgram,
     event: str,
+    *,
+    decoded=_UNDECODED_SUBSCRIPTIONS,
 ) -> tuple[bool, bool, Mapping[str, Any] | None]:
     """Return match, self-event, and condition for one occurrence."""
 
-    subscriptions = FixedEventSubscriptionSet.from_condition(
-        program.event_condition
+    subscriptions = (
+        FixedEventSubscriptionSet.from_condition(program.event_condition)
+        if decoded is _UNDECODED_SUBSCRIPTIONS else decoded
     )
     if subscriptions is None:
         self_event = program.event.endswith(".self")
@@ -624,10 +641,11 @@ def semantic_event_matches(
         return False
     from .rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     if event == GRAVEYARD_DEPARTURE_LOOKBACK_EVENT and context.get("to") == "stack":
-        from .rules.grouped_graveyard_departure import COVERAGE
+        from .rules.grouped_graveyard_departure import COVERAGE, DEPARTURE_DRAW_COVERAGE
         from .rules.modal_selection import uses_distinct_turn_graveyard_modes
 
-        if COVERAGE not in program.coverage and not uses_distinct_turn_graveyard_modes(program.target_schema):
+        if (not {COVERAGE, DEPARTURE_DRAW_COVERAGE}.intersection(program.coverage)
+                and not uses_distinct_turn_graveyard_modes(program.target_schema)):
             return False
     if self_event and str(context.get("card") or "") != source.ref:
         return False
@@ -704,7 +722,7 @@ def trigger_multiplier_participations(
         if permanent.controller != controller or permanent.phased_out:
             continue
         fragments = canonical_ability_fragments(
-            host._effective_card_data(permanent).get("ability_fragments", ())
+            read_characteristic_field(host, permanent, "ability_fragments", ())
         )
         for spec in fragments:
             if not isinstance(spec, TriggerMultiplierSpec):
@@ -750,7 +768,7 @@ def applicable_trigger_multipliers(
         str(value).casefold() for value in context.get("types", [])
     }
     source_types, source_subtypes, _ = host._type_parts(
-        str(host._effective_card_data(source).get("type_line") or "")
+        str(read_characteristic_field(host, source, "type_line") or "")
     )
     result: list[StaticTriggerParticipation] = []
     for participation in trigger_multiplier_participations(
@@ -840,6 +858,11 @@ def _event_programs_for_source(
 ) -> tuple[str, Mapping[str, Any], list[tuple[SemanticProgram, GrantedTriggeredAbilitySpec | None]]]:
     """Collect printed and individually bound granted abilities from one current source."""
 
+    if event == STATE_TRIGGER_EVENT and source_zones is None and source_characteristics is None:
+        from .native_observer_interest import can_skip_state_observer
+
+        if can_skip_state_observer(host, source):
+            return source.zone, {}, []
     active_zone = source_zones.get(source.object_id, source.zone) if source_zones is not None else source.zone
     characteristics = (
         source_characteristics.get(source.object_id)
@@ -872,13 +895,9 @@ def _event_programs_for_source(
     if current_shared_type_doors(source) is not None:
         programs = [program for program in programs if room_program_face_is_active(source, program)]
     discovered = [(program, None) for program in programs]
-    for granted in granted_triggered_specs(
-        canonical_ability_fragments(
-            characteristics.get("ability_fragments", ())
-        )
+    for granted in granted_triggered_specs_for_event(
+        canonical_ability_fragments(characteristics.get("ability_fragments", ())), event,
     ):
-        if granted.event.removesuffix(".self") != event:
-            continue
         if granted.cipher_card_ref is not None:
             from .rules.cipher import cipher_granted_program
             program = cipher_granted_program(host, source, granted)
@@ -907,6 +926,10 @@ def _event_programs_for_source(
                 raise GameRuleError("A limited grant requires its bound provider and original once-per-turn program")
         discovered.append((program, granted))
     return active_zone, characteristics, discovered
+
+
+_STANDARD_TRIGGER_SOURCE_READ = _event_programs_for_source
+_STANDARD_TRIGGER_SOURCE_CODE = _STANDARD_TRIGGER_SOURCE_READ.__code__
 
 
 def _semantic_trigger_context(
@@ -966,8 +989,13 @@ def _semantic_trigger_context(
     from .rules.departure_counter_copy import DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
     from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
+    from .rules.amass_capability_shapes import CAST_AMASS_CAPABILITY
+    from .rules.cast_spell_color_counters import CAPABILITY as CAST_COLOR_COUNTER_CAPABILITY
 
-    if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+    from .rules.legendary_hand_reveal import CAPABILITY as LEGENDARY_HAND_REVEAL
+
+    if {TREASURE_PAID_CAST_CAPABILITY, CAST_AMASS_CAPABILITY, CAST_COLOR_COUNTER_CAPABILITY,
+        LEGENDARY_HAND_REVEAL}.intersection(program.capability_dependencies):
         stack_context["event_context"] = copy.deepcopy(dict(context))
 
     if DEPARTURE_COUNTER_TRANSFER_COVERAGE not in program.coverage:
@@ -993,10 +1021,15 @@ def _semantic_trigger_context(
     stack_context.update(grouped_graveyard_copy_reference_context(host, program, source, context))
     stack_context.update(printed_backup_source_context(source,program))
     from .rules.trigger_limits import event_source_incarnation_context, event_source_usage_context
+    from .rules.sphinx_attack_mill_cast import capture_count as capture_sphinx_attack_count
+    stack_context.update(capture_sphinx_attack_count(host,source,program,event,context))
+    from .rules.first_cast_reveal import capture as capture_first_cast_reveal
+
+    stack_context.update(capture_first_cast_reveal(program, event, context, source.controller))
     stack_context.update(event_source_usage_context(source,program,host.state.turn_sequence))
     stack_context.update(event_source_incarnation_context(source, program))
     from .connive import connive_trigger_departure_context
-    stack_context.update(connive_trigger_departure_context(host, source, program))
+    stack_context.update(connive_trigger_departure_context(host, source, program, characteristics=source_characteristics))
     if "identity_pinned_graft_counter_movement" in program.coverage:
         recipient = next((card for card in host.state.cards.values()
                           if card.ref == context.get("card")), None)
@@ -1009,6 +1042,9 @@ def _semantic_trigger_context(
         stack_context['intervening_condition_controller'] = source.controller
     from .rules.aggregated_arrival_counters import capture_trigger_aggregation_context
     capture_trigger_aggregation_context(stack_context, program, source, event, context)
+    from .rules.opposing_token_copy import capture_opposing_token_copy_context
+
+    stack_context.update(capture_opposing_token_copy_context(host, program, source, event, context))
     if any(
         effect.get("op") == "choose_myriad_token_destinations"
         for effect in program.effects
@@ -1089,100 +1125,6 @@ def trigger_multiplier_copies(
         }
         copies.append(copied)
     return copies
-
-
-def _shared_evoke_trigger_item(
-    host: TriggerDiscoveryHost,
-    source: CardInstance,
-    event: str,
-    context: Mapping[str, Any],
-    *, characteristics: Mapping[str, Any],
-) -> StackItem | None:
-    """Materialize Evoke's universal sacrifice trigger from its cast marker."""
-
-    if (
-        event != "permanent.enter"
-        or str(context.get("card") or "") != source.ref
-        or source.zone != "battlefield"
-        or not is_evoked_annotation(source.annotations.get("evoked"))
-    ):
-        return None
-    evoked = source.annotations.pop("evoked", None)
-    if isinstance(evoked, Mapping) and "evoke" not in normalized_characteristic_keywords(characteristics):
-        return None
-    ref = host._next_ref("S")
-    return StackItem(
-        stack_id=host._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind="triggered_ability",
-        controller=source.controller,
-        label=f"{source.printed_name} evoke sacrifice",
-        source_object_id=source.object_id,
-        semantic_key="builtin:sacrifice-source",
-        visibility=list(host.seats),
-        context={
-            "event": event,
-            "event_context": copy.deepcopy(dict(context)),
-            "source_logical_object_id": source.logical_object_id,
-            "evoke": True,
-            **({"evoke_source_identity_version": 2} if isinstance(evoked, Mapping) else {}),
-        },
-    )
-
-
-def _shared_blitz_trigger_item(
-    host: TriggerDiscoveryHost,
-    source: CardInstance,
-    event: str,
-    context: Mapping[str, Any],
-    *,
-    characteristics: Mapping[str, Any],
-) -> StackItem | None:
-    """Materialize Blitz's incarnation-pinned graveyard trigger from LKI."""
-
-    marker = source.annotations.get("fixed_blitz_designation")
-    schema_version = (
-        marker.get("schema_version", 1)
-        if isinstance(marker, Mapping)
-        else None
-    )
-    legacy = schema_version == 1
-    if (
-        event != ("creature.dies" if legacy else "permanent.graveyard")
-        or str(context.get("card") or "") != source.ref
-        or not isinstance(marker, Mapping)
-        or marker.get("logical_object_id") != source.logical_object_id
-        or type(marker.get("controller")) is not str
-    ):
-        return None
-    if not legacy:
-        from .rules.casting.blitz import blitz_draw_ability_is_current
-
-        ability_key = marker.get("ability_semantic_key")
-        if not blitz_draw_ability_is_current(host, source, schema_version, ability_key, characteristics):
-            return None
-    controller = str(context.get("previous_controller") or source.controller)
-    if controller not in host.active_seats:
-        return None
-    ref = host._next_ref("S")
-    return StackItem(
-        stack_id=host._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind="triggered_ability",
-        controller=controller,
-        label=f"{source.printed_name} Blitz draw",
-        source_object_id=source.object_id,
-        visibility=list(host.seats),
-        context={
-            "event": event,
-            "event_context": copy.deepcopy(dict(context)),
-            "source_logical_object_id": source.logical_object_id,
-            "dynamic_effects": [
-                {"op": "draw", "player": controller, "count": 1}
-            ],
-            "blitz": True,
-        },
-    )
 
 
 def _ordered_event_sources(host, sources, source_zones=None):
@@ -1275,10 +1217,19 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     from .target_source import BOUND_TARGETING_SOURCE_VERSION, capture_targeting_source, TARGETING_SOURCE_CONTEXT
     try:
         cast_x = capture_cast_x_half_life_draw_amount(host, source, program, event, context)
+        from .rules.cast_x_reveal_creatures import capture as capture_cast_x_reveal
+        if cast_x is None:
+            cast_x = capture_cast_x_reveal(host, source, program, event, context)
         stack_context.update(creature_role_trigger_context(program.target_schema, host, source))
         stack_context.update(opponent_graveyard_trigger_context(program.target_schema,
             controller=_trigger_controller(program, source, event, context), seats=host.active_seats))
         stack_context.update(bind_departure_artifact_return_target(program, context))
+        from .rules.death_toughness_return import bind_death_toughness_target
+
+        stack_context.update(bind_death_toughness_target(program, context))
+        from .rules.owned_subtype_turn_death import capture_death_power_context
+
+        stack_context.update(capture_death_power_context(host, program, event, context))
         stack_context.update(bind_relative_mana_value_trigger_schema(
             host, source, program.target_schema,
             death_context=context if event == "creature.dies" else None,
@@ -1451,23 +1402,35 @@ def _no_registered_observers(host, event, sources) -> bool:
     # The shared Evoke, Blitz, Prowess, and synthetic Cipher events are
     # outside this set. Outside a pinned batch, use normal discovery.
     from .characteristic_read_frames import read_pinned_trigger_events
+    from .native_observer_interest import registered_trigger_events
 
-    events = read_pinned_trigger_events(host.semantics, _registered_trigger_events)
+    events = read_pinned_trigger_events(host.semantics, registered_trigger_events)
     return events is not None and event not in events
 
 
-def _registered_trigger_events(registry):
-    events = set()
-    try:
-        for program in registry.programs():
-            subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
-            if subscriptions is None:
-                events.add(program.event.removesuffix(".self"))
-            else:
-                events.update(sub.event.removesuffix(".self") for sub in subscriptions.subscriptions)
-    except (AttributeError, TypeError, ValueError, KeyError):
-        return None
-    return frozenset(events)
+def _event_source_reader(host, event, discovery_context, *, source_zones, source_characteristics):
+    from .zone_trigger_processing import plain_hand_card_has_no_trigger_program
+
+    skip_live_tap_observer = None
+    if event in {"permanent.tap", "permanent.untap"} and source_zones is None and source_characteristics is None:
+        from .native_observer_interest import can_skip_live_tap_observer
+
+        skip_live_tap_observer = can_skip_live_tap_observer
+
+    def read_programs(source):
+        if source_characteristics is None and source_zones is None and (
+            (event != "intrinsic_ability" and plain_hand_card_has_no_trigger_program(host, source))
+            or _unrelated_copied_token_enter_observer(host, source, event, discovery_context)
+            or (skip_live_tap_observer is not None
+                and _event_programs_for_source is _STANDARD_TRIGGER_SOURCE_READ
+                and _event_programs_for_source.__code__ is _STANDARD_TRIGGER_SOURCE_CODE
+                and skip_live_tap_observer(host, source, event))
+        ):
+            return source.zone, {}, []
+        return _event_programs_for_source(
+            host,source,event,source_zones=source_zones,source_characteristics=source_characteristics)
+
+    return read_programs
 
 
 def dispatch_semantic_event(
@@ -1494,21 +1457,12 @@ def dispatch_semantic_event(
     elif event == TARGET_ANNOUNCEMENT_EVENT:
         discovery_context = {**context, "subtypes": target_announcement_subtypes or ()}
     triggered: list[StackItem] = []
-    from .zone_trigger_processing import plain_hand_card_has_no_trigger_program
-
     participation_sources = _ordered_event_sources(host, sources, source_zones)
     if _no_registered_observers(host, event, participation_sources):
         return []
-
-    def read_programs(source):
-        if source_characteristics is None and source_zones is None and (
-            (event != "intrinsic_ability" and plain_hand_card_has_no_trigger_program(host, source))
-            or _unrelated_copied_token_enter_observer(host, source, event, discovery_context)
-        ):
-            return source.zone, {}, []
-        return _event_programs_for_source(
-            host,source,event,source_zones=source_zones,source_characteristics=source_characteristics)
-
+    read_programs = _event_source_reader(
+        host, event, discovery_context, source_zones=source_zones, source_characteristics=source_characteristics,
+    )
     interest_context = discovery_context if event == SOURCE_MANA_TAP_EVENT and source_characteristics is None and source_zones is None else None
     from .rules.trigger_participation_runtime import bind_trigger_observer_prevention
     prevents = bind_trigger_observer_prevention(host, event, context, participation_sources, source_characteristics)
@@ -1599,6 +1553,12 @@ def dispatch_semantic_event(
                     source=source,
                 )
                 return [item.ref for item in triggered]
+            from .rules.opposing_token_copy import coalesce_opposing_token_copy_before_usage
+
+            if coalesce_opposing_token_copy_before_usage(
+                host, program, source, event, occurrence_context, (*(trigger_batch or ()), *triggered),
+            ):
+                continue
             usage = None
             if program.trigger_limit is not None:
                 from .rules.trigger_limits import trigger_usage_plan

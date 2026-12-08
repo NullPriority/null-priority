@@ -114,7 +114,7 @@ class ChosenSelfSubtypeAdditionTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_unrepresented_sibling_and_unlinked_or_duplicate_choices_still_fail_closed(self):
         mimic = self.db.lookup(MIMIC, fuzzy=False)
-        with patch("quorune.compiler.external_entry_counters._chosen_subtype_external_counter_handler",
+        with patch("quorune.compiler.external_entry_counters.native_external_entry_amount_text",
                    return_value=None):
             admitted, _ = register_card(self.db, self.registry, MIMIC)
             self.assertFalse(admitted["strict_capability_ready"])

@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
+from quorune.native_rules import translated_wire as _generated_wire
+
 from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
 from .landwalk_vocabulary import BASIC_LAND_TYPES
 from .replacement.immutable import immutable_fingerprint
@@ -97,6 +99,10 @@ class TurnLandManaTriggerSpec:
             raise ValueError("Turn mana trigger requires a basic land subtype and one fixed colored mana")
 
     def to_dict(self):
+        if type(self) is TurnLandManaTriggerSpec:
+            native = _generated_wire("wire_turn_land_mana_trigger_spec", self)
+            if native is not None:
+                return native
         return {"land_subtype": self.land_subtype, "symbol": self.symbol}
 
     @classmethod

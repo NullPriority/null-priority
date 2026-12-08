@@ -132,7 +132,7 @@ def resolving_land_play_options(host, actor, card, *, origin, hideaway=False, su
     from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
 
     owner = actor if supplier is None else supplier
-    if (origin not in {"library", "exile"} or supplier is not None and origin != "exile"
+    if (origin not in {"library", "exile", "graveyard"} or supplier is not None and origin != "exile"
             or actor not in host.active_seats or host.state.active_player != actor
             or not land_play_permission_options(host, actor) or card.zone != origin
             or not card.is_card_object or not hideaway and (card.owner != owner or card.face_down)):
@@ -151,13 +151,18 @@ def resolving_land_play_options(host, actor, card, *, origin, hideaway=False, su
 
         if 0 < life <= available_life_for_payment(host, actor):
             result.append({**option, "label": f"{option['label']} and pay {life} life", "pay_life": True})
-    prefix = "fixed-top-land:" if origin == "exile" else "revealed-library-land:"
+    prefix = {"exile": "fixed-top-land:", "library": "revealed-library-land:", "graveyard": "graveyard-target-land:"}[origin]
     return tuple({**option, "id": prefix + discover_options_fingerprint((option,))} for option in result)
 
 
 def resolving_land_play_response(host, actor, intent):
     if isinstance(intent, ResolvingExileLandPlayIntent):
         return resolving_exile_land_play_response(host, actor, intent)
+    from ..targeted_graveyard_cast_model import GraveyardCastIntent
+    if isinstance(intent, GraveyardCastIntent):
+        from ..semantic_choices.targeted_graveyard_cast import resolving_subtype_land_response
+
+        return resolving_subtype_land_response(host, actor, intent)
     from .shared_type_library_play import resolving_shared_type_land_response
     return resolving_shared_type_land_response(host, actor, intent)
 

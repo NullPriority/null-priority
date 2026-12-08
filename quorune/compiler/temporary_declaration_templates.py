@@ -266,6 +266,8 @@ def temporary_declaration_restriction_effect_template(
         normalized, card_name=card_name, allow_source=allow_source,
     ):
         return fixed_blocker
+    from .power_limited_blockers import template as power_limited_blockers_template
+    if power_limited := power_limited_blockers_template(normalized):return power_limited
     group = _group_declaration_template(normalized)
     if group is not None:
         return group

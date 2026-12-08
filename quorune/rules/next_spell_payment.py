@@ -212,6 +212,9 @@ def expire_temporary_cast_ability_grants(stats):
     from .owned_graveyard_turn_play import STATS_FIELD as GRAVEYARD_TURN_PLAY_FIELD
 
     stats.pop(GRAVEYARD_TURN_PLAY_FIELD, None)
+    from .legendary_graveyard_turn_play import FIELD as LEGENDARY_GRAVEYARD_TURN_PLAY_FIELD
+
+    stats.pop(LEGENDARY_GRAVEYARD_TURN_PLAY_FIELD, None)
     from ..temporary_graveyard_flashback import STATS_FIELD as TEMPORARY_FLASHBACK_STATS_FIELD
 
     stats.pop(TEMPORARY_FLASHBACK_STATS_FIELD, None)

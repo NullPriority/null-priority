@@ -7,6 +7,8 @@ from ..stack_spell_copy_model import FixedStackSpellCopySpec, PermanentSpellCopy
 
 
 def fixed_stack_spell_copy_template(text):
+    from ..rules.bounded_stack_copy import template as bounded_stack_copy_template
+    if bounded := bounded_stack_copy_template(text):return bounded
     if re.fullmatch(
         r"Copy target creature spell you control, except it isn't legendary if the spell is legendary\."
         r"(?: \(A copy of a creature spell becomes a token\.\))?", text.strip(), re.I,

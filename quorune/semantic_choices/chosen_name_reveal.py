@@ -33,6 +33,12 @@ def _validate_stage(effect, actor):
 
 
 def materialize_resolving_library_names(host, item, actor, effect):
+    from ..rules.ultimatum_search import OPERATION as ULTIMATUM_SEARCH,require_item as require_ultimatum_item
+    if effect.get('op')==ULTIMATUM_SEARCH and effect.get('stage') in (None,'search'):
+        require_ultimatum_item(host,actor,item.ref if item is not None else '')
+        from ..rules.library_search_rules import library_search_object_ids
+        return {host.state.cards[oid].ref:library_card_rules_names(host.card_record(host.state.cards[oid]))
+                for oid in library_search_object_ids(host,actor,'library')}
     if (effect.get("op"), effect.get("schema_version"), effect.get("_stage")) != (
         REVEAL_UNTIL_OPERATION, CHOSEN_NAME_REVEAL_VERSION, "reveal",
     ):

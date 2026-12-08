@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 from uuid import uuid4
 
 from .card_overrides.shortcuts import find_ballista_roles, match_ballista_roles
-from .characteristic_read_frames import pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads, pinned_oracle_program_reads
 from .loop_blink_outcome import BLINK_CYCLE_EVENTS, public_blink_cycle_outcome, untap_return_trigger_boundary
 from .loop_deferred_damage import DeferredDamage, deferred_damage_outcome, deferred_damage_steps
 from .loop_entry_ping import EntryPing, observed_entry_ping
@@ -1356,13 +1356,18 @@ def _replay_observed_priority_cycle(
     batch_pass_rounds: bool = False,
     batch_announcements: bool = True,
     turn_advance: int = 0,
+    _outer_boundary: _RollbackBoundary | None = None,
 ) -> _ObservedReplay | None:
-    """Apply one demonstrated cycle through fresh native offers or restore its boundary."""
+    """Apply one demonstrated cycle through fresh native offers.
+
+    An outer projection owner may lend its untouched starting boundary for the
+    first witness. Only that owner can restore the borrowed checkpoint.
+    """
     if not steps or not consented.issuperset(session.state.active_seats()) or any(
         step.seat not in consented for step in steps
     ):
         return None
-    rollback = _RollbackBoundary.capture(session)
+    rollback = _RollbackBoundary.capture(session) if _outer_boundary is None else _outer_boundary
     before = rollback.state
     dynamic_specimen = None
     if token_spell_copy is not None and token_spell_copy.specimen is None:
@@ -1586,7 +1591,7 @@ def _replay_observed_priority_cycle(
         )
         return _ObservedReplay(rollback, narrowed_boundary) if accepted else changed()
     finally:
-        if not accepted:
+        if not accepted and _outer_boundary is None:
             rollback.restore(session)
 
 
@@ -3249,7 +3254,7 @@ class LoopShortcut:
             if count - proposal.completed_repeats >= 3:
                 compact(session, proposal, holds)
             if proposal.completed_repeats < count:
-                with pinned_oracle_program_reads(session.engine.semantics), deck_component_binding_snapshot():
+                with pinned_engine_program_reads(session.engine), deck_component_binding_snapshot():
                     self._execute_observed_prefix(session, proposal, holds, count, pattern,
                                                  frozenset((*proposal.opponents, pattern.proposer)), verify)
             if proposal.reason or session.state.game_over:
@@ -3403,7 +3408,7 @@ class LoopShortcut:
         pattern = proposal.pattern
         assert isinstance(pattern, _LinkedSpellCycle)
         consented = frozenset((*proposal.opponents, pattern.proposer))
-        with pinned_oracle_program_reads(session.engine.semantics), deck_component_binding_snapshot():
+        with pinned_engine_program_reads(session.engine), deck_component_binding_snapshot():
             for index in range(proposal.completed_repeats, count):
                 if not replay_linked_spell_cycle(session, pattern.plan, consented=consented,
                                                   before_hash=session.commands[-1]["after_state_hash"] if index else None):
@@ -3417,7 +3422,7 @@ class LoopShortcut:
         assert isinstance(pattern, _SacrificeTokenCycle)
         consented = frozenset((*proposal.opponents, pattern.proposer))
         witness = current_sacrifice_token_witness(session, pattern.witness)
-        with pinned_oracle_program_reads(session.engine.semantics), deck_component_binding_snapshot():
+        with pinned_engine_program_reads(session.engine), deck_component_binding_snapshot():
             for index in range(proposal.completed_repeats, count):
                 if witness is not None:
                     witness = replay_sacrifice_token_repeat(

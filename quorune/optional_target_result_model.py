@@ -1,6 +1,8 @@
 """Explicit dependency on the one optionally announced original target."""
 from collections.abc import Mapping
 from dataclasses import dataclass
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 OPTIONAL_TARGET_RESULT_FIELD = "optional_target_result"
 OPTIONAL_TARGET_RESULT_CAPABILITY = "resolution.effect_program.optional_target_result"
@@ -25,6 +27,10 @@ class OptionalTargetResultSpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is OptionalTargetResultSpec:
+            native = _generated_decode("decode_optional_target_result_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value,Mapping) or set(value) != {"schema_version","index"}:
             raise ValueError("Optional target dependency fields are closed")
         return cls(**dict(value))

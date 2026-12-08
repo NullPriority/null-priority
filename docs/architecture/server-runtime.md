@@ -311,6 +311,24 @@ and reads its current speed together. A single match-level
 watcher collects the public activity stream for the next bot decision
 while the game waits for a person.
 
+## Game performance
+
+The game actor measures mailbox wait and scoped server work for commands,
+projections, scheduled work, and loop shortcuts. A shared sampler inspects
+only synchronous profiled work. It retains repository code labels and counts
+and keeps no frame locals or game inputs. Idle workers do not poll. Fast
+background projections and polls are omitted to limit capture volume.
+Measured phases and their named child calls store elapsed time and thread CPU.
+The difference includes time waiting or spent on other threads. It does not
+identify the cause of a wait. Phases include work inside native calls.
+The Python sampler can attribute stacks where the interpreter makes them available.
+
+The diagnostics writer batches bounded samples into a separate SQLite
+database in the durable store. The actor publishes a sample without waiting
+for the writer. An unavailable diagnostics store leaves gameplay and replay
+independent. The browser reads the retained samples through a dedicated
+global permission.
+
 ## Profiles and rooms
 
 A protected site-specific Discord application can accept the browser
@@ -368,8 +386,9 @@ and record authority.
 
 With the signed-in Codex artwork provider and local Windows text
 verification enabled, the deck editor can queue a portrait for an
-existing card face. The generated candidate passes the 5:7 and text
-checks before review. Approval confirms the visible mana symbols,
+existing card face. The candidate must pass the portrait shape check.
+An OCR mismatch sets a warning that the owner can acknowledge after manually
+checking the printed text. Approval confirms the visible mana symbols,
 alternate title, and exact candidate digest. The visible design uses
 the deck's existing Oracle identity and returns through its ordinary
 artwork revision selection.

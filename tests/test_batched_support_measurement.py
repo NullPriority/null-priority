@@ -55,9 +55,13 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
             )
             for key in ("candidate_ids", "family_ids", "capability_ids"):
                 self.assertEqual(declaration[key], outcome[key])
-            self.assertGreaterEqual(
-                outcome["actual_complete_card_gain"], policy["coverage_family"]["minimum_pr_complete_card_gain"],
-            )
+            # Completed receipts report actual gains, including smaller deliveries.
+            base, head = outcome["base_receipt"], outcome["head_receipt"]
+            self.assertEqual(declaration["compiler_version"], head["compiler_version"])
+            self.assertEqual(head["trusted_programs"] - base["trusted_programs"],
+                             outcome["actual_complete_card_gain"])
+            self.assertEqual(head["capability_closed_programs"] - base["capability_closed_programs"],
+                             outcome["actual_capability_closed_card_gain"])
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()

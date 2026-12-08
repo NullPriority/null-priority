@@ -91,7 +91,7 @@ from .permanent_transform import trusted_daybound_entry_face
 from .zone_transition_model import (
     library_insertion_index, replacement_library_position,
     batch_putting_players, capture_simultaneous_departure, entry_putting_player,
-    filter_prohibited_sacrifice_transitions, sacrifice_transition_is_prohibited, validate_simultaneous_controllers,
+    filter_prohibited_zone_transitions, zone_transition_is_prohibited, validate_simultaneous_controllers,
     prepare_entry_replacement_for_move, prepare_move_entry_characteristics, prepare_move_entry_life_payment,
     EXILE_ZONE,
     JOURNAL_REASON_FIELD,
@@ -390,16 +390,12 @@ class ZoneTransitionOwner:
         _counter_results: list[Any] | None = None,
         _journal_discard_origin: DiscardEffectOrigin | None = None,
         _journal_discard_reveals=(),
+        triggered_movement_cause=None,
     ) -> CardInstance:
         if type(defer_control_sync) is not bool:
             raise GameRuleError("Zone-move control synchronization policy must be boolean")
-        card = validate_zone_transition_request(
-            self.state.cards,
-            object_id,
-            destination,
-            transition_kind,
-        )
-        if sacrifice_transition_is_prohibited(self.state, card, transition_kind):
+        card = validate_zone_transition_request(self.state.cards, object_id, destination, transition_kind)
+        if zone_transition_is_prohibited(self.host, card, destination, transition_kind, triggered_movement_cause):
             return card
         validate_library_face_down_exile_move(
             card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
@@ -814,6 +810,7 @@ class ZoneTransitionOwner:
                                   faction=plan.prepared_replacement.entry_chosen_faction,
                                   basic_land_type=plan.prepared_replacement.entry_chosen_basic_land_type,
                                   jeskai_temur_faction=plan.prepared_replacement.entry_chosen_jeskai_temur_faction,
+                                  temur_sultai_faction=plan.prepared_replacement.entry_chosen_temur_sultai_faction,
                                   number=plan.prepared_replacement.entry_chosen_number)
         commit_aura_zone_move(
             self.host,
@@ -1123,6 +1120,7 @@ class ZoneTransitionOwner:
         effect_entry_counters: Mapping[str, Sequence[EffectEntryCounter]] | None = None,
         entry_characteristic_additions: Mapping[str, entry_results.EntryCharacteristicAddition] | None = None,
         aura_target_refs: Mapping[str, str] | None = None,
+        equipment_entry_targets: Mapping[str, ContinuousObjectIdentity] | None = None,
         replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
         transition_kinds: Mapping[str, ZoneTransitionKind] | None = None,
         prepared_replacements: Mapping[str,PreparedZoneChange] | None = None,
@@ -1138,6 +1136,7 @@ class ZoneTransitionOwner:
         private_top_exile=None,
         simultaneous_life=None,
         battle_protectors: Mapping[str, str] | None = None,
+        triggered_movement_cause=None,
     ) -> list[CardInstance]:
         if simultaneous_life is not None:
             from .life_change import validate_life_change_batch
@@ -1149,7 +1148,7 @@ class ZoneTransitionOwner:
             if not isinstance(private_top_exile, PrivateTopExileBatch):
                 raise GameRuleError("Private exile requires its typed batch")
             private_top_exile.validate(self.host, changes)
-        changes, transition_kinds = filter_prohibited_sacrifice_transitions(self.state, changes, transition_kinds)
+        changes, transition_kinds = filter_prohibited_zone_transitions(self.host, changes, transition_kinds, triggered_movement_cause)
         entry_players = batch_putting_players(self.host, changes, putting_players)
         entry_additions, tapped_entries = entry_results.prepare_simultaneous_entries(self.state, changes, entry_characteristic_additions, tapped_by_object)
         library_owner = validate_ordered_library_destination(
@@ -1213,7 +1212,7 @@ class ZoneTransitionOwner:
         snapshots,reveals=self._commit_simultaneous_zone_batch(changes,prepared,kinds,controllers,aura_targets,faces,
             source_snapshot,reason=reason,log=log,entry_players=entry_players,private_top_exile=private_top_exile,
             battle_protectors=battle_protectors, counter_results=committed_counters,
-            discard_effect_origin=discard_effect_origin)
+            discard_effect_origin=discard_effect_origin, equipment_entry_targets=equipment_entry_targets)
         if library_order is not None:
             commit_ordered_library_arrivals(
                 self.state.players[library_owner].zones["library"], library_order,
@@ -1228,7 +1227,7 @@ class ZoneTransitionOwner:
             publish_events=publish_events,attacking_entries=attacking_entries, discard_effect_origin=discard_effect_origin,
             simultaneous_life=simultaneous_life, counter_results=committed_counters, committed_reveals=reveals)
 
-    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None):
+    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,equipment_entry_targets=None):
         """Commit an already validated group without publishing partial facts."""
         reveals = prepare_zone_side_effects(self.host, prepared.values())
         snapshots = tuple(
@@ -1271,6 +1270,10 @@ class ZoneTransitionOwner:
                     _journal_discard_reveals=reveals,
                     **({"unviewed_library_exile": True} if private_top_exile is not None else {}),
                 )
+            if equipment_entry_targets:
+                from .rules.graveyard_attached_return import commit_equipment_entry_attachments
+
+                commit_equipment_entry_attachments(self.host, snapshots, equipment_entry_targets, reason)
         record_simultaneous_protection_attachments(self.host, snapshots)
         if private_top_exile is not None:
             for card, _ in snapshots:

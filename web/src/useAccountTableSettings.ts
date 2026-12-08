@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 
 import { api, type TablePreferenceChanges } from "./api";
+import { nativeDisplayRule } from "./nativeBrowserRules.ts";
 import {
   DEFAULT_TABLE_COLORS, loadTableColors, parseTableColors, parseTablePreferences,
   type TableColors, type TablePreferences,
 } from "./tablePreferences";
 
 function draftKey(guestId: string): string {
-  return "quorune:table-settings-draft:" + guestId;
+  return nativeDisplayRule("draftKey", guestId) ?? "quorune:table-settings-draft:" + guestId;
 }
 
 function loadDraft(guestId: string): TablePreferenceChanges {

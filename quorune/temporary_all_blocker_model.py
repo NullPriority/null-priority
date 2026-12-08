@@ -7,6 +7,8 @@ from typing import Mapping
 
 from .declaration_fragments import DeclarationRequirementTemplate
 from .replacement.immutable import thaw_value
+from quorune.native_rules import translated_wire as _generated_decode
+
 
 
 TEMPORARY_ALL_BLOCKER_KIND = 'all_able_blockers'
@@ -28,6 +30,10 @@ class TemporaryAllBlockerSpec:
 
     @classmethod
     def from_dict(cls, value):
+        if cls is TemporaryAllBlockerSpec:
+            native = _generated_decode("decode_temporary_all_blocker_spec", value)
+            if native is not None:
+                return cls(**native)
         if not isinstance(value, Mapping) or set(value) != {'schema_version', 'kind'}:
             raise ValueError('Temporary all-blocker requirement fields are closed')
         return cls(**value)

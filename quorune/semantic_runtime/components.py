@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Iterable, Mapping
 
-from ..util import stable_json
+from ..util import stable_json_bytes
 from .activated_abilities import (
     default_activated_ability_catalog_registry,
 )
@@ -181,11 +181,10 @@ def validate_runtime_handler_descriptors(
         registry.validate(descriptor)
 
 
-def runtime_component_registry_fingerprint() -> str:
+def runtime_component_registry_fingerprint(*, inventory: Iterable[Mapping[str, Any]] | None = None) -> str:
+    """Fingerprint the ordered inventory already read by a binding when available."""
     payload = {
         "schema_version": 1,
-        "handlers": runtime_component_inventory(),
+        "handlers": runtime_component_inventory() if inventory is None else list(inventory),
     }
-    return hashlib.sha256(
-        stable_json(payload).encode("utf-8")
-    ).hexdigest()
+    return hashlib.sha256(stable_json_bytes(payload)).hexdigest()

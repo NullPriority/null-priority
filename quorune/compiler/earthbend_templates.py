@@ -1,102 +1,49 @@
 from __future__ import annotations
 
-"""Closed Earthbend instructions over the shared land-target and quantity grammar."""
+"""Adapt native terrain-animation grammar to existing query and effect owners."""
 
-from . import regex_working_set as re
+import _quorune_rules_native as _native
 
-from ..earthbend_model import EARTHBEND_MECHANIC, EARTHBEND_OPERATION
+from ..earthbend_model import EARTHBEND_MECHANIC
 from ..query_effect_amount_model import PublicQueryAmountSpec
+from . import regex_working_set as re
 from .direct_target import direct_permanent_target_spec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .live_battlefield_quantities import resolution_quantity
 
 
-_FIXED = re.compile(r"(?:you )?earthbend (?P<amount>0|[1-9][0-9]*)\.?", re.I)
-_QUERY = re.compile(
-    r"(?:you )?earthbend X, where X is (?P<twice>twice )?the number of (?P<subject>.+?)\.?",
-    re.I,
-)
-_REPEATED = re.compile(
-    rf"(?:you )?earthbend (?P<first>0|[1-9][0-9]*), then earthbend (?P<second>0|[1-9][0-9]*)"
-    rf"(?:\. You gain (?P<life>{FIXED_COUNT_PATTERN}) life)?\.?",
-    re.I,
-)
-_LINKED_UNTAP = re.compile(r"(?P<action>.+), then untap that land\.?", re.I)
-_TAPPED_BASIC_SEARCH = "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
-_LINKED_BASIC_SEARCH = re.compile(
-    r"(?P<action>Earthbend (?:0|[1-9][0-9]*))\. Then " + re.escape(_TAPPED_BASIC_SEARCH), re.I,
-)
-EARTHBEND_GROUP_TARGETS = ("$target_group.target_0.0", "$target_group.target_1.0")
+EARTHBEND_GROUP_TARGETS = _native.EARTHBEND_GROUP_TARGETS
+
+
+def _regex_compile(pattern, flags):
+    return re.compile(pattern, flags)
+
+
+def _regex_escape(text):
+    return re.escape(text)
+
+
+def _fixed_library_search_effect_template(text):
+    from .library_search_templates import fixed_library_search_effect_template
+
+    return fixed_library_search_effect_template(text)
 
 
 def earthbend_target_schema() -> dict:
-    return direct_permanent_target_spec("target land you control").to_target_schema()
+    return _native.native_earthbend_schema(globals())
 
 
 def repeated_earthbend_target_schema() -> dict:
-    return {"groups": [{"id": f"target_{index}", **earthbend_target_schema()} for index in range(2)]}
+    return _native.native_grouped_earthbend_schema(globals())
 
 
 def earthbend_tapped_basic_search():
-    from .library_search_templates import fixed_library_search_effect_template
-
-    search = fixed_library_search_effect_template(_TAPPED_BASIC_SEARCH)
-    return search.compiled() if search is not None else None
+    return _native.native_earthbend_search(globals())
 
 
-def _repeated_earthbend(match):
-    effects = tuple(
-        {"op": EARTHBEND_OPERATION, "target": target, "amount": int(match[role])}
-        for target, role in zip(EARTHBEND_GROUP_TARGETS, ("first", "second"), strict=True)
-    )
-    mechanics = (EARTHBEND_MECHANIC, "cr-115-targets")
-    if match["life"] is not None:
-        life = fixed_number(match["life"])
-        if type(life) is not int or life < 1:
-            return None
-        effects += ({"op": "life", "player": "$controller", "delta": life},)
-        mechanics += ("cr-119-life",)
-    return "repeated-earthbend-v1", effects, repeated_earthbend_target_schema(), mechanics
+def earthbend_effect_template(text, *, source_name):
+    return _native.native_earthbend_template(text, source_name, globals())
 
 
-def earthbend_effect_template(text: str, *, source_name: str):
-    normalized = " ".join(text.split())
-    if repeated := _REPEATED.fullmatch(normalized):
-        return _repeated_earthbend(repeated)
-    untap = _LINKED_UNTAP.fullmatch(normalized)
-    if untap is not None:
-        normalized = untap["action"]
-    search_link = _LINKED_BASIC_SEARCH.fullmatch(normalized)
-    if search_link is not None:
-        normalized = search_link["action"]
-    if fixed := _FIXED.fullmatch(normalized):
-        amount = int(fixed["amount"])
-    elif query := _QUERY.fullmatch(normalized):
-        quantity = resolution_quantity(query["subject"], source_name=source_name)
-        if quantity is None:
-            return None
-        try:
-            amount = PublicQueryAmountSpec(quantity, coefficient=2 if query["twice"] else 1).to_dict()
-        except ValueError:
-            return None
-    else:
-        return None
-    effects = ({"op": EARTHBEND_OPERATION, "target": "$target.0", "amount": amount},)
-    mechanics = (EARTHBEND_MECHANIC, "cr-115-targets")
-    if untap is not None:
-        effects += ({"op": "untap", "card": "$target.0"},)
-        mechanics += ("tap-and-untap",)
-    if search_link is not None:
-        compiled_search = earthbend_tapped_basic_search()
-        if compiled_search is None:
-            return None
-        _, search_effects, _, search_mechanics = compiled_search
-        return "earthbend-then-basic-land-search-v1", (*effects, *search_effects), earthbend_target_schema(), (
-            *mechanics, *search_mechanics,
-        )
-    return (
-        "targeted-earthbend-v1",
-        effects,
-        earthbend_target_schema(),
-        mechanics,
-    )
+def controller_counter_earthbend_result(binding, body):
+    return _native.native_controller_attack_earthbend(binding, body, globals())

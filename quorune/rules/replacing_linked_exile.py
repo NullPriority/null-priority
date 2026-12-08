@@ -113,9 +113,12 @@ def apply_current_exile(host, item, effect, *, actor, reason):
         for binding in source_conditional_bindings(source_card) if binding.binding_id.endswith(pair)
         for card in conditional_return_objects(binding, host.state.cards)
     ]
+    from ..semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause
+
     owner = ZoneTransitionOwner(host)
     moved = owner.move_cards_simultaneously(
         ((permanent.object_id, "exile"),), reason=reason,
+        triggered_movement_cause=capture_triggered_token_move_cause(host, item, actor),
         replacement_selections=tuple(effect.get("_replacement_selections", ())),
     )
     committed = tuple(card for card in moved if card.zone == "exile")
