@@ -1410,8 +1410,8 @@ test("@browser-rules @combat a duel declares an attacker in the browser and appl
     await openGameMenu(host);
     await host.getByTestId("open-recent-activity").click();
     const log = host.getByTestId("public-game-log");
-    await expect(log).toContainText("Attacked with Zimone and Dina toward Seat B.");
-    await expect(log).toContainText("Zimone and Dina dealt 3 combat damage to Seat B.");
+    await expect(log).toContainText("Attacked Seat B with 1 creature.");
+    await expect(log).toContainText("Seat B took 3 combat damage.");
   } finally {
     await annotateJourneyMetrics([host, opponent], 2, testInfo);
     await Promise.all([hostContext.close(), opponentContext.close()]);

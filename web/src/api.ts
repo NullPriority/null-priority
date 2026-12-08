@@ -711,6 +711,7 @@ export interface PublicGameEvent {
   summary: string;
   importance: number;
   cards?: JsonValue[];
+  detail?: string;
 }
 
 export interface PublicEventPage {

@@ -23,9 +23,9 @@ from .counter_state import player_counter_snapshot
 from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, TargetActivity, activity_event_page, committed_damage_hits, journaled_move_name,
+    CardEventPresentation, TargetActivity, activity_event_page, combat_activity_detail, committed_damage_hits, journaled_move_name,
     library_placement_presentation, life_payment_summary, present_card_event, public_activity_identity,
-    public_activity_target_label, public_damage_summary,
+    public_activity_target_label, public_attack_assignments, public_attack_summary, public_damage_summary,
 )
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -1276,7 +1276,7 @@ class StateProjector(ProjectionPacketOwner):
         if event.code in {"zone.move", "permanent.destroyed", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
             return self._zone_event_summary(event)
         if event.code == "combat.attack":
-            attack = self._attack_event_summary(event)
+            attack = public_attack_summary(event, self._cast_target_label)
             if attack:
                 return attack
         if event.code in {"combat.damage", "effect.damage"}:
@@ -1395,9 +1395,9 @@ class StateProjector(ProjectionPacketOwner):
             return []
         details = event.details
         if event.code in {"combat.damage", "effect.damage"}:
-            refs = [ref for source, target, _ in committed_damage_hits(event)[:3] for ref in (source, target)]
+            refs = [ref for source, target, _ in (committed_damage_hits(event) if event.code == "combat.damage" else committed_damage_hits(event)[:3]) for ref in (source, target)]
         elif event.code == "combat.attack":
-            refs = [ref for pair in self._attack_targets(event) for ref in pair]
+            refs = [ref for pair in public_attack_assignments(event) for ref in pair]
         elif event.code == "permanent.destroyed":
             refs = [details.get("object"), *(ref for ref, _ in self._combat_hits_before(event, details.get("object"))[:4])]
         elif event.code in {"state.creatures_died", "choice.sacrifice"}:
@@ -1425,27 +1425,6 @@ class StateProjector(ProjectionPacketOwner):
                     **({"tok": 1} if card.is_token else {}),
                 }
         return [rows[ref] for ref in ordered if ref in rows]
-
-    def _attack_targets(self, event: Event) -> list[tuple[str, str]]:
-        attackers = event.details.get("attackers")
-        if not isinstance(attackers, Mapping):
-            return []
-        return [(source, target) for source, target in islice(attackers.items(), 3)
-                if isinstance(source, str) and isinstance(target, str)]
-
-    def _attack_event_summary(self, event: Event) -> str:
-        attacks = self._attack_targets(event)
-        if not attacks:
-            return ""
-        lines = [
-            f"{self._cast_target_label(source)} toward {self._cast_target_label(target)}"
-            for source, target in attacks
-        ]
-        total = len(event.details["attackers"])
-        if total > len(lines):
-            count = total - len(lines)
-            lines.append(f"{count} more {'attacker' if count == 1 else 'attackers'}")
-        return "Attacked with " + "; ".join(lines) + "."
 
     def _departure_event_summary(self, event: Event) -> str:
         reason = event.details.get("reason")
@@ -1484,7 +1463,10 @@ class StateProjector(ProjectionPacketOwner):
     def _event_presentation(self, event: Event, public: bool) -> CardEventPresentation:
         return self._target_activity.selection(event, self._cast_target_label) or present_card_event(
             self.state, self.card_db, event, public=public, public_source=self._event_public_source, definition=self._definition,
-        ) or CardEventPresentation(event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)))
+        ) or CardEventPresentation(
+            event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)),
+            detail=combat_activity_detail(event, self._cast_target_label) if public else "",
+        )
 
     def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
         if event.code == "decision.response" and self._target_activity.has_selection(event):
@@ -1528,6 +1510,7 @@ class StateProjector(ProjectionPacketOwner):
                 **({"d": details} if event.importance >= 3 and row.code == event.code
                     and event.code not in {"library.scry", "library.surveil"} else {}),
                 **({"cards": list(row.cards)} if row.cards else {}),
+                **({"detail": row.detail} if row.detail else {}),
             })
             if len(result) == 24:
                 break

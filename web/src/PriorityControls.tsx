@@ -31,7 +31,7 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
       <summary>Priority stops{count > 0 &&
         <span className="priority-stop-count" aria-label={`${count} selected`}>{count}</span>}</summary>
       <div className="priority-controls-panel">
-        {opponentSeats.length > 0 && <label>Apply stops during
+        {opponentSeats.length > 0 && <label>Turn scope
           <select aria-label="Priority stop turn" value={scope} onChange={(event) => setScope(event.target.value)}>
             <option value="all">Any seat’s turn</option>
             {opponentSeats.map((id) => <option key={id} value={id}>Seat {id}’s turn</option>)}
@@ -39,11 +39,11 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
         </label>}
         <PriorityStopOptions selected={selected} onToggle={toggle} seatScoped={Boolean(seat)} />
         <label><input type="checkbox" checked={preferences.holdNewStack}
-          onChange={(event) => onChange("holdNewStack", event.target.checked)} /> Hold for new spells and abilities</label>
+          onChange={(event) => onChange("holdNewStack", event.target.checked)} /> New spells and abilities</label>
         <label><input type="checkbox" checked={preferences.holdCounterableSpells}
           onChange={(event) => onChange("holdCounterableSpells", event.target.checked)} /> Counterable spells</label>
         <label><input type="checkbox" checked={preferences.holdGraveyard}
-          onChange={(event) => onChange("holdGraveyard", event.target.checked)} /> Hold for graveyard activity</label>
+          onChange={(event) => onChange("holdGraveyard", event.target.checked)} /> Graveyard activity</label>
         <label><input type="checkbox" checked={preferences.passWithOptionalActivations}
           onChange={(event) => onChange("passWithOptionalActivations", event.target.checked)} /> Auto-pass through optional activations</label>
         {activations.map((action) => <label key={action.id}>

@@ -35,6 +35,7 @@ class CardEventPresentation:
     summary: str
     cards: tuple[dict, ...] = ()
     public_move: int | None = None
+    detail: str = ""
 
 
 class _NamedCard(NamedTuple):
@@ -260,13 +261,44 @@ def committed_damage_hits(event: Event) -> list[tuple[str, str, int]]:
     ]
 
 
+def public_attack_assignments(event: Event) -> list[tuple[str, str]]:
+    attacks = event.details.get("attackers")
+    return ([(source, target) for source, target in attacks.items()
+             if isinstance(source, str) and isinstance(target, str)]
+            if isinstance(attacks, Mapping) else [])
+
+
+def combat_activity_detail(event: Event, label_for: Callable[[str], str]) -> str:
+    if event.code == "combat.attack":
+        return "\n".join(f"{label_for(source)} → {label_for(target)}"
+                         for source, target in public_attack_assignments(event))
+    if event.code == "combat.damage":
+        return "\n".join(f"{label_for(source)} dealt {amount} to {label_for(target)}."
+                         for source, target, amount in committed_damage_hits(event))
+    return ""
+
+
+def public_attack_summary(event: Event, label_for: Callable[[str], str]) -> str:
+    assignments = public_attack_assignments(event)
+    if not assignments:
+        return ""
+    destinations = list(dict.fromkeys(target for _, target in assignments))
+    defender = label_for(destinations[0]) if len(destinations) == 1 else f"{len(destinations)} defenders"
+    total = len(assignments)
+    return f"Attacked {defender} with {total} {'creature' if total == 1 else 'creatures'}."
+
+
 def public_damage_summary(event: Event, label_for: Callable[[str], str]) -> str:
     hits = committed_damage_hits(event)
     if event.code == "combat.damage":
-        lines = [f"{label_for(source)} dealt {amount} combat damage to {label_for(target)}"
-                 for source, target, amount in hits[:3]]
-        if len(hits) > 3:
-            lines.append(f"{len(hits) - 3} more damage assignments")
+        totals: dict[str, int] = {}
+        for _, target, amount in hits:
+            totals[target] = totals.get(target, 0) + amount
+        recipients = list(totals.items())
+        lines = [f"{label_for(target)} took {amount} combat damage" for target, amount in recipients[:4]]
+        if len(recipients) > 4:
+            extra = recipients[4:]
+            lines.append(f"{sum(amount for _, amount in extra)} damage to {len(extra)} other recipients")
     else:
         grouped: dict[tuple[str, int], list[str]] = {}
         for source, target, amount in hits:
@@ -551,6 +583,7 @@ def activity_event_page(
             "summary": row.summary,
             "importance": event.importance,
             **({"cards": list(row.cards)} if row.cards else {}),
+            **({"detail": row.detail} if row.detail else {}),
         })
     last = page[-1].event_id if page else None
     cursor = {"next_before": last} if newest else {"next_after": sequence if last is None else last}

@@ -98,6 +98,14 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
     const text = fullScreen ? describeEvent(event) : turn
       ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
       : activityRowSummary(describeEvent(event), tableSeat(event.actor) || undefined);
+    if (event.detail && !event.private) {
+      return <details className="combat-activity-details">
+        <summary>{text}</summary>
+        <ul>{event.detail.split("\n").map((line, index) => <li key={index}>
+          <ActivityEventText text={line} cards={event.cards} onInspect={onInspect} previewOnHover />
+        </li>)}</ul>
+      </details>;
+    }
     return <ActivityEventText text={text} cards={event.private ? undefined : event.cards}
       visibleCards={fullScreen || event.private ? undefined : byName} onInspect={onInspect}
       previewOnHover={fullScreen && !event.private} />;
