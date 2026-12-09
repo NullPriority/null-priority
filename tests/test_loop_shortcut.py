@@ -153,6 +153,40 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             pass_until(below + 1 + int(queue_damage))
         return game, ballista, outlet
 
+    def test_stacked_discovery_does_not_block_pause_or_publish_a_stale_offer(self):
+        game, _, _ = self.demonstrated_deferred_damage_loop(queue_damage=True)
+        started, release = Event(), Event()
+        refresh = LoopShortcut.refresh
+
+        def wait_for_pause(shortcut, session):
+            self.assertIsNot(session, game)
+            started.set()
+            if not release.wait(30):
+                raise TimeoutError("The game actor could not pause while discovery was running.")
+            return refresh(shortcut, session)
+
+        async def exercise():
+            actor = GameActor(GameService(game))
+            pending = None
+            try:
+                with patch.object(LoopShortcut, "refresh", wait_for_pause):
+                    pending = asyncio.create_task(actor.loop_shortcut("pilot:A"))
+                    self.assertTrue(await asyncio.to_thread(started.wait, 30))
+                    await actor.pause("Pause during detached loop discovery")
+                    release.set()
+                    self.assertIsNone(await pending)
+                    self.assertFalse((await actor.inspect())["loop_pending"])
+                await actor.resume()
+                result = await actor.loop_shortcut("pilot:A")
+                self.assertEqual((0, 1, 2), (result["life_loss"], result["queued_damage"], result["deferred_abilities"]))
+            finally:
+                release.set()
+                if pending is not None:
+                    await asyncio.gather(pending, return_exceptions=True)
+                await actor.close()
+
+        asyncio.run(exercise())
+
     def test_deferred_damage_leaves_every_scry_unresolved(self):
         from dataclasses import replace
 

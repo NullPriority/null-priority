@@ -597,7 +597,7 @@ class DirectoryGamePersistence:
     def save(self, service: GameService, *, defer_terminal_review: bool = False) -> dict[str, float]:
         session = service.session
         if defer_terminal_review and (not session.state.game_over or session.record_status != "complete"):
-            raise ValueError("Only an immutable terminal shortcut can defer its review.")
+            raise ValueError("Only an immutable completed match can defer its review.")
         # Server deployments use an immutable code revision for the lifetime of the writer.
         with self._trust_lock:
             if self._runtime_trust is None:
@@ -641,7 +641,7 @@ class DirectoryGamePersistence:
         """Derive reports without blocking normal readers of the committed game."""
         session = service.session
         if not session.state.game_over or session.record_status != "complete":
-            raise ValueError("A shortcut review requires a complete game.")
+            raise ValueError("A terminal review requires a complete game.")
         game_id = session.state.game_id
         directory = self.game_directory(game_id)
         marker_path = directory / _TERMINAL_REVIEW_PENDING

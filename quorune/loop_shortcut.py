@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 from uuid import uuid4
 
 from .card_overrides.shortcuts import find_ballista_roles, match_ballista_roles
-from .characteristic_read_frames import pinned_engine_program_reads, pinned_oracle_program_reads
+from .characteristic_read_frames import pinned_engine_program_reads
 from .loop_blink_outcome import BLINK_CYCLE_EVENTS, public_blink_cycle_outcome, untap_return_trigger_boundary
 from .loop_deferred_damage import DeferredDamage, deferred_damage_outcome, deferred_damage_steps
 from .loop_entry_ping import EntryPing, observed_entry_ping
@@ -1854,6 +1854,7 @@ def _detached_session(session: CommanderSession, state: GameState | None = None)
                    cursors={}, plans={}, commands=[], decisions=[])
 
 
+@_capability_validation_snapshot()
 def _certify_observed_cycle(
     session: CommanderSession, cycle: _ObservedCycle,
 ) -> _ObservedCycle | None:
@@ -1934,13 +1935,14 @@ def _certify_observed_cycle(
                 certified = replace(cycle, outcome=recast)
         return certified is not None
 
-    if _replay_observed_priority_cycle(
-        reference, cycle.steps, {}, consented=frozenset(reference.state.active_seats()), verify=verify,
-        allow_candidate_growth=True,
-        allow_automatic_passes=(isinstance(cycle, (_BounceCycle, _ExtraTurnCopyCycle))
-                                or (isinstance(cycle, _ManaCycle) and cycle.paid_copy is not None)),
-    ):
-        return certified
+    with pinned_engine_program_reads(reference.engine), deck_component_binding_snapshot():
+        if _replay_observed_priority_cycle(
+            reference, cycle.steps, {}, consented=frozenset(reference.state.active_seats()), verify=verify,
+            allow_candidate_growth=True,
+            allow_automatic_passes=(isinstance(cycle, (_BounceCycle, _ExtraTurnCopyCycle))
+                                    or (isinstance(cycle, _ManaCycle) and cycle.paid_copy is not None)),
+        ):
+            return certified
     return None
 
 
@@ -2177,13 +2179,13 @@ class LoopShortcut:
         self._rejected: tuple[Any, ...] | None = None
         self._checked_revision: int | None = None
 
-    def refresh(self, session: CommanderSession) -> None:
+    def discovery_boundary(self, session: CommanderSession) -> tuple[int, int, str | None] | None:
         if session.record_status not in {"created", "in_progress"}:
             if self.proposal is not None:
                 self.proposal = None
                 self.version += 1
             self._checked_revision = None
-            return
+            return None
         revision = session.state.revision
         current = session.state.pending_decision
         boundary = session.state.event_sequence, current.decision_id if current is not None else None
@@ -2193,6 +2195,29 @@ class LoopShortcut:
             self.proposal = None
             self.version += 1
         if self.proposal is None and self._checked_revision != revision:
+            return revision, *boundary
+        return None
+
+    def fork_discovery(self) -> LoopShortcut:
+        discovery = LoopShortcut()
+        discovery._rejected = self._rejected
+        return discovery
+
+    def accept_discovery(
+        self, session: CommanderSession, boundary: tuple[int, int, str | None], discovery: LoopShortcut,
+    ) -> None:
+        if self.discovery_boundary(session) != boundary or discovery._rejected != self._rejected:
+            return
+        self._checked_revision = boundary[0]
+        if discovery.proposal is not None:
+            self.proposal = discovery.proposal
+            self.version += 1
+
+    def refresh(self, session: CommanderSession) -> None:
+        check = self.discovery_boundary(session)
+        if check is not None:
+            revision, event_sequence, decision_id = check
+            boundary = event_sequence, decision_id
             self._checked_revision = revision
             pattern = _detect_damage_cycle(session)
             if pattern is not None and pattern.key() == self._rejected:
@@ -3356,7 +3381,7 @@ class LoopShortcut:
                 return public_recast_cycle_outcome(before, after, pattern.proposer, pattern.object_id) == pattern.outcome
 
             with (
-                pinned_oracle_program_reads(session.engine.semantics),
+                pinned_engine_program_reads(session.engine),
                 deck_component_binding_snapshot(),
             ):
                 self._execute_observed_prefix(session, proposal, holds, count, pattern, consented, verify)

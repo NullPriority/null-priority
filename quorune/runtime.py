@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import ExitStack
+from copy import deepcopy
 from dataclasses import dataclass, field
 import logging
 import time
@@ -15,7 +16,7 @@ from .game_response_time import GameResponseTime, GameResponseWindowClock, Recei
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
     LoopIntervention, LoopShortcut, _BlinkCycle, _BounceCycle, _CombatCycle, _CounterTokenCycle, _DrawCycle, _ExtraTurnCopyCycle, _KnownTopTurnCycle, _LifeCycle, _LinkedSpellCycle, _ManaCycle, _MillCycle, _RechargeCycle,
-    _DeferredDamageCycle, _Proposal, _TokenCycle, _TokenSpellCopyCycle,
+    _DeferredDamageCycle, _Proposal, _TokenCycle, _TokenSpellCopyCycle, _detached_session, _repeated_action_suffix,
 )
 from .match_artwork_subject import (
     MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
@@ -71,6 +72,13 @@ class GameTurnBoundary:
     committed: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _LoopDiscovery:
+    boundary: tuple[int, int, str | None]
+    shortcut: LoopShortcut
+    task: asyncio.Task[None]
+
+
 @dataclass(slots=True)
 class _ActorMessage:
     kind: Literal[
@@ -114,6 +122,7 @@ class _ActorMessage:
     loop_response: Mapping[str, Any] | None = None
     loop_intervention: LoopIntervention | None = None
     loop_forecast: NativeLoopForecast | None = None
+    loop_discovery: _LoopDiscovery | None = None
     bookmark_request: DecisionBookmarkRequest | None = None
     enqueued_at: float = field(default_factory=time.perf_counter)
     response_received_ns: int | None = None
@@ -177,6 +186,7 @@ class GameActor:
         self._last_command_by_principal: dict[str, dict[str, str | float | int | bool]] = {}
         self._observation_epoch = object()
         self._loop_shortcut = LoopShortcut()
+        self._loop_discovery: _LoopDiscovery | None = None
         self._loop_forecast: NativeLoopForecast | None = None
         self._prepared_loop_source = prepared_loop_source
         self._terminal_review_task: asyncio.Task[None] | None = None
@@ -359,9 +369,16 @@ class GameActor:
         *, intervention: LoopIntervention | None = None, admit: Callable[[], object] | None = None,
     ) -> dict[str, Any] | None:
         loop = asyncio.get_running_loop()
-        return await self._request(_ActorMessage(
+        value = await self._request(_ActorMessage(
             kind="loop_shortcut", future=loop.create_future(), principal=principal, loop_response=response,
             loop_intervention=intervention, admit=admit,
+        ))
+        if not isinstance(value, _LoopDiscovery):
+            return value
+        await asyncio.shield(value.task)
+        return await self._request(_ActorMessage(
+            kind="loop_shortcut", future=loop.create_future(), principal=principal, loop_discovery=value,
+            admit=admit,
         ))
 
     async def cache_loop_forecast(self, forecast: NativeLoopForecast) -> bool:
@@ -485,7 +502,41 @@ class GameActor:
                     "starting_graveyard": starting_graveyard, "refs": refs,
                 }
 
-    async def _handle_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | None:
+    @staticmethod
+    def _has_stacked_witness(session: CommanderSession) -> bool:
+        state = session.state
+        seat = state.priority_player
+        return bool(seat and len(state.stack) > 1 and state.pending_decision is not None
+                    and state.pending_decision.kind == "priority"
+                    and _repeated_action_suffix(session.decisions, state, seat, max_actions=12))
+
+    def _capture_loop_witness(self, session: CommanderSession) -> CommanderSession:
+        detached = _detached_session(session)
+        detached.engine.semantics = deepcopy(session.engine.semantics)
+        detached.engine.semantics.path = None
+        detached.commands = list(session.commands)
+        detached.decisions = list(session.decisions)
+        return detached
+
+    async def _discover_loop(self, shortcut: LoopShortcut, session: CommanderSession) -> None:
+        sampler, record = self._performance_sampler, self._record_performance
+        trace = GameWorkTrace(sampler, "loop_discovery", time.perf_counter()) if sampler and record else None
+        try:
+            if trace is None:
+                await asyncio.to_thread(shortcut.refresh, session)
+            else:
+                await asyncio.to_thread(trace.run, "Loop certification", shortcut.refresh, session)
+        except Exception as exc:
+            LOG.warning("Detached loop discovery failed: %s", type(exc).__name__)
+            raise
+        finally:
+            if trace is not None:
+                try:
+                    record(self.game_id, session.state.turn_sequence, session.state.revision, trace.payload())
+                except Exception:
+                    LOG.warning("A diagnostic game work sample could not be recorded")
+
+    async def _handle_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | _LoopDiscovery | None:
         session = self.service.session
         shortcut = self._loop_shortcut
         if message.kind == "execute_loop_shortcut":
@@ -528,7 +579,7 @@ class GameActor:
             self._loop_hold_seats.update(proposal.held)
             deferred_review = False
             if session.state.revision != starting_revision:
-                deferred_review = await self._persist(terminal_shortcut=session.state.game_over)
+                deferred_review = await self._persist(defer_terminal_review=session.state.game_over)
                 self._refresh_response_windows()
             token_refs = ()
             if isinstance(proposal.pattern, (_TokenCycle, _CounterTokenCycle, _TokenSpellCopyCycle)):
@@ -568,7 +619,32 @@ class GameActor:
                 asyncio.create_task(self._execute_loop_shortcut(proposal.id))
             value = proposal.public() if proposal is not None else None
         else:
-            value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
+            principal = str(message.principal)
+            if not principal.startswith("pilot:") or principal[6:] not in session.state.active_seats():
+                return None
+            if message.loop_discovery is not None:
+                discovery = message.loop_discovery
+                shortcut.accept_discovery(session, discovery.boundary, discovery.shortcut)
+                if self._loop_discovery is discovery:
+                    self._loop_discovery = None
+            elif (boundary := shortcut.discovery_boundary(session)) is not None:
+                if self._has_stacked_witness(session):
+                    discovery = self._loop_discovery
+                    if discovery is None or (discovery.task.done() and (
+                        discovery.boundary != boundary or discovery.task.exception() is not None
+                    )):
+                        probe = shortcut.fork_discovery()
+                        detached = self._run_profiled("Capture loop witness", self._capture_loop_witness, session)
+                        task = asyncio.create_task(self._discover_loop(probe, detached))
+                        discovery = self._loop_discovery = _LoopDiscovery(boundary, probe, task)
+                        task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+                    if discovery.boundary == boundary:
+                        if shortcut.version != version:
+                            self._notify_loop_shortcut()
+                        return discovery
+                else:
+                    await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.refresh, session)
+            value = shortcut.proposal.public() if shortcut.proposal is not None else None
             if value is not None and self._prepared_loop_source is not None:
                 preferred = self._prepared_loop_source.preferred_targets(session, value)
                 if preferred:
@@ -667,7 +743,7 @@ class GameActor:
         try:
             await asyncio.to_thread(self.persistence.finish_shortcut_review, self.service)
         except Exception as exc:
-            LOG.warning("Terminal shortcut review could not be written: %s", type(exc).__name__)
+            LOG.warning("Terminal match review could not be written: %s", type(exc).__name__)
 
     def _run_profiled(self, phase: str, work: Callable, /, *args, **kwargs):
         trace = self._performance_trace
@@ -694,12 +770,15 @@ class GameActor:
         except Exception:
             LOG.warning("A diagnostic game work sample could not be recorded")
 
-    async def _persist(self, *, terminal_shortcut: bool = False) -> bool:
+    async def _persist(self, *, defer_terminal_review: bool = False) -> bool:
         if self.persistence is None:
             return False
         shortcut_writer = getattr(self.persistence, "save_shortcut_terminal", None)
         review_writer = getattr(self.persistence, "finish_shortcut_review", None)
-        deferred = terminal_shortcut and callable(shortcut_writer) and callable(review_writer)
+        deferred = (
+            defer_terminal_review and callable(shortcut_writer) and callable(review_writer)
+            and self.service.session.record_status == "complete" and self.service.session.state.game_over
+        )
         writer = shortcut_writer if deferred else self.persistence.save
         self._persistence_pending = True
         self._persistence_started_at = time.perf_counter()
@@ -829,8 +908,9 @@ class GameActor:
         accepted_update = result.ok and result.state_changed and not result.replayed
         if accepted_update:
             self._loop_forecast = None
+        deferred_review = False
         if accepted_update and self.persistence is not None:
-            await self._persist()
+            deferred_review = await self._persist(defer_terminal_review=True)
             persistence_ms = (time.perf_counter() - executed) * 1000
         if not result.replayed and result.code not in {"invalid_envelope", "idempotency_conflict"}:
             self._run_profiled("Index command receipt", self.service.remember, message.envelope, principal, result)
@@ -851,6 +931,8 @@ class GameActor:
             self._finish_response_window(received, result.state_revision, message.response_guest_id)
             if self._publish_command_change:
                 self._publish_command_change(self.game_id)
+        if deferred_review:
+            self._terminal_review_task = asyncio.create_task(self._publish_terminal_review())
         return result
 
     async def _pause_match(
@@ -1121,6 +1203,9 @@ class GameActor:
                 self._worker = None
         finally:
             try:
+                if self._loop_discovery is not None:
+                    await asyncio.gather(self._loop_discovery.task, return_exceptions=True)
+                    self._loop_discovery = None
                 if self._terminal_review_task is not None:
                     await self._terminal_review_task
                     self._terminal_review_task = None

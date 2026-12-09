@@ -69,6 +69,54 @@ class SemanticSnapshotInputsTests(unittest.TestCase):
         self.assertIsNone(native.ordered_record_json_bytes({"large": 2 ** 100}))
         self.assertIsNone(native.pack_plain_journal_rows([{"custom": object()}], b"\\n"))
 
+    def test_unchanged_semantics_reuse_the_previous_marshal_fallback(self):
+        from quorune.record_trust import save_record_semantics
+        from quorune.semantics import SemanticRegistry
+
+        class OversizedProof:
+            attempts = 0
+
+            @classmethod
+            def capture(cls, rows):
+                cls.attempts += 1
+                return None
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch(
+            "quorune.semantics._NATIVE_SEMANTIC_SNAPSHOT_PROOF", OversizedProof,
+        ):
+            registry = SemanticRegistry(include_builtin_packs=False)
+            registry.path = Path(folder) / "semantics.json"
+            ability, _ = self.shared_program()
+            registry.put(ability)
+            save_record_semantics(registry, reuse_unchanged=True)
+            saved = registry.path.read_bytes()
+            self.assertEqual(1, OversizedProof.attempts)
+            save_record_semantics(registry, reuse_unchanged=True)
+            self.assertEqual(1, OversizedProof.attempts)
+            self.assertEqual(saved, registry.path.read_bytes())
+            ability.provenance["changed"] = True
+            save_record_semantics(registry, reuse_unchanged=True)
+            self.assertEqual(2, OversizedProof.attempts)
+            self.assertNotEqual(saved, registry.path.read_bytes())
+
+    def test_native_decision_context_copy_preserves_wire_data_and_falls_back_for_custom_shapes(self):
+        from quorune.native_rules import native
+        from quorune.record_trust import copy_record_decision_context
+
+        payment = [1, "Éclair", -0.0]
+        context = {"legal": {"actions": [{"id": "activate", "payment": payment}]}, "quoted_payment": payment}
+        snapshot = copy_record_decision_context(context)
+        self.assertEqual(json.dumps(context), json.dumps(snapshot))
+        payment.append(2)
+        self.assertEqual([1, "Éclair", -0.0], snapshot["quoted_payment"])
+        self.assertEqual([1, "Éclair", -0.0], snapshot["legal"]["actions"][0]["payment"])
+
+        custom = {"tuple": (1, 2), 3: ["kept"]}
+        self.assertIsNone(native.clone_plain_json(custom))
+        copied = copy_record_decision_context(custom)
+        self.assertEqual(custom, copied)
+        self.assertIsNot(custom[3], copied[3])
+
     @staticmethod
     def shared_program():
         from quorune.card_programs.model import CardProgram, CardProgramFace
@@ -750,6 +798,48 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             persistence.save(service)
             saved = json.loads(snapshot.read_bytes())["card_programs"][card.oracle_id]["provenance"]
             self.assertEqual(["source", "note"], list(saved["save_probe"]))
+
+    async def test_normal_terminal_command_acknowledges_before_derived_review(self):
+        import asyncio
+        from dataclasses import replace
+        from threading import Event
+
+        from common import keep_all
+        from quorune.runtime import GameActor
+
+        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=33005)
+        keep_all(session)
+        envelope = replace(self.envelope(session), action_id="concede", choices={"confirm_concede": True})
+        started, release = Event(), Event()
+        with tempfile.TemporaryDirectory() as tmp:
+            persistence = DirectoryGamePersistence(Path(tmp) / "games")
+            service = GameService(session)
+            actor = GameActor(service, persistence=persistence)
+            finish = persistence.finish_shortcut_review
+
+            def blocked_review(game_service):
+                started.set()
+                if not release.wait(30):
+                    raise TimeoutError("The command acknowledgement was blocked by the review.")
+                finish(game_service)
+
+            try:
+                with mock.patch.object(persistence, "finish_shortcut_review", blocked_review):
+                    receipt = await asyncio.wait_for(actor.command("pilot:A", envelope), timeout=30)
+                    self.assertTrue(receipt.ok, receipt.summary)
+                    self.assertTrue(await asyncio.to_thread(started.wait, 30))
+                    directory = persistence.game_directory(session.state.game_id)
+                    manifest = json.loads((directory / "manifest.json").read_bytes())
+                    self.assertEqual("complete", manifest["status"])
+                    self.assertFalse((directory / "review.json").exists())
+                    self.assertEqual((session.state.game_id,), persistence.pending_terminal_review_game_ids())
+                    release.set()
+                    await actor.close()
+                    self.assertTrue((directory / "review.json").exists())
+                    self.assertEqual((), persistence.pending_terminal_review_game_ids())
+            finally:
+                release.set()
+                await actor.close()
 
     async def test_live_save_defers_review_until_terminal_state(self):
         session = self.make_session(33004)

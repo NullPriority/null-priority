@@ -631,3 +631,45 @@ pub fn rules_descriptor_cache_key<'py>(
     }
     Ok(Some(PyString::new(value.py(), &writer.output)))
 }
+
+/// Detached copy of exact JSON values, preserving insertion order. A tuple,
+/// foreign key or scalar with special encoder semantics uses the caller's codec.
+#[pyfunction]
+pub fn clone_plain_json<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyAny>> {
+    copy_json(value, 0)
+}
+
+fn copy_json<'py>(value: &Bound<'py, PyAny>, depth: usize) -> Option<Bound<'py, PyAny>> {
+    if depth == MAX_DEPTH {
+        // Also bounds cyclic inputs before the stock encoder reports them.
+        return None;
+    }
+    if value.is_none() || value.is_exact_instance_of::<PyBool>() {
+        return Some(value.clone());
+    }
+    if let Ok(text) = value.cast_exact::<PyString>() {
+        text.to_str().ok()?;
+        return Some(value.clone());
+    }
+    if let Ok(integer) = value.cast_exact::<PyInt>() {
+        integer.extract::<i64>().ok()?;
+        return Some(value.clone());
+    }
+    if let Ok(number) = value.cast_exact::<PyFloat>() {
+        return number.value().is_finite().then(|| value.clone());
+    }
+    if let Ok(list) = value.cast_exact::<PyList>() {
+        let items = list
+            .iter()
+            .map(|v| copy_json(&v, depth + 1))
+            .collect::<Option<Vec<_>>>()?;
+        return PyList::new(value.py(), items).ok().map(Bound::into_any);
+    }
+    let source = value.cast_exact::<PyDict>().ok()?;
+    let result = PyDict::new(value.py());
+    for (key, value) in source.iter() {
+        key.cast_exact::<PyString>().ok()?.to_str().ok()?;
+        result.set_item(key, copy_json(&value, depth + 1)?).ok()?;
+    }
+    Some(result.into_any())
+}

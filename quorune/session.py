@@ -53,8 +53,10 @@ from .record_trust import (
     VerifiedRecordRulesCache,
     capture_stack_resolution_inputs,
     command_card_program_fingerprints,
+    copy_record_decision_context,
     resolved_semantic_execution_provenance_rows,
     record_semantics_provenance,
+    save_record_semantics,
     submit_with_resolution_capture,
     verified_replay_inputs,
 )
@@ -909,7 +911,7 @@ class CommanderSession:
             decision = self.state.pending_decision
             actor = capability.actor or principal
             cursor = self.cursors.get(principal)
-            actor_context = copy.deepcopy(
+            actor_context = copy_record_decision_context(
                 decision_context_for_capability(decision, capability) if decision else {}
             )
             current_hash = authoritative_state_hash(self.state)
@@ -1008,7 +1010,7 @@ class CommanderSession:
             for seat, player in self.state.players.items()
         }
         actor = capability.actor or principal
-        actor_context = copy.deepcopy(
+        actor_context = copy_record_decision_context(
             decision_context_for_capability(decision, capability) if decision else {}
         )
         result, resolution_inputs = submit_with_resolution_capture(self.engine, before_stack_items,
@@ -1262,7 +1264,7 @@ class CommanderSession:
             self.initial_checkpoint = checkpoint_envelope(self.state)
         registry = self.engine.semantics
         registry.path = directory / "semantics.json"
-        saved_semantics = registry.save(return_payload=not reuse_semantic_snapshot, reuse_unchanged=reuse_semantic_snapshot)
+        saved_semantics = save_record_semantics(registry, reuse_unchanged=reuse_semantic_snapshot)
         semantic_provenance = None
         if reuse_semantic_snapshot:
             self.state.seal_journals()

@@ -15,7 +15,8 @@ type Block = { node: Node; path: string[]; depth: number; start: number; width: 
 const endpoint = "/api/v1/me/game-performance";
 const eventNames: Record<string, string> = {
   command: "Command", observe: "View update", poll: "Scheduled work",
-  loop_shortcut: "Loop analysis", execute_loop_shortcut: "Loop execution",
+  loop_shortcut: "Loop analysis", loop_discovery: "Background loop certification",
+  execute_loop_shortcut: "Loop execution",
 };
 const statusNames: Record<string, string> = { active: "In progress", complete: "Complete", paused: "Paused", aborted: "Ended" };
 const millis = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
