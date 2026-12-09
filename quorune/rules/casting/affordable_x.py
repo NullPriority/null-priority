@@ -84,23 +84,35 @@ def _maximum_affordable_x_with_mechanics(
     mana_floor = active_spell_mana_floor(host)
     credit_sources = set(reserved_credit_sources)
     can_pay = quote_cast_affordability(host, seat, spend_context)
-    if (quoted_price is not None and set(quoted_price[0]) == {"requirements"} and not mechanics
+    batch_pay = getattr(can_pay, "batch_for_plain_costs", None)
+    if (batch_pay is not None and quoted_price is not None
+            and set(quoted_price[0]) == {"requirements"} and not mechanics
             and targeted_cost is None and not generic_credit and not reserved_cards and not credit_sources
             and minimum < limit):
         base, units = quoted_price
 
         def demands(start, end):
+            prices = []
             for value in range(start, end):
                 requirements = host._mana_vector(base["requirements"])
                 requirements["GENERIC"] += units * value
                 option = {"requirements": requirements}
                 apply_cast_static_reductions(host, seat, card, option, program=program)
                 apply_final_spell_mana_floor(option, mana_floor)
-                yield option["requirements"]
+                payment = _apply_payment_mechanics(
+                    host, seat, option, mechanics, {}, hint=True, spend_context=spend_context,
+                )
+                if payment is None or payment[1]:
+                    return None
+                prices.append(option["requirements"])
+            return prices
 
         maximum = -1
         for start in range(minimum, limit + 1, 4):
-            results = can_pay.batch_for_plain_costs(demands(start, min(start + 4, limit + 1)))
+            prices = demands(start, min(start + 4, limit + 1))
+            if prices is None:
+                break
+            results = batch_pay(prices)
             if results is None:
                 break
             for value, payable in enumerate(results, start):

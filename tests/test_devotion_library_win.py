@@ -104,6 +104,7 @@ class DevotionLibraryWinNativeTests(InheritedNativeFixture, unittest.TestCase):
         allowed = self.card_refs(game, reversed(original[-6:]))
         decision = self.resolve_look(game)
         self.assertEqual(allowed, tuple(row["id"] for row in decision["ctx"]["objects"]))
+        self.assertEqual(allowed, tuple(row["id"] for row in decision["ctx"]["preview_cards"]))
         self.assertEqual(original, self.library(game))
         self.assert_private(game, allowed)
         prior = packet_without_decision_capability(game.packet("pilot:A", full=True))["decision"]

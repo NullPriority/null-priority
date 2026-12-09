@@ -10304,42 +10304,30 @@
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:4c405b80f6525dc923a7",
-          "line": 772,
+          "line": 776,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 772,
+          "source_line": 776,
           "symbol": "StateProjector._present_authorized_library_choices"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:8cf75e60e9345077ebb5",
-          "line": 775,
+          "line": 779,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 775,
+          "source_line": 779,
           "symbol": "StateProjector._present_authorized_library_choices"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:ac254da788562f87ab24",
-          "line": 790,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "oracle_id",
-          "source_kind": "attribute",
-          "source_line": 790,
-          "symbol": "StateProjector._search_preview_cards"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "quorune/projection.py",
-          "flow_id": "card-identity-flow:5c806467752fa945640d",
           "line": 794,
           "selector": null,
           "sink_kind": "identity_as_data",
@@ -10351,145 +10339,157 @@
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
-          "flow_id": "card-identity-flow:8a96083e47ead5513733",
-          "line": 796,
+          "flow_id": "card-identity-flow:5c806467752fa945640d",
+          "line": 798,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 796,
+          "source_line": 798,
+          "symbol": "StateProjector._search_preview_cards"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "quorune/projection.py",
+          "flow_id": "card-identity-flow:8a96083e47ead5513733",
+          "line": 800,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "oracle_id",
+          "source_kind": "attribute",
+          "source_line": 800,
           "symbol": "StateProjector._search_preview_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:6516b6b55f61dbe6b863",
-          "line": 797,
+          "line": 801,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 797,
+          "source_line": 801,
           "symbol": "StateProjector._search_preview_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:7bc76974180a0cbaf600",
-          "line": 1150,
+          "line": 1154,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1150,
+          "source_line": 1154,
           "symbol": "StateProjector._visible_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:c66e16a51fb514ef4856",
-          "line": 1152,
+          "line": 1156,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1152,
+          "source_line": 1156,
           "symbol": "StateProjector._visible_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:7260ca9e11dc099f5178",
-          "line": 1168,
+          "line": 1172,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1168,
+          "source_line": 1172,
           "symbol": "StateProjector._observation_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:b9151a2c2a876fbc02c0",
-          "line": 1170,
+          "line": 1174,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1170,
+          "source_line": 1174,
           "symbol": "StateProjector._observation_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:fde249711389addee1c3",
-          "line": 1186,
+          "line": 1190,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 1186,
+          "source_line": 1190,
           "symbol": "StateProjector._definition"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:d5bbdc9c16fbc6ea193f",
-          "line": 1199,
+          "line": 1203,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 1199,
+          "source_line": 1203,
           "symbol": "StateProjector._definition"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:5dd21162e0db3838b6aa",
-          "line": 1420,
+          "line": 1424,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1420,
+          "source_line": 1424,
           "symbol": "StateProjector._activity_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:cf639c5dbc118eec0293",
-          "line": 1423,
+          "line": 1427,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1423,
+          "source_line": 1427,
           "symbol": "StateProjector._activity_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:f836289478c3d54ed49d",
-          "line": 1423,
+          "line": 1427,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1423,
+          "source_line": 1427,
           "symbol": "StateProjector._activity_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:aba8aaaf254f94a59eef",
-          "line": 1446,
+          "line": 1450,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1446,
+          "source_line": 1450,
           "symbol": "StateProjector._departure_event_summary"
         },
         {
@@ -41042,7 +41042,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 648291,
+      "logical_lines": 648306,
       "methods": {
         "dunder": 1587,
         "private": 1467,
@@ -41191,6 +41191,13 @@
           "physical_lines": 1569
         },
         {
+          "file": "quorune/projection.py",
+          "functions_and_methods": 48,
+          "language": "python",
+          "logical_lines": 1489,
+          "physical_lines": 1586
+        },
+        {
           "file": "quorune/rules/casting/commit.py",
           "functions_and_methods": 46,
           "language": "python",
@@ -41210,13 +41217,6 @@
           "language": "python",
           "logical_lines": 1487,
           "physical_lines": 1594
-        },
-        {
-          "file": "quorune/projection.py",
-          "functions_and_methods": 48,
-          "language": "python",
-          "logical_lines": 1486,
-          "physical_lines": 1582
         },
         {
           "file": "quorune/zone_transitions.py",
@@ -47652,6 +47652,13 @@
           "physical_lines": 191
         },
         {
+          "file": "quorune/rules/casting/affordable_x.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 163,
+          "physical_lines": 176
+        },
+        {
           "file": "quorune/rules/received_damage_loop.py",
           "functions_and_methods": 9,
           "language": "python",
@@ -48357,13 +48364,6 @@
           "language": "python",
           "logical_lines": 151,
           "physical_lines": 171
-        },
-        {
-          "file": "quorune/rules/casting/affordable_x.py",
-          "functions_and_methods": 3,
-          "language": "python",
-          "logical_lines": 151,
-          "physical_lines": 164
         },
         {
           "file": "quorune/semantic_choices/ultimatum_search.py",
@@ -70284,7 +70284,7 @@
           "physical_lines": 1873
         }
       ],
-      "physical_lines": 739076,
+      "physical_lines": 739092,
       "python_file_count": 3898,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -72381,7 +72381,7 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            1191
+            1195
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -72395,7 +72395,7 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            1203
+            1207
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -93254,7 +93254,7 @@
         {
           "condition": "effect[\"op\"] in {\"mill\", \"reanimate\", \"exile_graveyard\", \"exile_opponent_graveyards\"}",
           "file": "quorune/projection.py",
-          "line": 835,
+          "line": 839,
           "string_literals": [
             "exile_graveyard",
             "exile_opponent_graveyards",
@@ -93267,7 +93267,7 @@
         {
           "condition": "effect[\"op\"] == \"move_public_zone_set\" and isinstance(moves, Mapping) and moves.get(\"origin\") == \"graveyard\"",
           "file": "quorune/projection.py",
-          "line": 840,
+          "line": 844,
           "string_literals": [
             "graveyard",
             "move_public_zone_set",
@@ -126354,7 +126354,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "8977add3e9dbb4d59b6d90747a23bf267f2440ed9463267f3a125fc16f79f5a7",
+      "fingerprint": "e018058f206396978308437d0602cd713b4e06140aa60271284365f659f029e5",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

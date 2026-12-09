@@ -765,13 +765,17 @@ class StateProjector(ProjectionPacketOwner):
                  if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("name"), str)}
         if not previews and not named:
             return
-        for card in self.state.cards.values():
-            if card.zone != "library" or card.face_down:
+        cards = {card.ref: card for card in self.state.cards.values()
+                 if card.zone == "library" and not card.face_down and (card.ref in previews or card.ref in named)}
+        # Use the offered order. The card table can have a different order after reload.
+        for ref in dict.fromkeys((*previews, *named)):
+            card = cards.get(ref)
+            if card is None:
                 continue
-            preview = previews.get(card.ref)
-            if preview is None and named.get(card.ref) == card.printed_name:
+            preview = previews.get(ref)
+            if preview is None and named.get(ref) == card.printed_name:
                 preview = self._obj(card, principal, known_library_top=True)
-                previews[card.ref] = preview
+                previews[ref] = preview
             if preview is not None and preview.get("cid") == card.oracle_id[:8]:
                 preview["artwork_seat"] = card.owner
         if previews:

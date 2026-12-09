@@ -788,6 +788,8 @@ retroactively invalidate an already paid mana cost. A bounded X affordability
 quote discovers mana sources once in its fixed prospective casting view. Each
 X still checks its own proposed requirements, source exclusions and snow
 obligation through the shared payment planner.
+The native batch path applies only to plain costs that pass payment checks
+without reserving mana sources. Other quotes use the per-value payment path.
 
 Printed mana cost authority version two carries each printed snow symbol as a
 separate obligation on the chosen cast option. The offer and committed payment
