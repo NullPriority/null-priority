@@ -11038,7 +11038,7 @@
         "continuous.resolution.target_vehicle_animation",
         "zone.change.destination_replacement"
       ],
-      "expected_complete_card_gain": 7,
+      "expected_complete_card_gain": null,
       "non_harvest_reason": null
     },
     "forecast_corrections": [

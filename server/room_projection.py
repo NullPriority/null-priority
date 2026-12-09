@@ -6,8 +6,30 @@ import json
 import sqlite3
 from typing import Any
 
+from quorune.deck import DeckDefinition
+
 from .deck_readiness import compact_deck_preflight
 from .lobby_lifecycle import RoomRuleZero, removal_token
+
+
+def room_deck_editor_source(
+    connection: sqlite3.Connection, room_id: str, guest_id: str,
+) -> tuple[str, DeckDefinition] | None:
+    row = connection.execute(
+        """SELECT d.deck_id, d.definition_json, d.preflight_json FROM room_seats s
+           JOIN decks d ON d.deck_id = s.deck_id AND d.owner_guest_id = s.guest_id
+           WHERE s.room_id = ? AND s.guest_id = ?""",
+        (room_id, guest_id),
+    ).fetchone()
+    if row is None:
+        return None
+    preflight = json.loads(row["preflight_json"] or "{}")
+    if preflight.get("followed_deck"):
+        return None
+    return (
+        preflight.get("primer_source_deck_id") or row["deck_id"],
+        DeckDefinition.from_dict(json.loads(row["definition_json"])),
+    )
 
 
 def room_projection_row(connection: sqlite3.Connection, room_id: str) -> sqlite3.Row | None:

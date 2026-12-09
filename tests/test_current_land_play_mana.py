@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from quorune import apply_json_patch, view_hash
 from quorune.abilities import ActivatedAbility
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -215,6 +216,30 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_projection_refreshes_land_quota_and_offers_after_a_legal_land_play(self):
+        game = self.session(305413)
+        first = self.add(game.engine, "Plains", zone="hand", ref="projection-first-land")
+        second = self.add(game.engine, "Swamp", zone="hand", ref="projection-second-land")
+        self.prepare(game)
+        self.checkpoint(game)
+        epoch = object()
+        before = game.packet("pilot:A", cursor_key="turn-stream", observation_epoch=epoch)
+        self.assertEqual(1, before["state"]["players"]["A"]["lands"])
+        self.assertTrue(any(offer.get("card") == second.ref for offer in before["decision"]["ctx"]["legal"]["actions"]))
+
+        self.play(game, first)
+        delta = game.packet("pilot:A", cursor_key="turn-stream", observation_epoch=epoch)
+        after = apply_json_patch(before["state"], delta["patch"])
+        self.assertEqual("delta", delta["mode"])
+        self.assertGreater(after["rev"], before["state"]["rev"])
+        self.assertEqual(before["view"], delta["base"])
+        self.assertEqual(view_hash(after), delta["view"])
+        self.assertEqual(0, after["players"]["A"]["lands"])
+        self.assertFalse(any(offer.get("action") == "play_land" for offer in delta["decision"]["ctx"]["legal"]["actions"]))
+        fresh = game.packet("pilot:A", cursor_key="fresh-turn-stream", full=True)
+        self.assertEqual(after, fresh["state"])
         self.replay(game, load=True)
 
     def test_previous_turn_and_an_opponents_land_play_keep_the_current_output_blue(self):

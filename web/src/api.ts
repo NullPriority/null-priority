@@ -358,6 +358,13 @@ export type SavedDeckLegalityComparison = {
   previous: SavedRevisionLegality;
   current: SavedRevisionLegality;
 };
+export type DeckEditorPayload = {
+  deck: WorkspaceDeck;
+  card_refs: Record<string, string>;
+  card_details?: Record<string, DeckCardSummary>;
+};
+type SubmittedDeckEditor = DeckEditorPayload & { source_deck_id: string };
+
 export type WorkspaceDeckOrigin = { source_url: string | null; format: string | null };
 export type WorkspaceDeckInput = { name: string; entries: EditableDeckEntry[]; previous_id?: string; origin?: WorkspaceDeckOrigin };
 export type ArtworkCarrySelection = { deck_revision: string; artwork_revision: string };
@@ -827,11 +834,9 @@ export const api = {
     request<{ comparison: SavedDeckLegalityComparison | null }>(
       "/api/v1/me/decks/" + encodeURIComponent(deckId) + "/previous-revision/legality", { cache: "no-store", signal },
     ),
-  savedDeck: (deckId: string, signal?: AbortSignal) => request<{
-    deck: WorkspaceDeck;
-    card_refs: Record<string, string>;
-    card_details?: Record<string, DeckCardSummary>;
-  }>(`/api/v1/me/decks/${encodeURIComponent(deckId)}`, { signal }),
+  savedDeck: (deckId: string, signal?: AbortSignal) => request<DeckEditorPayload>(
+    `/api/v1/me/decks/${encodeURIComponent(deckId)}`, { signal },
+  ),
   savedDeckWorkspace: (deckId: string, signal?: AbortSignal) => request<SavedDeckWorkspace>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}?workspace=true`, { cache: "no-store", signal },
   ),
@@ -1025,8 +1030,10 @@ export const api = {
           ...(edited ?? {}),
         }
     ),
+  submittedDeckEditor: (roomId: string) =>
+    request<SubmittedDeckEditor>(`/api/v1/rooms/${roomId}/deck`, { cache: "no-store" }),
   clearDeck: (roomId: string) =>
-    request<{ room: Room }>(`/api/v1/rooms/${roomId}/deck`, {
+    request<{ room: Room; editor: SubmittedDeckEditor | null }>(`/api/v1/rooms/${roomId}/deck`, {
       method: "DELETE",
     }),
   start: (roomId: string, options: RoomStartOptions = {}) =>

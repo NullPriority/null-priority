@@ -13,7 +13,9 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   await page.getByTestId("deck-list").fill(
     "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n98 Mountain\n1 Command Tower (cmr) 479 #Ramp",
   );
+  const imported = page.waitForResponse((response) => response.url().endsWith("/deck") && response.request().method() === "PUT");
   await page.getByTestId("submit-deck").click();
+  const original = (await (await imported).json()).deck;
   await page.getByTestId("unready-deck").click();
   const current = { set_code: "cmr", collector_number: "479", language: "en", scryfall_id: "64e72ac3-2b4f-43d8-9708-afe1b67c5d00" };
   const printing = { set_code: "sld", collector_number: "758", language: "en", scryfall_id: "bdbf73e9-91ff-4c25-b618-62d652e75587" };
@@ -72,16 +74,25 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   const result = await updated;
   expect(result.ok()).toBe(true);
   const saved = (await result.json()).deck;
-  const edited = await page.evaluate(async (id) => {
-    const response = await fetch(`/api/v1/me/decks/${id}`, {
-      headers: { "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "" },
-    });
-    if (!response.ok) throw new Error(`Could not read the saved deck: ${response.status}`);
-    return (await response.json()).deck;
-  }, saved.deck_id);
-  expect(edited.entries.find((entry: { name: string }) => entry.name === "Command Tower")).toMatchObject({
+  expect(saved.deck_id).not.toBe(original.deck_id);
+  const { edited, library } = await page.evaluate(async (url) => {
+    const headers = { "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "" };
+    const [submitted, saved] = await Promise.all([
+      fetch(url, { headers }), fetch("/api/v1/me/decks", { headers }),
+    ]);
+    if (!submitted.ok || !saved.ok) throw new Error(`Could not read the room deck or library: ${submitted.status}/${saved.status}`);
+    return { edited: await submitted.json(), library: (await saved.json()).decks };
+  }, result.url());
+  expect(edited.source_deck_id).toBe(original.deck_id);
+  expect(edited.deck.entries.find((entry: { name: string }) => entry.name === "Command Tower")).toMatchObject({
     tags: ["#Ramp"], printing: { ...printing, finish: "nonfoil" },
   });
+  expect(library).toEqual([expect.objectContaining({ id: original.deck_id, name: original.name })]);
+  await page.getByTestId("unready-deck").click();
+  await expect(page.getByTestId("deck-name")).toHaveValue("Edited visual list");
+  await editor.getByLabel("Filter cards, types, and tags").fill("Ramp");
+  await tower.click();
+  await expect(editor).toContainText("SLD #758");
 });
 
 test("@browser-lifecycle @playtest-rematch finish a game, find saved decks, and play a fresh match", async ({ browser }, info) => {

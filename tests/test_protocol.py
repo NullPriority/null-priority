@@ -195,6 +195,42 @@ class PilotRunnerTests(unittest.TestCase):
         self.assertEqual(1, sum(call.args[0] is commander for call in display.call_args_list))
         self.assertEqual(list(session.state.turn_order), [call.args[0] for call in land_quota.call_args_list])
 
+    def test_reused_projection_cursor_restarts_when_the_viewer_changes(self):
+        session = make_session(self.db, self.mishra, self.zimone, seed=701)
+        epoch = object()
+        cursor = {"cursor_key": "test-reconnected-client", "observation_epoch": epoch}
+        pilot = session.packet("pilot:A", **cursor)
+        self.assertIsNotNone(pilot["decision"])
+        self.assertTrue(pilot["state"]["players"]["A"]["hand"])
+
+        spectator = session.packet("spectator", **cursor)
+        self.assertEqual("full", spectator["mode"])
+        self.assertIsNone(spectator["base"])
+        self.assertIsNone(spectator["decision"])
+        self.assertNotIn("hand", spectator["state"]["players"]["A"])
+
+        other = session.packet("pilot:B", **cursor)
+        self.assertEqual("full", other["mode"])
+        self.assertNotIn("hand", other["state"]["players"]["A"])
+        self.assertTrue(other["state"]["players"]["B"]["hand"])
+        self.assertEqual(other["view"], view_hash(other["state"]))
+
+    def test_mutating_delivered_projection_does_not_poison_shared_observation(self):
+        session = make_session(self.db, self.mishra, self.zimone, seed=702)
+        epoch = object()
+        first = session.packet("pilot:A", observation_epoch=epoch)
+        expected_state, expected_defs = deepcopy(first["state"]), deepcopy(first["defs"])
+        first["state"]["players"]["A"]["hand"].clear()
+        first["defs"][0]["n"] = "Modified by consumer"
+
+        delta = session.packet("pilot:A", observation_epoch=epoch)
+        self.assertEqual("delta", delta["mode"])
+        self.assertEqual([], delta["patch"])
+        self.assertEqual(view_hash(expected_state), delta["view"])
+        reconnected = session.packet("pilot:A", cursor_key="new-client", observation_epoch=epoch)
+        self.assertEqual(expected_state, reconnected["state"])
+        self.assertEqual(expected_defs, reconnected["defs"])
+
     def test_runner_retries_rejected_action_on_same_capability(self):
         from quorune import SequentialPilotRunner
 

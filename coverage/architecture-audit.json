@@ -18212,34 +18212,22 @@
           "classification": "display_metadata",
           "file": "server/deck_library_routes.py",
           "flow_id": "card-identity-flow:01435da8c6d16427a537",
-          "line": 47,
+          "line": 60,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 47,
+          "source_line": 60,
           "symbol": "register_deck_library_routes.card_reference"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_library_routes.py",
           "flow_id": "card-identity-flow:078fc1a7320e77851cce",
-          "line": 115,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "name",
-          "source_kind": "attribute",
-          "source_line": 115,
-          "symbol": "register_deck_library_routes.deck_editor_printings"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "server/deck_library_routes.py",
-          "flow_id": "card-identity-flow:f80cd8bc04d324a7cadc",
           "line": 121,
           "selector": null,
           "sink_kind": "identity_as_data",
-          "source_field": "oracle_id",
+          "source_field": "name",
           "source_kind": "attribute",
           "source_line": 121,
           "symbol": "register_deck_library_routes.deck_editor_printings"
@@ -18247,13 +18235,25 @@
         {
           "classification": "display_metadata",
           "file": "server/deck_library_routes.py",
-          "flow_id": "card-identity-flow:137676712fbf79c5df48",
-          "line": 123,
+          "flow_id": "card-identity-flow:f80cd8bc04d324a7cadc",
+          "line": 127,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 123,
+          "source_line": 127,
+          "symbol": "register_deck_library_routes.deck_editor_printings"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "server/deck_library_routes.py",
+          "flow_id": "card-identity-flow:137676712fbf79c5df48",
+          "line": 129,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "oracle_id",
+          "source_kind": "attribute",
+          "source_line": 129,
           "symbol": "register_deck_library_routes.deck_editor_printings"
         },
         {
@@ -21152,7 +21152,7 @@
           "module": "quorune.compiler.activated_mana_nodes"
         }
       ],
-      "internal_edges": 30758,
+      "internal_edges": 30760,
       "modules": [
         {
           "fan_in": 16,
@@ -27195,7 +27195,7 @@
           "module": "quorune.decision_completion"
         },
         {
-          "fan_in": 26,
+          "fan_in": 27,
           "fan_out": 8,
           "module": "quorune.deck"
         },
@@ -40340,7 +40340,7 @@
           "module": "server.deck_follows"
         },
         {
-          "fan_in": 1,
+          "fan_in": 2,
           "fan_out": 7,
           "module": "server.deck_library_routes"
         },
@@ -40551,7 +40551,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 8,
+          "fan_out": 9,
           "module": "server.room_deck_routes"
         },
         {
@@ -40561,7 +40561,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 2,
+          "fan_out": 3,
           "module": "server.room_projection"
         },
         {
@@ -41042,12 +41042,12 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 648148,
+      "logical_lines": 648204,
       "methods": {
         "dunder": 1587,
         "private": 1467,
-        "public": 6376,
-        "total": 9430
+        "public": 6377,
+        "total": 9431
       },
       "modules": [
         {
@@ -41101,10 +41101,10 @@
         },
         {
           "file": "server/store.py",
-          "functions_and_methods": 80,
+          "functions_and_methods": 81,
           "language": "python",
-          "logical_lines": 1547,
-          "physical_lines": 1866
+          "logical_lines": 1553,
+          "physical_lines": 1873
         },
         {
           "file": "quorune/compiler/keyword_nodes.py",
@@ -41695,18 +41695,18 @@
           "physical_lines": 1123
         },
         {
+          "file": "web/src/api.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 1017,
+          "physical_lines": 1085
+        },
+        {
           "file": "quorune/semantic_runtime/action_permissions.py",
           "functions_and_methods": 42,
           "language": "python",
           "logical_lines": 1012,
           "physical_lines": 1147
-        },
-        {
-          "file": "web/src/api.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 1011,
-          "physical_lines": 1078
         },
         {
           "file": "quorune/carddb.py",
@@ -42248,18 +42248,18 @@
           "physical_lines": 791
         },
         {
+          "file": "web/src/RoomView.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 700,
+          "physical_lines": 726
+        },
+        {
           "file": "quorune/semantic_runtime/counter_placement_handlers.py",
           "functions_and_methods": 7,
           "language": "python",
           "logical_lines": 699,
           "physical_lines": 741
-        },
-        {
-          "file": "web/src/RoomView.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 694,
-          "physical_lines": 719
         },
         {
           "file": "quorune/mana_provenance.py",
@@ -48128,6 +48128,13 @@
           "physical_lines": 180
         },
         {
+          "file": "server/room_deck_routes.py",
+          "functions_and_methods": 6,
+          "language": "python",
+          "logical_lines": 155,
+          "physical_lines": 167
+        },
+        {
           "file": "quorune/colored_hand_reveal_model.py",
           "functions_and_methods": 22,
           "language": "python",
@@ -48959,13 +48966,6 @@
           "language": "python",
           "logical_lines": 139,
           "physical_lines": 161
-        },
-        {
-          "file": "server/room_deck_routes.py",
-          "functions_and_methods": 4,
-          "language": "python",
-          "logical_lines": 139,
-          "physical_lines": 149
         },
         {
           "file": "web/src/ArtworkBaseSource.tsx",
@@ -50725,6 +50725,13 @@
           "physical_lines": 146
         },
         {
+          "file": "server/deck_library_routes.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 116,
+          "physical_lines": 133
+        },
+        {
           "file": "web/src/DeckPrimer.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -51061,13 +51068,6 @@
           "physical_lines": 139
         },
         {
-          "file": "server/deck_library_routes.py",
-          "functions_and_methods": 8,
-          "language": "python",
-          "logical_lines": 112,
-          "physical_lines": 127
-        },
-        {
           "file": "quorune/compiler/cross_zone_type_addition_templates.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -51255,6 +51255,13 @@
           "language": "python",
           "logical_lines": 110,
           "physical_lines": 134
+        },
+        {
+          "file": "server/room_projection.py",
+          "functions_and_methods": 5,
+          "language": "python",
+          "logical_lines": 110,
+          "physical_lines": 149
         },
         {
           "file": "web/src/ArtworkDraftAdjustments.tsx",
@@ -53194,13 +53201,6 @@
           "language": "python",
           "logical_lines": 92,
           "physical_lines": 106
-        },
-        {
-          "file": "server/room_projection.py",
-          "functions_and_methods": 4,
-          "language": "python",
-          "logical_lines": 92,
-          "physical_lines": 127
         },
         {
           "file": "quorune/activation_paid_characteristic_model.py",
@@ -70278,13 +70278,13 @@
         },
         {
           "file": "server/store.py",
-          "functions_and_methods": 80,
+          "functions_and_methods": 81,
           "language": "python",
-          "logical_lines": 1547,
-          "physical_lines": 1866
+          "logical_lines": 1553,
+          "physical_lines": 1873
         }
       ],
-      "physical_lines": 738917,
+      "physical_lines": 738984,
       "python_file_count": 3898,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -70302,7 +70302,7 @@
           "web/src"
         ]
       },
-      "top_level_functions": 21338,
+      "top_level_functions": 21342,
       "web_file_count": 219
     },
     "runtime_oracle_text_access": {
@@ -126354,7 +126354,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "39b9322d6c1f6888b1013d4bed58d2238afb07da2a1af9045dfdf93cee96d56f",
+      "fingerprint": "b735b429b90f8b05d84fb719012158926375c100fb0d1ae87396df0da87f1b4a",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -127213,15 +127213,15 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 24388,
-      "discovered_total": 27697,
+      "conventional_ast_cases": 24392,
+      "discovered_total": 27701,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 525,
         "fuzz_named": 1,
-        "privacy_or_projection_named": 252,
+        "privacy_or_projection_named": 255,
         "replay_named": 1541,
-        "server_named": 177
+        "server_named": 178
       },
       "reconciles": true,
       "test_files": 2211

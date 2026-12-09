@@ -2379,6 +2379,17 @@
       "summary": "Clear Deck"
     },
     {
+      "method": "GET",
+      "operation_id": "submitted_deck_api_v1_rooms__room_id__deck_get",
+      "path": "/api/v1/rooms/{room_id}/deck",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Submitted Deck"
+    },
+    {
       "method": "PUT",
       "operation_id": "upload_deck_api_v1_rooms__room_id__deck_put",
       "path": "/api/v1/rooms/{room_id}/deck",
@@ -3159,7 +3170,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "0fe7ce82796421cb0a596aaa2280e33050582576747559f85837c50275fe60f2",
+  "source_fingerprint": "38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b93739934eff",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"
