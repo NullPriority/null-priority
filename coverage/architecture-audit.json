@@ -41042,7 +41042,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 648204,
+      "logical_lines": 648287,
       "methods": {
         "dunder": 1587,
         "private": 1467,
@@ -42234,6 +42234,13 @@
           "physical_lines": 803
         },
         {
+          "file": "web/src/RoomView.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 706,
+          "physical_lines": 732
+        },
+        {
           "file": "quorune/compiler/affected_player_sacrifice_templates.py",
           "functions_and_methods": 26,
           "language": "python",
@@ -42246,13 +42253,6 @@
           "language": "python",
           "logical_lines": 704,
           "physical_lines": 791
-        },
-        {
-          "file": "web/src/RoomView.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 700,
-          "physical_lines": 726
         },
         {
           "file": "quorune/semantic_runtime/counter_placement_handlers.py",
@@ -44621,6 +44621,13 @@
           "physical_lines": 296
         },
         {
+          "file": "web/src/CodexSeatForm.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 284,
+          "physical_lines": 296
+        },
+        {
           "file": "quorune/compiler/affected_player_discard_templates.py",
           "functions_and_methods": 18,
           "language": "python",
@@ -46159,13 +46166,6 @@
           "language": "python",
           "logical_lines": 208,
           "physical_lines": 249
-        },
-        {
-          "file": "web/src/CodexSeatForm.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 208,
-          "physical_lines": 217
         },
         {
           "file": "quorune/activation_usage.py",
@@ -67602,6 +67602,13 @@
           "physical_lines": 22
         },
         {
+          "file": "web/src/codex-seat-form.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 21,
+          "physical_lines": 22
+        },
+        {
           "file": "quorune/compiler/controller_library_top_delayed_hand_templates.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -67852,13 +67859,6 @@
           "language": "python",
           "logical_lines": 20,
           "physical_lines": 26
-        },
-        {
-          "file": "web/src/codex-seat-form.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 20,
-          "physical_lines": 21
         },
         {
           "file": "web/src/deckSubmissionNotice.ts",
@@ -70284,7 +70284,7 @@
           "physical_lines": 1873
         }
       ],
-      "physical_lines": 738984,
+      "physical_lines": 739070,
       "python_file_count": 3898,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -126354,7 +126354,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "b735b429b90f8b05d84fb719012158926375c100fb0d1ae87396df0da87f1b4a",
+      "fingerprint": "3d67ef9f1f732235550728858f2486861e20dd4f4423847bd1e7ffcbe817e9e0",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -127182,7 +127182,7 @@
   "tests": {
     "browser": {
       "node_unit_cases": 97,
-      "playwright_e2e_journeys": 233
+      "playwright_e2e_journeys": 234
     },
     "mutation_testing": {
       "capability_mutation_declarations": 3887,

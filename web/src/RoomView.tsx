@@ -72,7 +72,9 @@ export function RoomView({
   const [messageText, setMessage] = useState("");
   const [savedDeckProblem, setSavedDeckProblem] = useState("");
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
-  const [busy, setBusy] = useState(false);
+  const [roomBusy, setBusy] = useState(false);
+  const [codexSetupBusy, setCodexSetupBusy] = useState(false);
+  const busy = roomBusy || codexSetupBusy;
   const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
@@ -547,12 +549,16 @@ export function RoomView({
         </section>
       )}
       {owner && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || ownCodexSeat || hasCodex) && (
-        <CodexSeatForm roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
+        <CodexSeatForm key={room.room_id} roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
+          canSetUpCodexTable={Boolean(ownCodexSeat) && room.seats.every((seat) => seat.mine || seat.codex || !seat.guest_id)}
           savedDecks={savedDecks} disabled={busy} refreshConnection={codexConnectionRefresh}
-          onAdded={(updated, seat) => {
+          onPendingChange={setCodexSetupBusy}
+          onAdded={(updated, seats) => {
             setRoom(updated);
+            if (!seats.length) return;
             setMessageKind("success");
-            setMessage(`Codex was added to seat ${seat}.`);
+            setMessage(seats.length === 1 ? `Codex was added to seat ${seats[0]}.`
+              : `Codex was added to seats ${seats.join(", ")}.`);
           }} />
       )}
       {room.status === "open" && !room.game_id && codexSpeeds.length > 0 && <details className="codex-room-speed">

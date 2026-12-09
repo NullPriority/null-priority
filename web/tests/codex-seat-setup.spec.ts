@@ -266,6 +266,9 @@ test("the host explicitly replaces their own seat, stays host, and fills the oth
   await expect(open).toBeVisible();
   expect(writes).toEqual([]);
   await ownSeat.click();
+  await expect(setup.getByLabel("Deck source")).toHaveValue("saved");
+  await expect(setup.getByLabel("Your saved deck")).toHaveValue(ownedDeck.id);
+  await setup.getByLabel("Deck source").selectOption("text");
   const fillDeck = async () => {
     await setup.getByLabel("Deck name").fill("Codex smoke deck");
     await setup.getByLabel("Pasted deck list").fill("Commander:\n1 Ragavan, Nimble Pilferer\nMainboard:\n99 Mountain");
@@ -294,3 +297,82 @@ test("the host explicitly replaces their own seat, stays host, and fills the oth
   await expect.poll(() => started).toBe(true);
   await expect(page.getByText("Start confirmed by the test.")).toBeVisible();
 });
+
+for (const mode of ["vacant", "table"] as const) {
+  test(`@browser-lifecycle sets up ${mode === "table" ? "an all-Codex table" : "vacant Codex seats and retries a partial failure"}`, async ({ page }) => {
+    const wholeTable = mode === "table";
+    const room: Room = {
+      room_id: roomId, owner_guest_id: owner, status: "open", game_id: null, spectator: false,
+      format_profile: "commander_multiplayer", seat_count: 4, visibility: "invite",
+      seats: [{ ...humanSeat("A", owner, "Host"), mine: true }, openSeat("B"),
+        wholeTable ? openSeat("C") : humanSeat("C", peer, "Other player"), openSeat("D")],
+    };
+    const library = ["Alpha", "Beta", "Gamma", "Delta"].slice(0, wholeTable ? 4 : 2).map((name, index) => ({
+      id: String(index + 3).repeat(32), name, commanders: ["Ragavan, Nimble Pilferer"],
+    }));
+    const configuration: CodexSeatConfiguration = {
+      enabled: true, connected: true, default_call_limit: 20, max_call_limit: 60,
+      models: [{ id: "fixture-model", label: "Codex Sol", reasoning_efforts: ["low"], ultrafast: true }],
+    };
+    const writes: { seat: string; deck: string; replace?: true }[] = [];
+    let rejectOnce = !wholeTable;
+    await attachRoom(page, owner, () => room);
+    await page.route((url) => url.pathname === "/api/v1/me/decks", (route) => route.fulfill({ json: { decks: library } }));
+    await page.route((url) => url.pathname.startsWith(settingsPath), async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === settingsPath) return route.fulfill({ json: configuration });
+      const seat = path.slice(settingsPath.length + 1);
+      const settings = request.postDataJSON();
+      expect(request.method()).toBe("PUT");
+      expect(await request.headerValue("x-csrf-token")).toBe("fixture-csrf");
+      expect(settings.decklist).toBeUndefined();
+      expect(settings.source_url).toBeUndefined();
+      const chosen = library.find(({ id }) => id === settings.saved_deck_id);
+      expect(chosen).toBeDefined();
+      const index = room.seats.findIndex((row) => row.seat === seat);
+      expect(room.seats[index].codex).toBeUndefined();
+      expect(room.seats[index].guest_id).toBe(seat === "A" ? owner : null);
+      writes.push({ seat, deck: settings.saved_deck_id, replace: settings.replace_own_seat });
+      if (seat === "D" && rejectOnce) {
+        rejectOnce = false;
+        return route.fulfill({ status: 409, json: { detail: "Fixture failed to validate the deck." } });
+      }
+      if (seat === "A") room.spectator = true;
+      room.seats[index] = { ...openSeat(seat), codex: true, display_name: "Codex", ready: true,
+        deck: { ...deck, name: chosen!.name } };
+      return route.fulfill({ json: { room } });
+    });
+
+    await page.goto("/");
+    const setup = page.locator("details.codex-seat-setup");
+    await setup.getByText("Add Codex seat", { exact: true }).click();
+    const allCodex = setup.getByRole("button", { name: "Set up an all-Codex table" });
+    if (!wholeTable) await expect(allCodex).toHaveCount(0);
+    await (wholeTable ? allCodex : setup.getByRole("button", { name: "Fill vacant seats with Codex" })).click();
+    const seats = wholeTable ? ["B", "C", "D", "A"] : ["B", "D"];
+    const selected = await Promise.all(seats.map((seat) => setup.getByLabel(`Seat ${seat} deck`).inputValue()));
+    expect(new Set(selected).size).toBe(seats.length);
+    expect(writes).toEqual([]);
+    await setup.getByLabel("Seat D deck").selectOption(selected[0]);
+    selected[seats.indexOf("D")] = selected[0];
+    await setup.getByRole("button", { name: `Add ${seats.length} Codex players` }).click();
+
+    if (wholeTable) {
+      await expect(page.getByTestId("watch-mode")).toBeVisible();
+      await expect(page.getByTestId("start-game")).toBeEnabled();
+      expect(writes).toEqual(seats.map((seat, index) => ({
+        seat, deck: selected[index], replace: seat === "A" ? true : undefined,
+      })));
+    } else {
+      await expect(setup.getByRole("alert")).toContainText("Seat D: Fixture failed to validate the deck.");
+      await expect(page.getByTestId("seat-B").getByText("Codex player")).toBeVisible();
+      await expect(setup.getByLabel("Seat B deck")).toHaveCount(0);
+      await expect(setup.getByLabel("Seat D deck")).toHaveValue(selected[1]);
+      await setup.getByRole("button", { name: "Add 1 Codex player" }).click();
+      await expect(page.getByTestId("seat-D").getByText("Codex player")).toBeVisible();
+      await expect(page.getByTestId("seat-C")).toContainText("Other player");
+      expect(writes.map(({ seat }) => seat)).toEqual(["B", "D", "D"]);
+    }
+  });
+}
