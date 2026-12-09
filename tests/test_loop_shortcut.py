@@ -119,13 +119,17 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(result.ok, result.summary)
         return game, shortcut, feeder, ballista
 
-    def demonstrated_deferred_damage_loop(self, *, target_life=160, queue_damage=False):
+    def demonstrated_deferred_damage_loop(self, *, target_life=160, queue_damage=False, holds=None):
         game = self.session(330921025)
         self.add(game.engine, "Mikaeus, the Unhallowed")
         outlet = self.add(game.engine, "Viscera Seer")
         ballista = self.add(game.engine, "Walking Ballista")
         ballista.counters["+1/+1"] = 1
         self.prepare(game)
+        if holds:
+            from dataclasses import replace
+
+            game.state.config = replace(game.state.config, auto_pass_empty_priority=True)
         game.state.players["B"].life = target_life
         self.checkpoint(game)
 
@@ -134,7 +138,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 if len(game.state.stack) == stack_size and game.state.priority_player == "A":
                     return
                 principal, = game.pending_principals()
-                result = game.act(principal, {"action_id": "pass"})
+                result = game.act(principal, {"action_id": "pass"}, priority_window_holds=holds)
                 self.assertTrue(result.ok, result.summary)
             self.fail("The demonstrated damage loop did not return to its priority boundary.")
 
@@ -143,12 +147,14 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             ping, = (row for row in _actions(game, "A") if row.get("source") == ballista.ref
                      and (row.get("cost_summary") or {}).get("remove_source_counter"))
             group = ping["target_schema"]["groups"][0]["id"]
-            result = game.act("pilot:A", {"action_id": ping["id"], "choices": {"targets": {group: ["B"]}}})
+            result = game.act("pilot:A", {"action_id": ping["id"], "choices": {"targets": {group: ["B"]}}},
+                              priority_window_holds=holds)
             self.assertTrue(result.ok, result.summary)
             if not queue_damage:
                 pass_until(below)
             sacrifice, = (row for row in _actions(game, "A") if row.get("source") == outlet.ref)
-            result = game.act("pilot:A", {"action_id": sacrifice["id"], "choices": {"cost_cards": [ballista.ref]}})
+            result = game.act("pilot:A", {"action_id": sacrifice["id"], "choices": {"cost_cards": [ballista.ref]}},
+                              priority_window_holds=holds)
             self.assertTrue(result.ok, result.summary)
             pass_until(below + 1 + int(queue_damage))
         return game, ballista, outlet
@@ -183,6 +189,60 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 release.set()
                 if pending is not None:
                     await asyncio.gather(pending, return_exceptions=True)
+                await actor.close()
+
+        asyncio.run(exercise())
+
+    def test_detached_discovery_honors_an_empty_priority_stop(self):
+        from quorune.turn_priority_model import PriorityWindowHolds
+
+        holds = {"B": PriorityWindowHolds((), True)}
+        game, _, _ = self.demonstrated_deferred_damage_loop(queue_damage=True, holds=holds)
+        self.assertIsNone(LoopShortcut().view(game, "pilot:A"))
+        initial = authoritative_state_hash(game.state)
+
+        async def find_offer():
+            actor = GameActor(GameService(game), priority_window_holds=holds)
+            try:
+                offer = await actor.loop_shortcut("pilot:A")
+                self.assertIsNotNone(offer)
+                self.assertEqual((1, 2), (offer["queued_damage"], offer["deferred_abilities"]))
+                self.assertEqual(initial, authoritative_state_hash(game.state))
+            finally:
+                await actor.close()
+
+        asyncio.run(find_offer())
+
+    def test_detached_discovery_discards_results_after_hold_settings_change(self):
+        from quorune.turn_priority_model import PriorityWindowHolds
+
+        game, _, _ = self.demonstrated_deferred_damage_loop(queue_damage=True)
+        started, release = Event(), Event()
+        refresh = LoopShortcut.refresh
+
+        def wait_for_change(shortcut, session):
+            started.set()
+            if not release.wait(30):
+                raise TimeoutError("The priority preference did not change.")
+            return refresh(shortcut, session)
+
+        async def exercise():
+            actor = GameActor(GameService(game))
+            request = None
+            try:
+                with patch.object(LoopShortcut, "refresh", wait_for_change):
+                    request = asyncio.create_task(actor.loop_shortcut("pilot:A"))
+                    self.assertTrue(await asyncio.to_thread(started.wait, 30))
+                    revision = game.state.revision
+                    actor.set_priority_window_holds("B", PriorityWindowHolds((), True))
+                    release.set()
+                    self.assertIsNone(await request)
+                    self.assertEqual(revision, game.state.revision)
+                self.assertIsNotNone(await actor.loop_shortcut("pilot:A"))
+            finally:
+                release.set()
+                if request is not None:
+                    await asyncio.gather(request, return_exceptions=True)
                 await actor.close()
 
         asyncio.run(exercise())

@@ -11022,24 +11022,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1252-saved-deck-playtest-and-match-runtime",
-      "compiler_version": "oracle-ir-v1252",
-      "bundle_id": "bundle:saved-deck-playtest-v1252",
-      "candidate_ids": [
-        "bundle:saved-deck-playtest-v1252"
-      ],
-      "family_ids": [
-        "activated_effect:copy",
-        "continuous_layer:continuous-effect-layers-and-dependencies",
-        "effect_clause:search"
-      ],
-      "capability_ids": [
-        "continuous.resolution.announced_artifact_self_copy",
-        "continuous.resolution.target_vehicle_animation",
-        "zone.change.destination_replacement"
-      ],
+      "transition_id": "oracle-ir-v1253-priority-and-replay-runtime",
+      "compiler_version": "oracle-ir-v1253",
+      "bundle_id": null,
+      "candidate_ids": [],
+      "family_ids": [],
+      "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": null
+      "non_harvest_reason": "The compiler import closure includes priority, targeting, trigger discovery, and state-based runtime readers changed for performance. The Oracle grammar and supported card set are unchanged."
     },
     "forecast_corrections": [
       {

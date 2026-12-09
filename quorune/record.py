@@ -40,6 +40,7 @@ from .record_trust import (
     rebase_command_semantics_provenance,
     runtime_trust_provenance,
     verified_replay_inputs,
+    verified_replay_read_scope,
     validate_manifest_runtime_provenance,
     validate_programs_used_provenance,
     validate_resolution_provenance,
@@ -900,6 +901,7 @@ def _prepare_replay_engine(
     engine.permissions.reissue_pending()
     return engine
 
+@verified_replay_read_scope
 def _apply_replay_commands(
     engine: CommanderEngine,
     commands: Sequence[Mapping[str, Any]],

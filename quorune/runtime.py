@@ -13,6 +13,7 @@ from .characteristic_read_frames import characteristic_read_frame
 from .decision_bookmark_boundary import DecisionBookmarkBoundary, DecisionBookmarkRequest, capture_decision_bookmark
 from .game_performance import GameStackSampler, GameWorkTrace
 from .game_response_time import GameResponseTime, GameResponseWindowClock, ReceivedResponse, ResponseTimeOrigin
+from .loop_priority_witness import loop_certification_holds
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
     LoopIntervention, LoopShortcut, _BlinkCycle, _BounceCycle, _CombatCycle, _CounterTokenCycle, _DrawCycle, _ExtraTurnCopyCycle, _KnownTopTurnCycle, _LifeCycle, _LinkedSpellCycle, _ManaCycle, _MillCycle, _RechargeCycle,
@@ -22,6 +23,7 @@ from .match_artwork_subject import (
     MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
 )
 from .match_hand_display import HandDisplayCard, match_hand_display
+from .record_checkpoint import approved_shortcut_checkpoint
 from .service import CommandEnvelope, CommandReceipt, GameService
 from .turn_priority_model import PriorityWindowHolds
 
@@ -76,6 +78,7 @@ class GameTurnBoundary:
 class _LoopDiscovery:
     boundary: tuple[int, int, str | None]
     shortcut: LoopShortcut
+    holds: Mapping[str, PriorityWindowHolds]
     task: asyncio.Task[None]
 
 
@@ -186,6 +189,7 @@ class GameActor:
         self._last_command_by_principal: dict[str, dict[str, str | float | int | bool]] = {}
         self._observation_epoch = object()
         self._loop_shortcut = LoopShortcut()
+        self._loop_certification_holds: dict[str, PriorityWindowHolds] = {}
         self._loop_discovery: _LoopDiscovery | None = None
         self._loop_forecast: NativeLoopForecast | None = None
         self._prepared_loop_source = prepared_loop_source
@@ -390,7 +394,8 @@ class GameActor:
 
     def _cache_loop_forecast(self, forecast: NativeLoopForecast) -> bool:
         session = self.service.session
-        self._loop_shortcut.refresh(session)
+        with loop_certification_holds(self._bind_loop_certification_holds()):
+            self._loop_shortcut.refresh(session)
         proposal = self._loop_shortcut.proposal
         if (proposal is None or proposal.stage != "consent"
                 or NativeForecastBoundary.capture(session, proposal) != forecast.boundary):
@@ -536,7 +541,24 @@ class GameActor:
                 except Exception:
                     LOG.warning("A diagnostic game work sample could not be recorded")
 
+    def _bind_loop_certification_holds(self) -> Mapping[str, PriorityWindowHolds]:
+        holds = self.priority_window_holds
+        if holds != self._loop_certification_holds:
+            self._loop_certification_holds = holds
+            self._loop_forecast = None
+            shortcut = self._loop_shortcut
+            shortcut._checked_revision = None
+            if shortcut.proposal is not None and shortcut.proposal.stage != "finished":
+                shortcut.proposal = None
+                shortcut.version += 1
+                self._notify_loop_shortcut()
+        return self._loop_certification_holds
+
     async def _handle_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | _LoopDiscovery | None:
+        with loop_certification_holds(self._bind_loop_certification_holds()):
+            return await self._run_loop_shortcut(message)
+
+    async def _run_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | _LoopDiscovery | None:
         session = self.service.session
         shortcut = self._loop_shortcut
         if message.kind == "execute_loop_shortcut":
@@ -579,7 +601,8 @@ class GameActor:
             self._loop_hold_seats.update(proposal.held)
             deferred_review = False
             if session.state.revision != starting_revision:
-                deferred_review = await self._persist(defer_terminal_review=session.state.game_over)
+                with approved_shortcut_checkpoint():
+                    deferred_review = await self._persist(defer_terminal_review=session.state.game_over)
                 self._refresh_response_windows()
             token_refs = ()
             if isinstance(proposal.pattern, (_TokenCycle, _CounterTokenCycle, _TokenSpellCopyCycle)):
@@ -607,12 +630,16 @@ class GameActor:
             if principal.startswith("pilot:") and seat in self._loop_hold_seats:
                 self._loop_hold_seats.remove(seat)
                 shortcut.version += 1
-            value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
+            with loop_certification_holds(self._bind_loop_certification_holds()):
+                value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
         elif message.loop_response is not None:
             proposal = await asyncio.to_thread(
                 self._run_profiled, "Loop analysis", shortcut.respond, session, str(message.principal), message.loop_response,
-                intervention=message.loop_intervention, holds=self.priority_window_holds,
+                intervention=message.loop_intervention, holds=self._loop_certification_holds,
             )
+            self._bind_loop_certification_holds()
+            if proposal is not shortcut.proposal:
+                proposal = None
             if proposal is None:
                 self._loop_forecast = None
             elif proposal.stage == "executing":
@@ -624,26 +651,31 @@ class GameActor:
                 return None
             if message.loop_discovery is not None:
                 discovery = message.loop_discovery
-                shortcut.accept_discovery(session, discovery.boundary, discovery.shortcut)
+                if discovery.holds == self._loop_certification_holds:
+                    shortcut.accept_discovery(session, discovery.boundary, discovery.shortcut)
                 if self._loop_discovery is discovery:
                     self._loop_discovery = None
             elif (boundary := shortcut.discovery_boundary(session)) is not None:
                 if self._has_stacked_witness(session):
                     discovery = self._loop_discovery
                     if discovery is None or (discovery.task.done() and (
-                        discovery.boundary != boundary or discovery.task.exception() is not None
+                        discovery.boundary != boundary or discovery.holds != self._loop_certification_holds
+                        or discovery.task.exception() is not None
                     )):
                         probe = shortcut.fork_discovery()
                         detached = self._run_profiled("Capture loop witness", self._capture_loop_witness, session)
                         task = asyncio.create_task(self._discover_loop(probe, detached))
-                        discovery = self._loop_discovery = _LoopDiscovery(boundary, probe, task)
+                        discovery = self._loop_discovery = _LoopDiscovery(
+                            boundary, probe, self._loop_certification_holds, task,
+                        )
                         task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
-                    if discovery.boundary == boundary:
+                    if discovery.boundary == boundary and discovery.holds == self._loop_certification_holds:
                         if shortcut.version != version:
                             self._notify_loop_shortcut()
                         return discovery
                 else:
                     await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.refresh, session)
+                    self._bind_loop_certification_holds()
             value = shortcut.proposal.public() if shortcut.proposal is not None else None
             if value is not None and self._prepared_loop_source is not None:
                 preferred = self._prepared_loop_source.preferred_targets(session, value)

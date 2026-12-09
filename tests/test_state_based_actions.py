@@ -74,6 +74,31 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
         self.assertEqual(actual.destroy, ("lethal",))
         self.assertEqual(actual.cease, ("departed-copy",))
 
+    def test_native_single_pass_world_timestamp_reads_match_general_scan(self):
+        from types import SimpleNamespace
+
+        from quorune.native_rules import native
+
+        cards = {
+            name: SimpleNamespace(object_id=name, zone=zone, world_supertype_timestamp=time)
+            for name, zone, time in (
+                ("ordinary", "battlefield", None), ("new-world", "battlefield", None),
+                ("former-world", "battlefield", 12), ("old-world", "battlefield", 18),
+                ("departed", "graveyard", 16), ("another-world", "battlefield", None),
+            )
+        }
+        world = {"new-world", "old-world", "departed", "another-world"}
+        host = SimpleNamespace(state=SimpleNamespace(cards=cards),
+                               _has_world_supertype=lambda card: card.object_id in world)
+        expected = (("former-world", "departed"), ("new-world", "another-world"))
+        self.assertEqual(expected, native.world_timestamp_changes(host))
+        self.assertEqual(expected, native.world_timestamp_changes(host, single_pass=True))
+        world.remove("another-world")
+        world.add("former-world")
+        cards["old-world"].zone = "exile"
+        self.assertEqual((("old-world", "departed"), ("new-world",)),
+                         native.world_timestamp_changes(host, single_pass=True))
+
     def test_role_rule_keeps_latest_per_controller_and_attachment(self):
         from dataclasses import asdict
         # Constructed public facts isolate CR 303.7a/704.5z; no token/card

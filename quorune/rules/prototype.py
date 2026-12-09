@@ -8,9 +8,10 @@ from ..prototype_model import PrototypeSpec,PROTOTYPE_ANNOTATION,PROTOTYPE_HANDL
 from ..semantic_runtime.prototype import PrototypeAbilityHandler
 
 
-def compiled_prototype_spec(host,card):
+def compiled_prototype_spec(host, card, *, record=None):
     result=[]
-    record=host.card_record(card)
+    if record is None:
+        record=host.card_record(card)
     if record is None or record.layout not in {'normal','prototype'} or record.faces:return None
     for program in host.semantics.runtime_handler_programs_for_oracle(record.oracle_id,active_zone='all',event='characteristics.evaluate'):
         if not host.semantic_program_is_current_trusted(program) or not program_has_complete_card_program_admission(program):continue

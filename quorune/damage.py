@@ -5,7 +5,7 @@ from .rules.damage_snapshots import source_snapshot,recipient_snapshot
 import hashlib
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 from .counter_placement_event_model import CounterPlacementOccurrence
-from .characteristic_read_frames import characteristic_read_method
+from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
 from .counter_prevention import collect_shield_counter_effects
 from .drawing.model import QueuedDraw
 from .model import StackItem
@@ -1456,17 +1456,14 @@ def _collect_damage_result_triggers(
         source_zones=trigger_source_zones, trigger_batch=trigger_batch)
     trigger_batch.extend(result.ring_trigger_items)
     dispatch_counter_placement_occurrences(host,result.counter_occurrences,trigger_batch=trigger_batch)
-    dispatch_lifelink_gain_events(
-        host,
-        result.lifelink_gains,
-        sources=trigger_sources,
-        source_zones=trigger_source_zones,
-        trigger_batch=trigger_batch,
-    )
-
-    dispatch_life_loss_records(host, result.result_events, trigger_batch=trigger_batch,
-        sources=trigger_sources, source_zones=trigger_source_zones,
-        first_loss_player=result.first_own_turn_loss_player)
+    # Stock dispatch releases these reads before trigger admission changes
+    # state. Both notifications consume results already committed above.
+    with characteristic_read_frame(host):
+        dispatch_lifelink_gain_events(host, result.lifelink_gains,
+            sources=trigger_sources, source_zones=trigger_source_zones, trigger_batch=trigger_batch)
+        dispatch_life_loss_records(host, result.result_events, trigger_batch=trigger_batch,
+            sources=trigger_sources, source_zones=trigger_source_zones,
+            first_loss_player=result.first_own_turn_loss_player)
 
     for prevention in result.prevention_events:
         occurrence = prevention.trigger_occurrence()

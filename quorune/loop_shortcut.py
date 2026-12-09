@@ -51,7 +51,7 @@ from .loop_token_spell_copy import (
     token_spell_copy_pass_bounds, token_spell_copy_retarget_open, token_spell_copy_specimen, verify_token_spell_copy,
 )
 from .loop_token_outcome import TOKEN_CYCLE_EVENTS, TokenCycleOutcome, token_cycle_outcome
-from .loop_priority_witness import witnessed_step_scope
+from .loop_priority_witness import certification_holds, witnessed_step_scope
 from .loop_transcript import collect_transcript, matching_suffix_sizes
 from .loop_trigger_order import (
     PublicTriggerBatchOrder, TriggerIdentity, ordered_trigger_boundary, pending_trigger_target_boundary, public_trigger_catalog,
@@ -1937,7 +1937,7 @@ def _certify_observed_cycle(
 
     with pinned_engine_program_reads(reference.engine), deck_component_binding_snapshot():
         if _replay_observed_priority_cycle(
-            reference, cycle.steps, {}, consented=frozenset(reference.state.active_seats()), verify=verify,
+            reference, cycle.steps, certification_holds(), consented=frozenset(reference.state.active_seats()), verify=verify,
             allow_candidate_growth=True,
             allow_automatic_passes=(isinstance(cycle, (_BounceCycle, _ExtraTurnCopyCycle))
                                     or (isinstance(cycle, _ManaCycle) and cycle.paid_copy is not None)),

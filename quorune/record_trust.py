@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from functools import wraps
 from copy import deepcopy
 
 import copy
@@ -67,6 +68,25 @@ def save_record_semantics(registry: SemanticRegistry, *, reuse_unchanged: bool) 
                 if hashlib.sha256(current).digest() == prior[1]:
                     return None
     return save(return_payload=not reuse_unchanged, reuse_unchanged=reuse_unchanged)
+
+
+def verified_replay_read_scope(replay):
+    """Share frozen catalog and handler reads for an observer-free verification."""
+    @wraps(replay)
+    def scoped(engine, commands, semantics, *, verify, capability_profile,
+               require_runtime_provenance, after_verified_command=None):
+        if not verify or after_verified_command is not None:
+            return replay(engine, commands, semantics, verify=verify, capability_profile=capability_profile,
+                          require_runtime_provenance=require_runtime_provenance,
+                          after_verified_command=after_verified_command)
+        from .card_programs.binding import deck_component_binding_snapshot
+        from .characteristic_read_frames import pinned_oracle_program_reads
+
+        with pinned_oracle_program_reads(semantics, catalog=getattr(engine, "card_db", None)), deck_component_binding_snapshot():
+            return replay(engine, commands, semantics, verify=True, capability_profile=capability_profile,
+                          require_runtime_provenance=require_runtime_provenance)
+
+    return scoped
 
 
 def verify_record_build(

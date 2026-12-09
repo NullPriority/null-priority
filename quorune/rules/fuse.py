@@ -9,8 +9,9 @@ from .fuse_model import FuseSpec, FUSE_HANDLER, FUSE_ANNOTATION
 from .fuse_shapes import closed_fused_program
 
 
-def compiled_fuse_spec(host, card):
-    record = host.card_record(card)
+def compiled_fuse_spec(host, card, *, record=None):
+    if record is None:
+        record = host.card_record(card)
     if record is None or record.layout != 'split' or len(record.faces) != 2 or card.is_spell_copy or card.annotations.get('copy_overrides') is not None:
         return None
     result = []

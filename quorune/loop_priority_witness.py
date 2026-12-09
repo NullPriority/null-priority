@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from .shortcut_priority import (
@@ -14,6 +16,25 @@ from .shortcut_priority import (
 if TYPE_CHECKING:
     from .loop_shortcut import _ObservedStep
     from .model import Event, GameState
+    from .turn_priority_model import PriorityWindowHolds
+
+
+_CERTIFICATION_HOLDS: ContextVar[Mapping[str, PriorityWindowHolds] | None] = ContextVar(
+    "loop_certification_holds", default=None,
+)
+
+
+@contextmanager
+def loop_certification_holds(holds: Mapping[str, PriorityWindowHolds]):
+    token = _CERTIFICATION_HOLDS.set(holds)
+    try:
+        yield
+    finally:
+        _CERTIFICATION_HOLDS.reset(token)
+
+
+def certification_holds() -> Mapping[str, PriorityWindowHolds]:
+    return _CERTIFICATION_HOLDS.get() or {}
 
 
 def _plain_pass(row: Mapping) -> bool:

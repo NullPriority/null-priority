@@ -1390,43 +1390,47 @@ _REGISTERED_ONLY_EVENTS = frozenset({
     "card.enter_graveyard", "creature.enter", "permanent.sacrificed",
     "spell.cast_or_copy", "spell.mana_paid",
 })
+_PLAIN_OBSERVER_EVENTS = _REGISTERED_ONLY_EVENTS | {"permanent.tap", "permanent.untap"}
 
 
 def _no_registered_observers(host, event, sources) -> bool:
     """Prove the registry cannot supply an observer before reading characteristics."""
     if (event not in _REGISTERED_ONLY_EVENTS
-            or getattr(host.semantics, "runtime_handler_compatibility_enabled", True)
-            or getattr(getattr(host, "state", None), "continuous_effects", ())
-            or any(source.object_kind == "emblem" or source.permanent_composition is not None
-                   or {"object_characteristics", "token_characteristics", "copy_overrides"} & source.annotations.keys()
-                   for source in sources)):
+            or getattr(host.semantics, "runtime_handler_compatibility_enabled", True)):
         return False
     # The shared Evoke, Blitz, Prowess, and synthetic Cipher events are
     # outside this set. Outside a pinned batch, use normal discovery.
     from .characteristic_read_frames import read_pinned_trigger_events
-    from .native_observer_interest import registered_trigger_events
+    from .native_observer_interest import registered_trigger_events, resolution_observers_possible
 
     events = read_pinned_trigger_events(host.semantics, registered_trigger_events)
-    return events is not None and event not in events
+    if events is None or event in events:
+        return False
+    return not resolution_observers_possible(host, event) and not any(
+        source.object_kind == "emblem" or source.permanent_composition is not None
+        or {"object_characteristics", "token_characteristics", "copy_overrides"} & source.annotations.keys()
+        for source in sources
+    )
 
 
 def _event_source_reader(host, event, discovery_context, *, source_zones, source_characteristics):
     from .zone_trigger_processing import plain_hand_card_has_no_trigger_program
 
-    skip_live_tap_observer = None
-    if event in {"permanent.tap", "permanent.untap"} and source_zones is None and source_characteristics is None:
-        from .native_observer_interest import can_skip_live_tap_observer
+    skip_plain_live_observer = None
+    if (event in _PLAIN_OBSERVER_EVENTS
+            and source_zones is None and source_characteristics is None):
+        from .native_observer_interest import can_skip_plain_live_observer
 
-        skip_live_tap_observer = can_skip_live_tap_observer
+        skip_plain_live_observer = can_skip_plain_live_observer
 
     def read_programs(source):
         if source_characteristics is None and source_zones is None and (
             (event != "intrinsic_ability" and plain_hand_card_has_no_trigger_program(host, source))
             or _unrelated_copied_token_enter_observer(host, source, event, discovery_context)
-            or (skip_live_tap_observer is not None
+            or (skip_plain_live_observer is not None
                 and _event_programs_for_source is _STANDARD_TRIGGER_SOURCE_READ
                 and _event_programs_for_source.__code__ is _STANDARD_TRIGGER_SOURCE_CODE
-                and skip_live_tap_observer(host, source, event))
+                and skip_plain_live_observer(host, source, event))
         ):
             return source.zone, {}, []
         def read():

@@ -168,6 +168,49 @@ class SemanticEventInterestTests(unittest.TestCase):
         source.object_kind = "emblem"
         self.assertTrue(observes((), ()))
 
+    def test_printed_observer_proof_honors_self_and_explicit_subscriptions(self):
+        from quorune.native_observer_interest import _plain_tap_printed_programs
+        from quorune.rules.event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet
+        from quorune.semantics import SemanticProgram
+
+        source = SimpleNamespace(oracle_id="fixture", zone="battlefield")
+        program = SemanticProgram(key="fixture:observer", label="Observer", event="activate")
+        program.trust_level = "trusted"
+        reads = []
+
+        def programs(oracle_id, *, active_zone):
+            reads.append((oracle_id, active_zone))
+            return (program,)
+
+        registry = SimpleNamespace(programs_for_oracle=programs)
+        program.event_condition = FixedEventSubscriptionSet((
+            FixedEventSubscription("creature.enter.self"),
+            FixedEventSubscription("permanent.sacrificed"),
+        )).to_condition()
+        self.assertFalse(_plain_tap_printed_programs(registry, source, "creature.enter"))
+        self.assertFalse(_plain_tap_printed_programs(registry, source, "permanent.sacrificed"))
+        self.assertTrue(_plain_tap_printed_programs(registry, source, "spell.mana_paid"))
+        self.assertEqual([("fixture", "battlefield")] * 3, reads)
+        program.trust_level = "unresolved"
+        self.assertFalse(_plain_tap_printed_programs(registry, source, "spell.mana_paid"))
+
+    def test_observer_proof_retains_only_matching_grants_and_unknown_effects(self):
+        from quorune.ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_to_dict
+        from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
+        from quorune.native_observer_interest import _can_supply_observer
+
+        color_change = ContinuousEffect("color", "source", Layer.COLOR, "5", 1, (
+            ContinuousOperation("remove_all_colors"),
+        ))
+        grant = GrantedTriggeredAbilitySpec("grant", "test:grant", "creature.enter.self", "A trigger")
+        grant_effect = ContinuousEffect("grant", "source", Layer.ABILITY, "6", 2, (
+            ContinuousOperation("add_ability_fragment", ability_fragment_to_dict(grant)),
+        ))
+        self.assertFalse(_can_supply_observer(color_change, "creature.enter"))
+        self.assertFalse(_can_supply_observer(grant_effect, "permanent.tap"))
+        self.assertTrue(_can_supply_observer(grant_effect, "creature.enter"))
+        self.assertTrue(_can_supply_observer(object(), "creature.enter"))
+
     def test_shared_keyword_paths_remain_available_for_their_actual_events(self):
         self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), "spell.cast", ()))
         cases = (
@@ -207,6 +250,34 @@ class SemanticEventInterestTests(unittest.TestCase):
                 self.assertEqual(1, memoized_characteristic_read(host, "board", read))
             self.assertEqual(1, memoized_characteristic_read(host, "board", read))
         self.assertEqual([0, 1], seen)
+
+    def test_shared_event_reads_refresh_when_public_state_synchronization_changes_it(self):
+        from quorune.characteristic_read_frames import characteristic_read_frame, memoized_characteristic_read
+        from quorune.engine import CommanderEngine
+
+        host = SimpleNamespace()
+        version = [0]
+
+        def read():
+            return memoized_characteristic_read(host, "observer-input", lambda: version[0])
+
+        def synchronize(_host, *, reason):
+            version[0] += 1
+            return True
+
+        def observe(*args, **kwargs):
+            self.assertEqual(1, read())
+            return []
+
+        with (
+            characteristic_read_frame(host),
+            patch("quorune.rules.city_blessing.synchronize_citys_blessing", side_effect=synchronize),
+            patch("quorune.rules.state_triggers.observe_public_state_triggers", return_value=[]),
+            patch("quorune.engine.dispatch_semantic_event", side_effect=observe) as dispatch,
+        ):
+            self.assertEqual(0, read())
+            CommanderEngine._dispatch_semantic_event(host, "damage.dealt", {})
+            dispatch.assert_called_once()
 
     def test_unrelated_source_dispatch_allocates_nothing_and_skips_participation(self):
         source = SimpleNamespace(zone="battlefield", annotations={})

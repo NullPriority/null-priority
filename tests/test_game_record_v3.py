@@ -873,6 +873,16 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
                         require_runtime_provenance=True, after_verified_command=observe,
                     ))
                 self.assertIsNot(leases[0], leases[1])
+                leases.clear()
+                with patch.object(record, "submit_recorded_command", side_effect=submit):
+                    self.assertEqual((2, digest), record._apply_replay_commands(
+                        engine, commands, SemanticRegistry(include_builtin_packs=False),
+                        verify=True, capability_profile="commander_review",
+                        require_runtime_provenance=True,
+                    ))
+                self.assertIs(leases[0], leases[1])
+                self.assertIsNone(catalog_read_epoch(database))
+                self.assertFalse(database.connection.in_transaction)
 
     def test_replay_hashes_adjacent_boundaries_once_and_checks_each_recorded_value(self):
         from quorune import record
@@ -1022,6 +1032,39 @@ class RewindBoundaryPresentationTests(unittest.TestCase):
             append_record(original, commands, 3, opportunities, turn=4, previous_turn=3)
             self.assertFalse((cache / "recent" / "1").exists())
             self.assertEqual(1, newest_rewind_checkpoint(original, commands, 2, lambda: opportunities)[0])
+
+    def test_shortcut_checkpoint_without_receipt_requires_both_adjacent_hashes(self):
+        from quorune.record_checkpoint import (
+            RECORD_SCHEMA_VERSION, approved_shortcut_checkpoint, authoritative_state_hash,
+            newest_rewind_checkpoint, retain_rewind_checkpoint,
+        )
+
+        state = {"revision": 1323, "event_sequence": 1700, "action_opportunities": []}
+        digest = authoritative_state_hash(state)
+        checkpoint = {"schema_version": RECORD_SCHEMA_VERSION, "state_hash": digest, "state": state}
+        parts = [json.dumps(checkpoint).encode()]
+        anchor = {"after_state_hash": digest}
+        next_command = {"before_state_hash": digest}
+        live_state = SimpleNamespace(revision=1323, turn_sequence=5, phase="main", step="main")
+        decisions = [{"turn": 5, "phase": "main", "step": "main"}]
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "checkpoint.json").write_bytes(parts[0])
+            retain_rewind_checkpoint(path, live_state, digest, parts, [anchor], decisions)
+            self.assertIsNone(newest_rewind_checkpoint(path, [anchor, next_command], 1, list))
+
+            with approved_shortcut_checkpoint():
+                retain_rewind_checkpoint(path, live_state, digest, parts, [anchor], decisions)
+            self.assertEqual((1, state), newest_rewind_checkpoint(path, [anchor, next_command], 1, list))
+            self.assertTrue(list((path / "rewind-checkpoints").glob("shortcut-*.json.gz")))
+            self.assertIsNone(newest_rewind_checkpoint(path, [anchor, {"before_state_hash": "0" * 64}], 1, list))
+            self.assertIsNone(newest_rewind_checkpoint(path, [{"after_state_hash": "1" * 64}, next_command], 1, list))
+
+            hot = next((path / "rewind-checkpoints" / "recent").glob("*/*.json"))
+            checkpoint["state"] = {**state, "revision": 1322}
+            hot.write_bytes(json.dumps(checkpoint).encode())
+            self.assertIsNone(newest_rewind_checkpoint(path, [anchor, next_command], 1, list))
 
     def test_rewind_boundary_names_public_casts_only(self):
         from quorune.record_rewind import rewind_boundaries

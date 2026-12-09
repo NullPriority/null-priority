@@ -101,6 +101,13 @@ class StateBasedActionRead:
 
 
 def _read_world_timestamp_changes(host) -> WorldTimestampChanges:
+    from inspect import getattr_static
+
+    from .engine import _STOCK_WORLD_SUPERTYPE, _uses_stock_live_observer_host
+
+    if (_uses_stock_live_observer_host(host)
+            and getattr_static(host, "_has_world_supertype", None) is _STOCK_WORLD_SUPERTYPE):
+        return WorldTimestampChanges(*_native.world_timestamp_changes(host, single_pass=True))
     return WorldTimestampChanges(*_native.world_timestamp_changes(host))
 
 

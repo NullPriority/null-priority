@@ -3363,7 +3363,10 @@ class CommanderEngine(
         target_announcement_subtypes: tuple[str, ...] | None = None,
     ) -> list[str]:
         from .rules.city_blessing import synchronize_citys_blessing
-        synchronize_citys_blessing(self, reason='before semantic trigger discovery')
+        if synchronize_citys_blessing(self, reason='before semantic trigger discovery'):
+            from .characteristic_read_frames import invalidate_characteristic_reads
+
+            invalidate_characteristic_reads(self)
         from .rules.state_triggers import observe_public_state_triggers
         from .state_trigger_model import STATE_TRIGGER_EVENT
 
@@ -6330,13 +6333,10 @@ class CommanderEngine(
         ) is ProtectionVerdict.ALLOWED
 
     def _has_world_supertype(self, card: CardInstance) -> bool:
-        _, _, supertypes = self._type_parts(
-            str(
-                read_characteristic_field(self, card, "type_line")
-                or ""
-            )
-        )
-        return "world" in supertypes
+        type_line = str(read_characteristic_field(self, card, "type_line") or "")
+        if "world" not in type_line.casefold():
+            return False
+        return "world" in self._type_parts(type_line)[2]
 
     def _refresh_world_supertype_timestamp(
         self,
@@ -7023,6 +7023,8 @@ _STOCK_LIVE_OBSERVER_READERS = tuple(
     )
     for reader in (getattr(CommanderEngine, name),)
 )
+_STOCK_CARD_RECORD = CommanderEngine.card_record
+_STOCK_WORLD_SUPERTYPE = CommanderEngine._has_world_supertype
 _STOCK_OBSERVER_CATALOG_READ = CardDatabase.by_oracle_id
 _STOCK_OBSERVER_CATALOG_CODE = _STOCK_OBSERVER_CATALOG_READ.__code__
 
