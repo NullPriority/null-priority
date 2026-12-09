@@ -6,7 +6,7 @@ import { validateChoices, type ChoiceValues } from "./choices";
 import type { LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import {
-  activationStopSignature, findSafeAutoPass, isIgnoredActivation, observePriorityStop, ownSpellResponseHold,
+  activationStopSignature, findSafeAutoPass, interruptsPriorityAutomation, isIgnoredActivation, observePriorityStop, ownSpellResponseHold,
   priorityActivityHold, priorityHoldForScope, priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack,
   sourcePriorityYieldStatus,
   selectedPriorityStop, skipsOptionalActivation, stackItemSignature, turnYieldProgress,
@@ -37,10 +37,8 @@ export function useTablePriorityLoop({ observer, busy, shortcutHold = false, las
     blocked: busy || (loop.loop.kind !== "off" && loop.loop.kind !== "held"),
     externalHold: shortcutHold || loop.loop.kind === "held",
     preserveEmpty: shortcutHold || loop.loop.kind !== "off",
+    lastMove,
   });
-  useEffect(() => {
-    if (lastMove?.action === "cast" && lastMove.receipt === "accepted") priorityAutomation.acknowledgeCommittedCast();
-  }, [lastMove]);
   priorityHeld.current = Boolean(priorityAutomation.held) && loop.loop.kind !== "held";
   holdsSynced.current = priorityAutomation.sync.synced;
   return { loop, priorityAutomation };
@@ -97,7 +95,8 @@ function emptyAttackOffer(decision?: ProjectedView["decision"]) {
   return { action, choices };
 }
 
-export function useTablePriority({ gameId, view, active, online, blocked, externalHold = false, preserveEmpty = false, preferences, act }: {
+export function useTablePriority({ gameId, view, active, online, blocked, externalHold = false, preserveEmpty = false,
+    preferences, act, lastMove }: {
   gameId: string;
   view: ProjectedView | null;
   active: boolean;
@@ -105,6 +104,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   blocked: boolean;
   externalHold?: boolean;
   preserveEmpty?: boolean;
+  lastMove?: { action: string; receipt: string } | null;
   preferences: TablePreferences;
   act: (action: LegalAction, choices?: ChoiceValues) => boolean;
 }) {
@@ -122,6 +122,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const acknowledged = useRef<PriorityActivity | null>(null);
   const phaseVisit = useRef<PriorityStopVisit | null>(null);
   const lastAutomaticAction = useRef("");
+  const acknowledgedMove = useRef<typeof lastMove>(null);
   const yieldedSourceItems = useRef(new Set<string>());
   const waivedCounters = useRef(new Set<string>());
   const turn = asRecord(view?.state.turn);
@@ -138,6 +139,8 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const decisionKey = decision && (priority || emptyAttack) ? [decision.id, view?.viewRevision].join("/") : "";
   const ownSeat = tableSeat(view?.principal.split(":").at(-1)) ?? tableSeat(decision?.actor);
   const activeSeat = String(turn.active ?? "");
+  const acceptedAction = lastMove && lastMove !== acknowledgedMove.current
+    && interruptsPriorityAutomation(lastMove.action, lastMove.receipt);
   const turnPass = turnYieldProgress(turnYield, gameId, number, activeSeat);
   const passingTurn = turnPass === "passing";
   const returnedToPriority = turnPass === "returned" || (returned?.turn === number
@@ -234,6 +237,11 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ? explicitPass : findSafeAutoPass(ownFetch ? offers.filter((offer) => offer.mana_ability !== true) : offers, window);
 
   useEffect(() => {
+    if (acceptedAction) {
+      acknowledgedMove.current = lastMove;
+      acknowledgeCommittedCast();
+      return;
+    }
     if (view && !acknowledged.current) acknowledged.current = activity;
     for (const ref of waivedCounters.current) {
       if (!activity.stack.includes(ref)) waivedCounters.current.delete(ref);
@@ -389,7 +397,15 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   }
 
   function acknowledgeCommittedCast() {
-    setHoldAfterCancel(false);
+    const interruptedTurn = turnYield !== null || firstMainTurn !== null;
+    setHoldAfterCancel(interruptedTurn);
+    if (!interruptedTurn) return;
+    setTurnYield(null);
+    setFirstMainTurn(null);
+    setReturned(null);
+    setStackYield(null);
+    setSourceYield(null);
+    setPriorityPause(null);
   }
 
   function resetYield() {

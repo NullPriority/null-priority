@@ -30,9 +30,10 @@ def _image_prefix_bounds(oracle_id_or_prefix: str) -> tuple[tuple[str, str], ...
     return tuple((variant, variant[:-1] + chr(ord(variant[-1]) + 1)) for variant in variants)
 
 
-def token_art_key(type_line: str, power: str | int, toughness: str | int,
+def token_art_key(type_line: str, power: str | int | None, toughness: str | int | None,
                   colors: Sequence[str], keywords: Sequence[str]) -> str:
-    shape = (type_line.removeprefix("Token "), str(power), str(toughness), sorted(colors), sorted(keywords))
+    shape = (type_line.removeprefix("Token "), str(power), str(toughness), sorted(colors),
+             sorted({keyword.strip().casefold() for keyword in keywords if keyword.strip()}))
     return hashlib.sha256(stable_json(shape).encode()).hexdigest()[:24]
 
 
@@ -582,6 +583,8 @@ class _CatalogReadEpoch:
     changes: int
     rows: dict[str, _CatalogRead] = field(default_factory=dict)
     rulings: dict[tuple[Any, str], str] = field(default_factory=dict)
+    ruling_rows: dict[str, tuple[sqlite3.Row, ...]] = field(default_factory=dict)
+    version: int | None = None
     invalidated: bool = False
     transaction_ended: bool = False
     battlefield_loaded: bool = False
@@ -671,6 +674,23 @@ class CardDatabase:
     def pinned_reads(self):
         """Provide the adapter-owned snapshot to a scoped catalog reader."""
         return pinned_catalog_reads(self)
+
+    def trust_cache_version(self) -> tuple | None:
+        """Identify the catalog inputs of a current-source trust decision."""
+        connection = self.connection
+        if connection.row_factory is not sqlite3.Row:
+            return None
+        epoch = catalog_read_epoch(self, connection)
+        if epoch is not None:
+            if epoch.version is None:
+                # Resolve BEGIN's deferred read before assigning a version.
+                # SQLite's data_version then refers to the pinned snapshot.
+                connection.execute("SELECT rootpage FROM sqlite_schema LIMIT 1").fetchone()
+                epoch.version = connection.execute("PRAGMA data_version").fetchone()[0]
+            return connection, epoch.changes, epoch.version
+        if not connection.in_transaction:
+            return connection, connection.total_changes, connection.execute("PRAGMA data_version").fetchone()[0]
+        return None
 
     def _unpinned_rulings_cache_key(self, read, oracle_id: str) -> tuple | None:
         connection = self.connection
@@ -909,7 +929,7 @@ class CardDatabase:
                     continue
                 face = row["face_index"]
                 if art_key is not None:
-                    if row["layout"] != "token" or row["power"] is None or row["toughness"] is None:
+                    if row["layout"] != "token":
                         continue
                     if token_art_key(row["type_line"], row["power"], row["toughness"],
                                      json.loads(row["colors_json"]), json.loads(row["keywords_json"])) != art_key:
@@ -1026,15 +1046,23 @@ class CardDatabase:
             if isinstance(card_or_oracle_id, CardRecord)
             else card_or_oracle_id
         )
-        rows = self.connection.execute(
-            """
-            SELECT oracle_id, published_at, source, comment
-            FROM rulings
-            WHERE oracle_id = ?
-            ORDER BY published_at, id
-            """,
-            (oracle_id,),
-        ).fetchall()
+        connection = self.connection
+        epoch = catalog_read_epoch(self, connection) if type(self) is CardDatabase and type(oracle_id) is str else None
+        rows = epoch.ruling_rows.get(oracle_id) if epoch is not None else None
+        if rows is None and epoch is not None:
+            rows = self._batch_pinned_rulings(epoch, oracle_id)
+        if rows is None:
+            rows = connection.execute(
+                """
+                SELECT oracle_id, published_at, source, comment
+                FROM rulings
+                WHERE oracle_id = ?
+                ORDER BY published_at, id
+                """,
+                (oracle_id,),
+            ).fetchall()
+            if epoch is not None and len(epoch.ruling_rows) < 512:
+                epoch.ruling_rows[oracle_id] = tuple(rows)
         return [
             Ruling(
                 oracle_id=str(row["oracle_id"]),
@@ -1044,6 +1072,25 @@ class CardDatabase:
             )
             for row in rows
         ]
+
+    @staticmethod
+    def _batch_pinned_rulings(epoch: _CatalogReadEpoch, requested: str) -> tuple[sqlite3.Row, ...] | None:
+        """Warm ruling rows for already selected catalog cards in the same read transaction."""
+        capacity = 512 - len(epoch.ruling_rows)
+        if requested not in epoch.rows or capacity < 4:
+            return None
+        missing = [requested, *(key for key in epoch.rows if key != requested and key not in epoch.ruling_rows)][:capacity]
+        if len(missing) < 4:
+            return None
+        grouped: dict[str, list[sqlite3.Row]] = {key: [] for key in missing}
+        placeholders = ", ".join("?" for _ in missing)
+        for row in epoch.connection.execute(
+            f"SELECT oracle_id, published_at, source, comment FROM rulings WHERE oracle_id IN ({placeholders}) "
+            "ORDER BY oracle_id, published_at, id", missing,
+        ):
+            grouped[row["oracle_id"]].append(row)
+        epoch.ruling_rows.update((key, tuple(rows)) for key, rows in grouped.items())
+        return epoch.ruling_rows[requested]
 
     def search(
         self,

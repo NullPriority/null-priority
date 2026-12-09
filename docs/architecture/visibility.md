@@ -79,6 +79,7 @@ another reveal or erase remembered knowledge.
 - Reconnect begins with a full projection and independent connection cursor.
 - A delta applies only to its exact projected base hash.
 - Private choice candidates appear only in the chooser's decision form.
+  Library card previews preserve the offered order across replay and reconnect.
 - A public hand reveal marks every current card in that hand known to all live
   seats, while a look at a hand marks those identities known only to the
   resolving controller. The resulting selection form remains controller-only

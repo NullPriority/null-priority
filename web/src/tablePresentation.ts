@@ -30,6 +30,20 @@ function cardTransferText(verb: CardTransferVerb, count: number): string {
   return `${verb} ${count} ${count === 1 ? "card" : "cards"}`;
 }
 
+export function projectedKeywords(value: JsonValue | undefined): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.flatMap((entry) =>
+    typeof entry === "string" && entry.trim() ? [entry.trim()] : [],
+  ))];
+}
+
+export function battlefieldStackShape(row: Readonly<Record<string, JsonValue>>): string {
+  const keywords = [...new Set(projectedKeywords(row.k).map((keyword) => keyword.toLowerCase()))].sort();
+  return JSON.stringify([
+    row.cid, row.face, row.t, row.n, row.p, row.q, row.ctl, row.owner, row.o, row.colors, keywords,
+  ]);
+}
+
 export function orderedTableSeats(seats: readonly string[], ownSeat: string): string[] {
   const native = nativeOrderedTableSeats(seats, ownSeat);
   if (native !== undefined) return native;
@@ -60,11 +74,14 @@ export function summarizeTableActivity(events: readonly PublicGameEvent[], ownSe
 }
 
 function hideInternalRefs(summary: string): string {
-  return summary.replace(/\b(?:[ABCD]\d+|S\d+|DT\d+)(?=[\s:.,!?]|$):?\s*/g, "").replace(/\.\.+$/g, ".");
+  return summary.replace(/\b(?:[ABCDST]|DT)\d+(?=[\s:.,!?]|$):?\s*/g, "").replace(/\.\.+$/g, ".");
 }
 
-export function visibleStackLabel(label: string, resolve: (ref: string) => string | undefined): string {
-  return label.replace(/\b[ABCD]\d+\b/g, (ref) => resolve(ref) || "an unavailable card");
+export function visibleObjectLabel(label: string, resolve: (ref: string) => string | undefined): string {
+  return label.replace(/\b(?:[ABCDST]|DT)\d+\b/g, (ref) => {
+    const name = resolve(ref);
+    return name && name !== ref && name !== "Unavailable object" && name !== "?" ? name : "an unavailable card";
+  });
 }
 
 export function publicEventSummary(

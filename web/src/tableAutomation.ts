@@ -54,6 +54,10 @@ export function findSafeAutoPass<T extends AutoPassAction>(
   return hasPriorityResponse(actions.filter((action) => !skipsOptionalActivation(action, window))) ? null : pass;
 }
 
+export function interruptsPriorityAutomation(action: string, receipt: string): boolean {
+  return receipt === "accepted" && ["play-land", "cast", "activate"].includes(action);
+}
+
 // The projected stack is top-first. Only removing a prefix can resolve the
 // captured stack without introducing, reordering, or changing its objects.
 export function remainsOfCapturedStack(captured: readonly string[], current: readonly string[]): boolean {

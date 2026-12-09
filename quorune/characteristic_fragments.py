@@ -36,6 +36,7 @@ class CharacteristicQuantityScope(str, Enum):
     LINKED_OPPONENT_DEFINITION = "linked_opponent_definition"
     LINKED_PLAYER_GRAVEYARD = "linked_player_graveyard"
     SOURCE_LINKED_EXILE = "source_linked_exile"
+    LINKED_GRAVEYARD_CHARACTERISTIC_COUNT = "linked_graveyard_characteristic_count"
     OPPONENT_ZONES = "opponent_zones"
     ALL_ZONES = "all_zones"
     ATTACHED_TO_SOURCE = "attached_to_source"
@@ -91,6 +92,7 @@ CHOSEN_COLOR_DEFINITION_CAPABILITY = "quantity_expression.opponent_chosen_color_
 CHOSEN_COLOR_DEFINITION_TEMPLATE = "continuous-opponent-chosen-color-definition-v1"
 DEFINING_EXPERIENCE_COUNT_VERSION = 15
 DEFINING_EXPERIENCE_COUNT_CAPABILITY = "quantity_expression.controller_experience"
+LINKED_GRAVEYARD_CHARACTERISTIC_VERSION = 16
 CONTROLLER_TURN_LIFE_LOSS_CAPABILITIES = (
     "condition.history.fixed_public_query", "quantity_expression.current_player_value",
 )
@@ -128,6 +130,16 @@ class CharacteristicQuantitySpec:
     literal_name: str | None = None
 
     def __post_init__(self) -> None:
+        if (self.schema_version == LINKED_GRAVEYARD_CHARACTERISTIC_VERSION
+                or self.scope is CharacteristicQuantityScope.LINKED_GRAVEYARD_CHARACTERISTIC_COUNT):
+            if (type(self.schema_version) is not int or self.schema_version != LINKED_GRAVEYARD_CHARACTERISTIC_VERSION
+                    or self.scope is not CharacteristicQuantityScope.LINKED_GRAVEYARD_CHARACTERISTIC_COUNT
+                    or self.query is not None or self.counter_name is not None or self.exclude_source
+                    or self.exclude_attached_object or self.terms or self.mana_colors or self.literal_name is not None
+                    or self.reduction is not CharacteristicQuantityReduction.OBJECT_COUNT
+                    or self.multiplier != 1 or self.offset != 0):
+                raise CharacteristicFragmentError("Linked graveyard exile requires its exact unscaled card count")
+            return
         self._validate_reduction_version()
         self._validate_scope_and_exclusions()
         if self.schema_version == DEFINING_EXPERIENCE_COUNT_VERSION or self.scope is CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT:
@@ -622,6 +634,8 @@ class CharacteristicQuantitySpec:
             raise CharacteristicFragmentError("Chosen-color definitions require their complete versioned quantity")
         if version == DEFINING_EXPERIENCE_COUNT_VERSION and set(value) != extended:
             raise CharacteristicFragmentError("Experience definitions require their exact versioned quantity")
+        if version == LINKED_GRAVEYARD_CHARACTERISTIC_VERSION and set(value) != extended:
+            raise CharacteristicFragmentError("Linked graveyard exile requires its exact versioned quantity")
         if ((version in {2, 3, 4, 5, 6, 7, 8, 9, 10}) != ("reduction" in value)
                 or (version == 3) != ("terms" in value) or (version == 7) != ("literal_name" in value)):
             raise CharacteristicFragmentError("Characteristic reduction fields must match their version")
@@ -895,6 +909,10 @@ class QueryPowerToughnessDefinitionSpec:
             raise CharacteristicFragmentError("The combat-state land count defines both source stats without offsets")
         if self.quantity.scope is CharacteristicQuantityScope.SOURCE_LINKED_EXILE:
             raise CharacteristicFragmentError("Linked exile counts support additive source modifiers only")
+        if self.quantity.scope is CharacteristicQuantityScope.LINKED_GRAVEYARD_CHARACTERISTIC_COUNT and (
+            self.schema_version != 1 or not self.define_power or not self.define_toughness
+        ):
+            raise CharacteristicFragmentError("Cards linked to the graveyard ability define both statistics")
         if self.quantity.scope is CharacteristicQuantityScope.LINKED_PLAYER_GRAVEYARD and (
             self.schema_version != 1 or not self.define_power or not self.define_toughness
         ):
@@ -1232,6 +1250,11 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
         } <= set(value):
             CharacteristicQuantitySpec.from_dict(value)
             own = (*own, "zone.exile_until_source_departure.fixed")
+        if value.get("scope") == CharacteristicQuantityScope.LINKED_GRAVEYARD_CHARACTERISTIC_COUNT.value and {
+            "query", "counter_name", "exclude_source",
+        } <= set(value):
+            CharacteristicQuantitySpec.from_dict(value)
+            own = (*own, "zone.exile.linked_ability_pair")
         if value.get("scope") == CharacteristicQuantityScope.OPPONENT_CHOSEN_COLOR_PERMANENTS.value and {
             "query", "counter_name", "exclude_source",
         } <= set(value):

@@ -7,14 +7,15 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
-from quorune import DeckLoader, deck_list_fingerprint
+from quorune import DeckDefinition, DeckLoader, deck_list_fingerprint
 from quorune.deck import MoxfieldFetchError
 from quorune.deck_imports import DeckImportError
 
 from .browser_deck_input import DeckRequest, _browser_deck_input
 from .data import CardImageCache
+from .deck_library_routes import deck_editor_payload
 from .deck_readiness import compact_deck_preflight, has_integrity_blocker
 from .request_auth import _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreForbidden, StoreNotFound
@@ -37,6 +38,23 @@ def _legality_confirmation_fingerprint(
 
 
 def register_room_deck_routes(app: FastAPI) -> None:
+    def editor(runtime, submitted: tuple[str, DeckDefinition]) -> dict[str, Any]:
+        source_id, definition = submitted
+        return {"source_deck_id": source_id, **deck_editor_payload(runtime.card_db, definition)}
+
+    @app.get("/api/v1/rooms/{room_id}/deck")
+    def submitted_deck(
+        room_id: str,
+        response: Response,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime=Depends(_runtime),
+    ) -> dict[str, Any]:
+        submitted = runtime.store.room_deck_editor(guest["guest_id"], room_id)
+        if submitted is None:
+            raise HTTPException(status_code=404, detail="Editable room deck not found")
+        response.headers["Cache-Control"] = "private, no-store"
+        return editor(runtime, submitted)
+
     @app.put(
         "/api/v1/rooms/{room_id}/deck",
         dependencies=[Depends(_csrf)],
@@ -110,7 +128,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 fingerprint=deck_fingerprint,
                 preflight=preflight,
                 followed_source=followed_source,
-                saved_source_id=body.saved_deck_id,
+                saved_source_id=body.saved_deck_id or body.edited_deck_id,
             )
             runtime.room_rules.remember_deck(saved["deck_id"], prepared)
             if not has_integrity_blocker(preflight):
@@ -143,7 +161,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
         runtime=Depends(_runtime),
     ) -> dict[str, Any]:
         try:
-            room = runtime.store.clear_deck(guest["guest_id"], room_id)
+            room, previous = runtime.store.clear_deck(guest["guest_id"], room_id)
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
-        return {"room": room}
+        return {"room": room, "editor": editor(runtime, previous) if previous is not None else None}

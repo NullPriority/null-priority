@@ -48,6 +48,8 @@ mod death_toughness_return;
 #[cfg(feature = "python")]
 mod eminence_sphinx_cost;
 #[cfg(feature = "python")]
+mod end_step_counter_reward;
+#[cfg(feature = "python")]
 mod enduring_story;
 #[cfg(feature = "python")]
 mod entrant_counter_branch;
@@ -74,15 +76,21 @@ mod graveyard_departure_draw;
 #[cfg(feature = "python")]
 mod graveyard_entry_cast;
 #[cfg(feature = "python")]
+mod graveyard_exile_characteristics;
+#[cfg(feature = "python")]
 mod graveyard_type_cost_grammar;
 #[cfg(feature = "python")]
 mod grouped_permanent_return;
 #[cfg(feature = "python")]
 mod land_entry_damage_mana;
 #[cfg(feature = "python")]
+mod land_mana_replacement;
+#[cfg(feature = "python")]
 mod legendary_live_token;
 #[cfg(feature = "python")]
 mod level_up;
+#[cfg(feature = "python")]
+mod library_search_permission;
 #[cfg(feature = "python")]
 mod life_gained_reanimation;
 #[cfg(feature = "python")]
@@ -107,6 +115,8 @@ mod opponent_total_free_cast;
 mod ordered_upkeep_power_results;
 #[cfg(feature = "python")]
 mod owned_subtype_turn_death;
+#[cfg(feature = "python")]
+mod paid_graveyard_artifact_copy;
 #[cfg(feature = "python")]
 mod poison_private_exile;
 #[cfg(feature = "python")]
@@ -166,6 +176,7 @@ mod cast_spell_color_counters;
 mod coin_stack_control;
 mod command_storm_grant;
 pub mod committed_damage_riders;
+mod control_layer;
 mod convoked_connive;
 mod counter_power_tax;
 mod delayed_death_returns;
@@ -513,6 +524,15 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     controller_counter_attack_amount::register(module)?;
     graveyard_departure_draw::register(module)?;
     land_entry_damage_mana::register(module)?;
+    library_search_permission::register(module)?;
+    end_step_counter_reward::register(module)?;
+    paid_graveyard_artifact_copy::register(module)?;
+    graveyard_exile_characteristics::register(module)?;
+    land_mana_replacement::register(module)?;
+    module.add_function(wrap_pyfunction!(
+        python_target_player_sequences::fixed_clause_mechanics,
+        module
+    )?)?;
     same_turn_occurrence_draw::register(module)?;
     equipped_attacker_power_damage::register(module)?;
     protected_target_tax::register(module)?;
@@ -682,6 +702,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("TARGET_ASSIGNMENT_ABI", 1)?;
     module.add_function(wrap_pyfunction!(
         target_matching::python::target_assignment_feasible,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        target_matching::python::target_assignments_feasible,
         module
     )?)?;
     module.add("LINKED_TARGET_PAIR_ABI", 1)?;
@@ -1177,6 +1201,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<continuous_layers::LayerProgram>()?;
     module.add_function(wrap_pyfunction!(layer_order::order_layer_effects, module)?)?;
     module.add_function(wrap_pyfunction!(
+        control_layer::evaluate_controller_map,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_read_copy::copy_characteristic_read,
         module
     )?)?;
@@ -1214,6 +1242,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         continuous_layers::evaluate_scoped_layers,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        continuous_layers::scoped_layer_fragment_batch,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

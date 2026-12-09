@@ -670,17 +670,24 @@ def _activation_intrinsic_choice_schema(
     if ability.mana_ability:
         from ...triggered_mana import triggered_mana_offer_schema
         from ...triggered_mana_model import TRIGGERED_MANA_OPTION_FIELD
+        from ...mana_ability_runtime import LAND_MANA_REPLACEMENT_OUTPUT, land_mana_replacement_choice_schema
+
+        replacement_choice = land_mana_replacement_choice_schema(host, seat, source, ability)
+        if replacement_choice is not None:
+            cost_choice = {**(cost_choice or {}), LAND_MANA_REPLACEMENT_OUTPUT: replacement_choice}
 
         triggered_choice = triggered_mana_offer_schema(host, seat, source, ability)
         if triggered_choice is not None:
             return {**(cost_choice or {}), TRIGGERED_MANA_OPTION_FIELD: triggered_choice}
-    if cost_choice is not None and not forage:
+    if cost_choice is not None and not forage and (
+        not ability.mana_ability or "land_mana_replacement_output" not in cost_choice
+    ):
         return cost_choice
     if ability.mana_ability:
         from ...public_quantity_mana_runtime import public_quantity_mana_choice_schema
         quantity_choice = public_quantity_mana_choice_schema(host, seat, source, ability)
         if quantity_choice is not None:
-            return quantity_choice
+            return {**(cost_choice or {}), **quantity_choice} if replacement_choice is not None else quantity_choice
         modes = host._mana_modes_for_ability(seat, source, ability)
         if len(modes) > 1:
             return {
@@ -706,6 +713,8 @@ def _activation_intrinsic_choice_schema(
                     ],
                 }
             }
+        if cost_choice is not None:
+            return cost_choice
     if hint.get("search_types"):
         return {
             "resolution_time": True,

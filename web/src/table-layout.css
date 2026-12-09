@@ -394,11 +394,11 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.battlefield-lanes:has(> .lane-support) > .battlefield-lane {
+.player-board:not(.own-board) .battlefield-lanes:has(> .lane-support) > .battlefield-lane {
   /* Leave room for the 58px card floor, its caption and the lane heading. */
   min-block-size: 106px;
 }
-.battlefield-lanes:has(> .lane-support) > .lane-lands { min-block-size: 62px; }
+.player-board:not(.own-board) .battlefield-lanes:has(> .lane-support) > .lane-lands { min-block-size: 62px; }
 .lane-creatures { --battlefield-lane-scale: var(--creatures-lane-scale, 1); }
 .lane-planeswalkers { --battlefield-lane-scale: var(--planeswalkers-lane-scale, 1); }
 .lane-planeswalkers:not(:first-child) { border-block-start: 1px solid var(--line); }
@@ -442,10 +442,14 @@
   background: var(--surface);
 }
 .zone-browser:has(.zone-browser-layout) { height: min(85dvh, 870px); }
+.zone-browser:is([data-zone="gy"], [data-zone="ex"]):has(.zone-browser-layout) {
+  width: min(1660px, calc(100vw - 2rem));
+  height: min(92dvh, 1280px);
+}
 .zone-browser-layout { min-height: 0; align-items: stretch; }
 .zone-browser > header { padding-bottom: .55rem; }
-.zone-card-pages { --zone-tile-height: clamp(54px, calc(125px * var(--zone-card-scale, 1)), 185px); }
-.zone-card-pages > .card-page-heading { min-height: 30px; }
+.zone-card-pages { --zone-gallery-min-width: 102px; --zone-gallery-max-width: 168px; }
+.zone-card-pages > .card-page-heading { min-height: 20px; }
 .zone-card-pages .zone-card-grid {
   display: flex;
   gap: .45rem;
@@ -453,9 +457,11 @@
   padding: 3px;
 }
 .zone-card-pages .zone-card-grid .hand-card {
+  display: block;
   min-height: 0;
-  width: min(100%, calc(var(--zone-tile-height) * 63 / 88));
-  height: var(--zone-tile-height);
+  width: min(100%, var(--portrait-card-width, var(--zone-gallery-min-width)));
+  height: auto;
+  aspect-ratio: 63 / 88;
   padding: 0;
 }
 .zone-card-grid .hand-card > img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -610,6 +616,20 @@
 }
 .zone-pile-thumbnail.empty { background: #131d17; }
 .zone-pile-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; background: #102017; }
+.zone-pile-copy .foretold-indicator {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  font-size: .68rem;
+  color: var(--accent);
+}
+.game-shell .zone-pile .foretold-card-back {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: .57rem;
+  height: .78rem;
+  border-color: currentColor;
+}
 .player-board .zone-summary button.zone-pile-toggle { color: var(--muted); font-size: .9rem; padding: 0 .15rem; }
 .zone-peek { padding: .64rem .76rem; color: var(--ink); background: #15211a; border: 1px solid var(--line-strong); font-size: .76rem; }
 .zone-peek small, .zone-empty { color: var(--muted); }
@@ -688,8 +708,10 @@
 :is(.priority-controls, .loop-controls) { position: relative; }
 :is(.priority-controls, .loop-controls) > summary { padding: .55rem .7rem; border: 1px solid #536258; border-radius: 7px; background: #18211b; cursor: pointer; font-size: .68rem; }
 :is(.priority-controls, .loop-controls)[open] > summary { border-color: #e9ba62; }
-.priority-controls-panel { position: absolute; bottom: calc(100% + .4rem); right: 0; z-index: 24; width: min(21rem, 88vw); max-height: min(55dvh, 30rem); overflow: auto; display: grid; gap: .45rem; padding: .65rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.priority-controls-panel .combat-stop-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.priority-controls-panel { position: absolute; bottom: calc(100% + .4rem); right: 0; z-index: 24; width: min(25rem, 88vw); max-height: calc(100dvh - 4.5rem); overflow: auto; display: grid; gap: .45rem; padding: .65rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.priority-controls-panel .combat-stop-options { grid-template-columns: repeat(auto-fit, minmax(6.7rem, 1fr)); gap: .3rem; }
+.priority-controls-panel .combat-stop-options > button { min-height: 2rem; padding: .32rem .45rem; }
+.priority-controls-panel .combat-stop-options .common-priority-stop { grid-column: 1 / -1; }
 .combat-stop-options > button {
   height: 100%;
   border-color: var(--line);
@@ -860,6 +882,7 @@
 .stack-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .stack-row-caption { display: flex; flex-wrap: wrap; align-items: center; gap: .23rem .38rem; color: var(--muted); font-size: .72rem; }
 .stack-row-caption strong { margin-inline-start: auto; color: var(--accent); font-size: .67rem; }
+.stack-cast-origin { color: var(--accent); font-weight: 650; }
 .stack-position { padding: .06rem .28rem; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--ink); font: 600 .66rem var(--mono); }
 .stack-row > p { margin: 0; font-size: .72rem; color: var(--muted); }
 .stack-row > strong { font-size: .77rem; }
@@ -1036,7 +1059,7 @@
 }
 @media (max-width: 780px) {
   .zone-browser > header { display: flex; align-items: center; }
-  .zone-card-pages { --zone-tile-height: clamp(54px, calc(106px * var(--zone-card-scale, 1)), 165px); }
+  .zone-card-pages { --zone-gallery-min-width: 72px; --zone-gallery-max-width: 115px; }
   .zone-browser-layout { grid-template-columns: minmax(0, 1fr); }
   .zone-browser-layout { grid-template-rows: minmax(0, 1fr) auto; }
   .zone-browser-layout > .card-inspector-panel { order: 0; max-height: 21dvh; padding: .45rem; }
@@ -1256,7 +1279,7 @@
 }
 .game-shell .local-zone-dock .zone-pile:is(:hover, :focus-visible) { border-color: var(--table-highlight); }
 .local-zone-dock .zone-pile-copy > span { white-space: normal; }
-.game-shell .local-zone-dock .zone-pile-thumbnail { display: none; }
+.game-shell .local-zone-dock .zone-pile-thumbnail:not(.foretold-card-back) { display: none; }
 @media (max-width: 950px) {
   .game-shell:not(.spectator-table) .main-table-workspace > .table-sidebar > .table-card-viewer {
     display: none;
@@ -1288,7 +1311,7 @@
   .game-shell .player-board:not(.own-board) .zone-summary > span { display: none; }
   .game-shell .player-board:not(.own-board) .seat-zones { flex-basis: 100%; }
   .game-shell .player-board:not(.own-board) .zone-pile { min-height: 22px; padding-block: .08rem; }
-  .game-shell .player-board:not(.own-board) .zone-pile-thumbnail,
+  .game-shell .player-board:not(.own-board) .zone-pile-thumbnail:not(.foretold-card-back),
   .game-shell .player-board:not(.own-board) .zone-pile-copy small { display: none; }
   .game-shell .own-board .battlefield-lane {
     display: grid;

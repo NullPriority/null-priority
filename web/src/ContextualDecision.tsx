@@ -7,7 +7,7 @@ import { LibraryLookDecision, libraryLookOperation } from "./LibraryLookDecision
 import { choiceCompatibilityErrors, executableChoices, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
-import { decisionDetail, decisionHeading } from "./tablePresentation";
+import { decisionDetail, decisionHeading, visibleObjectLabel } from "./tablePresentation";
 import { SeatLabel } from "./SeatLabel";
 import { ManaText } from "./ManaText";
 
@@ -16,6 +16,16 @@ const forcedModalAttempts = new Set<string>();
 const REQUIRED_MODAL_KINDS = new Set([
   "semantic.choice", "semantic.target", "state.legend", "battle.enter_protector", "state.battle_protector",
 ]);
+
+function recordAutomaticAttempt(key: string) {
+  if (forcedModalAttempts.has(key)) return false;
+  forcedModalAttempts.add(key);
+  if (forcedModalAttempts.size > 128) {
+    const oldest = forcedModalAttempts.values().next().value;
+    if (oldest !== undefined) forcedModalAttempts.delete(oldest);
+  }
+  return true;
+}
 
 function forcedModalKey(view: ProjectedView, action: LegalAction): string | undefined {
   const decision = view.decision;
@@ -42,6 +52,39 @@ export function contextualDecisionAction(view: ProjectedView): LegalAction | und
   if (!decision || decision.kind === "priority" || decision.legal_actions.length !== 1) return undefined;
   const action = decision.legal_actions[0];
   return action.form ? action : undefined;
+}
+
+function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId: JsonValue | undefined) {
+  const decision = view.decision;
+  const field = action.form?.fields[0];
+  if (typeof gameId !== "string" || decision?.kind !== "trigger.order" || !decision.cap || !decision.actor
+    || view.principal !== `pilot:${decision.actor}` || !decision.allow.includes("order")
+    || action.action !== "order" || action.form?.fields.length !== 1 || field?.name !== "triggers"
+    || field.control !== "refs" || !field.ordered) return;
+
+  const previews = new Map(asList(decision.ctx.preview_cards).map((card) => {
+    const { id, cid } = asRecord(card);
+    return [id, cid];
+  }));
+  const triggers = new Map(asList(decision.ctx.triggers).map((trigger) => {
+    const { id, label } = asRecord(trigger);
+    return [id, label];
+  }));
+  const options = asList(field.options);
+  if (options.length < 2 || field.minimum !== options.length || field.maximum !== options.length) return;
+  const byRef = new Map<string, string>();
+  for (const option of options) {
+    const { value, available } = asRecord(option);
+    const card = previews.get(value);
+    const label = triggers.get(value);
+    if (typeof value !== "string" || available === false || typeof card !== "string" || !card
+      || typeof label !== "string" || !label || byRef.has(value)) return;
+    byRef.set(value, JSON.stringify([card, label]));
+  }
+  const byIdentity = new Map([...byRef].map(([ref, identity]) => [identity, ref]));
+  if (byIdentity.size !== byRef.size) return;
+  const key = `${TRIGGER_RESPONSE_PREFIX}${gameId}:${JSON.stringify([view.principal, "order", [...byIdentity.keys()].sort()])}`;
+  return { key, byRef, byIdentity };
 }
 
 type ContextualDecisionProps = {
@@ -120,14 +163,16 @@ function StandardDecision({
   const optionalDraw = isOptional && operation === "offer_draw" && optionalValues.every((value) => value === "draw" || value === "decline");
   const trigger = asRecord(asList(view.state.stack).find((item) => asRecord(item).id === decision.ctx.stack));
   const gameId = asRecord(view.state.game).id;
+  const triggerOrder = triggerOrderPreference(view, action, gameId);
   const preferenceKey = (optionalPayment || optionalDraw) && gameId && trigger.cid && trigger.kind === "triggered_ability"
     ? `${TRIGGER_RESPONSE_PREFIX}${gameId}:${JSON.stringify([view.principal, decision.actor, trigger.cid, trigger.ctl, trigger.label, operation, decision.ctx.cost])}`
     : "";
   const namedDecision = ["state.legend", "battle.enter_protector", "state.battle_protector"].includes(decision.kind);
-  const source = typeof context.source === "string" ? context.source
-    : namedDecision && typeof decision.ctx.name === "string" ? decision.ctx.name : "";
+  const source = visibleObjectLabel(typeof context.source === "string" ? context.source
+    : namedDecision && typeof decision.ctx.name === "string" ? decision.ctx.name : "", labelFor);
   const title = checkingLandEntry && land ? `How should ${cardName(land)} enter?`
-    : isCombat ? isAttack ? "Declare attackers" : "Select blockers" : String(context.title ?? decisionHeading(decision));
+    : isCombat ? isAttack ? "Declare attackers" : "Select blockers"
+      : visibleObjectLabel(String(context.title ?? decisionHeading(decision)), labelFor);
   const traceSource = asRecord(asRecord(trigger.trace).source);
   const sourceCard = typeof traceSource.ref === "string"
     ? projectedChoiceCards(view).get(traceSource.ref) ?? trigger : trigger;
@@ -137,39 +182,57 @@ function StandardDecision({
     ? isAttack ? "Choose a creature, then its defender." : `Defending seat ${decision.actor}. Assign each blocker to an incoming attacker.`
     : checkingLandEntry ? "" : decision.kind === "trigger.order"
       ? "Your top trigger resolves first within your group. Drag or use the arrows to reorder. Players add their groups in turn order, starting with the active player."
-      : String(context.detail ?? decisionDetail(decision));
+      : visibleObjectLabel(String(context.detail ?? decisionDetail(decision)), labelFor);
   function commit(next: ChoiceValues) {
     if (minimized) return;
     const problems = validateChoices(form, next);
     setErrors(problems);
     if (!disabled && problems.length === 0) {
+      if (triggerOrder) {
+        automated.current = true;
+        recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]));
+      }
       if (remember && preferenceKey) sessionStorage.setItem(preferenceKey, JSON.stringify(next[String(field.name)]));
+      if (remember && triggerOrder) {
+        const identities = asList(next.triggers).map((ref) => triggerOrder.byRef.get(String(ref)));
+        sessionStorage.setItem(triggerOrder.key, JSON.stringify(identities));
+      }
       onSubmit(action, executableChoices(form, next));
     }
   }
   useEffect(() => {
     if (disabled || submitting || minimized) return;
     const modal = forcedModalKey(view, action);
-    if (!modal || forcedModalAttempts.has(modal)) return;
+    if (!modal) return;
     const next = forcedModalChoices(form);
-    if (!next) return;
-    forcedModalAttempts.add(modal);
-    if (forcedModalAttempts.size > 128) {
-      const oldest = forcedModalAttempts.values().next().value;
-      if (oldest !== undefined) forcedModalAttempts.delete(oldest);
-    }
+    if (!next || !recordAutomaticAttempt(modal)) return;
     onSubmit(action, next);
   }, [action, disabled, form, minimized, onSubmit, submitting, view]);
   useEffect(() => {
-    if (!autoPass || disabled || submitting || minimized || automated.current || (!optionalPayment && !optionalDraw)) return;
-    const saved = preferenceKey ? sessionStorage.getItem(preferenceKey) : null;
-    const answer = optionalValues.find((value) => JSON.stringify(value) === saved);
-    if (answer === undefined) return;
-    const next = { [String(field.name)]: answer };
+    if (!autoPass || disabled || submitting || minimized || automated.current) return;
+    let next: ChoiceValues;
+    if (triggerOrder) {
+      const saved = sessionStorage.getItem(triggerOrder.key);
+      if (saved === null) return;
+      let order: unknown;
+      try { order = JSON.parse(saved); } catch { return; }
+      if (!Array.isArray(order) || order.length !== triggerOrder.byIdentity.size) return;
+      const refs = order.map((identity) => triggerOrder.byIdentity.get(String(identity)));
+      if (refs.some((ref) => ref === undefined) || new Set(refs).size !== refs.length) return;
+      next = { triggers: refs as string[] };
+    } else {
+      if (!optionalPayment && !optionalDraw) return;
+      const saved = preferenceKey ? sessionStorage.getItem(preferenceKey) : null;
+      const answer = optionalValues.find((value) => JSON.stringify(value) === saved);
+      if (answer === undefined) return;
+      next = { [String(field.name)]: answer };
+    }
     if (validateChoices(form, next).length) return;
+    if (triggerOrder && !recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]))) return;
     automated.current = true;
     onSubmit(action, executableChoices(form, next));
-  }, [action, autoPass, disabled, field, form, minimized, onSubmit, optionalDraw, optionalPayment, optionalValues, preferenceKey, submitting]);
+  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment,
+    optionalValues, preferenceKey, submitting, triggerOrder, view.principal]);
   const save = (next: ChoiceValues) => {
     setValues(next);
     setErrors([]);
@@ -283,6 +346,10 @@ function StandardDecision({
       {!minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
         Remember for this trigger this game{!autoPass && " · Applies with Auto-pass"}
+      </label>}
+      {!minimized && triggerOrder && <label className="remember-choice">
+        <input type="checkbox" checked={remember} disabled={commitDisabled || submitting} onChange={(event) => setRemember(event.target.checked)} />
+        Remember this order for these triggers{!autoPass && " · Applies with Auto-pass"}
       </label>}
     </footer>
   </form>;

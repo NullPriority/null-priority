@@ -1327,6 +1327,18 @@ def _bound_combat_damage_result(binding, body):
     return None
 
 
+def _end_step_counter_reward_result(binding, body):
+    from ..native_rules import native
+    from ..rules.event_optional_draw_shapes import controller_end_step_condition
+
+    if (binding.variant == "your end step" and binding.event_condition == controller_end_step_condition()
+            and native.is_end_step_counter_reward(" ".join(body.split()))):
+        effects = native.end_step_counter_reward_effects()
+        mechanics = ("fixed-resolution-public-condition", *effects[1]["prefix_mechanic_ids"],
+                     *effects[1]["mechanic_ids"], *effects[1]["otherwise_mechanic_ids"], "cr-701-transform")
+        return "ordered-end-step-counter-transform-v1", effects, None, mechanics
+
+
 def _bound_source_specific_result(binding, body, *, card_name, effect_template):
     from ..rules.opponent_blight import OPPONENT_BLIGHT_ENTRY_VARIANT, OPPONENT_BLIGHT_MECHANIC, opponent_blight_effect
 
@@ -1419,6 +1431,8 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
         return counter, False
     if ordinal := second_ability_trigger_result(binding, body):
         return ordinal, False
+    if reward := _end_step_counter_reward_result(binding, body):
+        return reward, False
     if search := _upkeep_opponent_threshold_search_result(binding, body):
         return search, False
     if monarch_distribution := monarch_counter_distribution_result(binding, body):

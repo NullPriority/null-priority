@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "a48541fb2e2baa6b76415bae604ebfdfc1f76bc13b500b4a7b2e99cfd51aa45d"
+verified: "03f564c046618698d8fa8e67aa96068a92d388e010515851ee532c2e6000a728"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `f234f060709a68c80b84e07ae7741222d68e404c14bfd12daf3192904003f65a`
+Source fingerprint: `38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b93739934eff`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `230`
+- HTTP operations: `232`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -64,6 +64,7 @@ Source fingerprint: `f234f060709a68c80b84e07ae7741222d68e404c14bfd12daf319290400
 | `POST` | `/api/v1/games/{game_id}/abandon` | `abandon_game_api_v1_games__game_id__abandon_post` |
 | `GET` | `/api/v1/games/{game_id}/artwork/image` | `image_api_v1_games__game_id__artwork_image_get` |
 | `GET` | `/api/v1/games/{game_id}/artwork/mine` | `mine_api_v1_games__game_id__artwork_mine_get` |
+| `GET` | `/api/v1/games/{game_id}/artwork/preload` | `preload_api_v1_games__game_id__artwork_preload_get` |
 | `PUT` | `/api/v1/games/{game_id}/artwork/selection` | `select_api_v1_games__game_id__artwork_selection_put` |
 | `GET` | `/api/v1/games/{game_id}/artwork/status` | `status_api_v1_games__game_id__artwork_status_get` |
 | `PATCH` | `/api/v1/games/{game_id}/codex-seats/{seat}/speed` | `game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch` |
@@ -246,6 +247,7 @@ Source fingerprint: `f234f060709a68c80b84e07ae7741222d68e404c14bfd12daf319290400
 | `PUT` | `/api/v1/rooms/{room_id}/codex-seats/{seat}` | `assign_api_v1_rooms__room_id__codex_seats__seat__put` |
 | `PATCH` | `/api/v1/rooms/{room_id}/codex-seats/{seat}/speed` | `room_speed_api_v1_rooms__room_id__codex_seats__seat__speed_patch` |
 | `DELETE` | `/api/v1/rooms/{room_id}/deck` | `clear_deck_api_v1_rooms__room_id__deck_delete` |
+| `GET` | `/api/v1/rooms/{room_id}/deck` | `submitted_deck_api_v1_rooms__room_id__deck_get` |
 | `PUT` | `/api/v1/rooms/{room_id}/deck` | `upload_deck_api_v1_rooms__room_id__deck_put` |
 | `POST` | `/api/v1/rooms/{room_id}/invite` | `rotate_room_invite_api_v1_rooms__room_id__invite_post` |
 | `PUT` | `/api/v1/rooms/{room_id}/join-requests/{request_id}` | `review_join_request_api_v1_rooms__room_id__join_requests__request_id__put` |

@@ -376,6 +376,27 @@ impl ZoneTransitionModel {
     }
 
     #[staticmethod]
+    fn capture_batch<'py>(
+        host: &Value<'py>,
+        changes: &Value<'py>,
+        sources: &Value<'py>,
+        putting_players: &Bound<'py, PyDict>,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let py = host.py();
+        let cards = host.getattr("state")?.getattr("cards")?;
+        let departures = changes_with_ids(changes)?
+            .into_iter()
+            .map(|(id, _)| {
+                let player = putting_players
+                    .get_item(&id)?
+                    .unwrap_or_else(|| py.None().into_bound(py));
+                Self::capture(host, &cards.get_item(id)?, sources, &player)
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        PyTuple::new(py, departures)
+    }
+
+    #[staticmethod]
     fn prepare_replacement<'py>(
         host: &Value<'py>,
         card: &Value<'py>,

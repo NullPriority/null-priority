@@ -142,7 +142,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     async publish(decision: Decision | null, nextStatus: GameLifecycle["status"] = "active",
       stack: Record<string, JsonValue>[] = [], battlefield: Record<string, JsonValue>[] = [],
       opponentBattlefield?: Record<string, JsonValue>[], hand: Record<string, JsonValue>[] = [],
-      opponentZones?: { lib_n: number; gy: Record<string, JsonValue>[] }) {
+      opponentZones?: { lib_n: number; gy: Record<string, JsonValue>[]; ex?: Record<string, JsonValue>[] }) {
       status = nextStatus;
       revision++;
       const state = { game: { id: gameId }, players: {
@@ -181,6 +181,40 @@ test("submits a uniquely forced modal once, including after remount, through the
     options: [{ label: "Graveyard", value: "graveyard" }] }], "move_permanent"));
   await expect.poll(() => fixture.commands.length).toBe(2);
   expect(fixture.commands.map((command) => command.decision_id)).toEqual(["forced", "new-forced"]);
+});
+
+test("remembers a trigger order only for the same visible abilities in this match", async ({ page }) => {
+  const fixture = await table(page, { autoPass: true });
+  const choice = (id: string, sentinel: string, rhystic: string, rhysticLabel = "Rhystic Study") => {
+    const labels = [{ id: sentinel, label: "Esper Sentinel" }, { id: rhystic, label: rhysticLabel }];
+    const refs = labels.map((row) => row.id);
+    return {
+      ...modal(id, [{ name: "triggers", control: "refs", required: true, ordered: true, minimum: 2, maximum: 2,
+        options: labels.map((row) => ({ value: row.id, label: row.label })), default: refs }], ""),
+      kind: "trigger.order", allow: ["order"], ctx: { triggers: labels, preview_cards: labels.map((row, index) => ({
+        id: row.id, n: row.label, cid: index ? "00000002" : "00000001",
+      })) },
+    };
+  };
+  async function offer(id: string, one: string, two: string, label?: string) {
+    const decision = choice(id, one, two, label);
+    decision.legal_actions[0] = { ...decision.legal_actions[0], id: "order", action: "order" };
+    await fixture.publish(decision);
+  }
+
+  await offer("first-order", "S1", "S2");
+  const order = page.getByTestId("contextual-decision");
+  await order.getByRole("button", { name: "Move trigger 2 earlier in resolution" }).click();
+  await order.getByLabel("Remember this order for these triggers").check();
+  await order.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands.map((move) => move.choices.triggers)).toEqual([["S2", "S1"]]);
+  await offer("second-order", "S15", "S19");
+  await expect.poll(() => fixture.commands.map((move) => move.choices.triggers)).toEqual([["S2", "S1"], ["S19", "S15"]]);
+  await fixture.publish(null);
+  await offer("second-order", "S15", "S19");
+  await offer("different-ability", "S28", "S29", "Different ability from Rhystic Study");
+  await expect(order.getByLabel("Remember this order for these triggers")).toBeVisible();
+  expect(fixture.commands).toHaveLength(2);
 });
 
 test("waits for an active table and submits the sole offered mode and target", async ({ page }) => {
@@ -366,22 +400,85 @@ test("names visible replacement sources and leaves unrevealed sources unnamed", 
     { id: "one", label: "A27: enter tapped", source: "A27" },
     { id: "two", label: "A77: enter untapped", source: "A77" },
     { id: "hidden", label: "B91: enter tapped", source: "B91" },
+    { id: "copy", label: "A56: enter as a copy of A98", source: "A56" },
+    { id: "unknown-copy", label: "A56: enter as a copy of B91", source: "A56" },
   ];
   const choice = modal("entry-order", [{ name: "replacement", label: "Replacement", control: "select", required: true,
     options: options.map(({ id, label }) => ({ value: id, label })),
   }], "");
   choice.kind = "replacement.order";
   choice.ctx = { options, prompt: "Choose the next replacement or prevention effect." };
-  await fixture.publish(choice, "active", [], [{ id: "A77", n: "Spelunking", t: "Enchantment" }], undefined,
-    [{ id: "A27", n: "Temple Garden", t: "Land — Forest Plains" }]);
+  await fixture.publish(choice, "active", [], [
+    { id: "A77", n: "Spelunking", t: "Enchantment" }, { id: "A98", n: "Bitterblossom", t: "Kindred Enchantment" },
+  ], undefined, [{ id: "A27", n: "Temple Garden", t: "Land — Forest Plains" },
+    { id: "A56", n: "Estrid's Invocation", t: "Enchantment" }]);
   const form = page.getByTestId("contextual-decision");
   const list = form.getByRole("combobox", { name: /Replacement/ });
   await expect(list.getByRole("option")).toHaveText([
     "Temple Garden: enter tapped", "Spelunking: enter untapped", "Unrevealed source: enter tapped",
+    "Estrid's Invocation: enter as a copy of Bitterblossom", "Estrid's Invocation: enter as a copy of an unavailable card",
   ]);
   await list.selectOption("two");
   await form.getByTestId("submit-choice").click();
   await expect.poll(() => fixture.commands[0]?.choices).toEqual({ replacement: "two" });
+});
+
+test("the stack shows a spell's exile origin without opening its trace", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false });
+  await fixture.publish(null, "active", [
+    { id: "S12", kind: "spell", ctl: "B", n: "Delayed Blast Fireball", label: "Delayed Blast Fireball", trace: { origin: "exile" } },
+    { id: "S11", kind: "spell", ctl: "A", n: "Counterspell", label: "Counterspell", trace: { origin: "hand" } },
+  ]);
+  const stack = page.getByTestId("stack-panel");
+  await expect(stack.locator('[data-stack-ref="S12"]')).toContainText("Cast from exile");
+  await expect(stack.locator('[data-stack-ref="S11"]')).not.toContainText("Cast from exile");
+  await expect(stack.getByTestId("stack-trace")).toHaveCount(0);
+});
+
+test("Aura choices name tokens and identify their owner and controller", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false });
+  const options = [{ value: "T5", label: "T5" }, { value: "B1", label: "The First Sliver" }];
+  const choice = modal("aura-token", [{ name: "aura_target", label: "Aura target", control: "ref", required: true, options }], "");
+  choice.ctx.prompt = "Choose a legal subject for this Aura to enchant.";
+  await fixture.publish(choice, "active", [], [{ id: "T5", n: "Faerie Rogue", t: "Token Creature — Faerie Rogue",
+    tok: 1, ctl: "A", owner: "B" }], [{ id: "B1", n: "The First Sliver", t: "Legendary Creature — Sliver" }]);
+  const select = page.getByRole("combobox", { name: "Aura target *" });
+  await expect(select.getByRole("option")).toHaveText(["Faerie Rogue · Seat A controls, Seat B owns", "The First Sliver · Seat B"]);
+  await select.selectOption("T5");
+  await page.getByTestId("submit-choice").click();
+  await expect.poll(() => fixture.commands[0]?.choices).toEqual({ aura_target: "T5" });
+});
+
+test("graveyard and exile use a wide portrait gallery and update the rules viewer on hover", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const fixture = await table(page);
+  await page.route("**/api/v1/cards/*/image?**", (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" fill="green"/></svg>',
+  }));
+  const cards = (prefix: string, offset: number) => Array.from({ length: 36 }, (_, index) => ({
+    id: `B${offset + index}`, cid: (offset + index).toString(16).padStart(8, "0"), n: `${prefix} ${index + 1}`,
+    t: "Enchantment", o: `Rules for ${prefix} ${index + 1}.`,
+  }));
+  await fixture.publish(null, "active", [], [], [], [], { lib_n: 50, gy: cards("Graveyard card", 100), ex: cards("Exiled card", 200) });
+  for (const zone of ["graveyard", "exile"]) {
+    await page.getByTestId(`zone-B-${zone}`).click();
+    const dialog = page.getByTestId("zone-browser");
+    const grid = dialog.locator(".zone-card-grid");
+    const tiles = grid.locator(".card-tile");
+    await expect.poll(() => tiles.count()).toBeGreaterThanOrEqual(27);
+    expect((await dialog.boundingBox())!.width).toBeGreaterThan(1400);
+    const first = tiles.first();
+    await expect(first.locator("img")).toBeVisible();
+    const tileBox = (await first.boundingBox())!;
+    const imageBox = (await first.locator("img").boundingBox())!;
+    expect(imageBox.width).toBeGreaterThanOrEqual(98);
+    expect(imageBox.width).toBeGreaterThan(tileBox.width - 4);
+    await tiles.nth(3).hover();
+    const expected = zone === "graveyard" ? "Rules for Graveyard card 33." : "Rules for Exiled card 4.";
+    await expect(dialog.getByTestId("card-inspector-expanded").getByLabel("Oracle text")).toHaveText(expected);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  }
 });
 
 for (const { controller, stop, passes } of [
@@ -494,6 +591,104 @@ test("land cards use available room before shrinking a crowded row", async ({ pa
   expect(Math.abs(first.y - last.y)).toBeLessThanOrEqual(1);
 });
 
+test("a wide battlefield fits sparse permanent groups and lands without scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  const fixture = await table(page);
+  await fixture.publish(null, "active", [], [
+    { id: "A1", n: "Commander", t: "Legendary Creature", p: 1, q: 4 },
+    { id: "A2", n: "Planeswalker", t: "Legendary Planeswalker", l: 5 },
+    { id: "A3", n: "Mana rock", t: "Artifact", tap: 1 },
+    { id: "A4", n: "Second mana rock", t: "Artifact" },
+    ...Array.from({ length: 7 }, (_, index) => ({ id: `L${index}`, n: `Land ${index}`, t: "Land", tap: index % 2 })),
+  ]);
+  const board = page.getByTestId("own-battlefield");
+  await expect(board.locator(".battlefield-card")).toHaveCount(11);
+  for (const viewport of [{ width: 3840, height: 2160 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => board.evaluate((field) => {
+      const lane = (type: string) => field.querySelector(`.lane-${type}`)!.getBoundingClientRect();
+      const creatures = lane("creatures"), planeswalkers = lane("planeswalkers"), support = lane("support"), lands = lane("lands");
+      return {
+        sharedRow: creatures.y === planeswalkers.y && creatures.y === support.y,
+        leftToRight: creatures.x < support.x && support.x < planeswalkers.x,
+        landsFit: lands.width > support.width && lands.y > support.y && lands.bottom <= field.getBoundingClientRect().bottom + 1,
+        scroll: field.scrollHeight - field.clientHeight,
+      };
+    })).toEqual({ sharedRow: true, leftToRight: true, landsFit: true, scroll: 0 });
+  }
+  await page.setViewportSize({ width: 1080, height: 700 });
+  await expect.poll(() => board.evaluate((field) => {
+    const lanes = [...field.querySelectorAll(".battlefield-lane")].map((lane) => lane.getBoundingClientRect());
+    return {
+      stacked: lanes.every((lane, index) => index === 0 || lane.top > lanes[index - 1].top),
+      scroll: field.scrollHeight - field.clientHeight,
+    };
+  })).toEqual({ stacked: true, scroll: 0 });
+});
+
+test("wide battlefield reserves room for tapping and uses a second row when it can keep cards larger", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  const fixture = await table(page);
+  const cards = (count: number, tapped = false) => [
+    ...Array.from({ length: count }, (_, index) => ({ id: `A${index + 1}`, n: `Creature ${index + 1}`,
+      t: "Creature", p: 2, q: 2, tap: Number(tapped) })),
+    { id: "Rock", n: "Mana rock", t: "Artifact" },
+    { id: "Walker", n: "Planeswalker", t: "Legendary Planeswalker", l: 5 },
+    { id: "Land", n: "Land", t: "Land" },
+  ];
+  const geometry = () => page.getByTestId("own-battlefield").evaluate((field) => {
+    const sections = ["creatures", "support", "planeswalkers"].map((type) => {
+      const section = field.querySelector(`.lane-${type}`)!;
+      const bounds = section.getBoundingClientRect();
+      return [bounds.left, bounds.top, bounds.width, bounds.height];
+    });
+    const lines = [...field.querySelectorAll(".lane-creatures .battlefield-packed-line")];
+    const images = [...lines[0]?.querySelectorAll(".battlefield-card-art") ?? []].map((card) => card.getBoundingClientRect());
+    return { sections, rows: lines.length, firstGap: images[1] && images[1].left - images[0].right,
+      overflow: field.scrollHeight - field.clientHeight };
+  });
+  await fixture.publish(null, "active", [], cards(3));
+  await expect.poll(async () => (await geometry()).rows).toBe(1);
+  const before = await geometry();
+  expect(before.firstGap).toBeLessThanOrEqual(10);
+  await fixture.publish(null, "active", [], cards(3, true));
+  await expect.poll(async () => (await geometry()).sections).toEqual(before.sections);
+  await fixture.publish(null, "active", [], cards(14));
+  await expect.poll(async () => (await geometry()).rows).toBe(2);
+  const crowded = await geometry();
+  await fixture.publish(null, "active", [], cards(14, true));
+  await expect.poll(async () => (await geometry()).sections).toEqual(crowded.sections);
+  expect((await geometry()).overflow).toBe(0);
+});
+
+test("private checkbox card choices show Oracle text and current counters in the full inspector", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false });
+  await page.route("**/api/v1/cards/*/image?**", (route) => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>',
+  }));
+  const previews = [
+    { id: "A51", n: "Ghostly Prison", cid: "00000051", t: "Enchantment", o: "Creatures can't attack you unless their controller pays {2}." },
+    { id: "A53", n: "Counterspell", cid: "00000053", t: "Instant", o: "Counter target spell." },
+  ];
+  const decision = modal("private-examine-cards", [{ name: "cards", label: "Cards", control: "refs", minimum: 1, maximum: 1,
+    options: previews.map((card) => ({ value: card.id, label: card.n })) }], "fixed_library_selection");
+  decision.ctx.preview_cards = previews;
+  await fixture.publish(decision, "active", [], []);
+  await page.getByRole("checkbox", { name: "Ghostly Prison", exact: true }).hover();
+  const hover = page.getByTestId("hover-card-preview");
+  await expect(hover.getByLabel("Oracle text")).toContainText("Creatures can't attack you");
+  await page.getByRole("checkbox", { name: "Counterspell", exact: true }).focus();
+  await expect(hover.getByLabel("Oracle text")).toHaveText("Counter target spell.");
+  await expect(page.getByRole("complementary", { name: "Stack, card viewer and game activity" }).getByText("Counter target spell.")).toBeVisible();
+  const permanent = { id: "A72", n: "Test permanent", cid: "00000072", t: "Artifact", o: "Test effect.", ctr: { charge: 2 } };
+  await fixture.publish(modal("visible-reference", [{ name: "objects", label: "Objects", control: "refs", minimum: 0, maximum: 1,
+    options: [{ value: permanent.id, label: permanent.n }] }], "choose_permanent"), "active", [], [permanent]);
+  await page.getByRole("checkbox", { name: "Test permanent", exact: true }).hover();
+  await expect(hover.locator('[data-counter-name="charge"]')).toContainText("2");
+  await expect(page.getByTestId("artwork-hover-preview")).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("many priority actions keep the main control and organize spells and abilities", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = await table(page);
@@ -523,12 +718,29 @@ test("expanded card chooser uses larger cards while keeping confirmation availab
   await page.setViewportSize({ width: 1600, height: 960 });
   const fixture = await table(page);
   const cards = Array.from({ length: 9 }, (_, index) => ({
-    id: `A${index + 1}`, n: `Playable card ${index + 1}`, t: "Creature",
+    id: `A${index + 1}`, n: `Playable card ${index + 1}`, t: "Creature", cid: index.toString(16).padStart(8, "0"),
   }));
-  await fixture.publish({ ...modal("discard-many", [{
+  const faces = cards.map(({ cid, id }) => ({ seat: "A", oracle: cid, face: 0, asset: cid.padStart(64, "0"), path: `/discard-artwork/${id}` }));
+  const webp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
+  let originals = 0;
+  await page.route("**/artwork/status", (route) => route.fulfill({ json: { active: true, epoch: 0, saved_version: "1", approved_seats: ["A"] } }));
+  await page.route("**/artwork/preload", (route) => route.fulfill({ json: { version: "1", faces, originals: [] } }));
+  await page.route("**/discard-artwork/*", (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-1);
+    return route.fulfill({ json: { webp, card: { name: cards.find((card) => card.id === id)?.n, artwork_kind: "full_card" } } });
+  });
+  await page.route("**/artwork/image?**", (route) => {
+    const id = new URL(route.request().url()).searchParams.get("reference");
+    const card = cards.find((card) => card.id === id)!;
+    const asset = card.cid.padStart(64, "0");
+    return route.fulfill({ json: { asset, webp, card: { name: card.n, artwork_kind: "full_card" } } });
+  });
+  await page.route("**/api/v1/cards/*/image?**", (route) => { originals++; return route.abort(); });
+  const discard = { ...modal("discard-many", [{
     name: "cards", label: "Cards", control: "refs", required: true, minimum: 2, maximum: 2,
     options: cards.map(({ id, n }) => ({ label: n, value: id })),
-  }], "discard_cards"), kind: "cleanup.discard" }, "active", [], cards);
+  }], "discard_cards"), kind: "cleanup.discard" };
+  await fixture.publish(discard, "active", [], [], undefined, cards);
   const tray = page.getByTestId("decision-panel");
   const expand = tray.getByRole("button", { name: "Expand choice", exact: true });
   if (await expand.isVisible()) await expand.click();
@@ -545,6 +757,8 @@ test("expanded card chooser uses larger cards while keeping confirmation availab
   await expect(confirm).toBeInViewport();
   await expect(first).toHaveAttribute("aria-pressed", "true");
   await expect(confirm).toBeEnabled();
+  await expect(first.locator("img")).toHaveAttribute("src", /^data:image\/webp/);
+  expect(originals).toBe(0);
 });
 
 test("battlefield packs six permanents before paging and still pages crowded lanes", async ({ page }) => {

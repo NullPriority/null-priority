@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from _quorune_rules_native import ZoneTransitionModel
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
+from .characteristic_read_frames import characteristic_read_frame
 from .conditional_exile_model import ConditionalExileBinding
 from .errors import GameRuleError
 from .self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_RESULT
@@ -229,6 +230,12 @@ def capture_simultaneous_departure(
     putting_player: str | None = None,
 ) -> tuple[CardInstance, ZoneDepartureSnapshot]:
     return ZoneTransitionModel.capture(host, card, source_snapshot, putting_player)
+
+
+def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players):
+    """Retain one read frame until all pre-move facts have been detached."""
+    with characteristic_read_frame(host):
+        return ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
 
 
 def prepare_entry_replacement_for_move(host, card, destination, *, controller, entry_characteristics,

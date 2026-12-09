@@ -41,9 +41,9 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     });
 
     const dock = host.getByRole("group", { name: "Seat A card zones" });
-    const openDeck = dock.getByRole("button", { name: "Browse your library", exact: true });
-    await expect(dock.getByRole("button", { name: "Library 92", exact: true })).toBeVisible();
-    await expect(dock.locator('[data-target-zone="A-known_top"] + button')).toHaveAccessibleName("Browse your library");
+    const openDeck = dock.getByRole("button", { name: "Library 92", exact: true });
+    await expect(dock).toBeVisible();
+    await expect(dock.getByRole("button")).toHaveCount(3);
     const response = host.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith("/my-deck"));
     await openDeck.click();
     const library = host.getByRole("dialog", { name: "Your library", exact: true });
@@ -80,7 +80,7 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     await expect(popup.getByRole("button", { name: /Forest/ })).toBeVisible();
     await expect(popup.getByRole("button", { name: /Swamp/ })).toHaveCount(0);
 
-    const fallbackTrigger = opponent.getByRole("button", { name: "Browse your library", exact: true });
+    const fallbackTrigger = opponent.getByTestId("zone-B-library");
     await fallbackTrigger.click();
     const fallback = opponent.getByRole("dialog", { name: "Your library", exact: true });
     await fallback.getByLabel("Show submitted deck").check();

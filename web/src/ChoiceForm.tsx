@@ -1,11 +1,11 @@
 import { useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { CardChoiceGrid, projectedChoiceCards } from "./CardChoiceGrid";
-import { CardInspector, CardTile, FloatingTablePreview, cardImageUrl } from "./CardSurface";
+import { CardArtworkThumbnail, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
 import { CombatAssignment } from "./CombatAssignment";
 import { ManaText, spokenMana } from "./ManaText";
 import type { ChoiceForm, JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
-import { modeLabel } from "./tablePresentation";
+import { modeLabel, visibleObjectLabel } from "./tablePresentation";
 import { projectedCardSeat, SeatLabel, tableSeat } from "./SeatLabel";
 import {
   activeFields,
@@ -52,8 +52,9 @@ function testValue(value: JsonValue | undefined): string {
 function optionLabel(label: JsonValue | undefined, value: JsonValue | undefined, labelFor: (value: string) => string): string {
   const ref = text(value);
   const supplied = text(label);
-  if (supplied && supplied !== ref) return supplied;
-  if (/^(?:[ABCD]\d+|S\d+|[a-f0-9-]{24,})$/i.test(ref)) return labelFor(ref);
+  if (supplied && supplied !== ref) return visibleObjectLabel(supplied, labelFor);
+  if (/^(?:[ABCDST]|DT)\d+$/i.test(ref)) return visibleObjectLabel(ref.toUpperCase(), labelFor);
+  if (/^[a-f0-9-]{24,}$/i.test(ref)) return labelFor(ref) === ref ? "Unavailable choice" : labelFor(ref);
   const words = ref.replaceAll("_", " ").replaceAll("-", " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "Choose an option";
 }
@@ -72,12 +73,18 @@ function RefOptions({
   onValue,
   labelFor,
   landOwnership,
+  cards,
+  onInspect,
+  onEndInspection,
 }: {
   field: ChoiceField;
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
   landOwnership?: Record<string, JsonValue>;
+  cards?: Map<string, JsonValue>;
+  onInspect?: Props["onInspect"];
+  onEndInspection?: Props["onEndInspection"];
 }) {
   const name = text(field.name);
   const selected = list(value).map(String);
@@ -112,8 +119,11 @@ function RefOptions({
     const ref = text(option.value);
     const { owner, controller } = record(landOwnership?.[ref]);
     const differentController = controller !== owner ? tableSeat(controller) : undefined;
+    const card = cards?.get(ref);
+    const inspect = (anchor: HTMLElement) => { if (card !== undefined) onInspect?.(card, anchor); };
     return (
-      <label key={ref} className="choice-option">
+      <label key={ref} className="choice-option" onMouseEnter={(event) => inspect(event.currentTarget)}
+        onMouseLeave={onEndInspection} onFocus={(event) => inspect(event.currentTarget)} onBlur={onEndInspection}>
         <input
           type="checkbox"
           data-testid={`choice-${name}-${testValue(option.value)}`}
@@ -143,7 +153,10 @@ function RefOptions({
         <ol className="choice-order">
           {selected.map((ref, index) => (
             <li key={ref}>
-              <span>{labelFor(ref)}</span>
+              <span onMouseEnter={(event) => {
+                const card = cards?.get(ref);
+                if (card !== undefined) onInspect?.(card, event.currentTarget);
+              }} onMouseLeave={onEndInspection}>{labelFor(ref)}</span>
               <button
                 type="button"
                 aria-label={`Move ${labelFor(ref)}, item ${index + 1} of ${selected.length}, earlier in ${fieldTitle(field)}`}
@@ -166,13 +179,13 @@ function RefOptions({
 
 const orderedCardDragType = "application/x-quorune-ordered-card";
 
-function TriggerOrderCards({ field, value, onValue, labelFor, previews }: {
+function TriggerOrderCards({ field, value, onValue, labelFor, view }: {
   field: ChoiceField; value: JsonValue | undefined;
   onValue: (value: JsonValue) => void; labelFor: (ref: string) => string;
-  previews: JsonValue;
+  view: ProjectedView;
 }) {
   const order = list(value).map(String).reverse();
-  const artByRef = new Map(list(previews).map((card) => [text(record(card).id), cardImageUrl(card, "small")]));
+  const artByRef = new Map(list(view.decision?.ctx.preview_cards).map((card) => [text(record(card).id), card]));
   const names = new Map(list(field.options).map(record).map((row) => [
     text(row.value), optionLabel(row.label, row.value, labelFor),
   ]));
@@ -200,8 +213,7 @@ function TriggerOrderCards({ field, value, onValue, labelFor, previews }: {
             }}>
             <span className="trigger-order-position" aria-hidden="true">
               {index + 1}
-              {art && <img key={art} src={art} alt="" loading="lazy" draggable={false}
-                onError={(event) => { event.currentTarget.hidden = true; }} />}
+              {art && <CardArtworkThumbnail value={art} view={view} />}
             </span>
             <div className="trigger-order-info">
               <small>{index === 0 ? "Resolves first" : index === order.length - 1 ? "Resolves last" : `Resolves #${index + 1}`}</small>
@@ -1091,6 +1103,7 @@ function ChoiceControl({
   labelFor,
   tableTargetGroups,
   view,
+  cards,
   onInspect,
   onEndInspection,
 }: {
@@ -1100,6 +1113,7 @@ function ChoiceControl({
   labelFor: (value: string) => string;
   tableTargetGroups?: ReadonlySet<string>;
   view?: ProjectedView;
+  cards?: Map<string, JsonValue>;
   onInspect?: Props["onInspect"];
   onEndInspection?: Props["onEndInspection"];
 }) {
@@ -1114,6 +1128,7 @@ function ChoiceControl({
   if (control === MANA_POOL_PAYMENT_FIELD) return <ManaPoolPayment field={field} value={value} onValue={set} />;
   if (control === "mana_modes") return <ManaModes field={field} value={value} onValue={set} />;
   if (control === "refs") return <RefOptions field={field} value={value} onValue={set} labelFor={labelFor}
+    cards={cards} onInspect={onInspect} onEndInspection={onEndInspection}
     landOwnership={name === "objects" && view?.decision?.ctx.operation === "choose_untap_lands"
       ? record(view.decision.ctx.land_ownership) : undefined} />;
   if (control === "ordered_partition") return <OrderedPartition field={field} value={value} onValue={set} labelFor={labelFor} view={view} onInspect={onInspect} />;
@@ -1172,13 +1187,18 @@ function ChoiceControl({
           {list(field.options).map((rawOption) => {
             const option = record(rawOption);
             const rawValue = option.value;
-            let label = optionLabel(option.label, rawValue, labelFor);
             const source = sources?.get(text(rawValue));
-            if (source && (label.startsWith(`${source}: `) || label.startsWith(`Decline ${source}: `))) {
-              const name = labelFor(source);
-              label = label.replace(source, () => name === "Unavailable object" ? "Unrevealed source" : name);
-            }
-            return <option key={text(rawValue)} value={text(rawValue)}>{label}</option>;
+            const subject = name === "aura_target" && view ? cards?.get(text(rawValue)) : undefined;
+            const controller = subject && view ? projectedCardSeat(view, subject) : undefined;
+            const owner = tableSeat(record(subject).owner) ?? controller;
+            const label = optionLabel(option.label, rawValue, (ref) => {
+              const visible = labelFor(ref);
+              return ref === source && visible === "Unavailable object" ? "Unrevealed source" : visible;
+            });
+            const seat = name === "aura_target" ? tableSeat(rawValue) : undefined;
+            const subjectLabel = subject && controller ? `${cardName(subject)} · ${owner === controller
+              ? `Seat ${controller}` : `Seat ${controller} controls, Seat ${owner} owns`}` : seat ? `Seat ${seat}` : label;
+            return <option key={text(rawValue)} value={text(rawValue)}>{subjectLabel}</option>;
           })}
         </select>
       </label>
@@ -1212,8 +1232,8 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
     return field.control === "refs" && (field.name === "cost_cards"
       || (choosingHandCards && field.name === "cards"));
   };
-  const needsCardPicker = fields.some(cardPicker);
-  const cards = useMemo(() => view && needsCardPicker ? projectedChoiceCards(view) : null, [view, needsCardPicker]);
+  const needsCards = fields.some((field) => cardPicker(field) || field.control === "refs" || field.name === "aura_target");
+  const cards = useMemo(() => view && needsCards ? projectedChoiceCards(view) : undefined, [view, needsCards]);
   return (
     <div className="choice-form-fields" onMouseLeave={onEndInspection}>
       {variantOptions.length > 1 && (showPrices ? (
@@ -1239,16 +1259,17 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
             value={selectedCost}
             onChange={(event) => changeCost(event.target.value)}
           >
-            {variantOptions.map((option) => <option key={text(option.value)} value={text(option.value)}>{text(option.label)}</option>)}
+            {variantOptions.map((option) => <option key={text(option.value)} value={text(option.value)}>
+              {optionLabel(option.label, option.value, labelFor)}</option>)}
           </select>
         </label>
       ))}
       {fields.map((field) => {
         const name = text(field.name);
         const onValue = (value: JsonValue) => onChange({ ...values, [name]: value });
-        if (decisionKind === "trigger.order" && field.control === "refs" && field.ordered) {
+        if (view && decisionKind === "trigger.order" && field.control === "refs" && field.ordered) {
           return <TriggerOrderCards key={name} field={field} value={values[name]} onValue={onValue} labelFor={labelFor}
-            previews={view?.decision?.ctx.preview_cards ?? []} />;
+            view={view} />;
         }
         if (name === "replacement" && list(field.options).some((raw) => entryTypes[text(record(raw).value)])) {
           return <EntryCreatureTypePicker key={name} field={field} value={values[name]} onValue={onValue} types={entryTypes} />;
@@ -1262,7 +1283,7 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
             view={view} labelFor={labelFor} onInspect={onInspect} />;
         }
         return <ChoiceControl key={name} field={field} values={values} onChange={onChange} labelFor={labelFor}
-          view={view} onInspect={onInspect} onEndInspection={onEndInspection} tableTargetGroups={tableTargets?.field === name ? tableTargets.groupIds : undefined} />;
+          view={view} cards={cards} onInspect={onInspect} onEndInspection={onEndInspection} tableTargetGroups={tableTargets?.field === name ? tableTargets.groupIds : undefined} />;
       })}
     </div>
   );

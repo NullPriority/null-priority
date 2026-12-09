@@ -108,9 +108,11 @@ function restoreSelectedRow(key: string | undefined, rows: EditableDeckEntry[]):
 }
 
 const tokenColors: Record<string, string> = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
-function tokenFaceLabel(face: { colors: string[]; power: string | null; toughness: string | null }) {
+function tokenFaceLabel(face: { colors: string[]; power: string | null; toughness: string | null; oracle_text?: string },
+  showRules = false) {
   const color = face.colors.map((symbol) => tokenColors[symbol] ?? symbol).join(", ") || "Colorless";
-  return face.power !== null && face.toughness !== null ? color + " " + face.power + "/" + face.toughness : color;
+  const stats = face.power !== null && face.toughness !== null ? color + " " + face.power + "/" + face.toughness : color;
+  return showRules && face.oracle_text?.trim() ? stats + " · " + face.oracle_text.trim().replaceAll("\n", " ") : stats;
 }
 
 function tokenOracle(entry: EditableDeckEntry, artwork?: DeckArtworkRow): string | undefined {
@@ -636,7 +638,7 @@ export function DeckEditor({
               <span className="deck-editor-card-label">
                 <strong>{value.name || "New card"}</strong>
                 <small>{[boards[value.board], token?.card.type_line ?? details[value.name]?.type_line].filter(Boolean).join(" · ")}</small>
-                {token && <small>{[token.faces?.map(tokenFaceLabel).join(" // "), "From " + token.sources.join(", ")].filter(Boolean).join(" · ")}</small>}
+                {token && <small>{[token.faces?.map((face) => tokenFaceLabel(face, true)).join(" // "), "From " + token.sources.join(", ")].filter(Boolean).join(" · ")}</small>}
                 {rulesReviewRows?.has(index) && <small className="deck-rules-status">Rules review needed</small>}
                 {artwork?.selectedImagePath
                   ? artwork.selectedDisplayName && <small className="workspace-row-artwork-status">{artwork.selectedDisplayName}</small>

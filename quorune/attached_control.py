@@ -9,6 +9,7 @@ from dataclasses import replace
 
 from .continuous_effects import ContinuousEffect, Layer, order_continuous_effects
 from .continuous_effect_model import ContinuousEffectOrigin,ContinuousEffectError
+from .native_rules import native
 
 
 def static_attachment_control_effects(host: Any) -> tuple[ContinuousEffect,...]:
@@ -16,6 +17,12 @@ def static_attachment_control_effects(host: Any) -> tuple[ContinuousEffect,...]:
     from .ability_fragments import static_component_keys
     from .rules.attached_control import ATTACHED_CONTROL_HANDLER_ID
     from .card_programs.runtime import _annotated_static_component_keys
+
+    registry = host.semantics
+    by_handler = getattr(registry, "programs_for_handler", None)
+    if (callable(by_handler) and not getattr(registry, "runtime_handler_compatibility_enabled", True)
+            and not by_handler(ATTACHED_CONTROL_HANDLER_ID)):
+        return ()
 
     def source_components(source):
         candidates=(*host.semantics.programs_for_oracle(copiable_oracle_id(source)),
@@ -38,20 +45,22 @@ def layer_two_controller_map(
     phased_targets: Collection[str] = (),
 ) -> dict[str, str]:
     """Evaluate Aura-source custody first; timestamp orders dependency cycles."""
+    effects = [effect for effect in journal if isinstance(effect, ContinuousEffect) and effect.layer is Layer.CONTROL]
+    effects.extend(static)
+    if not effects:
+        return {}
     cards = {
         card.object_id: card
         for card in host.state.cards.values()
         if card.zone == 'battlefield'
         and (not getattr(card, 'phased_out', False) or card.object_id in phased_targets)
     }
+    if len({effect.effect_id for effect in effects}) != len(effects):
+        raise ContinuousEffectError("Continuous effect IDs must be unique during evaluation")
+    controllers = _native_controller_map(host, cards, effects)
+    if controllers is not None:
+        return controllers
     current = {object_id: card.controller for object_id, card in cards.items()}
-    effects = [
-        effect for effect in journal
-        if isinstance(effect, ContinuousEffect) and effect.layer is Layer.CONTROL
-    ]
-    effects.extend(static)
-    if len({effect.effect_id for effect in effects})!=len(effects):
-        raise ContinuousEffectError('Continuous effect IDs must be unique during evaluation')
     affected=set()
     for effect in effects:
         if not effect.effect_id.startswith('control-origin:'):continue
@@ -93,6 +102,33 @@ def layer_two_controller_map(
         applied={effect.effect_id for effect in batch}
         remaining=[effect for effect in remaining if effect.effect_id not in applied]
     return {object_id: current[object_id] for object_id in sorted(affected)}
+
+
+def _native_controller_map(host, cards, effects):
+    """Marshal exact current incarnations without delegating custody writes."""
+    rows = []
+    for effect in effects:
+        static = effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
+        if (effect.layer is not Layer.CONTROL or effect.sublayer != "2"
+                or any(op.op != "set_controller" for op in effect.operations)
+                or not static and (not effect.operations or type(effect.operations[0].value) is not str)):
+            return None
+        controller = effect.operations[0].value if effect.operations else None
+        related = effect.related_object
+        rows.append((
+            (int(effect.layer), 0, effect.characteristic_defining, effect.timestamp,
+             effect.effect_id, effect.depends_on),
+            effect.source_id, static, controller,
+            [(ref.object_id, ref.logical_object_id) for ref in effect.locked_objects],
+            (related.object_id, related.logical_object_id) if related is not None else None,
+        ))
+    try:
+        return native.evaluate_controller_map(
+            {oid: (card.logical_object_id, card.controller) for oid, card in cards.items()},
+            rows, getattr(host.state, "continuous_dependency_order_version", None) is None,
+        )
+    except (TypeError, OverflowError, UnicodeError):
+        return None
 
 
 def control_source_dependencies(effects: Sequence[ContinuousEffect],*,controllers,cards) -> tuple[ContinuousEffect,...]:

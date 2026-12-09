@@ -8,6 +8,7 @@ import { PriorityControls } from "../../src/PriorityControls";
 import { PriorityActionMenu } from "../../src/PriorityActionMenu";
 import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface";
 import { StackPanel } from "../../src/StackPanel";
+import { MatchArtworkProvider } from "../../src/MatchArtwork";
 import { DEFAULT_TABLE_PREFERENCES } from "../../src/tablePreferences";
 import { useTablePriority } from "../../src/useTablePriority";
 import { ZoneBrowser, ZonePiles } from "../../src/TableZones";
@@ -46,7 +47,53 @@ const attackAction: LegalAction = {
     })),
   }] },
 };
-type Mode = "trigger" | "graveyard" | "combat" | "bulk" | "board" | "priority" | "costs" | "entry-type" | "stack-stop" | "fetch-auto-pass" | "search-layout" | "commander-hold" | "private-library" | "stack-targets";
+type Mode = "trigger" | "graveyard" | "combat" | "bulk" | "board" | "priority" | "costs" | "entry-type" | "stack-stop" | "fetch-auto-pass" | "manual-land-pass" | "match-artwork-preload" | "search-layout" | "commander-hold" | "private-library" | "stack-targets";
+
+function MatchArtworkCache() {
+  const [zone, setZone] = useState("hand");
+  const [tapped, setTapped] = useState(false);
+  const card = { id: "A425", n: "Preloaded card", cid: "000001a8", o: "Destroy target creature." };
+  const permanent = { ...card, tap: tapped ? 1 : 0, ctr: { charge: 2 } };
+  const spell = { ...card, id: "S425", ctl: "A", kind: "spell" };
+  const match = { ...view, principal: "pilot:A", viewRevision: ["hand", "stack", "battlefield", "graveyard"].indexOf(zone) * 2 + Number(tapped),
+    state: { players: { A: { hand: zone === "hand" ? [card] : [], bf: zone === "battlefield" ? [permanent] : [],
+      gy: zone === "graveyard" ? [card] : [] } }, stack: zone === "stack" ? [spell] : [] } };
+  return <MatchArtworkProvider gameId={"a".repeat(32)} view={match}>
+    <button type="button" onClick={() => setZone("stack")}>Move card to stack</button>
+    <button type="button" onClick={() => setZone("battlefield")}>Move card to battlefield</button>
+    <button type="button" onClick={() => setTapped(true)}>Tap permanent</button>
+    <button type="button" onClick={() => setZone("graveyard")}>Move card to graveyard</button>
+    <div key={zone} data-testid={`${zone}-artwork`}>
+      <CardTile value={zone === "stack" ? spell : zone === "battlefield" ? permanent : card} view={match}
+        onInspect={() => undefined} />
+    </div>
+  </MatchArtworkProvider>;
+}
+
+function ManualLandPass() {
+  const [played, setPlayed] = useState(false);
+  const [passes, setPasses] = useState(0);
+  const landReceipt = useRef({ action: "play-land", receipt: "accepted" });
+  const pass = { id: "pass", action: "pass" };
+  const fetch = { id: "activate:vista:ab1", action: "activate", label: "Prismatic Vista",
+    cost_summary: { tap: 1, life: 1, sac_self: 1 } };
+  const priority = useTablePriority({
+    gameId: "manual-land-pass", active: true, online: true, blocked: !played,
+    preferences: { ...DEFAULT_TABLE_PREFERENCES, autoPass: true },
+    lastMove: played ? landReceipt.current : undefined,
+    view: { ...view, principal: "pilot:A", viewRevision: played ? 2 : 1,
+      decision: { ...view.decision!, actor: "A", kind: "priority", id: played ? "after-land" : "before-land",
+        legal_actions: played ? [pass, fetch] : [pass] },
+      state: { turn: { seq: 5, phase: "precombat_main", active: "A" } } },
+    act: () => { setPasses((value) => value + 1); return true; },
+  });
+  return <div className="game-shell">
+    <output aria-label="Automatic passes">{passes}</output>
+    <button type="button" onClick={() => setPlayed(true)}>Play Vista manually</button>
+    <PriorityControls priority={priority} preferences={DEFAULT_TABLE_PREFERENCES} activations={played ? [fetch] : []}
+      onToggleStop={() => undefined} onChange={() => undefined} />
+  </div>;
+}
 
 function OptionalActivation() {
   const [turn, setTurn] = useState(1);
@@ -156,6 +203,8 @@ function PrivateLibrary() {
 function Surface({ mode }: { mode: Mode }) {
   const dialog = useRef<HTMLElement>(null);
   if (mode === "priority") return <OptionalActivation />;
+  if (mode === "manual-land-pass") return <ManualLandPass />;
+  if (mode === "match-artwork-preload") return <MatchArtworkCache />;
   if (mode === "stack-stop" || mode === "fetch-auto-pass") return <StackStop fetch={mode === "fetch-auto-pass"} />;
   if (mode === "search-layout") return <SearchLayout />;
   if (mode === "commander-hold") return <StackStop fetch={false} commander />;
@@ -210,6 +259,9 @@ function Surface({ mode }: { mode: Mode }) {
         ctr: { "+1/+1": 3, shield: 1 }, dmg: 2, k: ["Shroud", "Flying"] },
       { id: "C08", n: "Saga with lore", t: "Enchantment Land — Saga", ctr: { lore: 2 } },
       { id: "C09", n: "The One Ring", t: "Legendary Artifact", tap: 1, ctr: { burden: 2 } },
+      ...[["T1", "Deathtouch"], ["T2", "Lifelink"], ["T3", "Lifelink"]].map(([id, keyword]) => ({
+        id, cid: "wurm", n: "Wurm", t: "Token Artifact Creature — Wurm", p: 3, q: 3, tok: 1, k: [keyword],
+      })),
     ] };
     const definitions = Object.fromEntries([["forest", "G"], ["snow", "G"], ["island", "U"]]
       .map(([cid, mana]) => [cid, { cid, t: "Land", produced_mana: [mana] }]));

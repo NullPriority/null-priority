@@ -18,7 +18,7 @@ from .model import Event, FinalizedEvent, GameState
 from .native_rules import native as _native
 from . import record_state_provenance
 from .record_checkpoint import (
-    VerifiedJournalWriter,
+    CheckpointEncoding, VerifiedJournalWriter,
     RECORD_SCHEMA_VERSION,
     _atomic_checkpoint,
     _atomic_jsonl,
@@ -652,6 +652,7 @@ def write_record(
     opportunity_writer: VerifiedJournalWriter | None = None,
     telemetry_cache: RecordTelemetry | None = None,
     _prior_manifest: _PriorManifestSnapshot | None = None,
+    _checkpoint_encoding: CheckpointEncoding | None = None,
 ) -> dict[str, Any]:
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -672,7 +673,7 @@ def write_record(
     metrics = dict(derived_arena["telemetry"])
     # The serialized writer owns the game until every component is committed.
     state_hash, checkpoint_parts = _encode_record_checkpoint(
-        state,
+        state, encoding=_checkpoint_encoding,
         externalize_opportunities=(
             opportunity_writer is not None and status in {"created", "in_progress"}
             and not state.game_over and len(state.action_opportunities) >= 128

@@ -5,6 +5,7 @@ from .rules.damage_snapshots import source_snapshot,recipient_snapshot
 import hashlib
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 from .counter_placement_event_model import CounterPlacementOccurrence
+from .characteristic_read_frames import characteristic_read_method
 from .counter_prevention import collect_shield_counter_effects
 from .drawing.model import QueuedDraw
 from .model import StackItem
@@ -552,19 +553,17 @@ def combat_damage_proposals(
         raise DamageError(str(exc)) from exc
 
     proposals: list[DamageProposal] = []
+    sources_by_ref = {}
+    for card in host.state.cards.values():
+        sources_by_ref.setdefault(card.ref, card)
+    source_facts = {}
+    recipient_facts = {}
     event_index = 0
     for original_index, assignment in canonical:
         source_ref = assignment.source
         target = assignment.target
         amount = assignment.amount
-        source = next(
-            (
-                card
-                for card in host.state.cards.values()
-                if card.ref == source_ref
-            ),
-            None,
-        )
+        source = sources_by_ref.get(source_ref)
         if source is None:
             raise DamageError(f"Unknown damage source {source_ref}")
         if amount == 0:
@@ -596,17 +595,15 @@ def combat_damage_proposals(
             continue
         if replacement_ids and event_index >= len(replacement_ids):
             raise DamageError("Combat replacement event identity count is stale")
-        source_value = source_snapshot(
-            host,
-            source.ref,
-            controller=source.controller,
-            combat=True,
-        )
-        recipient_value = recipient_snapshot(
-            host,
-            target,
-            actor=source.controller,
-        )
+        if source_ref not in source_facts:
+            source_facts[source_ref] = source_snapshot(
+                host, source.ref, controller=source.controller, source_card=source, combat=True,
+            )
+        source_value = source_facts[source_ref]
+        recipient_key = (source.controller, target)
+        if recipient_key not in recipient_facts:
+            recipient_facts[recipient_key] = recipient_snapshot(host, target, actor=source.controller)
+        recipient_value = recipient_facts[recipient_key]
         recipient_identity = (
             recipient_value.logical_object_id
             if recipient_value.logical_object_id is not None
@@ -752,6 +749,7 @@ def _prepare_damage_result_batch(host, events, *, damage_effects, sources, sourc
     return result_progress, requests
 
 
+@characteristic_read_method
 def prepare_damage_batch(
     host: DamageHost,
     proposals: Sequence[DamageProposal],
@@ -1624,13 +1622,16 @@ def resolve_damage_batch(
         raise
     result = commit_prepared_damage_batch(host, prepared, collect_excess=collect_excess)
 
+    from .zone_trigger_processing import ordered_trigger_source_reads
+
     trigger_batch: list[Any] = []
-    _collect_damage_result_triggers(
-        host,
-        result,
-        trigger_sources=trigger_sources,
-        trigger_source_zones=trigger_source_zones,
-        trigger_batch=trigger_batch,
-    )
+    with ordered_trigger_source_reads(host):
+        _collect_damage_result_triggers(
+            host,
+            result,
+            trigger_sources=trigger_sources,
+            trigger_source_zones=trigger_source_zones,
+            trigger_batch=trigger_batch,
+        )
     enqueue_trigger_batch(host, trigger_batch)
     return result

@@ -4,7 +4,7 @@ import { CardPageControls } from "./CardPages";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { TableObjectSelection } from "./PublicActionDraft";
-import { modeLabel, visibleStackLabel } from "./tablePresentation";
+import { modeLabel, visibleObjectLabel } from "./tablePresentation";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./stack-trace.css";
 
@@ -223,6 +223,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
         const id = String(object.id ?? index);
         const sources = incoming.get(id) ?? [];
         const kind = typeof object.kind === "string" ? object.kind.replaceAll("_", " ") : "stack item";
+        const exileCast = object.kind === "spell" && asRecord(object.trace).origin === "exile";
         const offPage = index < first || index >= last;
         return <li className={`stack-row${index === 0 ? " resolves-next" : ""}${targets.includes(id) ? " targeted-stack-row" : ""}${traceRef === id ? " traced-stack-row" : ""}${offPage ? " stack-off-page" : ""}`}
           key={id} tabIndex={-1} aria-hidden={offPage || undefined} data-stack-ref={id} data-seat={controllers.get(id)} ref={(node) => {
@@ -239,6 +240,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
             <span className="stack-position">#{index + 1}</span>
             <SeatLabel seat={controllers.get(id)} />
             <small>{kind}</small>
+            {exileCast && <span className="stack-cast-origin">Cast from exile</span>}
             {index === 0 && <strong>Next to resolve</strong>}
             {onTraceItem && <button type="button" className="link-button" aria-label={`Trace ${labelFor(id)}`}
               aria-pressed={traceRef === id} onClick={() => onTraceItem(traceRef === id ? "" : id)}>Trace</button>}
@@ -252,7 +254,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
             } : undefined} />
           {object.label && object.label !== object.n
             && !(object.kind === "spell_copy" && object.label === `${object.n} copy`)
-            ? <strong>{visibleStackLabel(String(object.label), (ref) => {
+            ? <strong>{visibleObjectLabel(String(object.label), (ref) => {
               const source = asRecord(asRecord(object.trace).source);
               if (source.ref === ref && typeof object.n === "string" && object.n !== "?") return object.n;
               const name = labelFor(ref);

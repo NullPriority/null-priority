@@ -38,7 +38,7 @@ from .lobby_lifecycle import (
     removal_token,
 )
 from .replay_clips import ReplayClipRequest, active_replay_draft, create_replay_draft, preview_replay_draft
-from .room_projection import project_room, room_projection_row, room_seat_rows
+from .room_projection import project_room, room_deck_editor_source, room_projection_row, room_seat_rows
 from .spectator_admission import (
     approved_spectator_games, has_approved_spectator_admission, initialize_spectator_admission,
     public_watch_target,
@@ -1321,7 +1321,13 @@ class ServerStore(DeckLibraryStore):
             "total_cards": deck.total_cards(),
         }
 
-    def clear_deck(self, guest_id: str, room_id: str) -> dict[str, Any]:
+    def room_deck_editor(self, guest_id: str, room_id: str) -> tuple[str, DeckDefinition] | None:
+        with self._connection() as connection:
+            return room_deck_editor_source(connection, room_id, guest_id)
+
+    def clear_deck(
+        self, guest_id: str, room_id: str,
+    ) -> tuple[dict[str, Any], tuple[str, DeckDefinition] | None]:
         with self._connection(write=True) as connection:
             room = connection.execute(
                 "SELECT status FROM rooms WHERE room_id = ?", (room_id,)
@@ -1336,6 +1342,7 @@ class ServerStore(DeckLibraryStore):
             ).fetchone()
             if seat is None:
                 raise StoreForbidden("Guest does not occupy a room seat")
+            previous = room_deck_editor_source(connection, room_id, guest_id)
             connection.execute(
                 "UPDATE room_seats SET deck_id = NULL, ready = 0 WHERE room_id = ? AND guest_id = ?",
                 (room_id, guest_id),
@@ -1344,7 +1351,7 @@ class ServerStore(DeckLibraryStore):
                 "UPDATE rooms SET updated_at = ? WHERE room_id = ?",
                 (utc_now(), room_id),
             )
-        return self.room(room_id, guest_id)
+        return self.room(room_id, guest_id), previous
 
     def start_spec(
         self, room_id: str, owner_guest_id: str, *, use_reviewed_card_data: bool = False,

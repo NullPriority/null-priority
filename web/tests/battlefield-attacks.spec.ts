@@ -32,10 +32,37 @@ test("@browser-rules @combat drags battlefield attackers to different legal defe
   await expect(page.getByRole("group", { name: "Attached to Gravecrawler" })).toBeVisible();
   await second.dragTo(karn);
   await expect(second).toHaveAccessibleDescription(/Staged to attack Karn, the Great Creator/);
+  for (const attacker of [first, second]) {
+    await expect.poll(() => attacker.evaluate((card) => {
+      const frame = card.querySelector(".battlefield-card-art")!.getBoundingClientRect();
+      const image = card.querySelector<HTMLImageElement>(".battlefield-printed-face img");
+      if (!image?.naturalWidth) return Infinity;
+      const art = image.getBoundingClientRect();
+      return Math.max(Math.abs(frame.left - art.left), Math.abs(frame.right - art.right),
+        Math.abs(frame.top - art.top), Math.abs(frame.bottom - art.bottom));
+    })).toBeLessThan(2);
+  }
   await expect(page.locator("body")).not.toHaveAttribute("data-attack-commands", /./);
   await controls.getByRole("button", { name: "Declare 2 attackers", exact: true }).click();
   await expect(page.locator("body")).toHaveAttribute("data-attack-commands",
     JSON.stringify(["attack", { attackers: { A1: "B", A2: "B2" } }]));
+});
+
+test("@browser-rules @combat attack with all assigns a defender then lets one creature stay back", async ({ page }) => {
+  const controls = await mount(page);
+  await controls.getByRole("button", { name: "Attack with all creatures" }).click();
+  await expect(controls.getByText("Choose a defender for the staged creatures.")).toBeVisible();
+  await expect(controls.getByRole("button", { name: "Confirm 2 attackers" })).toBeDisabled();
+  await controls.getByTestId("attack-target-C").click();
+  const first = page.getByRole("button", { name: "Stage attacker Gravecrawler", exact: true });
+  await expect(first).toHaveAccessibleDescription(/Staged to attack Seat C/);
+  await expect(page.getByRole("button", { name: "Stage attacker Bloom Tender", exact: true }))
+    .toHaveAccessibleDescription(/Staged to attack Seat C/);
+  await expect(page.locator("body")).not.toHaveAttribute("data-attack-commands", /./);
+  await first.click();
+  await controls.getByRole("button", { name: "Confirm 1 attacker" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-attack-commands",
+    JSON.stringify(["attack", { attackers: { A2: "C" } }]));
 });
 
 test("@browser-rules @combat a narrow touch flow can use the detached seat target and preserve a required payment", async ({ browser, baseURL }) => {

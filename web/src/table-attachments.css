@@ -4,7 +4,7 @@
   --attachment-rail-width: clamp(43px, 18cqw, 68px);
 }
 
-.battlefield-row.has-attachment-rails > .battlefield-card-slot {
+.battlefield-row.has-attachment-rails .battlefield-card-slot {
   --attachment-primary-width: min(
     var(--battlefield-slot-width),
     max(1px, calc(100cqw - var(--attachment-rail-width) - var(--attachment-gap) - 8px))
@@ -13,7 +13,7 @@
   justify-items: start;
 }
 
-.battlefield-row > .has-attached-cards {
+.battlefield-row .has-attached-cards {
   --attachment-face-width: min(var(--battlefield-print-width), var(--attachment-primary-width));
   --attachment-face-height: min(var(--battlefield-card-height), calc(var(--attachment-primary-width) * 88 / 63));
   grid-template-columns: var(--attachment-face-width) var(--attachment-rail-width);
@@ -21,12 +21,12 @@
   align-items: start;
 }
 
-.battlefield-row > .has-attached-cards:has(> .battlefield-card:is(.tapped, [data-staged-attack="true"])) {
+.battlefield-row .has-attached-cards:has(> .battlefield-card:is(.tapped, [data-staged-attack="true"])) {
   --attachment-face-width: min(var(--battlefield-card-height), var(--attachment-primary-width));
   --attachment-face-height: min(var(--battlefield-print-width), calc(var(--attachment-primary-width) * 63 / 88));
 }
 
-.battlefield-row > .has-attached-cards > .battlefield-card {
+.battlefield-row .has-attached-cards > .battlefield-card {
   --frame-width: var(--attachment-face-width);
   --frame-height: var(--attachment-face-height);
 }

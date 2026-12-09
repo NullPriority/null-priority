@@ -222,6 +222,49 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.replay(session)
 
+    def test_wash_away_counters_a_copy_normally_and_a_spell_from_hand_when_cleaved(self):
+        session = self.session(70214819)
+        engine = session.engine
+        retrieval = self.add(engine, "Alchemist's Retrieval", zone='hand', ref='wash-original')
+        reverberate = self.add(engine, 'Reverberate', zone='hand', ref='wash-copy-producer')
+        normal = self.add(engine, 'Wash Away', zone='hand', ref='wash-normal')
+        creature = self.add(engine, 'Llanowar Elves', ref='wash-retrieval-target')
+        self.assert_closed(session, normal)
+        self.prepare(session, mana={'U': 2, 'R': 2})
+        self.checkpoint(session)
+
+        self.cast(session, 'A', retrieval, [creature.ref])
+        original = session.state.stack[-1]
+        self.reject(session, 'cast:' + normal.ref, targets=[original.ref], pay='auto')
+        self.cast(session, 'A', reverberate, [original.ref])
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        result = session.act('pilot:A', {'action_id': 'choose', 'targets': [creature.ref]})
+        self.assertTrue(result.ok, result.summary)
+        duplicate = next(item for item in session.state.stack if item.kind == 'spell_copy')
+        self.cast(session, 'A', normal, [duplicate.ref])
+        self.resolve(session)
+        self.assertFalse(session.state.stack)
+        self.assertTrue(any(event.code == 'stack.counter' and event.details.get('stack') == duplicate.ref
+                            for event in session.state.events))
+        self.assertEqual('hand', session.state.cards[creature.object_id].zone)
+        self.replay(session)
+
+        session = self.session(70214820)
+        engine = session.engine
+        retrieval = self.add(engine, "Alchemist's Retrieval", zone='hand', ref='cleave-wash-original')
+        cleaved = self.add(engine, 'Wash Away', zone='hand', ref='wash-cleaved')
+        creature = self.add(engine, 'Llanowar Elves', ref='cleave-wash-target')
+        self.prepare(session, mana={'C': 1, 'U': 3})
+        self.checkpoint(session)
+        self.cast(session, 'A', retrieval, [creature.ref])
+        original = session.state.stack[-1]
+        self.cast_cleaved(session, cleaved, [original.ref])
+        self.resolve(session)
+        self.assertFalse(session.state.stack)
+        self.assertEqual('graveyard', session.state.cards[retrieval.object_id].zone)
+        self.assertEqual('battlefield', session.state.cards[creature.object_id].zone)
+        self.replay(session)
+
     def test_target_free_winged_portent_variants_count_live_creatures_and_keep_draws_private(self):
         for paid in (False, True):
             with self.subTest(paid=paid):
@@ -311,7 +354,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
 
     def test_all_original_cleave_sources_require_both_programs_and_normal_registration(self):
         expected = {'Winged Portent', 'Fierce Retribution', "Alchemist's Retrieval", 'Dig Up', 'Lunar Rejection',
-            'Parasitic Grasp', 'Dread Fugue', 'Path of Peril'}
+            'Parasitic Grasp', 'Dread Fugue', 'Path of Peril', 'Wash Away'}
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards'] if 'Cleave' in r.get('keywords', ())]
         self.assertEqual(12, len(rows))
         session = self.session(70214809)

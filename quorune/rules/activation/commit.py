@@ -506,6 +506,21 @@ def _pay_activation_object_choices(host, proposal, source, ability, response):
         )
         from .paid_characteristic_results import capture_activation_paid_creature_fact
         paid_stat_context = capture_activation_paid_creature_fact(host, proposal, source, ability, response)
+        from ..announced_artifact_copy import PAID_GRAVEYARD_COPY_FIELD, paid_graveyard_copy_ability
+
+        if paid_graveyard_copy_ability(ability):
+            from ...native_rules import native
+
+            refs = response.get("exile_cards") or response.get("cost_objects") or response.get("cost_cards")
+            if not isinstance(refs, (tuple, list)) or len(refs) != 1 or type(refs[0]) is not str:
+                raise ActivationProposalError("Choose one artifact to exile from your graveyard")
+            try:
+                receipt = native.snapshot_paid_graveyard_artifact(
+                    host, proposal.seat, refs[0], thaw_json(proposal.details).get("announced_x"),
+                )
+            except ValueError as exc:
+                raise ActivationProposalError(str(exc)) from exc
+            paid_stat_context = (PAID_GRAVEYARD_COPY_FIELD, receipt)
         paid_objects = _pay_selected_object_costs(host, proposal, source, ability, response)
         special_cost_context = (
             (FIXED_COMBAT_RETURN_CONTEXT, combat_return_context)
@@ -1151,6 +1166,9 @@ def _commit_activation_costs_and_stack(
     source_owner_context = capture_source_owner_draw_land(program, source)
     try:
         linked_exile_context = capture_self_linked_activation(host, program, source, original)
+        from ..linked_graveyard_mana import capture_graveyard_count_exile_source
+
+        linked_count_context = capture_graveyard_count_exile_source(source, program)
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     duration_tracked, duration_snapshot = capture_control_duration(
@@ -1212,8 +1230,10 @@ def _commit_activation_costs_and_stack(
         source_activation_context={**(source_activation_context or {}),ATTACHMENT_INFORMATION_VERSION:1}
     if attachment_controller_context:
         source_activation_context={**(source_activation_context or {}),**attachment_controller_context}
-    if source_owner_context or linked_exile_context:
-        source_activation_context = {**(source_activation_context or {}), **source_owner_context, **linked_exile_context}
+    if source_owner_context or linked_exile_context or linked_count_context:
+        source_activation_context = {
+            **(source_activation_context or {}), **source_owner_context, **linked_exile_context, **linked_count_context,
+        }
     from ..named_card_copy import capture_named_copy_history
 
     named_copy_history = capture_named_copy_history(program, source)

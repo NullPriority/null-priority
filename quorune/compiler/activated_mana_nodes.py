@@ -780,6 +780,26 @@ def _harness_dependency_gate(mechanics, effects, target_schema, active_zone, cos
     return None
 
 
+def _graveyard_activation_gate(effects, target_schema, cost_schema, active_zone, capability_registry, capability_profile):
+    from ..rules.linked_graveyard_mana import is_count_producer, linked_graveyard_count_capabilities
+
+    if any(is_count_producer(effect) for effect in effects):
+        owned = linked_graveyard_count_capabilities(effects, target_schema, cost_schema)
+        if not owned or active_zone != "battlefield":
+            return DependencyGate(blockers=("linked graveyard exile requires its exact tap activation",))
+        return explicit_capabilities_gate(owned, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
+    from ..rules.announced_artifact_copy import (
+        PAID_GRAVEYARD_COPY_DEPENDENCIES, PAID_GRAVEYARD_COPY_FIELD, paid_graveyard_copy_effect,
+    )
+
+    if any(PAID_GRAVEYARD_COPY_FIELD in effect for effect in effects):
+        if active_zone != "battlefield" or target_schema is not None or effects != (paid_graveyard_copy_effect(),):
+            return DependencyGate(blockers=("copy tokens require their exact battlefield activation",))
+        return explicit_capabilities_gate(PAID_GRAVEYARD_COPY_DEPENDENCIES,
+            capability_registry=capability_registry, capability_profile=capability_profile)
+
+
 def _activated_effect_dependency_gate(
     *,
     effects: tuple[Mapping[str, Any], ...],
@@ -791,6 +811,9 @@ def _activated_effect_dependency_gate(
     active_zone: str,
     cost_schema: Mapping[str, Any],
 ) -> DependencyGate:
+    if (graveyard := _graveyard_activation_gate(effects, target_schema, cost_schema, active_zone,
+                                                capability_registry, capability_profile)) is not None:
+        return graveyard
     from ..rules.crew_capability_shapes import (
         VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
     )

@@ -9361,6 +9361,7 @@
     "tests/fixtures/same-name-zone-move-cards.json",
     "tests/fixtures/same-turn-graveyard-return-sets-cards.json",
     "tests/fixtures/savage-ventmaw-cards.json",
+    "tests/fixtures/saved-deck-rules-cards.json",
     "tests/fixtures/scalar-effect-amount-cards.json",
     "tests/fixtures/scalar-history-quantity-cards.json",
     "tests/fixtures/scalar-mill-wording-cards.json",

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Mapping
 from _quorune_rules_native import native_enduring_story_threshold, native_enduring_story_dwarf_multiplier
 from ..ability_fragments import StaticComponentSpec, canonical_ability_fragments
+from ..characteristic_read_frames import invalidate_characteristic_reads
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.context import SemanticNodeError
 from ..trigger_participation import TriggerMultiplierPredicate, TriggerMultiplierSpec, StaticTriggerParticipation
@@ -80,14 +81,24 @@ def _source_handler_count(host, card, data, handler_id):
 
 
 def synchronize_enduring_story(host, *, reason='public state changed'):
-    if (getattr(host,'semantics',None) is None or not callable(getattr(host,'_semantic_event_sources',None))
+    semantics = getattr(host, 'semantics', None)
+    if (semantics is None or not callable(getattr(host,'_semantic_event_sources',None))
             or not callable(getattr(host,'_effective_ability_fragments',None))
             or not callable(getattr(host,'_effective_card_data',None))):return False
-    sources=tuple(host._semantic_event_sources(zones={'battlefield'}))
+    handlers = getattr(semantics, 'programs_for_handler', None)
+    if callable(handlers) and not handlers(STORIED_HANDLER):
+        return False
+    active = set(host.active_seats)
+    eligible = {seat: [] for seat in host.state.turn_order if seat in active and not has_story(host.state.players[seat])}
+    if not eligible:
+        return False
+    for card in host._semantic_event_sources(zones={'battlefield'}):
+        if card.controller in eligible and card.zone == 'battlefield' and not card.phased_out:
+            eligible[card.controller].append(card)
     changed=False
-    for seat in host.state.turn_order:
-        if seat not in host.active_seats or has_story(host.state.players[seat]):continue
-        controlled=[card for card in sources if card.controller==seat and card.zone=='battlefield' and not card.phased_out]
+    for seat, controlled in eligible.items():
+        if len(controlled) < 3:
+            continue
         data=[host._effective_card_data(card) for card in controlled]
         flags=[]
         for value in data:
@@ -96,6 +107,7 @@ def synchronize_enduring_story(host, *, reason='public state changed'):
         if not native_enduring_story_threshold(flags):continue
         if not any(_source_handler_count(host,card,value,STORIED_HANDLER) for card,value in zip(controlled,data)):
             continue
+        invalidate_characteristic_reads(host)
         host.state.players[seat].stats[KEY]=True
         host._log(seat,'player.enduring_story','Player gained an enduring story.',
                   {'player':seat,'reason':reason},importance=2,changed_players=[seat])

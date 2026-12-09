@@ -3,11 +3,11 @@ from __future__ import annotations
 from bisect import bisect_right
 import hashlib
 import json
-from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .semantic_runtime.player_designation_projection import is_public_companion, public_player_designations
+from .cast_lifecycles import FixedCastLifecycleKind, current_fixed_zone_cast_designation
 from .announced_counter_allocation import public_target_allocation_shares
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
@@ -23,9 +23,9 @@ from .counter_state import player_counter_snapshot
 from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, TargetActivity, activity_event_page, committed_damage_hits, journaled_move_name,
+    CardEventPresentation, TargetActivity, activity_event_page, combat_activity_detail, committed_damage_hits, journaled_move_name,
     library_placement_presentation, life_payment_summary, present_card_event, public_activity_identity,
-    public_activity_target_label, public_damage_summary,
+    public_activity_target_label, public_attack_assignments, public_attack_summary, public_damage_summary,
 )
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -41,9 +41,8 @@ from .model import (
 )
 from .native_rules import native as _native
 from .object_query import exact_numeric_characteristic
-from .protocol import (
-    PROTOCOL_VERSION, detach_projection, projected_oracle_prefixes, snapshot_json_patch, view_hash,
-)
+from .protocol import detach_projection, projected_oracle_prefixes
+from .projection_packets import ProjectionCursor, ProjectionPacketOwner
 from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import upcoming_turn_player
 from .util import stable_json, truncate
@@ -94,23 +93,6 @@ def _generic_player_counter_rows(player: PlayerState) -> dict[str, int]:
     }
 
 
-@dataclass(slots=True)
-class ProjectionCursor:
-    """Per-principal protocol memory.
-
-    The cursor belongs to the delivery layer, not the rules engine. A network
-    client can persist these three values as its resume token.
-    """
-
-    event_id: int = 0
-    snapshot: dict[str, Any] | None = None
-    seen_oracles: set[str] = field(default_factory=set)
-    packet_no: int = 0
-    view_hash: str | None = None
-    observation_epoch: object | None = field(default=None, repr=False)
-    observation_principal: str | None = field(default=None, repr=False)
-
-
 def _project_permanent_designations(obj, card, *, visible):
     if visible and card.zone == "battlefield" and "chosen_number" in card.annotations:
         from .entry_designations import EntryDesignationKind, validate_designation
@@ -130,7 +112,7 @@ def _project_permanent_designations(obj, card, *, visible):
         obj["saddled"] = True
 
 
-class StateProjector:
+class StateProjector(ProjectionPacketOwner):
     """Build small, permission-aware LLM/client views of authoritative state."""
 
     def __init__(
@@ -149,6 +131,7 @@ class StateProjector:
             Callable[[str, str | None], bool] | None
         ) = None,
         land_play_count_resolver: Callable[[str], int] | None = None,
+        read_scope: Callable | None = None,
         hand_visibility_resolver: Callable[[str], bool] | None = None,
         goading_players_resolver: Callable[[CardInstance], tuple[str, ...]] | None = None,
         stack_effects_resolver: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
@@ -164,6 +147,10 @@ class StateProjector:
         self._snapshot_epoch: object | None = None
         self._snapshot_identity: tuple[int, int, int] | None = None
         self._principal_snapshots: dict[str, tuple[dict[str, Any], str]] = {}
+        self._oracle_prefix_index: dict[int, dict[str, str]] = {}
+        self._definition_snapshot: dict[str, dict[str, Any]] = {}
+        self._display_characteristics: dict[str, dict[str, Any]] = {}
+        self._sharing_observation_inputs = False
 
         self._emblem_display_cache: dict[tuple[str, str, tuple[str, ...]], dict[str, str]] = {}
         self.characteristic_resolver = characteristic_resolver
@@ -172,6 +159,8 @@ class StateProjector:
             library_top_visibility_resolver
         )
         self.land_play_count_resolver = land_play_count_resolver
+        self._projection_read_scope = read_scope
+        self._land_play_snapshot: dict[str, int] = {}
         self.hand_visibility_resolver = hand_visibility_resolver
         self.goading_players_resolver = goading_players_resolver
         self.stack_effects_resolver = stack_effects_resolver
@@ -277,6 +266,14 @@ class StateProjector:
         return miracle_reveal_active(self.state, card) or captured_draw_is_public(self.state, card)
 
     def _effective(self, card: CardInstance) -> dict[str, Any]:
+        if not self._sharing_observation_inputs:
+            return self._read_effective_display(card)
+        key = card.logical_object_id
+        if key not in self._display_characteristics:
+            self._display_characteristics[key] = self._read_effective_display(card)
+        return self._display_characteristics[key]
+
+    def _read_effective_display(self, card: CardInstance) -> dict[str, Any]:
         try:
             record = self.card_db.by_oracle_id(card.oracle_id)
             omen_face = omen_characteristic_face(
@@ -517,6 +514,9 @@ class StateProjector:
             obj["tap"] = 1
         if card.face_down:
             obj["fd"] = 1
+            if card.zone == "exile" and (designation := current_fixed_zone_cast_designation(card)):
+                if designation.lifecycle.kind is FixedCastLifecycleKind.FORETELL:
+                    obj["foretold"] = True
         if card.counters:
             obj["ctr"] = dict(card.counters)
         if card.marked_damage:
@@ -535,6 +535,8 @@ class StateProjector:
                 obj["cmd_id"] = card.commander_designation_id
         if card.controller != card.owner:
             obj["ctl"] = card.controller
+            if card.zone == "battlefield":
+                obj["owner"] = card.owner
         if card.attached_to:
             obj["at"] = (
                 attachment_target_ref(
@@ -606,6 +608,8 @@ class StateProjector:
         offer_land_entry_payment_recovery(self.state, decision, capability.actor, context)
         if principal not in {"analyst", "admin"}:
             context = visible_decision_payload(self.state, actor_key, context)
+        if principal == f"pilot:{capability.actor}":
+            self._present_authorized_library_choices(context, principal)
         if self.unblockable_attackers_resolver and decision.kind in {"combat.attackers", "combat.blockers"}:
             attackers = (
                 (context.get("declaration_constraints") or {}).get("domains")
@@ -748,10 +752,34 @@ class StateProjector:
             for item in batch.groups[0].items:
                 card = self.state.cards.get(item.source_object_id)
                 if item.ref in offered and card is not None and self._card_visible(card, "spectator"):
-                    previews.append({"id": item.ref, "n": card.printed_name, "cid": card.oracle_id[:8]})
+                    previews.append({"id": item.ref, "n": card.printed_name, "cid": card.oracle_id[:8],
+                                     "artwork_seat": card.owner})
             if previews:
                 context["preview_cards"] = previews
             return
+
+    def _present_authorized_library_choices(self, context: dict[str, Any], principal: str) -> None:
+        previews = {row["id"]: row for row in (context.get("preview_cards") or ())
+                    if isinstance(row, dict) and isinstance(row.get("id"), str)}
+        named = {row["id"]: row["name"] for row in (context.get("objects") or ())
+                 if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("name"), str)}
+        if not previews and not named:
+            return
+        cards = {card.ref: card for card in self.state.cards.values()
+                 if card.zone == "library" and not card.face_down and (card.ref in previews or card.ref in named)}
+        # Use the offered order. The card table can have a different order after reload.
+        for ref in dict.fromkeys((*previews, *named)):
+            card = cards.get(ref)
+            if card is None:
+                continue
+            preview = previews.get(ref)
+            if preview is None and named.get(ref) == card.printed_name:
+                preview = self._obj(card, principal, known_library_top=True)
+                previews[ref] = preview
+            if preview is not None and preview.get("cid") == card.oracle_id[:8]:
+                preview["artwork_seat"] = card.owner
+        if previews:
+            context["preview_cards"] = list(previews.values())
 
     def _search_preview_cards(self, rows, *, show_entry_life: bool) -> list[dict[str, Any]]:
         allowed = {
@@ -990,11 +1018,7 @@ class StateProjector:
                 "hand_n": len(p.zones["hand"]),
                 "lib_n": len(p.zones["library"]),
                 "mana": {k: v for k, v in p.mana_pool.items() if v},
-                "lands": (
-                    self.land_play_count_resolver(player_seat)
-                    if self.land_play_count_resolver is not None
-                    else p.land_plays_remaining
-                ),
+                "lands": self._observation_land_plays(player_seat, p.land_plays_remaining),
                 "bf": self._zone(p.zones["battlefield"], principal),
                 "gy": self._zone(p.zones["graveyard"], principal),
                 "ex": self._zone(
@@ -1135,6 +1159,29 @@ class StateProjector:
                 break
         return found
 
+    def _observation_oracles(self, *views: Any) -> set[str]:
+        # Only prefixes present in the principal's projected views are queried.
+        # Build a common lookup for the current immutable observation boundary.
+        found = set()
+        for prefix in projected_oracle_prefixes(*views):
+            length = len(prefix)
+            index = self._oracle_prefix_index.get(length)
+            if index is None:
+                index = self._oracle_prefix_index[length] = {}
+                for card in self.state.cards.values():
+                    key = card.oracle_id[:length]
+                    if len(key) == length:
+                        index.setdefault(key, card.oracle_id)
+            oracle_id = index.get(prefix)
+            if oracle_id is not None:
+                found.add(oracle_id)
+        return found
+
+    def _observation_definition(self, oracle_id: str) -> dict[str, Any]:
+        if oracle_id not in self._definition_snapshot:
+            self._definition_snapshot[oracle_id] = self._definition(oracle_id)
+        return detach_projection(self._definition_snapshot[oracle_id])
+
     def _definition(self, oracle_id: str) -> dict[str, Any]:
         try:
             record = self.card_db.by_oracle_id(oracle_id)
@@ -1179,16 +1226,23 @@ class StateProjector:
 
         if event.code == REVEAL_EVENT:
             return secret_number_reveal_summary(event.details.get("choices")) or event.summary
+        if event.code == "card.foretell":
+            return ("Foretold a card face down in exile." if event.details.get("destination") == "exile"
+                    else "Attempted to foretell a card.")
         if event.code == "stack.cast":
             summary = event.summary.rstrip(".")
+            origin = event.details.get("from")
+            mechanic = None
             if event.details.get("cost_option") == "without_mana_cost":
                 follow = self._subsequent_public_events(event)
                 mechanics = {"cascade.resolve": "cascade", "suspend.cast.resolve": "suspend"}
                 stack_ref = event.details.get("stack")
                 mechanic = next((mechanics[row.code] for row in follow
                                  if row.code in mechanics and row.details.get("cast_stack") == stack_ref), None)
-                if mechanic:
-                    summary += f" from {mechanic}"
+            if mechanic:
+                summary += f" from {mechanic}"
+            elif origin == "exile":
+                summary += " from exile"
             return self._target_activity.targeted_summary(event, summary, self._cast_target_label)
         if event.code in {"stack.activate", "stack.copy", "stack.trigger", "stack.retarget"} and event.details.get("targets"):
             return self._target_activity.targeted_summary(event, event.summary.rstrip("."), self._cast_target_label)
@@ -1226,7 +1280,7 @@ class StateProjector:
         if event.code in {"zone.move", "permanent.destroyed", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
             return self._zone_event_summary(event)
         if event.code == "combat.attack":
-            attack = self._attack_event_summary(event)
+            attack = public_attack_summary(event, self._cast_target_label)
             if attack:
                 return attack
         if event.code in {"combat.damage", "effect.damage"}:
@@ -1345,9 +1399,9 @@ class StateProjector:
             return []
         details = event.details
         if event.code in {"combat.damage", "effect.damage"}:
-            refs = [ref for source, target, _ in committed_damage_hits(event)[:3] for ref in (source, target)]
+            refs = [ref for source, target, _ in (committed_damage_hits(event) if event.code == "combat.damage" else committed_damage_hits(event)[:3]) for ref in (source, target)]
         elif event.code == "combat.attack":
-            refs = [ref for pair in self._attack_targets(event) for ref in pair]
+            refs = [ref for pair in public_attack_assignments(event) for ref in pair]
         elif event.code == "permanent.destroyed":
             refs = [details.get("object"), *(ref for ref, _ in self._combat_hits_before(event, details.get("object"))[:4])]
         elif event.code in {"state.creatures_died", "choice.sacrifice"}:
@@ -1375,27 +1429,6 @@ class StateProjector:
                     **({"tok": 1} if card.is_token else {}),
                 }
         return [rows[ref] for ref in ordered if ref in rows]
-
-    def _attack_targets(self, event: Event) -> list[tuple[str, str]]:
-        attackers = event.details.get("attackers")
-        if not isinstance(attackers, Mapping):
-            return []
-        return [(source, target) for source, target in islice(attackers.items(), 3)
-                if isinstance(source, str) and isinstance(target, str)]
-
-    def _attack_event_summary(self, event: Event) -> str:
-        attacks = self._attack_targets(event)
-        if not attacks:
-            return ""
-        lines = [
-            f"{self._cast_target_label(source)} toward {self._cast_target_label(target)}"
-            for source, target in attacks
-        ]
-        total = len(event.details["attackers"])
-        if total > len(lines):
-            count = total - len(lines)
-            lines.append(f"{count} more {'attacker' if count == 1 else 'attackers'}")
-        return "Attacked with " + "; ".join(lines) + "."
 
     def _departure_event_summary(self, event: Event) -> str:
         reason = event.details.get("reason")
@@ -1434,7 +1467,10 @@ class StateProjector:
     def _event_presentation(self, event: Event, public: bool) -> CardEventPresentation:
         return self._target_activity.selection(event, self._cast_target_label) or present_card_event(
             self.state, self.card_db, event, public=public, public_source=self._event_public_source, definition=self._definition,
-        ) or CardEventPresentation(event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)))
+        ) or CardEventPresentation(
+            event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)),
+            detail=combat_activity_detail(event, self._cast_target_label) if public else "",
+        )
 
     def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
         if event.code == "decision.response" and self._target_activity.has_selection(event):
@@ -1478,6 +1514,7 @@ class StateProjector:
                 **({"d": details} if event.importance >= 3 and row.code == event.code
                     and event.code not in {"library.scry", "library.surveil"} else {}),
                 **({"cards": list(row.cards)} if row.cards else {}),
+                **({"detail": row.detail} if row.detail else {}),
             })
             if len(result) == 24:
                 break
@@ -1509,91 +1546,6 @@ class StateProjector:
             describe=lambda event: self._event_presentation(event, self._activity_event_visible(event, "spectator")),
             after=after, limit=limit, newest=newest, before=before,
         )
-
-    def _observation_snapshot(self, principal: str, epoch: object | None) -> tuple[dict[str, Any], str]:
-        if epoch is None:
-            snapshot = self._snapshot(principal)
-            return snapshot, view_hash(snapshot)
-
-        identity = (id(self.state), self.state.revision, self.state.event_sequence)
-        if epoch is not self._snapshot_epoch or identity != self._snapshot_identity:
-            self._principal_snapshots.clear()
-            self._snapshot_epoch = epoch
-            self._snapshot_identity = identity
-        cached = self._principal_snapshots.get(principal)
-        if cached is None:
-            # Snapshot fields can reference the game state. Cache a detached
-            # view and keep packet and cursor copies independent of it.
-            snapshot = detach_projection(self._snapshot(principal))
-            cached = snapshot, view_hash(snapshot)
-            if len(self._principal_snapshots) < 8:
-                self._principal_snapshots[principal] = cached
-        return cached
-
-
-    def packet(
-        self,
-        principal: str,
-        cursor: ProjectionCursor,
-        *,
-        force_full: bool = False,
-        observation_epoch: object | None = None,
-    ) -> dict[str, Any]:
-        cached = (
-            observation_epoch is not None and cursor.observation_epoch is observation_epoch
-            and cursor.observation_principal == principal and cursor.snapshot is not None
-        )
-        if cached:
-            snapshot, current_view_hash = cursor.snapshot, cursor.view_hash
-        else:
-            snapshot, current_view_hash = self._observation_snapshot(principal, observation_epoch)
-        principal_changed = (
-            cursor.observation_principal is not None and cursor.observation_principal != principal
-        )
-        full = force_full or principal_changed or cursor.snapshot is None or cursor.packet_no == 0
-        payload: dict[str, Any] = {
-            "v": PROTOCOL_VERSION,
-            "mode": "full" if full else "delta",
-            "principal": principal,
-            "base": None if full else cursor.view_hash,
-            "view": current_view_hash,
-        }
-        if full:
-            payload["state"] = detach_projection(snapshot)
-        else:
-            payload["rev"] = snapshot["rev"]
-            payload["event"] = snapshot["event"]
-            payload["patch"] = [] if cached else snapshot_json_patch(cursor.snapshot, snapshot)
-
-        # Decision capabilities are delivery metadata rather than persistent
-        # view state. Repeat the live capability until it is consumed, and send
-        # null explicitly so a client clears a stale decision after a delta.
-        payload["decision"] = self._decision(principal)
-        payload["view_revision"] = snapshot["rev"]
-
-        decision = payload["decision"]
-        previews = decision["ctx"].get("preview_cards", []) if decision is not None else []
-        events = self._events(principal, 0 if principal_changed else cursor.event_id)
-        activity_cards = [card for row in events for card in row.get("cards", ())]
-        visible = self._visible_oracles(previews, activity_cards) if cached else self._visible_oracles(snapshot, previews, activity_cards)
-        seen_oracles = set() if principal_changed else cursor.seen_oracles
-        new_oracles = sorted(visible - seen_oracles)
-        if new_oracles:
-            payload["defs"] = [self._definition(oracle_id) for oracle_id in new_oracles]
-        if events:
-            payload["events"] = events
-
-        if not cached:
-            cursor.snapshot = detach_projection(snapshot)
-        cursor.observation_epoch = observation_epoch
-        cursor.observation_principal = principal
-        cursor.view_hash = current_view_hash
-        cursor.event_id = self.state.event_sequence
-        cursor.seen_oracles = seen_oracles
-        cursor.seen_oracles.update(visible)
-        cursor.packet_no += 1
-        payload["pkt"] = cursor.packet_no
-        return payload
 
     @staticmethod
     def measure(packet: Mapping[str, Any]) -> dict[str, int]:

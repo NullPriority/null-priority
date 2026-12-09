@@ -9,6 +9,72 @@ async function mountFollowupSurface(page: import("@playwright/test").Page, mode:
   }, mode);
 }
 
+test("@browser-rules a manual land play cancels Pass Turn before the fetch window", async ({ page }) => {
+  await mountFollowupSurface(page, "manual-land-pass");
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cancel pass turn", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Play Vista manually", exact: true }).click();
+  await expect(page.getByText("Priority held · Pass turn canceled")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel pass turn", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Automatic passes")).toHaveText("0");
+});
+
+test("@browser-rules match artwork preloads the whole pack and reuses it across zones and taps", async ({ page }) => {
+  const faces = Array.from({ length: 425 }, (_, index) => ({
+    seat: "A", oracle: index.toString(16).padStart(8, "0"), face: 0,
+    asset: index.toString(16).padStart(64, "0"), path: `/artwork-cache-fixture/${index}`,
+  }));
+  const expected = faces.at(-1)!;
+  const webp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
+  const card = { name: "Preloaded card", type_line: "Creature", artwork_kind: "full_card" };
+  const warmed = new Set<string>();
+  const checked: string[] = [];
+  let originalRequests = 0;
+  await page.route("**/api/v1/games/*/artwork/status", (route) => route.fulfill({
+    json: { active: true, epoch: 0, saved_version: "1", approved_seats: ["A"] },
+  }));
+  await page.route("**/api/v1/games/*/artwork/preload", (route) => route.fulfill({ json: { version: "1", faces, originals: [] } }));
+  await page.route("**/artwork-cache-fixture/*", (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("preview_width")).toBe("488");
+    warmed.add(url.pathname);
+    return route.fulfill({ json: { webp, card } });
+  });
+  await page.route("**/api/v1/games/*/artwork/image?**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const known = params.get("known");
+    checked.push(params.get("reference")!);
+    return route.fulfill({ json: known === expected.asset ? { asset: expected.asset, png: null } : { asset: expected.asset, webp, card } });
+  });
+  await page.route("**/api/v1/cards/000001a8/image?**", (route) => { originalRequests++; return route.abort(); });
+  await mountFollowupSurface(page, "match-artwork-preload");
+  const hand = page.getByTestId("hand-artwork");
+  await expect(hand.locator("img")).toHaveAttribute("src", /^data:image\/webp/);
+  const hover = page.getByTestId("hover-card-preview");
+  const oracle = hover.getByLabel("Oracle text");
+  await hand.locator(".card-tile").hover();
+  await expect(oracle).toHaveText("Destroy target creature.");
+  await expect(oracle).toBeInViewport();
+  await expect(hover.locator('img[src^="data:image/webp"]')).toBeVisible();
+  await expect(page.getByTestId("artwork-hover-preview")).toHaveCount(0);
+  await expect.poll(() => warmed.size).toBe(faces.length);
+  await page.getByRole("button", { name: "Move card to stack" }).click();
+  await expect(page.getByTestId("stack-artwork").locator("img")).toHaveAttribute("src", /^data:image\/webp/);
+  await page.getByRole("button", { name: "Move card to battlefield" }).click();
+  const permanent = page.getByTestId("battlefield-artwork").locator("img");
+  await expect(permanent).toHaveAttribute("src", /^data:image\/webp/);
+  await page.getByTestId("battlefield-artwork").locator(".card-tile").hover();
+  await expect(oracle).toBeInViewport();
+  await expect(hover.locator('[data-counter-name="charge"]')).toContainText("2");
+  await permanent.evaluate((image) => { image.dataset.tapCheck = "same-image"; });
+  await page.getByRole("button", { name: "Tap permanent" }).click();
+  await expect(permanent).toHaveAttribute("data-tap-check", "same-image");
+  await page.getByRole("button", { name: "Move card to graveyard" }).click();
+  await expect(page.getByTestId("graveyard-artwork").locator("img")).toHaveAttribute("src", /^data:image\/webp/);
+  expect(checked).toEqual(["A425", "S425"]);
+  expect(originalRequests).toBe(0);
+});
+
 test("@browser-rules Pass turn stays selected through Resolve stack and a required choice", async ({ page }) => {
   await mountFollowupSurface(page, "stack-stop");
   await page.getByRole("button", { name: "Pass turn", exact: true }).click();
@@ -93,6 +159,21 @@ test("@browser-rules library filters combine, sort by mana value, and keep a sel
   await expect(choice.getByText("1 selected · choose 0–1", { exact: true })).toBeVisible();
   await choice.getByRole("combobox", { name: "Mana value", exact: true }).selectOption("");
   await expect(results.last()).toHaveAttribute("aria-pressed", "true");
+});
+
+test("@browser-rules Wurm tokens stack only with matching abilities and show their keywords", async ({ page }) => {
+  await mountFollowupSurface(page, "board");
+  const deathtouch = page.locator('[data-card-ref="T1"]');
+  const lifelink = page.locator('[data-card-ref="T2"]');
+  await expect(deathtouch.locator('[data-ability="deathtouch"]')).toBeVisible();
+  await expect(lifelink.locator('[data-ability="lifelink"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show all 2 Wurm cards" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show all 3 Wurm cards" })).toHaveCount(0);
+  const details = page.getByTestId("hover-card-preview").getByLabel("Current abilities");
+  await deathtouch.hover();
+  await expect(details).toHaveText("Deathtouch");
+  await lifelink.hover();
+  await expect(details).toHaveText("Lifelink");
 });
 
 test("@browser-rules lore count appears below battlefield art", async ({ page }) => {

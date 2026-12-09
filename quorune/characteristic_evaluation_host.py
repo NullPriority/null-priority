@@ -525,6 +525,13 @@ class CharacteristicEvaluationHostMixin:
             prepare_rows(self.state.cards, CardInstance)
         result = {}
         program_presence = {}
+        batched = []
+        shared_ability_program = component_effects and all(
+            effect.layer is Layer.ABILITY and effect.recipient_scope_anchor is None
+            and all(operation.op in {"remove_all_abilities", "remove_ability_fragment"}
+                    for operation in effect.operations)
+            for effect in component_effects
+        )
         for seat in self.state.turn_order:
             for object_id in tuple(
                 self.state.players[seat].zones["battlefield"]
@@ -596,32 +603,29 @@ class CharacteristicEvaluationHostMixin:
                     ):
                         result[object_id] = fragments
                         continue
-                enchanted, equipped, modified = self._attachment_public_state(
-                    source,
-                    _enforce_static_component_applicability=False,
+                if (
+                    shared_ability_program and typed_base and type(source) is CardInstance
+                    and not active_effects and _stock_layer_reader(self._apply_layered_characteristic_annotations)
+                    and _native.plain_static_component_source(source)
+                    and not self._attachment_public_state(source, _enforce_static_component_applicability=False)[2]
+                    and all(type(fragment) in (StaticComponentSpec, StaticComponentScopeSpec, GrantedTriggeredAbilitySpec)
+                            for fragment in canonical_ability_fragments(base.get("ability_fragments", ())))
+                ):
+                    batched.append((source, base))
+                    result[object_id] = ()
+                    continue
+                result[object_id] = _evaluate_component_fragments(
+                    self, source, base, (*resolution_effects, *component_effects), typed_base,
                 )
-                apply = self._apply_layered_characteristic_annotations
-                if typed_base:
-                    if _stock_layer_reader(apply):
-                        apply = partial(apply, _retain_activated_models=True)
-                    else:
-                        base = _compiled_base_wire(base, None)
-                effective = apply(
-                    source,
-                    base,
-                    runtime_effects=(
-                        *resolution_effects,
-                        *component_effects,
-                    ),
-                    maximum_layer=Layer.ABILITY,
-                    enchanted=enchanted,
-                    equipped=equipped,
-                    modified=modified,
-                    _enforce_static_component_applicability=False,
-                )
-                result[object_id] = canonical_ability_fragments(
-                    effective.get("ability_fragments", ()),
-                )
+        if batched:
+            from .continuous_native import evaluate_battlefield_fragment_batch
+
+            evaluated = evaluate_battlefield_fragment_batch(self, component_effects, batched)
+            for source, base in batched:
+                value = evaluated.get(source.object_id)
+                if value is None:
+                    value = _evaluate_component_fragments(self, source, base, component_effects, True)
+                result[source.object_id] = value
         return result
 
     def _static_keys_from_fragment_map(self, fragments):
@@ -1183,6 +1187,25 @@ class CharacteristicEvaluationHostMixin:
                 max(0, int(card.counters.get("defense", 0)))
             )
         return base, temporary_pt
+
+
+def _evaluate_component_fragments(host, source, base, effects, typed_base):
+    enchanted, equipped, modified = host._attachment_public_state(
+        source, _enforce_static_component_applicability=False,
+    )
+    apply = host._apply_layered_characteristic_annotations
+    if typed_base:
+        if _stock_layer_reader(apply):
+            apply = partial(apply, _retain_activated_models=True)
+        else:
+            base = _compiled_base_wire(base, None)
+    effective = apply(
+        source, base, runtime_effects=effects, maximum_layer=Layer.ABILITY,
+        enchanted=enchanted, equipped=equipped, modified=modified,
+        _enforce_static_component_applicability=False,
+    )
+    return canonical_ability_fragments(effective.get("ability_fragments", ()))
+
 
 
 def _stock_bound_read(read, stock):

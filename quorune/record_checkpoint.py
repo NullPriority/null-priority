@@ -91,12 +91,34 @@ def _checkpoint_member_bytes(key: str, value: Any) -> bytes:
     return stable_json_bytes(value)
 
 
-def _checkpoint_members(payload, normalized, *, separate_opportunities):
+class CheckpointEncoding:
+    """Reuse canonical bytes for unchanged setup members on the record owner."""
+
+    _SETUP_MEMBERS = frozenset({"config", "deck_names", "turn_order"})
+
+    def __init__(self):
+        self._bytes = {}
+
+    def member(self, key, value):
+        try:
+            stamp = marshal.dumps(value)
+        except ValueError:
+            return stable_json_bytes(value)
+        existing = self._bytes.get(key)
+        if existing is not None and existing[0] == stamp:
+            return existing[1]
+        encoded = stable_json_bytes(value)
+        self._bytes[key] = stamp, encoded
+        return encoded
+
+
+def _checkpoint_members(payload, normalized, *, separate_opportunities, encoding=None):
     """Encode consecutive common fields together in the canonical JSON owner."""
     shared = {}
     for key in sorted(payload.keys() | normalized.keys()):
+        retained = encoding is not None and key in CheckpointEncoding._SETUP_MEMBERS
         if (type(key) is str and key != "action_opportunities" and key in payload
-                and key in normalized and payload[key] is normalized[key]):
+                and key in normalized and payload[key] is normalized[key] and not retained):
             shared[key] = payload[key]
             continue
         if shared:
@@ -107,7 +129,11 @@ def _checkpoint_members(payload, normalized, *, separate_opportunities):
             yield None, None
             continue
         member = stable_json_bytes(key) + b":"
-        wire = member + _checkpoint_member_bytes(key, payload[key]) if key in payload else None
+        if key in payload:
+            wire = member + (encoding.member(key, payload[key]) if retained
+                             else _checkpoint_member_bytes(key, payload[key]))
+        else:
+            wire = None
         if key in normalized:
             hashed = (wire if key in payload and payload[key] is normalized[key]
                       else member + _checkpoint_member_bytes(key, normalized[key]))
@@ -122,12 +148,13 @@ def _checkpoint_members(payload, normalized, *, separate_opportunities):
 def _hash_checkpoint_members(
     payload: dict[str, Any], normalized: dict[str, Any], *,
     opportunities: OpportunityJournal | None = None, wire_parts: list[bytes] | None = None,
+    encoding: CheckpointEncoding | None = None,
 ) -> str:
     opening = [b"{"] if opportunities is not None else None
     digest = hashlib.sha256(b"{")
     wire_separator = hash_separator = b""
     for wire, hashed in _checkpoint_members(
-        payload, normalized, separate_opportunities=opportunities is not None,
+        payload, normalized, separate_opportunities=opportunities is not None, encoding=encoding,
     ):
         if wire_parts is not None and wire is not None:
             wire_parts.extend((wire_separator, wire))
@@ -193,7 +220,9 @@ def checkpoint_envelope(state: GameState, *, copy_state: bool = True) -> dict[st
     }
 
 
-def _encode_record_checkpoint(state: GameState, *, externalize_opportunities: bool = False) -> tuple[str, list[bytes]]:
+def _encode_record_checkpoint(
+    state: GameState, *, externalize_opportunities: bool = False, encoding: CheckpointEncoding | None = None,
+) -> tuple[str, list[bytes]]:
     # The record writer owns the state while encoding it. Reuse canonical member
     # bytes for the wire state and hash, which differ only at the normalized keys.
     payload = state.to_dict(include_ephemeral=False, copy_journal_context=False)
@@ -207,7 +236,7 @@ def _encode_record_checkpoint(state: GameState, *, externalize_opportunities: bo
     # All metadata keys sort before state, and state_hash sorts after state.
     parts = [stable_json_bytes(metadata)[:-1], b',"state":{']
     state_hash = _hash_checkpoint_members(
-        payload, normalized, opportunities=opportunities if external else None, wire_parts=parts,
+        payload, normalized, opportunities=opportunities if external else None, wire_parts=parts, encoding=encoding,
     )
     parts.append(f'}},"state_hash":"{state_hash}"}}'.encode("ascii"))
     return state_hash, parts

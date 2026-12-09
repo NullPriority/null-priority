@@ -1514,7 +1514,8 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(1, flying.counters.get("+1/+1"))
         self.assertNotIn(hidden.ref, public_token_art_keys(session))
-        expected = {card.ref: original[card.ref] for card in (flying, vanilla)}
+        self.assertNotEqual(original[food.ref], original[treasure.ref])
+        expected = {card.ref: original[card.ref] for card in (flying, vanilla, food, treasure)}
         after_actions = authoritative_state_hash(session.state)
 
         async def observe():
@@ -1537,7 +1538,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
                             self.assertEqual((2, 2), (battlefield[flying.ref]["p"], battlefield[flying.ref]["q"]))
                             self.assertEqual(1, battlefield[hidden.ref]["fd"])
                             self.assertEqual(expected, projected["token_art"])
-                            self.assertTrue(all(card.ref not in projected["token_art"] for card in (hidden, food, treasure)))
+                            self.assertNotIn(hidden.ref, projected["token_art"])
                             delta = await actor.observe(
                                 principal, cursor_key=f"art:{principal}", include_lifecycle=True, include_token_art=True,
                             )

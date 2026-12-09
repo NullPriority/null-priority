@@ -70,6 +70,7 @@ class ActionPermissionKind(StrEnum):
     MANA_ANY_COLOR = 'mana_any_color'
     MANA_ANY_TYPE_CREATURE = 'mana_any_type_creature'
     DOUBLE_TAP_MANA = "double_tap_mana"
+    LAND_MANA_REPLACEMENT = "land_mana_replacement"
     TRIPLE_TAP_MANA = "triple_tap_mana"
     TRIPLE_BASIC_LAND_TAP_MANA = "triple_basic_land_tap_mana"
     PUBLIC_HAND = 'public_hand'

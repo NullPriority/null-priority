@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inviteLink } from "./lobbyRoutes";
 import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
-import type { RoomRuleZero as RuleZeroChecklist } from "./api";
+import type { DeckEditorPayload, RoomRuleZero as RuleZeroChecklist } from "./api";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckReadiness } from "./DeckReadiness";
 import { deckSubmissionNotice } from "./deckSubmissionNotice";
@@ -72,7 +72,9 @@ export function RoomView({
   const [messageText, setMessage] = useState("");
   const [savedDeckProblem, setSavedDeckProblem] = useState("");
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
-  const [busy, setBusy] = useState(false);
+  const [roomBusy, setBusy] = useState(false);
+  const [codexSetupBusy, setCodexSetupBusy] = useState(false);
+  const busy = roomBusy || codexSetupBusy;
   const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
@@ -138,10 +140,10 @@ export function RoomView({
         }
       } else if (!initialSavedDeck?.submit) {
         const preferred = decks.find((deck) => deck.id === initialSavedDeck?.id);
-        if (preferred && initialSavedDeck?.edit) void editSavedDeck(preferred.id);
+        if (preferred && initialSavedDeck?.edit) void loadDeckForEditing(preferred.id);
         else if (preferred) setName(preferred.name);
         else if (!initialSavedDeck && !initialDeck?.followed && initialDeck?.preflight?.data_integrity_issue && !initialSeat?.ready) {
-          void editSavedDeck(initialDeck.deck_id);
+          void loadDeckForEditing();
         }
       }
       setSavedDeckProblem(problems.join(" "));
@@ -161,18 +163,25 @@ export function RoomView({
     if (selected) setName(selected.name);
   }
 
-  async function editSavedDeck(id: string) {
+  function openDeckEditor(id: string, { deck, card_refs, card_details }: DeckEditorPayload) {
+    setEditor({ id, entries: deck.entries, refs: card_refs, details: card_details });
+    setVisualEditor(true);
+    setPasteOpen(false);
+    setName(deck.name);
+    setCommander(deck.commanders[0] ?? "");
+    setDecklist(deckEditorText(deck.entries));
+    setSourceUrl("");
+    setSavedDeckId("");
+  }
+
+  async function loadDeckForEditing(id?: string) {
     setBusy(true);
     try {
-      const { deck, card_refs, card_details } = await api.savedDeck(id);
-      setEditor({ id, entries: deck.entries, refs: card_refs, details: card_details });
-      setVisualEditor(true);
-      setPasteOpen(false);
-      setName(deck.name);
-      setCommander(deck.commanders[0] ?? "");
-      setDecklist(deckEditorText(deck.entries));
-      setSourceUrl("");
-      setSavedDeckId("");
+      if (id) openDeckEditor(id, await api.savedDeck(id));
+      else {
+        const submitted = await api.submittedDeckEditor(room.room_id);
+        openDeckEditor(submitted.source_deck_id, submitted);
+      }
     } catch (caught) {
       setMessageKind("error");
       setMessage(caught instanceof Error ? caught.message : "Couldn't open the saved list.");
@@ -351,6 +360,8 @@ export function RoomView({
     setBusy(true);
     if (!legalityConfirmation) setLegalityReview(null);
     const submittedFollow = selectedRevision?.followed ? selectedRevision.id : followedDeckId;
+    const savedSource = submittedFollow ? undefined : selectedRevision?.id ?? (savedDeckId || undefined);
+    const imported = !submittedFollow && !savedSource && !(visualEditor && editor?.id);
     try {
       const result = await api.deck(
         room.room_id,
@@ -359,19 +370,18 @@ export function RoomView({
         visualEditor || savedDeckId || sourceUrl.trim() ? "" : decklist,
         visualEditor || savedDeckId ? undefined : sourceUrl.trim() || undefined,
         legalityConfirmation,
-        submittedFollow ? undefined : selectedRevision?.id ?? (savedDeckId || undefined),
+        savedSource,
         visualEditor && editor ? { entries: editor.entries, edited_deck_id: editor.id } : undefined,
         submittedFollow,
       );
       setLegalityReview(null);
-      if (selectedRevision && !submittedFollow) setSavedDeckId(result.deck.deck_id);
+      if (imported) {
+        const { deck_id: id, name, commanders } = result.deck;
+        setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
+      }
       if (result.preflight.data_integrity_issue) {
-        if (!submittedFollow) {
-          const { deck_id: id, name, commanders } = result.deck;
-          setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
-        }
-        setMessage(submittedFollow ? "Review the card data before starting a game with this deck."
-          : "Draft saved. Review the card data before starting a game with this deck.");
+        setMessage(imported ? "Draft saved. Review the card data before starting a game with this deck."
+          : "Review the card data before starting a game with this deck.");
         setMessageKind("warning");
       } else {
         const notice = deckSubmissionNotice(result);
@@ -410,18 +420,16 @@ export function RoomView({
       const result = await api.clearDeck(room.room_id);
       setRoom(result.room);
       const previous = mine?.deck;
-      if (previous?.followed) {
+      if (result.editor) {
+        openDeckEditor(result.editor.source_deck_id, result.editor);
+      } else if (previous?.followed) {
         chooseSavedDeck("");
         setName(DEFAULT_DECK_NAME);
-      } else if (previous) {
-        setSavedDecks((decks) => decks.some((deck) => deck.id === previous.deck_id)
-          ? decks : [{ id: previous.deck_id, name: previous.name, commanders: [] }, ...decks]);
-        await editSavedDeck(previous.deck_id);
       }
       setLegalityReview(null);
       setMessageKind("success");
-      setMessage(previous?.followed ? "Choose a deck, then check and submit it."
-        : "Edit your current list or choose another deck, then check and submit it.");
+      setMessage(result.editor ? "Edit your current list or choose another deck, then check and submit it."
+        : "Choose a deck, then check and submit it.");
     } catch (caught) {
       setMessageKind("error");
       setMessage(caught instanceof Error ? caught.message : String(caught));
@@ -541,12 +549,16 @@ export function RoomView({
         </section>
       )}
       {owner && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || ownCodexSeat || hasCodex) && (
-        <CodexSeatForm roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
+        <CodexSeatForm key={room.room_id} roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
+          canSetUpCodexTable={Boolean(ownCodexSeat) && room.seats.every((seat) => seat.mine || seat.codex || !seat.guest_id)}
           savedDecks={savedDecks} disabled={busy} refreshConnection={codexConnectionRefresh}
-          onAdded={(updated, seat) => {
+          onPendingChange={setCodexSetupBusy}
+          onAdded={(updated, seats) => {
             setRoom(updated);
+            if (!seats.length) return;
             setMessageKind("success");
-            setMessage(`Codex was added to seat ${seat}.`);
+            setMessage(seats.length === 1 ? `Codex was added to seat ${seats[0]}.`
+              : `Codex was added to seats ${seats.join(", ")}.`);
           }} />
       )}
       {room.status === "open" && !room.game_id && codexSpeeds.length > 0 && <details className="codex-room-speed">
@@ -572,8 +584,8 @@ export function RoomView({
             <DeckReadiness deck={mine.deck} />
           </div>
           <div className="deck-ready-actions">
-            {mine.ready ? <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck</button>
-              : <button type="button" className="quiet-button" disabled={busy} onClick={() => void editSavedDeck(mine.deck!.deck_id)}>Edit saved draft</button>}
+            {mine.ready || mine.deck.followed ? <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck</button>
+              : <button type="button" className="quiet-button" disabled={busy} onClick={() => void loadDeckForEditing()}>Edit saved draft</button>}
           </div>
         </section>
       )}
@@ -599,7 +611,7 @@ export function RoomView({
             </label>
             {followedDeckId ? <p>Followed deck · read-only</p> : savedDeckId ?
               <button type="button" className="secondary-button" disabled={busy}
-                onClick={() => void editSavedDeck(savedDeckId)}>Edit saved list</button> : visualEditor && editor ? <>
+                onClick={() => void loadDeckForEditing(savedDeckId)}>Edit saved list</button> : visualEditor && editor ? <>
               <label className="wide">Deck name<input data-testid="deck-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
               <DeckEditor key={editor.id ?? "new"} entries={editor.entries} cardRefs={editor.refs} cardDetails={editor.details}
                 onChange={(entries) => setEditor({ ...editor, entries })} />

@@ -7,11 +7,12 @@ function fits(space: number, size: number, gap: number): number {
   return size > 0 ? Math.max(1, Math.floor((space + gap + 0.5) / (size + gap))) : 1;
 }
 
-function useCardPages(count: number, layout: PageLayout, focusKey: string) {
+function useCardPages(count: number, layout: PageLayout, focusKey: string, portraitGrid: boolean) {
   const track = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ key: "", first: 0 });
   const first = position.key === focusKey ? position.first : 0;
-  const [capacity, setCapacity] = useState(1);
+  const [measurement, setMeasurement] = useState({ capacity: 1, cardWidth: 0 });
+  const { capacity, cardWidth } = measurement;
   const page = Math.floor(Math.min(first, Math.max(0, count - 1)) / capacity);
   const pages = Math.max(1, Math.ceil(count / capacity));
   const start = page * capacity;
@@ -26,8 +27,8 @@ function useCardPages(count: number, layout: PageLayout, focusKey: string) {
     const measure = () => {
       frame = 0;
       const tile = viewport.firstElementChild as HTMLElement | null;
-      if (!tile) return;
-      if (tile !== observedTile) {
+      if (!portraitGrid && !tile) return;
+      if (tile && tile !== observedTile) {
         if (observedTile) observer.unobserve(observedTile);
         observer.observe(tile);
         observedTile = tile;
@@ -36,11 +37,30 @@ function useCardPages(count: number, layout: PageLayout, focusKey: string) {
       const style = window.getComputedStyle(viewport);
       const horizontal = viewport.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
       const vertical = viewport.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0);
-      const { width, height } = tile.getBoundingClientRect();
       const gap = parseFloat(style.columnGap) || 0;
+      const rowGap = parseFloat(style.rowGap) || 0;
+      if (portraitGrid) {
+        const base = Number.parseFloat(style.getPropertyValue("--zone-gallery-min-width")) || 100;
+        const max = Number.parseFloat(style.getPropertyValue("--zone-gallery-max-width")) || 166;
+        const scale = Number.parseFloat(style.getPropertyValue("--zone-card-scale")) || 1;
+        const limit = (value: number) => Math.max(1, Math.min(Math.floor(horizontal), Math.round(value * scale)));
+        const capacityAt = (width: number) => fits(horizontal, width, gap) * fits(vertical, Math.ceil(width * 88 / 63), rowGap);
+        let smallest = limit(base);
+        let largest = limit(max);
+        const targetPages = Math.ceil(count / capacityAt(smallest));
+        while (smallest < largest) {
+          const middle = Math.ceil((smallest + largest) / 2);
+          if (Math.ceil(count / capacityAt(middle)) <= targetPages) smallest = middle;
+          else largest = middle - 1;
+        }
+        const next = { cardWidth: smallest, capacity: capacityAt(smallest) };
+        setMeasurement((previous) => previous.cardWidth === next.cardWidth && previous.capacity === next.capacity ? previous : next);
+        return;
+      }
+      const { width, height } = tile!.getBoundingClientRect();
       const columns = layout === "column" ? 1 : fits(horizontal, width, gap);
-      const rows = layout === "row" ? 1 : fits(vertical, height, parseFloat(style.rowGap) || 0);
-      setCapacity(columns * rows);
+      const rows = layout === "row" ? 1 : fits(vertical, height, rowGap);
+      setMeasurement((previous) => previous.capacity === columns * rows ? previous : { capacity: columns * rows, cardWidth: 0 });
     };
 
     function scheduleMeasure() {
@@ -56,9 +76,10 @@ function useCardPages(count: number, layout: PageLayout, focusKey: string) {
       observer.disconnect();
       cardsChanged.disconnect();
     };
-  }, [count, layout, start]);
+  }, [count, layout, portraitGrid, start]);
 
-  return { track, page, pages, start, end: start + capacity, goTo: (next: number) => setPosition({ key: focusKey, first: next * capacity }) };
+  return { track, page, pages, start, end: start + capacity, cardWidth,
+    goTo: (next: number) => setPosition({ key: focusKey, first: next * capacity }) };
 }
 
 export function CardPageControls({ label, page, pages, onPage }: {
@@ -77,7 +98,8 @@ export function CardPageControls({ label, page, pages, onPage }: {
   </div>;
 }
 
-export function CardPages<T>({ items, label, layout = "row", className, trackClassName, style, testId, heading, focusKey = "", artwork, render }: {
+export function CardPages<T>({ items, label, layout = "row", className, trackClassName, style, testId, heading, focusKey = "", artwork,
+  portraitGrid = false, render }: {
   items: readonly T[];
   label: string;
   layout?: PageLayout;
@@ -88,17 +110,19 @@ export function CardPages<T>({ items, label, layout = "row", className, trackCla
   heading?: ReactNode;
   focusKey?: string;
   artwork?: (item: T) => string | undefined;
+  portraitGrid?: boolean;
   render: (item: T, index: number) => ReactNode;
 }) {
-  const { track, page, pages, start, end, goTo } = useCardPages(items.length, layout, focusKey);
+  const { track, page, pages, start, end, cardWidth, goTo } = useCardPages(items.length, layout, focusKey, portraitGrid);
   const ahead = Math.min(12, Math.max(1, end - start));
   useArtworkPreload(artwork ? [...items.slice(end, end + ahead), ...items.slice(Math.max(0, start - ahead), start)].map(artwork) : [], "nearby");
   return <div className={["card-pages", className].filter(Boolean).join(" ")} role="group" aria-label={label} style={style}>
-    {(heading || pages > 1) && <div className="card-page-heading">
+    {(heading || pages > 1 || portraitGrid) && <div className="card-page-heading">
       {heading}
       <CardPageControls label={label} page={page} pages={pages} onPage={goTo} />
     </div>}
     <div ref={track} className={["card-page-track", `card-page-${layout}`, trackClassName].filter(Boolean).join(" ")}
+      style={cardWidth ? { "--portrait-card-width": `${cardWidth}px` } as CSSProperties : undefined}
       data-testid={testId}>
       {items.slice(start, end).map((item, index) => render(item, start + index))}
     </div>

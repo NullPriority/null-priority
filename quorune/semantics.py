@@ -628,6 +628,7 @@ class SemanticRegistry:
         self.path = Path(path) if path else None
         self._programs: dict[str, SemanticProgram] = {}
         self._event_program_cache: dict[str, tuple[SemanticProgram, ...]] | None = None
+        self._handler_program_cache: dict[str, tuple[SemanticProgram, ...]] | None = None
         self._oracle_lookup_identity = object()
         self._card_program_cache: dict[str, Any] | None = None
         self._record_snapshot: tuple[Any, bytes] | None = None
@@ -661,6 +662,7 @@ class SemanticRegistry:
 
     def _invalidate_program_read_indexes(self) -> None:
         self._event_program_cache = None
+        self._handler_program_cache = None
         self._oracle_lookup_identity = object()
 
     @classmethod
@@ -879,6 +881,28 @@ class SemanticRegistry:
                 grouped.setdefault(program.event,[]).append(program)
             self._event_program_cache={key:tuple(values) for key,values in grouped.items()}
         return self._event_program_cache.get(event,())
+
+    def programs_for_handler(self, handler_id: str) -> tuple[SemanticProgram, ...]:
+        """Read programs by handler without scanning the registry during rules checks."""
+        if self._handler_program_cache is None:
+            grouped: dict[str, list[SemanticProgram]] = {}
+            for program in self.programs():
+                for key in {key for handler in program.handlers if isinstance(key := handler.get("handler_id"), str)}:
+                    grouped.setdefault(key, []).append(program)
+            self._handler_program_cache = {key: tuple(programs) for key, programs in grouped.items()}
+        return self._handler_program_cache.get(handler_id, ())
+
+    def indexed_program_identity(self, program: SemanticProgram) -> object | None:
+        """Identify a current registry member without rebuilding its Oracle group."""
+        read = self.programs_for_oracle
+        if (type(self) is SemanticRegistry and _native is not None
+                and _native.select_oracle_programs is _STOCK_NATIVE_ORACLE_SELECTOR
+                and type(read) is MethodType and read.__func__ is _STANDARD_ORACLE_READ
+                and read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE
+                and _uses_stock_candidate_reader(self, self._oracle_candidates)
+                and self._programs.get(program.key) is program and isinstance(program.oracle_id, str)):
+            return self._oracle_lookup_identity
+        return None
 
     def programs_for_oracle(
         self,

@@ -42,11 +42,15 @@ class AnnouncedGraveyardAnimationWitnesses(InheritedNativeFixture, unittest.Test
              "type_line": "Artifact", "mana_cost": "{4}", "cmc": 4},
             {"oracle_id": "00000000-0000-4000-8000-000000908118", "name": "Completely Different Relay",
              "type_line": "Artifact", "mana_cost": "{0}", "cmc": 0},
+            {"oracle_id": "fdfac093-a5c0-47b4-9052-e0af517d83cf", "name": "Dance of the Manse",
+             "type_line": "Sorcery", "mana_cost": "{X}{W}{U}", "colors": ["W", "U"], "color_identity": ["W", "U"], "cmc": 2,
+             "oracle_text": "Return up to X target artifact and/or non-Aura enchantment cards each with mana value X or less from your graveyard to the battlefield. If X is 6 or more, those permanents are 4/4 creatures in addition to their other types."},
         ]
         fixture.write_text(json.dumps({"schema_version": 1, "rulings": [],
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "animated-entry.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/estrids-invocation-copy-cards.json", fixture], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Escapement Workshop", [DeckEntry("Generic Bound Commander", 1, "commander"),
@@ -129,6 +133,54 @@ class AnnouncedGraveyardAnimationWitnesses(InheritedNativeFixture, unittest.Test
     def test_below_threshold_enters_unanimated_and_above_threshold_is_seen_by_entry_trigger(self):
         self._run_entry(2, 903118, False)
         self._run_entry(3, 904118, True)
+
+    def _dance(self, seed):
+        game = self.session(seed)
+        spell = self.add(game.engine, "Dance of the Manse", zone="hand")
+        return game, spell
+
+    def test_dance_of_the_manse_can_return_and_animate_fourteen_eligible_cards(self):
+        game, spell = self._dance(907118)
+        cards = [self.add(game.engine, "The Workshop Vow" if index % 2 else "Ancient Escapement",
+                          zone="graveyard", ref=f"dance-target-{index}") for index in range(15)]
+        self.prepare(game, mana={"C": 14, "W": 1, "U": 1})
+        self.checkpoint(game)
+        offer = self.action(game, "A", spell)
+        self.assertEqual(14, offer["target_schema"]["groups"][0]["max"])
+        self.assertEqual({card.ref for card in cards}, set(offer["target_schema"]["legal_refs"]))
+        self.assertFalse(game.act("pilot:A", self._submission(offer, 14, cards)).ok)
+        receipt = game.act("pilot:A", self._submission(offer, 14, cards[:14]))
+        self.assertTrue(receipt.ok, receipt.summary)
+        self.assertIsNone(self.resolve(game))
+        for card in cards[:14]:
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+            self.assertEqual((4, 4), tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness")))
+        self.assertEqual("graveyard", game.state.cards[cards[-1].object_id].zone)
+
+    def test_dance_copy_choice_excludes_other_members_of_the_same_entry_batch(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                game, spell = self._dance(908118 + int(reverse))
+                existing = self.add(game.engine, "Dueling Grounds", ref="existing-copy-source")
+                invocation = self.add(game.engine, "Estrid's Invocation", zone="graveyard", ref="entering-copier")
+                other = self.add(game.engine, "The Workshop Vow", zone="graveyard", ref="simultaneous-enchantment")
+                self.prepare(game, mana={"C": 6, "W": 1, "U": 1})
+                self.checkpoint(game)
+                offer = self.action(game, "A", spell)
+                targets = [other, invocation] if reverse else [invocation, other]
+                receipt = game.act("pilot:A", self._submission(offer, 6, targets))
+                self.assertTrue(receipt.ok, receipt.summary)
+                self.assertEqual("replacement.order", self.resolve(game).kind)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                copies = [option for option in options if not option["id"].startswith("decline:")]
+                self.assertEqual(1, len(copies))
+                self.assertIn(existing.ref, copies[0]["label"])
+                self.assertNotIn(other.ref, str(options))
+                self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+                receipt = game.act("pilot:A", {"action_id": "choose", "replacement": copies[0]["id"]})
+                self.assertTrue(receipt.ok, receipt.summary)
+                self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+                self.assertEqual("Dueling Grounds", game.engine.display_name(invocation.object_id))
 
     def test_runtime_rejects_unbound_or_mismatched_animation_shape(self):
         game, spell, *_ = self._scene(905118)

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ..library_search_model import ResolvedLibrarySearchProhibition
 from ..card_programs.admission import program_has_complete_card_program_admission
 from ..continuous_effect_state import commit_continuous_effect
+from ..native_rules import native
 
 
 @dataclass(frozen=True,slots=True)
@@ -14,7 +15,7 @@ class LibrarySearchConstraint:
     top_count:int|None=None
 
 
-def library_search_constraint(host,player):
+def library_search_constraint(host,player,*,library_owner=None):
     from ..semantic_runtime.action_permissions import ActionPermissionKind,controller_action_permissions
     prohibited=any(isinstance(effect,ResolvedLibrarySearchProhibition) for effect in host.state.continuous_effects or ())
     limits=[]
@@ -24,6 +25,9 @@ def library_search_constraint(host,player):
         if program is None or not program_has_complete_card_program_admission(program):continue
         rule=permission.library_search_rule
         if rule.mode=='prohibit':prohibited=True
+        elif rule.mode=='prohibit_controller_effect':
+            prohibited = prohibited or native.prohibits_resolving_controller_search(
+                host.state.stack, player, library_owner or player)
         elif rule.mode=='top':limits.append(rule.top_count)
     return LibrarySearchConstraint(prohibited,min(limits) if limits else None)
 
@@ -68,7 +72,7 @@ def library_search_object_ids(host,player,zone,*,searching_player=None):
     searcher=player if searching_player is None else searching_player
     if type(searcher) is not str or not searcher or searcher not in host.state.players:
         raise ValueError('Library search requires a known searching player')
-    constraint=library_search_constraint(host,searcher)
+    constraint=library_search_constraint(host,searcher,library_owner=player)
     if constraint.prohibited:return ()
     return ids[-constraint.top_count:] if constraint.top_count is not None else ids
 

@@ -147,8 +147,8 @@ test("@browser-rules visible zone piles distinguish a face-down exile and a priv
     await library.hover();
     await expect(host.getByTestId("zone-peek")).toHaveCount(0);
     await library.click();
-    const drawer = host.getByRole("dialog", { name: /^Library/ });
-    await expect(drawer.getByRole("heading", { name: /^Library · \d+$/ })).toBeVisible();
+    const drawer = host.getByRole("dialog", { name: "Your library" });
+    await expect(drawer.getByRole("heading", { name: "Your library" })).toBeVisible();
     await expect(drawer.locator(".zone-card-grid, .zone-empty")).toHaveCount(0);
     await expect(drawer.locator(".card-tile img")).toHaveCount(0);
     await drawer.getByRole("button", { name: "Close" }).click();
@@ -166,12 +166,15 @@ test("@browser-rules visible zone piles distinguish a face-down exile and a priv
     await ready(pages, foretell, info, "Foretell Saw It Coming");
     await completeCastGesture(host, () => foretell.click());
     await expect(exile).toContainText("Saw It Coming · Face down");
-    await expect(opposingExile).toContainText("Face-down card");
+    await expect(opposingExile).toHaveAccessibleName("Exile 1, 1 foretold card");
+    await expect(opposingExile.locator(".foretold-card-back")).toBeVisible();
+    await expect(opposingExile).toContainText("1 foretold");
+    await expect(opponent.getByRole("list", { name: "Recent activity" })).toContainText("Foretold a card face down in exile.");
     await expect(opposingExile.locator("img")).toHaveCount(0);
     const hostCard = (await projectedState(host)).players.A.ex.find((card: { n: string }) => card.n === "Saw It Coming");
     const otherCard = (await projectedState(opponent)).players.A.ex.find((card: { fd?: number }) => card.fd);
     expect(hostCard).toMatchObject({ n: "Saw It Coming", fd: 1 });
-    expect(otherCard).toMatchObject({ n: "?", fd: 1 });
+    expect(otherCard).toMatchObject({ n: "?", fd: 1, foretold: true });
     expect(otherCard).not.toHaveProperty("cid");
 
     const crypt = host.getByTestId("own-battlefield").locator(".card-tile").filter({ hasText: "Tormod's Crypt" });
@@ -204,6 +207,10 @@ test("@browser-rules visible zone piles distinguish a face-down exile and a priv
     const top = (await projectedState(host)).players.A.known_top[0];
     expect(top.n).toBeTruthy();
     await expect(library).toContainText(top.n);
+    await library.click();
+    await drawer.getByRole("button", { name: "Visible top cards", exact: true }).click();
+    await expect(drawer.locator(".zone-card-grid")).toContainText(top.n);
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
     await expect(opponentLibrary).toHaveText(/^Library \d+$/);
     await expect(opponentLibrary.locator("img")).toHaveCount(0);
     expect((await projectedState(opponent)).players.A).not.toHaveProperty("known_top");
@@ -215,15 +222,16 @@ test("@browser-rules visible zone piles distinguish a face-down exile and a priv
     }
 
     await expect(opposingExile).toContainText("Tormod's Crypt");
+    await expect(opposingExile).toContainText("1 foretold");
     await opposingExile.hover();
     const peek = opponent.getByTestId("zone-peek");
     await expect(peek).toContainText("Tormod's Crypt");
-    await expect(peek).toContainText("Face-down card");
+    await expect(peek).toContainText("Foretold card");
     await opposingExile.click();
     const opposingCards = opponent.getByRole("dialog", { name: /^Exile/ }).locator(".zone-card-grid");
     await expect(opposingCards).toContainText("Tormod's Crypt");
     const concealed = opposingCards.locator('[data-concealed="true"]');
-    await expect(concealed).toContainText("Face-down card");
+    await expect(concealed).toContainText("Foretold card");
     await expect(concealed.locator("img")).toHaveCount(0);
     await expect(opposingCards).not.toContainText("Saw It Coming");
     expect(images.some((path) => path.includes(`/${hostCard.cid}/`))).toBe(false);

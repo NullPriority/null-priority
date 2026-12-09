@@ -12,7 +12,8 @@ export function projectedActivityEvents(view: ProjectedView): ActivityEvent[] {
     return [{ id: row.id, code: row.c, actor: typeof row.a === "string" ? row.a : null,
       summary: typeof row.s === "string" ? row.s : "", importance: 1, private: !isPublic,
       replaces: !isPublic && typeof row.replaces === "number" ? row.replaces : undefined,
-      cards: isPublic && Array.isArray(row.cards) ? row.cards : undefined }];
+      cards: isPublic && Array.isArray(row.cards) ? row.cards : undefined,
+      detail: isPublic && typeof row.detail === "string" ? row.detail : undefined }];
   });
 }
 

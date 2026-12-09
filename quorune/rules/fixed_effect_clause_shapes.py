@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..native_rules import native
 from ..bounded_hand_cast_model import bounded_hand_cast_node_capabilities
 from .ripple import ripple_node_capabilities
 from .demonstrate import demonstrate_node_capabilities
@@ -786,12 +787,11 @@ def fixed_effect_clause_sequence_node_capabilities(
 
     dependencies = {FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY}
     for index, effect in enumerate(effects):
+        targeted = index in target_components
         component = closed_effect_component_capabilities(
             (effect,),
-            target_schema=(
-                target_schema if index in target_components else None
-            ),
-            mechanics=mechanics - {FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC},
+            target_schema=target_schema if targeted else None,
+            mechanics=set(native.fixed_clause_mechanics(tuple(sorted(mechanics)), targeted)),
         )
         if not component and index == 1 and target_land_type_node_capabilities(
             effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics

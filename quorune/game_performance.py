@@ -14,7 +14,8 @@ from typing import Callable, TypeVar
 _T = TypeVar("_T")
 _ROOT = Path(__file__).resolve().parents[1]
 _MAX_STACKS = 32
-_MAX_DEPTH = 24
+_MAX_DEPTH = 23
+_ROOT_DEPTH = 8
 _INTERVAL = 0.005
 
 
@@ -34,7 +35,13 @@ def _stack(frame: FrameType | None, boundary: FrameType) -> tuple[str, ...]:
         if label := _label(frame.f_code):
             frames.append(label)
         frame = frame.f_back
-    return tuple(reversed(frames[-_MAX_DEPTH:])) if frame is boundary else ()
+    if frame is not boundary:
+        return ()
+    frames.reverse()
+    if len(frames) <= _MAX_DEPTH:
+        return tuple(frames)
+    # Preserve the entry path and the functions actually running in a deep call.
+    return (*frames[:_ROOT_DEPTH], "[intermediate frames omitted]", *frames[-(_MAX_DEPTH - _ROOT_DEPTH - 1):])
 
 
 @dataclass(slots=True)

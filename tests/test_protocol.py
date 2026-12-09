@@ -172,6 +172,65 @@ class PilotRunnerTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def test_shared_projection_reuses_public_display_and_redacts_other_hands(self):
+        import json
+
+        session = make_session(self.db, self.mishra, self.zimone, seed=698)
+        seat = session.state.players["A"]
+        private = session.state.cards[seat.zones["hand"][0]]
+        commander = session.state.cards[seat.zones["command"][0]]
+        epoch = object()
+        projector = session.projector
+        with (
+            patch.object(projector, "_read_effective_display", wraps=projector._read_effective_display) as display,
+            patch.object(projector, "land_play_count_resolver", wraps=projector.land_play_count_resolver) as land_quota,
+        ):
+            pilot = session.packet("pilot:A", full=True, observation_epoch=epoch)
+            other = session.packet("pilot:B", full=True, observation_epoch=epoch)
+            spectator = session.packet("spectator", full=True, observation_epoch=epoch)
+        self.assertIn(private.ref, {card["id"] for card in pilot["state"]["players"]["A"]["hand"]})
+        for packet in (other, spectator):
+            self.assertNotIn("hand", packet["state"]["players"]["A"])
+            self.assertNotIn(f'"id": "{private.ref}"', json.dumps(packet))
+        self.assertEqual(1, sum(call.args[0] is commander for call in display.call_args_list))
+        self.assertEqual(list(session.state.turn_order), [call.args[0] for call in land_quota.call_args_list])
+
+    def test_reused_projection_cursor_restarts_when_the_viewer_changes(self):
+        session = make_session(self.db, self.mishra, self.zimone, seed=701)
+        epoch = object()
+        cursor = {"cursor_key": "test-reconnected-client", "observation_epoch": epoch}
+        pilot = session.packet("pilot:A", **cursor)
+        self.assertIsNotNone(pilot["decision"])
+        self.assertTrue(pilot["state"]["players"]["A"]["hand"])
+
+        spectator = session.packet("spectator", **cursor)
+        self.assertEqual("full", spectator["mode"])
+        self.assertIsNone(spectator["base"])
+        self.assertIsNone(spectator["decision"])
+        self.assertNotIn("hand", spectator["state"]["players"]["A"])
+
+        other = session.packet("pilot:B", **cursor)
+        self.assertEqual("full", other["mode"])
+        self.assertNotIn("hand", other["state"]["players"]["A"])
+        self.assertTrue(other["state"]["players"]["B"]["hand"])
+        self.assertEqual(other["view"], view_hash(other["state"]))
+
+    def test_mutating_delivered_projection_does_not_poison_shared_observation(self):
+        session = make_session(self.db, self.mishra, self.zimone, seed=702)
+        epoch = object()
+        first = session.packet("pilot:A", observation_epoch=epoch)
+        expected_state, expected_defs = deepcopy(first["state"]), deepcopy(first["defs"])
+        first["state"]["players"]["A"]["hand"].clear()
+        first["defs"][0]["n"] = "Modified by consumer"
+
+        delta = session.packet("pilot:A", observation_epoch=epoch)
+        self.assertEqual("delta", delta["mode"])
+        self.assertEqual([], delta["patch"])
+        self.assertEqual(view_hash(expected_state), delta["view"])
+        reconnected = session.packet("pilot:A", cursor_key="new-client", observation_epoch=epoch)
+        self.assertEqual(expected_state, reconnected["state"])
+        self.assertEqual(expected_defs, reconnected["defs"])
+
     def test_runner_retries_rejected_action_on_same_capability(self):
         from quorune import SequentialPilotRunner
 

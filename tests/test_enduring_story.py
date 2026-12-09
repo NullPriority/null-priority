@@ -50,12 +50,16 @@ class EnduringStoryTests(InheritedNativeFixture,unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record,**options).status)
 
     def test_three_qualifying_permanents_without_storied_do_not_acquire_designation(self):
-        from quorune.rules.enduring_story import has_story
+        from quorune.rules.enduring_story import STORIED_HANDLER, has_story, synchronize_enduring_story
         game=self.session(920502)
         for index in range(3):
             self.add(game.engine,'Story Other Relic',ref=f'no-story-relic-{index}')
         self.prepare(game);self.checkpoint(game)
         self.assertFalse(has_story(game.state.players['A']))
+        self.assertEqual((), game.engine.semantics.programs_for_handler(STORIED_HANDLER))
+        with patch.object(game.engine, '_effective_card_data') as read:
+            self.assertFalse(synchronize_enduring_story(game.engine))
+            read.assert_not_called()
         self.priority(game,'A')
         self.assertFalse(has_story(game.state.players['A']))
         self.replay(game,load=True)
@@ -71,10 +75,13 @@ class EnduringStoryTests(InheritedNativeFixture,unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime_dependencies(SimpleNamespace(**{**vars(program),'handlers':({**story_descriptor(),'schema_version':True},)}))
     def test_third_qualifying_source_acquires_story_before_its_two_entry_triggers(self):
-        from quorune.rules.enduring_story import has_story
+        from quorune.rules.enduring_story import STORIED_HANDLER, has_story
         game=self.session(920501)
         first=self.add(game.engine,'Story Relic'); second=self.add(game.engine,'Story Other Relic')
+        self.assertEqual((), game.engine.semantics.programs_for_handler(STORIED_HANDLER))
         source=self.add(game.engine,'Bifur, Melodic Rider',zone='hand')
+        indexed = game.engine.semantics.programs_for_handler(STORIED_HANDLER)
+        self.assertEqual([source.oracle_id], [program.oracle_id for program in indexed])
         target_a=self.add(game.engine,'Generic Bound Body',ref='story-first-target')
         target_b=self.add(game.engine,'Generic Bound Body',seat='B',ref='story-second-target')
         removal=self.add(game.engine,'Story Source Removal',seat='B',zone='hand')

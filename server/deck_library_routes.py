@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 
-from quorune import CardDatabase
+from quorune import CardDatabase, DeckDefinition
 from quorune.util import normalize_card_name
 
 from .data import CardImageCache
@@ -26,6 +26,19 @@ def _editor_card(database: CardDatabase, name: str):
         return database.lookup(name, fuzzy=False)
     except KeyError:
         return None
+
+
+def deck_editor_payload(database: CardDatabase, definition: DeckDefinition) -> dict[str, Any]:
+    cards = {
+        name: editor_card_summary(card)
+        for name in dict.fromkeys(entry.name for entry in definition.entries)
+        if (card := _editor_card(database, name)) is not None
+    }
+    return {
+        "deck": definition.to_dict(),
+        "card_refs": {name: summary["cid"] for name, summary in cards.items()},
+        "card_details": cards,
+    }
 
 
 def register_deck_library_routes(app: FastAPI) -> None:
@@ -69,15 +82,8 @@ def register_deck_library_routes(app: FastAPI) -> None:
                 definition = runtime.store.saved_deck(guest["guest_id"], deck_id)
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
-        cards = {
-            name: editor_card_summary(card)
-            for name in dict.fromkeys(entry.name for entry in definition.entries)
-            if (card := _editor_card(runtime.card_db, name)) is not None
-        }
         return {
-            "deck": definition.to_dict(),
-            "card_refs": {name: summary["cid"] for name, summary in cards.items()},
-            "card_details": cards,
+            **deck_editor_payload(runtime.card_db, definition),
             **({"summary": summary, "primer": primer} if workspace else {}),
         }
 

@@ -2122,7 +2122,7 @@ class ServerApplicationTests(unittest.TestCase):
         from types import SimpleNamespace
 
         from quorune.match_artwork_subject import MatchArtworkSubject, visible_match_artwork_subject
-        from quorune.model import CardInstance
+        from quorune.model import CardInstance, StackItem
         from quorune.projection import StateProjector
         from scripts.build_test_database import build_fixture_database
 
@@ -2134,7 +2134,7 @@ class ServerApplicationTests(unittest.TestCase):
                 object_id="original", ref="public-card", oracle_id=definition.oracle_id,
                 printed_name=definition.name, owner="A", controller="B", zone="battlefield",
             )
-            state = SimpleNamespace(cards={card.object_id: card}, continuous_effects=[])
+            state = SimpleNamespace(cards={card.object_id: card}, continuous_effects=[], stack=[])
             session = SimpleNamespace(
                 state=state, initial_checkpoint={"state": {"cards": {
                     card.object_id: {"owner": "A", "oracle_id": definition.oracle_id, "zone": "library"},
@@ -2158,6 +2158,15 @@ class ServerApplicationTests(unittest.TestCase):
             card.face_down = True
             self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "A"))
             card.face_down = False
+            card.zone = "stack"
+            state.stack.append(StackItem("spell", "S1", "spell", "B", card.printed_name, card_object_id=card.object_id))
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1), subject("S1", 1))
+            card.face_down = True
+            self.assertIsNone(subject("S1", 1))
+            card.face_down = False
+            state.stack.clear()
+            card.zone = "graveyard"
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1), subject(card.ref, 1))
             card.zone = "battlefield"
             card.ref = "new-public-card"
             self.assertIsNone(subject("public-card", 1))
@@ -3631,13 +3640,59 @@ class ServerApplicationTests(unittest.TestCase):
         })
         self.assertEqual(200, edited.status_code, edited.text)
         new_id = edited.json()["deck"]["deck_id"]
-        payload = self.client.get(f"/api/v1/me/decks/{new_id}", headers=auth).json()
+        self.assertNotEqual(prior, new_id)
+        visible = self.client.get(endpoint, headers=auth)
+        self.assertEqual(200, visible.status_code, visible.text)
+        self.assertEqual("private, no-store", visible.headers["Cache-Control"])
+        payload = visible.json()
+        self.assertEqual(prior, payload["source_deck_id"])
         self.assertEqual(["Krenko, Tin Street Kingpin"], payload["deck"]["commanders"])
         self.assertEqual(["Token engine"], payload["deck"]["entries"][0]["tags"])
         self.assertEqual({
             "set_code": "dmu", "collector_number": "272", "language": "ja", "finish": "foil",
         }, payload["deck"]["entries"][1]["printing"])
         self.assertIn("Mountain", payload["card_refs"])
+        self.assertEqual(404, self.client.get(f"/api/v1/me/decks/{new_id}", headers=auth).status_code)
+        library = self.client.get("/api/v1/me/decks", headers=auth).json()["decks"]
+        self.assertEqual([(prior, "Original")], [(deck["id"], deck["name"]) for deck in library])
+
+        cleared = self.client.delete(endpoint, headers=auth)
+        self.assertEqual(200, cleared.status_code, cleared.text)
+        self.assertEqual(payload, cleared.json()["editor"])
+        self.assertEqual(404, self.client.get(endpoint, headers=auth).status_code)
+
+        resubmitted = self.client.put(endpoint, headers=auth, json={
+            "name": payload["deck"]["name"], "edited_deck_id": payload["source_deck_id"],
+            "entries": payload["deck"]["entries"],
+        })
+        self.assertEqual(200, resubmitted.status_code, resubmitted.text)
+        self.assertEqual(payload, self.client.get(endpoint, headers=auth).json())
+        self.assertEqual(library, self.client.get("/api/v1/me/decks", headers=auth).json()["decks"])
+
+    def test_room_deck_editor_reads_and_clears_only_the_requesting_seat(self):
+        host, _ = self.guest("Room deck owner")
+        player, _ = self.guest("Room deck peer")
+        outsider, _ = self.guest("Room deck outsider")
+        room = self.client.post("/api/v1/rooms", headers=self.auth(host), json={}).json()
+        endpoint = f"/api/v1/rooms/{room['room']['room_id']}/deck"
+        joined = self.client.post("/api/v1/rooms/join", headers=self.auth(player), json={
+            "invite_code": room["invite_code"], "seat": "B",
+        })
+        self.assertEqual(200, joined.status_code, joined.text)
+        for token, name in ((host, "Host list"), (player, "Peer list")):
+            response = self.client.put(endpoint, headers=self.auth(token), json={
+                "name": name, "commander": "Krenko, Tin Street Kingpin", "decklist": "99 Mountain",
+            })
+            self.assertEqual(200, response.status_code, response.text)
+            editor = self.client.get(endpoint, headers=self.auth(token)).json()
+            self.assertEqual(name, editor["deck"]["name"])
+            self.assertEqual(response.json()["deck"]["deck_id"], editor["source_deck_id"])
+        self.assertEqual(404, self.client.get(endpoint, headers=self.auth(outsider)).status_code)
+        self.assertEqual(403, self.client.delete(endpoint, headers=self.auth(outsider)).status_code)
+        cleared = self.client.delete(endpoint, headers=self.auth(player)).json()
+        self.assertEqual("Peer list", cleared["editor"]["deck"]["name"])
+        self.assertEqual(404, self.client.get(endpoint, headers=self.auth(player)).status_code)
+        self.assertEqual("Host list", self.client.get(endpoint, headers=self.auth(host)).json()["deck"]["name"])
 
     def test_deck_upload_accepts_printed_copy_limits_and_rejects_the_next_copy(self):
         player, _ = self.guest("Copy Limit Pilot")

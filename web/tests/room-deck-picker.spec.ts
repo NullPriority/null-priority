@@ -67,8 +67,20 @@ test("room picker keeps submit reachable while a pasted deck is entered and reop
   await expect(submit).toBeInViewport({ ratio: 1 });
   const select = picker.getByLabel("Select saved deck");
   await select.selectOption({ label: "Phone pasted deck" });
+  const savedId = await select.inputValue();
+  expect((await submitDeck(page)).saved_deck_id).toBe(savedId);
+  await page.getByTestId("unready-deck").click();
+  await expect(select.locator("option")).toHaveCount(2);
+  await select.selectOption(savedId);
   await picker.getByRole("button", { name: "Edit saved list", exact: true }).click();
   await expect(editor.getByRole("button", { name: "99 copies Swamp Mainboard" })).toBeVisible();
+  await picker.getByTestId("deck-name").fill("Table-only edit");
+  expect((await submitDeck(page)).edited_deck_id).toBe(savedId);
+  await page.getByTestId("unready-deck").click();
+  await expect(select.locator("option")).toHaveCount(2);
+  const library = await page.request.get("/api/v1/me/decks");
+  expect(library.ok()).toBe(true);
+  expect((await library.json()).decks).toEqual([expect.objectContaining({ id: savedId, name: "Phone pasted deck" })]);
 });
 
 test("room public import opens visual editing and submits through the real room route", async ({ page }) => {

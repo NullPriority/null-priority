@@ -170,6 +170,76 @@ def _lower(effects, presorted=False):
     return native.LayerProgram(encoded, presorted, targets), tuple(fragments), planned_removals, sorts_fragments
 
 
+def _pack_layer_input(base, context, added, removals, sorts_fragments):
+    mana = int(base.mana_value)
+    categories = base.card_types, base.subtypes, base.supertypes, base.colors
+    statistics = (base.power, base.toughness), mana if -(2**63) <= mana < 2**63 else None
+    available = base.ability_fragments
+    fragments = available, None
+    if added:
+        offset = len(added)
+        removed = {}
+        for target, planned in removals:
+            matches = list(planned)
+            matches.extend(index for index, value in enumerate(available, offset) if value == added[target])
+            removed[target] = matches
+        fragments = (
+            [(_fragment_key(fragment) if sorts_fragments else "", index)
+             for index, fragment in enumerate(available, offset)],
+            removed,
+        )
+        available = added + tuple(available)
+    identity = base.controller, base.name, base.text, base.executable_text, base.abilities
+    layer_input = categories, statistics, fragments, identity, context
+    return layer_input, available
+
+
+def evaluate_battlefield_fragment_batch(host, effects, candidates):
+    """Apply one closed ability-layer program to several independent source snapshots."""
+    from .ability_fragments import canonical_ability_fragments
+    from .characteristic_evaluation import _base_characteristic_state, _card_characteristic_query_context
+    from .continuous_effect_model import ContinuousEffectDuration
+
+    present = tuple(effect for effect in effects
+                    if effect.duration is not ContinuousEffectDuration.WHILE_SOURCE_PRESENT or effect.source_present)
+    if not present:
+        return {}
+    try:
+        prepared = _lower(present)
+    except (TypeError, ValueError, OverflowError, UnicodeError):
+        return {}
+    if prepared is None:
+        return {}
+    program, added, removals, sorts_fragments = prepared
+    rows = []
+    source_fragments = {}
+    for source, base in candidates:
+        try:
+            state = _base_characteristic_state(source, base, resolve_undefined_stats=False)
+            if not isfinite(state.mana_value):
+                continue
+            context = _card_characteristic_query_context(
+                source, enchanted=False, equipped=False, modified=False, ignore_face_down=False,
+            )
+            layer_input, fragments = _pack_layer_input(state, context, added, removals, sorts_fragments)
+            source_fragments[source.object_id] = fragments
+            rows.append((layer_input, source.object_id, source.logical_object_id))
+        except (TypeError, ValueError, OverflowError, UnicodeError):
+            continue
+    if len(rows) < 2:
+        return {}
+    try:
+        results = native.scoped_layer_fragment_batch(
+            rows, program, _vocabulary(), getattr(host.state, "continuous_dependency_order_version", None) is None,
+        )
+    except (TypeError, ValueError, OverflowError, UnicodeError):
+        return {}
+    return {
+        row[1]: canonical_ability_fragments(source_fragments[row[1]][index] for index in indices)
+        for row, indices in zip(rows, results, strict=True) if indices is not None
+    }
+
+
 def _evaluate_prepared(
     base, present, context, inapplicable, *, track_temporary_pt, fixed_cycles=None, prepared=None,
     _retain_activated_models=False,
@@ -191,26 +261,7 @@ def _evaluate_prepared(
         key = (str(context.get("object_id") or ""), str(context.get("logical_object_id") or ""))
         if any(value != value.strip() for value in key):
             return None
-        mana = int(base.mana_value)
-        categories = base.card_types, base.subtypes, base.supertypes, base.colors
-        statistics = (base.power, base.toughness), mana if -(2**63) <= mana < 2**63 else None
-        available = base.ability_fragments
-        fragments = available, None
-        if added:
-            offset = len(added)
-            removed = {}
-            for target, planned in removals:
-                matches = list(planned)
-                matches.extend(index for index, value in enumerate(available, offset) if value == added[target])
-                removed[target] = matches
-            fragments = (
-                [(_fragment_key(fragment) if sorts_fragments else "", index)
-                 for index, fragment in enumerate(available, offset)],
-                removed,
-            )
-            available = added + tuple(available)
-        identity = base.controller, base.name, base.text, base.executable_text, base.abilities
-        layer_input = categories, statistics, fragments, identity, context
+        layer_input, available = _pack_layer_input(base, context, added, removals, sorts_fragments)
         legacy = context.get(CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION) is None
         result, _ = native.evaluate_scoped_layers(
             layer_input, program, key, _vocabulary(), legacy, track_temporary_pt,

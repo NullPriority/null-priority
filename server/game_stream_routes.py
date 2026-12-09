@@ -141,6 +141,10 @@ async def _serve_live_game_stream(
                     receive_task = asyncio.create_task(websocket.receive())
                     continue
                 version = hub_task.result()
+                if principal == "spectator":
+                    # The next packet is projected from the current state. Fold
+                    # in notifications that arrived before it even starts.
+                    version = max(version, runtime.hub.version(game_id))
                 packet = await send_projection()
             except TimeoutError:
                 access.require_current_membership()

@@ -49,17 +49,17 @@ class TargetLibrarySearcherConstraintTests(unittest.TestCase):
         from unittest.mock import patch
         from quorune.rules.library_search_rules import library_search_object_ids,LibrarySearchConstraint
         h=self.host()
-        with patch('quorune.rules.library_search_rules.library_search_constraint',side_effect=lambda host,actor:
+        with patch('quorune.rules.library_search_rules.library_search_constraint',side_effect=lambda host,actor,*,library_owner:
                 LibrarySearchConstraint(top_count=2) if actor=='A' else LibrarySearchConstraint()) as rule:
             self.assertEqual(('B2','B3'),library_search_object_ids(h,'B','library',searching_player='A'))
-            rule.assert_called_once_with(h,'A')
+            rule.assert_called_once_with(h,'A',library_owner='B')
         self.assertEqual(['B0','B1','B2','B3'],h.state.players['B'].zones['library'])
 
     def test_search_prohibition_belongs_to_searcher_even_when_target_library_owner_is_allowed(self):
         from unittest.mock import patch
         from quorune.rules.library_search_rules import library_search_object_ids,LibrarySearchConstraint
         h=self.host()
-        with patch('quorune.rules.library_search_rules.library_search_constraint',side_effect=lambda host,actor:
+        with patch('quorune.rules.library_search_rules.library_search_constraint',side_effect=lambda host,actor,*,library_owner:
                 LibrarySearchConstraint(prohibited=actor=='A')):
             self.assertEqual((),library_search_object_ids(h,'B','library',searching_player='A'))
             self.assertEqual(('B0','B1','B2','B3'),library_search_object_ids(h,'B','library'))
@@ -77,7 +77,7 @@ class TargetLibrarySearcherConstraintTests(unittest.TestCase):
         from quorune.rules import library_search_rules as owner
         from quorune.rules.targeted_library_exile import target_library_entries
         h,effect=TargetLibraryIdentityTests().fixture();original=owner.library_search_object_ids
-        constraint=lambda host,actor:owner.LibrarySearchConstraint(top_count=2) if actor=='A' else owner.LibrarySearchConstraint()
+        constraint=lambda host,actor,*,library_owner:owner.LibrarySearchConstraint(top_count=2) if actor=='A' else owner.LibrarySearchConstraint()
         def witness():
             self.assertEqual(('B2','B3'),tuple(c.ref for c in target_library_entries(h,'A',effect)))
         with patch.object(owner,'library_search_constraint',side_effect=constraint):

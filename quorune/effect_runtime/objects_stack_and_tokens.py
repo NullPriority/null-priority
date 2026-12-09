@@ -389,6 +389,10 @@ def _apply_create_token(
     if '_role_order' in effect:
         from ..role_token_creation import create_ordered_role_token
         return create_ordered_role_token(host, effect, actor=actor, reason=reason)
+    from ..rules.announced_artifact_copy import PAID_GRAVEYARD_COPY_FIELD, create_paid_graveyard_artifact_copies
+
+    if PAID_GRAVEYARD_COPY_FIELD in effect:
+        return create_paid_graveyard_artifact_copies(host, effect, actor=actor, reason=reason)
     if "copy_spec" in effect:
         from ..token_copy_runtime import apply_copy_recipe
         from ..rules import gift_graveyard_spells as gift
@@ -1442,6 +1446,7 @@ def _apply_transform(
         "card",
         "expected_transform_count",
         THRESHOLD_FIELD,
+        "end_step_reward_counter_threshold",
         "reason",
         "_runtime_source",
     }
@@ -1475,6 +1480,11 @@ def _apply_transform(
                 return None
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    if "end_step_reward_counter_threshold" in effect:
+        from ..native_rules import native
+
+        if not native.end_step_reward_threshold_holds(card, effect["end_step_reward_counter_threshold"]):
+            return None
     results = commit_transform_batch(
         host,
         (card,),

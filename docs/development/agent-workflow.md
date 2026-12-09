@@ -353,12 +353,12 @@ evidence, limitations and rollback facts current, but do not edit it merely to
 copy a new source SHA or change pending CI wording. The source event derives
 its own exact base/head evidence from the immutable GitHub event.
 
-Public CI has a hard 20-job concurrency envelope. Both the pull-request and
-exact-main broad planners target at most 18 simultaneous jobs so cancellation,
-certification, and incident recovery retain two slots. Do not add or widen a
-matrix without updating and passing the corresponding checked concurrency
-budget. Ordinary pull requests partition only the impact-selected module set
-by its existing primary owners and add the compact `merge-core` overlay;
+Public CI has a hard 20-job concurrency envelope. The pull-request planner
+allows up to 19 simultaneous jobs and reserves one slot for recovery. The
+exact-main broad planner allows up to 18 jobs and reserves two. Do not add or
+widen a matrix without updating and passing the corresponding checked
+concurrency budget. Ordinary pull requests partition only the impact-selected
+module set by its existing primary owners and add the compact `merge-core` overlay;
 high-risk changes retain every primary module. The PR runs Ubuntu functional
 shards and focused Windows compatibility. Nightly runs the full Windows
 functional matrix. Functional shards use four-process pytest-xdist execution with `loadfile` scheduling and exact

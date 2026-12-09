@@ -885,7 +885,7 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   } finally {
     await audience.close();
   }
-  await page.route("**/api/v1/games/*/artwork/image?*", async (route) => {
+  await page.route(/\/api\/v1\/(?:games\/[^/]+\/artwork|me\/decks\/[^/]+\/artwork\/revisions\/[^/]+\/faces\/[^/]+\/\d+)\/image\?/, async (route) => {
     const response = await route.fetch();
     const data = await response.json();
     if (data.webp && data.card?.name === "Plains") data.card.artwork_kind = "full_card";
@@ -914,10 +914,11 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   const commandTile = page.locator(`.game-shell [data-card-ref="${commandCard.id}"]`).first();
   await expect(commandTile.locator("img")).toHaveAttribute("src", /^data:image\/webp;base64,/);
   await commandTile.hover();
-  await expect(page.getByTestId("artwork-hover-preview")).toHaveAttribute("src", /^data:image\/webp;base64,/);
-  await expect(page.getByTestId("hover-card-preview")).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await commandTile.focus();
+  const hover = page.getByTestId("hover-card-preview");
+  await expect(hover).toContainText(commander);
+  await expect(hover.getByLabel("Oracle text")).toContainText("Whenever you attack");
+  await expect(hover.locator(".artwork-card-scene-image")).toHaveAttribute("src", /^data:image\/webp;base64,/);
+  await expect(page.getByTestId("artwork-hover-preview")).toHaveCount(0);
   const viewer = page.getByTestId("card-inspector").getByTestId("artwork-card-face");
   await expect(viewer).toHaveAttribute("data-rules-treatment", "over-art");
   await expect(viewer).toContainText(alternateTitle);
@@ -931,6 +932,10 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   expect(rules).not.toBeNull();
   expect(bounds!.y).toBeLessThan(rules!.y);
   expect(bounds!.y + bounds!.height).toBeGreaterThanOrEqual(rules!.y + rules!.height - 1);
+  await page.getByTestId("card-inspector").getByRole("button", { name: "Enlarge" }).click();
+  const expanded = page.getByRole("dialog", { name: `Card viewer: ${commander}` });
+  await expect(expanded.getByLabel("Oracle text")).toContainText("Whenever you attack");
+  await expect(expanded.locator(".artwork-card-scene-image")).toHaveAttribute("src", /^data:image\/webp;base64,/);
 });
 
 

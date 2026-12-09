@@ -322,10 +322,12 @@ def bind_semantic_program_runtime(
         if handler_id == 'activation.catalog.pinned.v1' and not is_structural_activated_ability_catalog_program(program) and descriptor.get('ability',{}).get('announced_x_symbols') is not None:
             from ..activation_x import CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities
             from ..rules.cycling_activation_x import variable_cycling_payment_program_dependencies
+            from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
 
             ability = descriptor["ability"]
             try:
-                scoped = variable_cycling_payment_program_dependencies(program)
+                scoped = (variable_cycling_payment_program_dependencies(program)
+                          or paid_graveyard_copy_program_dependencies(program))
             except (ValueError, TypeError, KeyError) as exc:
                 blockers.add(f"runtime_variable_cycling:invalid:{exc}")
                 scoped = ()

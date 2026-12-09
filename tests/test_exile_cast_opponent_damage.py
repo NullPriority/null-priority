@@ -135,7 +135,14 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
         source = game.state.cards[spell.object_id]
         self.assertEqual(("exile", True, ["A"]), (source.zone, source.face_down, source.known_to))
         for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
-            self.assertNotIn(spell.printed_name, json.dumps(game.packet(viewer, full=True)))
+            packet = game.packet(viewer, full=True)
+            self.assertNotIn(spell.printed_name, json.dumps(packet))
+            [concealed] = packet["state"]["players"]["A"]["ex"]
+            self.assertEqual({"id": source.ref, "n": "?", "fd": 1, "foretold": True}, concealed)
+            [event] = [event for event in packet["events"] if event["c"] == "card.foretell"]
+            self.assertTrue(event["pub"])
+            self.assertEqual("Foretold a card face down in exile.", event["s"])
+            self.assertNotIn(source.ref, json.dumps(event))
         self.assertIn(spell.printed_name, json.dumps(game.packet("pilot:A", full=True)))
         self.priority(game, "A")
         before = authoritative_state_hash(game.state)
@@ -153,6 +160,11 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
                                     "cost_option": "foretell", "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("exile", game.state.stack[-1].context["cast_origin"])
+        public = game.packet("spectator", full=True)
+        self.assertEqual([], public["state"]["players"]["A"]["ex"])
+        self.assertEqual("exile", public["state"]["stack"][0]["trace"]["origin"])
+        [event] = [event for event in public["events"] if event["c"] == "stack.cast"]
+        self.assertTrue(event["s"].endswith("Delayed Blast Fireball from exile."))
         self.assertIsNone(self.resolve(game))
         self.assertEqual((40, 35, 35, 35), self.life(game))
         self.assertEqual("battlefield", game.state.cards[creatures[0].object_id].zone)

@@ -29,6 +29,7 @@ from quorune.card_programs.runtime import (
 )
 from quorune.card_programs.validation import canonical_program_fingerprint
 from quorune.carddb import CardDatabase, CardRecord
+from quorune.characteristic_read_frames import CharacteristicReadHost
 from quorune.compiler.continuous_templates import (
     attached_fixed_characteristics_handler,
 )
@@ -1145,12 +1146,14 @@ class AttachedStaticEngineTests(unittest.TestCase):
         )
         engine._semantic_trust_cache.clear()
         engine._current_semantic_trust_cache.clear()
+        engine._semantic_trust_catalog_version = None
+        detached = CharacteristicReadHost(CharacteristicReadHost(engine, engine.state), engine.state)
 
         with mock.patch(
             "quorune.engine.canonical_program_fingerprint",
             wraps=canonical_program_fingerprint,
         ) as fingerprint:
-            self.assertTrue(engine.semantic_program_is_current_trusted(program))
+            self.assertTrue(detached.semantic_program_is_current_trusted(program))
             self.assertTrue(engine.semantic_program_is_current_trusted(program))
             self.assertEqual(1, fingerprint.call_count)
 

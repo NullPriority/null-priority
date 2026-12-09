@@ -15,6 +15,7 @@ from ..cast_cost_modifiers import (
     PublicCastCostModifierV2Spec,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from ..native_rules import native
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
 from ..self_cast_reductions import (
     CastReductionMetric,
@@ -418,6 +419,17 @@ def public_cast_cost_modifier_v2_template(
     )
     if power_count := _own_turn_creature_power_reduction(normalized):
         return power_count
+    if native.is_prior_spell_cast_surcharge(normalized):
+        return _build_v2_cost_modifier(
+            affected_controller=CastCostAffectedController.ALL_PLAYERS,
+            predicates_any=(ObjectQuerySpec(),),
+            mana_adjustment=(("GENERIC", 1),),
+            multiplier=CastReductionMetric(
+                kind=CastReductionMetricKind.TURN_VALUE,
+                turn_fact=CastReductionTurnFact.CONTROLLER_OTHER_SPELL_CAST_COUNT,
+                schema_version=2,
+            ).to_dict(),
+        )
     if normalized.casefold() == (
         "instant and sorcery spells you cast cost {1} less to cast for each experience counter you have."
     ):

@@ -1312,6 +1312,13 @@ def fixed_counter_event_trigger_node(
         *binding.event_mechanics,
         *body_mechanics,
     )
+    reward_capabilities = ()
+    if effects and "end_step_reward_counter_threshold" in effects[-1]:
+        from ..rules.resolution_condition_shapes import resolution_condition_node_capabilities
+
+        reward_capabilities = resolution_condition_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
     gate = dependency_gate(
         mechanics=mechanics,
         effects=effects,
@@ -1321,6 +1328,7 @@ def fixed_counter_event_trigger_node(
         capability_profile=capability_profile,
         explicit_capabilities=(
             *optional_public,
+            *reward_capabilities,
             *(('counter.producer.fixed_public_source_event',)
               if 'fixed-public-event-source-counter' in body_mechanics else ()),
             *(('counter.producer.fixed_public_target_event',)
