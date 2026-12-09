@@ -299,10 +299,10 @@ runpy.run_path(path, run_name='__main__')
         self.assertEqual(3, len({row["web_port"] for row in full}))
         self.assertEqual(3, len({row["grep"] for row in full}))
 
-    def test_pr_matrix_preserves_two_jobs_of_public_recovery_headroom(self):
+    def test_pr_matrix_preserves_public_recovery_headroom(self):
         expected = {
             False: (12, 1, 1, 17, 3),
-            True: (11, 1, 3, 18, 2),
+            True: (12, 1, 3, 19, 1),
         }
         for browser_full, values in expected.items():
             budget = ci_concurrency_budget(browser_full=browser_full)
@@ -315,6 +315,13 @@ runpy.run_path(path, run_name='__main__')
             )
             self.assertEqual(values, observed)
             self.assertEqual(20, budget["public_job_limit"])
+            self.assertEqual(1, budget["target_headroom"])
+        no_windows_package = ci_concurrency_budget(
+            browser_full=True, python_job_count=13, windows_package_required=False,
+        )
+        self.assertEqual(13, no_windows_package["python_max_parallel"])
+        self.assertEqual(2, no_windows_package["fixed_parallel_jobs"])
+        self.assertEqual(19, no_windows_package["peak_jobs"])
         self.assertEqual(
             [
                 shard

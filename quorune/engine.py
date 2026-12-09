@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .characteristic_read_frames import (
+    CharacteristicReadHost,
     characteristic_read_frame, characteristic_read_method, read_characteristic_field, read_characteristic_fields,
 )
 
@@ -493,11 +494,16 @@ class CommanderEngine(
         from .spell_resolution_name_codec import has_required_spell_name_history
         if not has_required_spell_name_history(self.state, program.capability_dependencies):
             return False
+        # Detached reads use their own state for the history checks above.
+        # The catalog and program caches belong to the engine.
+        cache_owner = self
+        while isinstance(cache_owner, CharacteristicReadHost):
+            cache_owner = cache_owner.original
         catalog_version = self.card_db.trust_cache_version() if type(self.card_db) is CardDatabase else None
-        if catalog_version != self._semantic_trust_catalog_version:
-            self._semantic_trust_catalog_version = catalog_version
-            self._current_semantic_trust_cache.clear()
-            self._semantic_trust_cache.clear()
+        if catalog_version != cache_owner._semantic_trust_catalog_version:
+            cache_owner._semantic_trust_catalog_version = catalog_version
+            cache_owner._current_semantic_trust_cache.clear()
+            cache_owner._semantic_trust_cache.clear()
         membership = getattr(self.semantics, "indexed_program_identity", None)
         indexed = membership(program) if membership is not None else None
         current_cache_key = None
@@ -511,7 +517,7 @@ class CommanderEngine(
         if catalog_version is None:
             current_cache_key = None
         if current_cache_key is not None:
-            cached = self._current_semantic_trust_cache.get(current_cache_key)
+            cached = cache_owner._current_semantic_trust_cache.get(current_cache_key)
             if cached is not None:
                 return cached
         program_hash = hashlib.sha256(
@@ -527,16 +533,16 @@ class CommanderEngine(
                 return False
             card_fingerprint = f"runtime-compatibility:{program.key}"
         cache_key = (program.key, program_hash, card_fingerprint)
-        cached = self._semantic_trust_cache.get(cache_key) if catalog_version is not None else None
+        cached = cache_owner._semantic_trust_cache.get(cache_key) if catalog_version is not None else None
         if cached is not None:
             if current_cache_key is not None:
-                self._current_semantic_trust_cache[current_cache_key] = cached
+                cache_owner._current_semantic_trust_cache[current_cache_key] = cached
             return cached
         result = program_source_is_current(self.card_db, program)
         if catalog_version is not None:
-            self._semantic_trust_cache[cache_key] = result
+            cache_owner._semantic_trust_cache[cache_key] = result
         if current_cache_key is not None:
-            self._current_semantic_trust_cache[current_cache_key] = result
+            cache_owner._current_semantic_trust_cache[current_cache_key] = result
         return result
 
     # ------------------------------------------------------------------

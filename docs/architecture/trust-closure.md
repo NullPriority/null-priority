@@ -15,6 +15,10 @@ CardPrograms, the capability registry/evidence index, the selected profile,
 registered handlers/components, and any dynamic capabilities; it produces
 deterministic intrinsic, format, match, and dynamic closure reports.
 
+Prospective characteristic reads check history requirements against their own
+state snapshot. The engine owns the shared program trust cache and clears it
+when the catalog version changes.
+
 ## Trust bases
 
 Every CardProgram V2 reports exactly one basis:

@@ -31,8 +31,7 @@ from scripts.test_shards import (
 
 
 PUBLIC_JOB_CONCURRENCY_LIMIT = 20
-PUBLIC_JOB_RECOVERY_HEADROOM = 2
-FIXED_PARALLEL_JOBS = 3  # generated, package, and Windows package
+PUBLIC_JOB_RECOVERY_HEADROOM = 1
 EXPECTED_PR_JOB_IDS = frozenset(
     {
         "plan",
@@ -205,6 +204,8 @@ def ci_concurrency_budget(
     python_job_count: int | None = None,
     browser_required: bool = True,
     windows_required: bool = True,
+    package_required: bool = True,
+    windows_package_required: bool = True,
 ) -> dict[str, int]:
     workflow_job_ids()
     manifest = load_manifest()
@@ -213,10 +214,11 @@ def ci_concurrency_budget(
         if browser_required
         else 0
     )
+    fixed_jobs = 1 + int(package_required) + int(windows_package_required)
     available_shard_jobs = (
         PUBLIC_JOB_CONCURRENCY_LIMIT
         - PUBLIC_JOB_RECOVERY_HEADROOM
-        - FIXED_PARALLEL_JOBS
+        - fixed_jobs
         - browser_jobs
     )
     if python_job_count is None:
@@ -229,7 +231,7 @@ def ci_concurrency_budget(
         python_jobs
         + windows_jobs
         + browser_jobs
-        + FIXED_PARALLEL_JOBS
+        + fixed_jobs
     )
     headroom = PUBLIC_JOB_CONCURRENCY_LIMIT - peak
     if headroom < PUBLIC_JOB_RECOVERY_HEADROOM:
@@ -244,7 +246,7 @@ def ci_concurrency_budget(
         "python_max_parallel": python_jobs,
         "windows_max_parallel": windows_jobs,
         "browser_max_parallel": browser_jobs,
-        "fixed_parallel_jobs": FIXED_PARALLEL_JOBS,
+        "fixed_parallel_jobs": fixed_jobs,
         "peak_jobs": peak,
         "headroom": headroom,
     }
@@ -285,19 +287,25 @@ def browser_matrix(browser_full: bool) -> dict:
     return {"include": list(groups)}
 
 
+def _planned_concurrency_budget(plan: dict) -> dict[str, int]:
+    risk = plan["risk_class"]
+    broad = risk not in {"governance_only", "recovery_source"}
+    return ci_concurrency_budget(
+        browser_full=bool(plan["browser_full"]),
+        python_job_count=len(plan["python_matrix"]["include"]),
+        browser_required=broad or (risk == "recovery_source" and bool(plan["browser_focus_patterns"])),
+        windows_required=broad,
+        package_required=broad,
+        windows_package_required=bool(plan["package_full"]),
+    )
+
+
 def _write_github_output(path: Path, plan: dict) -> None:
     python_jobs = len(plan["python_matrix"]["include"])
-    source_required = plan["risk_class"] != "governance_only"
     recovery = plan["risk_class"] == "recovery_source"
-    broad_source_required = source_required and not recovery
-    recovery_browser_required = recovery and bool(plan["browser_focus_patterns"])
-    browser_required = broad_source_required or recovery_browser_required
-    budget = ci_concurrency_budget(
-        browser_full=bool(plan["browser_full"]),
-        python_job_count=python_jobs,
-        browser_required=browser_required,
-        windows_required=broad_source_required,
-    )
+    budget = _planned_concurrency_budget(plan)
+    browser_required = bool(budget["browser_max_parallel"])
+    broad_source_required = bool(budget["windows_max_parallel"])
     values = {
         "risk_class": str(plan["risk_class"]),
         "certification_profile": (
@@ -332,7 +340,7 @@ def _write_github_output(path: Path, plan: dict) -> None:
                 ]
                 if broad_source_required
                 else [
-                    *(["browser"] if recovery_browser_required else []),
+                    *(["browser"] if browser_required else []),
                     "generated",
                     "plan",
                     *(["python"] if python_jobs else []),
@@ -404,18 +412,7 @@ def main() -> int:
     plan["windows_nightly_reasons"] = plan.pop("windows_full_reasons")
     plan.pop("windows_full")
     plan.update(selected_test_plan(plan_value))
-    plan["ci_concurrency_budget"] = ci_concurrency_budget(
-        browser_full=bool(plan["browser_full"]),
-        python_job_count=len(plan["python_matrix"]["include"]),
-        browser_required=(
-            plan["risk_class"] not in {"governance_only", "recovery_source"}
-            or bool(plan["browser_focus_patterns"])
-        ),
-        windows_required=plan["risk_class"] not in {
-            "governance_only",
-            "recovery_source",
-        },
-    )
+    plan["ci_concurrency_budget"] = _planned_concurrency_budget(plan)
     output = args.github_output or os.environ.get("GITHUB_OUTPUT")
     if output:
         _write_github_output(Path(output), plan)

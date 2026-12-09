@@ -1293,17 +1293,19 @@ overlays: they preserve focused change-impact routing while neutral
 duration.
 
 The PR workflow has a checked public concurrency budget of 20 jobs and reserves
-at least two for recovery. Ubuntu runs the functional shards. Windows runs
-one focused compatibility job and a wheel check when the package gate calls
-for it. The full Windows functional matrix runs in nightly assurance.
+at least one for recovery. The full Ubuntu matrix can run all 12 functional
+shards concurrently. Windows runs one focused compatibility job and a wheel
+check when the package gate calls for it. The full Windows functional matrix
+runs in nightly assurance.
 
 | Browser mode | Ubuntu functional | Windows compatibility | Browser | Peak | Reserve |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | smoke | 12 | 1 | 1 | 17 | 3 |
-| full | 11 | 1 | 3 | 18 | 2 |
+| full | 12 | 1 | 3 | 19 | 1 |
 
-Three fixed jobs cover generated validation and the two package builds.
-Planning checks each mode against the recovery reserve.
+Generated validation and any selected package builds count toward the peak.
+The table includes both package jobs. Ready jobs can start as runners become
+free. The Python matrix runs all selected shards within its calculated limit.
 The declared matrix order is also significant: GitHub creates
 matrix jobs in declaration order, so `platform/test-shards.json` owns a
 slow-first order derived from exact-head duration artifacts.
