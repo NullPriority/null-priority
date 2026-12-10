@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api } from "./api";
-import { executableChoices, initialChoices, record, restoreCastChoices, validateChoices, type ChoiceValues } from "./choices";
+import { initialChoices, prepareChoicesForSubmission, record, restoreCastChoices, validateChoices, type ChoiceValues } from "./choices";
 import type { CommandEnvelope, LegalAction } from "./generated/protocol";
 import type { MoveFeedback } from "./GameMenu";
 import type { ProjectedView } from "./protocol";
@@ -200,12 +200,12 @@ export function useDecisionInteraction({
   function submitDraft() {
     if (!active) return;
     const { action, values } = active;
-    const errors = action.form ? validateChoices(action.form, values) : [];
-    if (errors.length > 0) {
+    const { errors, choices } = prepareChoicesForSubmission(action.form, values);
+    if (!choices) {
       setDraft({ ...active, errors });
       return;
     }
-    act(action, action.form ? executableChoices(action.form, values) : {});
+    act(action, choices);
   }
 
   function retry() {

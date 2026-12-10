@@ -108,6 +108,19 @@ def load_json(path: str | Path) -> dict[str, Any]:
     return value
 
 
+def read_tracked_reusable_piece_artifacts(root: str | Path) -> dict[str, dict[str, Any]]:
+    """Read the tracked bundle in its canonical order before validation."""
+    base = Path(root)
+    return {
+        "matrix": load_json(base / DEFAULT_MATRIX_PATH),
+        "card_index": load_json(base / DEFAULT_CARD_INDEX_PATH),
+        "interactions": load_json(base / DEFAULT_INTERACTIONS_PATH),
+        "complex_cards": load_json(base / DEFAULT_COMPLEX_CARDS_PATH),
+        "baseline": load_json(base / DEFAULT_BASELINE_PATH),
+        "delta": load_json(base / DEFAULT_DELTA_PATH),
+    }
+
+
 def validate_reusable_piece_policy(policy: Mapping[str, Any]) -> None:
     required = {
         "schema_version",

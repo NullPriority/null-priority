@@ -103,6 +103,17 @@ contains a fixed compact event shape; raw event details, checkpoints,
 capabilities, record paths, private draws/searches, and analyst files are never
 returned.
 
+`quorune.permissions.is_public_visibility` defines the public audience for journal
+events and their stack sources. An empty audience, an explicit spectator
+scope, or an audience containing every table seat is public. A proper subset
+of seats remains private. Live `StateProjector.event_page` uses the table seats
+in current state. Saved `server.replay_chapters._public_events` gets the seats
+from the record manifest, validates the raw audience, and uses only events
+bound to a recorded command. See
+[test_replay_chapters.py](../../tests/test_replay_chapters.py) for saved chapter
+filtering and reuse, and [test_server_app.py](../../tests/test_server_app.py)
+for the live spectator log and restart.
+
 Projected cards carry only the short identity needed for presentation. The
 same-origin image route resolves it against local metadata. Because opposing
 hidden cards never enter a view, they also never enter another seat's DOM or

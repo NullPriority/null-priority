@@ -6,6 +6,7 @@ from .discard_effect_origin import DISCARD_EVENT_JOURNAL_VERSION, DiscardEffectO
 from .errors import GameRuleError
 from .model import CardInstance, StackItem
 from .paid_discard_model import record_paid_discard_replacement_reveal
+from .permissions import is_public_visibility
 from .replacement.operations import SetField
 from .self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_RESULT, RevealForOwnerLibraryShuffle
 from .zone_transition_model import (
@@ -158,7 +159,7 @@ def _journal_card(card: CardInstance) -> dict[str, str]:
 
 def journal_public_stack_source(host: ZoneTransitionHost, item: StackItem) -> dict | None:
     """Retain only the source identity disclosed by this exact public stack item."""
-    if item.visibility and "spectator" not in item.visibility and not set(host.state.players).issubset(item.visibility):
+    if not is_public_visibility(item.visibility, host.state.players):
         return None
     try:
         record = DiscardEffectOrigin.from_resolving_stack(item).to_dict()

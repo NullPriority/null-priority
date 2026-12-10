@@ -37,11 +37,47 @@ Substitute the card you are working on. Read the outputs in this order.
    `strict_capability_ready` for `commander_review` with matching source pins.
    The deck check evaluates match-specific closure separately.
 
+## Find the implementation owner
+
+Use the tracked reusable-piece indexes after you have the card, an ability ID, a
+capability, or a residual. These commands describe the pinned report snapshot.
+Compare them with a fresh pinned-source compile and audit when working on changes.
+
+```powershell
+.\.venv\Scripts\python.exe simctl.py card pieces "Marionette Apprentice"
+.\.venv\Scripts\python.exe simctl.py pieces show capability.counter.producer.fabricate
+.\.venv\Scripts\python.exe simctl.py pieces cards capability.counter.producer.fabricate
+.\.venv\Scripts\python.exe simctl.py pieces interactions capability.counter.producer.fabricate
+```
+
+- Start with the `card pieces` ability row that matches the face and source
+  position. Follow `pieces show` to the implementation paths, capability IDs,
+  and evidence IDs. Use `pieces cards` for a nearby working card. For a
+  residual piece, use `pieces blockers <piece-id>` to inspect cards and
+  neighboring blockers. See the [index reference](../architecture/reusable-rules-pieces.md#inspection-and-extension).
+- If the typed behavior already executes, extend its existing compiler
+  production. Use a close unsupported wording in the same test class.
+  [Fabricate's compiler tests](../../tests/test_fabricate_compiler.py) cover
+  the source span, invalid values, and a withdrawn dependency.
+- If the clause combines existing pieces, follow each capability to its owner
+  and confirm the continuation, ordering, and visibility at the join.
+  `pieces interactions` shows recorded co-occurrence and declared evidence.
+  The [Kinship tests](../../tests/test_kinship_revealed_play.py) exercise the
+  private look, public reveal, and resolving play as one sequence.
+- If the typed result needs a new runtime operation, follow the
+  [semantic node extension](semantic-node.md). Keep unsupported material
+  unresolved or the required capability blocked until strict preflight has an
+  executable binding and current evidence.
+- If compile succeeds and audit reports a source, capability, or binding
+  blocker, start at [trust closure](../architecture/trust-closure.md). If audit
+  passes and a legal command still behaves incorrectly, trace that command
+  through its [rules owner](../architecture/rules-kernel.md#responsibility)
+  and compare the result with pinned rules and a focused regression.
+
 ## Implement the smallest reusable rule
 
-1. Read the exact material residual and find the rule family that owns it.
-   Check a similar working card and its focused tests. For a spell like
-   Unsummon, follow target selection, revalidation, and the existing
+1. Use the ability and its source span to select a working example and a
+   focused test. For Unsummon, follow target selection, revalidation, and the
    [return-to-hand template](../../quorune/compiler/return_to_hand_templates.py).
    Its [focused rules tests](../../tests/test_return_to_hand_rules.py)
    show how to set up targets and verify the zone change.

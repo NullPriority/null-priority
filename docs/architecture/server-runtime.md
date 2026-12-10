@@ -25,6 +25,29 @@ static browser assets. Account, community, and replay clip routes use the same
 request authentication and CSRF dependencies. Transport dependencies do not enter
 `quorune/`.
 
+## Trace an offered action
+
+The browser's `useDecisionInteraction.act` resolves the current offer and
+submits the signed-in seat's issued capability with the decision and view
+revision. `server.app.submit_command` derives the principal and checks room
+access. The Python path enters `GameActor.command`, `GameService.command`,
+and `CommanderSession.act` before `CommanderEngine.submit` authorizes and
+dispatches the transaction. The resident configuration uses
+`server.resident_commands.ResidentCommands` at the transport boundary.
+A successful receipt follows durable persistence. The state and stream
+routes deliver a separate principal-scoped projection.
+
+For a manually paid cast, follow
+[the cast commit owner](../../quorune/rules/casting/commit.py) for current
+proposal revalidation and [the payment owner](../../quorune/cost_payments.py)
+for the selected pool units, source restrictions, and exact price.
+[The manual-cast browser test](../../web/tests/manual-cast.spec.ts) covers
+resuming a paid draft with its target intact. The
+[priced-mana tests](../../tests/test_priced_mana_sources.py) cover explicit
+payment and atomic rejection. For a saved game, follow the
+[replay contract](replay.md) and the
+[public-history checks](visibility.md#public-history-and-images).
+
 ## Optional Discord sign-in
 
 Set `QUORUNE_DISCORD_CLIENT_ID` and `QUORUNE_DISCORD_CALLBACK` to enable

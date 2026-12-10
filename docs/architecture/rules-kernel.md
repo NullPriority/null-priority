@@ -9,6 +9,17 @@ maintenance: "hand-maintained"
 
 # Rules kernel
 
+## Find a rules owner
+
+Start with [responsibility](#responsibility) and [state and mutations](#state-and-mutations)
+for the engine's transaction boundary. Follow
+[casting, activation, and action offers](#casting-activation-and-action-offers)
+for legal offers, current proposal checks, and cost commitment. For a compiled
+ability, start at the [typed handler route](semantic-handlers.md#find-a-handler)
+and follow its intent into the existing rule transaction. Use
+[extension and event participation](#extension-and-event-participation) to
+locate trigger, replacement, and stabilization boundaries.
+
 The APNAP trigger owner places equivalent untargeted occurrences in discovery
 order when they share one exact source incarnation and resolution context.
 Each occurrence remains a separate stack object. Earlier replay checkpoints

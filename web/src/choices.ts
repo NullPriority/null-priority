@@ -924,6 +924,14 @@ export function executableChoices(form: ChoiceForm, values: ChoiceValues): Choic
   return result;
 }
 
+export function prepareChoicesForSubmission(
+  form: ChoiceForm | undefined, values: ChoiceValues,
+): { errors: string[]; choices: ChoiceValues | undefined } {
+  if (!form) return { errors: [], choices: {} };
+  const errors = validateChoices(form, values);
+  return { errors, choices: errors.length ? undefined : executableChoices(form, values) };
+}
+
 export function targetGroups(field: ChoiceField, values: ChoiceValues): ChoiceField[] {
   return selectedTargetGroups(field, values);
 }

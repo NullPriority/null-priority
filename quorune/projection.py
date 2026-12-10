@@ -13,7 +13,9 @@ from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
 from .choice_forms import build_action_form
 from .combat_constraints import captured_allows_empty_declaration
-from .permissions import CapabilityManager, current_turn_controller, decision_context_for_capability
+from .permissions import (
+    CapabilityManager, current_turn_controller, decision_context_for_capability, is_public_visibility,
+)
 from .attachments import attachment_target_ref
 from .commander import commander_damage_source
 from .conditional_exile_model import (
@@ -219,13 +221,7 @@ class StateProjector(ProjectionPacketOwner):
         if not event.visibility:
             return True
         if principal == "spectator":
-            # Historical public events sometimes enumerate every player seat
-            # instead of naming the spectator principal explicitly.  Treat
-            # only all-seat visibility as public; a proper subset remains
-            # private to those seats.
-            return "spectator" in event.visibility or set(
-                self.state.players
-            ).issubset(event.visibility)
+            return is_public_visibility(event.visibility, self.state.players)
         if seats is None:
             seats = self._view_seats_for(principal, include_search_scope=False)
         return principal in event.visibility or any(

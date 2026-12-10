@@ -9,6 +9,16 @@ maintenance: "hand-maintained"
 
 # Oracle compiler architecture
 
+## Find a compiler production
+
+For a card or Oracle clause, start with the [pinned-source and piece lookup
+route](../extension/card-implementation.md#inspect-the-pinned-source).
+[Stage ownership](#stage-ownership) connects source spans and typed nodes to
+program construction. [Extending the compiler](#extending-the-compiler)
+describes how to change a production and preserve its unsupported boundary.
+For a compiled program that fails admission, follow
+[trust closure](trust-closure.md) through the binding and evidence checks.
+
 Face lowering classifies printed types and attachment source roles before
 dispatching effect grammar. Public trigger parsers construct a common event
 binding and pass normalized subscriptions to the CardProgram runtime
@@ -8845,22 +8855,6 @@ way uses the ordinary Flashback replacement when the spell leaves the stack.
 
 The attached combat variant uses the same permission after the enchanted
 creature's own combat damage to a player.
-
-### Temporary graveyard play with a destination replacement
-
-A resolving spell may couple ordinary play from its controller's graveyard
-with redirecting that player's incoming cards to exile until cleanup. The
-ordinary cast and land owners still enforce timing, price and land
-allowance. The existing zone replacement coordinator evaluates the
-card-only graveyard redirect, including the resolving spell's departure.
-
-### Opponent graveyard exile and delayed return
-
-The resolving spell captures the physical cards it actually exiles from
-opponents' graveyards. Those incarnations form a spell-only cast pool through
-cleanup, with ordinary timing and costs and flexible mana type. A one-shot
-end-step trigger checks the same pool when it would trigger and when it
-resolves, returning any current originals to their owners' graveyards.
 
 ### Random graveyard exile and resolving cast
 

@@ -13,6 +13,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from quorune.permissions import is_public_visibility
 from quorune.record_clip import MAX_CLIP_COMMANDS, MAX_REPLAY_PREFIX
 
 from .community_games import verify_saved_game_build
@@ -71,7 +72,7 @@ def _public_events(directory: Path, events: Mapping[int, int], seats: set[str], 
             break
         if event_id not in events or not isinstance(visible, list) or not all(isinstance(scope, str) for scope in visible):
             continue
-        if not visible or "spectator" in visible or seats.issubset(visible):
+        if is_public_visibility(visible, seats):
             yield events[event_id], row
 
 

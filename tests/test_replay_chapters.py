@@ -49,7 +49,7 @@ class ReplayChapterTests(unittest.TestCase):
             (self.directory / filename).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
     def test_chapters_bind_to_recorded_commands_and_filter_hidden_events(self):
-        groups = ([1, 2, 3], [4, 5], [6], [7, 8])
+        groups = ([1, 2, 3], [4, 5], [6], [7, 8, 9])
         self.record(
             [{"client_receipt": {"event_ids": group}} for group in groups],
             [
@@ -59,8 +59,9 @@ class ReplayChapterTests(unittest.TestCase):
                 _event(4, "stack.resolve", stack="S1"),
                 _event(5, "turn.begin", visibility=["A"], turn=99),
                 _event(6, "turn.begin", turn=2, seat="B"),
-                _event(7, "stack.copy", copy_stack="copy"),
+                _event(7, "stack.copy", visibility=["spectator"], copy_stack="copy"),
                 _event(8, "stack.counter", stack="copy"),
+                _event(9, "turn.begin", visibility=["spectator", 7], turn=100),
             ],
         )
         chapters = replay_chapters(self.directory, _GAME, [
