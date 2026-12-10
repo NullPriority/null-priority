@@ -226,6 +226,9 @@ class CreatureKeywordLibraryTopSearchTests(InheritedNativeFixture, unittest.Test
             reveal, = [event for event in packet["events"] if event["c"] == "library.search.reveal"]
             self.assertEqual([chosen.printed_name], reveal["d"]["names"])
             self.assertEqual([chosen.ref], reveal["d"]["objects"])
+            search, = [event for event in packet["events"] if event["c"] == "library.search"]
+            self.assertGreater(search["id"], reveal["id"])
+            self.assertNotIn("revealed", search["s"])
             serialized = json.dumps(packet)
             for card in hidden:
                 self.assertNotIn(card.ref, serialized)
@@ -420,6 +423,8 @@ class InstantOrFlashSearchTests(InheritedNativeFixture, unittest.TestCase):
             packet = game.packet(viewer, full=True, cursor_key="instant-flash-live-" + viewer)
             search, = (row for row in packet["events"] if row["c"] == "library.search")
             self.assertIs(search["pub"], True)
+            self.assertIn(f"revealed {granted.printed_name}", search["s"])
+            self.assertTrue(any(card["n"] == granted.printed_name for card in search["cards"]))
             if viewer != "spectator":
                 known = packet["state"]["players"]["A"]["known_hand"]
                 public, = (row for row in known if row["id"] == granted.ref)
