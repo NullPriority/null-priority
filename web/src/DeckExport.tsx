@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { DeckCardSummary, EditableDeckEntry, WorkspaceDeckOrigin } from "./api";
+import { request, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeckOrigin } from "./api";
+import { ManualDeckPrint } from "./DeckManualPrint";
 import { deckEditorText } from "./DeckEditor";
 import type { PrintArtworkScope } from "./deckPrintImages";
 import type { PrintBack, PrintImage } from "./deckPrintPdf";
@@ -45,8 +46,26 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkingBack, setCheckingBack] = useState(false);
+  const [printer, setPrinter] = useState<string>();
+  const [manual, setManual] = useState(false);
+
+  useEffect(() => {
+    if (!["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) return;
+    const controller = new AbortController();
+    void request<{ printer: string | null }>("/api/v1/local-print", { signal: controller.signal })
+      .then(({ printer: configured }) => { if (!controller.signal.aborted) setPrinter(configured ?? undefined); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => () => active.current?.abort(), []);
+
+  const chosenBack: PrintBack | undefined = back === "custom" ? backFile?.image : back;
+
+  async function prepare(signal: AbortSignal, maxCards?: number) {
+    const { preparePrintImages } = await import("./deckPrintImages");
+    return preparePrintImages({ entries, details, artwork, extras, maxCards, signal });
+  }
 
   async function chooseBack(file?: File) {
     if (!file) return;
@@ -65,20 +84,15 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
 
   async function print() {
     if (active.current) return;
-    if (back === "custom" && !backFile) return;
+    if (!chosenBack) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
     setError("");
     setStatus("Preparing full-size card images…");
     try {
-      const [{ createDeckPDF, cardsPerSheet }, { preparePrintImages }] = await Promise.all([
-        import("./deckPrintPdf"), import("./deckPrintImages"),
-      ]);
-      const images = await preparePrintImages({
-        entries, details, artwork, extras, maxCards: firstSheet ? cardsPerSheet : undefined, signal: controller.signal,
-      });
-      const chosenBack: PrintBack = back === "custom" ? backFile!.image : back;
+      const { createDeckPDF, cardsPerSheet } = await import("./deckPrintPdf");
+      const images = await prepare(controller.signal, firstSheet ? cardsPerSheet : undefined);
       const bytes = await createDeckPDF({
         cards: images.cards, title, back: chosenBack, firstSheet, backFit,
         backOffsetX: Number(offsetX), backOffsetY: Number(offsetY),
@@ -109,6 +123,7 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
     active.current?.abort();
     setStatus("");
     setError("");
+    setManual(false);
   }
 
   function exportJson() {
@@ -149,7 +164,10 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
     <dialog className="deck-print-dialog" ref={dialog} aria-labelledby={heading} onClose={close}>
       <h3 id={heading}>Export print PDF</h3>
       <p>US Letter · Up to 9 cards edge to edge · 63 × 88 mm · Actual Size</p>
-      <form onSubmit={(event) => { event.preventDefault(); void print(); }}>
+      {manual && printer && chosenBack && chosenBack !== "none"
+        ? <ManualDeckPrint printer={printer} title={title} back={chosenBack} backFit={backFit}
+          offsetX={Number(offsetX)} offsetY={Number(offsetY)} prepare={prepare} onClose={() => setManual(false)} />
+        : <form onSubmit={(event) => { event.preventDefault(); void print(); }}>
         <fieldset disabled={busy} className="deck-print-settings">
           <legend>Print options</legend>
           <label>Card back
@@ -195,11 +213,14 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
           <button type="submit" disabled={busy || checkingBack || (back === "custom" && !backFile)}>
             {busy ? "Building PDF…" : "Download PDF"}
           </button>
+          {printer && <button type="button" className="secondary-button"
+            disabled={busy || !chosenBack || chosenBack === "none" || checkingBack}
+            onClick={() => { setStatus(""); setError(""); setManual(true); }}>Direct print with manual flip</button>}
           <button type="button" className="secondary-button" onClick={() => dialog.current?.close()}>
             {busy ? "Cancel export" : "Close"}
           </button>
         </footer>
-      </form>
+      </form>}
     </dialog>
   </>;
 }

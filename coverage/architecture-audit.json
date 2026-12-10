@@ -18224,60 +18224,60 @@
           "classification": "display_metadata",
           "file": "server/deck_library_routes.py",
           "flow_id": "card-identity-flow:99214ef36b4eea96c303",
-          "line": 18,
+          "line": 19,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 18,
+          "source_line": 19,
           "symbol": "editor_card_summary"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_library_routes.py",
           "flow_id": "card-identity-flow:01435da8c6d16427a537",
-          "line": 60,
+          "line": 62,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 60,
+          "source_line": 62,
           "symbol": "register_deck_library_routes.card_reference"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_library_routes.py",
           "flow_id": "card-identity-flow:078fc1a7320e77851cce",
-          "line": 121,
+          "line": 123,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 121,
+          "source_line": 123,
           "symbol": "register_deck_library_routes.deck_editor_printings"
         },
         {
           "classification": "display_metadata",
           "file": "server/deck_library_routes.py",
           "flow_id": "card-identity-flow:f80cd8bc04d324a7cadc",
-          "line": 127,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "oracle_id",
-          "source_kind": "attribute",
-          "source_line": 127,
-          "symbol": "register_deck_library_routes.deck_editor_printings"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "server/deck_library_routes.py",
-          "flow_id": "card-identity-flow:137676712fbf79c5df48",
           "line": 129,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
           "source_line": 129,
+          "symbol": "register_deck_library_routes.deck_editor_printings"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "server/deck_library_routes.py",
+          "flow_id": "card-identity-flow:137676712fbf79c5df48",
+          "line": 131,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "oracle_id",
+          "source_kind": "attribute",
+          "source_line": 131,
           "symbol": "register_deck_library_routes.deck_editor_printings"
         },
         {
@@ -21176,7 +21176,7 @@
           "module": "quorune.compiler.activated_mana_nodes"
         }
       ],
-      "internal_edges": 30817,
+      "internal_edges": 30819,
       "modules": [
         {
           "fan_in": 16,
@@ -40385,7 +40385,7 @@
         },
         {
           "fan_in": 2,
-          "fan_out": 7,
+          "fan_out": 8,
           "module": "server.deck_library_routes"
         },
         {
@@ -40489,6 +40489,11 @@
           "module": "server.local_prepared_loop"
         },
         {
+          "fan_in": 1,
+          "fan_out": 1,
+          "module": "server.local_print_routes"
+        },
+        {
           "fan_in": 2,
           "fan_out": 1,
           "module": "server.managed_restart"
@@ -40579,7 +40584,7 @@
           "module": "server.replay_playlists"
         },
         {
-          "fan_in": 40,
+          "fan_in": 41,
           "fan_out": 1,
           "module": "server.request_auth"
         },
@@ -40753,7 +40758,7 @@
       ]
     },
     "production": {
-      "file_count": 4126,
+      "file_count": 4128,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -41086,7 +41091,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 651121,
+      "logical_lines": 651461,
       "methods": {
         "dunder": 1587,
         "private": 1482,
@@ -46079,6 +46084,13 @@
           "physical_lines": 259
         },
         {
+          "file": "web/src/DeckExport.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 213,
+          "physical_lines": 226
+        },
+        {
           "file": "quorune/replacement/counted_entry_counters.py",
           "functions_and_methods": 18,
           "language": "python",
@@ -46499,6 +46511,13 @@
           "physical_lines": 237
         },
         {
+          "file": "server/local_print_routes.py",
+          "functions_and_methods": 15,
+          "language": "python",
+          "logical_lines": 199,
+          "physical_lines": 235
+        },
+        {
           "file": "web/src/LayeredCardEditor.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -46567,13 +46586,6 @@
           "language": "python",
           "logical_lines": 195,
           "physical_lines": 248
-        },
-        {
-          "file": "web/src/DeckExport.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 195,
-          "physical_lines": 205
         },
         {
           "file": "quorune/copied_token_aura_entry.py",
@@ -49061,6 +49073,13 @@
           "physical_lines": 142
         },
         {
+          "file": "web/src/deckPrintPdf.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 139,
+          "physical_lines": 148
+        },
+        {
           "file": "quorune/compiler/gift_card_spells.py",
           "functions_and_methods": 2,
           "language": "python",
@@ -49290,13 +49309,6 @@
           "language": "web",
           "logical_lines": 136,
           "physical_lines": 147
-        },
-        {
-          "file": "web/src/deckPrintPdf.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 136,
-          "physical_lines": 145
         },
         {
           "file": "quorune/compiler/event_optional_draw_results.py",
@@ -50671,6 +50683,13 @@
           "physical_lines": 140
         },
         {
+          "file": "server/deck_library_routes.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 118,
+          "physical_lines": 135
+        },
+        {
           "file": "server/spectator_share_routes.py",
           "functions_and_methods": 10,
           "language": "python",
@@ -50853,13 +50872,6 @@
           "physical_lines": 146
         },
         {
-          "file": "server/deck_library_routes.py",
-          "functions_and_methods": 9,
-          "language": "python",
-          "logical_lines": 116,
-          "physical_lines": 133
-        },
-        {
           "file": "web/src/DeckPrimer.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -50928,6 +50940,13 @@
           "language": "python",
           "logical_lines": 115,
           "physical_lines": 136
+        },
+        {
+          "file": "web/src/DeckManualPrint.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 115,
+          "physical_lines": 123
         },
         {
           "file": "quorune/compiler/fixed_source_effect_sequences.py",
@@ -64846,6 +64865,13 @@
           "physical_lines": 35
         },
         {
+          "file": "web/src/deck-export.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 33,
+          "physical_lines": 34
+        },
+        {
           "file": "quorune/basic_type_setting_model.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -65656,13 +65682,6 @@
           "language": "web",
           "logical_lines": 30,
           "physical_lines": 37
-        },
-        {
-          "file": "web/src/deck-export.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 30,
-          "physical_lines": 30
         },
         {
           "file": "quorune/attached_prevention_model.py",
@@ -70398,8 +70417,8 @@
           "physical_lines": 1618
         }
       ],
-      "physical_lines": 742259,
-      "python_file_count": 3902,
+      "physical_lines": 742647,
+      "python_file_count": 3903,
       "review_thresholds": {
         "function_logical_lines_review": 150,
         "module_logical_lines_review": 1500
@@ -70416,8 +70435,8 @@
           "web/src"
         ]
       },
-      "top_level_functions": 21405,
-      "web_file_count": 224
+      "top_level_functions": 21420,
+      "web_file_count": 225
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -126507,7 +126526,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "046fddf56337bee1126445373c6686613c08d096f6df078b3ae643b87e3d1653",
+      "fingerprint": "bef827bd2e3c73b26e38b5773939d6a1d4995d7456cb2586f8c40bca4143f64c",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -127366,7 +127385,7 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 24433,
+      "conventional_ast_cases": 24439,
       "discovered_total": 27742,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
@@ -127376,8 +127395,8 @@
         "replay_named": 1544,
         "server_named": 180
       },
-      "reconciles": true,
-      "test_files": 2211
+      "reconciles": false,
+      "test_files": 2212
     }
   }
 }

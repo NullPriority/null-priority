@@ -117,6 +117,12 @@ pages. The forward `/events` cursor remains available to existing readers.
 Match lifecycle responses can include the host-configured turn clock readout
 for the committed turn.
 
+On a configured Windows host, the local print endpoints require a matching
+loopback host and port. Writes use the existing authenticated request and
+CSRF checks plus a same-origin request. An approved print session accepts
+one PDF side at a time and requires test-sheet confirmation before later
+sides. Submitted PDF files are temporary and stay on the local computer.
+
 Admitted spectators receive current public projections and event pages.
 Additional hidden zones still require consent from the owning seat.
 

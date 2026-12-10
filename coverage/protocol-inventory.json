@@ -897,6 +897,60 @@
     },
     {
       "method": "GET",
+      "operation_id": "local_print_status_api_v1_local_print_get",
+      "path": "/api/v1/local-print",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Local Print Status"
+    },
+    {
+      "method": "POST",
+      "operation_id": "authorize_local_print_api_v1_local_print_authorize_post",
+      "path": "/api/v1/local-print/authorize",
+      "request_schema": "#/components/schemas/ConfirmPrinter",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Authorize Local Print"
+    },
+    {
+      "method": "POST",
+      "operation_id": "confirm_test_sheet_api_v1_local_print_continue_post",
+      "path": "/api/v1/local-print/continue",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Confirm Test Sheet"
+    },
+    {
+      "method": "POST",
+      "operation_id": "end_local_print_api_v1_local_print_end_post",
+      "path": "/api/v1/local-print/end",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "End Local Print"
+    },
+    {
+      "method": "POST",
+      "operation_id": "print_side_api_v1_local_print_side_post",
+      "path": "/api/v1/local-print/side",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Print Side"
+    },
+    {
+      "method": "GET",
       "operation_id": "me_api_v1_me_get",
       "path": "/api/v1/me",
       "request_schema": null,
@@ -3192,7 +3246,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "a03bc4b4909ea16c5bfa26347dd2e4267951a5ee0c3109a4fc1e39121623c5a4",
+  "source_fingerprint": "fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f77580d",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

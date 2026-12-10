@@ -28,3 +28,7 @@
 .deck-print-check input { width: auto; }
 .deck-print-offsets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .deck-print-dialog footer { display: flex; flex-wrap: wrap; gap: .55rem; }
+
+.deck-print-session { display: grid; gap: .55rem; }
+.deck-print-session h4, .deck-print-session p { margin: 0; }
+.deck-print-session button { justify-self: start; }

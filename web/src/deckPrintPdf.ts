@@ -18,6 +18,7 @@ export type PrintBack = "none" | "proxying" | "null-priority" | PrintImage;
 export type PrintOptions = {
   title: string; cards: PrintCard[]; back: PrintBack;
   firstSheet?: boolean; backFit?: "stretch" | "cover"; backOffsetX?: number; backOffsetY?: number;
+  side?: "front" | "back"; sheetNumber?: number; totalSheets?: number;
 };
 type Slot = { x: number; y: number; width: number; height: number };
 
@@ -77,7 +78,7 @@ export async function createDeckPDF(
   pdf.setCreator("Null Priority");
   const preferences = pdf.catalog.getOrCreateViewerPreferences();
   preferences.setPrintScaling(PrintScaling.None);
-  preferences.setDuplex(options.back === "none" ? Duplex.Simplex : Duplex.DuplexFlipLongEdge);
+  preferences.setDuplex(Duplex.Simplex);
   const text = await pdf.embedFont(StandardFonts.Helvetica);
   const textBold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const assets = new Map<string, PDFImage>();
@@ -88,32 +89,34 @@ export async function createDeckPDF(
     return image;
   }
 
-  const customBack = typeof options.back === "object" ? await embed(options.back) : undefined;
-  const totalSheets = Math.ceil(cards.length / cardsPerSheet);
+  const customBack = options.side !== "front" && typeof options.back === "object" ? await embed(options.back) : undefined;
+  const totalSheets = options.totalSheets ?? Math.ceil(cards.length / cardsPerSheet);
   let done = 0;
   for (let start = 0; start < cards.length; start += cardsPerSheet) {
     const sheet = cards.slice(start, start + cardsPerSheet);
-    const number = start / cardsPerSheet + 1;
-    const front = pdf.addPage(PageSizes.Letter);
-    front.drawText(`Sheet ${number}/${totalSheets}  FRONT  |  63 x 88 mm  |  Actual size`,
-      { x: 21, y: 35, rotate: degrees(90), font: text, size: 7, color: rgb(.34, .36, .37) });
-    for (const [index, card] of sheet.entries()) {
-      let image = assets.get(card.imageKey);
-      if (!image) {
-        try {
-          image = await embed(await readImage(card.imageKey));
-        } catch (cause) {
-          const detail = cause instanceof Error ? cause.message : "The image was unavailable.";
-          throw new Error(`Couldn’t add ${card.name} to the PDF. ${detail}`);
+    const number = start / cardsPerSheet + (options.sheetNumber ?? 1);
+    if (options.side !== "back") {
+      const front = pdf.addPage(PageSizes.Letter);
+      front.drawText(`Sheet ${number}/${totalSheets}  FRONT  |  63 x 88 mm  |  Actual size`,
+        { x: 21, y: 35, rotate: degrees(90), font: text, size: 7, color: rgb(.34, .36, .37) });
+      for (const [index, card] of sheet.entries()) {
+        let image = assets.get(card.imageKey);
+        if (!image) {
+          try {
+            image = await embed(await readImage(card.imageKey));
+          } catch (cause) {
+            const detail = cause instanceof Error ? cause.message : "The image was unavailable.";
+            throw new Error(`Couldn’t add ${card.name} to the PDF. ${detail}`);
+          }
+          assets.set(card.imageKey, image);
         }
-        assets.set(card.imageKey, image);
+        const slot = printSlot(index);
+        drawImage(front, image, slot);
+        onProgress?.(++done, cards.length);
       }
-      const slot = printSlot(index);
-      drawImage(front, image, slot);
-      onProgress?.(++done, cards.length);
+      marks(front, sheet.length);
     }
-    marks(front, sheet.length);
-    if (options.back === "none") continue;
+    if (options.side === "front" || options.back === "none") continue;
 
     const reverse = pdf.addPage(PageSizes.Letter);
     reverse.drawText(`Sheet ${number}/${totalSheets}  BACK  |  Flip on long edge`,

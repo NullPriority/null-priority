@@ -265,6 +265,29 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
 test("@browser-lifecycle publishes creator notes and downloads an exact public revision", async ({ page: owner, browser, baseURL }) => {
   const viewerContext = await browser.newContext({ baseURL });
   const viewer = await viewerContext.newPage();
+  const submitted: number[] = [];
+  let continued = false;
+  await viewer.route("**/api/v1/local-print", (route) => route.fulfill({ json: { printer: "Fixture ET-8550" } }));
+  await viewer.route("**/api/v1/local-print/authorize", async (route) => {
+    expect(route.request().postDataJSON().sheets).toBe(12);
+    expect(submitted).toEqual([]);
+    await route.fulfill({ json: { token: "fixture-local-print-permission", printer: "Fixture ET-8550" } });
+  });
+  await viewer.route("**/api/v1/local-print/side", async (route) => {
+    const { ["x-print-token"]: token, ["x-print-page"]: page } = route.request().headers();
+    expect(token).toBe("fixture-local-print-permission");
+    const pdf = await PDFDocument.load(route.request().postDataBuffer()!);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.catalog.getViewerPreferences()?.getDuplex()).toBe(Duplex.Simplex);
+    submitted.push(Number(page));
+    await route.fulfill({ json: { next_page: Number(page) + 1, submitted: Number(page) } });
+  });
+  await viewer.route("**/api/v1/local-print/continue", async (route) => {
+    expect(submitted).toEqual([1, 2]);
+    continued = true;
+    await route.fulfill({ json: { next_page: 3 } });
+  });
+
   try {
     for (const page of [owner, viewer]) {
       await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
@@ -352,8 +375,23 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     expect(downloadedPdf.suggestedFilename()).toMatch(/-first-sheet\.pdf$/);
     expect(pdf.getPages().map((page) => page.getSize())).toEqual([{ width: 612, height: 792 }, { width: 612, height: 792 }]);
     expect(pdf.catalog.getViewerPreferences()?.getPrintScaling()).toBe(PrintScaling.None);
-    expect(pdf.catalog.getViewerPreferences()?.getDuplex()).toBe(Duplex.DuplexFlipLongEdge);
+    expect(pdf.catalog.getViewerPreferences()?.getDuplex()).toBe(Duplex.Simplex);
     expect(fullSizes.size).toBe(2);
+    await print.getByRole("button", { name: "Direct print with manual flip", exact: true }).click();
+    await print.getByRole("button", { name: "Allow direct printing for this deck" }).click();
+    await expect(print.getByRole("button", { name: "Print test front", exact: true })).toBeVisible();
+    expect(submitted).toEqual([]);
+    await print.getByRole("button", { name: "Print test front", exact: true }).click();
+    await print.getByRole("button", { name: "Print test back", exact: true }).click();
+    await expect(print.getByRole("button", { name: "Test sheet is aligned", exact: true })).toBeVisible();
+    await expect(print.getByRole("button", { name: "Print sheet 2 front", exact: true })).toHaveCount(0);
+    expect(submitted).toEqual([1, 2]);
+    await print.getByRole("button", { name: "Test sheet is aligned", exact: true }).click();
+    await print.getByRole("button", { name: "Print sheet 2 front", exact: true }).click();
+    await expect(print.getByRole("button", { name: "Print sheet 2 back", exact: true })).toBeVisible();
+    expect(continued).toBe(true);
+    expect(submitted).toEqual([1, 2, 3]);
+    await print.getByRole("button", { name: "End print session", exact: true }).click();
     await print.getByRole("button", { name: "Close", exact: true }).click();
 
     await detail.getByRole("button", { name: "Follow", exact: true }).click();

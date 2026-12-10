@@ -257,6 +257,16 @@ Two-sided exports pair each front sheet with
 its mirrored back for a long-edge flip. Use **First sheet only** to test
 alignment and **Adjust back alignment** to correct a measured offset.
 In your PDF viewer, verify Actual Size and the printer's paper settings.
+The PDF requests single-sided printing so you can feed the back manually.
+
+On a Windows host with a local print profile, open the app through
+localhost to use **Direct print with manual flip**. Allow the app to print
+this deck, then submit the test front and back individually. Wait for ink
+to dry, flip on the long edge, and reload the same sheet with its unprinted
+side up and the same short edge first. Confirm the alignment to unlock the
+remaining sheets. The app requests US Letter, Actual Size, color and
+single-sided jobs. Epson media type, quality, and color management use the
+Windows printing preferences for that queue.
 The **Tokens** section keeps listed token printings for reference outside the
 playable deck. Deck checks exclude those entries.
 Choose **Remove saved deck** in the editor and confirm to remove the list from

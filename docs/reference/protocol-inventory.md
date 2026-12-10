@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "25bffad8c7a559d12e8a20c836b0185278b5e620514901401fd7641a08be9df4"
+verified: "87064156a17d55c979011cb9317bad7666095dc4419a0489028318861498131f"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `a03bc4b4909ea16c5bfa26347dd2e4267951a5ee0c3109a4fc1e39121623c5a4`
+Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f77580d`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `234`
+- HTTP operations: `239`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -111,6 +111,11 @@ Source fingerprint: `a03bc4b4909ea16c5bfa26347dd2e4267951a5ee0c3109a4fc1e3912162
 | `POST` | `/api/v1/games/{game_id}/turn-clock` | `change_turn_clock_api_v1_games__game_id__turn_clock_post` |
 | `POST` | `/api/v1/guests` | `create_guest_api_v1_guests_post` |
 | `GET` | `/api/v1/health` | `health_api_v1_health_get` |
+| `GET` | `/api/v1/local-print` | `local_print_status_api_v1_local_print_get` |
+| `POST` | `/api/v1/local-print/authorize` | `authorize_local_print_api_v1_local_print_authorize_post` |
+| `POST` | `/api/v1/local-print/continue` | `confirm_test_sheet_api_v1_local_print_continue_post` |
+| `POST` | `/api/v1/local-print/end` | `end_local_print_api_v1_local_print_end_post` |
+| `POST` | `/api/v1/local-print/side` | `print_side_api_v1_local_print_side_post` |
 | `GET` | `/api/v1/me` | `me_api_v1_me_get` |
 | `GET` | `/api/v1/me/decision-bookmarks` | `my_decision_bookmarks_api_v1_me_decision_bookmarks_get` |
 | `POST` | `/api/v1/me/deck-editor/check` | `check_list_api_v1_me_deck_editor_check_post` |

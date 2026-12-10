@@ -33,7 +33,7 @@ test("duplex export keeps a partial sheet paired and only embeds repeated art on
   assert.equal(loads, 1);
   assert.equal(full.getPageCount(), 4);
   assert.equal(full.catalog.getViewerPreferences()?.getPrintScaling(), PrintScaling.None);
-  assert.equal(full.catalog.getViewerPreferences()?.getDuplex(), Duplex.DuplexFlipLongEdge);
+  assert.equal(full.catalog.getViewerPreferences()?.getDuplex(), Duplex.Simplex);
   const testSheet = await PDFDocument.load(await createDeckPDF({ ...options, firstSheet: true }, read));
   assert.equal(testSheet.getPageCount(), 2);
   const simplex = await PDFDocument.load(await createDeckPDF({ ...options, back: "none" }, read));
