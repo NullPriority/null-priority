@@ -94,9 +94,17 @@ class SemanticSnapshotInputsTests(unittest.TestCase):
             save_record_semantics(registry, reuse_unchanged=True)
             self.assertEqual(1, OversizedProof.attempts)
             self.assertEqual(saved, registry.path.read_bytes())
-            ability.provenance["changed"] = True
+            previous_digest = registry.record_snapshot_digest
+            registry.path.write_bytes(b"!" + saved[1:])
+            self.assertIsNone(save_record_semantics(registry, reuse_unchanged=True))
+            self.assertEqual(saved, registry.path.read_bytes())
+            self.assertEqual(previous_digest, registry.record_snapshot_digest)
+            self.assertEqual(2, OversizedProof.attempts)
             save_record_semantics(registry, reuse_unchanged=True)
             self.assertEqual(2, OversizedProof.attempts)
+            ability.provenance["changed"] = True
+            save_record_semantics(registry, reuse_unchanged=True)
+            self.assertEqual(3, OversizedProof.attempts)
             self.assertNotEqual(saved, registry.path.read_bytes())
 
     def test_native_decision_context_copy_preserves_wire_data_and_falls_back_for_custom_shapes(self):

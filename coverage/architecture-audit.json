@@ -16652,216 +16652,216 @@
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:fe95c28f282a14c555e3",
-          "line": 645,
+          "line": 655,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 645,
+          "source_line": 655,
           "symbol": "SemanticRegistry.__init__"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:5e01cae8874291ff13e2",
-          "line": 648,
+          "line": 658,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 648,
+          "source_line": 658,
           "symbol": "SemanticRegistry.__init__"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:bc9e2ae5224d66bf0cac",
-          "line": 716,
+          "line": 726,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 716,
+          "source_line": 726,
           "symbol": "SemanticRegistry._load_document"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:f40948ed659f368719dd",
-          "line": 739,
+          "line": 749,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 739,
+          "source_line": 749,
           "symbol": "SemanticRegistry._load_document"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:144cc382611b7a77fdcb",
-          "line": 780,
+          "line": 790,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 780,
+          "source_line": 790,
           "symbol": "SemanticRegistry.load_packs"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:a1180defcea3ed1848f5",
-          "line": 825,
+          "line": 830,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 825,
+          "source_line": 830,
           "symbol": "SemanticRegistry.save"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:ecb9286fcba33c3177f5",
-          "line": 861,
+          "line": 866,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 861,
+          "source_line": 866,
           "symbol": "SemanticRegistry.put"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:0f4505cd64325c9add79",
-          "line": 903,
+          "line": 908,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 903,
+          "source_line": 908,
           "symbol": "SemanticRegistry.indexed_program_identity"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:330c51f229eb78259563",
-          "line": 964,
+          "line": 969,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 964,
+          "source_line": 969,
           "symbol": "SemanticRegistry.is_runtime_handler_compatibility_program"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:21140208dbec3910a67a",
-          "line": 1006,
+          "line": 1011,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1006,
+          "source_line": 1011,
           "symbol": "SemanticRegistry.retain_empty_card_program"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:dffbe4ab11572d9fdffc",
-          "line": 1009,
+          "line": 1014,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1009,
+          "source_line": 1014,
           "symbol": "SemanticRegistry.retain_empty_card_program"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:75063f76fef8c43d82cb",
-          "line": 1028,
+          "line": 1033,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1028,
+          "source_line": 1033,
           "symbol": "SemanticRegistry.install_prepared_oracle_programs"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:d6e72fa73ca2da97a4a3",
-          "line": 1030,
+          "line": 1035,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1030,
+          "source_line": 1035,
           "symbol": "SemanticRegistry.install_prepared_oracle_programs"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:62952410b01e269ce3a6",
-          "line": 1039,
+          "line": 1044,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1039,
+          "source_line": 1044,
           "symbol": "SemanticRegistry.install_prepared_oracle_programs"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:627caffa755f7b3da815",
-          "line": 1046,
+          "line": 1051,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1046,
+          "source_line": 1051,
           "symbol": "SemanticRegistry.install_prepared_oracle_programs"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:825648f35e35910ebb4f",
-          "line": 1047,
+          "line": 1052,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1047,
+          "source_line": 1052,
           "symbol": "SemanticRegistry.install_prepared_oracle_programs"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:1fafb3056cec7d215dc2",
-          "line": 1096,
+          "line": 1101,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1096,
+          "source_line": 1101,
           "symbol": "SemanticRegistry.card_program_fingerprints"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/semantics.py",
           "flow_id": "card-identity-flow:0668eaa062fb25de81b4",
-          "line": 1106,
+          "line": 1111,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1106,
+          "source_line": 1111,
           "symbol": "SemanticRegistry.card_program_fingerprints_for_keys"
         },
         {
@@ -41086,7 +41086,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 650612,
+      "logical_lines": 650615,
       "methods": {
         "dunder": 1587,
         "private": 1482,
@@ -41683,6 +41683,13 @@
           "physical_lines": 1156
         },
         {
+          "file": "quorune/semantics.py",
+          "functions_and_methods": 43,
+          "language": "python",
+          "logical_lines": 1057,
+          "physical_lines": 1167
+        },
+        {
           "file": "quorune/continuous_effect_model.py",
           "functions_and_methods": 27,
           "language": "python",
@@ -41695,13 +41702,6 @@
           "language": "python",
           "logical_lines": 1056,
           "physical_lines": 1120
-        },
-        {
-          "file": "quorune/semantics.py",
-          "functions_and_methods": 42,
-          "language": "python",
-          "logical_lines": 1054,
-          "physical_lines": 1162
         },
         {
           "file": "quorune/semantic_runtime/cast_costs.py",
@@ -70370,7 +70370,7 @@
           "physical_lines": 1618
         }
       ],
-      "physical_lines": 741718,
+      "physical_lines": 741723,
       "python_file_count": 3902,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -70388,7 +70388,7 @@
           "web/src"
         ]
       },
-      "top_level_functions": 21403,
+      "top_level_functions": 21404,
       "web_file_count": 220
     },
     "runtime_oracle_text_access": {
@@ -126479,7 +126479,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "187e640ceea00fba7c7e3891b62986464846d38833504604fa2e60756aadb179",
+      "fingerprint": "b37b96b3026d7798c4ae8a1c7ead39f889980f1eefeabd90c5ebc3159b2e2634",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

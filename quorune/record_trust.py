@@ -22,7 +22,12 @@ from .semantic_runtime import (
     runtime_component_inventory,
     runtime_component_registry_fingerprint,
 )
-from .semantics import SemanticRegistry, _record_snapshot_inputs, canonical_registry_program_bytes
+from .semantics import (
+    SemanticRegistry,
+    _read_matching_record_snapshot,
+    _record_snapshot_inputs,
+    canonical_registry_program_bytes,
+)
 from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound, observed_stack_targets
 from .stack_resolution import trusted_generic_empty_resolution, physical_stack_record
 from .stack_resolution_inputs import StackResolutionInputs, capture_stack_resolutions
@@ -60,13 +65,8 @@ def save_record_semantics(registry: SemanticRegistry, *, reuse_unchanged: bool) 
         if prior is not None and type(prior[0]) is bytes and _record_snapshot_inputs(
             sorted(registry._programs.items()), registry.card_programs(),
         ) == prior[0]:
-            try:
-                current = registry.path.read_bytes()
-            except OSError:
-                pass
-            else:
-                if hashlib.sha256(current).digest() == prior[1]:
-                    return None
+            if _read_matching_record_snapshot(registry.path, prior[1]) is not None:
+                return None
     return save(return_payload=not reuse_unchanged, reuse_unchanged=reuse_unchanged)
 
 

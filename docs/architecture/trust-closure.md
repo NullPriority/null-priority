@@ -211,6 +211,15 @@ handler schema/event drift, untrusted closure, or a fingerprint mismatch fail
 closed. The global inventories are metadata aggregations; family registries
 remain the execution owners.
 
+To trace a clause that parses but cannot bind, open [the CardProgram trust
+tests](../../tests/test_card_program_trust.py) and find
+`test_intrinsic_classification_retains_descriptor_admission_blockers`. A
+compiled temporary keyword removal keeps its exact Oracle IR while a
+missing capability blocks strict admission. The
+[runtime requirements owner](../../quorune/card_programs/runtime_requirements.py)
+derives that capability independently of the declaration. For a stale
+binding on a compiled program, see `test_runtime_binding_fails_closed_on_stale_closure`.
+
 A component whose historical registration inventories several typed variants
 requires the dependencies of its validated represented variant. The inventory
 still retains every variant; an unknown payload or unregistered variant fails

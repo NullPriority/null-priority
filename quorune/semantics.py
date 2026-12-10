@@ -578,6 +578,16 @@ def _record_snapshot_inputs(
     return _marshal_snapshot_key(rows)
 
 
+def _read_matching_record_snapshot(path: Path, expected_digest: bytes) -> bytes | None:
+    """Read a snapshot only when its bytes match the retained save digest."""
+    try:
+        current = path.read_bytes()
+    except OSError:
+        return None
+    # A failed record transaction may have restored an older file.
+    return current if hashlib.sha256(current).digest() == expected_digest else None
+
+
 def _ordered_snapshot_rows(programs, card_programs, layouts):
     ability_layout, card_layout, face_layout = layouts
 
@@ -808,14 +818,9 @@ class SemanticRegistry:
             if inputs is None:
                 inputs = _marshal_snapshot_key(rows)
         if inputs is not None and prior is not None and inputs == prior[0]:
-            try:
-                existing = self.path.read_bytes()
-            except OSError:
-                pass
-            else:
-                # A failed record transaction may have restored an older file.
-                if hashlib.sha256(existing).digest() == prior[1]:
-                    return json.loads(existing) if return_payload else None
+            existing = _read_matching_record_snapshot(self.path, prior[1])
+            if existing is not None:
+                return json.loads(existing) if return_payload else None
         payload = {
             "schema_version": SEMANTIC_SCHEMA_VERSION,
             "card_program_schema_version": 2,
