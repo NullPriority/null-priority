@@ -2,9 +2,6 @@ import { useEffect, useState } from "react";
 import { api, gameOpenBlockLabel, type PlayerProfile, type PublicGame } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
 import { PrivateProfileCommunity } from "./ProfileCommunity";
-import { GameResponseTimes } from "./GameResponseTimes";
-import { GamePerformancePanel } from "./GamePerformance";
-import { DecisionBookmarkHistory } from "./DecisionBookmarks";
 import { useSpectatorRequests } from "./SpectatorAdmission";
 import { nativeDisplayRule } from "./nativeBrowserRules";
 
@@ -196,9 +193,6 @@ export function PlayerProfileView({ onGame }: { onGame: OnGame }) {
       <LifetimeResults results={profile.lifetime} checking={checking} onCheckMore={loadProfile} />
       {profile.activity && <ProfileActivityView activity={profile.activity} checking={checking} onCheckMore={loadProfile} />}
       <PrivateProfileCommunity />
-      <DecisionBookmarkHistory key={profile.guest.guest_id} />
-      <GameResponseTimes key={"response-times-" + profile.guest.guest_id} />
-      <GamePerformancePanel key={"game-performance-" + profile.guest.guest_id} />
       <section aria-labelledby="profile-recent-title">
         <h3 id="profile-recent-title">Recent games</h3>
         {!accessReady && !problem && profile.games.length > 0 && <p role="status">Checking game availability…</p>}

@@ -135,8 +135,8 @@ export function DeckWorkspaceOverview({ entries, details, check, checking = fals
         </ul>
       </details>}
     </> : checking ? <p role="status">Checking Commander legality and rules coverage…</p>
-      : checkProblem ? <p role="alert">{checkProblem} Use Check deck to retry.</p>
-      : <p>Run Check deck to see Commander legality and Null Priority readiness.</p>}
+      : checkProblem ? <p role="alert">{checkProblem} Run the deck checks again to retry.</p>
+      : <p>Check legality and card coverage to see whether this deck is ready to play.</p>}
     </>}
   </aside>;
 }

@@ -274,3 +274,14 @@ export function saveTablePreferences(value: TablePreferences): void {
   window.localStorage.setItem(TABLE_PREFERENCES_KEY, JSON.stringify(value));
   window.localStorage.removeItem(LEGACY_TABLE_PREFERENCES_KEY);
 }
+
+export function withoutPriorityStops(preferences: TablePreferences): TablePreferences {
+  return {
+    ...preferences,
+    priorityStops: [],
+    seatPriorityStops: {},
+    holdNewStack: false,
+    holdCounterableSpells: false,
+    holdGraveyard: false,
+  };
+}

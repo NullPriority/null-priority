@@ -177,6 +177,27 @@
       "summary": "Draft Thumbnail"
     },
     {
+      "method": "GET",
+      "operation_id": "games_api_v1_admin_game_performance_get",
+      "path": "/api/v1/admin/game-performance",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Games"
+    },
+    {
+      "method": "GET",
+      "operation_id": "breakdown_api_v1_admin_game_performance__game_id__get",
+      "path": "/api/v1/admin/game-performance/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Breakdown"
+    },
+    {
       "method": "PUT",
       "operation_id": "edit_grant_api_v1_admin_grants_put",
       "path": "/api/v1/admin/grants",
@@ -1222,6 +1243,17 @@
     },
     {
       "method": "POST",
+      "operation_id": "discard_card_drafts_api_v1_me_decks__deck_id__artwork_candidates_discard_drafts_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/discard-drafts",
+      "request_schema": "#/components/schemas/RevisionCheck",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Discard Card Drafts"
+    },
+    {
+      "method": "POST",
       "operation_id": "feedback_candidate_api_v1_me_decks__deck_id__artwork_candidates_feedback_post",
       "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/feedback",
       "request_schema": "#/components/schemas/FeedbackRequest",
@@ -1747,27 +1779,6 @@
         "422"
       ],
       "summary": "Staged Review Proposal"
-    },
-    {
-      "method": "GET",
-      "operation_id": "games_api_v1_me_game_performance_get",
-      "path": "/api/v1/me/game-performance",
-      "request_schema": null,
-      "response_statuses": [
-        "200"
-      ],
-      "summary": "Games"
-    },
-    {
-      "method": "GET",
-      "operation_id": "breakdown_api_v1_me_game_performance__game_id__get",
-      "path": "/api/v1/me/game-performance/{game_id}",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Breakdown"
     },
     {
       "method": "GET",
@@ -3170,7 +3181,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b93739934eff",
+  "source_fingerprint": "813c3bb226081400c7acb1ae8e8739da9637da3c9529209a9c55b547451e16c2",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

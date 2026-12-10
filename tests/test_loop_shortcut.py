@@ -70,6 +70,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             "self-cast-restriction-cards.json", "empty-permanent-cards.json",
             "opponent-life-gain-to-loss-cards.json", "ability-source-counter-cards.json",
             "soulbond-cards.json", "untargeted-untap-cards.json", "attacking-token-result-cards.json",
+            "mixed-counter-recipient-replacement-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -119,12 +120,14 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(result.ok, result.summary)
         return game, shortcut, feeder, ballista
 
-    def demonstrated_deferred_damage_loop(self, *, target_life=160, queue_damage=False, holds=None):
+    def demonstrated_deferred_damage_loop(self, *, target_life=160, queue_damage=False, holds=None, two_counters=False):
         game = self.session(330921025)
         self.add(game.engine, "Mikaeus, the Unhallowed")
         outlet = self.add(game.engine, "Viscera Seer")
         ballista = self.add(game.engine, "Walking Ballista")
-        ballista.counters["+1/+1"] = 1
+        if two_counters:
+            self.add(game.engine, "Lae'zel, Vlaakith's Champion")
+        ballista.counters["+1/+1"] = 2 if two_counters else 1
         self.prepare(game)
         if holds:
             from dataclasses import replace
@@ -144,19 +147,20 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
 
         for _ in range(3):
             below = len(game.state.stack)
-            ping, = (row for row in _actions(game, "A") if row.get("source") == ballista.ref
-                     and (row.get("cost_summary") or {}).get("remove_source_counter"))
-            group = ping["target_schema"]["groups"][0]["id"]
-            result = game.act("pilot:A", {"action_id": ping["id"], "choices": {"targets": {group: ["B"]}}},
-                              priority_window_holds=holds)
-            self.assertTrue(result.ok, result.summary)
+            for _ in range(2 if two_counters else 1):
+                ping, = (row for row in _actions(game, "A") if row.get("source") == ballista.ref
+                         and (row.get("cost_summary") or {}).get("remove_source_counter"))
+                group = ping["target_schema"]["groups"][0]["id"]
+                result = game.act("pilot:A", {"action_id": ping["id"], "choices": {"targets": {group: ["B"]}}},
+                                  priority_window_holds=holds)
+                self.assertTrue(result.ok, result.summary)
             if not queue_damage:
                 pass_until(below)
             sacrifice, = (row for row in _actions(game, "A") if row.get("source") == outlet.ref)
             result = game.act("pilot:A", {"action_id": sacrifice["id"], "choices": {"cost_cards": [ballista.ref]}},
                               priority_window_holds=holds)
             self.assertTrue(result.ok, result.summary)
-            pass_until(below + 1 + int(queue_damage))
+            pass_until(below + 1 + int(queue_damage) + int(two_counters))
         return game, ballista, outlet
 
     def test_stacked_discovery_does_not_block_pause_or_publish_a_stale_offer(self):

@@ -8,6 +8,7 @@ never accepted from a client, imported into a game, or used to grant consent.
 
 from copy import deepcopy
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .permissions import CapabilityManager
@@ -18,6 +19,68 @@ if TYPE_CHECKING:
     from .loop_shortcut import _Proposal
     from .model import GameState
     from .session import CommanderSession
+
+
+def catalog_checkpoint_identity(database):
+    """Check catalog inputs shared by independent worker connections."""
+    def stamp(path):
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return None
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    path = database.path
+    return stamp(path), stamp(Path(f"{path}-wal")), stamp(Path(f"{path}-journal"))
+
+
+def install_forecast_state(session, state, commands, decisions, plans):
+    state = state.transaction_snapshot()
+    session.engine.state = state
+    session.engine.permissions = CapabilityManager(state)
+    session.projector.state = state
+    session.commands.extend(commands)
+    session.decisions.extend(decisions)
+    session.plans = deepcopy(plans)
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedRepeatWitness:
+    """An exact rehearsal of a public repeat retained during loop recognition."""
+
+    anchor: str
+    registry: str
+    catalog: tuple
+    reference: CommanderSession
+    command_length: int
+    decision_length: int
+    initial_plans: dict[str, Any]
+
+    @classmethod
+    def capture(cls, session, anchor, catalog, reference):
+        if catalog != catalog_checkpoint_identity(session.card_db):
+            return None
+        return cls(anchor, semantics_fingerprint(reference.engine.semantics), catalog, reference,
+                   len(session.commands), len(session.decisions), deepcopy(session.plans))
+
+    def matches(self, session):
+        return (
+            self.reference.record_status == session.record_status
+            and self.reference.pause_reason == session.pause_reason
+            and self.command_length == len(session.commands)
+            and self.decision_length == len(session.decisions)
+            and self.initial_plans == session.plans
+            and self.anchor == authoritative_state_hash(session.state)
+            and self.registry == semantics_fingerprint(session.engine.semantics)
+            and self.catalog == catalog_checkpoint_identity(session.card_db)
+        )
+
+    def install(self, session):
+        reference = self.reference
+        install_forecast_state(
+            session, reference.state, deepcopy(reference.commands[self.command_length:]),
+            deepcopy(reference.decisions[self.decision_length:]), reference.plans,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,15 +185,9 @@ class NativeLoopForecast:
 
         # Installation never trusts a forecast for another hold. The stored
         # native command chain is already validated when preparing the result.
-        state = self.state.transaction_snapshot()
-        if authoritative_state_hash(state) != self.final_hash:
+        if authoritative_state_hash(self.state) != self.final_hash:
             return False
-        session.engine.state = state
-        session.engine.permissions = CapabilityManager(state)
-        session.projector.state = state
-        session.commands.extend(deepcopy(self.commands))
-        session.decisions.extend(deepcopy(self.decisions))
-        session.plans = deepcopy(self.plans)
+        install_forecast_state(session, self.state, deepcopy(self.commands), deepcopy(self.decisions), self.plans)
         session.record_status = self.record_status
         session.pause_reason = deepcopy(self.pause_reason)
         proposal.completed_repeats = self.count

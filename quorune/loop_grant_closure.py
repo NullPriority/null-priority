@@ -28,13 +28,17 @@ class LoopUndyingGrant:
     trigger_key: str
 
 
-def _validate_stationary_effect(host: Any, effect: Any, moving: str) -> None:
+def _validate_stationary_effect(host: Any, effect: Any, moving: str, *, fixed_statistics: bool = False) -> None:
     if (not isinstance(effect, ContinuousEffect)
             or effect.duration is not ContinuousEffectDuration.ZONE_OBJECT
             or not effect.locked_objects or effect.source_id == moving
             or any(identity.object_id == moving for identity in effect.locked_objects)):
         raise ValueError("A durable characteristic effect could change with the loop incarnation.")
     if effect.layer is Layer.TYPE and all(operation.op in {"add_types", "remove_types"} for operation in effect.operations):
+        return
+    if fixed_statistics and effect.layer is Layer.POWER_TOUGHNESS and all(
+        operation.op == "set_power_toughness" for operation in effect.operations
+    ):
         return
     if effect.layer is Layer.ABILITY:
         for operation in effect.operations:
@@ -75,7 +79,9 @@ def _validate_other_program(program: Any, *, source: Any, moving: str) -> None:
         raise ValueError("A potential characteristic program is outside the proved loop domain.")
 
 
-def certify_loop_undying_grant(host: Any, ballista: Any) -> LoopUndyingGrant:
+def certify_loop_undying_grant(
+    host: Any, ballista: Any, *, counters: int = 1, fixed_statistics: bool = False,
+) -> LoopUndyingGrant:
     """Check that the physical source survives its cost and retains one native Undying grant.
 
     This proof is valid only within a segment that keeps providers, attachments,
@@ -86,7 +92,7 @@ def certify_loop_undying_grant(host: Any, ballista: Any) -> LoopUndyingGrant:
     state = host.state
     if (not ballista.is_card_object or ballista.is_commander or ballista.owner != ballista.controller
             or ballista.face_down or ballista.phased_out or ballista.attached_to or ballista.attachments
-            or ballista.annotations or ballista.temporary_keywords or ballista.counters != {"+1/+1": 1}):
+            or ballista.annotations or ballista.temporary_keywords or ballista.counters != {"+1/+1": counters}):
         raise ValueError("The moving loop source has an unsupported physical or characteristic state.")
     record = host.card_record(ballista)
     if record is None or record.layout != "normal" or record.faces or any(
@@ -94,7 +100,7 @@ def certify_loop_undying_grant(host: Any, ballista: Any) -> LoopUndyingGrant:
     ):
         raise ValueError("The printed damage source is outside the proved loop domain.")
     for effect in state.continuous_effects or ():
-        _validate_stationary_effect(host, effect, ballista.object_id)
+        _validate_stationary_effect(host, effect, ballista.object_id, fixed_statistics=fixed_statistics)
 
     grant: LoopUndyingGrant | None = None
     seen: set[tuple[str, str]] = set()

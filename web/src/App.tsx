@@ -79,7 +79,7 @@ import {
   tablePreferenceStyle,
   type OpponentView,
   type RightRailPanel,
-  type TablePreferences,
+  type TablePreferences, withoutPriorityStops,
 } from "./tablePreferences";
 import { useTableDockClearance } from "./useTableDockClearance";
 import { ReplayClipPanel } from "./ReplayClipPanel";
@@ -1427,7 +1427,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       </div>}
       {!isSpectator && <div className="table-dock-toolbar">
       {!isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation}
-        preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
+        preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop} onClearStops={() => setTablePreferences(withoutPriorityStops)}
         onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
       <ZonePiles localDock seat={ownSeat} player={boardPlayer(ownSeat, ownPlayer)} view={view} hidden={false} selection={publicSelection}
         highlightedTargets={choiceRef ? [...stackTargets, choiceRef] : stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })}

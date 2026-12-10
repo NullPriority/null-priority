@@ -89,7 +89,26 @@ def _quiet_move(prepared: PreparedZoneChange, destination: str) -> bool:
     )
 
 
-def certify_loop_zone_cycle(host: Any, ballista: Any, grant: LoopUndyingGrant) -> LoopZoneCycle:
+def _fixed_counter_increase(effect) -> bool:
+    # The replacement registry has already authenticated these continuous
+    # providers. Own-recipient additions depend only on the fixed controller,
+    # placing player, recipient type, and a positive amount.
+    wire = effect.to_dict()
+    conditions = wire["conditions"]
+    return (
+        effect.event_kind == "counter.place" and effect.optional is False
+        and set(conditions) == {"placing_player", "target_controller", "counter_recipient_types_v1", "amount"}
+        and conditions["placing_player"] == conditions["target_controller"]
+        and set(conditions["placing_player"]) == {"eq"}
+        and conditions["amount"] == {"gte": 1}
+        and conditions["counter_recipient_types_v1"] == {"contains_any": ["creature", "planeswalker", "player"]}
+        and wire["operations"] == [{"op": "add", "field": "amount", "amount": 1}]
+    )
+
+
+def certify_loop_zone_cycle(
+    host: Any, ballista: Any, grant: LoopUndyingGrant, *, return_counters: int = 1,
+) -> LoopZoneCycle:
     """Preflight the exact sacrificed incarnation and its owner's one-counter return.
 
     The grant and fixed-source domain are caller-owned. Trigger choices,
@@ -97,6 +116,7 @@ def certify_loop_zone_cycle(host: Any, ballista: Any, grant: LoopUndyingGrant) -
     remain separate obligations of the compact executor.
     """
     irrelevant = _possible_irrelevant_zone_effects(host, ballista)
+    has_fixed_counter_increase = return_counters > 1
     stopped = replace(ballista, counters={})
     kind = ZoneTransitionKind.SACRIFICE
     if (ballista.unearthed or sacrifice_transition_is_prohibited(host.state, stopped, kind)
@@ -107,7 +127,8 @@ def certify_loop_zone_cycle(host: Any, ballista: Any, grant: LoopUndyingGrant) -
     departure_host = CharacteristicReadHost(host, departure_state)
     departure = prepare_zone_change_replacement(departure_host, stopped, "graveyard", transition_kind=kind)
     if (not _quiet_move(departure, "graveyard") or departure.journal or departure.counter_events
-            or any(effect not in irrelevant for effect in departure.effects)):
+            or any(effect not in irrelevant and not (has_fixed_counter_increase and _fixed_counter_increase(effect))
+                   for effect in departure.effects)):
         raise ValueError("The sacrifice has a different destination or an unsupported replacement.")
 
     returning_host, returning = _graveyard_view(host, stopped)
@@ -148,16 +169,21 @@ def certify_loop_zone_cycle(host: Any, ballista: Any, grant: LoopUndyingGrant) -
             returning_host, returning, "battlefield", destination_controller=old,
             entry_characteristics=characteristics, effect_entry_counters=move.effect_entry_counters,
         )
+    additions = {effect.effect_id for effect in arrival.effects
+                 if has_fixed_counter_increase and _fixed_counter_increase(effect)}
     if (not _quiet_move(arrival, "battlefield") or arrival.resolved_destination_controller != old
-            or len(arrival.counter_events) != 1 or len(arrival.journal) != 1
+            or len(arrival.counter_events) != 1 or len(arrival.journal) != return_counters
             or expected_effect not in arrival.effects
-            or any(effect != expected_effect and effect not in irrelevant for effect in arrival.effects)
-            or arrival.journal[0].effect_id != expected_effect.effect_id):
+            or any(effect != expected_effect and effect not in irrelevant and effect.effect_id not in additions
+                   for effect in arrival.effects)
+            or arrival.journal[0].effect_id != expected_effect.effect_id
+            or any(selection.effect_id not in additions or tuple(selection.path) != (0,)
+                   for selection in arrival.journal[1:])):
         raise ValueError("The return would require an unsupported entry replacement or consequence.")
     counter = arrival.counter_events[0]
     if (counter.kind != "counter.place" or counter.affected_object is None
             or counter.affected_object.object_id != ballista.object_id
-            or counter.payload.get("counter_name") != "+1/+1" or counter.payload.get("amount") != 1
+            or counter.payload.get("counter_name") != "+1/+1" or counter.payload.get("amount") != return_counters
             or counter.payload.get("placing_player") != old):
         raise ValueError("The Undying return has a different counter event.")
     return LoopZoneCycle(departure, arrival)

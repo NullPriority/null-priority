@@ -1393,6 +1393,11 @@ def _register_candidate_routes(
         store.remove(owned.key, candidate, draft_only=draft_only)
         return _private({"ok": True})
 
+    @router.post("/candidates/discard-drafts", dependencies=write)
+    def discard_card_drafts(body: RevisionCheck, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        return _private({"discarded": store.discard_card_drafts(owned.key)})
+
     @router.get("/candidates/{candidate}/image")
     def candidate_image(candidate: _ID, include_recipe: bool = False, preview: bool = False,
                         preview_width: Literal["488", "976"] = "976",

@@ -12,15 +12,19 @@ type Page = { events: Event[]; next_before: number | null };
 type Node = { label: string; ms: number; cpu?: number; children: Map<string, Node> };
 type GraphMode = "measured" | "sampled";
 type Block = { node: Node; path: string[]; depth: number; start: number; width: number };
-const endpoint = "/api/v1/me/game-performance";
+const endpoint = "/api/v1/admin/game-performance";
 const eventNames: Record<string, string> = {
   command: "Command", observe: "View update", poll: "Scheduled work",
   loop_shortcut: "Loop analysis", loop_discovery: "Background loop certification",
-  execute_loop_shortcut: "Loop execution",
+  loop_preparation: "Loop preparation", execute_loop_shortcut: "Loop execution",
 };
 const statusNames: Record<string, string> = { active: "In progress", complete: "Complete", paused: "Paused", aborted: "Ended" };
 const millis = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function duration(ms: number) {
+  return ms >= 1000 ? millis.format(ms / 1000) + " s" : millis.format(ms) + " ms";
+}
 
 function add(parent: Node, labels: string[], ms: number): Node {
   for (const label of labels) {
@@ -100,7 +104,8 @@ function Flamegraph({ events }: { events: Event[] }) {
   const search = query.trim().toLowerCase();
   if (!blocks.length) return <p>No measurable server work in this selection.</p>;
 
-  return <div className="game-flamegraph">
+  return <section className="game-flamegraph" aria-labelledby="game-flamegraph-heading">
+    <h3 id="game-flamegraph-heading">Flamegraph</h3>
     <div className="game-performance-tools">
       <label>Breakdown<select value={mode} onChange={event => {
         setMode(event.target.value === "sampled" ? "sampled" : "measured"); setFocus([]);
@@ -113,7 +118,7 @@ function Flamegraph({ events }: { events: Event[] }) {
       <button type="button" className="secondary-button" disabled={!activePath.length} onClick={() => setFocus([])}>Reset zoom</button>
     </div>
     <p className="game-performance-path" aria-live="polite">
-      {activePath.length ? activePath.join(" › ") : "All selected work"} · {millis.format(focused.ms)} ms elapsed
+      {activePath.length ? activePath.join(" › ") : "All selected work"} · {duration(focused.ms)} elapsed
       {focused.cpu !== undefined && <> · {millis.format(focused.cpu)} ms running on its thread
         · {millis.format(Math.max(0, focused.ms - focused.cpu))} ms off-thread or waiting</>}
     </p>
@@ -129,13 +134,16 @@ function Flamegraph({ events }: { events: Event[] }) {
           onClick={() => setFocus(path)}>{text}</button>;
       })}
     </div>
-    <p>Width shows elapsed time. Select a block to zoom. Time outside the current thread includes I/O, locks,
-      scheduler delays and work on other threads. Sampled stacks estimate where Python spent each phase.
-      Time inside native calls remains part of its measured phase.</p>
-  </div>;
+    <details className="game-performance-help">
+      <summary>Reading the flamegraph</summary>
+      <p>Width shows elapsed time. Select a block to zoom. Time outside the current thread includes I/O, locks,
+        scheduler delays and work on other threads. Sampled stacks estimate where Python spent each phase.
+        Time inside native calls remains part of its measured phase.</p>
+    </details>
+  </section>;
 }
 
-export function GamePerformancePanel() {
+export default function GamePerformancePanel() {
   const [matches, setMatches] = useState<Match[]>();
   const [unavailable, setUnavailable] = useState(false);
   const [game, setGame] = useState("");
@@ -155,7 +163,7 @@ export function GamePerformancePanel() {
       setGame(current => current || (result.games.find(row => row.recorded > 0) ?? result.games[0])?.id || "");
     }).catch(error => {
       if (controller.signal.aborted) return;
-      if (error instanceof ApiError && error.status === 403) setUnavailable(true);
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) setUnavailable(true);
       else setProblem("Couldn’t load game performance profiles.");
     });
     return () => controller.abort();
@@ -169,7 +177,7 @@ export function GamePerformancePanel() {
       if (!controller.signal.aborted) setPage(result);
     }).catch(error => {
       if (controller.signal.aborted) return;
-      if (error instanceof ApiError && error.status === 403) setUnavailable(true);
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) setUnavailable(true);
       else setProblem("Couldn’t load performance for this game.");
     });
     return () => controller.abort();
@@ -180,6 +188,12 @@ export function GamePerformancePanel() {
     (!kind || event.kind === kind) && (turn === undefined || event.turn === turn)), [page, kind, turn]);
   const current = useMemo(() => selected === undefined ? visible : visible.filter(event => event.id === selected),
     [visible, selected]);
+  const totals = current.reduce((total, event) => ({
+    work: total.work + event.wall_ms, queue: total.queue + event.queue_ms,
+  }), { work: 0, queue: 0 });
+  const slowest = visible.reduce<Event | undefined>((largest, event) => (
+    !largest || event.wall_ms + event.queue_ms > largest.wall_ms + largest.queue_ms ? event : largest
+  ), undefined);
 
   function go(next: number | null) {
     setBefore(next);
@@ -189,11 +203,12 @@ export function GamePerformancePanel() {
     setProblem("");
   }
 
-  if (unavailable || (!matches && !problem)) return null;
   return <section className="game-performance" aria-labelledby="game-performance-heading">
-    <h3 id="game-performance-heading">Game performance</h3>
+    <h2 id="game-performance-heading">Game performance</h2>
+    {unavailable ? <p role="status">You don’t have access to game performance.</p> : <>
     {problem && <p role="alert">{problem}</p>}
-    {matches?.length ? <div className="game-performance-tools">
+    {!matches && !problem && <p role="status">Loading game performance…</p>}
+    {matches?.length ? <div className="game-performance-tools game-performance-filters">
       <label>Game<select value={game} onChange={event => { go(null); setGame(event.target.value); setKind(""); }}>
         {matches.map(row => <option key={row.id} value={row.id}>
           {date.format(new Date(row.created_at))} · {statusNames[row.status] ?? "Saved"} · {row.recorded} captured
@@ -210,17 +225,27 @@ export function GamePerformancePanel() {
         {turns.map(value => <option key={value} value={value}>{value === 0 ? "Opening hands" : "Turn " + value}</option>)}
       </select></label>}
       <button type="button" className="secondary-button" onClick={() => { go(null); setReload(value => value + 1); }}>Refresh</button>
-    </div> : <p>Game profiles appear after server work is captured.</p>}
+    </div> : matches && <p>Game profiles appear after server work is captured.</p>}
     {game && !page && !problem && <p role="status">Loading captured activity…</p>}
     {page?.events.length === 0 && <p>This game has no captured performance data.</p>}
     {!!page?.events.length && <>
-      <label>Flamegraph selection<select value={selected === undefined ? "" : String(selected)}
-        onChange={event => setSelected(event.target.value ? Number(event.target.value) : undefined)}>
-        <option value="">All {visible.length} actions shown</option>
-        {visible.map(event => <option key={event.id} value={event.id}>
-          Turn {event.turn} · {eventNames[event.kind] ?? event.kind} · {millis.format(event.wall_ms + event.queue_ms)} ms
-        </option>)}
-      </select></label>
+      <div className="game-performance-selection">
+        <label>Flamegraph selection<select value={selected === undefined ? "" : String(selected)}
+          onChange={event => setSelected(event.target.value ? Number(event.target.value) : undefined)}>
+          <option value="">All captured activity ({visible.length})</option>
+          {visible.map(event => <option key={event.id} value={event.id}>
+            Turn {event.turn} · {eventNames[event.kind] ?? event.kind} · {duration(event.wall_ms + event.queue_ms)}
+          </option>)}
+        </select></label>
+        {slowest && <button type="button" className="secondary-button" onClick={() => setSelected(slowest.id)}>
+          Select slowest capture
+        </button>}
+      </div>
+      <dl className="game-performance-totals">
+        <div><dt>Captures selected</dt><dd>{current.length}</dd></div>
+        <div><dt>Server work</dt><dd>{duration(totals.work)}</dd></div>
+        <div><dt>Queue wait</dt><dd>{duration(totals.queue)}</dd></div>
+      </dl>
       <Flamegraph key={game + "/" + (before ?? "latest") + "/" + kind + "/" + (turn ?? "all") + "/" + (selected ?? "all") + "/" + reload} events={current} />
       <details>
         <summary>Recorded activity</summary>
@@ -243,6 +268,7 @@ export function GamePerformancePanel() {
         {page.next_before !== null && <button type="button" className="secondary-button"
           onClick={() => go(page.next_before)}>Earlier activity</button>}
       </div>
+    </>}
     </>}
   </section>;
 }

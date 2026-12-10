@@ -51,7 +51,7 @@ from .loop_token_spell_copy import (
     token_spell_copy_pass_bounds, token_spell_copy_retarget_open, token_spell_copy_specimen, verify_token_spell_copy,
 )
 from .loop_token_outcome import TOKEN_CYCLE_EVENTS, TokenCycleOutcome, token_cycle_outcome
-from .loop_priority_witness import certification_holds, witnessed_step_scope
+from .loop_priority_witness import certification_holds, legacy_priority_witness, replay_priority_witness
 from .loop_transcript import collect_transcript, matching_suffix_sizes
 from .loop_trigger_order import (
     PublicTriggerBatchOrder, TriggerIdentity, ordered_trigger_boundary, pending_trigger_target_boundary, public_trigger_catalog,
@@ -69,7 +69,7 @@ from .shortcut_priority import (
 )
 
 if TYPE_CHECKING:
-    from .loop_native_forecast import NativeLoopForecast
+    from .loop_native_forecast import NativeLoopForecast, ObservedRepeatWitness
     from .model import Event, GameState
     from .session import CommanderSession
     from .turn_priority_model import PriorityWindowHolds
@@ -200,6 +200,7 @@ class _ObservedStep:
     batch_order: PublicTriggerBatchOrder | None = None
     turn_clock: tuple[int, str, str] | None = None
     automatic: bool = False
+    automatic_passes_after: tuple[str, ...] = ()
 
     def matches_clock(self, state: GameState, initial_turn: int) -> bool:
         actual = (state.turn_sequence - initial_turn, state.phase, state.step)
@@ -429,6 +430,7 @@ class _DeferredDamageCycle:
     steps: tuple[_ObservedStep, ...]
     target: str
     outcome: DeferredDamage | None = None
+    prepared_witness: ObservedRepeatWitness | None = field(default=None, compare=False, repr=False)
 
     def key(self) -> tuple[Any, ...]:
         return self.turn, "deferred-damage", self.proposer, self.target, self.steps
@@ -801,13 +803,19 @@ def _observed_priority_cycle(session: CommanderSession) -> tuple[_ObservedStep, 
 
     def read(part, end_event, ending_decision_id):
         steps, signatures = [], []
+        previous = None
         for entry in collect_transcript(
             part, responses, opportunities, first_turn=state.turn_sequence,
             end_event=end_event, ending_decision_id=ending_decision_id,
         ):
             if entry.response is None:
                 signatures.append((entry.clock, entry.actor, "pass"))
+                if (steps and steps[-1].action_id == "pass" and previous is not None
+                        and entry.priority_epoch is not None and entry.priority_epoch == previous.priority_epoch
+                        and entry.clock == previous.clock):
+                    steps[-1] = replace(steps[-1], automatic_passes_after=(*steps[-1].automatic_passes_after, entry.actor))
                 continue
+            previous = entry
             step = _observed_step(entry.response, seat, catalog)
             if step is None:
                 return (), []
@@ -1355,6 +1363,7 @@ def _replay_observed_priority_cycle(
     known_top_turn: KnownTopTurn | None = None,
     batch_pass_rounds: bool = False,
     batch_announcements: bool = True,
+    approved_interval: bool = False,
     turn_advance: int = 0,
     _outer_boundary: _RollbackBoundary | None = None,
 ) -> _ObservedReplay | None:
@@ -1473,16 +1482,10 @@ def _replay_observed_priority_cycle(
                         or session.state.players[draw_outcome.target].life
                         != before.players[draw_outcome.target].life - draw_outcome.damage):
                     return changed()
-            scope = (
-                _observed_pass_round(session.state, steps, index, continue_repeat=continue_repeat)
-                if accelerate_passes else None
+            scope = legacy_priority_witness(
+                state, steps, index, accelerate=accelerate_passes, continuing=continue_repeat,
+                leading_triggers=leading_trigger_passes, mana_followups=narrow_mana_followups,
             )
-            if accelerate_passes and leading_trigger_passes and step.action_id == "pass":
-                scope = _observed_trigger_pass_round(session.state, steps, index)
-            if accelerate_passes and leading_trigger_passes and step.kind == "semantic.choice":
-                scope = _observed_untap_trigger_round(session.state, steps, index)
-            if accelerate_passes and narrow_mana_followups and step.offer.get("mana_ability"):
-                scope = _observed_mana_followup(session.state, steps, index)
             opportunities = len(session.state.action_opportunities)
             # Until a library result needs to be preserved, the repeat owns
             # every write and can roll back the entire sequence. Afterward
@@ -1510,8 +1513,10 @@ def _replay_observed_priority_cycle(
                 if accelerate_passes:
                     scope = _observed_ordered_trigger_round(session.state, steps, index, choices["triggers"])
             before_passes = tuple(session.state.priority_passes)
-            if scope is None and batch_pass_rounds:
-                scope = witnessed_step_scope(session.state, steps, index, offer, batch_announcements)
+            scope, implicit_count = replay_priority_witness(
+                scope, state, steps, index, offer, batch_pass_rounds, batch_announcements,
+                approved_interval and repeat_owns_rollback,
+            )
             if isinstance(scope, ObservedPriorityScope) and scope.graveyard_spell and "cost_option" not in choices:
                 options = offer.get("cost_options")
                 if (isinstance(options, (list, tuple)) and len(options) == 1
@@ -1549,14 +1554,14 @@ def _replay_observed_priority_cycle(
                 if isinstance(scope, WitnessedPassRound):
                     expected = scope.order[len(before_passes) + 1:]
                 elif isinstance(scope, WitnessedAnnouncementPass):
-                    expected = scope.order
+                    expected = scope.order if type(scope) is WitnessedAnnouncementPass else ()
                 else:
                     expected = () if scope.recast_card is not None or scope.mana_followup else scope.pass_order
                     if scope.leading_trigger_pass:
                         expected = expected[1:]
                 if recorded != expected:
                     return changed()
-                index += len(recorded)
+                index += len(recorded) - implicit_count
                 narrowed_boundary = (index == len(steps) and isinstance(scope, ObservedPriorityScope)
                                      and scope.next_ability is not None)
             if (mill_outcome is not None or choice_anchor or target_choice_anchor or token_spell_copy is not None
@@ -1935,7 +1940,16 @@ def _certify_observed_cycle(
                 certified = replace(cycle, outcome=recast)
         return certified is not None
 
+    from .loop_observed_record import prepare_first_priority_witness
+
     with pinned_engine_program_reads(reference.engine), deck_component_binding_snapshot():
+        if isinstance(cycle, _DeferredDamageCycle) and sum(
+            step.offer.get("action") == "activate" for step in cycle.steps
+        ) >= 3:
+            witness = prepare_first_priority_witness(session, _detached_session(session), cycle.steps, verify)
+            if witness is not None and isinstance(certified, _DeferredDamageCycle) and certified.outcome.queued_amount > 1:
+                return replace(certified, prepared_witness=witness)
+            certified = None
         if _replay_observed_priority_cycle(
             reference, cycle.steps, certification_holds(), consented=frozenset(reference.state.active_seats()), verify=verify,
             allow_candidate_growth=True,
@@ -2096,6 +2110,8 @@ class _Proposal:
     repeat_count: int | None = None
     responses: dict[str, int] = field(default_factory=dict)
     wants_hold: set[str] = field(default_factory=set)
+    interval_requested: bool = False
+    interval_voters: set[str] = field(default_factory=set)
     hold_steps: dict[str, str] = field(default_factory=dict)
     reached_step: str | None = None
     stage: str = "offer"
@@ -2164,7 +2180,8 @@ class _Proposal:
             "segments": [{"target": part.target, "repeats": part.repeats} for part in self.segments],
             "steps": [{"source": source, "description": description, **({"window": window} if window else {})}
                       for source, description, window in self.display_steps],
-            "hold_steps": dict(self.hold_steps),
+            "hold_steps": dict(self.hold_steps), "interval_consent": self.interval_requested,
+            "boundary_holds": [seat for seat in self.opponents if seat in self.wants_hold and seat not in self.hold_steps],
             "stage": self.stage, "held": list(self.held),
             "completed_repeats": self.completed_repeats, "reason": self.reason,
         }
@@ -2275,7 +2292,7 @@ class LoopShortcut:
     @staticmethod
     def _display_steps(state: GameState, pattern: _Pattern | _ObservedCycle) -> tuple[tuple[str, str, str | None], ...]:
         if isinstance(pattern, _DeferredDamageCycle):
-            return deferred_damage_steps(pattern.steps)
+            return deferred_damage_steps(pattern.steps, queued=bool(pattern.outcome and pattern.outcome.queued_amount))
         if isinstance(pattern, _KnownTopTurnCycle):
             return known_top_turn_steps(pattern.outcome, pattern.steps, _KNOWN_TURN_PHASE_WINDOWS)
         if isinstance(pattern, _TokenSpellCopyCycle):
@@ -2650,30 +2667,12 @@ class LoopShortcut:
                 f"pilot:{actor}", {"action_id": action_id, "choices": choices}, priority_window_holds=preserve,
             ).ok
 
+        from .loop_consent import walk_bound_priority_window
+
         pattern = proposal.pattern
-        if isinstance(pattern, _LinkedSpellCycle):
-            reached = False
-
-            def stop_at_spell_window(actor: str, window: str) -> bool:
-                nonlocal reached
-                reached = at_window(actor, window)
-                return reached
-
-            replay_linked_spell_cycle(reference, pattern.plan, consented=frozenset(preserve), at_window=stop_at_spell_window)
-            return reached
-        if isinstance(pattern, _SacrificeTokenCycle):
-            witness = current_sacrifice_token_witness(reference, pattern.witness)
-            if witness is None:
-                return False
-            reached = False
-
-            def stop_at_token_window(actor: str, window: str) -> bool:
-                nonlocal reached
-                reached = at_window(actor, window)
-                return reached
-
-            replay_sacrifice_token_repeat(reference, witness, consented=frozenset(preserve), at_window=stop_at_token_window)
-            return reached
+        handled = walk_bound_priority_window(reference, pattern, preserve, at_window)
+        if handled is not None:
+            return handled
         if isinstance(pattern, (_CombatCycle, _MillCycle)):
             found = False
 
@@ -3015,7 +3014,9 @@ class LoopShortcut:
                 or not principal.startswith("pilot:") or principal[6:] not in session.state.active_seats()):
             raise ValueError("The loop shortcut is no longer available.")
         seat = principal[6:]
-        fields = set(data) - {"id"}
+        from .loop_consent import read_interval_ballot
+
+        fields, interval = read_interval_ballot(data)
         if fields == {"cancel"} and data["cancel"] is True and seat == proposal.pattern.proposer:
             self.reject()
             return None
@@ -3037,6 +3038,7 @@ class LoopShortcut:
                 if count > _MAX_PLAN_REPEATS:
                     raise ValueError("Choose a shorter elimination order.")
             proposal.repeat_count = count
+            proposal.interval_requested = interval
             proposal.stage = "consent"
         elif (fields in ({"pass_repeats"}, {"pass_repeats", "hold_after"}, {"pass_repeats", "hold_step"})
                 and seat in proposal.opponents
@@ -3069,8 +3071,9 @@ class LoopShortcut:
                     proposal.library_interventions[seat] = intervention, window
                     deferred = True
             if intervention is not None and hold and not deferred:
+                vote_holds = {} if interval and proposal.interval_requested else holds or {}
                 verified = self._verify_intervention(
-                    session, proposal, seat, count, intervention, holds or {}, window=selected_step,
+                    session, proposal, seat, count, intervention, vote_holds, window=selected_step,
                 )
                 if verified is None:
                     _LOG.info("Codex passed an unverified loop hold (seat=%s revision=%d repeats=%d).",
@@ -3082,6 +3085,8 @@ class LoopShortcut:
                 if isinstance(selected_step, str):
                     proposal.hold_steps[seat] = selected_step
             proposal.responses[seat] = count
+            if interval:
+                proposal.interval_voters.add(seat)
             if (count == 0 and selected_step is None) or set(proposal.responses) == set(proposal.opponents):
                 proposal.stage = "executing"
         else:
@@ -3117,138 +3122,11 @@ class LoopShortcut:
     @_capability_validation_snapshot()
     def execute_approved(
         self, session: CommanderSession, proposal: _Proposal, holds: Mapping[str, PriorityWindowHolds],
-        *, prepared: NativeLoopForecast | None = None,
+        *, prepared: NativeLoopForecast | None = None, compact_prepared=None,
     ) -> None:
-        if isinstance(proposal.pattern, _LinkedSpellCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_linked_spell_record import execute_with_compact_linked_spell_record
+        from .loop_consent import execute_loop_consent
 
-            if execute_with_compact_linked_spell_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _SacrificeTokenCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_sacrifice_token_record import execute_with_compact_sacrifice_record
-
-            if execute_with_compact_sacrifice_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _DeferredDamageCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_deferred_damage_record import execute_deferred_damage_record
-
-            if execute_deferred_damage_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _RechargeCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_recharge_record import execute_with_compact_recharge_record
-
-            if execute_with_compact_recharge_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, (_DrawCycle, _MillCycle, _KnownTopTurnCycle)) and proposal.library_interventions:
-            self._execute_deferred_library_holds(session, proposal, holds)
-            return
-        if isinstance(proposal.pattern, _KnownTopTurnCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_known_top_turn_record import execute_with_compact_known_top_turn
-
-            if execute_with_compact_known_top_turn(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _ManaCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_mana_record import execute_with_compact_mana_record
-
-            if execute_with_compact_mana_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _DrawCycle) and proposal.responses and (
-            min(proposal.responses.values()) - proposal.completed_repeats >= 3
-        ):
-            from .loop_draw_record import execute_with_compact_draw_record
-
-            if (execute_with_compact_draw_record(session, proposal, holds)
-                    and proposal.completed_repeats == min(proposal.responses.values())):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _LifeCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_life_record import execute_with_compact_life_record
-
-            if execute_with_compact_life_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if (isinstance(proposal.pattern, _MillCycle) and proposal.responses
-                and min(proposal.responses.values()) - proposal.completed_repeats >= 3):
-            from .loop_mill_record import execute_with_compact_mill_record
-
-            if (execute_with_compact_mill_record(session, proposal, holds)
-                    and proposal.completed_repeats == min(proposal.responses.values())):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _TokenSpellCopyCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_token_spell_copy_record import execute_with_compact_token_spell_copy_record
-
-            if execute_with_compact_token_spell_copy_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _ExtraTurnCopyCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_extra_turn_copy_record import execute_with_compact_extra_turn_copy_record
-
-            if execute_with_compact_extra_turn_copy_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _BounceCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
-            from .loop_bounce_recast_record import execute_with_compact_bounce_recast_record
-
-            if execute_with_compact_bounce_recast_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _CombatCycle) and proposal.responses and min(
-            proposal.responses.values(),
-        ) >= 3:
-            from .loop_combat_record import execute_with_compact_combat_record
-
-            if execute_with_compact_combat_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _CounterTokenCycle) and proposal.responses and min(
-            proposal.responses.values(),
-        ) >= _MIN_COMPILED_REPEATS:
-            from .loop_counter_token_record import execute_with_compact_counter_token_record
-
-            if execute_with_compact_counter_token_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _BlinkCycle) and proposal.responses and min(
-            proposal.responses.values(),
-        ) >= _MIN_COMPILED_REPEATS:
-            from .loop_blink_record import execute_with_compact_blink_record
-
-            if execute_with_compact_blink_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _RecastCycle) and proposal.responses and min(
-            proposal.responses.values(),
-        ) >= _MIN_COMPILED_REPEATS:
-            from .loop_recast_record import execute_with_compact_recast_record
-
-            if execute_with_compact_recast_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if isinstance(proposal.pattern, _TokenCycle) and proposal.responses and min(
-            proposal.responses.values(),
-        ) >= _MIN_COMPILED_REPEATS:
-            from .loop_token_record import execute_with_compact_token_record
-
-            if execute_with_compact_token_record(session, proposal, holds):
-                self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        if (isinstance(proposal.pattern, _Pattern) and prepared is None and proposal.responses
-                and set(proposal.responses) == set(proposal.opponents)
-                and min(proposal.responses.values()) >= _MIN_COMPILED_REPEATS):
-            from .loop_replay_command import execute_with_compiled_loop_record
-
-            if execute_with_compiled_loop_record(self, session, proposal, holds):
-                if proposal.hold_steps:
-                    self._complete_prefix(session, proposal, proposal.completed_repeats)
-                return
-        self.execute(session, proposal, holds, prepared=prepared)
+        execute_loop_consent(self, session, proposal, holds, prepared=prepared, compact_prepared=compact_prepared)
 
     def _execute_deferred_library_holds(
         self, session: CommanderSession, proposal: _Proposal, holds: Mapping[str, PriorityWindowHolds],
@@ -3492,6 +3370,7 @@ class LoopShortcut:
                 batch_pass_rounds=batch_passes, accelerate_passes=legacy_scopes, continue_repeat=continue_repeat,
                 before_hash=before_hash, leading_trigger_passes=leading_trigger_passes,
                 narrow_mana_followups=narrow_mana_followups,
+                approved_interval=proposal.interval_requested and proposal.interval_voters == set(proposal.opponents),
             ) or replay(before_hash=before_hash)
 
         initial = prior = None

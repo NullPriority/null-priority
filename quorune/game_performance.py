@@ -8,7 +8,7 @@ import sys
 from threading import Condition, Thread, get_ident
 from time import monotonic, perf_counter_ns, thread_time_ns, time_ns
 from types import CodeType, FrameType
-from typing import Callable, TypeVar
+from typing import Awaitable, Callable, TypeVar
 
 
 _T = TypeVar("_T")
@@ -174,6 +174,16 @@ class GameWorkTrace:
         phase = GameWorkPhase(phase_name)
         self.phases.append(phase)
         return self.sampler.run(phase, work, *args, **kwargs)
+
+    async def wait_for(self, phase_name: str, result: Awaitable[_T]) -> _T:
+        """Record waiting time while the worker reports its own CPU samples."""
+        phase = GameWorkPhase(phase_name)
+        self.phases.append(phase)
+        started = perf_counter_ns()
+        try:
+            return await result
+        finally:
+            phase.wall_ms = round((perf_counter_ns() - started) / 1_000_000, 3)
 
     def payload(self) -> dict:
         wall_ms = round((perf_counter_ns() - self.started_ns) / 1_000_000, 3)

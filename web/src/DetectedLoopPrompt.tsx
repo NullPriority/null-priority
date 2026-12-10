@@ -37,11 +37,15 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
   const requested = Number(count);
   const limit = loop.repeat_count;
   const agreed = limit === null ? null : Math.min(limit, ...Object.values(loop.responses));
-  const holdInput = holdAt ?? (limit === null ? "" : String(holdStep ? limit - 1 : limit));
+  const stopInNextRepeat = agreed !== null
+    && !loop.boundary_holds?.some((actor) => loop.responses[actor] === agreed)
+    && Object.keys(loop.hold_steps ?? {}).some((actor) => loop.responses[actor] === agreed);
+  const holdInput = holdAt ?? (limit === null ? "" : String(limit));
   const hold = Number(holdInput);
   const offered = requested > 0 && requested <= loop.max_repeats && Number.isSafeInteger(requested);
   const validHold = limit !== null && holdInput !== "" && Number.isSafeInteger(hold)
-    && (holdStep ? hold >= 0 && hold < limit : hold > 0 && hold <= limit);
+    && hold >= 1 && hold <= limit;
+  const intervalVote = loop.interval_consent ? { approve_interval: true as const } : {};
   const prioritySteps = loop.steps?.flatMap((step, index) => {
     if (!step.window) return [];
     const source = cards.get(step.source);
@@ -102,7 +106,8 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
     <div className="loop-ballot-controls">
     {error && <p role="alert">{error}</p>}
     {loop.stage === "executing" ? <p role="status">
-      {agreed === 0 ? "Returning to ordinary priority before the first repeat."
+      {stopInNextRepeat ? "Applying the approved sequence up to the requested window in repeat " + ((agreed ?? 0) + 1) + "..."
+        : agreed === 0 ? "Returning to ordinary priority before the first repeat."
         : `Applying ${agreed ?? 0} of ${limit ?? 0} selected repeats…`}
     </p>
       : loop.stage === "offer" && proposer ? <>
@@ -129,8 +134,8 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
         <div className="action-row">
           <button type="button" disabled={disabled || (finish ? targetOrder.length === 0 : !offered)}
             onClick={() => onResponse(finish
-              ? { id: loop.id, targets: targetOrder }
-              : { id: loop.id, repeat_count: requested })}>Offer loop</button>
+              ? { id: loop.id, targets: targetOrder, approve_interval: true }
+              : { id: loop.id, repeat_count: requested, approve_interval: true })}>Offer shortcut</button>
           <button type="button" className="secondary-button" disabled={disabled}
             onClick={() => onResponse({ id: loop.id, cancel: true })}>Play normally</button>
         </div>
@@ -141,18 +146,20 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
           onClick={() => onResponse({ id: loop.id, cancel: true })}>Cancel loop</button>
       </> : response !== undefined ? <p role="status">
         {votedStep ? `You requested a priority window in repeat ${response + 1}. ${votedStep.label}`
-          : response === 0 ? "You chose to respond before the first repeat."
-          : `You agreed to pass ${response} of ${limit} repeats.`} Waiting for the table.
+          : response === 0 ? "You chose to stop before the first repeat."
+          : loop.boundary_holds?.includes(seat) ? "You requested priority after " + response + " repeats."
+          : "You approved " + response + " of " + limit + " repeats."} Waiting for the table.
       </p>
       : limit !== null && <>
+        {loop.interval_consent && <p>Approve the shown actions up to your chosen stop. The shortcut stops at the first requested point or if the sequence changes. With unanimous interval approval, saved priority stops resume afterward.</p>}
         <div className="action-row">
           <button type="button" disabled={disabled}
-            onClick={() => onResponse({ id: loop.id, pass_repeats: limit })}>Pass through loop</button>
+            onClick={() => onResponse({ id: loop.id, pass_repeats: limit, ...intervalVote })}>Approve all {limit} repeats</button>
           <button type="button" className="secondary-button" disabled={disabled}
-            onClick={() => onResponse({ id: loop.id, pass_repeats: 0 })}>Respond now</button>
+            onClick={() => onResponse({ id: loop.id, pass_repeats: 0, ...intervalVote })}>Stop before the loop</button>
         </div>
-        <div className="loop-hold-fields"><label>Hold after repeat
-          <input type="number" min={holdStep ? 0 : 1} max={holdStep ? limit - 1 : limit} step={1}
+        <div className="loop-hold-fields"><label>{holdStep ? "Hold during repeat" : "Hold after repeat"}
+          <input type="number" min={1} max={limit} step={1}
             value={holdInput} disabled={disabled}
             onChange={(event) => setHoldAt(event.target.value)} />
         </label>
@@ -164,12 +171,12 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
           </select>
         </label>}</div>
         <div className="loop-confirm-row">
-        {validHold && (holdStep ? <p>Hold before the selected ability resolves in repeat {hold + 1}.</p>
-          : <p>Hold after {hold} of {limit} repeats.</p>)}
+        {validHold && (holdStep ? <p>Request priority at the selected window in repeat {hold}.</p>
+          : <p>Request ordinary priority after {hold} of {limit} repeats.</p>)}
         <button type="button" className="secondary-button" disabled={disabled || !validHold}
           onClick={() => { if (validHold) onResponse(holdStep
-            ? { id: loop.id, pass_repeats: hold, hold_step: holdStep }
-            : { id: loop.id, pass_repeats: hold, hold_after: true }); }}>Confirm hold</button>
+            ? { id: loop.id, pass_repeats: hold - 1, hold_step: holdStep, ...intervalVote }
+            : { id: loop.id, pass_repeats: hold, hold_after: true, ...intervalVote }); }}>Approve up to this hold</button>
         </div>
       </>}
     </div>

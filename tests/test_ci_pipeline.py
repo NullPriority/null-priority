@@ -859,6 +859,7 @@ runpy.run_path(path, run_name='__main__')
             "browser",
             "properties",
             "mutation-and-soak",
+            "loop-performance",
             "corpus",
             "security",
         }

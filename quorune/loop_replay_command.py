@@ -623,7 +623,7 @@ def submit_recorded_loop(engine: Any, command: Mapping[str, Any], principal: str
         from .loop_known_top_turn_record import submit_recorded_known_top_turn
 
         return submit_recorded_known_top_turn(engine, command, principal, holds)
-    if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") in {27, 28}:
+    if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") in {27, 28, 29, 30, 31}:
         from .loop_deferred_damage_record import submit_deferred_damage_record
 
         return submit_deferred_damage_record(engine, command, principal, holds)

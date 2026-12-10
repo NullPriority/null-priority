@@ -5160,23 +5160,32 @@ class ServerApplicationTests(unittest.TestCase):
                 for other, player in packet["state"]["players"].items():
                     self.assertEqual(other == seat, "hand" in player)
 
-    def test_performance_profiles_capture_real_commands_and_require_global_access(self):
+    def test_performance_profiles_capture_real_commands_and_require_administration(self):
         import time
 
         game_id, tokens, _ = self.create_ready_game(player_count=2)
         base = f"/api/v1/games/{game_id}"
-        endpoint = "/api/v1/me/game-performance"
+        endpoint = "/api/v1/admin/game-performance"
         first, other = (self.auth(token) for token in tokens)
         runtime = self.client.app.state.runtime
+        self.client.cookies.clear()
+        self.assertEqual(401, self.client.get(endpoint).status_code)
         self.assertEqual(403, self.client.get(endpoint, headers=first).status_code)
         guest = runtime.store.authenticate(tokens[0])["guest_id"]
         with runtime.store._connection(write=True) as db:
             db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
                        ("performance-reader", "Profile reader", '["match.performance"]'))
             db.execute("INSERT INTO access_grants (guest_id,role_id) VALUES (?, ?)", (guest, "performance-reader"))
+        self.assertEqual(403, self.client.get(endpoint, headers=first).status_code)
+        self.assertEqual(403, self.client.get(endpoint + "/" + game_id, headers=first).status_code)
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                       ("performance-admin", "Performance administrator", '["admin.manage_roles"]'))
+            db.execute("INSERT INTO access_grants (guest_id,role_id) VALUES (?, ?)", (guest, "performance-admin"))
         games = self.client.get(endpoint, headers=first)
         self.assertEqual(200, games.status_code, games.text)
         self.assertEqual("private, no-store", games.headers["Cache-Control"])
+        self.assertEqual(404, self.client.get("/api/v1/me/game-performance", headers=first).status_code)
         self.assertIn(game_id, [item["id"] for item in games.json()["games"]])
         self.assertEqual(403, self.client.get(endpoint + "/" + game_id, headers=other).status_code)
         self.assertEqual(404, self.client.get(endpoint + "/" + "1" * 32, headers=first).status_code)

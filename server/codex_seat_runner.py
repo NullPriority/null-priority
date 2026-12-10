@@ -685,8 +685,10 @@ def _shortcut_decision(shortcut: Mapping[str, Any], seat: str) -> _Decision | No
         if shortcut.get("kind") == "mill"
         else "Each repeat replaces the sacrificed creature and restores the mana. The targeted ability stays on the stack."
         if shortcut.get("kind") == "sacrifice_tokens"
-        else "Mikaeus returns Walking Ballista after Carrion Feeder sacrifices it. "
-             "Each repeat deals one damage to the named seat and adds one counter to Carrion Feeder."
+        else f"Each repeat queues {shortcut['deferred_abilities']} abilities and deals "
+             f"{shortcut['life_loss']} damage immediately. The queued abilities stay on the stack."
+        if shortcut.get("deferred_abilities")
+        else "Each repeat follows the listed actions and resolves the demonstrated effects."
     )
     fields = [{"name": count_field, "control": "number", "required": True,
                "minimum": minimum, "maximum": maximum}]
@@ -708,6 +710,7 @@ def _shortcut_decision(shortcut: Mapping[str, Any], seat: str) -> _Decision | No
             "proposer": shortcut["proposer"], "target": shortcut["target"],
             "repeats": maximum, "segments": shortcut.get("segments", []),
             "steps": shortcut.get("steps", []),
+            "approve_interval": shortcut.get("interval_consent", False),
             "instruction": "Offer a repeat count, or continue using normal actions." if stage == "offer"
                            else "Hold only if you plan to use a legal action at that repeat boundary. "
                                 "Send intervention_ref from your projected game and intervention_action_id if needed. "
@@ -746,6 +749,7 @@ async def _answer_shortcut(
         response["cancel"] = True
     elif action == "repeat":
         response["repeat_count"] = choices.get("repeat_count")
+        response["approve_interval"] = True
     elif action == "hold":
         response["pass_repeats"] = choices.get("pass_repeats")
         if choices.get("intervention_step") is not None:
@@ -754,6 +758,8 @@ async def _answer_shortcut(
             response["hold_after"] = True
     else:
         response["pass_repeats"] = decision.context["repeats"]
+    if action in {"hold", "pass"} and decision.context.get("approve_interval"):
+        response["approve_interval"] = True
     try:
         if action == "hold":
             await actor.loop_shortcut(principal, response, intervention=LoopIntervention(

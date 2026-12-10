@@ -233,6 +233,7 @@ export function ArtworkRailWorkbench({
   const [printingKey, setPrintingKey] = useState("");
   const printingOpener = useRef<HTMLButtonElement>(null);
   const [candidateRows, setCandidateRows] = useState(workspace.candidates);
+  const discardingAll = saving === "discard-all";
   const [checked, setChecked] = useState(false);
   const [problem, setProblem] = useState("");
   const rail = useRef<HTMLDivElement>(null);
@@ -384,6 +385,7 @@ export function ArtworkRailWorkbench({
   }, []);
 
   useEffect(() => {
+    if (discardingAll) return;
     const controller = new AbortController();
     let polling = false;
     async function tick() {
@@ -421,7 +423,7 @@ export function ArtworkRailWorkbench({
       if (document.visibilityState === "visible" || activeJobs) void tick();
     }, activeJobs ? 2000 : 12000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [path, activeJobs]);
+  }, [path, activeJobs, discardingAll]);
 
   function choose(key: string) {
     update(old => {
@@ -539,6 +541,33 @@ export function ArtworkRailWorkbench({
     }
   }
 
+  async function discardAllDrafts() {
+    if (saving || !window.confirm("Discard all completed card drafts for this deck? Applied artwork and active renders are kept.")) return;
+    setSaving("discard-all");
+    setProblem("");
+    setBulkNotice("");
+    try {
+      const result = await request<{ discarded: string[] }>(path + "/candidates/discard-drafts", {
+        method: "POST", body: JSON.stringify({ deck_revision: workspace.deck_revision }),
+      });
+      const discarded = new Set(result.discarded);
+      setCandidateRows(rows => rows.filter(row => !discarded.has(row.id)));
+      update(old => ({
+        ...old, cards: Object.fromEntries(Object.entries(old.cards).map(([key, card]) => [
+          key, card.job && discarded.has(card.job.id) ? { ...card, job: undefined } : card,
+        ])),
+      }));
+      setCorrection(current => current?.candidate && discarded.has(current.candidate) ? undefined : current);
+      setDiscarding(current => current && discarded.has(current) ? undefined : current);
+      setBulkNotice(discarded.size ? `Discarded ${discarded.size} ${discarded.size === 1 ? "draft" : "drafts"}.` : "No completed card drafts to discard.");
+      await refresh().catch(() => {});
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The drafts could not be discarded.");
+    } finally {
+      setSaving("");
+    }
+  }
+
   function generateAll() {
     const input = railFaces.flatMap(face => {
       const source = artworkInputPrinting(cache.current.cards[face.key]?.basePrinting);
@@ -623,6 +652,8 @@ export function ArtworkRailWorkbench({
       row.kind === "full_card" && !row.is_selected && !row.overart_blank && !row.overart_source);
     return candidate ? [{ candidate: candidate.id, attempt: candidate.attempt }] : [];
   });
+  const hasDiscardableDrafts = candidateRows.some(row => row.status === "ready" && row.kind === "full_card"
+    && !row.approved && !row.is_selected && !row.overart_blank && !row.overart_source && row.origin !== "batch");
 
   async function applyAll(overrideManualReview = false) {
     if (!readyDrafts.length || saving) return;
@@ -700,6 +731,8 @@ export function ArtworkRailWorkbench({
             onClick={() => applyAll()}>Apply all</button>
           <button type="button" className="secondary-button" disabled={!readyDrafts.length || Boolean(saving)}
             onClick={() => applyAll(true)}>Apply all, overriding manual review</button>
+          <button type="button" className="secondary-button" disabled={!hasDiscardableDrafts || Boolean(saving)}
+            onClick={() => void discardAllDrafts()}>{discardingAll ? "Discarding drafts…" : "Discard all drafts"}</button>
         </div>
       </div>
       {bulkNotice && <p role="status">{bulkNotice}</p>}

@@ -656,7 +656,7 @@ class TurnPriorityDecisionOwner:
             self.set_yield(seat, None)
             self.pass_priority(seat)
             return True
-        if isinstance(scope, (WitnessedPassRound, WitnessedAnnouncementPass)):
+        if isinstance(scope, WitnessedPassRound) or type(scope) is WitnessedAnnouncementPass:
             return False
         recast = scope.next_recast(self.state, seat) if isinstance(scope, ObservedPriorityScope) else None
         if recast is not None:

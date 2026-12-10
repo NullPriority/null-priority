@@ -74,8 +74,10 @@
           "type": "object",
           "required": ["v", "pass_order", "action", "source", "ability", "turn", "phase", "step", "epoch", "event_start", "lower_stack", "targets"],
           "properties": {
-            "v": {"const": 11},
+            "v": {"enum": [11, 13]},
             "pass_order": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "next_source": {"type": "string", "minLength": 1},
+            "next_ability": {"type": "string", "minLength": 1},
             "action": {"enum": ["cast", "activate"]},
             "source": {"type": "string", "minLength": 1},
             "ability": {"type": ["string", "null"], "minLength": 1},
@@ -90,6 +92,9 @@
           "if": {"properties": {"action": {"const": "cast"}}},
           "then": {"properties": {"ability": {"type": "null"}}},
           "else": {"properties": {"ability": {"type": "string"}}},
+          "if": {"properties": {"v": {"const": 13}}},
+          "then": {"required": ["next_source", "next_ability"], "properties": {"pass_order": {"maxItems": 1}}},
+          "else": {"not": {"anyOf": [{"required": ["next_source"]}, {"required": ["next_ability"]}]}},
           "additionalProperties": false
         },
         {
@@ -211,7 +216,7 @@
             "type": "object",
             "required": ["version", "proposal_id", "proposer", "object_id", "steps", "total", "ballots"],
             "properties": {
-              "version": {"enum": [8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]},
+              "version": {"enum": [8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]},
               "proposal_id": {"type": "string", "minLength": 1},
               "proposer": {"type": "string", "minLength": 1},
               "object_id": {"type": "string", "minLength": 1},

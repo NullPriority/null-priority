@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any, TYPE_CHECKING
 
 from .ability_fragments import (
-    GrantedTriggeredAbilitySpec, StaticComponentSpec, canonical_ability_fragments,
+    GrantedTriggeredAbilitySpec, ProtectionSpec, StaticComponentSpec, canonical_ability_fragments,
 )
 from .characteristic_fragments import (
     CharacteristicQuantityReduction, CharacteristicQuantityScope,
@@ -35,7 +35,7 @@ class LoopStateBasedCertificate:
 
 _FIXED_FRAGMENTS = (
     GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec, StaticComponentSpec,
-    LinkedGraveyardCreatureEnchantSpec, TypedEnchantSpec, DeclarationRestrictionTemplate,
+    LinkedGraveyardCreatureEnchantSpec, TypedEnchantSpec, DeclarationRestrictionTemplate, ProtectionSpec,
 )
 _FIXED_GRAVEYARD_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",))
 
@@ -109,6 +109,11 @@ def certify_loop_state_based_actions(host: Any, plan: NativeLoopResourcePlan, mo
                            if grow_feeder else feeder),
         moving.object_id: replace(moving, zone_change_counter=moving.zone_change_counter + 2 * plan.repetitions),
     }
-    for checkpoint in (state, paid_state, grave_host.state, last):
+    checkpoints = [state, paid_state, grave_host.state, last]
+    for amount in range(1, getattr(plan, "queued_activations", 1)):
+        intermediate = copy(state)
+        intermediate.cards = {**state.cards, moving.object_id: replace(moving, counters={"+1/+1": amount})}
+        checkpoints.append(intermediate)
+    for checkpoint in checkpoints:
         _require_native_stability(probe, checkpoint)
-    return LoopStateBasedCertificate(4)
+    return LoopStateBasedCertificate(len(checkpoints))

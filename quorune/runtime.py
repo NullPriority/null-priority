@@ -13,6 +13,7 @@ from .characteristic_read_frames import characteristic_read_frame
 from .decision_bookmark_boundary import DecisionBookmarkBoundary, DecisionBookmarkRequest, capture_decision_bookmark
 from .game_performance import GameStackSampler, GameWorkTrace
 from .game_response_time import GameResponseTime, GameResponseWindowClock, ReceivedResponse, ResponseTimeOrigin
+from .loop_compact_preparation import CompactLoopPreparation, planned_interval
 from .loop_priority_witness import loop_certification_holds
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
@@ -80,6 +81,12 @@ class _LoopDiscovery:
     shortcut: LoopShortcut
     holds: Mapping[str, PriorityWindowHolds]
     task: asyncio.Task[None]
+
+
+@dataclass(frozen=True, slots=True)
+class _LoopPreparation:
+    proposal: _Proposal
+    task: asyncio.Task[CompactLoopPreparation | None]
 
 
 @dataclass(slots=True)
@@ -191,6 +198,7 @@ class GameActor:
         self._loop_shortcut = LoopShortcut()
         self._loop_certification_holds: dict[str, PriorityWindowHolds] = {}
         self._loop_discovery: _LoopDiscovery | None = None
+        self._loop_preparation: _LoopPreparation | None = None
         self._loop_forecast: NativeLoopForecast | None = None
         self._prepared_loop_source = prepared_loop_source
         self._terminal_review_task: asyncio.Task[None] | None = None
@@ -523,23 +531,52 @@ class GameActor:
         detached.decisions = list(session.decisions)
         return detached
 
-    async def _discover_loop(self, shortcut: LoopShortcut, session: CommanderSession) -> None:
+    async def _profile_detached_loop(self, kind, phase, session: CommanderSession, work, *args):
         sampler, record = self._performance_sampler, self._record_performance
-        trace = GameWorkTrace(sampler, "loop_discovery", time.perf_counter()) if sampler and record else None
+        trace = GameWorkTrace(sampler, kind, time.perf_counter()) if sampler and record else None
+        turn, revision = session.state.turn_sequence, session.state.revision
         try:
             if trace is None:
-                await asyncio.to_thread(shortcut.refresh, session)
-            else:
-                await asyncio.to_thread(trace.run, "Loop certification", shortcut.refresh, session)
-        except Exception as exc:
-            LOG.warning("Detached loop discovery failed: %s", type(exc).__name__)
-            raise
+                return await asyncio.to_thread(work, session, *args)
+            return await asyncio.to_thread(trace.run, phase, work, session, *args)
         finally:
             if trace is not None:
                 try:
-                    record(self.game_id, session.state.turn_sequence, session.state.revision, trace.payload())
+                    record(self.game_id, turn, revision, trace.payload())
                 except Exception:
                     LOG.warning("A diagnostic game work sample could not be recorded")
+
+    def _prepare_loop_interval(self, session: CommanderSession, proposal: _Proposal) -> None:
+        active = self._loop_preparation
+        if active is not None and (active.proposal.id == proposal.id or not active.task.done()):
+            return
+        planned = planned_interval(proposal)
+        if planned is None:
+            return
+        detached = self._capture_loop_witness(session)
+        detached.plans = deepcopy(session.plans)
+        detached.cursors = dict(session.cursors)
+        task = asyncio.create_task(self._profile_detached_loop(
+            "loop_preparation", "Compact prefix proof", detached, CompactLoopPreparation.prepare, planned,
+        ))
+        task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+        self._loop_preparation = _LoopPreparation(planned, task)
+
+    async def _prepared_loop_interval(self, proposal: _Proposal) -> CompactLoopPreparation | None:
+        active = self._loop_preparation
+        if (active is None or active.proposal.id != proposal.id or active.proposal.responses != proposal.responses
+                or proposal.interval_voters != set(proposal.opponents)):
+            return None
+        try:
+            pending = asyncio.shield(active.task)
+            if self._performance_trace is not None and not active.task.done():
+                return await self._performance_trace.wait_for("Wait for compact prefix", pending)
+            return await pending
+        except Exception as exc:
+            LOG.warning("Compact loop preparation failed: %s", type(exc).__name__)
+            return None
+        finally:
+            self._loop_preparation = None
 
     def _bind_loop_certification_holds(self) -> Mapping[str, PriorityWindowHolds]:
         holds = self.priority_window_holds
@@ -596,8 +633,9 @@ class GameActor:
                     self._remember_loop_result(proposal)
                     self._notify_loop_shortcut()
                     return None
+            compact_prepared = await self._prepared_loop_interval(proposal)
             await asyncio.to_thread(self._run_profiled, "Loop execution", shortcut.execute_approved,
-                                    session, proposal, holds, prepared=forecast)
+                                    session, proposal, holds, prepared=forecast, compact_prepared=compact_prepared)
             self._loop_hold_seats.update(proposal.held)
             deferred_review = False
             if session.state.revision != starting_revision:
@@ -644,6 +682,8 @@ class GameActor:
                 self._loop_forecast = None
             elif proposal.stage == "executing":
                 asyncio.create_task(self._execute_loop_shortcut(proposal.id))
+            elif proposal.stage == "consent":
+                self._prepare_loop_interval(session, proposal)
             value = proposal.public() if proposal is not None else None
         else:
             principal = str(message.principal)
@@ -664,7 +704,9 @@ class GameActor:
                     )):
                         probe = shortcut.fork_discovery()
                         detached = self._run_profiled("Capture loop witness", self._capture_loop_witness, session)
-                        task = asyncio.create_task(self._discover_loop(probe, detached))
+                        task = asyncio.create_task(self._profile_detached_loop(
+                            "loop_discovery", "Loop certification", detached, probe.refresh,
+                        ))
                         discovery = self._loop_discovery = _LoopDiscovery(
                             boundary, probe, self._loop_certification_holds, task,
                         )
@@ -1238,6 +1280,9 @@ class GameActor:
                 if self._loop_discovery is not None:
                     await asyncio.gather(self._loop_discovery.task, return_exceptions=True)
                     self._loop_discovery = None
+                if self._loop_preparation is not None:
+                    await asyncio.gather(self._loop_preparation.task, return_exceptions=True)
+                    self._loop_preparation = None
                 if self._terminal_review_task is not None:
                     await self._terminal_review_task
                     self._terminal_review_task = None

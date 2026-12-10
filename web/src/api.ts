@@ -698,16 +698,18 @@ export interface DetectedLoop {
   segments?: { target: string; repeats: number }[];
   steps?: { source: string; description: string; window?: string }[];
   hold_steps?: Record<string, string>;
+  boundary_holds?: string[];
+  interval_consent?: boolean;
   responses: Record<string, number>;
   stage: "offer" | "consent" | "executing" | "finished";
   held: string[];
 }
 
 export type LoopResponse =
-  | { id: string; repeat_count: number }
-  | { id: string; targets: string[] }
-  | { id: string; pass_repeats: number; hold_after?: true }
-  | { id: string; pass_repeats: number; hold_step: string }
+  | { id: string; repeat_count: number; approve_interval?: true }
+  | { id: string; targets: string[]; approve_interval?: true }
+  | { id: string; pass_repeats: number; hold_after?: true; approve_interval?: true }
+  | { id: string; pass_repeats: number; hold_step: string; approve_interval?: true }
   | { id: string; cancel: true }
   | { release_hold: true };
 

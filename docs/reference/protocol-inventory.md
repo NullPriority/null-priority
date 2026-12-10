@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "03f564c046618698d8fa8e67aa96068a92d388e010515851ee532c2e6000a728"
+verified: "39e0b716a253b85974855a0fbae9bae32e9222fc08b5757eab42eb04d8cdecf6"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b93739934eff`
+Source fingerprint: `813c3bb226081400c7acb1ae8e8739da9637da3c9529209a9c55b547451e16c2`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `232`
+- HTTP operations: `233`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -45,6 +45,8 @@ Source fingerprint: `38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b937399
 | `PUT` | `/api/v1/admin/artwork/templates/{template}/draft/recipe` | `stage_draft_recipe_api_v1_admin_artwork_templates__template__draft_recipe_put` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}` | `draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}/thumbnail` | `draft_thumbnail_api_v1_admin_artwork_templates__template__draft__digest__thumbnail_get` |
+| `GET` | `/api/v1/admin/game-performance` | `games_api_v1_admin_game_performance_get` |
+| `GET` | `/api/v1/admin/game-performance/{game_id}` | `breakdown_api_v1_admin_game_performance__game_id__get` |
 | `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |
 | `GET` | `/api/v1/admin/matches` | `matches_api_v1_admin_matches_get` |
 | `GET` | `/api/v1/admin/matches/{game_id}` | `read_match_api_v1_admin_matches__game_id__get` |
@@ -141,6 +143,7 @@ Source fingerprint: `38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b937399
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/batch/sample` | `sample_batch_api_v1_me_decks__deck_id__artwork_batch_sample_post` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/batch/sample/title` | `update_sample_title_api_v1_me_decks__deck_id__artwork_batch_sample_title_put` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/adjustment` | `adjust_candidate_api_v1_me_decks__deck_id__artwork_candidates_adjustment_post` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/discard-drafts` | `discard_card_drafts_api_v1_me_decks__deck_id__artwork_candidates_discard_drafts_post` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/feedback` | `feedback_candidate_api_v1_me_decks__deck_id__artwork_candidates_feedback_post` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/generate` | `generate_candidate_api_v1_me_decks__deck_id__artwork_candidates_generate_post` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/import` | `upload_api_v1_me_decks__deck_id__artwork_candidates_import_post` |
@@ -189,8 +192,6 @@ Source fingerprint: `38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b937399
 | `GET` | `/api/v1/me/decks/{deck_id}/reviews` | `saved_deck_reviews_api_v1_me_decks__deck_id__reviews_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/reviews/{review_id}/decision` | `deck_review_decision_api_v1_me_decks__deck_id__reviews__review_id__decision_put` |
 | `POST` | `/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal` | `staged_review_proposal_api_v1_me_decks__deck_id__reviews__review_id__proposal_post` |
-| `GET` | `/api/v1/me/game-performance` | `games_api_v1_me_game_performance_get` |
-| `GET` | `/api/v1/me/game-performance/{game_id}` | `breakdown_api_v1_me_game_performance__game_id__get` |
 | `GET` | `/api/v1/me/games` | `recent_games_api_v1_me_games_get` |
 | `DELETE` | `/api/v1/me/invites/{invite_id}` | `dismiss_invite_api_v1_me_invites__invite_id__delete` |
 | `POST` | `/api/v1/me/invites/{invite_id}/accept` | `accept_invite_api_v1_me_invites__invite_id__accept_post` |

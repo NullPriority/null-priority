@@ -7,11 +7,12 @@ import { useState, type ReactNode } from "react";
 import { tableSeat } from "./SeatLabel";
 import "./priority-controls.css";
 
-export function PriorityControls({ priority, preferences, activations, onToggleStop, onChange, loopControls, opponentSeats = [] }: {
+export function PriorityControls({ priority, preferences, activations, onToggleStop, onClearStops, onChange, loopControls, opponentSeats = [] }: {
   priority: ReturnType<typeof useTablePriority>;
   preferences: TablePreferences;
   activations: LegalAction[];
   onToggleStop: (stop: PriorityStop) => void;
+  onClearStops: () => void;
   onChange: <K extends keyof TablePreferences>(key: K, value: TablePreferences[K]) => void;
   loopControls?: ReactNode;
   opponentSeats?: readonly string[];
@@ -38,6 +39,9 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
           </select>
         </label>}
         <PriorityStopOptions selected={selected} onToggle={toggle} seatScoped={Boolean(seat)} />
+        <button type="button" className="secondary-button"
+          disabled={!count && !preferences.holdNewStack && !preferences.holdCounterableSpells && !preferences.holdGraveyard}
+          onClick={onClearStops}>Clear all priority stops</button>
         <label><input type="checkbox" checked={preferences.holdNewStack}
           onChange={(event) => onChange("holdNewStack", event.target.checked)} /> New spells and abilities</label>
         <label><input type="checkbox" checked={preferences.holdCounterableSpells}

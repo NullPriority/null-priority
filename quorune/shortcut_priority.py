@@ -144,6 +144,8 @@ class ShortcutPriorityScope:
     def from_record(
         cls, value: Any, seats: Sequence[str],
     ) -> ShortcutPriorityScope | ObservedPriorityScope | WitnessedPassRound | WitnessedAnnouncementPass:
+        if isinstance(value, Mapping) and type(value.get("v")) is int and value["v"] == 13:
+            return WitnessedActivationContinuation.from_record(value, seats)
         if isinstance(value, Mapping) and type(value.get("v")) is int and value["v"] == 11:
             return WitnessedAnnouncementPass.from_record(value, seats)
         if isinstance(value, Mapping) and type(value.get("v")) is int and value["v"] == 10:
@@ -300,6 +302,45 @@ class WitnessedAnnouncementPass:
             tuple(order), value["action"], value["source"], value["ability"],
             (value["turn"], value["phase"], value["step"]), value["epoch"], value["event_start"],
             tuple(stack), tuple(targets),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WitnessedActivationContinuation(WitnessedAnnouncementPass):
+    """Quote a witnessed activation only while the public announcement still matches."""
+
+    next_source: str
+    next_ability: str
+
+    def permits_pass(self, state: PriorityScopeState, seat: str) -> bool:
+        return False
+
+    def next_activation(self, state: PriorityScopeState, seat: str) -> tuple[str, str] | None:
+        # The announcement must leave exactly one new stack object. An
+        # intervening trigger, phase change, or another seat falls through.
+        if seat != self.order[0] or not WitnessedAnnouncementPass.permits_pass(self, state, seat):
+            return None
+        return self.next_source, self.next_ability
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **WitnessedAnnouncementPass.to_dict(self), "v": 13,
+            "next_source": self.next_source, "next_ability": self.next_ability,
+        }
+
+    @classmethod
+    def from_record(cls, value: Mapping[str, Any], seats: Sequence[str]) -> WitnessedActivationContinuation:
+        if (type(value.get("v")) is not int or value["v"] != 13
+                or any(type(value.get(key)) is not str or not value[key] for key in ("next_source", "next_ability"))
+                or not isinstance(value.get("pass_order"), list) or len(value["pass_order"]) != 1):
+            raise ValueError("Malformed recorded activation continuation")
+        base = WitnessedAnnouncementPass.from_record({
+            **{key: item for key, item in value.items() if key not in {"next_source", "next_ability"}},
+            "v": 11,
+        }, seats)
+        return cls(
+            base.order, base.action, base.source, base.ability, base.clock, base.epoch,
+            base.event_start, base.lower_stack, base.targets, value["next_source"], value["next_ability"],
         )
 
 

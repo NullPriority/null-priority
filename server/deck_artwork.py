@@ -1179,6 +1179,31 @@ class ArtworkStore:
                 raise ArtworkConflict("This candidate belongs to the current themed deck batch.")
             self._remove_candidate(db, candidate, row["asset"])
 
+    def discard_card_drafts(self, deck: ArtworkDeck) -> list[str]:
+        """Remove finished card-workspace drafts for the saved deck in one transaction."""
+        with self.connection(write=True) as db:
+            rows = db.execute("""
+                SELECT c.id, c.asset FROM art_candidates c
+                JOIN art_candidate_presentations p ON p.candidate=c.id
+                WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.status='ready' AND NOT c.approved
+                  AND p.kind='full_card'
+                  AND NOT EXISTS(SELECT 1 FROM art_overart_blanks b WHERE b.candidate=c.id)
+                  AND NOT EXISTS(SELECT 1 FROM art_overart_sources s WHERE s.candidate=c.id)
+                  AND NOT EXISTS(SELECT 1 FROM art_deck_batch_faces b WHERE b.candidate=c.id)
+                  AND NOT EXISTS(SELECT 1 FROM art_deck_recipe_assignments a WHERE a.sample=c.id)
+                  AND NOT EXISTS(
+                      SELECT 1 FROM art_recipe_run_faces f JOIN art_recipe_runs r ON r.id=f.run
+                      WHERE (r.owner,r.deck,r.digest,f.oracle,f.face)=(c.owner,c.deck,c.digest,c.oracle,c.face)
+                        AND f.state='working' AND r.lease_until>unixepoch()
+                  )
+                ORDER BY c.id
+            """, deck.key).fetchall()
+            for row in rows:
+                db.execute("UPDATE art_recipe_run_faces SET candidate=NULL,state='cancelled' "
+                           "WHERE candidate=? AND state='ready'", (row["id"],))
+                self._remove_candidate(db, row["id"], row["asset"])
+            return [row["id"] for row in rows]
+
     @classmethod
     def reviewed_edit(
         cls, db: sqlite3.Connection, deck: ArtworkDeck, candidate: str,

@@ -136,10 +136,10 @@ returns the owner’s recent bookmarks.
 
 `GET /api/v1/me/response-times` lists recent matches for the authenticated
 human seat, including matches with no recorded samples.
-`GET /api/v1/me/game-performance` lists recent games with captured server-work
-counts. `GET /api/v1/me/game-performance/{game_id}` pages through captured work
-using an optional exclusive `before` event ID. These private diagnostics need
-the global `match.performance` permission. They contain timings, turn and
+`GET /api/v1/admin/game-performance` lists recent games with captured server-work
+counts. `GET /api/v1/admin/game-performance/{game_id}` pages through captured work
+using an optional exclusive `before` event ID. These private diagnostics require
+global `admin.manage_roles` and `match.performance` permissions. They contain timings, turn and
 revision numbers, and sampled repository code labels. They carry no player
 identities, inputs, credentials, or game state.
 

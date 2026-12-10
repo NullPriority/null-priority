@@ -578,6 +578,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             })
             self.assertEqual(200, accepted.status_code, accepted.text)
             applied = artwork.create_revision(key, "Original saved artwork", [candidate])
+            artwork.select_revision(key, applied)
             artwork.theme(key, "Unrelated current deck theme")
             image_url = route + f"/revisions/{applied}/faces/{request['oracle']}/0/image?include_recipe=true"
             self.assertEqual(sha256(recipe.encode()).hexdigest(), client.get(image_url, headers=auth).json()["recipe_sha256"])
@@ -599,12 +600,31 @@ class DeckArtworkCancellationTests(unittest.TestCase):
                 self.assertNotIn("Fallback theme", call["prompt"])
                 self.assertNotIn("Unrelated current deck theme", call["prompt"])
 
+            discard_path = route + "/candidates/discard-drafts"
+            _, outsider = store.create_guest("Unrelated artist")
+            denied = client.post(discard_path, headers={"Authorization": f"Bearer {outsider}"},
+                                 json={"deck_revision": key.digest})
+            self.assertEqual(404, denied.status_code, denied.text)
+            with artwork.connection(write=True) as db:
+                db.execute("INSERT INTO art_recipe_runs (id,owner,deck,digest,scope,brief) VALUES(?,?,?,?,?,?)",
+                           ("finished-run", *key.key, "all", recipe))
+                db.execute("INSERT INTO art_recipe_run_faces (run,oracle,face,candidate,state) VALUES(?,?,?,?,?)",
+                           ("finished-run", request["oracle"], 0, drafts[0], "ready"))
+            stale = client.post(discard_path, headers=auth, json={"deck_revision": "0" * 64})
+            self.assertEqual(409, stale.status_code, stale.text)
+            discarded = client.post(discard_path, headers=auth, json={"deck_revision": key.digest})
+            self.assertEqual(200, discarded.status_code, discarded.text)
+            self.assertCountEqual(drafts, discarded.json()["discarded"])
             for draft in drafts:
-                discarded = client.delete(route + f"/candidates/{draft}?draft_only=true", headers=auth)
-                self.assertEqual(200, discarded.status_code, discarded.text)
                 self.assertEqual(404, client.get(route + f"/candidates/{draft}/image", headers=auth).status_code)
+            repeated = client.post(discard_path, headers=auth, json={"deck_revision": key.digest})
+            self.assertEqual({"discarded": []}, repeated.json())
+            self.assertEqual(applied, client.get(route, headers=auth).json()["selected_revision"])
             self.assertEqual(_RETAINED, artwork.image(key, applied, face=(request["oracle"], 0)).png)
             with artwork.connection() as db:
+                finished = db.execute("SELECT candidate,state FROM art_recipe_run_faces WHERE run=?",
+                                      ("finished-run",)).fetchone()
+                self.assertEqual((None, "cancelled"), tuple(finished))
                 self.assertIsNone(db.execute("SELECT 1 FROM art_assets WHERE hash=?",
                                              (sha256(_GENERATED).hexdigest(),)).fetchone())
 

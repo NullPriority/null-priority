@@ -1197,17 +1197,17 @@ test("offers detected repeats and lets an opponent hold after the last repeat", 
   const prompt = page.getByTestId("detected-loop");
   await expect(prompt.getByRole("heading")).toHaveText("Damage loop");
   await prompt.getByLabel("Repeat count").fill("8");
-  await expect(prompt.getByRole("button", { name: "Offer loop" })).toBeDisabled();
+  await expect(prompt.getByRole("button", { name: "Offer shortcut" })).toBeDisabled();
   await prompt.getByLabel("Repeat count").fill("3");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses).toEqual([{ id: offer.id, repeat_count: 3 }]);
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses).toEqual([{ id: offer.id, repeat_count: 3, approve_interval: true }]);
 
   const consent: DetectedLoop = {
     ...offer, id: "opponent-loop", proposer: "B", target: "A", repeat_count: 3, stage: "consent",
   };
   fixture.showLoop(consent);
   await expect(prompt.getByLabel("Hold after repeat")).toHaveValue("3");
-  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await prompt.getByRole("button", { name: "Approve up to this hold" }).click();
   await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
     id: consent.id, pass_repeats: 3, hold_after: true,
   });
@@ -1254,8 +1254,8 @@ test("shows the complete ordered loop plan and uses an absolute hold count", asy
   const prompt = page.getByTestId("detected-loop");
   await prompt.getByLabel("Plan a loop for each remaining opponent").check();
   await prompt.getByLabel("Opponent 1").selectOption("C");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: offer.id, targets: ["C", "B", "D"] });
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: offer.id, targets: ["C", "B", "D"], approve_interval: true });
 
   const endgame: DetectedLoop = {
     ...offer, id: "opponents-endgame-loop", proposer: "D", target: "C", repeat_count: 15, stage: "consent",
@@ -1265,8 +1265,8 @@ test("shows the complete ordered loop plan and uses an absolute hold count", asy
   await expect(prompt.getByTestId("loop-repeat-total")).toHaveText("15 repeats selected");
   await expect(prompt.getByRole("listitem").first()).toHaveText("Seat C · 6 repeats");
   await prompt.getByLabel("Hold after repeat").fill("7");
-  await expect(prompt.getByText("Hold after 7 of 15 repeats.")).toBeVisible();
-  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await expect(prompt.getByText("Request ordinary priority after 7 of 15 repeats.")).toBeVisible();
+  await prompt.getByRole("button", { name: "Approve up to this hold" }).click();
   await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
     id: "opponents-endgame-loop", pass_repeats: 7, hold_after: true,
   });
@@ -1284,7 +1284,7 @@ test("can request priority at a named step of the next repeat", async ({ page })
   await fixture.publish(null);
   fixture.showLoop({
     id: "named-priority-window", revision: 1, proposer: "D", target: "B",
-    max_repeats: 15, repeat_count: 15, responses: {}, stage: "consent", held: [],
+    max_repeats: 15, repeat_count: 15, responses: {}, stage: "consent", held: [], interval_consent: true,
     steps: [
       { source: "D1", description: "{T}: Activate the demonstrated ability." },
       { source: "D1", description: "Resolve undying.", window: "undying" },
@@ -1293,13 +1293,13 @@ test("can request priority at a named step of the next repeat", async ({ page })
   });
   const prompt = page.getByTestId("detected-loop");
   await expect(prompt.getByRole("img", { name: "tap" })).toBeVisible();
-  await expect(prompt.getByRole("button", { name: "Pass through loop" })).toBeInViewport();
+  await expect(prompt.getByRole("button", { name: "Approve all 15 repeats" })).toBeInViewport();
   await prompt.getByLabel("Priority window").selectOption("undying");
-  await prompt.getByLabel("Hold after repeat").fill("10");
-  await expect(prompt.getByText("Hold before the selected ability resolves in repeat 11.")).toBeVisible();
-  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await prompt.getByLabel("Hold during repeat").fill("11");
+  await expect(prompt.getByText("Request priority at the selected window in repeat 11.")).toBeVisible();
+  await prompt.getByRole("button", { name: "Approve up to this hold" }).click();
   await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
-    id: "named-priority-window", pass_repeats: 10, hold_step: "undying",
+    id: "named-priority-window", pass_repeats: 10, hold_step: "undying", approve_interval: true,
   });
 });
 
@@ -1314,8 +1314,8 @@ test("shows the tokens produced by the demonstrated repeat", async ({ page }) =>
   await expect(prompt.getByRole("heading", { name: "Token loop" })).toBeVisible();
   await expect(prompt.getByText("Seat A creates Pestermite tokens each repeat.")).toBeVisible();
   await prompt.getByLabel("Repeat count").fill("12");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "token-loop", repeat_count: 12 });
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "token-loop", repeat_count: 12, approve_interval: true });
 });
 
 test("offers a bounded mana loop with the verified gain per repeat", async ({ page }) => {
@@ -1334,8 +1334,8 @@ test("offers a bounded mana loop with the verified gain per repeat", async ({ pa
   await expect(page.getByTestId("hover-card-preview")).toContainText("Add");
   await expect(prompt.getByLabel("Plan a loop for each remaining opponent")).toHaveCount(0);
   await prompt.getByLabel("Repeat count").fill("100");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "mana-loop", repeat_count: 100 });
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "mana-loop", repeat_count: 100, approve_interval: true });
 });
 
 test("shows entry damage alongside the blink loop mana gain", async ({ page }) => {

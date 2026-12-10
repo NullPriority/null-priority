@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { projectedPacket, startPlaytestPod } from "./support/playtest";
 import { openGameMenu } from "./support/startup";
 
-test("@browser-lifecycle a pilot privately bookmarks the current decision and finds it in profile history", async ({ browser }) => {
+test("@browser-lifecycle a pilot privately bookmarks a decision while the profile history stays hidden", async ({ browser }) => {
   test.setTimeout(120_000);
   const { contexts, pages: [host, peer] } = await startPlaytestPod(browser, [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
@@ -40,10 +40,16 @@ test("@browser-lifecycle a pilot privately bookmarks the current decision and fi
       await page.getByRole("button", { name: "Leave room", exact: true }).click();
       await page.getByRole("link", { name: "Your profile", exact: true }).click();
     }
-    const history = (page: typeof host) => page.getByRole("region", { name: "Recent decision bookmarks" });
-    await expect(history(host).getByText(label, { exact: true })).toBeVisible();
-    await expect(history(peer).getByText("No decisions bookmarked yet.")).toBeVisible();
-    await expect(history(peer).getByText(label, { exact: true })).toHaveCount(0);
+    const history = (page: typeof host) => page.evaluate(async () => {
+      const module = "/src/api.ts";
+      const { request } = await import(module);
+      return await request("/api/v1/me/decision-bookmarks");
+    });
+    for (const page of [host, peer]) {
+      await expect(page.getByRole("region", { name: "Recent decision bookmarks" })).toHaveCount(0);
+    }
+    expect(JSON.stringify(await history(host))).toContain(label);
+    expect(JSON.stringify(await history(peer))).not.toContain(label);
 
     await host.getByRole("link", { name: "Games", exact: true }).click();
     await host.getByRole("button", { name: "Rejoin game", exact: true }).click();

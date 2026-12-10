@@ -449,7 +449,10 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
             {dirty && (revision ? " · Unsaved changes" : "Unsaved changes")}
           </span>}
         </div>
-        {revision && !focused && <a className="deck-workspace-library-link" href="#/decks/owned">Back to Your decks</a>}
+        <div className="deck-workspace-heading-actions">
+          {artworkDeckId && <a className="deck-workspace-artwork-link" href={artworkPath(artworkDeckId)}>Alternate artwork</a>}
+          {revision && !focused && <a className="deck-workspace-library-link" href="#/decks/owned">Back to Your decks</a>}
+        </div>
       </div>
       <div className="deck-workspace-name-settings">
         <label>Deck name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100}
@@ -503,9 +506,9 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
         <button type="button" className="secondary-button" disabled={locked || !valid || transferDirty || Boolean(revision && !editsDirty)}
           onClick={() => void perform("save")}>{busy === "save" ? "Saving…" : "Save draft"}</button>
         <button type="button" className="secondary-button" disabled={locked || !commanderFormat || !valid || !entries.length || checkingImport}
-          onClick={() => void perform("check")}>{busy === "check" ? "Checking…" : "Check deck"}</button>
+          onClick={() => void perform("check")}>{busy === "check" ? "Checking…" : "Check legality and card coverage"}</button>
         <button type="button" disabled={locked || !commanderFormat || !valid || !entries.length || transferDirty}
-          onClick={() => void perform("submit")}>{busy === "submit" ? "Opening table…" : "Check and submit"}</button>
+          onClick={() => void perform("submit")}>{busy === "submit" ? "Opening lobby…" : "Check and start a lobby"}</button>
       </div>}
     </header>
     <dialog ref={removalDialog} className="deck-removal-dialog" aria-labelledby={removalTitle}
@@ -552,7 +555,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     {problem && !leave && <p role="alert" className="deck-workspace-error">{problem}</p>}
     {status && <p role="status" className="deck-workspace-status">{status}</p>}
     {revision && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id}
-      archived={archived} publicDeck={Boolean(revision.public)} artworkHref={artworkDeckId ? artworkPath(artworkDeckId) : undefined} />}
+      archived={archived} publicDeck={Boolean(revision.public)} />}
     <fieldset disabled={locked} className="deck-workspace-editing">
       {!archived && <div className="deck-workspace-tools deck-workspace-view" role="group" aria-label="Deck workspace view">
         <button type="button" className="secondary-button" aria-pressed={view === "visual"} onClick={() => setView("visual")}>

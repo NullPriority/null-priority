@@ -222,6 +222,9 @@ class MutateResolutionOwnerTests(unittest.TestCase):
                     _increment_optimization=lambda *args:None,_log=lambda *args,**kwargs:logs.append(args[1]),
                     _counter_stack_item=lambda *args,**kwargs:countered.append(args[0]),
                     _grant_priority=priority.append)
+                host._resolution_target_candidates = MethodType(
+                    TargetSelectionOwnerMixin._resolution_target_candidates, host,
+                )
                 host._invalidate_changed_target_pair = MethodType(
                     TargetSelectionOwnerMixin._invalidate_changed_target_pair, host,
                 )
