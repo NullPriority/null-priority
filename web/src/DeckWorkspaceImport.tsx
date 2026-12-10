@@ -139,20 +139,6 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
     setConfirmReplace(false);
   }
 
-  function exportDeck() {
-    const payload = { format: "quorune-deck", version: 1, deck: {
-      name, entries, commanders: [...new Set(entries.filter(({ board }) => board === "commander").map(({ name }) => name))],
-      ...(origin?.source_url ? { source: origin.source_url } : {}),
-      ...(origin?.format ? { metadata: { format: origin.format } } : {}),
-    } };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = (name.trim().replace(/[^\w.-]+/g, "-") || "quorune-deck") + ".json";
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
-
   async function readDeckFile(file: File) {
     setError("");
     setBusy(true);
@@ -168,14 +154,13 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
     }
   }
 
-  return <section className="deck-workspace-transfer" aria-label="Import, edit text, and export">
-    <h3>Import and export</h3>
+  return <section className="deck-workspace-transfer" aria-label="Import and edit deck text">
+    <h3>Import deck text</h3>
     <div className="deck-workspace-tools">
       <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "url"}
         onClick={() => { setInput("mode", "url"); setReview(undefined); }}>Public deck link</button>
       <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "text"}
         onClick={() => { setInput("mode", "text"); setReview(undefined); }}>Deck text or JSON</button>
-      <button type="button" className="link-button" onClick={exportDeck}>Download Null Priority JSON</button>
     </div>
     {mode === "text" ? <>
       <label>Open text or JSON file<input type="file" accept=".txt,.json,text/plain,application/json" disabled={busy}

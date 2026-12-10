@@ -7,6 +7,7 @@ import {
 import { deckEditorText, DeckEditor } from "./DeckEditor";
 import { readDeckArtworkRows, selectDeckArtworkFace, type DeckArtworkRow, type DeckArtworkRows } from "./deckArtworkWorkspace";
 import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin, type DeckImportInput } from "./DeckWorkspaceImport";
+import { DeckExport } from "./DeckExport";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { DeckRevisionSummary } from "./DeckWorkspaceComparison";
 import { DeckWorkspaceShare } from "./DeckWorkspaceShare";
@@ -556,6 +557,8 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     {status && <p role="status" className="deck-workspace-status">{status}</p>}
     {revision && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id}
       archived={archived} publicDeck={Boolean(revision.public)} />}
+    <DeckExport key={revision?.id ?? "new-deck"} title={name} entries={entries} details={details} origin={origin}
+      artwork={artworkDeckId ? { deckId: artworkDeckId, kind: "owned", exactEntries: !contentDirty } : undefined} />
     <fieldset disabled={locked} className="deck-workspace-editing">
       {!archived && <div className="deck-workspace-tools deck-workspace-view" role="group" aria-label="Deck workspace view">
         <button type="button" className="secondary-button" aria-pressed={view === "visual"} onClick={() => setView("visual")}>

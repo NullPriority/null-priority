@@ -242,9 +242,21 @@ A public link import into an empty draft shows cards in the editor while
 Commander legality and rules coverage run. The draft keeps its source link.
 Use **Text and import** to add entries or preview a replacement. **Changes if
 replaced** shows additions and removals by section and printing. Confirm a full
-replacement to change the draft before saving. Download Null Priority JSON
-for a portable copy with quantities, sections, tags, printing details, and
-public import provenance. Use **Open text or JSON file** to reopen that copy.
+replacement to change the draft before saving. Open **Export** for TXT, CSV,
+clipboard, or a portable Null Priority JSON copy with quantities, sections,
+tags, printings, and public import provenance. Use **Open text or JSON file** to
+reopen the JSON copy.
+
+**Export PDF** fits nine 63 × 88 mm cards edge to edge on US Letter.
+Shared seams need one cut, with trim marks outside the grid. The PDF
+requests Actual Size in viewers that honor its print settings. Selected full-card artwork
+uses its original PNG. Entries with illustration-only artwork use the
+chosen card printing. Choose fronts only, a playtest card back, or a PNG
+or JPEG from your computer. Fit the whole back to the card or crop to fill.
+Two-sided exports pair each front sheet with
+its mirrored back for a long-edge flip. Use **First sheet only** to test
+alignment and **Adjust back alignment** to correct a measured offset.
+In your PDF viewer, verify Actual Size and the printer's paper settings.
 The **Tokens** section keeps listed token printings for reference outside the
 playable deck. Deck checks exclude those entries.
 Choose **Remove saved deck** in the editor and confirm to remove the list from

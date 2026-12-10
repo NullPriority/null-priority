@@ -40753,7 +40753,7 @@
       ]
     },
     "production": {
-      "file_count": 4122,
+      "file_count": 4126,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -41086,7 +41086,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 650640,
+      "logical_lines": 651121,
       "methods": {
         "dunder": 1587,
         "private": 1482,
@@ -42495,18 +42495,18 @@
           "physical_lines": 676
         },
         {
+          "file": "web/src/DeckWorkspace.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 623,
+          "physical_lines": 652
+        },
+        {
           "file": "quorune/semantic_choices/artifact_exchange.py",
           "functions_and_methods": 10,
           "language": "python",
           "logical_lines": 620,
           "physical_lines": 644
-        },
-        {
-          "file": "web/src/DeckWorkspace.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 620,
-          "physical_lines": 649
         },
         {
           "file": "quorune/creature_power_damage.py",
@@ -44917,13 +44917,6 @@
           "physical_lines": 307
         },
         {
-          "file": "web/src/DeckDiscovery.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 271,
-          "physical_lines": 284
-        },
-        {
           "file": "quorune/compiler/card_form_rules.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -44943,6 +44936,13 @@
           "language": "python",
           "logical_lines": 270,
           "physical_lines": 295
+        },
+        {
+          "file": "web/src/DeckDiscovery.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 270,
+          "physical_lines": 283
         },
         {
           "file": "quorune/compiler/hand_entry_templates.py",
@@ -45729,13 +45729,6 @@
           "physical_lines": 278
         },
         {
-          "file": "web/src/DeckWorkspaceImport.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 225,
-          "physical_lines": 240
-        },
-        {
           "file": "quorune/combat_damage_sequence.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -46126,6 +46119,13 @@
           "language": "python",
           "logical_lines": 211,
           "physical_lines": 236
+        },
+        {
+          "file": "web/src/DeckWorkspaceImport.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 211,
+          "physical_lines": 225
         },
         {
           "file": "quorune/card_programs/saga_chapter_equivalence.py",
@@ -46567,6 +46567,13 @@
           "language": "python",
           "logical_lines": 195,
           "physical_lines": 248
+        },
+        {
+          "file": "web/src/DeckExport.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 195,
+          "physical_lines": 205
         },
         {
           "file": "quorune/copied_token_aura_entry.py",
@@ -49276,6 +49283,20 @@
           "language": "python",
           "logical_lines": 136,
           "physical_lines": 149
+        },
+        {
+          "file": "web/src/deckPrintImages.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 136,
+          "physical_lines": 147
+        },
+        {
+          "file": "web/src/deckPrintPdf.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 136,
+          "physical_lines": 145
         },
         {
           "file": "quorune/compiler/event_optional_draw_results.py",
@@ -57685,13 +57706,6 @@
           "physical_lines": 81
         },
         {
-          "file": "web/src/deck-discovery.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 66,
-          "physical_lines": 69
-        },
-        {
           "file": "quorune/artifact_hand_mana_model.py",
           "functions_and_methods": 9,
           "language": "python",
@@ -58558,6 +58572,13 @@
           "language": "python",
           "logical_lines": 62,
           "physical_lines": 83
+        },
+        {
+          "file": "web/src/deck-discovery.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 62,
+          "physical_lines": 65
         },
         {
           "file": "quorune/beheld_exile_state.py",
@@ -65637,6 +65658,13 @@
           "physical_lines": 37
         },
         {
+          "file": "web/src/deck-export.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 30,
+          "physical_lines": 30
+        },
+        {
           "file": "quorune/attached_prevention_model.py",
           "functions_and_methods": 2,
           "language": "python",
@@ -70370,7 +70398,7 @@
           "physical_lines": 1618
         }
       ],
-      "physical_lines": 741749,
+      "physical_lines": 742259,
       "python_file_count": 3902,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -70389,7 +70417,7 @@
         ]
       },
       "top_level_functions": 21405,
-      "web_file_count": 220
+      "web_file_count": 224
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -126479,7 +126507,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "52a1dc3a8fd78e61f86d1fa8f7eed0cedd0024838d1785283168e93fefcbe788",
+      "fingerprint": "046fddf56337bee1126445373c6686613c08d096f6df078b3ae643b87e3d1653",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -127306,7 +127334,7 @@
   },
   "tests": {
     "browser": {
-      "node_unit_cases": 97,
+      "node_unit_cases": 99,
       "playwright_e2e_journeys": 241
     },
     "mutation_testing": {

@@ -381,6 +381,7 @@ test("@browser-lifecycle toggles quick tags without changing custom groups", asy
 
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const downloaded = page.waitForEvent("download");
+  await workspace.locator(".deck-export > summary").click();
   await workspace.getByRole("button", { name: "Download Null Priority JSON" }).click();
   const exported = JSON.parse(await readFile(await (await downloaded).path(), "utf-8"));
   expect(exported.deck.entries.map((entry: { name: string; tags: string[] }) => [entry.name, entry.tags])).toEqual([
@@ -662,6 +663,7 @@ test("@browser-lifecycle reviews bulk changes and exports structured metadata at
   expect(sizes).toEqual({ workspace: true, page: true });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const ready = page.waitForEvent("download");
+  await workspace.locator(".deck-export > summary").click();
   await workspace.getByRole("button", { name: "Download Null Priority JSON", exact: true }).click();
   const download = await ready;
   const exported = JSON.parse(await readFile((await download.path())!, "utf8"));
@@ -847,6 +849,7 @@ test("@browser-lifecycle reopens a portable file and keeps its printing through 
   await workspace.getByRole("button", { name: "Confirm full replacement", exact: true }).click();
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const downloaded = page.waitForEvent("download");
+  await workspace.locator(".deck-export > summary").click();
   await workspace.getByRole("button", { name: "Download Null Priority JSON", exact: true }).click();
   const exported = JSON.parse(await readFile((await (await downloaded).path())!, "utf8"));
   expect(exported.deck.metadata).toEqual({ format: "commander" });
