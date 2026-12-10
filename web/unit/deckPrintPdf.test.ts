@@ -8,14 +8,14 @@ const png = Buffer.from(
 );
 const point = 72 / 25.4;
 
-test("Letter print slots retain card trim and mirror positions across the long edge", () => {
+test("Letter print slots keep 2 mm gaps and mirror positions across the long edge", () => {
   for (let index = 0; index < 9; index++) {
     const front = printSlot(index);
     const back = printSlot(index, true, 1.5, -.4);
     assert.equal(front.width, 63 * point);
     assert.equal(front.height, 88 * point);
-    if (index % 3 < 2) assert.ok(Math.abs(front.x + front.width - printSlot(index + 1).x) < 1e-9);
-    if (index < 6) assert.ok(Math.abs(front.y - printSlot(index + 3).y - front.height) < 1e-9);
+    if (index % 3 < 2) assert.ok(Math.abs(front.x + front.width + 2 * point - printSlot(index + 1).x) < 1e-9);
+    if (index < 6) assert.ok(Math.abs(front.y - printSlot(index + 3).y - front.height - 2 * point) < 1e-9);
     assert.ok(Math.abs(front.x + back.x + front.width - 612 - 1.5 * point) < 1e-9);
     assert.ok(Math.abs(back.y - front.y + .4 * point) < 1e-9);
   }

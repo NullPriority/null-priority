@@ -8,8 +8,11 @@ const mm = 72 / 25.4;
 const [sheetWidth, sheetHeight] = PageSizes.Letter;
 const width = cardWidthMm * mm;
 const height = cardHeightMm * mm;
-const left = (sheetWidth - 3 * width) / 2;
-const bottom = (sheetHeight - 3 * height) / 2;
+const gap = 2 * mm;
+const columnPitch = width + gap;
+const rowPitch = height + gap;
+const left = (sheetWidth - 3 * width - 2 * gap) / 2;
+const bottom = (sheetHeight - 3 * height - 2 * gap) / 2;
 export const cardsPerSheet = 9;
 
 export type PrintImage = { bytes: Uint8Array; type: "image/png" | "image/jpeg" };
@@ -23,8 +26,8 @@ export type PrintOptions = {
 type Slot = { x: number; y: number; width: number; height: number };
 
 export function printSlot(index: number, back = false, offsetX = 0, offsetY = 0): Slot {
-  const x = left + (index % 3) * width;
-  const y = bottom + (2 - Math.floor(index / 3)) * height;
+  const x = left + (index % 3) * columnPitch;
+  const y = bottom + (2 - Math.floor(index / 3)) * rowPitch;
   return { x: back ? sheetWidth - x - width + offsetX * mm : x,
     y: back ? y + offsetY * mm : y, width, height };
 }
@@ -32,22 +35,26 @@ export function printSlot(index: number, back = false, offsetX = 0, offsetY = 0)
 function marks(page: PDFPage, count: number) {
   const color = rgb(0, 0, 0);
   const space = .15 * mm;
-  const vertical = 4 * mm;
+  const vertical = 2.4 * mm;
   const horizontal = 5.5 * mm;
   const columns = Math.min(3, count);
   const rows = Math.ceil(count / 3);
-  const right = left + columns * width;
-  const top = bottom + 3 * height;
-  const lower = top - rows * height;
-  for (let column = 0; column <= columns; column++) {
-    const x = left + column * width;
-    page.drawLine({ start: { x, y: top + space }, end: { x, y: top + vertical }, thickness: .6, color });
-    page.drawLine({ start: { x, y: lower - space }, end: { x, y: lower - vertical }, thickness: .6, color });
+  const right = left + columns * columnPitch - gap;
+  const top = bottom + 3 * rowPitch - gap;
+  const lower = top - rows * rowPitch + gap;
+  for (let column = 0; column < columns; column++) {
+    const edge = left + column * columnPitch;
+    for (const x of [edge, edge + width]) {
+      page.drawLine({ start: { x, y: top + space }, end: { x, y: top + vertical }, thickness: .6, color });
+      page.drawLine({ start: { x, y: lower - space }, end: { x, y: lower - vertical }, thickness: .6, color });
+    }
   }
-  for (let row = 0; row <= rows; row++) {
-    const y = top - row * height;
-    page.drawLine({ start: { x: left - space, y }, end: { x: left - horizontal, y }, thickness: .6, color });
-    page.drawLine({ start: { x: right + space, y }, end: { x: right + horizontal, y }, thickness: .6, color });
+  for (let row = 0; row < rows; row++) {
+    const edge = top - row * rowPitch;
+    for (const y of [edge, edge - height]) {
+      page.drawLine({ start: { x: left - space, y }, end: { x: left - horizontal, y }, thickness: .6, color });
+      page.drawLine({ start: { x: right + space, y }, end: { x: right + horizontal, y }, thickness: .6, color });
+    }
   }
 }
 

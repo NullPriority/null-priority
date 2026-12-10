@@ -247,15 +247,17 @@ clipboard, or a portable Null Priority JSON copy with quantities, sections,
 tags, printings, and public import provenance. Use **Open text or JSON file** to
 reopen the JSON copy.
 
-**Export PDF** fits nine 63 × 88 mm cards edge to edge on US Letter.
-Shared seams need one cut, with trim marks outside the grid. The PDF
+**Export PDF** fits nine 63 × 88 mm cards on US Letter with 2 mm white gaps.
+Trim marks in the page margins identify both edges of each gap. The PDF
 requests Actual Size in viewers that honor its print settings. Selected full-card artwork
 uses its original PNG. Entries with illustration-only artwork use the
 chosen card printing. Choose fronts only, a playtest card back, or a PNG
 or JPEG from your computer. Fit the whole back to the card or crop to fill.
 Two-sided exports pair each front sheet with
-its mirrored back for a long-edge flip. Use **First sheet only** to test
-alignment and **Adjust back alignment** to correct a measured offset.
+its mirrored back for a long-edge flip. The default includes commander, mainboard, sideboard, and listed token
+printings with their quantities. Set individual **Token copies** as needed.
+Choose **Include Maybeboard** to print optional cards.
+Use **First sheet only** to test alignment and **Adjust back alignment** to correct a measured offset.
 In your PDF viewer, verify Actual Size and the printer's paper settings.
 The PDF requests single-sided printing so you can feed the back manually.
 

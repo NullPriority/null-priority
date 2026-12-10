@@ -265,6 +265,12 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
 test("@browser-lifecycle publishes creator notes and downloads an exact public revision", async ({ page: owner, browser, baseURL }) => {
   const viewerContext = await browser.newContext({ baseURL });
   const viewer = await viewerContext.newPage();
+  await viewer.route("**/api/v1/me/deck-editor/tokens", (route) => route.fulfill({ json: {
+    tokens: [{ oracle_id: "12345678-1234-1234-1234-123456789abc", name: "Goblin", sources: ["Krenko, Tin Street Kingpin"],
+      card: { cid: "12345678", mana_value: 0, mana_cost: "", type_line: "Token Creature — Goblin" },
+      faces: [{ name: "Goblin", type_line: "Token Creature — Goblin", colors: ["R"], oracle_text: "", power: "1", toughness: "1" }],
+    }], unresolved: [],
+  } }));
   const submitted: number[] = [];
   let continued = false;
   await viewer.route("**/api/v1/local-print", (route) => route.fulfill({ json: { printer: "Fixture ET-8550" } }));
@@ -367,6 +373,10 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     }), "base64");
     await print.locator("input[type=file]").setInputFiles({ name: "print-back.png", mimeType: "image/png", buffer: back });
     await expect(print.locator("select").last()).toHaveValue("stretch");
+    await print.getByText("Token copies · 8 open on last sheet", { exact: true }).click();
+    await print.getByRole("spinbutton", { name: /Goblin/ }).fill("8", { timeout: 10_000 });
+    await expect(print.getByText("Token copies · 0 open on last sheet", { exact: true })).toBeVisible();
+    await expect(print.getByText("108 cards · 12 sheets · 24 PDF pages", { exact: true })).toBeVisible();
     await print.getByRole("checkbox", { name: "First sheet only" }).check();
     const downloadingPdf = viewer.waitForEvent("download");
     await print.getByRole("button", { name: "Download PDF", exact: true }).click();

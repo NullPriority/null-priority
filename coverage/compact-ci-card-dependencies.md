@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "a7946891611e45580f9ae3f5acc4eb7ae1d80f33c7fb46c7fa357bbe74c04c3a"
+verified: "a3d1d203aa14f89ca1a83d77b1019e543dd74727b7bd96aad7d83cf0c57742ac"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -20,7 +20,7 @@ Overall closure: **closed**.
 | Fixture files | 1733 |
 | Cards | 9853 |
 | Rulings | 35688 |
-| Modules inspected | 2211 |
+| Modules inspected | 2212 |
 | Static requirements | 174049 |
 | Declared dynamic requirements | 15569 |
 | Unresolved dynamic sites | 0 |
@@ -47,7 +47,7 @@ Overall closure: **closed**.
 | functional-06 | 180 | closed |
 | functional-07 | 190 | closed |
 | functional-08 | 252 | closed |
-| functional-09 | 147 | closed |
+| functional-09 | 148 | closed |
 | functional-10 | 185 | closed |
 | functional-11 | 120 | closed |
 | functional-12 | 153 | closed |
@@ -61,7 +61,7 @@ Overall closure: **closed**.
 | state-actions-damage | 23 | closed |
 | targets-choices-continuations | 90 | closed |
 | triggers-turns-exact-decks | 22 | closed |
-| windows-compat | 22 | closed |
+| windows-compat | 23 | closed |
 
 The JSON companion contains canonical identities, fixture owners, source
 provenance, unresolved dynamics, and exact missing dependencies.

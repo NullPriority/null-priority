@@ -33,9 +33,10 @@ export async function validatePrintBack(file: File): Promise<PrintImage> {
 
 async function exactOriginal(front: Front, signal: AbortSignal): Promise<PrintImage> {
   const { entry } = front;
-  const cid = front.cid ?? entry.token_oracle_id ?? (await api.deckPrintings(entry.name, 1, false, signal)).cid;
-  const token = entry.board === "tokens";
-  const url = cardImageUrl({ n: entry.name, cid, tok: token ? 1 : 0, printing: entry.printing ?? null }, "png", 0);
+  const cid = entry.token_oracle_id ?? front.cid ?? (await api.deckPrintings(entry.name, 1, false, signal)).cid;
+  const token = entry.board === "tokens" && !entry.token_oracle_id;
+  const url = cardImageUrl({ n: entry.name, cid, tok: token ? 1 : 0, printing: entry.printing ?? null }, "png", 0,
+    { allowDefault: entry.board !== "tokens" || !entry.printing });
   if (!url) throw new Error("No printable card image was found.");
   return readPrintRaster(url, signal);
 }
@@ -57,7 +58,7 @@ async function readOwned(source: Source, signal: AbortSignal): Promise<PrintImag
 
 async function customSources(
   scope: PrintArtworkScope | undefined, entries: EditableDeckEntry[], details: Record<string, DeckCardSummary>,
-  signal: AbortSignal,
+  signal: AbortSignal, storedLength: number,
 ): Promise<(index: number, copy: number) => Source | undefined> {
   if (!scope) return () => undefined;
   if (scope.kind === "public") {
@@ -86,6 +87,7 @@ async function customSources(
     .map(({ oracle, copy_number }) => oracle + "/" + copy_number));
   const previous = new Map<string, number>();
   const rows = entries.map((entry, index) => {
+    if (entry.board === "tokens" && index < storedLength) return undefined;
     const cid = details[entry.name]?.cid;
     const original = scope.exactEntries ? byIndex.get(index) : undefined;
     const matches = cid ? data.cards.filter(({ oracle }) => oracle.startsWith(cid)) : [];
@@ -108,17 +110,19 @@ async function customSources(
 }
 
 export async function preparePrintImages({
-  entries, details, artwork, extras, maxCards, signal,
+  entries, details, artwork, extras, maybeboard, tokens = [], maxCards, signal,
 }: {
   entries: EditableDeckEntry[]; details: Record<string, DeckCardSummary>; artwork?: PrintArtworkScope;
-  extras: boolean; maxCards?: number; signal: AbortSignal;
+  extras: boolean; maybeboard: boolean; tokens?: EditableDeckEntry[]; maxCards?: number; signal: AbortSignal;
 }) {
-  const custom = await customSources(artwork, entries, details, signal);
+  const all = [...entries, ...tokens];
+  const custom = await customSources(artwork, all, details, signal, entries.length);
   const fronts = new Map<string, Front>();
   const cards: PrintCard[] = [];
   const partialArtwork = new Set<string>();
-  for (const [index, entry] of entries.entries()) {
-    if (entry.board === "maybeboard" || (!extras && (entry.board === "sideboard" || entry.board === "tokens"))) continue;
+  for (const [index, entry] of all.entries()) {
+    if ((!maybeboard && entry.board === "maybeboard") || (!extras && entry.board === "sideboard")
+        || entry.board === "companion" || (index < entries.length && entry.board === "tokens")) continue;
     if (!Number.isSafeInteger(entry.quantity) || entry.quantity < 1) throw new Error("Each card needs a valid quantity.");
     for (let copy = 0; copy < entry.quantity && (maxCards === undefined || cards.length < maxCards); copy++) {
       if (cards.length >= 500) throw new Error("Export up to 500 cards at once.");

@@ -41091,7 +41091,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 651461,
+      "logical_lines": 651541,
       "methods": {
         "dunder": 1587,
         "private": 1482,
@@ -44768,6 +44768,13 @@
           "physical_lines": 315
         },
         {
+          "file": "web/src/DeckExport.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 280,
+          "physical_lines": 294
+        },
+        {
           "file": "quorune/kicker.py",
           "functions_and_methods": 17,
           "language": "python",
@@ -46082,13 +46089,6 @@
           "language": "python",
           "logical_lines": 213,
           "physical_lines": 259
-        },
-        {
-          "file": "web/src/DeckExport.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 213,
-          "physical_lines": 226
         },
         {
           "file": "quorune/replacement/counted_entry_counters.py",
@@ -48702,6 +48702,13 @@
           "physical_lines": 173
         },
         {
+          "file": "web/src/deckPrintPdf.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 146,
+          "physical_lines": 155
+        },
+        {
           "file": "web/src/recent-activity.css",
           "functions_and_methods": null,
           "language": "web",
@@ -49017,6 +49024,13 @@
           "physical_lines": 172
         },
         {
+          "file": "web/src/deckPrintImages.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 140,
+          "physical_lines": 151
+        },
+        {
           "file": "quorune/bestow.py",
           "functions_and_methods": 7,
           "language": "python",
@@ -49071,13 +49085,6 @@
           "language": "web",
           "logical_lines": 139,
           "physical_lines": 142
-        },
-        {
-          "file": "web/src/deckPrintPdf.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 139,
-          "physical_lines": 148
         },
         {
           "file": "quorune/compiler/gift_card_spells.py",
@@ -49302,13 +49309,6 @@
           "language": "python",
           "logical_lines": 136,
           "physical_lines": 149
-        },
-        {
-          "file": "web/src/deckPrintImages.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 136,
-          "physical_lines": 147
         },
         {
           "file": "quorune/compiler/event_optional_draw_results.py",
@@ -64466,6 +64466,13 @@
           "physical_lines": 44
         },
         {
+          "file": "web/src/deck-export.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 35,
+          "physical_lines": 37
+        },
+        {
           "file": "quorune/combat_prevention_draw_model.py",
           "functions_and_methods": 4,
           "language": "python",
@@ -64863,13 +64870,6 @@
           "language": "web",
           "logical_lines": 33,
           "physical_lines": 35
-        },
-        {
-          "file": "web/src/deck-export.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 33,
-          "physical_lines": 34
         },
         {
           "file": "quorune/basic_type_setting_model.py",
@@ -70417,7 +70417,7 @@
           "physical_lines": 1618
         }
       ],
-      "physical_lines": 742647,
+      "physical_lines": 742729,
       "python_file_count": 3903,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -126526,7 +126526,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "bef827bd2e3c73b26e38b5773939d6a1d4995d7456cb2586f8c40bca4143f64c",
+      "fingerprint": "f830c66740115c1b9a4e5a076905b1f5914422faa4132b062fa0aed8fe40dd8e",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

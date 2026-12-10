@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { request, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeckOrigin } from "./api";
+import { request, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeckOrigin, type DeckToken } from "./api";
 import { ManualDeckPrint } from "./DeckManualPrint";
-import { deckEditorText } from "./DeckEditor";
+import { deckEditorText, tokenFaceLabel, useRelatedDeckTokens } from "./DeckEditor";
 import type { PrintArtworkScope } from "./deckPrintImages";
 import type { PrintBack, PrintImage } from "./deckPrintPdf";
 import "./deck-export.css";
@@ -28,6 +28,33 @@ function deckCsv(entries: EditableDeckEntry[]) {
     ...rows.map((row) => row.map(csvCell).join(","))].join("\r\n") + "\r\n";
 }
 
+function printTokenOptions(entries: EditableDeckEntry[], found: DeckToken[]) {
+  const known = new Map(found.map((token) => [token.oracle_id, token]));
+  const handled = new Set<string>();
+  const options: { key: string; entry: EditableDeckEntry; quantity: number; match?: DeckToken }[] = [];
+  for (const entry of entries) {
+    if (entry.board !== "tokens") continue;
+    const matches = entry.printing ? [] : found.filter(({ name }) => name === entry.name);
+    const oracle = entry.token_oracle_id ?? (matches.length === 1 ? matches[0].oracle_id : undefined);
+    if (oracle) handled.add(oracle);
+    const key = JSON.stringify([oracle, entry.name, entry.printing]);
+    const existing = options.find((row) => row.key === key);
+    if (existing) {
+      existing.quantity += entry.quantity;
+    } else {
+      options.push({ key, entry: { ...entry, token_oracle_id: oracle }, quantity: entry.quantity,
+        match: oracle ? known.get(oracle) : undefined });
+    }
+  }
+  for (const match of found) {
+    if (handled.has(match.oracle_id)) continue;
+    options.push({ key: match.oracle_id, quantity: 0, entry: {
+      board: "tokens", name: match.name, quantity: 1, tags: [], token_oracle_id: match.oracle_id,
+    }, match });
+  }
+  return options;
+}
+
 export function DeckExport({ title, entries, details, artwork, origin, extraActions, includeJson = true }: {
   title: string; entries: EditableDeckEntry[]; details: Record<string, DeckCardSummary>; artwork?: PrintArtworkScope;
   origin?: WorkspaceDeckOrigin; extraActions?: ReactNode; includeJson?: boolean;
@@ -39,7 +66,23 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
   const [backFile, setBackFile] = useState<{ name: string; image: PrintImage }>();
   const [backFit, setBackFit] = useState<"stretch" | "cover">("stretch");
   const [firstSheet, setFirstSheet] = useState(false);
-  const [extras, setExtras] = useState(false);
+  const [extras, setExtras] = useState(true);
+  const [maybeboard, setMaybeboard] = useState(false);
+  const [loadTokens, setLoadTokens] = useState(false);
+  const [tokenCounts, setTokenCounts] = useState<Record<string, number>>({});
+  const related = useRelatedDeckTokens(entries, loadTokens);
+  const tokenOptions = printTokenOptions(entries, related.data.tokens);
+  const tokens = tokenOptions.flatMap(({ key, entry, quantity }) => {
+    const copies = tokenCounts[key] ?? quantity;
+    return copies > 0 ? [{ ...entry, quantity: copies }] : [];
+  });
+  const printedEntries = entries.filter(({ board }) => (
+    board === "commander" || board === "mainboard" || (extras && board === "sideboard") ||
+    (maybeboard && board === "maybeboard")
+  ));
+  const printCount = [...printedEntries, ...tokens].reduce((sum, { quantity }) => sum + quantity, 0);
+  const openSlots = (9 - printCount % 9) % 9;
+  const sheets = Math.ceil(printCount / 9);
   const [offsetX, setOffsetX] = useState("0");
   const [offsetY, setOffsetY] = useState("0");
   const [status, setStatus] = useState("");
@@ -64,7 +107,7 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
 
   async function prepare(signal: AbortSignal, maxCards?: number) {
     const { preparePrintImages } = await import("./deckPrintImages");
-    return preparePrintImages({ entries, details, artwork, extras, maxCards, signal });
+    return preparePrintImages({ entries, details, artwork, extras, maybeboard, tokens, maxCards, signal });
   }
 
   async function chooseBack(file?: File) {
@@ -163,7 +206,7 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
     </details>
     <dialog className="deck-print-dialog" ref={dialog} aria-labelledby={heading} onClose={close}>
       <h3 id={heading}>Export print PDF</h3>
-      <p>US Letter · Up to 9 cards edge to edge · 63 × 88 mm · Actual Size</p>
+      <p>US Letter · 63 × 88 mm cards · 2 mm gaps · Actual Size</p>
       {manual && printer && chosenBack && chosenBack !== "none"
         ? <ManualDeckPrint printer={printer} title={title} back={chosenBack} backFit={backFit}
           offsetX={Number(offsetX)} offsetY={Number(offsetY)} prepare={prepare} onClose={() => setManual(false)} />
@@ -202,9 +245,34 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
           </details>}
           <label className="deck-print-check"><input type="checkbox" checked={firstSheet}
             onChange={(event) => setFirstSheet(event.target.checked)} />First sheet only</label>
-          {entries.some(({ board }) => board === "sideboard" || board === "tokens") &&
+          {entries.some(({ board }) => board === "sideboard") &&
             <label className="deck-print-check"><input type="checkbox" checked={extras}
-              onChange={(event) => setExtras(event.target.checked)} />Include sideboard and tokens</label>}
+              onChange={(event) => setExtras(event.target.checked)} />Include sideboard</label>}
+          {entries.some(({ board }) => board === "maybeboard") &&
+            <label className="deck-print-check"><input type="checkbox" checked={maybeboard}
+              onChange={(event) => setMaybeboard(event.target.checked)} />Include Maybeboard</label>}
+          <p>{printCount} cards · {sheets} sheets · {sheets * (chosenBack && chosenBack !== "none" ? 2 : 1)} PDF pages</p>
+          <details>
+            <summary onClick={() => setLoadTokens(true)}>Token copies · {openSlots} open on last sheet</summary>
+            {related.pending && <p role="status">Finding tokens for this deck…</p>}
+            {related.unavailable && <p>Related tokens are unavailable. Saved token rows remain available.</p>}
+            {!related.pending && !related.unavailable && !tokenOptions.length && <p>No tokens found for this list.</p>}
+            {tokenOptions.length > 0 && <div className="deck-print-tokens">
+              {tokenOptions.map(({ key, entry, quantity, match }, index) => {
+                const label = match?.faces?.map((face) => tokenFaceLabel(face, true)).join(" / ");
+                const id = heading + "-token-" + index;
+                return <div key={key}>
+                  <label htmlFor={id}>{entry.name}{entry.printing?.set_code ? " (" + entry.printing.set_code.toUpperCase() + (entry.printing.collector_number ? " #" + entry.printing.collector_number : "") + ")" : ""}
+                    {label && <small>{label}</small>}
+                  </label>
+                  <input id={id} type="number" min="0" max="99" step="1" inputMode="numeric" value={tokenCounts[key] ?? quantity}
+                    onChange={(event) => setTokenCounts((previous) => ({
+                      ...previous, [key]: Math.max(0, Math.min(99, Math.trunc(Number(event.target.value) || 0))),
+                    }))} />
+                </div>;
+              })}
+            </div>}
+          </details>
         </fieldset>
         {back !== "none" && <p>Pages alternate front and back. Flip on the long edge, or print each side separately for manual feeding.</p>}
         {status && <p role="status">{status}</p>}

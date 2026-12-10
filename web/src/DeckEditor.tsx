@@ -60,7 +60,7 @@ function deckTileArt(entry: EditableDeckEntry, cid: string | undefined, size = "
 const emptyTokens: DeckTokenResult = { tokens: [], unresolved: [] };
 const relatedTokens = catalogCache<DeckTokenResult>(32);
 
-function useRelatedDeckTokens(entries: EditableDeckEntry[], enabled: boolean) {
+export function useRelatedDeckTokens(entries: EditableDeckEntry[], enabled: boolean) {
   const names = enabled
     ? [...new Set(entries.filter(({ board }) => board !== "tokens" && board !== "maybeboard")
       .map(({ name }) => name.trim()).filter(Boolean))].sort()
@@ -108,7 +108,7 @@ function restoreSelectedRow(key: string | undefined, rows: EditableDeckEntry[]):
 }
 
 const tokenColors: Record<string, string> = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
-function tokenFaceLabel(face: { colors: string[]; power: string | null; toughness: string | null; oracle_text?: string },
+export function tokenFaceLabel(face: { colors: string[]; power: string | null; toughness: string | null; oracle_text?: string },
   showRules = false) {
   const color = face.colors.map((symbol) => tokenColors[symbol] ?? symbol).join(", ") || "Colorless";
   const stats = face.power !== null && face.toughness !== null ? color + " " + face.power + "/" + face.toughness : color;
