@@ -38,6 +38,16 @@ export function CommanderDamage({ seat, value }: { seat: string; value: JsonValu
 }
 
 
+export function PlayerCounters({ value, poison, energy }: { value?: JsonValue; poison?: JsonValue; energy?: JsonValue }) {
+  const counters = Object.entries({ ...asRecord(value ?? {}), poison, energy })
+    .filter((entry): entry is [string, number] => typeof entry[1] === "number" && entry[1] > 0);
+  if (!counters.length) return null;
+  return <span className="player-counters" role="group" aria-label="Player counters">
+    {counters.map(([kind, amount]) => <span key={kind} className="player-counter"
+      aria-label={`${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`}>{amount} {kind}</span>)}
+  </span>;
+}
+
 export function PlayerIdentity({ seat, mine, damage }: { seat: string; mine: boolean; damage: JsonValue }) {
   return (
     <div className="player-name">

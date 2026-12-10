@@ -6,7 +6,7 @@ from functools import wraps
 from typing import Any, Mapping, Protocol, Sequence, TYPE_CHECKING
 from .characteristic_read_frames import (
     characteristic_read_frame, characteristic_read_method, read_characteristic_fields,
-    release_characteristic_reads,
+    invalidate_characteristic_reads, release_characteristic_reads,
 )
 from .control_effects import ControlEffectHost, synchronize_control_effects
 
@@ -44,6 +44,7 @@ from .semantic_runtime.zone_replacement_model import PreparedZoneChange
 if TYPE_CHECKING:
     from .composition_departure_batch import PreparedCompositionDepartureBatch
     from .dungeon_runtime import DungeonCompletion
+    from .model import GameState
     from .state_based_legend_model import LegendChoicePlan, LegendConflictSnapshot
 
 
@@ -100,6 +101,20 @@ class StateBasedActionRead:
     legend_groups: tuple[LegendConflictSnapshot, ...]
 
 
+@dataclass(slots=True)
+class StateBasedPriorityCheck:
+    """Track whether the end of the scan can change state after its rules reads."""
+
+    needs_recheck: bool = True
+
+    def record_final_pass(self, state: GameState, batch: StateBasedActionBatch) -> None:
+        self.needs_recheck = bool(
+            batch.deathtouch_checks
+            or state.pending_trigger_batches
+            or any(item.context.get("trigger_target_selection_pending") for item in state.stack)
+        )
+
+
 def _read_world_timestamp_changes(host) -> WorldTimestampChanges:
     from inspect import getattr_static
 
@@ -122,14 +137,15 @@ def _read_state_based_action_inputs(host) -> StateBasedActionRead:
     return StateBasedActionRead(batch, pending, groups)
 
 
-def synchronize_state_based_observers(host) -> StateBasedActionRead | None:
-    """Seal observers before CR 704 reads, or suspend for transform order."""
+def prepare_state_based_pass(host) -> tuple[StateBasedActionBatch, StateBasedExecutionPlan | None] | None:
+    """Synchronize observers and prepare one state-based pass before committing it."""
 
     from .day_night import synchronize_day_night
     from .preparation import synchronize_preparation_copies
     from .rules.city_blessing import synchronize_citys_blessing
     from .rules.state_triggers import observe_public_state_triggers
     from .soulbond_state import reconcile_soulbond_pairs
+    from .state_based_replacement_coordination import prepare_state_based_execution_or_choice
     from .transform_order_model import TransformTimestampOrderRequired
 
     synchronize_preparation_copies(host)
@@ -148,11 +164,12 @@ def synchronize_state_based_observers(host) -> StateBasedActionRead | None:
         if changes.clears or changes.gains:
             with release_characteristic_reads(host):
                 host._synchronize_world_supertype_timestamps(changes)
-        if not observe_public_state_triggers(host):
-            return _read_state_based_action_inputs(host)
-    # Newly queued occurrences can change what later characteristic queries see.
-    with characteristic_read_frame(host):
-        return _read_state_based_action_inputs(host)
+        if observe_public_state_triggers(host):
+            invalidate_characteristic_reads(host)
+        inputs = _read_state_based_action_inputs(host)
+        if inputs.batch.changed or inputs.legend_groups:
+            return prepare_state_based_execution_or_choice(host, inputs)
+    return prepare_state_based_execution_or_choice(host, inputs)
 
 
 class StateBasedSnapshotHost(Protocol):

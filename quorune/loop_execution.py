@@ -125,7 +125,7 @@ def execute_loop_prefix(owner, session, proposal, holds, *, prepared=None, compa
             return
     if isinstance(proposal.pattern, _BlinkCycle) and proposal.responses and min(
         proposal.responses.values(),
-    ) >= _MIN_COMPILED_REPEATS:
+    ) >= (3 if proposal.pattern.opposing_gain is not None else _MIN_COMPILED_REPEATS):
         from .loop_blink_record import execute_with_compact_blink_record
 
         if execute_with_compact_blink_record(session, proposal, holds):

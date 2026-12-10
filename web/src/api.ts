@@ -1,5 +1,6 @@
 import type { CommandEnvelope, CommandReceipt, JsonValue } from "./generated/protocol";
 import type { TableColors, TablePreferences } from "./tablePreferences";
+import type { EmptyPriorityHolds } from "./tableAutomation";
 import type { TurnClockSnapshot } from "./TurnClock";
 import { nativeDisplayRule } from "./nativeBrowserRules.ts";
 
@@ -774,6 +775,10 @@ export type DeckSubmission = {
 };
 
 export const api = {
+  reportBug: (report: { report_id: string; game_id?: string; title: string; description: string; client_build: string }) =>
+    request<{ report_id: string; status: "queued" }>("/api/v1/bug-reports", {
+      method: "POST", body: JSON.stringify(report),
+    }),
   rewindOptions: (game: string, offset: number, signal: AbortSignal) => request<RewindOptions>(
     "/api/v1/games/" + encodeURIComponent(game) + "/rewind?offset=" + offset, { signal, cache: "no-store" }),
   proposeRewind: (game: string, revision: number, command: number) => request<{ proposal: RewindProposalState }>(
@@ -1067,14 +1072,15 @@ export const api = {
     requestJson<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/stop`, "POST", { reason }),
   resume: (gameId: string) =>
     requestJson<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/resume`, "POST", {}),
-  priorityHolds: (gameId: string, holds: { steps: string[]; preserve_empty: boolean }) =>
+  priorityHolds: (gameId: string, holds: EmptyPriorityHolds) =>
     requestJson<{ holds: typeof holds }>(`/api/v1/games/${gameId}/priority-holds`, "PUT", holds),
   detectedLoop: (gameId: string, signal?: AbortSignal) =>
     request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, { cache: "no-store", signal }),
   respondToLoop: (gameId: string, response: LoopResponse) =>
     requestJson<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, "POST", response),
-  command: (gameId: string, envelope: CommandEnvelope) =>
-    requestJson<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, "POST", envelope),
+  command: (gameId: string, envelope: CommandEnvelope, decisionTiming?: string) =>
+    requestJson<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, "POST", envelope,
+      decisionTiming ? { headers: { "X-NP-Decision-Timing": decisionTiming } } : {}),
 };
 
 export function streamUrl(gameId: string): string {

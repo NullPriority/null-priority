@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import ExitStack
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
 import time
 import traceback
@@ -27,6 +27,7 @@ from .match_hand_display import HandDisplayCard, match_hand_display
 from .record_checkpoint import approved_shortcut_checkpoint
 from .service import CommandEnvelope, CommandReceipt, GameService
 from .turn_priority_model import PriorityWindowHolds
+from .turn_priority_owner import passed_activation_digests
 
 
 if TYPE_CHECKING:
@@ -102,6 +103,7 @@ class _ActorMessage:
         "cache_loop_forecast",
         "execute_loop_shortcut",
         "decision_bookmark",
+        "priority_holds",
         "drop_cursor",
         "command",
         "poll",
@@ -134,9 +136,13 @@ class _ActorMessage:
     loop_forecast: NativeLoopForecast | None = None
     loop_discovery: _LoopDiscovery | None = None
     bookmark_request: DecisionBookmarkRequest | None = None
+    holds: PriorityWindowHolds | None = None
     enqueued_at: float = field(default_factory=time.perf_counter)
     response_received_ns: int | None = None
     response_guest_id: str | None = None
+    response_tab_id: str | None = None
+    browser_timing: tuple[bool, int, int | None] | None = None
+    request_intake_ms: int | None = None
     admit: Callable[[], object] | None = None
 
 
@@ -224,7 +230,7 @@ class GameActor:
         return effective
 
     def set_priority_window_holds(self, seat: str, holds: PriorityWindowHolds) -> None:
-        if holds.steps or holds.preserve_empty:
+        if holds.steps or holds.seat_steps or holds.preserve_empty or holds.resume_turn_after is not None:
             self._priority_window_holds[seat] = holds
         else:
             self._priority_window_holds.pop(seat, None)
@@ -248,6 +254,34 @@ class GameActor:
             await self.start()
             await self._mailbox.put(message)
         return await message.future
+
+    def _configure_priority_holds(self, seat: str, holds: PriorityWindowHolds | None) -> None:
+        state = self.service.session.state
+        if holds is None:
+            raise RuntimeError("Priority settings are missing")
+        previous = self._priority_window_holds.get(seat)
+        was_scheduled = previous is not None and previous.concede_on_return
+        if (holds.concede_on_return or was_scheduled) and (state.game_over or not state.players[seat].in_game):
+            raise GameLifecycleConflict("This seat has already left the game")
+        if holds.resume_turn_after is not None and holds.resume_turn_after > state.turn_sequence:
+            raise ValueError("Pass turn cannot start in a future turn")
+        if (holds.concede_on_return and holds.resume_turn_after != state.turn_sequence
+                and (not was_scheduled or holds.resume_turn_after != previous.resume_turn_after)):
+            raise GameLifecycleConflict("The turn changed. Schedule the concession again.")
+        if (previous is not None and previous.resume_turn_after == holds.resume_turn_after
+                and previous.concede_on_return == holds.concede_on_return
+                and previous.activation_waiver_turn == state.turn_sequence):
+            holds = replace(holds, activation_waiver_turn=previous.activation_waiver_turn,
+                            activation_waivers=previous.activation_waivers)
+        self.set_priority_window_holds(seat, holds)
+
+    async def configure_priority_window_holds(
+        self, seat: str, holds: PriorityWindowHolds, *, admit: Callable[[], object] | None = None,
+    ) -> None:
+        await self._request(_ActorMessage(
+            kind="priority_holds", future=asyncio.get_running_loop().create_future(),
+            display_seat=seat, holds=holds, admit=admit,
+        ))
 
     async def observe(
         self,
@@ -352,9 +386,18 @@ class GameActor:
             )
         )
 
+    def mark_stream_send(self, principal: str, decision_id: str, tab_id: str, *,
+                         started_at_ns: int, actor_observation_ns: int) -> None:
+        if self._response_windows is not None:
+            self._response_windows.mark_stream_send(
+                principal, decision_id, tab_id, started_at_ns=started_at_ns, actor_observation_ns=actor_observation_ns,
+            )
+
     async def command(
         self, principal: str, envelope: CommandEnvelope, *, response_guest_id: str | None = None,
-        admit: Callable[[], object] | None = None,
+        response_tab_id: str | None = None,
+        request_intake_ms: int | None = None,
+        admit: Callable[[], object] | None = None, browser_timing: tuple[bool, int, int | None] | None = None,
     ) -> CommandReceipt:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -368,6 +411,9 @@ class GameActor:
                     if response_guest_id is not None and self._response_windows is not None else None
                 ),
                 response_guest_id=response_guest_id,
+                response_tab_id=response_tab_id,
+                browser_timing=browser_timing,
+                request_intake_ms=request_intake_ms,
                 admit=admit,
             )
         )
@@ -487,12 +533,17 @@ class GameActor:
             self._last_loop_result["life_playback"] = [
                 {"seat": outcome.target, "starting_life": starting_life[outcome.target], "delta": -outcome.damage},
             ]
-        if (isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and proposal.pattern.ping is not None
-                and starting_life is not None and proposal.completed_repeats):
-            self._last_loop_result["life_playback"] = [
-                {"seat": seat, "starting_life": starting_life[seat], "delta": -proposal.pattern.ping.amount}
-                for seat in proposal.pattern.ping.opponents
-            ]
+        if isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and starting_life and proposal.completed_repeats:
+            pattern = proposal.pattern
+            deltas = {seat: -pattern.ping.amount for seat in pattern.ping.opponents} if pattern.ping else {}
+            if isinstance(pattern, _BlinkCycle) and pattern.opposing_gain:
+                gain = pattern.opposing_gain
+                deltas[gain.seat] = deltas.get(gain.seat, 0) + gain.amount
+            if deltas:
+                self._last_loop_result["life_playback"] = [
+                    {"seat": seat, "starting_life": starting_life[seat], "delta": delta}
+                    for seat, delta in deltas.items() if delta
+                ]
         if isinstance(proposal.pattern, _KnownTopTurnCycle) and proposal.completed_repeats:
             self._last_loop_result["turn_playback"] = {"seat": proposal.pattern.proposer, "per_repeat": 1, "advances": True}
         if isinstance(proposal.pattern, _ExtraTurnCopyCycle) and proposal.completed_repeats:
@@ -616,6 +667,9 @@ class GameActor:
                                  for seat in (proposal.pattern.proposer, proposal.pattern.outcome.target)}
             if isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and proposal.pattern.ping is not None:
                 starting_life = {seat: session.state.players[seat].life for seat in proposal.pattern.ping.opponents}
+            if isinstance(proposal.pattern, _BlinkCycle) and proposal.pattern.opposing_gain:
+                seat = proposal.pattern.opposing_gain.seat
+                starting_life[seat] = session.state.players[seat].life
             if isinstance(proposal.pattern, _MillCycle):
                 zones = session.state.players[proposal.pattern.outcome.target].zones
                 starting_mill_zones = len(zones["library"]), len(zones["graveyard"])
@@ -957,6 +1011,20 @@ class GameActor:
                 LOG.warning("A private game response time could not be captured", exc_info=True)
         self._refresh_response_windows()
 
+    def _remember_passed_activations(self, seat: str, holds: PriorityWindowHolds | None, turn: int,
+                                     envelope: CommandEnvelope, decision: Any) -> None:
+        ignored = envelope.choices.get("ignored_activation_ids")
+        if (holds is None or holds.resume_turn_after is None or holds is not self._priority_window_holds.get(seat)
+                or envelope.action_id != "pass" or not isinstance(ignored, list) or not ignored
+                or envelope.choices.get("pass_turn_sequence") != turn):
+            return
+        offers = decision.payload_by_actor.get(seat, {}).get("legal", {}).get("actions", ())
+        digests = passed_activation_digests(offers, ignored)
+        if digests:
+            self._priority_window_holds[seat] = replace(
+                holds, activation_waiver_turn=turn, activation_waivers=digests,
+            )
+
     async def _handle_command(self, message: _ActorMessage) -> CommandReceipt:
         if message.envelope is None:
             raise RuntimeError("Command message is missing envelope")
@@ -965,9 +1033,13 @@ class GameActor:
         if self._response_windows is not None and message.response_received_ns is not None:
             received = self._response_windows.receive(
                 principal, message.envelope.decision_id, message.response_received_ns, len(self.service.session.commands),
+                tab_id=message.response_tab_id,
             )
-        current_decision = getattr(self.service.session.state, "pending_decision", None)
+        state = self.service.session.state
+        current_decision = getattr(state, "pending_decision", None)
         acted_priority = current_decision is not None and current_decision.kind == "priority"
+        turn_before = getattr(state, "turn_sequence", None)
+        can_record_waivers = acted_priority and turn_before is not None and not state.stack
         holds = self.priority_window_holds
         started = time.perf_counter()
         result = await asyncio.to_thread(
@@ -998,6 +1070,18 @@ class GameActor:
             "actor_ms": round((time.perf_counter() - started) * 1000, 2),
         }
         if accepted_update:
+            if self._performance_trace is not None and received is not None and message.browser_timing is not None:
+                automated, browser_ms, render_ms = message.browser_timing
+                ready_ms = (received.received_at_ns - received.window.ready_at_ns) // 1_000_000
+                self._performance_trace.response = {
+                    "automated": automated, "browser_ms": browser_ms, "ready_to_receive_ms": ready_ms,
+                    **({"browser_render_ms": render_ms} if render_ms is not None else {}),
+                    **({"request_intake_ms": message.request_intake_ms} if message.request_intake_ms is not None else {}),
+                    **received.stream_timing_ms(),
+                }
+            if can_record_waivers:
+                seat = principal.removeprefix("pilot:")
+                self._remember_passed_activations(seat, holds.get(seat), turn_before, message.envelope, current_decision)
             if self._loop_hold_seats:
                 if acted_priority:
                     self._loop_hold_seats.discard(principal.removeprefix("pilot:"))
@@ -1008,6 +1092,16 @@ class GameActor:
         if deferred_review:
             self._terminal_review_task = asyncio.create_task(self._publish_terminal_review())
         return result
+
+    async def _abort_match(self, reason: str | None) -> dict[str, Any]:
+        session = self.service.session
+        if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
+            raise GameLifecycleConflict("Only an active or paused match can be abandoned")
+        session.abort(reason or "Match abandoned by a moderator")
+        self._refresh_response_windows()
+        if self.persistence is not None:
+            await self._persist()
+        return {**self._lifecycle_summary(), "changed": True}
 
     async def _pause_match(
         self, reason: str | None, kind: GamePauseKind, *,
@@ -1114,10 +1208,10 @@ class GameActor:
                         f"Game actor {self.game_id} requires recovery"
                     )
                 # Transport revocation can occur while this operation waits for the writer.
-                if message.admit is not None:
-                    message.admit()
-                admitted = True
                 self._begin_work_trace(message)
+                if message.admit is not None:
+                    self._run_profiled("Request authorization", message.admit)
+                admitted = True
                 if message.kind in {"command", "poll", "pause", "resume", "abort"}:
                     self._observation_epoch = object()
                 if message.kind == "observe":
@@ -1147,6 +1241,8 @@ class GameActor:
                     if message.bookmark_request is None:
                         raise RuntimeError("Decision bookmark message is missing its boundary")
                     result = capture_decision_bookmark(self.service.session, message.bookmark_request)
+                elif message.kind == "priority_holds":
+                    result = self._configure_priority_holds(message.display_seat, message.holds)
                 elif message.kind == "drop_cursor":
                     if message.cursor_key is None:
                         raise RuntimeError("Projection cursor key is missing")
@@ -1170,14 +1266,7 @@ class GameActor:
                         message.reason, message.pause_kind, codex_boundary=message.codex_pause_boundary,
                     )
                 elif message.kind == "abort":
-                    session = self.service.session
-                    if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
-                        raise GameLifecycleConflict("Only an active or paused match can be abandoned")
-                    session.abort(message.reason or "Match abandoned by a moderator")
-                    self._refresh_response_windows()
-                    if self.persistence is not None:
-                        await self._persist()
-                    result = {**self._lifecycle_summary(), "changed": True}
+                    result = await self._abort_match(message.reason)
                 elif message.kind == "resume":
                     session = self.service.session
                     if session.state.game_over or session.record_status in {
@@ -1253,6 +1342,8 @@ class GameActor:
                     # exception. Keep the live worker frame out of that trace.
                     message.future.set_exception(response_exception.with_traceback(None))
             finally:
+                if not admitted:
+                    self._performance_trace = None
                 self._finish_message()
 
     def _finish_message(self) -> None:

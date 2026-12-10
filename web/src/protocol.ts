@@ -89,6 +89,7 @@ export interface ProjectedView {
   definitions: Record<string, Record<string, JsonValue>>;
   events: Record<string, JsonValue>[];
   tokenArt?: Readonly<Record<string, string>>;
+  receivedAt?: number;
 }
 
 type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;

@@ -88,6 +88,27 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
         self.assertEqual((41, 39), (game.state.players["A"].life, game.state.players["C"].life))
         self.replay(game, load=True)
 
+    def test_concession_after_combat_damage_preserves_the_next_window(self):
+        game = self.session(704506034)
+        attacker = self.add(game.engine, "Grizzly Bears", ref="concession-attacker")
+        attacker.acquired_control_turn_count = -1
+        self.add(game.engine, "Grizzly Bears", seat="B", ref="concession-blocker")
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda current: (
+            current.state.step == "combat_damage" and current.pending_principals() == ["pilot:B"]
+        ))
+        self.assertEqual(38, game.state.players["B"].life)
+        self.concede_at_priority(game)
+        self.assertEqual("combat_damage", game.state.step)
+        self.assertEqual(["pilot:C"], game.pending_principals())
+        self.until(game, lambda current: (
+            current.state.phase == "postcombat_main" and current.pending_principals() == ["pilot:A"]
+        ))
+        self.assertEqual(1, game.state.turn_sequence)
+        self.replay(game, load=True)
+
     def test_historical_absence_replays_the_recorded_priority_boundary(self):
         game, source, _artist = self.board(704506033, legacy=True)
         self.concede_at_priority(game)

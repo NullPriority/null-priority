@@ -14,7 +14,7 @@ const LANE_HEADING_HEIGHT = 18;
 type Footprint = { tapped: boolean; attached: boolean };
 type Packing = { height: number; rail: number; starts: number[]; count: number };
 type SharedLane = { id: string; label: string; count: number; attachments: number; preferredHeight: number };
-export type SharedLanePacking = { height: number; rail: number; width: number; rows: number[] };
+export type SharedLanePacking = { height: number; rail: number; width: number; rows: number[]; blockSize: number };
 
 export function sharedBattlefieldPacking(lanes: SharedLane[], width: number, height: number, hasLands: boolean) {
   const laneHeight = Math.floor(hasLands ? (height - CARD_GAP) * 1.65 / 2.65 : height) - LANE_HEADING_HEIGHT;
@@ -36,7 +36,10 @@ export function sharedBattlefieldPacking(lanes: SharedLane[], width: number, hei
       const sectionWidth = Math.max(lane.label.length * 7 + 18, rowWidth + 2);
       used += sectionWidth;
       if (used > width) return;
-      sections.set(lane.id, { height: cardHeight, rail: attachmentWidth, width: sectionWidth, rows: split ? [0, columns] : [0] });
+      sections.set(lane.id, {
+        height: cardHeight, rail: attachmentWidth, width: sectionWidth, rows: split ? [0, columns] : [0],
+        blockSize: LANE_HEADING_HEIGHT + (split ? 2 * rowHeight + CARD_GAP : rowHeight),
+      });
     }
     return sections;
   }

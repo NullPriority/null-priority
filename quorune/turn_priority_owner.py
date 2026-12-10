@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from .unattachment_triggers import pending_unattachment_snapshots
 from .errors import GameRuleError, StateInvariantError
@@ -41,6 +41,30 @@ _YIELD_MODES = (
     "until_my_turn",
     "auto_if_no_response",
 )
+
+
+def _activation_offer_digest(offer: Mapping[str, Any]) -> str:
+    return hashlib.sha256(stable_json(action_offer_signature_facts(offer)).encode("utf-8")).hexdigest()
+
+
+def passed_activation_digests(offers: Sequence[Mapping[str, Any]], ignored: Sequence[str]) -> tuple[str, ...]:
+    return tuple(sorted({_activation_offer_digest(offer) for offer in offers
+                         if offer.get("id") in ignored and offer.get("action") == "activate"
+                         and offer.get("mana_ability") is not True}))[:64]
+
+
+def pass_turn_covered_activations(holds: PriorityWindowHolds, state: GameState, hints: Mapping[str, Any]) -> bool:
+    if holds.activation_waiver_turn != state.turn_sequence or state.stack or not holds.activation_waivers:
+        return False
+    allowed = set(holds.activation_waivers)
+    ordinary_mana_ids = {f"activate:{item['s']}:{item['a']}" for item in hints.get("mana_abilities", [])
+                         if item not in hints.get("abilities", [])}
+    remaining = [offer for offer in hints.get("actions", [])
+                 if offer.get("id") not in ordinary_mana_ids and offer.get("id") not in {"pass", "concede"}]
+    return bool(remaining) and all(
+        offer.get("action") == "activate" and offer.get("mana_ability") is not True
+        and _activation_offer_digest(offer) in allowed for offer in remaining
+    )
 
 
 class TurnPriorityDecisionOwner:
@@ -280,18 +304,21 @@ class TurnPriorityDecisionOwner:
             except ManaUndoError as exc:
                 raise GameRuleError(str(exc)) from exc
         elif action == "concede":
-            commit_confirmed_concession(self.host, seat, response)
-            if getattr(self.state, "priority_concession_stabilization_version", None) == 1:
-                if not self.state.game_over:
-                    self.state.priority_concession_resume_from = seat
-                    if self.state.pending_decision is None:
-                        self.host._stabilize()
-            elif self.state.pending_trigger_batches and not self.state.game_over and (
-                getattr(self.state, "initiative", None) is not None or pending_unattachment_snapshots(self.state)
-            ):
-                self.complete_special_action(self.host._next_active_after(seat))
+            self._concede_at_priority(seat, response)
         else:
             raise GameRuleError(f"Unsupported priority action {action}")
+
+    def _concede_at_priority(self, seat: str, response: Mapping[str, Any]) -> None:
+        commit_confirmed_concession(self.host, seat, response)
+        if getattr(self.state, "priority_concession_stabilization_version", None) == 1:
+            if not self.state.game_over:
+                self.state.priority_concession_resume_from = seat
+                if self.state.pending_decision is None:
+                    self.host._stabilize()
+        elif self.state.pending_trigger_batches and not self.state.game_over and (
+            getattr(self.state, "initiative", None) is not None or pending_unattachment_snapshots(self.state)
+        ):
+            self.complete_special_action(self.host._next_active_after(seat))
 
     def _validate_pass_intent(self, decision: DecisionGroup, seat: str, response: Mapping[str, Any]) -> None:
         if "pass_turn_sequence" not in response and "ignored_activation_ids" not in response:
@@ -733,11 +760,15 @@ class TurnPriorityDecisionOwner:
                 seat = self.state.priority_player
                 if self._shortcut_priority_window(seat):
                     continue
+                controller = current_turn_controller(self.state, seat) or seat
+                holds = self.window_holds.get(controller)
+                if (holds is not None and holds.concede_on_return
+                        and controller == seat and holds.returned_turn(self.state, seat)):
+                    self._concede_at_priority(seat, {"confirm_concede": True})
+                    continue
                 hints = self.host._priority_action_hints(seat)
                 action_signature = self.meaningful_action_signature(seat, hints)
                 meaningful = self.signature_has_actions(seat, hints)
-                controller = current_turn_controller(self.state, seat) or seat
-                holds = self.window_holds.get(controller)
                 held = holds is not None and holds.matches(self.state, controller)
                 self.increment_optimization(seat, "priority_windows_considered")
                 if self.state.stack:
@@ -775,7 +806,10 @@ class TurnPriorityDecisionOwner:
                     )
                     self.pass_priority(seat, automatic=True)
                     continue
-                if can_yield and not held:
+                covered_activations = (meaningful and not held and controller == seat and holds is not None
+                                       and not self.manual_active_main_phase_window(seat)
+                                       and pass_turn_covered_activations(holds, self.state, hints))
+                if (can_yield or covered_activations) and not held:
                     self.increment_optimization(seat, "yield_covered_windows")
                     self.record_action_opportunity(
                         seat,

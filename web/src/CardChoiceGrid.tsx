@@ -95,7 +95,6 @@ export function CardChoiceGrid({
   const max = singleChoice ? 1 : Number(field.maximum ?? options.length);
   const min = singleChoice ? Number(Boolean(field.required)) : Number(field.minimum ?? 0);
   const [previewed, setPreviewed] = useState("");
-  const deferredPreview = useDeferredValue(previewed);
   const [query, setQuery] = useState("");
   const [color, setColor] = useState("");
   const [type, setType] = useState("");
@@ -108,9 +107,12 @@ export function CardChoiceGrid({
   const decision = view.decision;
   const mayInspectSearch = search && (decision?.kind === "search.fetch" || decision?.kind === "semantic.search")
     && Boolean(decision.actor) && view.principal === "pilot:" + decision.actor;
-  const inspect = (ref: string, card: JsonValue | undefined, available: boolean) => {
+  const inspect = (ref: string, card: JsonValue | undefined, available: boolean, tile: HTMLElement) => {
     setPreviewed(ref);
-    if (mayInspectSearch && available && card !== undefined) onInspect?.(card);
+    if (mayInspectSearch && available && card !== undefined && !tile.closest(":modal")) onInspect?.(card);
+  };
+  const endInspection = (tile: HTMLElement) => {
+    if (mayInspectSearch && !tile.closest(":modal")) onEndInspection?.();
   };
   const { rows, counts } = useMemo(() => {
     const counts = new Map<string, number>();
@@ -147,9 +149,9 @@ export function CardChoiceGrid({
   }, [rows, search, filter, color, type, manaValue, sort]);
   const filtering = Boolean(filter || color || type || manaValue);
   const warmArtwork = useCardArtworkWarmup(view);
-  const previewOriginal = (card?: JsonValue) => warmArtwork(card, search ? "large" : "small");
+  const previewOriginal = (card?: JsonValue) => warmArtwork(card, search ? "normal" : "small");
   useArtworkPreload(results.slice(0, 6).map(({ card }) => previewOriginal(card)), "nearby");
-  const displayedPreview = results.find((row) => row.ref === deferredPreview)?.card
+  const displayedPreview = results.find((row) => row.ref === previewed)?.card
     ?? cards.get(selected[0]) ?? results[0]?.card;
 
   return (
@@ -200,18 +202,18 @@ export function CardChoiceGrid({
                 aria-label={[name, copy, designation, printing].filter(Boolean).join(", ")}
                 aria-pressed={active}
                 disabled={!active && (option.available === false || max === 0 || (max !== 1 && selected.length >= max))}
-                onMouseEnter={() => inspect(ref, card, option.available !== false)}
-                onFocus={() => inspect(ref, card, option.available !== false)}
-                onMouseLeave={onEndInspection}
-                onBlur={onEndInspection}
-                onClick={() => {
-                  inspect(ref, card, option.available !== false);
+                onMouseEnter={(event) => inspect(ref, card, option.available !== false, event.currentTarget)}
+                onFocus={(event) => inspect(ref, card, option.available !== false, event.currentTarget)}
+                onMouseLeave={(event) => endInspection(event.currentTarget)}
+                onBlur={(event) => endInspection(event.currentTarget)}
+                onClick={(event) => {
+                  inspect(ref, card, option.available !== false, event.currentTarget);
                   if (singleChoice) onValue(active && min === 0 ? "" : ref);
                   else onValue(active ? selected.filter((entry) => entry !== ref) : max === 1 ? [ref] : [...selected, ref]);
                 }}>
                 {designation && <small>{designation}</small>}
                 {card
-                  ? <ChoiceCardTile value={card} view={view} table highResolution={search} showPrintedCost={!search} />
+                  ? <ChoiceCardTile value={card} view={view} table={!search} showPrintedCost={!search} />
                   : <strong>{name}</strong>}
                 {copy && <small>{copy}</small>}
                 {printing && <small>{printing}</small>}
@@ -219,7 +221,7 @@ export function CardChoiceGrid({
             );
           }} /> : <p>{filtering ? "No eligible cards match this search." : "No eligible cards."}</p>}
         {displayedPreview && <div className="card-choice-preview">
-          <CardInspector value={displayedPreview} view={view} />
+          <CardInspector value={displayedPreview} view={view} imageSize="normal" />
         </div>}
       </div>
     </fieldset>

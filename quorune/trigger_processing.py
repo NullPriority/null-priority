@@ -998,9 +998,13 @@ def begin_pending_trigger_batch(host: TriggerProcessingHost) -> bool:
         refs = [group.items[0].ref]
         if len(group.items) > 1:
             automatic_refs = None
-            if getattr(getattr(host.state, "config", None), "identical_trigger_order_version", None) == 1:
+            order_version = getattr(getattr(host.state, "config", None), "identical_trigger_order_version", None)
+            if order_version in (1, 2):
+                from .rules.opponent_event_mana_payment import ignores_draw_ordinals
+
+                program = host.semantics.get(group.items[0].source_ability_id)
                 automatic_refs = equivalent_untargeted_trigger_refs(
-                    group.items, host.semantics.get(group.items[0].source_ability_id),
+                    group.items, program, ignore_draw_ordinals=order_version == 2 and ignores_draw_ordinals(program),
                 )
             if automatic_refs is None:
                 TriggerProcessingOwner(host).issue_trigger_order(

@@ -70,7 +70,8 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             "self-cast-restriction-cards.json", "empty-permanent-cards.json",
             "opponent-life-gain-to-loss-cards.json", "ability-source-counter-cards.json",
             "soulbond-cards.json", "untargeted-untap-cards.json", "attacking-token-result-cards.json",
-            "mixed-counter-recipient-replacement-cards.json",
+            "mixed-counter-recipient-replacement-cards.json", "announced-populate-cards.json",
+            "event-player-optional-entry-loss-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -102,23 +103,26 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         shortcut = LoopShortcut()
         self.assertIsNone(shortcut.view(game, "pilot:A"))
         for _ in range(2):
-            ping = next(row for row in _actions(game, "A") if row.get("source") == ballista.ref
-                        and (row.get("cost_summary") or {}).get("remove_source_counter"))
-            group = ping["target_schema"]["groups"][0]["id"]
-            result = game.act("pilot:A", {
-                "action_id": ping["id"], "choices": {"targets": {group: ["B"]}},
-            })
-            self.assertTrue(result.ok, result.summary)
-            sacrifice = next(row for row in _actions(game, "A") if row.get("source") == feeder.ref
-                             and (row.get("cost_summary") or {}).get("choose_cost"))
-            result = game.act("pilot:A", {
-                "action_id": sacrifice["id"], "choices": {"cost_cards": [ballista.ref]},
-            })
-            self.assertTrue(result.ok, result.summary)
-            while game.state.stack:
-                result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+            self.play_resolved_damage_repeat(game, feeder, ballista)
         return game, shortcut, feeder, ballista
+
+    def play_resolved_damage_repeat(self, game, feeder, ballista):
+        ping = next(row for row in _actions(game, "A") if row.get("source") == ballista.ref
+                    and (row.get("cost_summary") or {}).get("remove_source_counter"))
+        group = ping["target_schema"]["groups"][0]["id"]
+        result = game.act("pilot:A", {
+            "action_id": ping["id"], "choices": {"targets": {group: ["B"]}},
+        })
+        self.assertTrue(result.ok, result.summary)
+        sacrifice = next(row for row in _actions(game, "A") if row.get("source") == feeder.ref
+                         and (row.get("cost_summary") or {}).get("choose_cost"))
+        result = game.act("pilot:A", {
+            "action_id": sacrifice["id"], "choices": {"cost_cards": [ballista.ref]},
+        })
+        self.assertTrue(result.ok, result.summary)
+        while game.state.stack:
+            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
 
     def demonstrated_deferred_damage_loop(self, *, target_life=160, queue_damage=False, holds=None, two_counters=False):
         game = self.session(330921025)
@@ -887,7 +891,9 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                          + ["crime_committed", "player_lost_life"], [fact.kind for fact in facts])
         self.replay(game, load=True)
 
-    def demonstrated_blink_mana_loop(self, *, observer_in_hand=False, entry_ping=False):
+    def demonstrated_blink_mana_loop(
+        self, *, observer_in_hand=False, entry_ping=False, opposing_trigger=None, flash_response=False,
+    ):
         game = self.session(4001271)
         drake = self.add(game.engine, "Peregrine Drake")
         navigator = self.add(game.engine, "Deadeye Navigator", zone="hand")
@@ -895,7 +901,13 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         observer = self.add(game.engine, "Mesmeric Orb", seat="B", zone="hand") if observer_in_hand else None
         if entry_ping:
             self.add(game.engine, "Impact Tremors")
+        if opposing_trigger is not None:
+            self.add(game.engine, opposing_trigger, seat="B")
+        if flash_response:
+            self.add(game.engine, "Pestermite", seat="B", zone="hand")
         self.prepare(game, mana={"U": 2, "C": 4})
+        if flash_response:
+            game.state.players["B"].mana_pool.update({"U": 1, "C": 2})
         if entry_ping:
             for seat in "BCD":
                 game.state.players[seat].life = 200
@@ -903,15 +915,19 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
 
         def resolve_choices():
             while (decision := self.resolve(game)) is not None:
-                ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
-                if decision.kind == "trigger.order":
+                actor, = decision.actors
+                ctx = game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]
+                if actor == "B":
+                    self.assertEqual("offer_optional_effect", ctx.get("operation"))
+                    response = {"action_id": "choose", "choice": "apply"}
+                elif decision.kind == "trigger.order":
                     response = {"action_id": "order", "triggers": [row["id"] for row in ctx["triggers"]]}
                 elif ctx.get("operation") == "choose_untap_lands":
                     response = {"action_id": "choose", "objects": [land.ref for land in lands]}
                 else:
                     self.assertEqual("offer_soulbond_pair", ctx.get("operation"))
                     response = {"action_id": "choose", "cards": [drake.ref]}
-                result = game.act("pilot:A", response)
+                result = game.act(f"pilot:{actor}", response)
                 self.assertTrue(result.ok, result.summary)
 
         cast, = (offer for offer in _actions(game, "A") if offer.get("card") == navigator.ref)

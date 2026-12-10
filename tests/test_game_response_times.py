@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import SimpleNamespace
 import time
 import unittest
 from unittest.mock import patch
@@ -12,13 +13,63 @@ from fastapi.testclient import TestClient
 
 from common import DB_PATH
 from quorune import CardDatabase
-from quorune.game_response_time import GameResponseTime
+from quorune.game_response_time import GameResponseTime, GameResponseWindowClock
 from quorune.record import replay_record
 from server import ServerSettings, create_app
 from server.game_response_times import (
     GameResponseTimes, initialize_game_response_times, response_time_breakdown, response_time_games,
 )
 from server.store import ServerStore
+
+
+class ResponseWindowStreamTests(unittest.TestCase):
+    def test_stream_timing_belongs_to_the_current_decision_and_sending_tab(self):
+        now = 100
+        clock = GameResponseWindowClock(lambda: now)
+        session = SimpleNamespace(
+            state=SimpleNamespace(pending_decision=SimpleNamespace(decision_id="first"), turn_sequence=1),
+            engine=SimpleNamespace(permissions=SimpleNamespace(pending_capabilities=lambda: [
+                SimpleNamespace(role="pilot", principal="pilot:A", actor="A", allowed_actions=("pass",)),
+            ])),
+        )
+        clock.refresh(session, active=True, origin="decision")
+        now = 150
+        clock.mark_stream_send("pilot:A", "first", "tab-one")
+        now = 170
+        clock.mark_stream_send("pilot:A", "first", "tab-two")
+        now = 190
+        clock.refresh(session, active=True, origin="decision")
+        clock.mark_stream_send("pilot:A", "first", "tab-one")
+        self.assertEqual(150, clock.receive("pilot:A", "first", 200, 3, tab_id="tab-one").stream_sent_at_ns)
+        self.assertEqual(170, clock.receive("pilot:A", "first", 200, 3, tab_id="tab-two").stream_sent_at_ns)
+        self.assertIsNone(clock.receive("pilot:A", "first", 140, 3, tab_id="tab-one").stream_sent_at_ns)
+        self.assertIsNone(clock.receive("pilot:A", "first", 200, 3, tab_id="other").stream_sent_at_ns)
+
+        session.state.pending_decision.decision_id = "next"
+        clock.refresh(session, active=True, origin="decision")
+        clock.mark_stream_send("pilot:A", "first", "tab-one")
+        self.assertIsNone(clock.receive("pilot:A", "next", 200, 4, tab_id="tab-one").stream_sent_at_ns)
+
+    def test_stream_stages_exclude_observations_started_before_the_decision(self):
+        now = 100_000_000
+        clock = GameResponseWindowClock(lambda: now)
+        session = SimpleNamespace(
+            state=SimpleNamespace(pending_decision=SimpleNamespace(decision_id="first"), turn_sequence=1),
+            engine=SimpleNamespace(permissions=SimpleNamespace(pending_capabilities=lambda: [
+                SimpleNamespace(role="pilot", principal="pilot:A", actor="A", allowed_actions=("pass",)),
+            ])),
+        )
+        clock.refresh(session, active=True, origin="decision")
+        now = 150_000_000
+        clock.mark_stream_send("pilot:A", "first", "normal", started_at_ns=110_000_000, actor_observation_ns=30_000_000)
+        clock.mark_stream_send("pilot:A", "first", "early", started_at_ns=95_000_000, actor_observation_ns=45_000_000)
+        clock.mark_stream_send("pilot:A", "first", "invalid", started_at_ns=110_000_000, actor_observation_ns=45_000_000)
+        receive = lambda tab: clock.receive("pilot:A", "first", 165_000_000, 3, tab_id=tab).stream_timing_ms()
+        self.assertEqual({"server_to_stream_ms": 50, "stream_schedule_ms": 10,
+                          "stream_observation_ms": 30, "stream_preparation_ms": 10}, receive("normal"))
+        self.assertEqual({"server_to_stream_ms": 50}, receive("early"))
+        self.assertEqual({"server_to_stream_ms": 50}, receive("invalid"))
+        self.assertEqual({}, receive("unmatched"))
 
 
 class ResponseTimeStorageTests(unittest.IsolatedAsyncioTestCase):

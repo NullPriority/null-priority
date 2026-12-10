@@ -2134,7 +2134,10 @@ class ServerApplicationTests(unittest.TestCase):
                 object_id="original", ref="public-card", oracle_id=definition.oracle_id,
                 printed_name=definition.name, owner="A", controller="B", zone="battlefield",
             )
-            state = SimpleNamespace(cards={card.object_id: card}, continuous_effects=[], stack=[])
+            state = SimpleNamespace(
+                cards={card.object_id: card}, continuous_effects=[], stack=[], pending_decision=None, pending_trigger_batches=[],
+                players={seat: SimpleNamespace(in_game=True, stats={}) for seat in "ABC"},
+            )
             session = SimpleNamespace(
                 state=state, initial_checkpoint={"state": {"cards": {
                     card.object_id: {"owner": "A", "oracle_id": definition.oracle_id, "zone": "library"},
@@ -2155,6 +2158,14 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "B"))
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1, public=False),
                              visible_match_artwork_subject(session, card.ref, 1, "A"))
+            card.revealed_to = ["B"]
+            revealed = visible_match_artwork_subject(session, card.ref, 1, "B")
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 1, public=False, other_visible_hand=True), revealed)
+            self.assertTrue(revealed.allows_shared_artwork)
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "C"))
+            self.assertIsNone(subject(card.ref, 1))
+            state.players["B"].in_game = False
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "B"))
             card.face_down = True
             self.assertIsNone(visible_match_artwork_subject(session, card.ref, 1, "A"))
             card.face_down = False
@@ -2172,6 +2183,22 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertIsNone(subject("public-card", 1))
             session.initial_checkpoint["state"]["cards"].clear()
             self.assertIsNone(subject(card.ref, 1))
+
+    def test_match_preview_marks_absent_art_only_for_an_authorized_card(self):
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        base = f"/api/v1/games/{game_id}"
+        cards = self.client.get(f"{base}/state?full=true", headers=self.auth(tokens[0])).json()["packet"]["state"]["players"]["A"]
+        missing = self.client.get(f"{base}/artwork/image", headers=self.auth(tokens[1]), params={
+            "reference": cards["cmd"][0]["id"], "face": 0, "preview": True,
+        })
+        self.assertEqual(200, missing.status_code)
+        self.assertEqual({"png": None, "missing": True}, missing.json())
+
+        hidden = self.client.get(f"{base}/artwork/image", headers=self.auth(tokens[1]), params={
+            "reference": cards["hand"][0]["id"], "face": 0, "preview": True,
+        })
+        self.assertEqual(200, hidden.status_code)
+        self.assertEqual({"png": None}, hidden.json())
 
     def test_discord_provider_exchange_pins_endpoint_credentials_scope_and_callback(self):
         from urllib.parse import parse_qs
@@ -5093,6 +5120,140 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual({"B": settings}, {seat: value.to_dict() for seat, value in actor.priority_window_holds.items()})
         self.assertEqual(revision, actor.service.session.state.revision)
 
+    def test_bug_report_claims_a_match_report_only_after_the_game_ends(self):
+        import io
+        import os
+        from unittest.mock import patch
+
+        from server.bug_reports import _publish_report
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        report_id = "f" * 32
+        report = {"report_id": report_id, "game_id": game_id, "title": "A priority delay",
+                  "description": "The table waited after an end step.", "client_build": "dev-example"}
+        url = "/api/v1/bug-reports"
+        runtime = self.client.app.state.runtime
+        other, _ = self.guest("Unrelated reporter")
+        with patch.dict(os.environ, {"QUORUNE_BUG_REPORT_GITHUB_TOKEN": "test-token"}):
+            denied = self.client.post(url, headers=self.auth(other), json=report)
+            self.assertEqual(403, denied.status_code)
+            for _ in range(2):
+                queued = self.client.post(url, headers=self.auth(tokens[0]), json=report)
+                self.assertEqual(202, queued.status_code, queued.text)
+            amended = self.client.post(url, headers=self.auth(tokens[0]), json={
+                **report, "description": "The delay happened during combat.",
+            })
+            self.assertEqual(409, amended.status_code)
+
+        with patch("server.bug_reports.urlopen", return_value=io.BytesIO(b'{"number": 17}')) as sender:
+            self.assertFalse(_publish_report(runtime.store, "test-project/test-repo", "test-token"))
+            sender.assert_not_called()
+            runtime.store.update_game_state(game_id, runtime.store.game_row(game_id)["state_revision"], "complete")
+            self.assertTrue(_publish_report(runtime.store, "test-project/test-repo", "test-token"))
+            self.assertFalse(_publish_report(runtime.store, "test-project/test-repo", "test-token"))
+            sender.assert_called_once()
+            created = json.loads(sender.call_args.args[0].data)
+            self.assertIn("A priority delay", created["title"])
+            self.assertIn("dev-example", created["body"])
+            self.assertIn("Reporter: Seat A", created["body"])
+            self.assertIn(report["description"], created["body"])
+            self.assertNotIn(game_id, created["body"])
+            self.assertNotIn("test-token", created["body"])
+
+    def test_bug_report_reconciles_a_lost_github_reply_without_creating_another_issue(self):
+        import io
+        import os
+        from urllib.parse import parse_qs, urlsplit
+        from unittest.mock import patch
+
+        from server.bug_reports import _publish_report, _reconcile_reports
+
+        token, _ = self.guest("Report author")
+        report_id = "c" * 32
+        with patch.dict(os.environ, {"QUORUNE_BUG_REPORT_GITHUB_TOKEN": "test-token"}):
+            queued = self.client.post("/api/v1/bug-reports", headers=self.auth(token), json={
+                "report_id": report_id, "title": "The board froze", "description": "The table stopped after combat.",
+            })
+        self.assertEqual(202, queued.status_code, queued.text)
+        store = self.client.app.state.runtime.store
+        arguments = (store, "test-project/test-repo", "test-token")
+        with (
+            patch("server.bug_reports.urlopen", side_effect=TimeoutError) as sender,
+            self.assertLogs("server.bug_reports", level="WARNING"),
+        ):
+            self.assertTrue(_publish_report(*arguments))
+            self.assertFalse(_publish_report(*arguments))
+            sender.assert_called_once()
+            request = sender.call_args.args[0]
+            self.assertEqual("POST", request.get_method())
+            body = json.loads(request.data)["body"]
+
+        first_page = [{"number": 1, "body": body, "pull_request": {}},
+                      *[{"number": 2, "body": body.rsplit("\n", 1)[-1]} for _ in range(99)]]
+        second_page = [{"number": 19, "body": body, "state": "closed"}]
+        with patch("server.bug_reports.urlopen", side_effect=[
+            io.BytesIO(json.dumps(rows).encode()) for rows in (first_page, second_page)
+        ]) as github:
+            _reconcile_reports(*arguments)
+            _reconcile_reports(*arguments)
+            self.assertFalse(_publish_report(*arguments))
+            requests = [call.args[0] for call in github.call_args_list]
+            self.assertEqual(["GET", "GET"], [request.get_method() for request in requests])
+            queries = [parse_qs(urlsplit(request.full_url).query) for request in requests]
+            self.assertEqual([["1"], ["2"]], [query["page"] for query in queries])
+            self.assertTrue(all(query["state"] == ["all"] for query in queries))
+        with store._connection() as db:
+            row = db.execute("SELECT status, issue_number FROM player_bug_reports WHERE id=?", (report_id,)).fetchone()
+        self.assertEqual(("published", 19), tuple(row))
+
+    def test_bug_report_retries_confirmed_rate_limit_after_persisted_cooldown(self):
+        from email.message import Message
+        from urllib.error import HTTPError
+
+        from server.bug_reports import PlayerBugReport, _publish_report, enqueue_report
+
+        store = self.client.app.state.runtime.store
+        guest, _ = store.create_guest("Report author")
+        for letter in "ab":
+            enqueue_report(store, guest["guest_id"], PlayerBugReport(
+                report_id=letter * 32, title="A game delay", description="Passing priority froze the table.",
+            ), f"Report {letter}")
+
+        now = 1_000.0
+        headers = Message()
+        headers["Retry-After"] = "12"
+        rejected = HTTPError("https://api.github.com/repos/test-project/test-repo/issues", 429,
+                             "Rate limit exceeded", headers, None)
+        secondary = HTTPError("https://api.github.com/repos/test-project/test-repo/issues", 403,
+                              "Forbidden", Message(), BytesIO(b'{"message":"You exceeded a secondary rate limit."}'))
+        settings = ("test-project/test-repo", "test-token")
+        with (
+            patch("server.bug_reports.time", side_effect=lambda: now),
+            patch("server.bug_reports.urlopen", side_effect=[
+                rejected, secondary, BytesIO(b'{"number": 17}'), BytesIO(b'{"number": 18}'),
+            ]) as sender,
+        ):
+            self.assertFalse(_publish_report(store, *settings))
+            restarted = ServerStore(store.path)
+            now += 11
+            self.assertFalse(_publish_report(restarted, *settings))
+            sender.assert_called_once()
+            now += 1
+            self.assertFalse(_publish_report(restarted, *settings))
+            now += 119
+            self.assertFalse(_publish_report(restarted, *settings))
+            self.assertEqual(2, sender.call_count)
+            now += 1
+            self.assertTrue(_publish_report(restarted, *settings))
+            self.assertTrue(_publish_report(restarted, *settings))
+            self.assertFalse(_publish_report(restarted, *settings))
+            self.assertEqual(["Report a", "Report a", "Report a", "Report b"], [
+                json.loads(call.args[0].data)["body"] for call in sender.call_args_list
+            ])
+        with restarted._connection() as db:
+            receipts = db.execute("SELECT status, issue_number FROM player_bug_reports ORDER BY id").fetchall()
+        self.assertEqual([("published", 17), ("published", 18)], list(map(tuple, receipts)))
+
     def test_interrupted_record_save_restores_previous_revision(self):
         from quorune.record_checkpoint import VerifiedJournalWriter
 
@@ -5191,7 +5352,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(404, self.client.get(endpoint + "/" + "1" * 32, headers=first).status_code)
         packet = self.client.get(base + "/state?full=true", headers=first).json()["packet"]
         decision = packet["decision"]
-        reply = self.client.post(base + "/commands", headers=first, json={
+        reply = self.client.post(base + "/commands", headers={**first, "X-NP-Decision-Timing": "m:42:12"}, json={
             "protocol_version": "3.0", "game_id": game_id, "command_id": "profile-action-secret",
             "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
             "expected_view_revision": packet["view_revision"], "choices": {},
@@ -5207,9 +5368,16 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(1, len(captures), response.text)
         event = captures[0]
         self.assertEqual(reply.json()["receipt"]["state_revision"], event["revision"])
+        self.assertEqual(False, event["response"]["automated"])
+        self.assertEqual(42, event["response"]["browser_ms"])
+        self.assertEqual(12, event["response"]["browser_render_ms"])
+        self.assertGreaterEqual(event["response"]["ready_to_receive_ms"], 0)
+        self.assertGreaterEqual(event["response"]["request_intake_ms"], 0)
         self.assertIn("Rules execution", {phase["name"] for phase in event["phases"]})
         self.assertIn("Persistence", {phase["name"] for phase in event["phases"]})
         phases = {phase["name"]: phase for phase in event["phases"]}
+        self.assertGreaterEqual(phases["Request authorization"]["wall_ms"], 0)
+        self.assertIn("Decision capability lookup", {span["name"] for span in phases["Rules execution"]["spans"]})
         self.assertIn("Apply rules action", {span["name"] for span in phases["Rules execution"]["spans"]})
         self.assertIn("Write game record", {span["name"] for span in phases["Persistence"]["spans"]})
         self.assertGreaterEqual(phases["Rules execution"]["cpu_ms"], 0)

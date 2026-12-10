@@ -3,7 +3,8 @@ from __future__ import annotations
 """Imperative CR 502 shell over the immutable participation planner."""
 
 from typing import Any, Mapping, Protocol, Sequence
-from .zone_trigger_processing import ordered_trigger_source_method
+from .characteristic_read_frames import invalidate_characteristic_reads
+from .zone_trigger_processing import committed_trigger_source_reads, ordered_trigger_source_method
 
 from .model import CardInstance, StackItem
 from .day_night import apply_untap_day_night_transition
@@ -252,21 +253,24 @@ def commit_untap_step(
                 )
 
     synchronize_control_effects(host, reason="simultaneous untap-step source durations ended")
-    for object_id in untapped_object_ids:
-        card = host.state.cards[object_id]
-        if host.state.tap_state_event_version is None:
+    with committed_trigger_source_reads(host):
+        for object_id in untapped_object_ids:
+            card = host.state.cards[object_id]
+            if host.state.tap_state_event_version is None:
+                context = {
+                    "card": card.ref, "player": active_player, "controller": card.controller,
+                    "phase": phase, "step": step, REASON_FIELD: "untap step",
+                }
+            else:
+                context = tap_state_occurrence_context(host, card, reason="untap step")
+            preceding_count = len(waiting_triggers)
             waiting_triggers = collect_trigger_items(
-                host, "permanent.untap",
-                {"card": card.ref, "player": active_player, "controller": card.controller,
-                 "phase": phase, "step": step, REASON_FIELD: "untap step"},
+                host, "permanent.untap", context,
                 held_triggers=waiting_triggers,
             )
-            continue
-        waiting_triggers = collect_trigger_items(
-            host, "permanent.untap",
-            tap_state_occurrence_context(host, card, reason="untap step"),
-            held_triggers=waiting_triggers,
-        )
+            if len(waiting_triggers) != preceding_count:
+                # A delayed trigger can also change live state after semantic dispatch returns.
+                invalidate_characteristic_reads(host)
     expire_next_player_untap(host, active_player)
     host._advance_step(held_triggers=waiting_triggers)
 

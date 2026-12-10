@@ -1,5 +1,6 @@
 import { lazy, Suspense, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
+import { BugReport } from "./BugReport";
 import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
 import { AiMatchHistory } from "./AiMatchHistory";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
@@ -211,6 +212,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
             <span className="lobby-account-status">{guest.discord_linked ? "Discord linked" : "Guest"}</span>
           </div>
           <FullscreenToggle />
+          <BugReport />
           <DiscordSignIn linkCurrent showButton={!guest.discord_linked} disabled={opening || signingOut} />
           {guest.discord_linked && <button className="secondary-button" type="button" disabled={signingOut || opening}
             onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>}

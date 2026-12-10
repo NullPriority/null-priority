@@ -443,16 +443,40 @@ policy uses its own declared choice field.
 
 An authenticated pilot may update their own priority holds with
 `PUT /api/v1/games/{game_id}/priority-holds`. The body has `steps` for selected
-hold points and `preserve_empty` for full control or activity holds. The
-server preserves those priority decisions during fast advancement. The request
+hold points and `preserve_empty` for full control or activity holds. During Pass
+Turn, `resume_turn_after` records the turn in which the player started passing.
+The server can skip empty windows and preserves priority when that player's
+next turn begins. Choices and meaningful actions still use their own capabilities. The request
 itself leaves the game revision unchanged. Each accepted game command records
 the active hold settings as private replay input. An explicit pass still uses
 the current issuer's capability and yields only that seat's priority.
+While Pass Turn is active, a confirmed pass over optional activations can
+cover those same offers for the remainder of the current turn. This approval
+applies only with an empty stack and outside explicitly held windows. Any
+new offer, changed target or cost, or required choice receives its own decision.
+The server records approved offer digests as part of replay input.
+The pilot can set `concede_on_return` with their Pass Turn scope to confirm a
+deferred concession. The server applies it at that pilot's first priority
+window on their next turn. Required decisions still use the usual capabilities.
+
+Browser clients can add `X-NP-Decision-Timing` to command requests for
+performance capture. The header carries a mode (`a` for automated or `m`
+for player input), the whole milliseconds from the browser's first
+committed view to submission, and optional milliseconds from receiving
+the projection to committing that view. Separate fields with colons.
+The admin performance view also reports elapsed time from the server
+opening that decision to receiving the command. For a matching authenticated
+tab and decision, it also reports server time from opening the window until
+starting the stream send. The remaining interval includes serialization,
+stream delivery, and request transport. These timing fields have no role in command authority
+or replay.
 `before_my_turn` holds the end step before that pilot's currently scheduled
 turn. The projected turn can include `next_player` during an end step.
-The browser can request the union of its general and seat-specific step
-holds and apply the active-seat filter locally. The request shape stores
-step names per acting principal and has no active-seat condition.
+The optional `seat_steps` object maps active seats to additional hold points.
+For example, `{"B":["end_combat"]}` holds at end of combat during Seat B’s
+turn. The server combines that seat’s stops with the global `steps` list.
+Use global `steps` for `before_my_turn`. Records without `seat_steps`
+retain their original global holds.
 
 ## Projected packets
 

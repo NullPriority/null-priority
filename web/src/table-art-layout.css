@@ -212,6 +212,12 @@
       grid-template-rows: minmax(0, 1.65fr) minmax(0, 1fr);
     }
     .battlefield-lanes[data-lane-layout="combined"][data-reserved-battlefield] { gap: 4px 12px; }
+    .battlefield-lanes[data-lane-layout="combined"][data-reserved-battlefield]:has(> .lane-lands) {
+      grid-template-rows: var(--combined-lane-height) minmax(0, 1fr);
+    }
+    .player-board:not(.own-board) .battlefield-lanes[data-reserved-battlefield]:has(> .lane-support) > .battlefield-lane {
+      min-block-size: 0;
+    }
     .battlefield-lanes[data-lane-layout="combined"] > .battlefield-lane {
       display: flex;
       flex-direction: column;

@@ -20,31 +20,46 @@ test("@browser-rules a manual land play cancels Pass Turn before the fetch windo
 });
 
 test("@browser-rules match artwork preloads the whole pack and reuses it across zones and taps", async ({ page }) => {
+  await page.clock.install();
   const faces = Array.from({ length: 425 }, (_, index) => ({
     seat: "A", oracle: index.toString(16).padStart(8, "0"), face: 0,
-    asset: index.toString(16).padStart(64, "0"), path: `/artwork-cache-fixture/${index}`,
+    asset: index.toString(16).padStart(64, "0"),
   }));
   const expected = faces.at(-1)!;
+  const replacementAsset = "f".repeat(64);
   const webp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
+  const replacementWebp = "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQpEZ0q/+BiOh/AAA=";
   const card = { name: "Preloaded card", type_line: "Creature", artwork_kind: "full_card" };
   const warmed = new Set<string>();
   const checked: string[] = [];
+  let revision = 1;
   let originalRequests = 0;
   await page.route("**/api/v1/games/*/artwork/status", (route) => route.fulfill({
-    json: { active: true, epoch: 0, saved_version: "1", approved_seats: ["A"] },
+    json: { active: true, epoch: revision - 1, saved_version: String(revision), approved_seats: ["A"] },
   }));
-  await page.route("**/api/v1/games/*/artwork/preload", (route) => route.fulfill({ json: { version: "1", faces, originals: [] } }));
-  await page.route("**/artwork-cache-fixture/*", (route) => {
+  await page.route("**/api/v1/games/*/artwork/preload", (route) => route.fulfill({ json: {
+    version: String(revision),
+    faces: faces.map((face, index) => ({
+      ...face, asset: revision === 2 && face === expected ? replacementAsset : face.asset,
+      path: `/artwork-cache-fixture/${revision}/${index}`,
+    })),
+    originals: [],
+  } }));
+  const replacementPath = `/artwork-cache-fixture/2/${faces.length - 1}`;
+  await page.route("**/artwork-cache-fixture/**", (route) => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get("preview_width")).toBe("488");
     warmed.add(url.pathname);
-    return route.fulfill({ json: { webp, card } });
+    return route.fulfill({ json: { webp: url.pathname === replacementPath ? replacementWebp : webp, card } });
   });
   await page.route("**/api/v1/games/*/artwork/image?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
     const known = params.get("known");
     checked.push(params.get("reference")!);
-    return route.fulfill({ json: known === expected.asset ? { asset: expected.asset, png: null } : { asset: expected.asset, webp, card } });
+    const asset = revision === 2 ? replacementAsset : expected.asset;
+    return route.fulfill({ json: known === asset ? { asset, png: null } : {
+      asset, webp: revision === 2 ? replacementWebp : webp, card,
+    } });
   });
   await page.route("**/api/v1/cards/000001a8/image?**", (route) => { originalRequests++; return route.abort(); });
   await mountFollowupSurface(page, "match-artwork-preload");
@@ -73,6 +88,77 @@ test("@browser-rules match artwork preloads the whole pack and reuses it across 
   await expect(page.getByTestId("graveyard-artwork").locator("img")).toHaveAttribute("src", /^data:image\/webp/);
   expect(checked).toEqual(["A425", "S425"]);
   expect(originalRequests).toBe(0);
+
+  revision = 2;
+  await page.clock.fastForward(5000);
+  await expect(page.getByTestId("graveyard-artwork").locator("img"))
+    .toHaveAttribute("src", "data:image/webp;base64," + replacementWebp);
+  expect([...warmed].filter((path) => path.startsWith("/artwork-cache-fixture/2/"))).toEqual([replacementPath]);
+  expect(originalRequests).toBe(0);
+});
+
+test("@browser-rules match artwork reuses a confirmed fallback across public zone changes", async ({ page }) => {
+  await page.clock.install();
+  let revision = 1;
+  const checks: string[] = [];
+  const knownAssets: Array<string | null> = [];
+  const asset = "a".repeat(64);
+  const webp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
+  await page.route("**/api/v1/games/*/artwork/status", (route) => route.fulfill({
+    json: { active: true, epoch: revision, saved_version: String(revision), approved_seats: ["A"] },
+  }));
+  await page.route("**/api/v1/games/*/artwork/preload", (route) => route.fulfill({
+    json: { version: String(revision), faces: [], originals: [] },
+  }));
+  await page.route("**/api/v1/games/*/artwork/image?**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const known = params.get("known");
+    checks.push(params.get("reference")!);
+    knownAssets.push(known);
+    if (revision === 1) return route.fulfill({ json: { png: null, missing: true } });
+    if (revision === 4) return route.fulfill({ json: { png: null } });
+    return route.fulfill({ json: known === asset ? { asset, png: null } : {
+      webp, asset, card: { name: "Preloaded card", type_line: "Creature", artwork_kind: "full_card" },
+    } });
+  });
+  await page.route("**/api/v1/cards/000001a8/image?**", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("preview")).toBe("true");
+    return route.fulfill({ contentType: "image/webp", body: Buffer.from(webp, "base64") });
+  });
+  await mountFollowupSurface(page, "match-artwork-preload");
+  const fallback = /\/api\/v1\/cards\/000001a8\/image/;
+  await expect(page.getByTestId("hand-artwork").locator("img")).toHaveAttribute("src", fallback);
+  expect(checks).toEqual(["A425"]);
+
+  await page.getByRole("button", { name: "Move card to battlefield" }).click();
+  const permanent = page.getByTestId("battlefield-artwork").locator("img");
+  await expect(permanent).toHaveAttribute("src", fallback);
+  expect(checks).toEqual(["A425", "A425"]);
+  await page.getByRole("button", { name: "Tap permanent" }).click();
+  await page.getByRole("button", { name: "Move card to graveyard" }).click();
+  const graveyard = page.getByTestId("graveyard-artwork").locator("img");
+  await expect(graveyard).toHaveAttribute("src", fallback);
+  expect(checks).toEqual(["A425", "A425"]);
+
+  revision = 2;
+  await page.clock.fastForward(5000);
+  await expect(graveyard).toHaveAttribute("src", "data:image/webp;base64," + webp);
+  expect(checks).toEqual(["A425", "A425", "A425"]);
+
+  await page.getByRole("button", { name: "Move card to revealed hand" }).click();
+  const revealed = page.getByTestId("revealed-artwork").locator("img");
+  await expect(revealed).toHaveAttribute("src", "data:image/webp;base64," + webp);
+  expect(checks).toEqual(["A425", "A425", "A425", "B425"]);
+
+  revision = 3;
+  await page.clock.fastForward(5000);
+  await expect.poll(() => knownAssets).toEqual([null, null, null, null, asset]);
+  await expect(revealed).toHaveAttribute("src", "data:image/webp;base64," + webp);
+
+  revision = 4;
+  await page.clock.fastForward(5000);
+  await expect.poll(() => knownAssets).toEqual([null, null, null, null, asset, asset]);
+  await expect(revealed).toHaveAttribute("src", fallback);
 });
 
 test("@browser-rules Pass turn stays selected through Resolve stack and a required choice", async ({ page }) => {
@@ -115,7 +201,7 @@ async function routePlaytestCardArt(page: import("@playwright/test").Page) {
   }));
 }
 
-test("@browser-rules search uses large images and fits complete cards in the expanded window", async ({ page }) => {
+test("@browser-rules search shows readable previews and fits complete cards in the expanded window", async ({ page }) => {
   await routePlaytestCardArt(page);
   await page.setViewportSize({ width: 1420, height: 780 });
   await mountFollowupSurface(page, "search-layout");
@@ -127,7 +213,7 @@ test("@browser-rules search uses large images and fits complete cards in the exp
   const track = dialog.locator(".card-choice-options");
   for (const viewport of [{ width: 1420, height: 780 }, { width: 445, height: 480 }]) {
     await page.setViewportSize(viewport);
-    await expect(track.locator("img").first()).toHaveAttribute("src", /size=large/);
+    await expect(track.locator("img").first()).toHaveAttribute("src", /size=normal/);
     await expect.poll(() => track.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
       return [...element.children].every((child) => {

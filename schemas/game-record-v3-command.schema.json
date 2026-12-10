@@ -61,9 +61,22 @@
           "steps": {"type": "array", "uniqueItems": true, "items": {"enum": [
             "upkeep", "draw", "precombat_main", "combat", "beginning_combat", "declare_attackers",
             "declare_blockers", "first_strike_damage", "combat_damage", "end_combat", "postcombat_main",
-            "end_step", "cleanup"
+            "end_step", "before_my_turn", "cleanup"
           ]}},
-          "preserve_empty": {"type": "boolean"}
+          "preserve_empty": {"type": "boolean"},
+          "resume_turn_after": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "activation_waiver_turn": {"type": "integer", "minimum": 1},
+          "activation_waivers": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+                                 "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+          "concede_on_return": {"type": "boolean"},
+          "seat_steps": {
+            "type": "object",
+            "propertyNames": {"enum": ["A", "B", "C", "D"]},
+            "additionalProperties": {
+              "$ref": "#/properties/priority_window_holds/additionalProperties/properties/steps",
+              "items": {"not": {"const": "before_my_turn"}}
+            }
+          }
         },
         "additionalProperties": false
       }
@@ -216,7 +229,7 @@
             "type": "object",
             "required": ["version", "proposal_id", "proposer", "object_id", "steps", "total", "ballots"],
             "properties": {
-              "version": {"enum": [8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]},
+              "version": {"enum": [8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]},
               "proposal_id": {"type": "string", "minLength": 1},
               "proposer": {"type": "string", "minLength": 1},
               "object_id": {"type": "string", "minLength": 1},

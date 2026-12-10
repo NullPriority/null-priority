@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 import json
 import re
+from tempfile import TemporaryDirectory
 import time
 import urllib.error
 import urllib.parse
@@ -689,12 +690,39 @@ class CardImageCache:
             download.add_done_callback(forget)
         return await asyncio.shield(download)
 
+    async def get_preview(
+        self, oracle_prefix: str, *, face: int, size: str, **identity,
+    ) -> tuple[Path, str]:
+        source, media_type = await self.get(
+            oracle_prefix, face=face, size="art_crop" if size == "art_crop" else "normal", **identity,
+        )
+        if media_type == "image/webp":
+            return source, media_type
+        return await asyncio.to_thread(self._preview_file, source), "image/webp"
+
+    @staticmethod
+    def _preview_file(source: Path) -> Path:
+        from .deck_artwork_media import artwork_preview_webp
+
+        destination = source.with_name(source.stem + "-preview-v1.webp")
+        if _cached_raster_mime(destination) == "image/webp":
+            return destination
+        pixels = artwork_preview_webp(source.read_bytes(), width=488)
+        with TemporaryDirectory(dir=source.parent) as folder:
+            temporary = Path(folder) / destination.name
+            temporary.write_bytes(pixels)
+            try:
+                temporary.replace(destination)
+            except PermissionError:
+                if _cached_raster_mime(destination) != "image/webp":
+                    raise
+        return destination
+
     async def prefetch(
         self, cards: Iterable[tuple[CardRecord, CardPrinting | None]], *, concurrency: int = 4,
     ) -> None:
         semaphore = asyncio.Semaphore(max(1, min(concurrency, 8)))
         front = {}
-        detail = {}
         alternate = {}
         for card, printing in cards:
             # Card tiles use the set/collector URL when the deck supplies both
@@ -710,25 +738,22 @@ class CardImageCache:
 
             # Printed image paths include the prefix supplied by the card tile.
             oracle = card.oracle_id[:8] if printing is not None else card.oracle_id
-            front[oracle, printing, 0, "normal"] = None
-            detail[oracle, printing, 0, "large"] = None
+            front[oracle, printing, 0] = None
             if len(card.faces) > 1 and card.layout not in SHARED_ART_LAYOUTS:
-                front[oracle, printing, 0, "small"] = None
                 for face in range(1, len(card.faces)):
-                    detail[oracle, printing, face, "large"] = None
-                    alternate[oracle, printing, face, "small"] = None
+                    alternate[oracle, printing, face] = None
 
-        async def warm(oracle: str, printing: CardPrinting | None, face: int, size: str) -> None:
+        async def warm(oracle: str, printing: CardPrinting | None, face: int) -> None:
             async with semaphore:
                 try:
-                    await self.get(oracle, face=face, size=size, printing=printing)
+                    await self.get_preview(oracle, face=face, size="normal", printing=printing)
                 except (KeyError, ValueError, OSError):
                     if printing is not None:
                         try:
-                            await self.get(oracle, face=face, size=size)
+                            await self.get_preview(oracle, face=face, size="normal")
                         except (KeyError, ValueError, OSError):
                             return
 
         # Give opening-hand and front-face traffic a head start over flips.
-        for group in (front, detail, alternate):
+        for group in (front, alternate):
             await asyncio.gather(*(warm(*image) for image in group))

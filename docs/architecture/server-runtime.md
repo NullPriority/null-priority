@@ -334,6 +334,13 @@ A changed or private decision can end the shortcut at an earlier real
 boundary. Consent applies to the witnessed actions, with selections and
 publicly specified effects carried by its exact replay proof.
 
+A proposal that was canceled, unanswered, or refused before any action ran
+can appear again after the recognizer has enough fresh decisions to recognize
+the same sequence. The next offer has its own identity and requires fresh
+ballots. Earlier demonstrations cannot
+reopen the offer after a single repeat, and executing an approved shortcut
+does not itself renew the offer.
+
 The fast executor accepts a proved prefix of complete repeats. An intra-repeat
 stop is a separate native tail and cannot disqualify the complete prefix by
 itself. The prefix can use the existing typed compact owners. Unsupported
@@ -387,6 +394,31 @@ unproved replacement chains, and compulsory repetition without a player
 choice are outside the finite consent contract. The recorded sequence grants
 no authority for those steps. The nightly report includes a changed-result
 counterexample as well as a recognized witness for each candidate family.
+
+### Coverage of unusual interactions
+
+The [Comprehensive Rules for taking shortcuts](https://magic.wizards.com/en/rules)
+allow a predictable sequence to contain multiple or nested loops. They also
+distinguish fragmented loops, where different players independently restore
+the same state, from mandatory loops that can end in a draw. A legal tabletop
+shortcut can exist before the app has a recognizer for it.
+
+| Interaction | Coverage |
+| --- | --- |
+| A player declines, cancels, or cannot answer | The offer stops. A fresh demonstration can reopen an offer that ended before any action ran, with a new ID and fresh ballots. |
+| Some opponents use the older ballot | A mixed ballot keeps ordinary hold behavior. The explicit interval applies once every opponent opts in. |
+| Two players choose an interruption after the same repeat | A boundary stop wins over a named window in the next repeat. Two named holds at the same window follow native priority order, regardless of ballot arrival order. |
+| The shortcut crosses an opponent’s elimination | The ordered damage plan reopens the proof for the next target. Remaining players, control of borrowed permanents, and the next priority stop matter at that boundary. |
+| A later iteration has different objects or choices | Graveyard-recast witnesses track the physical card, and returning objects and copies can receive new incarnation identities under the relevant proof. A changed target, cost, or trigger order can invalidate the demonstrated sequence. |
+| A creature’s return also triggers an opponent’s ability | Blink can include one witnessed mandatory opposing life-gain trigger alongside its mana gain and optional fixed entry damage. The offer identifies the trigger and lets a player stop before it resolves. The rules proof accounts for the gained life even when damage cancels it out. |
+| An opponent flashes in a creature at a hold | The native priority window accepts the response. Its new triggers are placed and ordered using ordinary rules while the earlier stack entries remain in place. |
+| A fresh draw or a new effect changes the available choices | Covered cases keep the already completed result or restore the last safe boundary. Open-ended private choices and random outcomes need ordinary play. |
+| An opponent must choose whether an extra trigger applies | A Suture Priest witness keeps the opponent’s choice in ordinary play. An earlier choice supplies no authority to make that choice on later repeats. |
+| Another player controls a turn | A finite shortcut may be legal. The app withholds these offers until it has a rule for whose decisions and approval the shortcut can use. |
+| A mandatory damage cycle can repeat permanently | The separate received-damage rules owner has draw, prevention, and legal interruption tests. There is no finite approval ballot for the mandatory case. |
+| Several loops are composed or nested | Ordered damage segments and the individually recognized cross-turn and combat patterns have witnesses. General nesting and arbitrary compositions need separate recognition and evidence. |
+| An optional sequence restores the same position without gaining a resource | Recognized recast sequences can restore their mana and physical spell. Other valid sequences with no net gain need a recognizer that binds their choices and proves the return to the same position. |
+| Independent player choices keep returning to the same state | General fragmented-loop adjudication is outside the set of finite recognizers above. It needs its own tests for choosing who breaks the loop and when. |
 
 The queued damage owner can append multiple fixed activations above existing
 unresolved abilities when it proves that only the return trigger resolves.

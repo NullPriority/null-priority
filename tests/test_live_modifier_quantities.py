@@ -43,6 +43,45 @@ class LiveModifierQuantityModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace(original,schema_version=4)
 
+    def test_controlled_battlefield_count_reuses_reads_until_the_frame_is_invalidated(self):
+        from quorune.characteristic_evaluation import type_parts
+        from quorune.characteristic_read_frames import characteristic_read_frame, release_characteristic_reads
+        from quorune.model import CardInstance
+
+        first = CardInstance("first", "First", "fixture:first", "First creature", "A", "A", "battlefield")
+        second = CardInstance("second", "Second", "fixture:second", "Second creature", "A", "A", "battlefield")
+        other = CardInstance("other", "Other", "fixture:other", "Other artifact", "B", "B", "battlefield")
+        types = {"first": "Creature", "second": "Creature", "other": "Artifact"}
+        reads = []
+
+        def current(card, **kwargs):
+            reads.append(card.object_id)
+            return {"type_line": types[card.object_id], "colors": [], "keywords": []}
+
+        host = SimpleNamespace(
+            state=SimpleNamespace(
+                players={
+                    "A": SimpleNamespace(zones={"battlefield": ["first", "second"]}),
+                    "B": SimpleNamespace(zones={"battlefield": ["other"]}),
+                },
+                cards={card.object_id: card for card in (first, second, other)},
+            ),
+            _effective_card_data=current,
+            _type_parts=type_parts,
+        )
+        quantity = CharacteristicQuantitySpec(
+            Scope.CONTROLLER_ZONE, ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+        )
+        with characteristic_read_frame(host):
+            self.assertEqual(2, query_characteristic_count(host, first, quantity))
+            self.assertEqual(2, query_characteristic_count(host, second, quantity))
+            self.assertEqual(0, query_characteristic_count(host, other, quantity))
+            self.assertEqual(["first", "second", "other"], reads)
+            with release_characteristic_reads(host):
+                types["second"] = "Artifact"
+            self.assertEqual(1, query_characteristic_count(host, first, quantity))
+            self.assertEqual(["first", "second", "other", "first", "second"], reads)
+
     def test_current_life_has_the_pinned_negative_floor_and_poison_uses_active_opponents(self):
         players={seat:SimpleNamespace(life=life,poison=poison,in_game=True)
             for seat,life,poison in (('A',12,7),('B',40,2),('C',40,3),('D',40,5))}

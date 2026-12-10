@@ -515,7 +515,7 @@ class GameService:
                 principal,
                 receipt,
             ) if commit_idempotency else receipt
-        capability = self.session.engine.permissions.capability_for(principal)
+        capability = measure_game_work("Decision capability lookup", self.session.engine.permissions.capability_for, principal)
         if capability is None or capability.token != envelope.capability:
             receipt = self._receipt(
                 envelope,

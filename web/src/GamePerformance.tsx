@@ -7,11 +7,37 @@ type Stack = { frames: string[]; samples: number };
 type Span = { name: string; wall_ms: number; cpu_ms?: number; spans?: Span[] };
 type Phase = Span & { unmapped_samples: number; stacks: Stack[] };
 type Event = { id: number; turn: number; revision: number; kind: string; at_ms: number;
-  wall_ms: number; queue_ms: number; phases: Phase[] };
+  wall_ms: number; queue_ms: number; phases: Phase[];
+  response?: {
+    automated: boolean;
+    browser_ms: number;
+    ready_to_receive_ms: number;
+    browser_render_ms?: number;
+    server_to_stream_ms?: number;
+    stream_schedule_ms?: number;
+    stream_observation_ms?: number;
+    stream_preparation_ms?: number;
+    request_intake_ms?: number;
+  };
+};
 type Page = { events: Event[]; next_before: number | null };
 type Node = { label: string; ms: number; cpu?: number; children: Map<string, Node> };
 type GraphMode = "measured" | "sampled";
 type Block = { node: Node; path: string[]; depth: number; start: number; width: number };
+function streamStages(response?: Event["response"]): string | undefined {
+  const { stream_schedule_ms: schedule, stream_observation_ms: observation, stream_preparation_ms: setup } = response ?? {};
+  if (schedule === undefined || observation === undefined || setup === undefined) return;
+  return `Before stream ${duration(schedule)} · Actor observation ${duration(observation)} · Stream setup ${duration(setup)}`;
+}
+
+function deliveryEstimate(response?: Event["response"]): number | undefined {
+  if (!response) return undefined;
+  const { server_to_stream_ms: stream, browser_render_ms: render, request_intake_ms: intake } = response;
+  if (stream === undefined || render === undefined || intake === undefined) return undefined;
+  const remaining = response.ready_to_receive_ms - stream - render - response.browser_ms - intake;
+  return remaining >= 0 ? remaining : undefined;
+}
+
 const endpoint = "/api/v1/admin/game-performance";
 const eventNames: Record<string, string> = {
   command: "Command", observe: "View update", poll: "Scheduled work",
@@ -250,16 +276,27 @@ export default function GamePerformancePanel() {
       <details>
         <summary>Recorded activity</summary>
         <div className="game-performance-activity">
-          <table><thead><tr><th>Time</th><th>Turn</th><th>Activity</th><th>Queue</th><th>Server work</th></tr></thead>
-            <tbody>{visible.map(event => <tr key={event.id}>
-              <td><time dateTime={new Date(event.at_ms).toISOString()}>{new Date(event.at_ms).toLocaleTimeString()}</time></td>
-              <td>{event.turn}</td>
-              <td><button type="button" className="link-button" onClick={() => setSelected(event.id)}>
-                {eventNames[event.kind] ?? event.kind}
-              </button></td>
-              <td>{millis.format(event.queue_ms)} ms</td>
-              <td>{millis.format(event.wall_ms)} ms</td>
-            </tr>)}</tbody>
+          <table><thead><tr><th>Time</th><th>Turn</th><th>Activity</th><th>Queue</th><th>Server work</th><th>Decision wait</th><th>Server to stream</th><th>Browser render</th><th>Browser to submit</th><th>HTTP intake</th><th>Delivery estimate</th></tr></thead>
+            <tbody>{visible.map(event => {
+              const delivery = deliveryEstimate(event.response);
+              return <tr key={event.id}>
+                <td><time dateTime={new Date(event.at_ms).toISOString()}>{new Date(event.at_ms).toLocaleTimeString()}</time></td>
+                <td>{event.turn}</td>
+                <td><button type="button" className="link-button" onClick={() => setSelected(event.id)}>
+                  {eventNames[event.kind] ?? event.kind}
+                </button></td>
+                <td>{millis.format(event.queue_ms)} ms</td>
+                <td>{millis.format(event.wall_ms)} ms</td>
+                <td>{event.response ? duration(event.response.ready_to_receive_ms) : "—"}</td>
+                <td title={streamStages(event.response)}>{event.response?.server_to_stream_ms === undefined ? "—" : duration(event.response.server_to_stream_ms)}</td>
+                <td>{event.response?.browser_render_ms === undefined ? "—" : duration(event.response.browser_render_ms)}</td>
+                <td>{event.response ? `${duration(event.response.browser_ms)} · ${event.response.automated ? "Automatic" : "Player"}` : "—"}</td>
+                <td>{event.response?.request_intake_ms === undefined ? "—" : duration(event.response.request_intake_ms)}</td>
+                <td title="Approximate time for stream serialization and delivery, browser scheduling before receipt, and command transport">
+                  {delivery === undefined ? "—" : duration(delivery)}
+                </td>
+              </tr>;
+            })}</tbody>
           </table>
         </div>
       </details>

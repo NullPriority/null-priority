@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "39e0b716a253b85974855a0fbae9bae32e9222fc08b5757eab42eb04d8cdecf6"
+verified: "25bffad8c7a559d12e8a20c836b0185278b5e620514901401fd7641a08be9df4"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `813c3bb226081400c7acb1ae8e8739da9637da3c9529209a9c55b547451e16c2`
+Source fingerprint: `a03bc4b4909ea16c5bfa26347dd2e4267951a5ee0c3109a4fc1e39121623c5a4`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `233`
+- HTTP operations: `234`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -60,6 +60,7 @@ Source fingerprint: `813c3bb226081400c7acb1ae8e8739da9637da3c9529209a9c55b547451
 | `POST` | `/api/v1/auth/discord/start` | `begin_discord_sign_in_api_v1_auth_discord_start_post` |
 | `POST` | `/api/v1/auth/logout` | `sign_out_api_v1_auth_logout_post` |
 | `GET` | `/api/v1/auth/providers` | `authentication_providers_api_v1_auth_providers_get` |
+| `POST` | `/api/v1/bug-reports` | `bug_report_api_v1_bug_reports_post` |
 | `GET` | `/api/v1/cards/reference` | `card_reference_api_v1_cards_reference_get` |
 | `GET` | `/api/v1/cards/{oracle_prefix}/image` | `card_image_api_v1_cards__oracle_prefix__image_get` |
 | `GET` | `/api/v1/games/{game_id}` | `inspect_game_api_v1_games__game_id__get` |

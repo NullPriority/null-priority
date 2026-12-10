@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import find_fixture_card, keep_all, load_assets, make_session
 from quorune.errors import GameRuleError
 from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import (
@@ -61,7 +61,8 @@ class ZoneTriggerEventModelTests(unittest.TestCase):
             reads.append(board["type_line"])
             return dict(board)
 
-        def characteristics(owner, _source):
+        def characteristics(owner, source):
+            self.assertIs(source, first if source.object_id == "one" else second)
             return memoized_characteristic_read(owner, "test-board", read)
 
         with patch("quorune.zone_trigger_processing._damage_source_characteristics", side_effect=characteristics):
@@ -402,6 +403,34 @@ class ZoneTriggerIntegrationTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.db.close()
+
+    def test_live_entry_keeps_permanent_artifact_and_creature_observations_in_order(self):
+        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=6036002)
+        keep_all(session)
+        engine = session.engine
+        observer = find_fixture_card(engine, "A", "Arcum Dagsson")
+        entering = find_fixture_card(engine, "A", "Brudiclad, Telchor Engineer")
+        engine.move_card(observer.object_id, "battlefield", controller="A")
+
+        subscriptions = ("permanent.enter", "artifact.enter", "creature.enter")
+        for event in subscriptions:
+            engine.semantics.put(SemanticProgram(
+                key=f"{observer.oracle_id}:test:{event}", label=f"Observe {event}",
+                oracle_id=observer.oracle_id, ability_id=f"test:{event}",
+                active_zone="battlefield", event=event, effects=[],
+            ))
+
+        engine.move_card(entering.object_id, "battlefield", controller="A", semantic_events=True)
+
+        observations = [
+            item["context"]
+            for batch in engine.state.pending_trigger_batches
+            for item in batch.items
+            if item.label in {f"Observe {event}" for event in subscriptions}
+        ]
+        self.assertEqual(subscriptions, tuple(item["event"] for item in observations))
+        self.assertEqual({entering.ref}, {item["card"] for item in observations})
+        self.assertEqual({entering.logical_object_id}, {item["card_object_identity"] for item in observations})
 
     def test_source_that_leaves_still_observes_simultaneous_death(self):
         session = make_session(

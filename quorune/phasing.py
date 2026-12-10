@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .attachments import attach_objects, attach_to_player, attached_player_seat, detach_object
+from .characteristic_read_frames import characteristic_read_method
 from .continuous_effect_model import ContinuousObjectIdentity
 from .control_effects import (
     controlled_source_duration_is_current, prepare_controlled_source_untap_duration,
@@ -113,6 +114,7 @@ def _source_control_prevents_phase_in(state, record):
     )
 
 
+@characteristic_read_method
 def plan_untap_phasing(host, active: str) -> PhasingPlan:
     state = host.state
     battlefield = _battlefield(state)

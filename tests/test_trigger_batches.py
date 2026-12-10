@@ -81,7 +81,8 @@ class TriggerBatchModelTests(unittest.TestCase):
 
     def test_identical_order_config_preserves_absence_for_old_replay(self):
         new = GameConfig().to_dict()
-        self.assertEqual(1, new["identical_trigger_order_version"])
+        self.assertEqual(2, new["identical_trigger_order_version"])
+        self.assertEqual(1, GameConfig.from_dict({**new, "identical_trigger_order_version": 1}).identical_trigger_order_version)
         old = dict(new)
         old.pop("identical_trigger_order_version")
         restored = GameConfig.from_dict(old)
@@ -248,12 +249,12 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
-    def make_engine(self, seed: int):
+    def make_engine(self, seed: int, *, players: int = 2):
         session = make_session(
             self.db,
             self.mishra,
             self.zimone,
-            players=2,
+            players=players,
             seed=seed,
         )
         keep_all(session)
@@ -417,6 +418,31 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
             [item.label for item in engine.state.stack],
         )
         self.assertFalse(engine.state.pending_trigger_batches)
+
+    def test_draw_order_labels_show_the_different_seats_without_changing_recorded_choices(self):
+        from quorune.model import StackItem
+        from quorune.session import _state_projector
+
+        engine = self.make_engine(60331, players=4)
+        enqueue_trigger_batch(engine, [
+            StackItem.from_dict(trigger_payload(
+                f"S{index}", "A", label="Draw trigger", context={"event": "card.drawn", "player": drawer},
+            ))
+            for index, drawer in enumerate(("B", "C"), start=1)
+        ])
+        engine._grant_priority("A")
+        decision = engine.state.pending_decision
+        self.assertEqual("trigger.order", decision.kind)
+        projector = _state_projector(self.db, engine)
+        projected = projector._decision("pilot:A")
+        self.assertEqual(
+            {"Seat B drew a card · Draw trigger", "Seat C drew a card · Draw trigger"},
+            {option["label"] for option in projected["legal_actions"][0]["form"]["fields"][0]["options"]},
+        )
+        self.assertEqual(
+            {"Draw trigger"}, {row["label"] for row in decision.payload_by_actor["A"]["triggers"]},
+        )
+        self.assertIsNone(projector._decision("pilot:B"))
 
     def test_historical_semantic_batch_continuation_is_explicitly_compatible(self):
         engine = self.make_engine(60323)

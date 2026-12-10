@@ -102,7 +102,7 @@ export function sourcePriorityYieldStatus(scope: string | undefined, offer: Sour
   return actions.some((action) => action.action === "pass") ? "ready" : "inactive";
 }
 
-export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null; releasedThreat?: string };
+export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null; releasedThreat?: string; concedeAtReturn?: boolean };
 
 export function turnYieldProgress(scope: TurnYieldScope | null, gameId: string, turn: number, activeSeat: string) {
   if (scope) {
@@ -146,7 +146,13 @@ const priorityStopIds = PRIORITY_STOPS.map(({ id }) => id);
 const priorityStopLabels = PRIORITY_STOPS.map(({ label }) => label);
 
 export type PriorityStop = typeof PRIORITY_STOPS[number]["id"];
-export type EmptyPriorityHolds = { steps: PriorityStop[]; preserve_empty: boolean };
+export type EmptyPriorityHolds = {
+  steps: PriorityStop[];
+  seat_steps?: Partial<Record<"A" | "B" | "C" | "D", PriorityStop[]>>;
+  preserve_empty: boolean;
+  resume_turn_after?: number;
+  concede_on_return?: boolean;
+};
 
 export function selectedPriorityStop(
   phase: string, step: string, firstStrike: boolean, damageStep: number, selected: readonly PriorityStop[],

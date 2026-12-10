@@ -79,7 +79,7 @@ def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_
             for face in range(len(record.faces) or 1):
                 if (seat, record.oracle_id, face) in alternate_faces:
                     continue
-                query = {"size": "small", "face": str(face)}
+                query = {"size": "normal", "face": str(face), "preview": "true"}
                 if entry.printing and entry.printing.set_code and entry.printing.collector_number:
                     query.update(edition=entry.printing.set_code, collector=entry.printing.collector_number)
                     if entry.printing.language:
@@ -107,14 +107,14 @@ async def _match_artwork_image(store, runtime, member, game_id, owner, reference
         return _private({"png": None})
     cards = actor.service.session.card_db
     deck = match_artwork_decks(runtime.store, game_id).get(subject.seat)
-    if not subject.public and (deck is None or deck.owner != owner or seat != subject.seat):
+    if not subject.allows_shared_artwork and (deck is None or deck.owner != owner or seat != subject.seat):
         return _private({"png": None})
 
     def matching_image(visible_subject):
         image = store.public_image(
             game_id, visible_subject, known, own_deck=deck,
         )
-        if image is None and visible_subject.public:
+        if image is None and visible_subject.allows_shared_artwork:
             shared = published_match_revision(
                 runtime.store, cards, game_id, visible_subject.seat, visible_subject.oracle, visible_subject.face,
             )
@@ -125,7 +125,7 @@ async def _match_artwork_image(store, runtime, member, game_id, owner, reference
     if subject.token_key:
         match = match_token_artwork(runtime.store, store, cards, game_id, subject, deck, matching_image)
         if match is None:
-            return _private({"png": None})
+            return _private({"png": None, "missing": True})
         record, image = match
     else:
         try:
@@ -141,12 +141,14 @@ async def _match_artwork_image(store, runtime, member, game_id, owner, reference
         # A verified complete flip print can serve its other visible orientation.
         alternate = replace(subject, face=1 - subject.face)
         image = matching_image(alternate)
-        if (image is None or image.presentation is None or image.presentation.kind != FULL_CARD_KIND
+        if image is None:
+            return _private({"png": None, "missing": True})
+        if (image.presentation is None or image.presentation.kind != FULL_CARD_KIND
                 or not apply_artwork_presentation(subject.oracle, record.presentation_face(alternate.face), image.presentation)):
             return _private({"png": None})
         card["artwork_kind"] = FULL_CARD_KIND
     elif image is None:
-        return _private({"png": None})
+        return _private({"png": None, "missing": True})
     elif image.presentation and not apply_artwork_presentation(record.oracle_id, card, image.presentation):
         return _private({"png": None})
     if image.png is None:

@@ -20,13 +20,13 @@ from .compiled_activated_abilities import (
 )
 from .enchant_spec import EnchantSpec
 from .characteristic_read_frames import read_characteristic_field
+from .continuous_effect_model import Layer
 
 
 class AbilityFragmentHostMixin:
     """Narrow runtime facade for trusted compiled ability fragments."""
 
     def _copyable_characteristics(self,card):
-        from .continuous_effect_model import Layer
         from .errors import GameRuleError
         from .face_down_copy import current_face_down_copy_values
         status_values=current_face_down_copy_values(self,card)
@@ -76,7 +76,7 @@ class AbilityFragmentHostMixin:
 
         try:
             return canonical_ability_fragments(
-                read_characteristic_field(self, card, "ability_fragments", ())
+                read_characteristic_field(self, card, "ability_fragments", (), maximum_layer=Layer.ABILITY)
             )
         except AbilityFragmentError as exc:
             if error_type is None:

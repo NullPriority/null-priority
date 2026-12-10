@@ -381,7 +381,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             streamView = next;
             viewRef.current = next;
             acceptedProjection = true;
-            setView(next);
+            setView({ ...next, receivedAt: event.timeStamp });
             if (message.game) setLifecycle(message.game);
             setConnection("LIVE");
             if (refreshEvents) refreshLogHistory();
@@ -1026,7 +1026,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id}
           active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
           seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)} />
-        <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove}
+        <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove} priority={priorityAutomation} gameId={gameId}
           disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}
           quick={<GameMenuQuickActions showInspection={showInspection} onInspect={() => setShowInspection((value) => !value)}
             onLog={() => setActivityFullscreen(true)} />}
@@ -1515,7 +1515,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               autoPass={tablePreferences.autoPass} disabled={actionDisabled} submitting={submitting} labelFor={labelFor} presentation={presentation}
               onInspect={inspectChoice} onEndInspection={clearChoicePreview}
               onBlockDraft={(decision, blocks) => setBlockDraft({ decision, blocks })}
-              onSubmit={(action, choices) => { void act(action, choices); }} />
+              onSubmit={(action, choices, automatic) => { void act(action, choices, automatic); }} />
           ) : view.decision ? (
             <>
               <div className="decision-copy">

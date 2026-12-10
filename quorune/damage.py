@@ -5,7 +5,7 @@ from .rules.damage_snapshots import source_snapshot,recipient_snapshot
 import hashlib
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 from .counter_placement_event_model import CounterPlacementOccurrence
-from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
+from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method, release_characteristic_reads
 from .counter_prevention import collect_shield_counter_effects
 from .drawing.model import QueuedDraw
 from .model import StackItem
@@ -535,6 +535,7 @@ def damage_proposal(
     )
 
 
+@characteristic_read_method
 def combat_damage_proposals(
     host: DamageHost,
     assignments: Sequence[Mapping[str, Any]],
@@ -570,28 +571,30 @@ def combat_damage_proposals(
             # CR 120.8: zero produces no event or replacement window.
             continue
         if source.zone != "battlefield":
-            host._log(
-                source.controller,
-                "combat.damage.no_source",
-                (
-                    f"{source.ref} assigned no combat damage because "
-                    "it was no longer on the battlefield."
-                ),
-                {"source": source.ref, "target": target, "amount": amount},
-                importance=1,
-            )
+            with release_characteristic_reads(host):
+                host._log(
+                    source.controller,
+                    "combat.damage.no_source",
+                    (
+                        f"{source.ref} assigned no combat damage because "
+                        "it was no longer on the battlefield."
+                    ),
+                    {"source": source.ref, "target": target, "amount": amount},
+                    importance=1,
+                )
             continue
         if not host._combat_damage_target_exists(target):
-            host._log(
-                source.controller,
-                "combat.damage.no_target",
-                (
-                    f"{source.ref} assigned no combat damage; {target} "
-                    "was no longer a legal damage recipient."
-                ),
-                {"source": source.ref, "target": target, "amount": amount},
-                importance=1,
-            )
+            with release_characteristic_reads(host):
+                host._log(
+                    source.controller,
+                    "combat.damage.no_target",
+                    (
+                        f"{source.ref} assigned no combat damage; {target} "
+                        "was no longer a legal damage recipient."
+                    ),
+                    {"source": source.ref, "target": target, "amount": amount},
+                    importance=1,
+                )
             continue
         if replacement_ids and event_index >= len(replacement_ids):
             raise DamageError("Combat replacement event identity count is stale")
@@ -1619,10 +1622,10 @@ def resolve_damage_batch(
         raise
     result = commit_prepared_damage_batch(host, prepared, collect_excess=collect_excess)
 
-    from .zone_trigger_processing import ordered_trigger_source_reads
+    from .zone_trigger_processing import committed_trigger_source_reads
 
     trigger_batch: list[Any] = []
-    with ordered_trigger_source_reads(host):
+    with committed_trigger_source_reads(host):
         _collect_damage_result_triggers(
             host,
             result,

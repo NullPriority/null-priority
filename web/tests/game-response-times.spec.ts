@@ -65,6 +65,9 @@ test("@browser-lifecycle only administrators can open game performance and drill
     lifetime: { completed: 0, wins: 0, losses: 0, draws: 0, pending: 0, unavailable: 0, aborted: 0, unfinished: 0 } };
   const timing = {
     id: 18, turn: 3, revision: 54, kind: "command", at_ms: Date.parse(at), queue_ms: 23, wall_ms: 220,
+    response: { automated: true, browser_ms: 44, browser_render_ms: 30,
+      ready_to_receive_ms: 158, server_to_stream_ms: 60, request_intake_ms: 19,
+      stream_schedule_ms: 3, stream_observation_ms: 49, stream_preparation_ms: 8 },
     phases: [
       { name: "Rules execution", wall_ms: 120, cpu_ms: 80, unmapped_samples: 1,
         spans: [{ name: "Apply rules action", wall_ms: 103, cpu_ms: 73, spans: [] }],
@@ -121,6 +124,15 @@ test("@browser-lifecycle only administrators can open game performance and drill
   await perf.getByRole("button", { name: "Select slowest capture" }).click();
   await expect(perf.getByRole("combobox", { name: "Flamegraph selection" })).toHaveValue("18");
   await expect(graph.getByRole("button", { name: "Queue wait · 23 ms" })).toBeVisible();
+  await perf.getByText("Recorded activity", { exact: true }).click();
+  await expect(perf.getByRole("columnheader", { name: "HTTP intake" })).toBeVisible();
+  await expect(perf.getByRole("columnheader", { name: "Delivery estimate" })).toBeVisible();
+  await expect(perf.getByRole("cell", { name: "5 ms", exact: true }))
+    .toHaveAttribute("title", /stream serialization and delivery/);
+  await expect(perf.getByRole("cell", { name: "19 ms", exact: true })).toBeVisible();
+  await expect(perf.getByRole("cell", { name: "60 ms", exact: true }))
+    .toHaveAttribute("title", "Before stream 3 ms · Actor observation 49 ms · Stream setup 8 ms");
+  await perf.getByText("Recorded activity", { exact: true }).click();
   await expect(graph.getByRole("button", { name: "Apply rules action · 103 ms" })).toBeVisible();
   await graph.getByRole("button", { name: "Persistence · 100 ms" }).click();
   await expect(perf.getByText(/8 ms running on its thread · 92 ms off-thread or waiting/)).toBeVisible();

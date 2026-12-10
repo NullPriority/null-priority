@@ -9,7 +9,7 @@ from typing import Any
 from .ability_fragments import static_component_keys
 from .all_player_turn_rule_model import ResolvedTurnLandManaTrigger
 from .attachments import attached_object_identity
-from .characteristic_read_frames import characteristic_read_method
+from .characteristic_read_frames import characteristic_read_method, read_characteristic_fields
 from .errors import GameRuleError
 from .fixed_mana_abilities import FixedManaMode
 from .mana_source_counter_payment_model import LAND_MANA_TAP_VERSION, LAND_MANA_TAP_VERSION_FIELD
@@ -173,10 +173,11 @@ def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
     for source in sources:
         if source.phased_out:
             continue
-        data = host._effective_card_data(source)
-        specs = tuple((key, programs[key]) for key in static_component_keys(data.get("ability_fragments", ())) if key in programs)
+        fragments = read_characteristic_fields(host, source, ("ability_fragments",)).get("ability_fragments", ())
+        specs = tuple((key, programs[key]) for key in static_component_keys(fragments) if key in programs)
         if not specs:
             continue
+        data = host._effective_card_data(source)
         multipliers = applicable_trigger_multipliers(host, source=source, controller=source.controller,
             event=FIXED_TRIGGERED_MANA_EVENT, context={}, participation_sources=sources, ability_characteristics=data)
         types, subtypes, supertypes = host._type_parts(str(data.get("type_line") or ""))

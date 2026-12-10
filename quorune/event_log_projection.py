@@ -529,7 +529,8 @@ def present_card_event(
         return library_placement_presentation(state, event)
     if event.code in {"zone.move", "zone.move.private", "card.discard", "card.discard.private"}:
         return _discard(event, state, card_db, definition, public)
-    if event.code not in _REVEAL_EVENTS | {"hand.look", "library.look"}:
+    search_reveal = event.code == "library.search" and event.details.get("revealed") is True
+    if not search_reveal and event.code not in _REVEAL_EVENTS | {"hand.look", "library.look"}:
         return None
     player = event.details.get("player", event.actor)
     if not isinstance(player, str) or player not in state.players:
@@ -537,6 +538,8 @@ def present_card_event(
     if not public or event.code == "hand.look":
         return _look(event, state, player) if event.code in {"hand.look", "library.look"} else None
     cards = _revealed_cards(state, event)
+    if search_reveal and not cards:
+        return None
     names = ", ".join(card.name for card in cards)
     if event.code == "hand.reveal":
         shown = f"their hand ({names})" if names else "their hand"
@@ -552,7 +555,8 @@ def present_card_event(
     if not cause and isinstance(ref, str) and ref != event.details.get("object") and (source := public_source(ref)):
         cause = f" because of {source.printed_name}"
         cards += (_NamedCard(source.printed_name, source.oracle_id),)
-    return CardEventPresentation(event.code, player, summary + cause + ".", _preview_cards(card_db, definition, event, cards))
+    code = "library.search.reveal" if search_reveal else event.code
+    return CardEventPresentation(code, player, summary + cause + ".", _preview_cards(card_db, definition, event, cards))
 
 
 def activity_event_page(

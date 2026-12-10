@@ -3,7 +3,7 @@ import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import { BattlefieldCardPages, sharedBattlefieldPacking } from "./BattlefieldCardPages";
 import { type TableZone, ZonePiles } from "./TableZones";
-import { CommanderDamage } from "./TableStatus";
+import { CommanderDamage, PlayerCounters } from "./TableStatus";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { TableObjectSelection } from "./PublicActionDraft";
@@ -26,6 +26,22 @@ export function attachedBattlefieldCards(players: Record<string, JsonValue>) {
     byTarget.get(at)!.push(card);
     hiddenFromLanes.add(id);
   }
+  const exiledCards = new Map<string, JsonValue>();
+  for (const player of Object.values(players)) {
+    for (const card of asList(asRecord(player).ex)) {
+      const { id, fd, n } = asRecord(card);
+      if (typeof id === "string" && !fd && n !== "?") exiledCards.set(id, card);
+    }
+  }
+  for (const source of cards) {
+    const { id, linked_exile } = asRecord(source);
+    if (typeof id !== "string" || !Array.isArray(linked_exile)) continue;
+    const held = linked_exile.flatMap((ref) => {
+      const card = typeof ref === "string" ? exiledCards.get(ref) : undefined;
+      return card === undefined ? [] : [card];
+    });
+    if (held.length) byTarget.set(id, [...(byTarget.get(id) ?? []), ...held]);
+  }
   const byHost = new Map<string, JsonValue[]>();
   const placed = new Set<string>();
   for (const [target, attached] of byTarget) {
@@ -43,7 +59,7 @@ export function attachedBattlefieldCards(players: Record<string, JsonValue>) {
     byHost.set(target, cardsBelow);
   }
   for (const ref of hiddenFromLanes) if (!placed.has(ref)) hiddenFromLanes.delete(ref);
-  return { byTarget: byHost, hiddenFromLanes };
+  return { byTarget: byHost, hiddenFromLanes, exiledCards };
 }
 
 export function PlayerBoard({
@@ -118,7 +134,7 @@ export function PlayerBoard({
   useLayoutEffect(() => {
     const field = battlefieldRef.current;
     const window = field?.ownerDocument.defaultView;
-    if (!mine || !field || !window) return;
+    if (!field || !window) return;
     function measure() {
       if (!field || !window) return;
       const css = window.getComputedStyle(field);
@@ -133,7 +149,7 @@ export function PlayerBoard({
     window.addEventListener("resize", measure);
     measure();
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [mine]);
+  }, []);
   useEffect(() => {
     const current = new Set(battlefieldRefs.split(","));
     setArrangement((prior) => {
@@ -185,7 +201,8 @@ export function PlayerBoard({
       const row = asRecord(card);
       const ref = String(row.id);
       const canStack = !arranging && row.cid && row.n !== "?" && (row.tok || group === "lands")
-        && !row.fd && !row.cmd && !row.at && !row.atk && !row.ctr && !row.dmg && !attachments.byTarget.has(ref)
+        && !row.fd && !row.cmd && !row.at && !row.atk && !row.ctr && !row.dmg && !row.phased_out
+        && !attachments.byTarget.has(ref)
         && !combatPriorityRefs?.has(ref) && !selectableRefs.has(ref) && !highlighted.has(ref) && selectedCardRef !== ref
         && !(attack?.actor === seat && attack.isSource(ref)) && !attack?.isTarget(ref);
       const shape = canStack ? battlefieldStackShape(row) : ref;
@@ -257,12 +274,20 @@ export function PlayerBoard({
         onClick={() => setExpandedGroup(stack.key)}>×{stack.cards.length.toLocaleString()}</button>}
       {attachedCards.length > 0 && <div className="attachment-rail">
         <span className="attachment-connector" aria-hidden="true" />
-        <div className="permanent-attachments" role="group" aria-label={`Attached to ${cardName(card)}`}>
+        <div className="permanent-attachments" role="group" aria-label={attachedCards.some((item) => attachments.exiledCards.has(String(asRecord(item).id)))
+          ? `Cards associated with ${cardName(card)}` : `Attached to ${cardName(card)}`}>
           {attachedCards.map((attachment) => {
             const attachedRef = String(asRecord(attachment).id);
             const available = !selection && !arranging ? actionsByRef.get(attachedRef) ?? [] : [];
             const manaOnly = available.length > 0 && available.every((action) =>
               action.mana_ability === true || action.action === "undo_mana");
+            if (attachments.exiledCards.has(attachedRef)) {
+              return <div key={attachedRef} className="linked-exile-card">
+                <CardTile value={attachment} view={view} compact showPrintedCost={false} onInspect={onInspectCard}
+                  onOpenInspector={onOpenInspector} inspectOnActivate />
+                <small>Exiled</small>
+              </div>;
+            }
             const combat = attackProps(attachedRef);
             return <CardTile key={attachedRef} value={attachment} view={view} compact showPrintedCost={false}
               attachment={cardName(card)} highlight={highlighted.has(attachedRef) || attack?.highlights(attachedRef)} selected={selectedCardRef === attachedRef}
@@ -290,8 +315,8 @@ export function PlayerBoard({
     </div>;
   }
   const nonlandLanes = (["creatures", "support", "planeswalkers"] as const).filter((group) => groupedLanes[group].capacity > 0);
-  const combineLanes = mine && nonlandLanes.length > 0;
-  const preferHeight = (group: BattlefieldLane) => (group === "support" ? 154 : 190)
+  const combineLanes = nonlandLanes.length > 0 && (mine || sharedSpace.width > 0);
+  const preferHeight = (group: BattlefieldLane) => 190
     * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1);
   const reserved = combineLanes && sharedSpace.width > 0 && !expandedGroup ? sharedBattlefieldPacking(nonlandLanes.map((group) => ({
     id: group, label: nonlandLabels[group], preferredHeight: preferHeight(group),
@@ -363,6 +388,7 @@ export function PlayerBoard({
           <strong>Seat {seat}</strong>{mine && <span className="you-chip">You</span>}
           {reconnecting && !mine && Number(player.in ?? 1) !== 0 && <small role="status">Reconnecting</small>}
           <CommanderDamage seat={seat} value={player.cmd_dmg ?? []} />
+          <PlayerCounters value={player.counters} poison={player.poison} energy={player.energy} />
           <small>{String(player.hand_n ?? 0)} in hand</small>
           {!mine && onOpenZone && asList(player.known_hand).length > 0 && <button type="button" className="link-button"
             aria-label={`View revealed cards in Seat ${seat}'s hand`} onClick={() => onOpenZone(seat, "known_hand")}>
@@ -428,14 +454,17 @@ export function PlayerBoard({
       >
         {battlefield.length ? <div className="battlefield-lanes" data-lane-layout={combineLanes ? "combined" : undefined}
           data-reserved-battlefield={reserved ? "true" : undefined}
-          style={combineLanes ? { "--combined-lane-columns": reserved ? laneColumns + " minmax(0, 1fr)" : laneColumns } as CSSProperties : undefined}>
-          {!mine && lands}
-          {mine ? nonlandLanes.map((group) => lane(group, nonlandLabels[group])) : <>
+          style={combineLanes ? {
+            "--combined-lane-columns": reserved ? laneColumns + " minmax(0, 1fr)" : laneColumns,
+            ...(reserved ? { "--combined-lane-height": `${Math.max(...Array.from(reserved.values(), (lane) => lane.blockSize))}px` } : {}),
+          } as CSSProperties : undefined}>
+          {!mine && !combineLanes && lands}
+          {combineLanes ? nonlandLanes.map((group) => lane(group, nonlandLabels[group])) : <>
             {lane("creatures", nonlandLabels.creatures)}
             {lane("planeswalkers", nonlandLabels.planeswalkers)}
             {lane("support", nonlandLabels.support)}
           </>}
-          {mine && lands}
+          {(mine || combineLanes) && lands}
         </div> : <em>{mine && dropEnabled ? "Drop a playable card here" : "Empty battlefield"}</em>}
       </div>
       <footer className="zone-summary">

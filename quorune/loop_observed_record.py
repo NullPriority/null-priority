@@ -86,7 +86,7 @@ def apply_observed_priority_projection(
     )
 
 
-def prepare_first_priority_witness(session, reference, steps, verify):
+def prepare_first_priority_witness(session, reference, steps, verify, **replay_options):
     """Keep an executed witness when recognition and compaction use the same route."""
     from .loop_native_forecast import ObservedRepeatWitness, catalog_checkpoint_identity
 
@@ -97,10 +97,10 @@ def prepare_first_priority_witness(session, reference, steps, verify):
     reference.decisions = list(session.decisions)
     reference.plans = deepcopy(session.plans)
     reference.cursors = dict(session.cursors)
+    options = {"batch_pass_rounds": True, "batch_announcements": False, "approved_interval": True, **replay_options}
     replay = _replay_observed_priority_cycle(
         reference, steps, {}, consented=frozenset(reference.state.active_seats()), verify=verify,
-        allow_candidate_growth=True, batch_pass_rounds=True, batch_announcements=False, approved_interval=True,
-        before_hash=anchor,
+        allow_candidate_growth=True, before_hash=anchor, **options,
     )
     if replay is None or replay.interrupted or len(reference.commands) <= command_prefix:
         return None
@@ -153,7 +153,7 @@ class ObservedLoopRecord:
                  "trigger_order": [list(identity) for identity in step.trigger_order],
                  **({"combat_step": step.combat_step} if self.version == 10 else {}),
                  **({"batch_order": _encode_batch_order(step.batch_order)} if self.version == 11 else {}),
-                 **({"automatic_passes_after": list(step.automatic_passes_after)} if self.version in {30, 31} else {}),
+                 **({"automatic_passes_after": list(step.automatic_passes_after)} if self.version in {30, 31, 32} else {}),
                  **({"turn_clock": list(step.turn_clock), "automatic": step.automatic} if self.version == 22 else {})}
                 for step in self.steps
             ],
@@ -166,7 +166,7 @@ class ObservedLoopRecord:
 
     @classmethod
     def decode(cls, value: Any) -> ObservedLoopRecord:
-        if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in {8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31}:
+        if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in {8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}:
             raise ValueError("Malformed compact observed loop")
         version = value["version"]
         fields = {"version", "proposal_id", "proposer", "object_id", "steps", "total", "ballots"}
@@ -227,7 +227,7 @@ class ObservedLoopRecord:
         if version == 11:
             actions["priority"] = {"pass"}
             step_fields.add("batch_order")
-        if version in {30, 31}:
+        if version in {30, 31, 32}:
             step_fields.add("automatic_passes_after")
         for row in value["steps"]:
             if (not isinstance(row, dict) or set(row) != step_fields
@@ -254,7 +254,7 @@ class ObservedLoopRecord:
             clock = row.get("turn_clock")
             automatic = row.get("automatic", False)
             automatic_after = row.get("automatic_passes_after", [])
-            if version in {30, 31} and (
+            if version in {30, 31, 32} and (
                 not isinstance(automatic_after, list)
                 or any(type(seat) is not str or seat == row["seat"] or seat not in {value["proposer"], *(name for name, _ in ballots)}
                        for seat in automatic_after)

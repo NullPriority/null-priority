@@ -336,6 +336,17 @@
       "summary": "Authentication Providers"
     },
     {
+      "method": "POST",
+      "operation_id": "bug_report_api_v1_bug_reports_post",
+      "path": "/api/v1/bug-reports",
+      "request_schema": "#/components/schemas/PlayerBugReport",
+      "response_statuses": [
+        "202",
+        "422"
+      ],
+      "summary": "Bug Report"
+    },
+    {
       "method": "GET",
       "operation_id": "card_reference_api_v1_cards_reference_get",
       "path": "/api/v1/cards/reference",
@@ -3181,7 +3192,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "813c3bb226081400c7acb1ae8e8739da9637da3c9529209a9c55b547451e16c2",
+  "source_fingerprint": "a03bc4b4909ea16c5bfa26347dd2e4267951a5ee0c3109a4fc1e39121623c5a4",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

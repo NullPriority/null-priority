@@ -97,6 +97,76 @@ class PriorityWindowScheduleTests(unittest.TestCase):
         self.assertFalse(hold.matches(state, "D"))
 
 
+    def test_seat_steps_match_only_on_the_specified_active_turn(self):
+        state = SimpleNamespace(phase="ending", step="end_step", turn_sequence=21, active_player="A")
+        hold = PriorityWindowHolds(("draw",), False, seat_steps=(("B", ("end_step",)),))
+        self.assertFalse(hold.matches(state, "C"))
+        state.active_player = "B"
+        self.assertTrue(hold.matches(state, "C"))
+        state.active_player = "D"
+        state.step = "draw"
+        self.assertTrue(hold.matches(state, "C"))
+        self.assertEqual(hold, PriorityWindowHolds.from_dict(hold.to_dict()))
+        for scoped in [{"Z": ["end_step"]}, {"A": ["end_step", "end_step"]}, {"B": ["before_my_turn"]}]:
+            with self.subTest(scoped=scoped), self.assertRaises(ValueError):
+                PriorityWindowHolds.from_dict({"steps": [], "preserve_empty": False, "seat_steps": scoped})
+
+    def test_pass_turn_retains_first_priority_on_the_next_personal_turn(self):
+        state = SimpleNamespace(phase="beginning", step="upkeep", turn_sequence=21, active_player="B")
+        settings = PriorityWindowHolds((), False, resume_turn_after=21)
+        self.assertFalse(settings.matches(state, "A"))
+        state.turn_sequence = 22
+        self.assertFalse(settings.matches(state, "A"))
+        state.active_player = "A"
+        self.assertTrue(settings.matches(state, "A"))
+        self.assertEqual(settings, PriorityWindowHolds.from_dict(settings.to_dict()))
+        with self.assertRaises(ValueError):
+            PriorityWindowHolds.from_dict({"steps": [], "preserve_empty": False, "resume_turn_after": True})
+
+
+    def test_pass_turn_waives_only_identical_optional_activations_on_an_empty_stack(self):
+        from quorune.turn_priority_owner import passed_activation_digests, pass_turn_covered_activations
+
+        goldberry = {"action": "activate", "id": "activate:C5:move-counter",
+                     "form": {"v": 1, "fields": [{"name": "target", "legal_refs": ["C10"]}]}}
+        waived = passed_activation_digests([goldberry], [goldberry["id"]])
+        holds = PriorityWindowHolds((), False, 12, 13, waived)
+        state = SimpleNamespace(turn_sequence=13, stack=[])
+        renewed = {**goldberry, "expiry_revision": 27}
+        hints = {"actions": [{"id": "pass", "action": "pass"}, renewed]}
+        self.assertEqual(holds, PriorityWindowHolds.from_dict(holds.to_dict()))
+        self.assertTrue(pass_turn_covered_activations(holds, state, hints))
+        self.assertFalse(pass_turn_covered_activations(holds, state, {
+            "actions": [renewed, {"action": "cast", "id": "cast:C12"}],
+        }))
+        self.assertFalse(pass_turn_covered_activations(holds, state, {
+            "actions": [{**renewed, "form": {"v": 1, "fields": [{"name": "target", "legal_refs": ["C11"]}]}}],
+        }))
+        self.assertFalse(pass_turn_covered_activations(holds, SimpleNamespace(turn_sequence=13, stack=[object()]), hints))
+        self.assertFalse(pass_turn_covered_activations(holds, SimpleNamespace(turn_sequence=14, stack=[]), hints))
+
+    def test_updating_stops_preserves_waivers_only_for_the_current_pass_turn(self):
+        state = SimpleNamespace(
+            game_id="waiver-resync", game_over=False, turn_sequence=13,
+            players={"C": SimpleNamespace(in_game=True)},
+        )
+        previous = PriorityWindowHolds((), False, 13, 13, ("a" * 64,))
+        actor = GameActor(SimpleNamespace(session=SimpleNamespace(state=state)), priority_window_holds={"C": previous})
+        resynced = PriorityWindowHolds(("end_combat",), False, resume_turn_after=13)
+        actor._configure_priority_holds("C", resynced)
+        self.assertEqual(("end_combat",), actor.priority_window_holds["C"].steps)
+        self.assertEqual(previous.activation_waivers, actor.priority_window_holds["C"].activation_waivers)
+
+        actor._configure_priority_holds("C", PriorityWindowHolds((), False))
+        actor._configure_priority_holds("C", resynced)
+        self.assertEqual(resynced, actor.priority_window_holds["C"])
+
+        actor.set_priority_window_holds("C", previous)
+        state.turn_sequence = 14
+        actor._configure_priority_holds("C", resynced)
+        self.assertEqual(resynced, actor.priority_window_holds["C"])
+
+
 class GamePerformanceSamplerTests(unittest.TestCase):
     def test_deep_work_samples_keep_the_entry_and_busy_leaf(self):
         from quorune.game_performance import _MAX_DEPTH, _stack

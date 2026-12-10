@@ -28,6 +28,35 @@ const guest = { guest_id: guestId, display_name: "Fixture guest", expires_at: "2
 const system = { card_data: { ready: true } };
 const sessionPreferences = { guest_id: guestId, preferences: {}, colors: null };
 
+test("a lobby guest can queue a bug report without match context", async ({ page }) => {
+  await browserIdentity(page);
+  const reports: unknown[] = [];
+  await page.route("**/api/v1/**", (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/system": return route.fulfill({ json: system });
+      case "/api/v1/me": return route.fulfill({ json: { guest } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: sessionPreferences });
+      case "/api/v1/me/permissions":
+        return route.fulfill({ json: { permissions: ["account.read"], has_match_roles: false } });
+      case "/api/v1/bug-reports": {
+        const report = route.request().postDataJSON();
+        reports.push(report);
+        return route.fulfill({ status: 202, json: { report_id: report.report_id, status: "queued" } });
+      }
+      default: return route.fulfill({ status: 404, json: {} });
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Report a bug", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Report a bug", exact: true });
+  await dialog.getByLabel("Title").fill("Saved decks did not open");
+  await dialog.getByLabel("What happened").fill("The lobby kept showing the loading message.");
+  await dialog.getByRole("button", { name: "Queue report", exact: true }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Report queued for publication.");
+  expect(reports).toEqual([expect.objectContaining({ title: "Saved decks did not open" })]);
+  expect(reports[0]).not.toHaveProperty("game_id");
+});
+
 test("pod readiness is explicit, clears in the seat picker, and keeps invitations separate", async ({ page, browser }) => {
   const receiver = await browser.newPage();
   const receiverId = "3".repeat(32);

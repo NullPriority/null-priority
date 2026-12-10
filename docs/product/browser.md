@@ -65,6 +65,16 @@ or select the slowest capture in the filtered results. Click a flamegraph block
 to zoom. **Measured calls** shows elapsed time and thread CPU for instrumented
 boundaries. **Sampled Python stacks** shows the distribution of samples within
 each phase. The summary and activity list show queue time and server work.
+For captured browser commands, HTTP intake covers the time from the server
+receiving the request to submitting it to the match actor. The flamegraph
+shows the actor's authorization check separately from its queue wait.
+Hover **Server to stream** to see the time before stream work began, the actor's
+observation time, and the stream's remaining setup time when those measurements are available.
+**Delivery estimate** is the decision wait left after subtracting server work
+before sending the projection, browser rendering, time from render to
+submission, and HTTP intake. It includes stream serialization, transport in
+both directions, and browser scheduling before the projection is handled.
+The estimate is unavailable when one of those measurements is missing.
 Earlier games may have no captured data. A resumed game starts collecting when
 its actor processes new work.
 
@@ -934,8 +944,15 @@ effects are not locally reversible.
 the bottom right keeps passing your priority during the current turn, even
 when a spell or ability is available. It declares no attackers whenever an
 empty declaration is legal. Required attacks, blocker declarations, and other
-required choices wait for you and end the turn yield. The turn yield also
-ends when the next turn begins or you refresh. **Cancel pass turn** holds your
+required choices wait for you before passing resumes. Pass Turn ends when
+your next turn begins or you refresh. A pass releases the counterable-spell
+stop for spells already on the stack. Newly cast spells can still cause a stop.
+When **Auto-pass** is on, the browser declines Rhystic Study and Esper Sentinel
+payments if the server confirms you cannot pay them. Other payment prompts
+still wait for your choice.
+Use **Concede on my next turn** in the game menu to pass priority until the
+first priority window you control on your next turn, when the server concedes
+for you. You can cancel the scheduled concession before then. **Cancel pass turn** holds your
 next priority. **Resolve stack** passes your priority while the current stack
 resolves. A required choice, a new stack item, or a changed response offer
 returns control to you.
@@ -1090,6 +1107,13 @@ can open it immediately. A remaining player can open it if the host has left.
 Players who stayed return to the room with their saved deck selected and
 readiness cleared. They can edit or change decks before readying up.
 
+## Bug reports
+
+Use **Report a bug** in the lobby or the game menu. Match reports include the
+current step and revision and wait until the match ends before posting to
+GitHub. Retrying unchanged text keeps the original report and match details.
+Submitting edited text starts a separate report.
+
 ## Account and match administration
 
 Open **Administration** from the lobby if your account has administrative
@@ -1208,7 +1232,9 @@ The card picker shows which cards you can put on the bottom after a
 mulligan or discard at cleanup. During a legend choice, it distinguishes
 commanders from same-name token copies. When you control several triggers
 waiting to go on the stack, drag their cards or use the arrow buttons to order
-them by resolution. The first and last labels describe your group. The
+them by resolution. Draw triggers show which seat drew a card, so you can
+distinguish repeated abilities such as Smothering Tithe. The first and last
+labels describe your group. The
 active player's group goes on first, then the other players' groups follow in
 turn order. The last group placed resolves first.
 
@@ -1252,3 +1278,11 @@ The game menu has **Match**, **Table settings**, and **About** sections. Open
 **Your library** to combine card type, mana value, and color filters. Choose
 **List** or **Card grid** and use arrow keys to move between cards from the
 selected card row.
+
+### Reporting a bug
+
+Signed-in players can report a bug from the lobby or game menu. Match reports
+wait until the game ends before publication. The report sends the text you
+enter, the client and server builds, and basic match metadata. Server operators
+configure `QUORUNE_BUG_REPORT_GITHUB_TOKEN` with write permission for issues
+in `QUORUNE_BUG_REPORT_REPOSITORY`, which defaults to `NullPriority/null-priority`.

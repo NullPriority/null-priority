@@ -1314,6 +1314,8 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(_RETAINED, store.public_image("match", subject, shared_revision=shared).png)
         hidden = MatchArtworkSubject("C", subject.oracle, subject.face, public=False)
         self.assertIsNone(store.public_image("match", hidden, shared_revision=shared))
+        revealed = MatchArtworkSubject("C", subject.oracle, subject.face, public=False, other_visible_hand=True)
+        self.assertEqual(_RETAINED, store.public_image("match", revealed, shared_revision=shared).png)
         store.select("match", "C", opponent, None)
         self.assertIsNone(store.public_image("match", subject, shared_revision=shared))
         store.select("match", "C", opponent, None, use_default=True)

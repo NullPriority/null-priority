@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { cardImageUrl, cardName, FloatingTablePreview } from "./CardSurface";
+import { CardArtworkThumbnail, cardName, FloatingTablePreview } from "./CardSurface";
 import type { JsonValue } from "./generated/protocol";
 
 export function ActivityEventText({ text, cards, visibleCards, onInspect, previewOnHover = false }: {
@@ -9,7 +9,7 @@ export function ActivityEventText({ text, cards, visibleCards, onInspect, previe
   onInspect: (card: JsonValue, wasPubliclyReferenced: boolean) => void;
   previewOnHover?: boolean;
 }) {
-  const [hover, setHover] = useState<{ anchor: HTMLElement; point: { x: number; y: number }; image: string }>();
+  const [hover, setHover] = useState<{ anchor: HTMLElement; point: { x: number; y: number }; card: JsonValue }>();
   const recorded = new Map((cards ?? []).map((card) => [cardName(card), card]));
   const candidates = [...new Set([...recorded.keys(), ...(visibleCards?.keys() ?? [])])]
     .sort((a, b) => b.length - a.length);
@@ -35,8 +35,7 @@ export function ActivityEventText({ text, cards, visibleCards, onInspect, previe
       onMouseEnter={(event) => {
         inspect();
         if (previewOnHover) {
-          const image = cardImageUrl(card, "large");
-          if (image) setHover({ anchor: event.currentTarget, point: { x: event.clientX, y: event.clientY }, image });
+          setHover({ anchor: event.currentTarget, point: { x: event.clientX, y: event.clientY }, card });
         }
       }}
       onMouseLeave={() => setHover(undefined)} onFocus={inspect} onClick={inspect}>{name}</button>);
@@ -45,7 +44,7 @@ export function ActivityEventText({ text, cards, visibleCards, onInspect, previe
   parts.push(text.slice(cursor));
   return <>{parts}{previewOnHover && hover?.anchor.isConnected && (
     <FloatingTablePreview anchor={hover.anchor} point={hover.point}>
-      <img className="activity-log-card-image" src={hover.image} alt="" onError={() => setHover(undefined)} />
+      <CardArtworkThumbnail value={hover.card} className="activity-log-card-image" size="large" />
     </FloatingTablePreview>
   )}</>;
 }

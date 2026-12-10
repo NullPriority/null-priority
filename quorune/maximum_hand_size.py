@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol
 
 from .ability_fragments import StaticComponentSpec
+from .characteristic_read_frames import characteristic_read_method
 from .composition_characteristics import copied_static_component_instances
 from .game_hand_size_model import ResolvedNoMaximumHandSize
 from .rules.linked_entry_opponent import current_linked_entry_opponent
@@ -164,6 +165,7 @@ def _hand_size_rule_applies(host, spec, source, seat: str) -> bool:
     return source_controller == seat
 
 
+@characteristic_read_method
 def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
     rows = [
         (effect.timestamp, NoMaximumHandSizeSpec())

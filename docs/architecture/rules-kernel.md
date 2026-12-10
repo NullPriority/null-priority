@@ -1157,6 +1157,10 @@ the current controller and occurs on each other player's untap step; duplicate
 permissions cause one untap attempt. An own-step-only prohibition does not
 block that additional untap. General prohibitions and stun replacement still
 apply, and resulting triggers wait for upkeep and ordinary APNAP placement.
+After the simultaneous untap commits, the trigger collector shares current
+battlefield reads across its individual untap occurrences. Trigger admission
+and newly collected delayed triggers invalidate those reads before the next
+occurrence.
 
 A conditional untap prohibition evaluates the current source ability and
 public facts before the simultaneous step. A count for an opponent is tested
@@ -1461,6 +1465,8 @@ commit paths keep the bonus separate from the original output's spending
 restriction and snow provenance. Both paths account for providers removed by
 mana costs. The production owner recognizes one tap occurrence from the base
 activation, then records its separate bonus outputs.
+Mana-provider discovery reads the effective ability fragments for each
+permanent and requests the full characteristics only for matching providers.
 
 A resolving spell can create a repeatable delayed mana trigger until cleanup.
 The planner and commit owner count every active contribution for the player
@@ -1724,6 +1730,12 @@ that step. At resolution its original source incarnation identifies current
 block pairs. The compiled result sends the public group to the simultaneous
 destruction or counter-placement owner and uses its ordinary replacement
 choices.
+
+An attacker declaration offer shares current characteristic reads across
+eligible attackers, defenders, Banding, Enlist, and Exert. The offer looks for
+Enlist supporters only when an eligible attacker has Enlist. The read scope
+ends before the offer is issued, and declaration submission checks the current
+game state.
 
 Ordinary Banding declares optional disjoint groups of current attacking
 incarnations through `rules/banding.py`. Every group attacks the same player,
@@ -2513,6 +2525,10 @@ the turn owner retains the pending grant through those choices. On resume,
 the rules engine grants priority from the completed resolution without
 entering the step a second time. The optional v3 provenance marker preserves
 the legacy behavior of earlier records.
+After ordinary resolution, the turn owner can grant priority using the
+completed state-based scan. If that scan still has deathtouch markers to
+consume, triggers to place, or trigger targets to process, the follow-up
+check runs before priority is granted.
 
 Controller-relative win and loss restrictions read trusted abilities from the
 current battlefield after layer-six grants and removals. An attached grant

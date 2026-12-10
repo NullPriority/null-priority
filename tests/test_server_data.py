@@ -1345,6 +1345,23 @@ class CardImageDatabaseTests(unittest.TestCase):
 
 
 class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_match_preview_reuses_one_webp_for_card_sizes(self):
+        from unittest.mock import AsyncMock
+
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "0-normal.jpg"
+            Image.new("RGB", (488, 680), "blue").save(source)
+            cache = CardImageCache(Path(folder), lambda: ())
+            with patch.object(cache, "get", new_callable=AsyncMock, return_value=(source, "image/jpeg")) as load:
+                normal = await cache.get_preview("12345678", face=0, size="normal")
+                requested_png = await cache.get_preview("12345678", face=0, size="png")
+            self.assertEqual(normal, requested_png)
+            self.assertEqual("image/webp", normal[1])
+            self.assertEqual(b"WEBP", normal[0].read_bytes()[8:12])
+            self.assertTrue(all(call.kwargs["size"] == "normal" for call in load.call_args_list))
+
     async def test_deck_printings_default_to_english_and_cache_the_explicit_multilingual_view_separately(self):
         import urllib.parse
 

@@ -1,6 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import "./game-menu.css";
 import { FullscreenToggle } from "./FullscreenToggle";
+import { BugReport } from "./BugReport";
+import type { useTablePriority } from "./useTablePriority";
 import type { GameLifecycle, SystemStatus } from "./api";
 
 export type MoveFeedback = { interactionId: string; action: string; receipt: string; revision: number; roundTripMs: number };
@@ -16,12 +18,15 @@ export function BuildIdentity({ system }: { system: SystemStatus | null }) {
   </dl>;
 }
 
-export function GameMenu({ system, lifecycle, decision, move, disabled, onConcede, quick, settings, children }: {
+export function GameMenu({ system, lifecycle, decision, move, disabled, priority, gameId, onConcede, quick, settings, children }: {
   system: SystemStatus | null;
   lifecycle: GameLifecycle | null;
   decision?: string;
   move: MoveFeedback | null;
   disabled: boolean;
+  gameId: string;
+  priority: Pick<ReturnType<typeof useTablePriority>,
+    "canScheduleConcession" | "scheduledConcession" | "scheduleConcession" | "cancelConcession">;
   onConcede?: () => void;
   quick?: ReactNode;
   settings?: ReactNode;
@@ -74,7 +79,12 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, onConced
       <div className="game-menu-content">
         <section aria-label="Match controls" hidden={section !== "match"}>
           {quick && <div className="game-menu-quick">{quick}</div>}
-          <div className="match-menu-actions">{children}</div>
+          <div className="match-menu-actions">
+            <BugReport gameId={gameId} />
+            {priority.canScheduleConcession && <DeferredConcessionControl scheduled={priority.scheduledConcession}
+              onSchedule={priority.scheduleConcession} onCancel={priority.cancelConcession} />}
+            {children}
+          </div>
           {onConcede && <div className="game-menu-danger">
             <button type="button" className="action-button danger" data-testid="action-concede"
               disabled={disabled} onClick={(event) => {
@@ -91,6 +101,29 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, onConced
       </div>
     </div>
   </details>;
+}
+
+function DeferredConcessionControl({ scheduled, onSchedule, onCancel }: {
+  scheduled: boolean; onSchedule: () => void; onCancel: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  return <>
+    <button type="button" className="secondary-button" onClick={() => {
+      if (scheduled) onCancel();
+      else dialog.current?.showModal();
+    }}>{scheduled ? "Cancel scheduled concession" : "Concede on my next turn"}</button>
+    <dialog ref={dialog} className="choice-dialog table-form-dialog" aria-labelledby={title}>
+      <header><h2 id={title}>Concede on my next turn</h2></header>
+      <p>Pass your priority until your next turn begins. Required choices still wait for your answer.</p>
+      <form method="dialog" onSubmit={onSchedule}>
+        <footer>
+          <button type="button" className="secondary-button" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="submit">Schedule concession</button>
+        </footer>
+      </form>
+    </dialog>
+  </>;
 }
 
 export function GameMenuQuickActions({ showInspection, onInspect, onLog }: {

@@ -55,7 +55,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(result.ok, result.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
-    def pay_offer(self, game, actor, amount, payable=True):
+    def pay_offer(self, game, actor, amount, payable=True, *, automatic_decline=False):
         decision = self.resolve(game)
         self.assertIsNotNone(decision)
         self.assertEqual(("semantic.choice", [actor]), (decision.kind, decision.actors))
@@ -63,6 +63,8 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         expected = {"GENERIC": amount} if amount else {}
         self.assertEqual(expected, {key: value for key, value in context["cost"].items() if value})
         self.assertEqual(payable, context["payable"])
+        self.assertIs(context.get("allow_automatic_decline", False), automatic_decline)
+        self.assertNotIn("allow_automatic_decline", decision.payload_by_actor[actor])
         action, = (row for row in decision.payload_by_actor[actor]["legal_actions"] if row["id"] == "choose")
         self.assertEqual([True, False] if payable else [False], list(action["choice_schema"]["legal_values"]))
         for seat in set("ABCD") - {actor}:
@@ -117,7 +119,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual("exact", compile_oracle_card(rhystic, capability_registry=withdrawn,
             capability_profile=PROFILE).status)
 
-    def _boosted_esper(self, seed, *, return_source):
+    def _boosted_esper(self, seed, *, return_source, payable=True):
         game = self.session(seed)
         source = self.add(game.engine, "Esper Sentinel")
         bear = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand")
@@ -129,7 +131,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
             blink = self.add(game.engine,"Cloudshift",zone="hand")
             self.add(game.engine,"Plains",ref="esper-controller-plains")
         self.start(game, source, bear, shock, buff, *((blink,) if blink else ()),
-                   mana={"R": 1, "G": 1, "C": 5})
+                   mana={"R": 1, "G": 1, "C": 5 if payable else 1})
         self.cast(game, "B", bear)
         self.assertEqual(0, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
@@ -147,7 +149,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
             self.assertEqual("battlefield",current.zone)
             self.assertNotEqual(original,current.logical_object_id)
             self.assertEqual(1,game.engine._numeric_stat(current.object_id,"power"))
-        self.pay_offer(game, "B", 4)
+        self.pay_offer(game, "B", 4, payable=payable, automatic_decline=not payable)
         return game
 
     def test_actual_esper_quotes_current_power_or_the_departed_original_and_draws_mandatorily(self):
@@ -192,6 +194,14 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
                 self.assertIsNone(self.resolve(game))
                 self.replay(game,load=True)
 
+    def test_actual_unaffordable_esper_source_power_payment_can_auto_decline(self):
+        game = self._boosted_esper(10660145, return_source=False, payable=False)
+        before = len(game.state.players["A"].zones["hand"])
+        self.act_ok(game, "B", {"action_id": "choose", "pay": False})
+        self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
     def test_actual_esper_reads_prior_casts_and_separates_opponents_in_one_turn(self):
         game=self.session(10660149)
         source=self.add(game.engine,"Esper Sentinel",zone="hand")
@@ -210,7 +220,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(0,self.trigger_count(game,source))
         self.assertIsNone(self.resolve(game))
         self.cast(game,"C",first_c,["D"])
-        self.pay_offer(game,"C",1,False)
+        self.pay_offer(game, "C", 1, payable=False, automatic_decline=True)
         before=len(game.state.players["A"].zones["hand"])
         self.reject(game,"C",{"action_id":"choose","pay":True})
         self.act_ok(game,"C",{"action_id":"choose","pay":False})
@@ -265,6 +275,19 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
                 self.assertEqual(life - 2 * int(not paid), game.state.players["A"].life)
                 self.assertEqual(draw_size + int(not paid), len(game.state.players["A"].zones["hand"]))
                 self.replay(game, load=True)
+
+    def test_actual_unaffordable_rhystic_payment_can_auto_decline(self):
+        game = self.session(61520108)
+        source = self.add(game.engine, "Rhystic Study")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.start(game, source, shock, mana={"R": 1})
+        self.cast(game, "B", shock, ["A"])
+        self.pay_offer(game, "B", 1, payable=False, automatic_decline=True)
+        self.act_ok(game, "B", {"action_id": "choose", "pay": False})
+        self.optional_draw(game)
+        self.act_ok(game, "A", {"action_id": "choose", "choice": "draw"})
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
 
     def test_actual_departed_caster_cannot_pay_and_the_original_draw_choice_survives(self):
         game = self.session(61520103)
@@ -357,10 +380,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         self.cast(game, "B", draw)
         decision = self.resolve(game)
         self.assertEqual(before + 1, len(game.state.players["B"].zones["hand"]))
-        if decision.kind == "trigger.order":
-            group = next(group for group in game.state.pending_trigger_batches[0].groups if group.controller == "A")
-            self.assertEqual(2, len(group.items))
-            self.act_ok(game, "A", {"action_id": "order", "triggers": [item.ref for item in group.items]})
+        self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
         self.pay_offer(game, "B", 2)
         self.act_ok(game, "B", {"action_id": "choose", "pay": True})
         self.pay_offer(game, "B", 2, payable=False)
@@ -370,6 +390,33 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         token, = (card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token)
         self.assertEqual(("Treasure Token", "A"), (token.printed_name, token.controller))
         self.replay(game, load=True)
+
+    def test_equal_draw_payment_triggers_keep_the_order_choice_for_different_payers(self):
+        from quorune.trigger_batches import PendingTriggerItem, equivalent_untargeted_trigger_refs
+        from quorune.rules.opponent_event_mana_payment import ignores_draw_ordinals
+        from test_trigger_batches import trigger_payload
+
+        _, semantics = register_card(self.db, self.registry, "Smothering Tithe")
+        program, = (program for program in semantics.programs_for_event("card.drawn")
+                    if OPPONENT_EVENT_MANA_PAYMENT_CAPABILITY in program.capability_dependencies)
+
+        def trigger(ref, payer, ordinal):
+            payload = trigger_payload(ref, "A", label="Treasure on draw", context={
+                "event": "card.drawn", "player": payer, "draw_ordinal": ordinal,
+                "source_logical_object_id": "source@1",
+            })
+            payload.update(source_object_id="source", semantic_key=program.key)
+            return PendingTriggerItem.from_dict(payload)
+
+        first, second = trigger("S1", "B", 1), trigger("S2", "B", 2)
+        self.assertTrue(ignores_draw_ordinals(program))
+        self.assertEqual(["S1", "S2"], equivalent_untargeted_trigger_refs(
+            (first, second), program, ignore_draw_ordinals=ignores_draw_ordinals(program),
+        ))
+        self.assertIsNone(equivalent_untargeted_trigger_refs((first, second), program))
+        self.assertIsNone(equivalent_untargeted_trigger_refs(
+            (first, trigger("S2", "C", 1)), program, ignore_draw_ordinals=ignores_draw_ordinals(program),
+        ))
 
     def test_three_whole_originals_preserve_their_scoped_payer_and_independent_authority(self):
         cases = (

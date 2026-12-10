@@ -177,6 +177,19 @@
 .game-shell .activity-panel > header { flex-wrap: wrap; gap: .15rem .4rem; }
 .game-shell .activity-panel ol { max-height: clamp(50px, 18dvh, 190px); overflow: auto; overscroll-behavior: contain; }
 .game-shell .has-active-stack .stack-items { overflow-y: auto; overscroll-behavior: contain; }
+.linked-exile-card { display: grid; min-width: 0; }
+.linked-exile-card small { color: var(--muted); text-align: center; font-size: .58rem; }
+.battlefield-card[data-phased-out="true"] .battlefield-printed-face { opacity: .42; }
+.battlefield-phased-label {
+  position: absolute;
+  inset: .25rem auto auto .25rem;
+  padding: .18rem .3rem;
+  border-radius: .22rem;
+  background: #101813;
+  color: #edf4eb;
+  font-size: .66rem;
+  pointer-events: none;
+}
 .plus-counters {
   position: absolute; z-index: 1; inset: .12rem .1rem auto auto;
   pointer-events: none;

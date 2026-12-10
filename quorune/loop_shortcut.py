@@ -11,9 +11,9 @@ from uuid import uuid4
 
 from .card_overrides.shortcuts import find_ballista_roles, match_ballista_roles
 from .characteristic_read_frames import pinned_engine_program_reads
-from .loop_blink_outcome import BLINK_CYCLE_EVENTS, public_blink_cycle_outcome, untap_return_trigger_boundary
+from .loop_blink_outcome import blink_cycle_events, public_blink_cycle_outcome, untap_return_trigger_boundary
 from .loop_deferred_damage import DeferredDamage, deferred_damage_outcome, deferred_damage_steps
-from .loop_entry_ping import EntryPing, observed_entry_ping
+from .loop_entry_ping import EntryPing, OpposingEntryGain, observed_entry_ping, observed_opposing_entry_gain
 from .loop_draw_outcome import (
     DRAW_CYCLE_EVENTS, DrawCycleOutcome, public_draw_prefix_matches, public_draw_receipt, verify_draw_repeat,
 )
@@ -352,6 +352,8 @@ class _BlinkCycle:
     gain: tuple[tuple[str, int], ...] = ()
     outcome: tuple[str, tuple[str, ...]] | None = None
     ping: EntryPing | None = None
+    opposing_gain: OpposingEntryGain | None = None
+    prepared_witness: ObservedRepeatWitness | None = field(default=None, compare=False, repr=False)
 
     def key(self) -> tuple[Any, ...]:
         return self.turn, self.proposer, "blink", self.object_id, tuple(step.action_id for step in self.steps)
@@ -1811,6 +1813,7 @@ def _observed_mana_gain(before: GameState, after: GameState, cycle: _ManaCycle) 
 
 def _cycle_player_mana_gain(
     before: GameState, after: GameState, seat: str, *, ping: EntryPing | None = None,
+    opposing_gain: OpposingEntryGain | None = None,
 ) -> tuple[tuple[str, int], ...]:
     if before.players.keys() != after.players.keys():
         return ()
@@ -1825,7 +1828,8 @@ def _cycle_player_mana_gain(
         if player_seat != seat and previous.mana_pool != latest.mana_pool:
             return ()
         loss = ping.amount if ping is not None and player_seat in ping.opponents else 0
-        if latest.life != previous.life - loss:
+        life_gain = opposing_gain.amount if opposing_gain is not None and player_seat == opposing_gain.seat else 0
+        if latest.life != previous.life - loss + life_gain:
             return ()
         if any(
             getattr(previous, field.name) != getattr(latest, field.name)
@@ -1911,13 +1915,14 @@ def _certify_observed_cycle(
             if verify_bounce_recast(before, after, cycle.proposer, cycle.outcome, _CYCLE_JOURNAL_FIELDS):
                 certified = cycle
         elif isinstance(cycle, _BlinkCycle):
-            ping = observed_entry_ping(before, after, cycle.proposer)
+            opposing_gain = observed_opposing_entry_gain(before, after, cycle.proposer)
+            ping = observed_entry_ping(before, after, cycle.proposer, life_gain=opposing_gain)
             blink = public_blink_cycle_outcome(
-                before, after, cycle.proposer, cycle.object_id, _CYCLE_JOURNAL_FIELDS, ping,
+                before, after, cycle.proposer, cycle.object_id, _CYCLE_JOURNAL_FIELDS, ping, opposing_gain,
             )
-            gain = _cycle_player_mana_gain(before, after, cycle.proposer, ping=ping)
+            gain = _cycle_player_mana_gain(before, after, cycle.proposer, ping=ping, opposing_gain=opposing_gain)
             if blink is not None and gain:
-                certified = replace(cycle, gain=gain, outcome=blink, ping=ping)
+                certified = replace(cycle, gain=gain, outcome=blink, ping=ping, opposing_gain=opposing_gain)
         elif isinstance(cycle, _CounterTokenCycle):
             outcome = public_counter_token_outcome(
                 before, after, cycle.proposer, cycle.object_id, _CYCLE_JOURNAL_FIELDS, cycle.trigger_witness,
@@ -1948,6 +1953,16 @@ def _certify_observed_cycle(
         ) >= 3:
             witness = prepare_first_priority_witness(session, _detached_session(session), cycle.steps, verify)
             if witness is not None and isinstance(certified, _DeferredDamageCycle) and certified.outcome.queued_amount > 1:
+                return replace(certified, prepared_witness=witness)
+            certified = None
+        if isinstance(cycle, _BlinkCycle) and any(
+            event.code == "effect.life" and event.actor != cycle.proposer for event in session.state.events[-120:]
+        ):
+            witness = prepare_first_priority_witness(
+                session, _detached_session(session), cycle.steps, verify,
+                batch_pass_rounds=False, approved_interval=False,
+            )
+            if witness is not None and isinstance(certified, _BlinkCycle) and certified.opposing_gain is not None:
                 return replace(certified, prepared_witness=witness)
             certified = None
         if _replay_observed_priority_cycle(
@@ -2194,6 +2209,7 @@ class LoopShortcut:
         self.version = 0
         self.proposal: _Proposal | None = None
         self._rejected: tuple[Any, ...] | None = None
+        self._rejected_after: tuple[int, int] | None = None
         self._checked_revision: int | None = None
 
     def discovery_boundary(self, session: CommanderSession) -> tuple[int, int, str | None] | None:
@@ -2218,12 +2234,14 @@ class LoopShortcut:
     def fork_discovery(self) -> LoopShortcut:
         discovery = LoopShortcut()
         discovery._rejected = self._rejected
+        discovery._rejected_after = self._rejected_after
         return discovery
 
     def accept_discovery(
         self, session: CommanderSession, boundary: tuple[int, int, str | None], discovery: LoopShortcut,
     ) -> None:
-        if self.discovery_boundary(session) != boundary or discovery._rejected != self._rejected:
+        if (self.discovery_boundary(session) != boundary or discovery._rejected != self._rejected
+                or discovery._rejected_after != self._rejected_after):
             return
         self._checked_revision = boundary[0]
         if discovery.proposal is not None:
@@ -2237,13 +2255,14 @@ class LoopShortcut:
             boundary = event_sequence, decision_id
             self._checked_revision = revision
             pattern = _detect_damage_cycle(session)
-            if pattern is not None and pattern.key() == self._rejected:
-                return
             if pattern is None:
-                cycle = self._observed_candidate(session)
-                if cycle is None:
-                    return
-                pattern = _certify_observed_cycle(session, cycle)
+                pattern = self._observed_candidate(session)
+            if pattern is None or pattern.key() == self._rejected:
+                pattern = self._redemonstrated_candidate(session)
+            if pattern is None:
+                return
+            if not isinstance(pattern, _Pattern):
+                pattern = _certify_observed_cycle(session, pattern)
                 if pattern is None:
                     return
             opponents = tuple(seat for seat in session.state.active_seats() if seat != pattern.proposer)
@@ -2288,6 +2307,18 @@ class LoopShortcut:
             self.proposal = _Proposal(pattern, revision, maximum, boundary, opponents, targets,
                                       display_steps=self._display_steps(session.state, pattern))
             self.version += 1
+
+    def _redemonstrated_candidate(self, session: CommanderSession) -> _Pattern | _ObservedCycle | None:
+        if self._rejected_after is None:
+            return None
+        commands, decisions = self._rejected_after
+        if len(session.commands) <= commands or len(session.decisions) - decisions < 2:
+            return None
+        # A canceled offer can return only when the normal recognizer can
+        # establish it from the decisions made after the cancellation.
+        fresh = replace(session, commands=session.commands[commands:], decisions=session.decisions[decisions:])
+        candidate = _detect_damage_cycle(fresh) or LoopShortcut()._observed_candidate(fresh)
+        return candidate if candidate is not None and candidate.key() == self._rejected else None
 
     @staticmethod
     def _display_steps(state: GameState, pattern: _Pattern | _ObservedCycle) -> tuple[tuple[str, str, str | None], ...]:
@@ -2432,6 +2463,10 @@ class LoopShortcut:
                                  "Make the demonstrated target choice for the trigger.", window))
                 elif step.trigger_order:
                     rows.append((trigger_role_display_ref(step.trigger_order[0][0]), "Order the demonstrated public triggers.", None))
+                    if isinstance(pattern, _BlinkCycle) and pattern.opposing_gain is not None:
+                        gain = pattern.opposing_gain
+                        rows.append((gain.source, f"Seat {gain.seat} gains {gain.amount} life from the demonstrated trigger.",
+                                     "opponent-entry-gain"))
                     if isinstance(pattern, _BlinkCycle) or (isinstance(pattern, _TokenCycle) and pattern.ping is not None):
                         for slot, identity in reversed(tuple(enumerate(step.trigger_order))):
                             description = ("Resolve the copied creature's trigger." if isinstance(pattern, _TokenCycle)
@@ -2577,9 +2612,10 @@ class LoopShortcut:
         self.refresh(session)
         return self.proposal.public() if self.proposal is not None else None
 
-    def reject(self) -> None:
+    def reject(self, session: CommanderSession) -> None:
         if self.proposal is not None:
             self._rejected = self.proposal.pattern.key()
+            self._rejected_after = len(session.commands), len(session.decisions)
             self.proposal = None
             self.version += 1
 
@@ -2706,7 +2742,7 @@ class LoopShortcut:
                 if isinstance(pattern, _TokenCycle)
                 else RECAST_CYCLE_EVENTS if isinstance(pattern, _RecastCycle)
                 else LIFE_CYCLE_EVENTS if isinstance(pattern, _LifeCycle)
-                else (BLINK_CYCLE_EVENTS | {"effect.damage"} if pattern.ping else BLINK_CYCLE_EVENTS)
+                else blink_cycle_events(pattern.ping, pattern.opposing_gain)
                 if isinstance(pattern, _BlinkCycle)
                 else COUNTER_TOKEN_EVENTS if isinstance(pattern, _CounterTokenCycle)
                 else DRAW_CYCLE_EVENTS if isinstance(pattern, _DrawCycle)
@@ -2737,6 +2773,13 @@ class LoopShortcut:
                 if offer is None or (not pass_offer and _demonstrated_payload(offer) != _demonstrated_payload(step.offer)):
                     return False
                 ordered_trigger = None
+                if (isinstance(pattern, _BlinkCycle) and pattern.opposing_gain is not None and step.action_id == "pass"
+                        and len(state.stack) > len(lower_stack)
+                        and tuple(item.ref for item in state.stack[:len(lower_stack)]) == lower_stack
+                        and pattern.opposing_gain.matches_stack(state, state.stack[-1])):
+                    ordered_trigger = state.stack[-1].ref
+                    if at_window(step.seat, "opponent-entry-gain"):
+                        return True
                 if return_order and step.action_id == "pass" and state.stack:
                     item = state.stack[-1]
                     source = state.cards.get(item.source_object_id)
@@ -3018,7 +3061,7 @@ class LoopShortcut:
 
         fields, interval = read_interval_ballot(data)
         if fields == {"cancel"} and data["cancel"] is True and seat == proposal.pattern.proposer:
-            self.reject()
+            self.reject(session)
             return None
         if fields in ({"repeat_count"}, {"targets"}) and seat == proposal.pattern.proposer and proposal.stage == "offer":
             if "repeat_count" in data:
@@ -3116,6 +3159,7 @@ class LoopShortcut:
         proposal.stage = "finished"
         proposal.intervention_checkpoint = None
         self._rejected = proposal.pattern.key()
+        self._rejected_after = len(session.commands), len(session.decisions)
         self.version += 1
         return proposal
 
@@ -3241,9 +3285,11 @@ class LoopShortcut:
                     return verify_recharge_cycle(before, after, pattern.proposer, pattern.outcome, _CYCLE_JOURNAL_FIELDS)
                 if isinstance(pattern, _BlinkCycle):
                     return (public_blink_cycle_outcome(
-                        before, after, pattern.proposer, pattern.object_id, _CYCLE_JOURNAL_FIELDS, pattern.ping,
+                        before, after, pattern.proposer, pattern.object_id, _CYCLE_JOURNAL_FIELDS,
+                        pattern.ping, pattern.opposing_gain,
                     ) == pattern.outcome
-                            and _cycle_player_mana_gain(before, after, pattern.proposer, ping=pattern.ping) == pattern.gain)
+                            and _cycle_player_mana_gain(before, after, pattern.proposer,
+                                                       ping=pattern.ping, opposing_gain=pattern.opposing_gain) == pattern.gain)
                 if isinstance(pattern, _CounterTokenCycle):
                     return public_counter_token_outcome(
                         before, after, pattern.proposer, pattern.object_id, _CYCLE_JOURNAL_FIELDS, pattern.trigger_witness,
@@ -3438,6 +3484,8 @@ class LoopShortcut:
     def _finish(self, session: CommanderSession, proposal: _Proposal, count: int) -> None:
         _LOG.debug("Shortcut executed revision=%d agreed=%d completed=%d changed=%s",
                    proposal.revision, count, proposal.completed_repeats, proposal.reason is not None)
+        refused_at_start = (count == 0 and proposal.reached_step is None
+                            and proposal.revision == session.state.revision and not session.state.game_over)
         holders = tuple(seat for seat in proposal.opponents if seat in proposal.wants_hold
                         and seat in session.state.active_seats()
                         and proposal.responses[seat] == proposal.completed_repeats)
@@ -3452,4 +3500,5 @@ class LoopShortcut:
         current = session.state.pending_decision
         proposal.boundary = session.state.event_sequence, current.decision_id if current is not None else None
         self._rejected = proposal.pattern.key()
+        self._rejected_after = (len(session.commands), len(session.decisions)) if refused_at_start else None
         self.version += 1

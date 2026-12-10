@@ -13,7 +13,7 @@ from .untargeted_untap_model import FixedLandUntapChoiceSpec
 
 if TYPE_CHECKING:
     from .engine import CommanderEngine
-    from .loop_entry_ping import EntryPing
+    from .loop_entry_ping import EntryPing, OpposingEntryGain
     from .loop_shortcut import _ObservedStep
 
 
@@ -38,6 +38,7 @@ def _pairing_trigger_is_closed(program) -> bool:
 def certify_blink_mana_cycle(
     host: CommanderEngine, seat: str, object_id: str, steps: tuple[_ObservedStep, ...],
     ping: EntryPing | None = None,
+    opposing_gain: OpposingEntryGain | None = None,
 ) -> bool:
     """Bound the active programs that can observe the changing resources."""
     state = host.state
@@ -49,6 +50,8 @@ def certify_blink_mana_cycle(
     if ping is not None and (state.damage_prevention_shields or state.damage_redirections):
         return False
     found_ping = ping is None
+    found_gain = opposing_gain is None
+    life_changes = ping is not None or opposing_gain is not None
     pair = state.soulbond_pairs[0]
     endpoints = {pair.first.identity.object_id, pair.second.identity.object_id}
     if pair.controller != seat or object_id not in endpoints:
@@ -77,7 +80,7 @@ def certify_blink_mana_cycle(
             return False
 
     blink_program = None
-    if ping is not None:
+    if life_changes:
         ability = next((ability for ability in host._activated_abilities(state.cards[object_id])
                         if ability.ability_id == blinks[0].offer.get("ability")), None)
         if ability is None or ability.builtin_semantic_key is None:
@@ -98,13 +101,13 @@ def certify_blink_mana_cycle(
         if card.object_id == object_id:
             zones.add("exile")
         programs = host.semantics.programs_for_oracle(copiable_oracle_id(card))
-        if ping is not None and card.zone != "battlefield" and not off_board_programs_are_inert(programs):
+        if life_changes and card.zone != "battlefield" and not off_board_programs_are_inert(programs):
             return False
         for program in programs:
             if program.active_zone not in zones:
                 continue
             if program.event in {"resolve", "activate", "cast.permission"}:
-                if ping is not None and (
+                if life_changes and (
                     program.event == "cast.permission" or (
                         program.event == "activate"
                         and not (card.object_id == partner_id and program.key == blink_program)
@@ -145,6 +148,9 @@ def certify_blink_mana_cycle(
             if ping is not None and ping.matches_program(card, program):
                 found_ping = True
                 continue
+            if opposing_gain is not None and opposing_gain.matches_program(card, program):
+                found_gain = True
+                continue
             if program.handlers or program.target_schema:
                 return False
             if card.object_id == partner_id and program.event in {"permanent.enter", "permanent.enter.self"}:
@@ -163,4 +169,4 @@ def certify_blink_mana_cycle(
                 found_untap = True
                 continue
             return False
-    return found_grant and found_untap and found_pair and found_ping
+    return found_grant and found_untap and found_pair and found_ping and found_gain

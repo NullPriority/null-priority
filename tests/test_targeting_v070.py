@@ -368,6 +368,11 @@ class ExactTargetingTests(unittest.TestCase):
             )
         )
 
+        rows = session.projector.event_page("spectator", newest=True)["events"]
+        self.assertTrue(any(row["code"] == "stack.counter"
+                            and "An Offer You Can't Refuse did not resolve because all of its targets became illegal." == row["summary"]
+                            for row in rows))
+
     def test_hidden_zones_are_rejected_by_target_schema(self):
         with self.assertRaises(ValueError):
             TargetGroup.from_mapping(

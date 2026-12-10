@@ -123,6 +123,41 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
         engine.state.priority_passes = []
         return engine
 
+    def test_resolution_rechecks_only_when_final_trigger_processing_can_change_state(self):
+        from quorune.model import StackItem
+        from quorune.trigger_processing import enqueue_trigger_batch
+
+        for count in (0, 1, 2):
+            with self.subTest(triggers=count):
+                engine = self.make_engine(34007 + count)
+
+                def item(label, kind):
+                    ref = engine._next_ref("S")
+                    return StackItem(
+                        stack_id=engine._stable_runtime_id("stack", ref), ref=ref,
+                        kind=kind, controller="A", label=label, visibility=list(engine.seats),
+                    )
+
+                resolving = item("Resolving ability", "activated_ability")
+                engine.state.stack.append(resolving)
+                enqueue_trigger_batch(engine, [
+                    item(f"Waiting trigger {index}", "triggered_ability") for index in range(count)
+                ])
+                with patch.object(engine, "_stabilize", wraps=engine._stabilize) as check:
+                    engine._continue_resolution(
+                        stack_ref=resolving.ref, effects=[], destination=None, note="Priority boundary witness",
+                    )
+
+                if count == 2:
+                    self.assertEqual(1, check.call_count)
+                    self.assertEqual("trigger.order", engine.state.pending_decision.kind)
+                    self.assertEqual("A", engine.state.post_resolution_priority_seat)
+                    self.assertIsNone(engine.state.priority_player)
+                else:
+                    self.assertEqual(1 + count, check.call_count)
+                    self.assertEqual("A", engine.state.priority_player)
+                    self.assertEqual(count, len(engine.state.stack))
+
     def test_failed_native_final_pass_restores_state_and_event_tail(self):
         engine = self.make_engine(34721)
         engine.state.priority_player = "B"

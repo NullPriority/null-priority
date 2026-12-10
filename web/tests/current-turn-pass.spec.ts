@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, projectedState, startPlaytestPod } from "./support/playtest";
 import { driveUntil } from "./support/progress";
 
 test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, and returns on your next turn", async ({ browser }, info) => {
@@ -13,6 +13,8 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
   const [host, opponent] = pages;
   const tray = host.getByTestId("decision-panel");
   try {
+    const turn = (await projectedState(host)).turn as { fast_empty_priority?: boolean };
+    const serverHolds = turn.fast_empty_priority === true;
     const land = tray.locator('[data-testid^="action-play-land:"]').first();
     await driveTo(pages, land, info, "Play Lantern’s mana source");
     await clickMove(host, land);
@@ -66,7 +68,16 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
     const hostStops = hostDock.locator(".priority-controls");
     await hostStops.getByText("Priority stops", { exact: true }).click();
     await hostStops.getByRole("combobox", { name: "Priority stop turn" }).selectOption("B");
-    await hostStops.getByRole("button", { name: "End of combat", exact: true }).click();
+    const scopedStop = serverHolds ? host.waitForResponse((reply) => reply.request().method() === "PUT"
+      && reply.url().endsWith("/priority-holds") && reply.request().postDataJSON().seat_steps?.B?.includes("end_combat")) : undefined;
+    const combatStop = hostStops.getByRole("button", { name: "End of combat", exact: true });
+    await combatStop.click();
+    await expect(combatStop).toHaveAttribute("aria-pressed", "true");
+    if (scopedStop) {
+      const scopeResponse = await scopedStop;
+      expect(scopeResponse.ok()).toBe(true);
+      expect((await scopeResponse.json()).holds).toMatchObject({ steps: [], seat_steps: { B: ["end_combat"] } });
+    }
     await hostStops.locator("summary").click();
 
     const autoPass = host.waitForResponse((reply) => reply.request().method() === "POST"
@@ -102,6 +113,29 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
     });
     await expect(returnToHost).toBeVisible();
     await expect(hostDock.getByRole("button", { name: "Pass turn", exact: true })).toBeVisible();
+
+    const autoPassToggle = host.getByTestId("auto-pass-toggle");
+    if (await autoPassToggle.getAttribute("aria-pressed") === "false") await autoPassToggle.click();
+    await expect(autoPassToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(host.getByText("Syncing priority stops…", { exact: true })).toHaveCount(0);
+    await hostStops.locator("summary").click();
+    const cleared = serverHolds ? host.waitForResponse((reply) => {
+      if (reply.request().method() !== "PUT" || !reply.url().endsWith("/priority-holds")) return false;
+      const body = reply.request().postDataJSON();
+      return body.steps?.length === 0 && Object.keys(body.seat_steps ?? {}).length === 0;
+    }) : undefined;
+    const clearStops = hostStops.getByRole("button", { name: "Clear all priority stops" });
+    await clearStops.click();
+    await expect(clearStops).toBeDisabled();
+    await expect(combatStop).toHaveAttribute("aria-pressed", "false");
+    if (cleared) {
+      const clearedResponse = await cleared;
+      expect(clearedResponse.ok()).toBe(true);
+      const { holds } = await clearedResponse.json();
+      expect(holds.steps).toEqual([]);
+      expect(holds.seat_steps ?? {}).toEqual({});
+    }
+    await expect(autoPassToggle).toHaveAttribute("aria-pressed", "true");
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
@@ -124,6 +158,11 @@ for (const automatic of [true, false]) {
       const dock = host.getByTestId("table-bottom-dock");
       const stops = dock.locator(".priority-controls > summary");
       await stops.click();
+      await expect.poll(() => dock.locator(".priority-controls > .priority-controls-panel").evaluate((panel) => {
+        const header = panel.closest(".game-shell")?.querySelector(".game-topbar");
+        const bounds = panel.getBoundingClientRect();
+        return Boolean(header && bounds.top >= header.getBoundingClientRect().bottom && bounds.bottom <= window.innerHeight);
+      })).toBe(true);
       await dock.getByRole("button", { name: "First main phase", exact: true }).click();
       await dock.getByRole("button", { name: "Second main phase", exact: true }).click();
       await expect(dock.getByText("Syncing priority stops…")).toHaveCount(0);

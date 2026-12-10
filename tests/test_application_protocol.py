@@ -221,7 +221,10 @@ class ApplicationProtocolTests(unittest.TestCase):
             config=GameConfig(seed=31018, auto_pass_empty_priority=True),
         )
         service = GameService(session)
-        holds = {"B": PriorityWindowHolds(("upkeep",), False)}
+        holds = {
+            "B": PriorityWindowHolds((), False, seat_steps=(("A", ("upkeep",)),)),
+            "C": PriorityWindowHolds((), False, seat_steps=(("D", ("upkeep",)),)),
+        }
         for seat in "ABCD":
             principal = f"pilot:{seat}"
             result = service.command(
@@ -233,18 +236,20 @@ class ApplicationProtocolTests(unittest.TestCase):
         self.assertEqual("upkeep", session.state.step)
         self.assertEqual(["pilot:B"], session.pending_principals())
         self.assertEqual(["A"], session.state.priority_passes)
-        self.assertEqual({"B": {"steps": ["upkeep"], "preserve_empty": False}},
-            session.commands[-1]["priority_window_holds"])
+        self.assertEqual({
+            "B": {"steps": [], "preserve_empty": False, "seat_steps": {"A": ["upkeep"]}},
+            "C": {"steps": [], "preserve_empty": False, "seat_steps": {"D": ["upkeep"]}},
+        }, session.commands[-1]["priority_window_holds"])
         self.assertEqual({}, session.engine.turn_priority.window_holds)
 
         receipt = service.command(
             self.envelope(session, principal="pilot:B", command_id="resume-upkeep", action_id="pass"),
-            principal="pilot:B",
+            principal="pilot:B", priority_window_holds=holds,
         )
         self.assertTrue(receipt.ok, receipt.summary)
         self.assertEqual("precombat_main", session.state.phase)
         self.assertEqual(["pilot:A"], session.pending_principals())
-        self.assertNotIn("priority_window_holds", session.commands[-1])
+        self.assertEqual({"D": ["upkeep"]}, session.commands[-1]["priority_window_holds"]["C"]["seat_steps"])
 
         schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_text(encoding="utf-8"))
         for row in session.commands:
@@ -255,6 +260,48 @@ class ApplicationProtocolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             session.save(directory)
             replay = replay_record(directory, session.card_db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_scheduled_concession_waits_for_the_personal_turn_and_replays(self):
+        deck = parse_deck_text("Commander:\n1 Yargle and Multani\nMainboard:\n99 Swamp\n")
+        session = CommanderSession.create(
+            self.db, {seat: deck for seat in "ABCD"}, first_player="A",
+            config=GameConfig(seed=31019, auto_pass_empty_priority=True),
+        )
+        keep_all(session)
+        service = GameService(session)
+        holds = {"B": PriorityWindowHolds((), False, session.state.turn_sequence, concede_on_return=True)}
+
+        for index in range(32):
+            if not session.state.players["B"].in_game:
+                break
+            self.assertEqual(1, session.state.turn_sequence)
+            principal, = session.pending_principals()
+            decision = session.state.pending_decision
+            if decision.kind == "combat.attackers":
+                action, choices = "attack", {"attackers": {}}
+            elif decision.kind == "cleanup.discard":
+                context = decision.payload_by_actor[decision.actors[0]]
+                action = "discard"
+                choices = {"cards": [card["id"] for card in context["hand"][:context["count"]]]}
+            else:
+                self.assertEqual("priority", decision.kind)
+                action, choices = "pass", {}
+            result = service.command(
+                self.envelope(session, principal=principal, command_id=f"defer-concession-{index}",
+                              action_id=action, choices=choices),
+                principal=principal, priority_window_holds=holds,
+            )
+            self.assertTrue(result.ok, result.summary)
+        self.assertFalse(session.state.players["B"].in_game)
+        departures = [event for event in session.state.events if event.code == "player.eliminated"]
+        departure, = departures
+        self.assertEqual(("B", 2, "conceded"), (departure.actor, departure.turn_sequence, departure.details["reason"]))
+        self.assertNotEqual("B", session.state.priority_player)
+        with tempfile.TemporaryDirectory() as directory:
+            session.save(directory)
+            replay = replay_record(directory, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 

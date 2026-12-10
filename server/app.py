@@ -61,6 +61,7 @@ from quorune.card_printing import CardPrinting
 from quorune.session import PreparedSessionRules
 
 from .account_routes import register_account_routes
+from .bug_reports import publish_pending_bug_reports, register_bug_report_routes
 from .ai_match_history import register_ai_match_history_routes
 from .codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_routes
@@ -297,7 +298,10 @@ class RoomStartRequest(StrictModel):
 
 class PriorityWindowRequest(StrictModel):
     steps: list[str] = Field(max_length=len(PRIORITY_STOP_IDS))
+    seat_steps: dict[Literal["A", "B", "C", "D"], list[str]] = Field(default_factory=dict, max_length=4)
     preserve_empty: bool = Field(strict=True)
+    resume_turn_after: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
+    concede_on_return: bool = Field(default=False, strict=True)
 
 
 class JoinRoomRequest(StrictModel):
@@ -1148,12 +1152,14 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
         token_name: str | None = Query(default=None, min_length=1, max_length=160),
         token_art: str | None = Query(default=None, pattern=r"^[0-9a-f]{24}$"),
         fallback: bool = False,
+        preview: bool = False,
     ) -> FileResponse:
         if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", oracle_prefix) and not (oracle_prefix == "token" and token_name):
             raise HTTPException(status_code=404, detail="Unknown card image")
         if face < 0 or face > 9 or size not in IMAGE_SIZES:
             raise HTTPException(status_code=422, detail="Unsupported card image variant")
         images: CardImageCache = request.app.state.images
+        load_image = images.get_preview if preview else images.get
         used_default = False
         try:
             printed = CardPrinting.from_dict({
@@ -1162,18 +1168,18 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
             if printed is not None and oracle_prefix == "token":
                 raise KeyError("A selected printing requires a card identifier")
             if printed is None and token_name:
-                path, media_type = await images.get(
+                path, media_type = await load_image(
                     oracle_prefix, face=face, size=size, token_name=token_name, token_art=token_art,
                 )
             elif printed is None:
-                path, media_type = await images.get(oracle_prefix, face=face, size=size)
+                path, media_type = await load_image(oracle_prefix, face=face, size=size)
             else:
                 try:
-                    path, media_type = await images.get(oracle_prefix, face=face, size=size, printing=printed)
+                    path, media_type = await load_image(oracle_prefix, face=face, size=size, printing=printed)
                 except (KeyError, OSError, ValueError):
                     if not fallback:
                         raise
-                    path, media_type = await images.get(oracle_prefix, face=face, size=size)
+                    path, media_type = await load_image(oracle_prefix, face=face, size=size)
                     used_default = True
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1258,6 +1264,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                     app.state.runtime = runtime
                     runtime.profile_metrics.start()
                     runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
+                    runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
                     runtime.spawn(maintain_unused_artwork(artwork_store), name="artwork-retention")
                     runtime.spawn(runtime.recover_shortcut_reviews(), name="shortcut-review-recovery")
                     runtime.spawn(asyncio.to_thread(warm_game_list_availability, runtime.store),
@@ -1304,7 +1311,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         allow_origins=list(resolved.allowed_origins),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Content-Type", "X-CSRF-Token", TAB_HEADER_NAME],
+        allow_headers=["Content-Type", "X-CSRF-Token", "X-NP-Decision-Timing", TAB_HEADER_NAME],
     )
 
     @app.exception_handler(GameActorUnavailable)
@@ -1323,6 +1330,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     register_game_deck_routes(app, editor_card_summary)
     register_game_response_time_routes(app)
     register_game_performance_routes(app)
+    register_bug_report_routes(app, server_build=resolved.build_id)
     register_spectator_share_routes(app, editor_card_summary)
     artwork_store = _register_artwork_routes(app, resolved)
     register_account_routes(app, resolved)
@@ -1686,16 +1694,30 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     async def update_priority_holds(
         game_id: str,
         body: PriorityWindowRequest,
+        request: Request,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
+        guest_id, token = guest["guest_id"], _bearer(request) or ""
         try:
-            _, seat = runtime.store.game_access(game_id, guest["guest_id"])
-            holds = PriorityWindowHolds(tuple(body.steps), body.preserve_empty)
+            _, seat = runtime.store.game_access(game_id, guest_id)
+            holds = PriorityWindowHolds(
+                tuple(body.steps), body.preserve_empty, body.resume_turn_after,
+                concede_on_return=body.concede_on_return,
+                seat_steps=tuple((active, tuple(steps)) for active, steps in body.seat_steps.items()),
+            )
+
+            def admit() -> None:
+                if (runtime.store.authenticate(token)["guest_id"] != guest_id
+                        or runtime.store.game_access(game_id, guest_id)[1] != seat):
+                    raise StoreForbidden("The game seat changed")
+
             actor = await runtime.actor(game_id)
-            actor.set_priority_window_holds(seat, holds)
+            await actor.configure_priority_window_holds(seat, holds, admit=admit)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
+        except GameLifecycleConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"holds": holds.to_dict()}
@@ -1737,7 +1759,14 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
 
         try:
             actor = await runtime.actor(game_id)
-            receipt = await actor.command(principal, envelope, response_guest_id=guest_id, admit=admit)
+            reported = re.fullmatch(r"([am]):([0-9]{1,7})(?::([0-9]{1,7}))?",
+                                    request.headers.get("X-NP-Decision-Timing", ""))
+            timing = (reported[1] == "a", int(reported[2]), int(reported[3]) if reported[3] else None) if reported else None
+            intake_started = getattr(request.state, "command_intake_started_ns", None)
+            receipt = await actor.command(principal, envelope, response_guest_id=guest_id, admit=admit,
+                                          response_tab_id=_request_tab_id(request), browser_timing=timing,
+                                          request_intake_ms=None if intake_started is None
+                                          else (time.perf_counter_ns() - intake_started) // 1_000_000)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
         return {"receipt": receipt.to_dict()}

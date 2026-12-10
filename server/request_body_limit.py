@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from time import perf_counter_ns
+
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
@@ -19,6 +21,9 @@ class RequestBodyLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+
+        if scope["method"] == "POST" and "/api/v1/games/" in scope["path"] and scope["path"].endswith("/commands"):
+            scope.setdefault("state", {})["command_intake_started_ns"] = perf_counter_ns()
 
         content_length = Headers(scope=scope).get("content-length", "0")
         try:

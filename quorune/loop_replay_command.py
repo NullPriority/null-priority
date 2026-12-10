@@ -563,7 +563,7 @@ def submit_recorded_loop(engine: Any, command: Mapping[str, Any], principal: str
         from .loop_token_record import submit_recorded_token_loop
 
         return submit_recorded_token_loop(engine, command, principal, holds)
-    if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") in {8, 23}:
+    if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") in {8, 23, 32}:
         from .loop_blink_record import submit_recorded_blink_loop
 
         return submit_recorded_blink_loop(engine, command, principal, holds)

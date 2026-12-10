@@ -27,7 +27,7 @@ from quorune.attachments import (
 from quorune.card_programs.runtime import (
     collect_card_program_continuous_effects,
 )
-from quorune.card_programs.validation import canonical_program_fingerprint
+from quorune.card_programs.validation import canonical_program_fingerprint, program_source_is_current
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_read_frames import CharacteristicReadHost
 from quorune.compiler.continuous_templates import (
@@ -1146,7 +1146,7 @@ class AttachedStaticEngineTests(unittest.TestCase):
         )
         engine._semantic_trust_cache.clear()
         engine._current_semantic_trust_cache.clear()
-        engine._semantic_trust_catalog_version = None
+        engine._semantic_trust_catalog_versions.clear()
         detached = CharacteristicReadHost(CharacteristicReadHost(engine, engine.state), engine.state)
 
         with mock.patch(
@@ -1163,6 +1163,45 @@ class AttachedStaticEngineTests(unittest.TestCase):
                 engine.semantic_program_is_current_trusted(replacement)
             )
             self.assertEqual(2, fingerprint.call_count)
+
+    def test_semantic_trust_reuses_each_connection_and_rechecks_external_catalog_changes(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        import sqlite3
+
+        session = self.session(6131010)
+        engine = session.engine
+        card = self.add_card(engine, seat="A", name="Lightning Greaves", ref="trust-source", zone="battlefield")
+        program = next(
+            row for row in engine.semantics.programs_for_oracle(card.oracle_id) if row.ability_id.startswith("static:")
+        )
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog.sqlite3"
+        with closing(sqlite3.connect(path)) as writer:
+            self.db.connection.backup(writer)
+            with (
+                CardDatabase(path) as catalog,
+                ThreadPoolExecutor(max_workers=1) as workers,
+                mock.patch("quorune.engine.program_source_is_current", wraps=program_source_is_current) as check,
+            ):
+                engine.card_db = catalog
+
+                def trusted():
+                    with catalog.pinned_reads():
+                        return engine.semantic_program_is_current_trusted(program)
+
+                for _ in range(2):
+                    self.assertTrue(trusted())
+                    self.assertTrue(workers.submit(trusted).result())
+                self.assertEqual(2, check.call_count)
+
+                with writer:
+                    writer.execute(
+                        "INSERT INTO rulings (oracle_id, published_at, source, comment) VALUES (?, ?, ?, ?)",
+                        (card.oracle_id, "2000-01-01", "fixture", "Changed source evidence"),
+                    )
+                self.assertFalse(trusted())
+                self.assertFalse(workers.submit(trusted).result())
+                self.assertEqual(4, check.call_count)
 
     def add_card(
         self,

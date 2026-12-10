@@ -32,7 +32,7 @@ export function useTableLoop({ view, enabled, busy, observer, priorityHeld, hold
   observer: RefObject<((result: ObservedTableAction) => void) | null>;
   priorityHeld: RefObject<boolean>;
   holdsSynced: RefObject<boolean>;
-  act: (action: LegalAction, choices?: ChoiceValues) => boolean;
+  act: (action: LegalAction, choices?: ChoiceValues, automatic?: boolean) => boolean;
 }) {
   const [loop, display] = useState<Loop>({ kind: "off" });
   const current = useRef(loop);
@@ -113,7 +113,7 @@ export function useTableLoop({ view, enabled, busy, observer, priorityHeld, hold
     }
     const pending = { ...phase, pending: true, afterEvent: Number(view.state.event ?? 0) };
     current.current = pending;
-    if (act(action, step.choices)) display(pending);
+    if (act(action, step.choices, true)) display(pending);
     else update({ kind: "off", message: "Loop stopped because its next action could not be sent." });
   }, [view, enabled, busy, loop, priorityHeld, holdsSynced, act]);
 

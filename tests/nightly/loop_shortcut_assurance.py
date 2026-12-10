@@ -24,7 +24,7 @@ from test_loop_shortcut import LoopShortcutTests
 @dataclass(frozen=True, slots=True)
 class Scenario:
     category: str
-    pattern: str
+    pattern: str | None
     suite: str
     method: str
 
@@ -68,6 +68,16 @@ SCENARIOS = (
     Scenario("extra-turn-copy", "_ExtraTurnCopyCycle", _DECKS, "test_extra_turn_copy_binds_the_mana_limit_and_restores_priority_before_the_next_turn_is_queued"),
     Scenario("extra-combat", "_CombatCycle", _DECKS, "test_extra_combat_shortcut_stops_at_commander_damage_limit"),
     Scenario("changed-result-stops", "_ManaCycle", _FIXTURES, "test_changed_repeat_restores_full_priority_before_stopping"),
+    Scenario("declined-loop-demonstrated-again", "_Pattern", _CONSENT, "test_cancelled_offer_requires_two_fresh_repeats"),
+    Scenario("zero-pass-loop-demonstrated-again", "_Pattern", _CONSENT, "test_refused_before_first_repeat_can_be_demonstrated_again"),
+    Scenario("unanswered-loop-demonstrated-again", "_DeferredDamageCycle", _CONSENT, "test_unanswered_offer_can_be_demonstrated_again"),
+    Scenario("boundary-stop-precedes-named-stop", "_DeferredDamageCycle", _CONSENT, "test_boundary_hold_beats_equal_named_hold"),
+    Scenario("same-window-follows-priority-order", "_DeferredDamageCycle", _CONSENT, "test_same_named_window_follows_priority_order"),
+    Scenario("ordered-opponent-elimination", "_Pattern", _FIXTURES, "test_one_plan_eliminates_multiple_targets_in_order_and_replays"),
+    Scenario("blink-with-opposing-entry-trigger", "_BlinkCycle", _CONSENT, "test_blink_with_opposing_trigger_can_hold_before_it"),
+    Scenario("blink-with-opposing-trigger-and-entry-damage", "_BlinkCycle", _CONSENT, "test_blink_composes_opposing_gain_and_own_damage"),
+    Scenario("blink-with-opponent-optional-choice", None, _CONSENT, "test_blink_does_not_assume_opponents_repeat_optional_choices"),
+    Scenario("opposing-flash-etb-at-loop-stop", "_BlinkCycle", _CONSENT, "test_opposing_flash_creature_adds_live_triggers_at_the_stop"),
 )
 
 
@@ -77,7 +87,7 @@ class LoopIntervalAssurance(unittest.TestCase):
         LoopShortcutTests.setUpClass()
         cls.addClassCleanup(LoopShortcutTests.tearDownClass)
 
-    def _offer(self, *, named_hold=True, approve=True, completed=4, lower_trigger=False):
+    def _offer(self, *, named_hold=True, approve=True, completed=4, lower_trigger=False, other_hold=None):
         fixture = LoopShortcutTests("test_stacked_damage_repeats_preserve_pending_damage_their_targets_and_scry_choices")
         if lower_trigger:
             from quorune.model import StackItem
@@ -104,14 +114,245 @@ class LoopIntervalAssurance(unittest.TestCase):
         key = {"id": offer["id"]}
         proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 10, "approve_interval": True})
         self.assertTrue(proposal.public()["interval_consent"])
-        for seat in proposal.opponents:
+        for seat in reversed(proposal.opponents) if other_hold else proposal.opponents:
             vote = {**key, "pass_repeats": completed if seat == "B" else 10}
             if approve:
                 vote["approve_interval"] = True
             if named_hold and seat == "B":
                 vote["hold_step"] = "before-deferred-return"
+            if other_hold and seat == "C":
+                vote.update(other_hold, pass_repeats=completed)
             shortcut.respond(game, f"pilot:{seat}", vote)
         return fixture, game, ballista, shortcut, proposal
+
+    def _approve_blink_with_enemy_trigger(self, *, entry_ping=False, named_hold=False):
+        fixture = LoopShortcutTests("test_blink_loop_rebinds_fresh_trigger_order_and_replays")
+        game, _, _, _ = fixture.demonstrated_blink_mana_loop(entry_ping=entry_ping, opposing_trigger="Soul Warden")
+        shortcut = loops.LoopShortcut()
+        offer = shortcut.view(game, "pilot:A")
+        self.assertIsNotNone(offer)
+        self.assertEqual({"U": 3}, offer["mana_gain"])
+        step, = (step for step in offer["steps"] if step.get("window") == "opponent-entry-gain")
+        self.assertIn("Seat B gains 1 life", step["description"])
+        key = {"id": offer["id"], "approve_interval": True}
+        proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 8})
+        for seat in proposal.opponents:
+            vote = {**key, "pass_repeats": 8}
+            if named_hold and seat == "C":
+                vote.update(pass_repeats=4, hold_step=step["window"])
+            shortcut.respond(game, f"pilot:{seat}", vote)
+        return fixture, game, shortcut, proposal
+
+    def test_blink_with_opposing_trigger_can_hold_before_it(self):
+        fixture, game, shortcut, proposal = self._approve_blink_with_enemy_trigger(named_hold=True)
+        initial_life = game.state.players["B"].life
+        start = len(game.commands)
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual((4, "opponent-entry-gain", ("C",)),
+                         (proposal.completed_repeats, proposal.reached_step, proposal.held))
+        self.assertEqual("C", game.state.priority_player)
+        self.assertEqual("B", game.state.stack[-1].controller)
+        self.assertEqual("Soul Warden", game.state.cards[game.state.stack[-1].source_object_id].printed_name)
+        self.assertEqual(initial_life + 4, game.state.players["B"].life)
+        self.assertEqual(32, game.commands[start]["payload"]["version"])
+        fixture.replay(game, load=True)
+
+    def test_blink_composes_opposing_gain_and_own_damage(self):
+        from dataclasses import replace
+        from jsonschema import Draft202012Validator
+
+        fixture, game, shortcut, proposal = self._approve_blink_with_enemy_trigger(entry_ping=True)
+        native = loops._detached_session(game)
+        initial_life = {seat: game.state.players[seat].life for seat in "BCD"}
+        initial_mana = game.state.players["A"].mana_pool["U"]
+        start = len(game.commands)
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual(8, proposal.completed_repeats, proposal.reason)
+        self.assertEqual(initial_mana + 24, game.state.players["A"].mana_pool["U"])
+        self.assertEqual({"B": initial_life["B"], "C": initial_life["C"] - 8, "D": initial_life["D"] - 8},
+                         {seat: game.state.players[seat].life for seat in "BCD"})
+        self.assertEqual("A", game.state.priority_player)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(1, len(game.commands) - start)
+        command = game.commands[start]
+        self.assertEqual(32, command["payload"]["version"])
+        schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
+        Draft202012Validator(schema).validate(command)
+        fixture.replay(game, load=True)
+        ordinary = replace(proposal, stage="executing", completed_repeats=0)
+        loops.LoopShortcut().execute(native, ordinary, {})
+        self.assertEqual(8, ordinary.completed_repeats, ordinary.reason)
+        self.assertEqual(native.state.turn_history, game.state.turn_history)
+        self.assertEqual(native.state.cards, game.state.cards)
+        self.assertEqual(native.state.soulbond_pairs, game.state.soulbond_pairs)
+        self.assertEqual(native.state.ref_counters, game.state.ref_counters)
+        for seat in game.state.players:
+            self.assertEqual(native.state.players[seat].life, game.state.players[seat].life)
+            self.assertEqual(native.state.players[seat].mana_pool, game.state.players[seat].mana_pool)
+
+    def test_blink_does_not_assume_opponents_repeat_optional_choices(self):
+        from quorune.record_checkpoint import authoritative_state_hash
+
+        fixture = LoopShortcutTests("test_blink_loop_rebinds_fresh_trigger_order_and_replays")
+        game, _, _, _ = fixture.demonstrated_blink_mana_loop(opposing_trigger="Suture Priest")
+        choices = [row for row in game.decisions if row["actor"] == "B" and row["action_id"] == "choose"]
+        self.assertEqual(["apply"] * 3, [row["payload"]["choice"] for row in choices])
+        self.assertEqual(37, game.state.players["A"].life)
+        boundary = authoritative_state_hash(game.state), len(game.commands)
+        self.assertIsNone(loops.LoopShortcut().view(game, "pilot:A"))
+        self.assertEqual(boundary, (authoritative_state_hash(game.state), len(game.commands)))
+        fixture.replay(game, load=True)
+
+    def test_opposing_flash_creature_adds_live_triggers_at_the_stop(self):
+        fixture = LoopShortcutTests("test_blink_loop_rebinds_fresh_trigger_order_and_replays")
+        game, drake, _, _ = fixture.demonstrated_blink_mana_loop(
+            opposing_trigger="Soul Warden", flash_response=True,
+        )
+        response = next(card for card in game.state.cards.values() if card.printed_name == "Pestermite")
+        shortcut = loops.LoopShortcut()
+        offer = shortcut.view(game, "pilot:A")
+        self.assertIsNotNone(offer)
+        key = {"id": offer["id"], "approve_interval": True}
+        proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 5})
+        shortcut.respond(game, "pilot:B", {**key, "pass_repeats": 0, "hold_step": "opponent-entry-gain"})
+        for seat in "CD":
+            shortcut.respond(game, f"pilot:{seat}", {**key, "pass_repeats": 5})
+        before_life = game.state.players["B"].life
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual((0, "B"), (proposal.completed_repeats, game.state.priority_player))
+        original = game.state.stack[-1]
+        cast, = (row for row in loops._actions(game, "B") if row.get("card") == response.ref)
+        result = game.act("pilot:B", {"action_id": cast["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        decision = fixture.resolve(game)
+        self.assertEqual(("trigger.order", ["B"]), (decision.kind, decision.actors))
+        self.assertIn(original, game.state.stack)
+        self.assertEqual(before_life, game.state.players["B"].life)
+        pending = [item for batch in game.state.pending_trigger_batches for item in batch.items]
+        self.assertCountEqual([original.source_object_id, response.object_id], [item.source_object_id for item in pending])
+        self.assertTrue(game.act("pilot:B", {
+            "action_id": "order", "triggers": [item.ref for item in pending],
+        }).ok)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        self.assertTrue(game.act("pilot:B", {"action_id": "choose", "targets": [drake.ref]}).ok)
+        self.assertEqual(0, proposal.completed_repeats)
+        fixture.replay(game, load=True)
+
+    def test_cancelled_offer_requires_two_fresh_repeats(self):
+        from quorune.record_checkpoint import authoritative_state_hash
+
+        fixture = LoopShortcutTests("test_guests_consent_to_repeat_and_stop_at_the_first_hold")
+        game, shortcut, feeder, ballista = fixture.demonstrated_loop()
+        offer = shortcut.view(game, "pilot:A")
+        before_cancel = authoritative_state_hash(game.state), len(game.commands)
+        self.assertIsNone(shortcut.respond(game, "pilot:A", {"id": offer["id"], "cancel": True}))
+        self.assertIsNone(shortcut.view(game, "pilot:A"))
+        self.assertEqual(before_cancel, (authoritative_state_hash(game.state), len(game.commands)))
+        fixture.play_resolved_damage_repeat(game, feeder, ballista)
+        self.assertIsNone(shortcut.view(game, "pilot:A"))
+        fixture.play_resolved_damage_repeat(game, feeder, ballista)
+        new_offer = shortcut.view(game, "pilot:A")
+        self.assertIsNotNone(new_offer)
+        self.assertNotEqual(offer["id"], new_offer["id"])
+        with self.assertRaisesRegex(ValueError, "no longer available"):
+            shortcut.respond(game, "pilot:A", {"id": offer["id"], "repeat_count": 2})
+        key = {"id": new_offer["id"], "approve_interval": True}
+        for invalid in (True, 0, new_offer["max_repeats"] + 1):
+            with self.subTest(repeat_count=invalid):
+                with self.assertRaisesRegex(ValueError, "repeat count"):
+                    shortcut.respond(game, "pilot:A", {**key, "repeat_count": invalid})
+        proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 2})
+        for seat in proposal.opponents:
+            shortcut.respond(game, f"pilot:{seat}", {**key, "pass_repeats": 2})
+        life = game.state.players["B"].life
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual(2, proposal.completed_repeats, proposal.reason)
+        self.assertEqual(life - 2, game.state.players["B"].life)
+        fixture.replay(game, load=True)
+
+    def test_unanswered_offer_can_be_demonstrated_again(self):
+        fixture = LoopShortcutTests("test_stacked_damage_repeats_preserve_pending_damage_their_targets_and_scry_choices")
+        game, _, _ = fixture.demonstrated_deferred_damage_loop(queue_damage=True)
+        shortcut = loops.LoopShortcut()
+        offer = shortcut.view(game, "pilot:A")
+        proposal = shortcut.respond(game, "pilot:A", {"id": offer["id"], "repeat_count": 4, "approve_interval": True})
+        shortcut.respond(game, "pilot:B", {"id": offer["id"], "pass_repeats": 4, "approve_interval": True})
+        stopped = shortcut.ballot_unavailable(game, "pilot:C", offer["id"])
+        self.assertIs(proposal, stopped)
+        self.assertEqual(("finished", 0), (stopped.stage, stopped.completed_repeats))
+
+        for repeat in range(2):
+            for step in proposal.pattern.steps:
+                result = game.act(f"pilot:{step.seat}", {"action_id": step.action_id, "choices": step.choices})
+                self.assertTrue(result.ok, result.summary)
+            if repeat == 0:
+                self.assertIsNone(shortcut.view(game, "pilot:A"))
+        new_offer = shortcut.view(game, "pilot:A")
+        self.assertIsNotNone(new_offer)
+        self.assertNotEqual(offer["id"], new_offer["id"])
+        self.assertEqual(offer["queued_damage"], new_offer["queued_damage"])
+        key = {"id": new_offer["id"]}
+        proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 3, "approve_interval": True})
+        for seat in proposal.opponents:
+            vote = {**key, "pass_repeats": 3}
+            if seat != "C":
+                vote["approve_interval"] = True
+            shortcut.respond(game, f"pilot:{seat}", vote)
+        lower = tuple(game.state.stack)
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual(3, proposal.completed_repeats, proposal.reason)
+        self.assertEqual(28, game.commands[-1]["payload"]["version"])
+        self.assertEqual(lower, tuple(game.state.stack[:len(lower)]))
+        fixture.replay(game, load=True)
+
+    def test_refused_before_first_repeat_can_be_demonstrated_again(self):
+        from quorune.record_checkpoint import authoritative_state_hash
+
+        fixture = LoopShortcutTests("test_zero_pass_keeps_the_original_rules_boundary")
+        game, shortcut, feeder, ballista = fixture.demonstrated_loop()
+        offer = shortcut.view(game, "pilot:A")
+        key = {"id": offer["id"], "approve_interval": True}
+        proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 4})
+        shortcut.respond(game, "pilot:C", {**key, "pass_repeats": 0})
+        self.assertEqual({"C": 0}, proposal.responses)
+        before = authoritative_state_hash(game.state), len(game.commands)
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual((0, ("C",)), (proposal.completed_repeats, proposal.held))
+        self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
+        fixture.play_resolved_damage_repeat(game, feeder, ballista)
+        self.assertIsNone(shortcut.view(game, "pilot:A"))
+        fixture.play_resolved_damage_repeat(game, feeder, ballista)
+        renewed = shortcut.view(game, "pilot:A")
+        self.assertIsNotNone(renewed)
+        self.assertNotEqual(offer["id"], renewed["id"])
+        self.assertEqual({}, renewed["responses"])
+
+    def test_boundary_hold_beats_equal_named_hold(self):
+        fixture, game, ballista, shortcut, proposal = self._offer(completed=4, other_hold={"hold_after": True})
+        lower = tuple(game.state.stack)
+        incarnation = game.state.cards[ballista.object_id].zone_change_counter
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual(4, proposal.completed_repeats, proposal.reason)
+        self.assertEqual(("C",), proposal.held)
+        self.assertIsNone(proposal.reached_step)
+        self.assertEqual("A", game.state.priority_player)
+        self.assertEqual(lower, tuple(game.state.stack[:len(lower)]))
+        self.assertEqual(len(lower) + 8, len(game.state.stack))
+        self.assertEqual(incarnation + 8, game.state.cards[ballista.object_id].zone_change_counter)
+        fixture.replay(game, load=True)
+
+    def test_same_named_window_follows_priority_order(self):
+        fixture, game, ballista, shortcut, proposal = self._offer(
+            completed=1, other_hold={"hold_step": "before-deferred-return"},
+        )
+        self.assertLess(tuple(proposal.responses).index("C"), tuple(proposal.responses).index("B"))
+        shortcut.execute_approved(game, proposal, {})
+        self.assertEqual(1, proposal.completed_repeats, proposal.reason)
+        self.assertEqual("before-deferred-return", proposal.reached_step)
+        self.assertEqual("B", game.state.priority_player)
+        self.assertIn("C", proposal.held)
+        self.assertEqual(ballista.object_id, game.state.stack[-1].source_object_id)
+        fixture.replay(game, load=True)
 
     def test_complete_prefix_and_native_return_stop(self):
         fixture, game, ballista, shortcut, proposal = self._offer()
@@ -371,9 +612,10 @@ def run_scenarios(scenarios):
         rows.append({
             "category": scenario.category, "witness": scenario.test_id,
             "expected_pattern": scenario.pattern, "recognized": bool(matching),
+            "matches_expectation": not samples if scenario.pattern is None else bool(matching),
             "measurements": matching,
         })
-    return {"ok": result.wasSuccessful() and all(row["recognized"] for row in rows),
+    return {"ok": result.wasSuccessful() and all(row["matches_expectation"] for row in rows),
             "tests_run": result.testsRun, "categories": rows}
 
 
@@ -382,7 +624,7 @@ def main():
     parser.add_argument("--case", choices=[scenario.category for scenario in SCENARIOS], action="append")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    witnessed = {scenario.pattern for scenario in SCENARIOS}
+    witnessed = {scenario.pattern for scenario in SCENARIOS if scenario.pattern is not None}
     required = {pattern.__name__ for pattern in (*get_args(loops._ObservedCycle), loops._Pattern)}
     if witnessed != required:
         raise ValueError(f"Loop categories must cover the exact recognized families: {required ^ witnessed}")
@@ -392,7 +634,8 @@ def main():
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     for case in report["categories"]:
         timing = [value for value in case["measurements"] if value["phase"].endswith("-execution")]
-        print(case["category"], "recognized" if case["recognized"] else "missing witness",
+        label = ("recognized" if case["recognized"] else "stayed in ordinary play") if case["matches_expectation"] else "unexpected offer result"
+        print(case["category"], label,
               [(sample["completed_repeats"], sample["commands"], sample["elapsed_ms"]) for sample in timing])
     return 0 if report["ok"] else 1
 

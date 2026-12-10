@@ -2,6 +2,7 @@ from __future__ import annotations
 from .characteristic_read_frames import (
     CharacteristicReadHost,
     characteristic_read_frame, characteristic_read_method, read_characteristic_field, read_characteristic_fields,
+    release_characteristic_reads,
 )
 
 from .target_source import stack_targeting_source
@@ -61,12 +62,14 @@ from .combat import (
 )
 from . import defender
 from . import menace
-from .combat_damage_assignment import CombatDamageAssignmentError
+from .combat_damage_assignment import CombatDamageAssignmentError, build_combat_damage_assignment_proposal
 from .combat_damage_engine_adapter import (
     EngineCombatDamageQuery,
     current_combat_damage_actors,
     current_combat_damage_proposal,
+    current_combat_damage_snapshot,
 )
+from .combat_damage_snapshot import CombatDamageSnapshot
 from .combat_damage_sequence import (
     CombatDamageAnnouncement,
     CombatDamageAssignmentSequence,
@@ -378,10 +381,11 @@ from .state_based_actions import (
     PermanentSnapshot,
 )
 from .state_based_execution import (
+    StateBasedPriorityCheck,
     WorldTimestampChanges,
     commit_game_draw,
     commit_game_win,
-    synchronize_state_based_observers,
+    prepare_state_based_pass,
     invalidate_state_based_object_candidates, state_based_object_candidates, state_based_object_read_scope,
     commit_state_based_principal_changes,
     commit_state_based_counter_removals,
@@ -477,9 +481,9 @@ class CommanderEngine(
         self.permissions = CapabilityManager(self.state)
         self.turn_priority = TurnPriorityDecisionOwner(self)
         self.turn_steps = TurnStepOwner(self)
-        self._semantic_trust_cache: dict[tuple[str, str, str], bool] = {}
+        self._semantic_trust_cache: dict[tuple[object, ...], bool] = {}
         self._current_semantic_trust_cache: dict[tuple[object, ...], bool] = {}
-        self._semantic_trust_catalog_version: tuple | None = None
+        self._semantic_trust_catalog_versions: set[tuple] = set()
         self._assert_invariants()
 
     def semantic_program_is_current_trusted(
@@ -500,10 +504,14 @@ class CommanderEngine(
         while isinstance(cache_owner, CharacteristicReadHost):
             cache_owner = cache_owner.original
         catalog_version = self.card_db.trust_cache_version() if type(self.card_db) is CardDatabase else None
-        if catalog_version != cache_owner._semantic_trust_catalog_version:
-            cache_owner._semantic_trust_catalog_version = catalog_version
-            cache_owner._current_semantic_trust_cache.clear()
-            cache_owner._semantic_trust_cache.clear()
+        versions = cache_owner._semantic_trust_catalog_versions
+        # Command and projection threads keep separate catalog snapshots.
+        if catalog_version is not None and catalog_version not in versions:
+            if len(versions) >= 8:
+                versions.clear()
+                cache_owner._current_semantic_trust_cache.clear()
+                cache_owner._semantic_trust_cache.clear()
+            versions.add(catalog_version)
         membership = getattr(self.semantics, "indexed_program_identity", None)
         indexed = membership(program) if membership is not None else None
         current_cache_key = None
@@ -516,7 +524,8 @@ class CommanderEngine(
                                      tuple(sorted((row.key, id(row)) for row in current_programs)))
         if catalog_version is None:
             current_cache_key = None
-        if current_cache_key is not None:
+        elif current_cache_key is not None:
+            current_cache_key = (catalog_version, *current_cache_key)
             cached = cache_owner._current_semantic_trust_cache.get(current_cache_key)
             if cached is not None:
                 return cached
@@ -532,7 +541,7 @@ class CommanderEngine(
             ):
                 return False
             card_fingerprint = f"runtime-compatibility:{program.key}"
-        cache_key = (program.key, program_hash, card_fingerprint)
+        cache_key = (catalog_version, program.key, program_hash, card_fingerprint)
         cached = cache_owner._semantic_trust_cache.get(cache_key) if catalog_version is not None else None
         if cached is not None:
             if current_cache_key is not None:
@@ -2151,6 +2160,7 @@ class CommanderEngine(
         )
         return True
 
+    @characteristic_read_method
     def _remove_invalid_combat_objects(self) -> bool:
         """Remove represented combatants invalidated by CR 506.4 state."""
 
@@ -2169,10 +2179,7 @@ class CommanderEngine(
 
         changed = False
         for card in candidates:
-            data = self._effective_card_data(card)
-            card_types, _, _ = self._type_parts(
-                str(data.get("type_line") or "")
-            )
+            card_types, _, _ = self._effective_type_parts(card)
             invalid_reason: str | None = None
             if card.zone != "battlefield":
                 invalid_reason = "left the battlefield"
@@ -2188,13 +2195,8 @@ class CommanderEngine(
             ):
                 invalid_reason = "attacker control changed"
             if invalid_reason is not None:
-                changed = (
-                    self._remove_object_from_combat(
-                        card,
-                        reason=invalid_reason,
-                    )
-                    or changed
-                )
+                with release_characteristic_reads(self):
+                    changed = self._remove_object_from_combat(card, reason=invalid_reason) or changed
         return changed
 
     def _active_cleanup_frame(self) -> dict[str, Any] | None:
@@ -4141,10 +4143,11 @@ class CommanderEngine(
             prepared_replacement=entry_preparation.replacement,
         )
         self._log(item.controller, "stack.resolve", f"Resolved {item.ref} {item.label}.", {"stack": item.ref, "effects": effects, "destination": destination, "note": note}, importance=2, changed_players=[item.controller])
-        if self._stabilize():
+        priority_check = StateBasedPriorityCheck()
+        if self._stabilize(priority_check=priority_check):
             self.turn_priority.defer_post_resolution()
             return
-        if self.turn_priority.shortcut_priority is not None:
+        if not priority_check.needs_recheck or self.turn_priority.shortcut_priority is not None:
             self.turn_priority.grant_stabilized_priority(self.state.active_player)
         else:
             self._grant_priority(self.state.active_player)
@@ -4228,12 +4231,7 @@ class CommanderEngine(
                 or card.phased_out
             ):
                 continue
-            card_types, _, _ = self._type_parts(
-                str(
-                    read_characteristic_field(self, card, "type_line")
-                    or ""
-                )
-            )
+            card_types, _, _ = self._effective_type_parts(card)
             if "creature" in card_types and "battle" not in card_types:
                 participants.append(card)
         return participants
@@ -4242,10 +4240,11 @@ class CommanderEngine(
         combat = self.state.combat
         if combat.damage_step_initialized:
             return
-        keywords_by_object = {
-            card.object_id: self._combat_keywords(card)
-            for card in self._combat_damage_participants()
-        }
+        with characteristic_read_frame(self):
+            keywords_by_object = {
+                card.object_id: self._combat_keywords(card)
+                for card in self._combat_damage_participants()
+            }
         combat.first_strike_step = first_strike_step_required(
             keywords_by_object
         )
@@ -5301,6 +5300,9 @@ class CommanderEngine(
         if active not in self.active_seats:
             self._advance_step()
             return
+        from .rules.banding import banding_offer
+        from .rules.next_turn_attack_restrictions import attack_declaration_targets
+
         with characteristic_read_frame(self):
             problem, costs, unresolved = self._attack_declaration_components(active)
             candidates = []
@@ -5318,6 +5320,28 @@ class CommanderEngine(
                     for ref in problem.domains
                     if (card := cards.get(ref)) is not None
                 ]
+            if candidates:
+                planeswalkers = self._attackable_planeswalkers(active)
+                battles = self._attackable_battles(active)
+                defenders = attack_declaration_targets(self, active, planeswalkers, battles)
+                defender_refs = set(defenders)
+                attack_banding = banding_offer(self, candidates)
+                offer = {
+                    "candidates": candidates,
+                    **({"banding": attack_banding} if attack_banding else {}),
+                    **({"enlist": rows} if (rows := enlist_offer_rows(self, active, candidates)) else {}),
+                    **({"exert": rows} if (rows := exert_offer_rows(self, active, candidates)) else {}),
+                    "defenders": defenders,
+                    "planeswalker_defenders": [row for row in planeswalkers if row["id"] in defender_refs],
+                    "battle_defenders": [row for row in battles if row["id"] in defender_refs],
+                    "declaration_constraints": problem.projection(),
+                    "declaration_costs": offered_attack_declaration_costs(self, active, costs),
+                    "payment": {
+                        "default": "auto",
+                        "manual_fields": ["mana", "payment"],
+                        "spend_context": "combat_declaration",
+                    },
+                }
         if unresolved:
             source, line, category = unresolved[0]
             self._pause_for_unsupported_semantic(
@@ -5334,37 +5358,12 @@ class CommanderEngine(
             ]
             self._grant_priority(active)
             return
-        planeswalker_defenders = self._attackable_planeswalkers(active)
-        battle_defenders = self._attackable_battles(active)
-        from .rules.next_turn_attack_restrictions import attack_declaration_targets
-
-        defenders = attack_declaration_targets(self, active, planeswalker_defenders, battle_defenders)
-        defender_refs = set(defenders)
-        from .rules.banding import banding_offer
-        attack_banding = banding_offer(self, candidates)
         self.permissions.issue(
             kind="combat.attackers",
             role="pilot",
             actors=[active],
             allowed_actions=["attack"],
-            payload_by_actor={
-                active: {
-                    "candidates": candidates,
-                    **({'banding': attack_banding} if attack_banding else {}),
-                    **({'enlist':rows} if (rows:=enlist_offer_rows(self,active,candidates)) else {}),
-                    **({'exert':rows} if (rows:=exert_offer_rows(self,active,candidates)) else {}),
-                    "defenders": defenders,
-                    "planeswalker_defenders": [row for row in planeswalker_defenders if row["id"] in defender_refs],
-                    "battle_defenders": [row for row in battle_defenders if row["id"] in defender_refs],
-                    "declaration_constraints": problem.projection(),
-                    "declaration_costs": offered_attack_declaration_costs(self, active, costs),
-                    "payment": {
-                        "default": "auto",
-                        "manual_fields": ["mana", "payment"],
-                        "spend_context": "combat_declaration",
-                    },
-                }
-            },
+            payload_by_actor={active: offer},
         )
 
     def _attackable_planeswalkers(
@@ -5869,13 +5868,17 @@ class CommanderEngine(
 
     def _begin_combat_damage(self) -> None:
         self._initialize_combat_damage_steps()
+        snapshot = current_combat_damage_snapshot(self)
         self._continue_combat_damage_assignments(
-            CombatDamageAssignmentSequence(actors=current_combat_damage_actors(self))
+            CombatDamageAssignmentSequence(actors=current_combat_damage_actors(self, snapshot=snapshot)),
+            snapshot=snapshot,
         )
 
     def _continue_combat_damage_assignments(
         self,
         sequence: CombatDamageAssignmentSequence,
+        *,
+        snapshot: CombatDamageSnapshot | None = None,
     ) -> None:
         """Collect CR 510.1/802.5 assignments in public APNAP order."""
 
@@ -5890,9 +5893,11 @@ class CommanderEngine(
             raise GameRuleError(
                 "Combat damage assignment order became stale"
             )
+        if snapshot is None:
+            snapshot = current_combat_damage_snapshot(self)
         for announcement in sequence.announcements:
-            current_proposal = current_combat_damage_proposal(
-                self, announcement.actor
+            current_proposal = build_combat_damage_assignment_proposal(
+                seat=announcement.actor, snapshot=snapshot,
             )
             if current_proposal.proposal_id != announcement.proposal_id:
                 raise GameRuleError(
@@ -5900,7 +5905,7 @@ class CommanderEngine(
                 )
         current = sequence
         while (seat := current.pending_actor) is not None:
-            proposal = current_combat_damage_proposal(self, seat)
+            proposal = build_combat_damage_assignment_proposal(seat=seat, snapshot=snapshot)
             automatic = proposal.automatic_assignments()
             if automatic is not None:
                 current = current.announce(
@@ -6489,7 +6494,7 @@ class CommanderEngine(
         return "waiting"
 
     @state_based_object_read_scope
-    def _stabilize(self) -> bool:
+    def _stabilize(self, *, priority_check: StateBasedPriorityCheck | None = None) -> bool:
         """Perform state-based actions until stable.
 
         Returns True when an external choice (currently the legend rule) or game
@@ -6518,11 +6523,10 @@ class CommanderEngine(
                 )
                 return True
 
-            inputs = synchronize_state_based_observers(self)
-            if inputs is None:
+            prepared = prepare_state_based_pass(self)
+            if prepared is None:
                 return True
-            from .state_based_replacement_coordination import prepare_state_based_execution_or_choice
-            sba_batch, execution = prepare_state_based_execution_or_choice(self, inputs)
+            sba_batch, execution = prepared
             if execution is None:
                 return True
             sba_batch = execution.resolved_batch or sba_batch
@@ -6725,6 +6729,8 @@ class CommanderEngine(
 
             if self._begin_legacy_legend_choice_if_required():
                 return True
+            if priority_check is not None:
+                priority_check.record_final_pass(self.state, sba_batch)
             if begin_pending_trigger_batch(self):
                 return True
             if begin_trigger_target_selection(self):
@@ -7025,6 +7031,7 @@ _STOCK_LIVE_OBSERVER_READERS = tuple(
 )
 _STOCK_CARD_RECORD = CommanderEngine.card_record
 _STOCK_WORLD_SUPERTYPE = CommanderEngine._has_world_supertype
+_STOCK_EVENT_DISPATCH = (CommanderEngine._dispatch_semantic_event, CommanderEngine._dispatch_semantic_event.__code__)
 _STOCK_OBSERVER_CATALOG_READ = CardDatabase.by_oracle_id
 _STOCK_OBSERVER_CATALOG_CODE = _STOCK_OBSERVER_CATALOG_READ.__code__
 

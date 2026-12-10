@@ -2,11 +2,13 @@ from __future__ import annotations
 
 """Read current external assignment rules only at the combat boundary."""
 
+from .characteristic_read_frames import characteristic_read_method
 from .toughness_assignment_model import ToughnessAssignmentSpec
 from .toughness_assignment_rule import active_resolved_toughness_rule
 from .object_query import object_query_result,object_matches_query
 
 
+@characteristic_read_method
 def current_toughness_rule_sources(host):
     return tuple((source,rule) for source in host._semantic_event_sources(zones={'battlefield'})
         if source.zone=='battlefield' and not source.phased_out

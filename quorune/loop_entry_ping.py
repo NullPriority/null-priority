@@ -52,7 +52,7 @@ def life_independent_activation(program) -> bool:
     return True
 
 
-def observed_entry_ping(before, after, seat) -> EntryPing | None:
+def observed_entry_ping(before, after, seat, *, life_gain=None) -> EntryPing | None:
     if before.players.keys() != after.players.keys():
         return None
     events = after.events[len(before.events):]
@@ -80,6 +80,7 @@ def observed_entry_ping(before, after, seat) -> EntryPing | None:
                 for row in damage
             )
             or any(after.players[target].life != before.players[target].life - amount
+                   + (life_gain.amount if life_gain is not None and life_gain.seat == target else 0)
                    or after.players[target].life <= 0 for target in opponents)):
         return None
     match = [event.details for event in events if event.code == "stack.trigger"
@@ -94,3 +95,62 @@ def observed_entry_ping(before, after, seat) -> EntryPing | None:
             or next_resolution.get("effects") != [{"op": "damage_each_opponent", "source": "$source", "amount": amount}]):
         return None
     return EntryPing(source, match[0]["semantic_program"], amount, opponents)
+
+
+@dataclass(frozen=True, slots=True)
+class OpposingEntryGain:
+    source: str
+    program: str
+    seat: str
+    amount: int
+
+    def effect(self):
+        return {"op": "life", "player": "$controller", "delta": self.amount}
+
+    def matches_program(self, card, program) -> bool:
+        return (
+            (card.ref, program.key, card.controller) == (self.source, self.program, self.seat)
+            and program.active_zone == "battlefield" and program.event == "creature.enter"
+            and program.event_condition == {"field": "card", "op": "ne", "value": "$source.ref"}
+            and not program.handlers and not program.target_schema and program.trigger_limit is None
+            and program.effects == [self.effect()]
+        )
+
+    def matches_stack(self, state, item) -> bool:
+        card = state.cards.get(item.source_object_id)
+        return (card is not None and item.kind == "triggered_ability" and not item.targets and not item.modes
+                and (card.ref, item.semantic_key, item.controller) == (self.source, self.program, self.seat))
+
+    def matches_fact(self, fact) -> bool:
+        return (fact.kind, fact.actor, fact.target, fact.target_kind, fact.object_incarnation, fact.amount) == (
+            "player_gained_life", None, self.seat, "player", None, self.amount,
+        )
+
+
+def observed_opposing_entry_gain(before, after, seat) -> OpposingEntryGain | None:
+    events = after.events[len(before.events):]
+    gains = [event for event in events if event.code == "effect.life"]
+    if len(gains) != 1:
+        return None
+    gain, = gains
+    actor, details = gain.actor, gain.details
+    amount = details.get("delta")
+    if (actor == seat or actor not in before.active_seats() or details.get("player") != actor
+            or type(amount) is not int or amount < 1 or amount != details.get("requested_delta")
+            or details.get("replacement_journal") != [] or "spectator" not in gain.visibility):
+        return None
+    resolution = next((event for event in events if event.event_id > gain.event_id and event.code == "stack.resolve"), None)
+    if resolution is None or resolution.actor != actor or "spectator" not in resolution.visibility:
+        return None
+    trigger = next((event for event in events if event.event_id < gain.event_id and event.code == "stack.trigger"
+                    and event.details.get("stack") == resolution.details.get("stack")), None)
+    if (trigger is None or trigger.actor != actor or trigger.details.get("event") != "creature.enter"
+            or "spectator" not in trigger.visibility):
+        return None
+    source, program = trigger.details.get("source"), trigger.details.get("semantic_program")
+    if type(source) is not str or not source or type(program) is not str or not program:
+        return None
+    witness = OpposingEntryGain(source, program, actor, amount)
+    if resolution.details.get("effects") != [witness.effect()]:
+        return None
+    return witness

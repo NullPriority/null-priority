@@ -100,6 +100,50 @@ class GoldberryCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.replay(game, load=True)
 
+    def test_pass_turn_skips_a_previously_declined_goldberry_offer_and_replays(self):
+        from quorune.turn_priority_model import PriorityWindowHolds
+        from quorune.turn_priority_owner import passed_activation_digests
+
+        game = self.session(47839509)
+        source = self.add(game.engine, NAME, seat="B")
+        source.acquired_control_turn_count = -1
+        donor = self.add(game.engine, "Forest", seat="B")
+        donor.counters["quest"] = 1
+        self.start(game, source)
+        ordinary = game.act("pilot:A", {"action_id": "pass"})
+        self.assertTrue(ordinary.ok, ordinary.summary)
+        self.assertEqual(["pilot:B"], game.pending_principals())
+
+        turn = game.state.turn_sequence
+        activation = f"activate:{source.ref}:ab1"
+        offered = game.state.pending_decision.payload_by_actor["B"]["legal"]["actions"]
+        waived = passed_activation_digests(offered, [activation])
+        self.assertEqual(1, len(waived))
+        holds = {"B": PriorityWindowHolds((), False, turn, turn, waived)}
+        accepted = game.act("pilot:B", {"action_id": "pass", "pass_turn_sequence": turn,
+                                        "ignored_activation_ids": [activation]}, priority_window_holds=holds)
+        self.assertTrue(accepted.ok, accepted.summary)
+        for _ in range(12):
+            if any(row["seat"] == "B" and row["safe_yield_covered"]
+                   and activation in row["meaningful_action_ids"] for row in game.state.action_opportunities):
+                break
+            decision = game.state.pending_decision
+            principal, = game.pending_principals()
+            if decision.kind == "combat.attackers":
+                response = {"action_id": "attack", "attackers": {}}
+            else:
+                self.assertEqual("priority", decision.kind)
+                self.assertNotEqual("pilot:B", principal)
+                response = {"action_id": "pass"}
+            continued = game.act(principal, response, priority_window_holds=holds)
+            self.assertTrue(continued.ok, continued.summary)
+        else:
+            self.fail("The approved Goldberry offer never reused the active turn's pass")
+        self.assertEqual(turn, game.state.turn_sequence)
+        self.assertFalse(source.tapped)
+        self.assertEqual(1, donor.counters["quest"])
+        self.replay(game, load=True)
+
     def _amount(self, game, kind, minimum, maximum):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))

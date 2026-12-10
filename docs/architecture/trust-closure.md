@@ -131,6 +131,9 @@ Typed trigger participation evaluates current characteristic inputs inside one
 existing read frame per collection pass. Explicit event-time source snapshots
 remain separate inputs. The frame ends before the caller resumes, so later
 ability removal, control changes and source departures receive fresh reads.
+The permanent and type-specific notifications for one committed entry can
+reuse the same live reads. Each notification retains its own event facts and
+trigger order. Trigger admission clears the read scope before later observers.
 Departure snapshots share characteristic reads for both individual and
 simultaneous moves. The read frame closes before zone replacement and
 mutation. Player-speed discovery and Battle protector scans also share

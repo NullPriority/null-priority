@@ -16,6 +16,9 @@ from .combat_constraints import captured_allows_empty_declaration
 from .permissions import CapabilityManager, current_turn_controller, decision_context_for_capability
 from .attachments import attachment_target_ref
 from .commander import commander_damage_source
+from .conditional_exile_model import (
+    CONDITIONAL_EXILE_BINDINGS, conditional_return_objects, source_conditional_bindings,
+)
 from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
@@ -93,7 +96,18 @@ def _generic_player_counter_rows(player: PlayerState) -> dict[str, int]:
     }
 
 
-def _project_permanent_designations(obj, card, *, visible):
+def _project_permanent_designations(obj, card, *, visible, cards, is_public):
+    if card.zone == "battlefield":
+        if card.phased_out:
+            obj["phased_out"] = True
+        if CONDITIONAL_EXILE_BINDINGS in card.annotations and is_public(card):
+            links = list(dict.fromkeys(
+                linked.ref for binding in source_conditional_bindings(card)
+                for linked in conditional_return_objects(binding, cards)
+                if is_public(linked)
+            ))
+            if links:
+                obj["linked_exile"] = links
     if visible and card.zone == "battlefield" and "chosen_number" in card.annotations:
         from .entry_designations import EntryDesignationKind, validate_designation
         obj["chosen_number"] = int(validate_designation(
@@ -427,6 +441,9 @@ class StateProjector(ProjectionPacketOwner):
         self._emblem_display_cache[key] = result
         return result
 
+    def _event_card_public(self, card: CardInstance) -> bool:
+        return self._card_visible(card, "spectator")
+
     def _obj(
         self, card: CardInstance, principal: str, *, public_hand: bool = False, known_library_top: bool = False,
     ) -> dict[str, Any]:
@@ -555,7 +572,7 @@ class StateProjector(ProjectionPacketOwner):
         )
         if goaders:
             obj["goad"] = sorted(goaders)
-        _project_permanent_designations(obj, card, visible=visible)
+        _project_permanent_designations(obj, card, visible=visible, cards=self.state.cards, is_public=self._event_card_public)
         if card.zone == 'battlefield' and not card.phased_out and getattr(self.state, 'soulbond_pairs', None):
             from .soulbond_state import paired_object_identity
             partner = paired_object_identity(self.state, card)
@@ -681,6 +698,11 @@ class StateProjector(ProjectionPacketOwner):
     def _present_resolution_choice(self, decision, context, principal):
         """Describe the current effect and the cards offered to this principal."""
         operation = context.get("operation")
+        if operation == "offer_optional_mana_payment":
+            from .rules.opponent_event_mana_payment import present_automatic_draw_tax_decline
+
+            present_automatic_draw_tax_decline(context, decision, principal, self.state.stack)
+            return
         if decision.kind == "semantic.choice" and (decision.continuation.get("effect") or {}).get("op") == EXILE_UNTIL_SAME_NAME_OFFER_OPERATION:
             context["operation"] = EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
             return
@@ -747,11 +769,18 @@ class StateProjector(ProjectionPacketOwner):
         for batch in self.state.pending_trigger_batches:
             if batch.batch_id != batch_id or batch.groups[0].controller != actor:
                 continue
-            offered = {row["id"] for row in context.get("triggers", ())}
+            offered = {row["id"]: row for row in context.get("triggers", ())}
             previews = []
             for item in batch.groups[0].items:
+                option = offered.get(item.ref)
+                if option is None:
+                    continue
+                occurrence = item.payload.get("context", {})
+                drawer = occurrence.get("player")
+                if occurrence.get("event") == "card.drawn" and isinstance(drawer, str) and drawer in self.state.players:
+                    option["label"] = f"Seat {drawer} drew a card · {option.get('label') or item.label}"
                 card = self.state.cards.get(item.source_object_id)
-                if item.ref in offered and card is not None and self._card_visible(card, "spectator"):
+                if card is not None and self._card_visible(card, "spectator"):
                     previews.append({"id": item.ref, "n": card.printed_name, "cid": card.oracle_id[:8],
                                      "artwork_seat": card.owner})
             if previews:
@@ -1251,6 +1280,13 @@ class StateProjector(ProjectionPacketOwner):
             counters = event.details.get("time_counters")
             if type(counters) is int:
                 return f"Suspended {card} with {counters} time {'counter' if counters == 1 else 'counters'}."
+        if event.code == "target.illegal" and isinstance(ref := event.details.get("target"), str):
+            name = self._target_activity.label(event, ref, self._cast_target_label)
+            return f"{name[:1].upper()}{name[1:]} is no longer a legal target."
+        if event.code == "stack.counter" and event.details.get("reason") == "all targets illegal on resolution":
+            prefix = f"{event.details.get('stack')} "
+            label = event.summary.removeprefix(prefix).removesuffix(" was countered.").rstrip(".")
+            return f"{label} did not resolve because all of its targets became illegal."
         if event.code == "stack.trigger" and event.summary.endswith(" — Cascade."):
             source = event.summary.partition(": ")[2].removesuffix(" — Cascade.")
             if source:

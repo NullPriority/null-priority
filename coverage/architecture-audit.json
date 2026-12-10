@@ -3092,24 +3092,24 @@
           "classification": "rules_value",
           "file": "quorune/characteristic_evaluation_host.py",
           "flow_id": "card-identity-flow:faf67c15a60361c40eea",
-          "line": 1061,
+          "line": 1060,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "active_face",
           "source_kind": "attribute",
-          "source_line": 1061,
+          "source_line": 1060,
           "symbol": "CharacteristicEvaluationHostMixin._read_live_compiled_base"
         },
         {
           "classification": "rules_value",
           "file": "quorune/characteristic_evaluation_host.py",
           "flow_id": "card-identity-flow:e32f4173e76da6a36571",
-          "line": 1298,
+          "line": 1297,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "active_face",
           "source_kind": "attribute",
-          "source_line": 1298,
+          "source_line": 1297,
           "symbol": "read_library_choice_facts"
         },
         {
@@ -6884,264 +6884,264 @@
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:dafe997a947bdcb53701",
-          "line": 511,
+          "line": 519,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 511,
+          "source_line": 519,
           "symbol": "CommanderEngine.semantic_program_is_current_trusted"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:1e91a83b335c4f733958",
-          "line": 513,
+          "line": 521,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 513,
+          "source_line": 521,
           "symbol": "CommanderEngine.semantic_program_is_current_trusted"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:820958e625a81a3b33e9",
-          "line": 1006,
+          "line": 1015,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1006,
+          "source_line": 1015,
           "symbol": "CommanderEngine.display_name"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:ac4aece5b4719a6ce00b",
-          "line": 1573,
+          "line": 1582,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1573,
+          "source_line": 1582,
           "symbol": "CommanderEngine._opening_hand_signals"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:c8ce2142eaee8f95af3c",
-          "line": 1610,
+          "line": 1619,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1610,
+          "source_line": 1619,
           "symbol": "CommanderEngine._mulligan_hand_payload"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:33aa0babd6100c80200f",
-          "line": 1723,
+          "line": 1732,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1723,
+          "source_line": 1732,
           "symbol": "CommanderEngine._complete_mulligan_declaration"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:e702553895a9ec06acd7",
-          "line": 1796,
+          "line": 1805,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1796,
+          "source_line": 1805,
           "symbol": "CommanderEngine._perform_mulligan_redraws"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:069f0aa7972e35921d4f",
-          "line": 1973,
+          "line": 1982,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1973,
+          "source_line": 1982,
           "symbol": "CommanderEngine._enter_step"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:11917771955a8dfcc944",
-          "line": 2337,
+          "line": 2339,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2337,
+          "source_line": 2339,
           "symbol": "CommanderEngine._pause_for_unsupported_semantic"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:1dca752fd32f7184a9b6",
-          "line": 2552,
+          "line": 2554,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2552,
+          "source_line": 2554,
           "symbol": "CommanderEngine._play_land"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:1394f135b3f00266895e",
-          "line": 2567,
+          "line": 2569,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 2567,
+          "source_line": 2569,
           "symbol": "CommanderEngine._play_land"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:71e685e1f28ba18f3fff",
-          "line": 2574,
+          "line": 2576,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2574,
+          "source_line": 2576,
           "symbol": "CommanderEngine._play_land"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:9de773047bd942e495c0",
-          "line": 2579,
+          "line": 2581,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2579,
+          "source_line": 2581,
           "symbol": "CommanderEngine._play_land"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:6c3fe5f16fd5a9ac9ed1",
-          "line": 2623,
+          "line": 2625,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2623,
+          "source_line": 2625,
           "symbol": "CommanderEngine._play_land"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:7c2642d8466fcc172fc8",
-          "line": 2660,
+          "line": 2662,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 2660,
+          "source_line": 2662,
           "symbol": "CommanderEngine._select_cast_face"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:c21096142467c90b756d",
-          "line": 2732,
+          "line": 2734,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 2732,
+          "source_line": 2734,
           "symbol": "CommanderEngine._semantic_key_for_ability"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:f40b6568fc271667889d",
-          "line": 3154,
+          "line": 3156,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 3154,
+          "source_line": 3156,
           "symbol": "CommanderEngine._compiled_printed_cost_options"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:47ffadd183b331455796",
-          "line": 3155,
+          "line": 3157,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 3155,
+          "source_line": 3157,
           "symbol": "CommanderEngine._compiled_printed_cost_options"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:63ecbe9ab3940d6c2360",
-          "line": 3183,
+          "line": 3185,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 3183,
+          "source_line": 3185,
           "symbol": "CommanderEngine._compiled_printed_cost_options"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:e0d344efeaf00c114f3e",
-          "line": 3227,
+          "line": 3229,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 3227,
+          "source_line": 3229,
           "symbol": "CommanderEngine._compiled_printed_cost_options"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:fe14fec4273ceaac2bbb",
-          "line": 3737,
+          "line": 3739,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 3737,
+          "source_line": 3739,
           "symbol": "CommanderEngine._create_copy_object"
         },
         {
           "classification": "rules_value",
           "file": "quorune/engine.py",
           "flow_id": "card-identity-flow:9e2dbd777cad07c0225a",
-          "line": 3749,
+          "line": 3751,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 3749,
+          "source_line": 3751,
           "symbol": "CommanderEngine._create_copy_object"
         },
         {
@@ -7436,36 +7436,36 @@
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:01cb15211d3232bff287",
-          "line": 553,
+          "line": 556,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 553,
+          "source_line": 556,
           "symbol": "present_card_event"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:3589df5493fda2a78651",
-          "line": 554,
+          "line": 557,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 554,
+          "source_line": 557,
           "symbol": "present_card_event"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:f90097845aec9da8c4ea",
-          "line": 554,
+          "line": 557,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 554,
+          "source_line": 557,
           "symbol": "present_card_event"
         },
         {
@@ -7604,12 +7604,12 @@
           "classification": "rules_value",
           "file": "quorune/loop_blink_closure.py",
           "flow_id": "card-identity-flow:f2cece97a40ddf2e60a7",
-          "line": 92,
+          "line": 95,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "active_face",
           "source_kind": "attribute",
-          "source_line": 92,
+          "source_line": 95,
           "symbol": "certify_blink_mana_cycle"
         },
         {
@@ -8252,192 +8252,192 @@
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:33fbcc0f4e9fbc2df5e9",
-          "line": 633,
+          "line": 635,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 633,
+          "source_line": 635,
           "symbol": "_observed_token_spell_copy"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:6739bb6c23907c060799",
-          "line": 633,
+          "line": 635,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 633,
+          "source_line": 635,
           "symbol": "_observed_token_spell_copy"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:16c986a9a8ad35984da8",
-          "line": 667,
+          "line": 669,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 667,
+          "source_line": 669,
           "symbol": "_observed_token_spell_copy"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:7e1584dae4be32190d5a",
-          "line": 2134,
+          "line": 2149,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "attribute",
-          "source_line": 2134,
+          "source_line": 2149,
           "symbol": "_Proposal.public"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:15b15e22699109256ed5",
-          "line": 2301,
+          "line": 2332,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2301,
+          "source_line": 2332,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:253afd86212ac3233f10",
-          "line": 2310,
+          "line": 2341,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2310,
+          "source_line": 2341,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:93f0d10abead87f059dc",
-          "line": 2316,
+          "line": 2347,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2316,
+          "source_line": 2347,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:06d93cf0eb2b17f70055",
-          "line": 2337,
+          "line": 2368,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2337,
+          "source_line": 2368,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:3b49668785d18179f3cb",
-          "line": 2340,
+          "line": 2371,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2340,
+          "source_line": 2371,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:120ae4aa8daa6e4bb73f",
-          "line": 2345,
+          "line": 2376,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2345,
+          "source_line": 2376,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:08b8f2a0201c664340cc",
-          "line": 2385,
+          "line": 2416,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2385,
+          "source_line": 2416,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:52c8842a25247e782407",
-          "line": 2394,
+          "line": 2425,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2394,
+          "source_line": 2425,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:61e3eb91c287dcb5d9a7",
-          "line": 2400,
+          "line": 2431,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2400,
+          "source_line": 2431,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:a6e7227bd94c940e3d60",
-          "line": 2420,
+          "line": 2451,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "attribute",
-          "source_line": 2420,
+          "source_line": 2451,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:3df8ac42685f6d84ef81",
-          "line": 2421,
+          "line": 2452,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "attribute",
-          "source_line": 2421,
+          "source_line": 2452,
           "symbol": "LoopShortcut._display_steps"
         },
         {
           "classification": "rules_value",
           "file": "quorune/loop_shortcut.py",
           "flow_id": "card-identity-flow:214ef6465ac28d693fe4",
-          "line": 2542,
+          "line": 2577,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 2542,
+          "source_line": 2577,
           "symbol": "LoopShortcut._observed_candidate"
         },
         {
@@ -8756,60 +8756,60 @@
           "classification": "rules_value",
           "file": "quorune/match_artwork_subject.py",
           "flow_id": "card-identity-flow:bf06a83289e08958f145",
-          "line": 41,
+          "line": 46,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 41,
+          "source_line": 46,
           "symbol": "public_token_art_keys"
         },
         {
           "classification": "rules_value",
           "file": "quorune/match_artwork_subject.py",
           "flow_id": "card-identity-flow:a58392c33187b16d7639",
-          "line": 81,
+          "line": 87,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 81,
+          "source_line": 87,
           "symbol": "visible_match_artwork_subject"
         },
         {
           "classification": "rules_value",
           "file": "quorune/match_artwork_subject.py",
           "flow_id": "card-identity-flow:843a2e12a663479c5b50",
-          "line": 84,
+          "line": 90,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 84,
+          "source_line": 90,
           "symbol": "visible_match_artwork_subject"
         },
         {
           "classification": "rules_value",
           "file": "quorune/match_artwork_subject.py",
           "flow_id": "card-identity-flow:a46611061dd4481e36d2",
-          "line": 84,
+          "line": 90,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 84,
+          "source_line": 90,
           "symbol": "visible_match_artwork_subject"
         },
         {
           "classification": "rules_value",
           "file": "quorune/match_artwork_subject.py",
           "flow_id": "card-identity-flow:ac699eb1940a235cb0bd",
-          "line": 99,
+          "line": 115,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 99,
+          "source_line": 115,
           "symbol": "visible_match_artwork_subject"
         },
         {
@@ -10100,46 +10100,34 @@
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:6f7b6996b9fb9b75a627",
-          "line": 76,
+          "line": 79,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 76,
+          "source_line": 79,
           "symbol": "_commander_damage_rows"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:9ff3bfb4c66ff3728589",
-          "line": 278,
+          "line": 292,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 278,
+          "source_line": 292,
           "symbol": "StateProjector._read_effective_display"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:b9ea373f7f9fdb05dc76",
-          "line": 282,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "active_face",
-          "source_kind": "attribute",
-          "source_line": 282,
-          "symbol": "StateProjector._read_effective_display"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "quorune/projection.py",
-          "flow_id": "card-identity-flow:9cd3f8a07f505de0ddc6",
           "line": 296,
           "selector": null,
           "sink_kind": "identity_as_data",
-          "source_field": "name",
+          "source_field": "active_face",
           "source_kind": "attribute",
           "source_line": 296,
           "symbol": "StateProjector._read_effective_display"
@@ -10147,107 +10135,83 @@
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
+          "flow_id": "card-identity-flow:9cd3f8a07f505de0ddc6",
+          "line": 310,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "name",
+          "source_kind": "attribute",
+          "source_line": 310,
+          "symbol": "StateProjector._read_effective_display"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:bad2dc16b937434730cd",
-          "line": 334,
+          "line": 348,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 334,
+          "source_line": 348,
           "symbol": "StateProjector._read_effective_display"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:5b93a8c08f914e98073c",
-          "line": 353,
+          "line": 367,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 353,
+          "source_line": 367,
           "symbol": "StateProjector._read_effective_display"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:47bab03d82094f6c0a99",
-          "line": 408,
+          "line": 422,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 408,
+          "source_line": 422,
           "symbol": "StateProjector._emblem_display"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:fe5af79c1177bb295eec",
-          "line": 424,
+          "line": 438,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 424,
+          "source_line": 438,
           "symbol": "StateProjector._emblem_display"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:49104806894e112c9874",
-          "line": 445,
+          "line": 462,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 445,
+          "source_line": 462,
           "symbol": "StateProjector._obj"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:d0afad497d345040ed41",
-          "line": 451,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "oracle_id",
-          "source_kind": "attribute",
-          "source_line": 451,
-          "symbol": "StateProjector._obj"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "quorune/projection.py",
-          "flow_id": "card-identity-flow:fde47c5ac0cbf9174340",
-          "line": 452,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "name",
-          "source_kind": "attribute",
-          "source_line": 452,
-          "symbol": "StateProjector._obj"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "quorune/projection.py",
-          "flow_id": "card-identity-flow:257d868e7f4ad0028b6a",
-          "line": 454,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "printed_name",
-          "source_kind": "attribute",
-          "source_line": 454,
-          "symbol": "StateProjector._obj"
-        },
-        {
-          "classification": "display_metadata",
-          "file": "quorune/projection.py",
-          "flow_id": "card-identity-flow:cdd2176e1bd3878a88ec",
           "line": 468,
           "selector": null,
           "sink_kind": "identity_as_data",
-          "source_field": "active_face",
+          "source_field": "oracle_id",
           "source_kind": "attribute",
           "source_line": 468,
           "symbol": "StateProjector._obj"
@@ -10255,241 +10219,277 @@
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
+          "flow_id": "card-identity-flow:fde47c5ac0cbf9174340",
+          "line": 469,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "name",
+          "source_kind": "attribute",
+          "source_line": 469,
+          "symbol": "StateProjector._obj"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "quorune/projection.py",
+          "flow_id": "card-identity-flow:257d868e7f4ad0028b6a",
+          "line": 471,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "printed_name",
+          "source_kind": "attribute",
+          "source_line": 471,
+          "symbol": "StateProjector._obj"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "quorune/projection.py",
+          "flow_id": "card-identity-flow:cdd2176e1bd3878a88ec",
+          "line": 485,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "active_face",
+          "source_kind": "attribute",
+          "source_line": 485,
+          "symbol": "StateProjector._obj"
+        },
+        {
+          "classification": "display_metadata",
+          "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:4ac8572f38306894b333",
-          "line": 531,
+          "line": 548,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 531,
+          "source_line": 548,
           "symbol": "StateProjector._obj"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:4732541faec3c63f27f7",
-          "line": 638,
+          "line": 655,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 638,
+          "source_line": 655,
           "symbol": "StateProjector._decision"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:94de7d5b1892f10ea952",
-          "line": 755,
+          "line": 784,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 755,
+          "source_line": 784,
           "symbol": "StateProjector._present_trigger_order"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:c9d7b4b3809aa13d2f80",
-          "line": 755,
+          "line": 784,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 755,
+          "source_line": 784,
           "symbol": "StateProjector._present_trigger_order"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:4c405b80f6525dc923a7",
-          "line": 776,
+          "line": 805,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 776,
+          "source_line": 805,
           "symbol": "StateProjector._present_authorized_library_choices"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:8cf75e60e9345077ebb5",
-          "line": 779,
+          "line": 808,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 779,
+          "source_line": 808,
           "symbol": "StateProjector._present_authorized_library_choices"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:ac254da788562f87ab24",
-          "line": 794,
+          "line": 823,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 794,
+          "source_line": 823,
           "symbol": "StateProjector._search_preview_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:5c806467752fa945640d",
-          "line": 798,
+          "line": 827,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 798,
+          "source_line": 827,
           "symbol": "StateProjector._search_preview_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:8a96083e47ead5513733",
-          "line": 800,
+          "line": 829,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 800,
+          "source_line": 829,
           "symbol": "StateProjector._search_preview_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:6516b6b55f61dbe6b863",
-          "line": 801,
+          "line": 830,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 801,
+          "source_line": 830,
           "symbol": "StateProjector._search_preview_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:7bc76974180a0cbaf600",
-          "line": 1154,
+          "line": 1183,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1154,
+          "source_line": 1183,
           "symbol": "StateProjector._visible_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:c66e16a51fb514ef4856",
-          "line": 1156,
+          "line": 1185,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1156,
+          "source_line": 1185,
           "symbol": "StateProjector._visible_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:7260ca9e11dc099f5178",
-          "line": 1172,
+          "line": 1201,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1172,
+          "source_line": 1201,
           "symbol": "StateProjector._observation_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:b9151a2c2a876fbc02c0",
-          "line": 1174,
+          "line": 1203,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1174,
+          "source_line": 1203,
           "symbol": "StateProjector._observation_oracles"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:fde249711389addee1c3",
-          "line": 1190,
+          "line": 1219,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 1190,
+          "source_line": 1219,
           "symbol": "StateProjector._definition"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:d5bbdc9c16fbc6ea193f",
-          "line": 1203,
+          "line": 1232,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "name",
           "source_kind": "attribute",
-          "source_line": 1203,
+          "source_line": 1232,
           "symbol": "StateProjector._definition"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:5dd21162e0db3838b6aa",
-          "line": 1424,
+          "line": 1460,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1424,
+          "source_line": 1460,
           "symbol": "StateProjector._activity_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:cf639c5dbc118eec0293",
-          "line": 1427,
+          "line": 1463,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1427,
+          "source_line": 1463,
           "symbol": "StateProjector._activity_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:f836289478c3d54ed49d",
-          "line": 1427,
+          "line": 1463,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1427,
+          "source_line": 1463,
           "symbol": "StateProjector._activity_cards"
         },
         {
           "classification": "display_metadata",
           "file": "quorune/projection.py",
           "flow_id": "card-identity-flow:aba8aaaf254f94a59eef",
-          "line": 1450,
+          "line": 1486,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1450,
+          "source_line": 1486,
           "symbol": "StateProjector._departure_event_summary"
         },
         {
@@ -14504,12 +14504,12 @@
           "classification": "rules_value",
           "file": "quorune/runtime.py",
           "flow_id": "card-identity-flow:ee3d540feff2fc803579",
-          "line": 467,
+          "line": 513,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 467,
+          "source_line": 513,
           "symbol": "GameActor._remember_loop_result"
         },
         {
@@ -17696,24 +17696,24 @@
           "classification": "rules_value",
           "file": "quorune/zone_trigger_processing.py",
           "flow_id": "card-identity-flow:2d8cd2f6c46b63ec9b4f",
-          "line": 248,
+          "line": 267,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "active_face",
           "source_kind": "attribute",
-          "source_line": 248,
+          "source_line": 267,
           "symbol": "plain_hand_card_has_no_trigger_program"
         },
         {
           "classification": "rules_value",
           "file": "quorune/zone_trigger_processing.py",
           "flow_id": "card-identity-flow:66424cba123af81ca2e4",
-          "line": 253,
+          "line": 272,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 253,
+          "source_line": 272,
           "symbol": "plain_hand_card_has_no_trigger_program"
         },
         {
@@ -17900,240 +17900,240 @@
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:54b142a7e2f168bb3060",
-          "line": 383,
+          "line": 384,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 383,
+          "source_line": 384,
           "symbol": "CardImageCache._printing_path"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:ac221cd8408b43551a42",
-          "line": 383,
+          "line": 384,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "attribute",
-          "source_line": 383,
+          "source_line": 384,
           "symbol": "CardImageCache._printing_path"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:bf3be0e7ac9f690115d0",
-          "line": 385,
+          "line": 386,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 385,
+          "source_line": 386,
           "symbol": "CardImageCache._printing_path"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:ba7dbc334e8082a6013c",
-          "line": 387,
+          "line": 388,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "attribute",
-          "source_line": 387,
+          "source_line": 388,
           "symbol": "CardImageCache._printing_path"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:309fcca7b56d79919224",
-          "line": 390,
+          "line": 391,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 390,
+          "source_line": 391,
           "symbol": "CardImageCache._printing_path"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:e04235693ac50a49ab20",
-          "line": 390,
+          "line": 391,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "attribute",
-          "source_line": 390,
+          "source_line": 391,
           "symbol": "CardImageCache._printing_path"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:c7ad32d01156c56a85e1",
-          "line": 410,
+          "line": 411,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 410,
+          "source_line": 411,
           "symbol": "CardImageCache._printing_image"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:1f6c6153d8e10e23d39a",
-          "line": 478,
+          "line": 479,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 478,
+          "source_line": 479,
           "symbol": "CardImageCache.oracle_for_printing"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:3542cd4f602cbf8e0afc",
-          "line": 497,
+          "line": 498,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 497,
+          "source_line": 498,
           "symbol": "CardImageCache._source"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:7225a87577d6ea54c54c",
-          "line": 515,
+          "line": 516,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 515,
+          "source_line": 516,
           "symbol": "CardImageCache._source"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:e1d8cbc4f1d55f24205f",
-          "line": 546,
+          "line": 547,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 546,
+          "source_line": 547,
           "symbol": "CardImageCache._printing_page"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:7af236d59e974b24bcbb",
-          "line": 550,
+          "line": 551,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "mapping_get",
-          "source_line": 550,
+          "source_line": 551,
           "symbol": "CardImageCache._printing_page"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:42281141002dc8df8c54",
-          "line": 556,
+          "line": 557,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 556,
+          "source_line": 557,
           "symbol": "CardImageCache._printing_page"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:a8e93dda207c89f53e70",
-          "line": 598,
+          "line": 599,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "mapping_get",
-          "source_line": 598,
+          "source_line": 599,
           "symbol": "CardImageCache.printing_sets"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:45a0301533f1cd4ba2ed",
-          "line": 702,
+          "line": 730,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "attribute",
-          "source_line": 702,
+          "source_line": 730,
           "symbol": "CardImageCache.prefetch"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:edc79915c664f792e98a",
-          "line": 702,
+          "line": 730,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 702,
+          "source_line": 730,
           "symbol": "CardImageCache.prefetch"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:c0494b0bd9b5c21f4bcc",
-          "line": 704,
+          "line": 732,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "set_code",
           "source_kind": "attribute",
-          "source_line": 704,
+          "source_line": 732,
           "symbol": "CardImageCache.prefetch"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:a15ca1b88f36bab60fb1",
-          "line": 705,
+          "line": 733,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "collector_number",
           "source_kind": "attribute",
-          "source_line": 705,
+          "source_line": 733,
           "symbol": "CardImageCache.prefetch"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:4ccb7b80b189123f9009",
-          "line": 712,
+          "line": 740,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 712,
+          "source_line": 740,
           "symbol": "CardImageCache.prefetch"
         },
         {
           "classification": "display_metadata",
           "file": "server/data.py",
           "flow_id": "card-identity-flow:cd939d2a5c3b6c63a37c",
-          "line": 712,
+          "line": 740,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 712,
+          "source_line": 740,
           "symbol": "CardImageCache.prefetch"
         },
         {
@@ -18500,12 +18500,12 @@
           "classification": "display_metadata",
           "file": "server/match_artwork_routes.py",
           "flow_id": "card-identity-flow:0d45bfef3dc6db4f33fd",
-          "line": 150,
+          "line": 152,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 150,
+          "source_line": 152,
           "symbol": "_match_artwork_image"
         },
         {
@@ -18660,8 +18660,8 @@
         },
         "engine_logical_lines": {
           "baseline": 6560,
-          "current": 6512,
-          "delta": -48
+          "current": 6518,
+          "delta": -42
         },
         "legacy_card_specific_operations": {
           "baseline": 5,
@@ -18680,8 +18680,8 @@
         },
         "oversized_modules": {
           "baseline": 12,
-          "current": 8,
-          "delta": -4
+          "current": 9,
+          "delta": -3
         },
         "prohibited_identity_dispatch_count": {
           "baseline": 0,
@@ -18719,7 +18719,7 @@
           "expression": "self.state = state",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 475,
+          "line": 479,
           "state_path": "<state-root>",
           "symbol": "__init__"
         },
@@ -18728,7 +18728,7 @@
           "expression": "self.state = snapshot",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 622,
+          "line": 631,
           "state_path": "<state-root>",
           "symbol": "transaction"
         },
@@ -18737,7 +18737,7 @@
           "expression": "self.state.turn_history = history",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 667,
+          "line": 676,
           "state_path": "turn_history",
           "symbol": "_record_turn_history"
         },
@@ -18746,7 +18746,7 @@
           "expression": "self.state.ref_counters[prefix] = self.state.ref_counters.get(prefix, 0) + 1",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 739,
+          "line": 748,
           "state_path": "ref_counters",
           "symbol": "_next_ref"
         },
@@ -18755,7 +18755,7 @@
           "expression": "self.state.event_sequence += 1",
           "file": "quorune/engine.py",
           "kind": "augmented_assignment",
-          "line": 765,
+          "line": 774,
           "state_path": "event_sequence",
           "symbol": "_log"
         },
@@ -18764,7 +18764,7 @@
           "expression": "self.state.events.append(event)",
           "file": "quorune/engine.py",
           "kind": "mutating_call:append",
-          "line": 782,
+          "line": 791,
           "state_path": "events",
           "symbol": "_log"
         },
@@ -18773,7 +18773,7 @@
           "expression": "self.state.monarch = seat",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 817,
+          "line": 826,
           "state_path": "monarch",
           "symbol": "become_monarch"
         },
@@ -18782,7 +18782,7 @@
           "expression": "self.state.revision += 1",
           "file": "quorune/engine.py",
           "kind": "augmented_assignment",
-          "line": 1501,
+          "line": 1510,
           "state_path": "revision",
           "symbol": "submit"
         },
@@ -18791,7 +18791,7 @@
           "expression": "self.state.mulligan_round += 1",
           "file": "quorune/engine.py",
           "kind": "augmented_assignment",
-          "line": 1651,
+          "line": 1660,
           "state_path": "mulligan_round",
           "symbol": "_issue_mulligan_declaration"
         },
@@ -18800,7 +18800,7 @@
           "expression": "self.state.combat = previous.fresh()",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 2100,
+          "line": 2109,
           "state_path": "combat",
           "symbol": "_finish_combat_phase"
         },
@@ -18809,7 +18809,7 @@
           "expression": "self.state.annotations.append(annotation)",
           "file": "quorune/engine.py",
           "kind": "mutating_call:append",
-          "line": 2370,
+          "line": 2372,
           "state_path": "annotations",
           "symbol": "_pause_for_unsupported_semantic"
         },
@@ -18818,7 +18818,7 @@
           "expression": "self.state.priority_player = None",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 2371,
+          "line": 2373,
           "state_path": "priority_player",
           "symbol": "_pause_for_unsupported_semantic"
         },
@@ -18827,7 +18827,7 @@
           "expression": "self.state.priority_player = None",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 2647,
+          "line": 2649,
           "state_path": "priority_player",
           "symbol": "_play_land"
         },
@@ -18836,7 +18836,7 @@
           "expression": "self.state.priority_passes = []",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 2648,
+          "line": 2650,
           "state_path": "priority_passes",
           "symbol": "_play_land"
         },
@@ -18845,7 +18845,7 @@
           "expression": "self.state.stack.remove(item)",
           "file": "quorune/engine.py",
           "kind": "mutating_call:remove",
-          "line": 3590,
+          "line": 3592,
           "state_path": "stack",
           "symbol": "_prepare_stack_resolution"
         },
@@ -18854,7 +18854,7 @@
           "expression": "self.state.players[controller].zones[zone].append( object_id )",
           "file": "quorune/engine.py",
           "kind": "mutating_call:append",
-          "line": 3778,
+          "line": 3780,
           "state_path": "players.zones",
           "symbol": "_create_copy_object"
         },
@@ -18863,7 +18863,7 @@
           "expression": "self.state.stack.append(copied)",
           "file": "quorune/engine.py",
           "kind": "mutating_call:append",
-          "line": 3900,
+          "line": 3902,
           "state_path": "stack",
           "symbol": "_copy_stack_item"
         },
@@ -18872,7 +18872,7 @@
           "expression": "self.state.combat.attackers_declared = True",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5329,
+          "line": 5353,
           "state_path": "combat.attackers_declared",
           "symbol": "_issue_attackers"
         },
@@ -18881,7 +18881,7 @@
           "expression": "self.state.combat.defending_players = [ seat for seat in self.active_seats if seat != active ]",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5330,
+          "line": 5354,
           "state_path": "combat.defending_players",
           "symbol": "_issue_attackers"
         },
@@ -18890,7 +18890,7 @@
           "expression": "self.state.combat.attackers_declared = True",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5631,
+          "line": 5630,
           "state_path": "combat.attackers_declared",
           "symbol": "_complete_attackers"
         },
@@ -18899,7 +18899,7 @@
           "expression": "self.state.combat.had_attacking_creature = True",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5633,
+          "line": 5632,
           "state_path": "combat.had_attacking_creature",
           "symbol": "_complete_attackers"
         },
@@ -18908,7 +18908,7 @@
           "expression": "self.state.combat.defending_players = [ seat for seat in self.active_seats if seat != active ]",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5634,
+          "line": 5633,
           "state_path": "combat.defending_players",
           "symbol": "_complete_attackers"
         },
@@ -18917,7 +18917,7 @@
           "expression": "self.state.combat.blockers_declared = True",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5697,
+          "line": 5696,
           "state_path": "combat.blockers_declared",
           "symbol": "_begin_blocker_decisions"
         },
@@ -18926,7 +18926,7 @@
           "expression": "self.state.combat.blocker_cursor = 0",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5700,
+          "line": 5699,
           "state_path": "combat.blocker_cursor",
           "symbol": "_begin_blocker_decisions"
         },
@@ -18935,7 +18935,7 @@
           "expression": "self.state.combat.blockers_declared = True",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 5706,
+          "line": 5705,
           "state_path": "combat.blockers_declared",
           "symbol": "_issue_next_blocker"
         },
@@ -18944,7 +18944,7 @@
           "expression": "self.state.combat.blocker_cursor += 1",
           "file": "quorune/engine.py",
           "kind": "augmented_assignment",
-          "line": 5751,
+          "line": 5750,
           "state_path": "combat.blocker_cursor",
           "symbol": "_issue_next_blocker"
         },
@@ -18953,7 +18953,7 @@
           "expression": "self.state.combat.blocker_cursor += 1",
           "file": "quorune/engine.py",
           "kind": "augmented_assignment",
-          "line": 5867,
+          "line": 5866,
           "state_path": "combat.blocker_cursor",
           "symbol": "_complete_blockers"
         },
@@ -18962,7 +18962,7 @@
           "expression": "self.state.combat.damage_assignments.extend(declared)",
           "file": "quorune/engine.py",
           "kind": "mutating_call:extend",
-          "line": 6168,
+          "line": 6173,
           "state_path": "combat.damage_assignments",
           "symbol": "_apply_combat_assignments"
         },
@@ -18971,7 +18971,7 @@
           "expression": "self.state.stack = [ item for item in self.state.stack if item.card_object_id != card.object_id ]",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 6582,
+          "line": 6586,
           "state_path": "stack",
           "symbol": "_stabilize"
         },
@@ -18980,7 +18980,7 @@
           "expression": "self.state.eliminated_players.append(seat)",
           "file": "quorune/engine.py",
           "kind": "mutating_call:append",
-          "line": 6757,
+          "line": 6763,
           "state_path": "eliminated_players",
           "symbol": "_eliminate_players"
         },
@@ -18989,7 +18989,7 @@
           "expression": "self.state.stack = [item for item in self.state.stack if item.card_object_id != card.object_id]",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 6773,
+          "line": 6779,
           "state_path": "stack",
           "symbol": "_eliminate_players"
         },
@@ -18998,7 +18998,7 @@
           "expression": "self.state.stack = [ item for item in self.state.stack if (item.controller != seat or item.card_object_id is not None) and item.ref not in expired_spell_copies ]",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 6796,
+          "line": 6802,
           "state_path": "stack",
           "symbol": "_eliminate_players"
         },
@@ -19007,7 +19007,7 @@
           "expression": "self.state.priority_passes = [passed for passed in self.state.priority_passes if passed != seat]",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 6801,
+          "line": 6807,
           "state_path": "priority_passes",
           "symbol": "_eliminate_players"
         },
@@ -19016,7 +19016,7 @@
           "expression": "self.state.monarch = None",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 6812,
+          "line": 6818,
           "state_path": "monarch",
           "symbol": "_eliminate_players"
         },
@@ -19025,7 +19025,7 @@
           "expression": "self.state.combat.defending_players = [ seat for seat in self.state.combat.defending_players if seat in remaining ]",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 6843,
+          "line": 6849,
           "state_path": "combat.defending_players",
           "symbol": "_eliminate_players"
         },
@@ -19034,7 +19034,7 @@
           "expression": "self.state.priority_player = self._next_active_after(unique[-1])",
           "file": "quorune/engine.py",
           "kind": "assignment",
-          "line": 6853,
+          "line": 6859,
           "state_path": "priority_player",
           "symbol": "_eliminate_players"
         },
@@ -19428,7 +19428,7 @@
             "symbol": "__init__"
           },
           "kind": "assignment",
-          "line": 475,
+          "line": 479,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "<state-root>",
           "subsystems": [
@@ -19448,7 +19448,7 @@
             "symbol": "_apply_combat_assignments"
           },
           "kind": "mutating_call:extend",
-          "line": 6168,
+          "line": 6173,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.damage_assignments",
           "subsystems": [
@@ -19468,7 +19468,7 @@
             "symbol": "_begin_blocker_decisions"
           },
           "kind": "assignment",
-          "line": 5700,
+          "line": 5699,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.blocker_cursor",
           "subsystems": [
@@ -19488,7 +19488,7 @@
             "symbol": "_begin_blocker_decisions"
           },
           "kind": "assignment",
-          "line": 5697,
+          "line": 5696,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.blockers_declared",
           "subsystems": [
@@ -19508,7 +19508,7 @@
             "symbol": "_complete_attackers"
           },
           "kind": "assignment",
-          "line": 5631,
+          "line": 5630,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.attackers_declared",
           "subsystems": [
@@ -19528,7 +19528,7 @@
             "symbol": "_complete_attackers"
           },
           "kind": "assignment",
-          "line": 5634,
+          "line": 5633,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.defending_players",
           "subsystems": [
@@ -19548,7 +19548,7 @@
             "symbol": "_complete_attackers"
           },
           "kind": "assignment",
-          "line": 5633,
+          "line": 5632,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.had_attacking_creature",
           "subsystems": [
@@ -19568,7 +19568,7 @@
             "symbol": "_complete_blockers"
           },
           "kind": "augmented_assignment",
-          "line": 5867,
+          "line": 5866,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.blocker_cursor",
           "subsystems": [
@@ -19588,7 +19588,7 @@
             "symbol": "_copy_stack_item"
           },
           "kind": "mutating_call:append",
-          "line": 3900,
+          "line": 3902,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "stack",
           "subsystems": [
@@ -19608,7 +19608,7 @@
             "symbol": "_create_copy_object"
           },
           "kind": "mutating_call:append",
-          "line": 3778,
+          "line": 3780,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "players.zones",
           "subsystems": [
@@ -19628,7 +19628,7 @@
             "symbol": "_eliminate_players"
           },
           "kind": "assignment",
-          "line": 6843,
+          "line": 6849,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.defending_players",
           "subsystems": [
@@ -19648,7 +19648,7 @@
             "symbol": "_eliminate_players"
           },
           "kind": "assignment",
-          "line": 6812,
+          "line": 6818,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "monarch",
           "subsystems": [
@@ -19668,7 +19668,7 @@
             "symbol": "_eliminate_players"
           },
           "kind": "assignment",
-          "line": 6801,
+          "line": 6807,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "priority_passes",
           "subsystems": [
@@ -19688,7 +19688,7 @@
             "symbol": "_eliminate_players"
           },
           "kind": "assignment",
-          "line": 6853,
+          "line": 6859,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "priority_player",
           "subsystems": [
@@ -19708,7 +19708,7 @@
             "symbol": "_eliminate_players"
           },
           "kind": "assignment",
-          "line": 6773,
+          "line": 6779,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "stack",
           "subsystems": [
@@ -19728,7 +19728,7 @@
             "symbol": "_eliminate_players"
           },
           "kind": "assignment",
-          "line": 6796,
+          "line": 6802,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "stack",
           "subsystems": [
@@ -19748,7 +19748,7 @@
             "symbol": "_eliminate_players"
           },
           "kind": "mutating_call:append",
-          "line": 6757,
+          "line": 6763,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "eliminated_players",
           "subsystems": [
@@ -19768,7 +19768,7 @@
             "symbol": "_finish_combat_phase"
           },
           "kind": "assignment",
-          "line": 2100,
+          "line": 2109,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat",
           "subsystems": [
@@ -19788,7 +19788,7 @@
             "symbol": "_issue_attackers"
           },
           "kind": "assignment",
-          "line": 5329,
+          "line": 5353,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.attackers_declared",
           "subsystems": [
@@ -19808,7 +19808,7 @@
             "symbol": "_issue_attackers"
           },
           "kind": "assignment",
-          "line": 5330,
+          "line": 5354,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.defending_players",
           "subsystems": [
@@ -19828,7 +19828,7 @@
             "symbol": "_issue_mulligan_declaration"
           },
           "kind": "augmented_assignment",
-          "line": 1651,
+          "line": 1660,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "mulligan_round",
           "subsystems": [
@@ -19848,7 +19848,7 @@
             "symbol": "_issue_next_blocker"
           },
           "kind": "assignment",
-          "line": 5706,
+          "line": 5705,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.blockers_declared",
           "subsystems": [
@@ -19868,7 +19868,7 @@
             "symbol": "_issue_next_blocker"
           },
           "kind": "augmented_assignment",
-          "line": 5751,
+          "line": 5750,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "combat.blocker_cursor",
           "subsystems": [
@@ -19888,7 +19888,7 @@
             "symbol": "_log"
           },
           "kind": "augmented_assignment",
-          "line": 765,
+          "line": 774,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "event_sequence",
           "subsystems": [
@@ -19908,7 +19908,7 @@
             "symbol": "_log"
           },
           "kind": "mutating_call:append",
-          "line": 782,
+          "line": 791,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "events",
           "subsystems": [
@@ -19928,7 +19928,7 @@
             "symbol": "_next_ref"
           },
           "kind": "assignment",
-          "line": 739,
+          "line": 748,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "ref_counters",
           "subsystems": [
@@ -19948,7 +19948,7 @@
             "symbol": "_pause_for_unsupported_semantic"
           },
           "kind": "assignment",
-          "line": 2371,
+          "line": 2373,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "priority_player",
           "subsystems": [
@@ -19968,7 +19968,7 @@
             "symbol": "_pause_for_unsupported_semantic"
           },
           "kind": "mutating_call:append",
-          "line": 2370,
+          "line": 2372,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "annotations",
           "subsystems": [
@@ -19988,7 +19988,7 @@
             "symbol": "_play_land"
           },
           "kind": "assignment",
-          "line": 2648,
+          "line": 2650,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "priority_passes",
           "subsystems": [
@@ -20008,7 +20008,7 @@
             "symbol": "_play_land"
           },
           "kind": "assignment",
-          "line": 2647,
+          "line": 2649,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "priority_player",
           "subsystems": [
@@ -20028,7 +20028,7 @@
             "symbol": "_prepare_stack_resolution"
           },
           "kind": "mutating_call:remove",
-          "line": 3590,
+          "line": 3592,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "stack",
           "subsystems": [
@@ -20048,7 +20048,7 @@
             "symbol": "_record_turn_history"
           },
           "kind": "assignment",
-          "line": 667,
+          "line": 676,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "turn_history",
           "subsystems": [
@@ -20068,7 +20068,7 @@
             "symbol": "_stabilize"
           },
           "kind": "assignment",
-          "line": 6582,
+          "line": 6586,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "stack",
           "subsystems": [
@@ -20088,7 +20088,7 @@
             "symbol": "become_monarch"
           },
           "kind": "assignment",
-          "line": 817,
+          "line": 826,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "monarch",
           "subsystems": [
@@ -20108,7 +20108,7 @@
             "symbol": "submit"
           },
           "kind": "augmented_assignment",
-          "line": 1501,
+          "line": 1510,
           "owner_rationale": "The legacy engine still mutates this represented state directly.",
           "state_path": "revision",
           "subsystems": [
@@ -20128,7 +20128,7 @@
             "symbol": "transaction"
           },
           "kind": "assignment",
-          "line": 622,
+          "line": 631,
           "owner_rationale": "Authoritative transaction rollback replaces the state root.",
           "state_path": "<state-root>",
           "subsystems": [
@@ -20748,8 +20748,8 @@
     "engine": {
       "cross_subsystem_responsibility_count": 7,
       "dunder_methods": 1,
-      "logical_lines": 6512,
-      "physical_lines": 7040,
+      "logical_lines": 6518,
+      "physical_lines": 7047,
       "private_methods": 194,
       "public_methods": 27,
       "responsibility_groups": [
@@ -21136,8 +21136,8 @@
           "module": "quorune.card_programs.descriptor_requirements"
         },
         {
-          "fan_in": 41,
-          "fan_out": 169,
+          "fan_in": 42,
+          "fan_out": 170,
           "module": "quorune.engine"
         },
         {
@@ -21176,7 +21176,7 @@
           "module": "quorune.compiler.activated_mana_nodes"
         }
       ],
-      "internal_edges": 30797,
+      "internal_edges": 30814,
       "modules": [
         {
           "fan_in": 16,
@@ -21944,7 +21944,7 @@
           "module": "quorune.characteristic_query_boundary_model"
         },
         {
-          "fan_in": 95,
+          "fan_in": 100,
           "fan_out": 5,
           "module": "quorune.characteristic_read_frames"
         },
@@ -22064,7 +22064,7 @@
           "module": "quorune.combat_damage_sequence"
         },
         {
-          "fan_in": 3,
+          "fan_in": 4,
           "fan_out": 0,
           "module": "quorune.combat_damage_snapshot"
         },
@@ -26764,7 +26764,7 @@
           "module": "quorune.conditional_copy_model"
         },
         {
-          "fan_in": 10,
+          "fan_in": 11,
           "fan_out": 3,
           "module": "quorune.conditional_exile_model"
         },
@@ -27899,8 +27899,8 @@
           "module": "quorune.energy_payment"
         },
         {
-          "fan_in": 41,
-          "fan_out": 169,
+          "fan_in": 42,
+          "fan_out": 170,
           "module": "quorune.engine"
         },
         {
@@ -29105,7 +29105,7 @@
         },
         {
           "fan_in": 4,
-          "fan_out": 6,
+          "fan_out": 7,
           "module": "quorune.maximum_hand_size"
         },
         {
@@ -29154,7 +29154,7 @@
           "module": "quorune.milling"
         },
         {
-          "fan_in": 176,
+          "fan_in": 177,
           "fan_out": 70,
           "module": "quorune.model"
         },
@@ -29460,7 +29460,7 @@
         },
         {
           "fan_in": 8,
-          "fan_out": 38,
+          "fan_out": 39,
           "module": "quorune.phasing"
         },
         {
@@ -29550,7 +29550,7 @@
         },
         {
           "fan_in": 3,
-          "fan_out": 50,
+          "fan_out": 52,
           "module": "quorune.projection"
         },
         {
@@ -34094,7 +34094,7 @@
           "module": "quorune.rules.opponent_end_step_zero_life_counter"
         },
         {
-          "fan_in": 8,
+          "fan_in": 10,
           "fan_out": 1,
           "module": "quorune.rules.opponent_event_mana_payment"
         },
@@ -36135,7 +36135,7 @@
         },
         {
           "fan_in": 13,
-          "fan_out": 14,
+          "fan_out": 15,
           "module": "quorune.runtime"
         },
         {
@@ -39270,7 +39270,7 @@
         },
         {
           "fan_in": 11,
-          "fan_out": 15,
+          "fan_out": 16,
           "module": "quorune.semantic_runtime.untap_steps"
         },
         {
@@ -39565,7 +39565,7 @@
         },
         {
           "fan_in": 5,
-          "fan_out": 34,
+          "fan_out": 35,
           "module": "quorune.state_based_execution"
         },
         {
@@ -39855,7 +39855,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 3,
+          "fan_out": 4,
           "module": "quorune.toughness_assignment"
         },
         {
@@ -39925,7 +39925,7 @@
         },
         {
           "fan_in": 95,
-          "fan_out": 57,
+          "fan_out": 58,
           "module": "quorune.trigger_processing"
         },
         {
@@ -39989,7 +39989,7 @@
           "module": "quorune.turn_priority_model"
         },
         {
-          "fan_in": 3,
+          "fan_in": 4,
           "fan_out": 22,
           "module": "quorune.turn_priority_owner"
         },
@@ -40060,7 +40060,7 @@
         },
         {
           "fan_in": 4,
-          "fan_out": 13,
+          "fan_out": 14,
           "module": "quorune.untap_step_coordination"
         },
         {
@@ -40195,7 +40195,7 @@
         },
         {
           "fan_in": 12,
-          "fan_out": 47,
+          "fan_out": 48,
           "module": "quorune.zone_trigger_processing"
         },
         {
@@ -40220,7 +40220,7 @@
         },
         {
           "fan_in": 3,
-          "fan_out": 68,
+          "fan_out": 69,
           "module": "server.app"
         },
         {
@@ -40257,6 +40257,11 @@
           "fan_in": 1,
           "fan_out": 5,
           "module": "server.browser_deck_input"
+        },
+        {
+          "fan_in": 2,
+          "fan_out": 2,
+          "module": "server.bug_reports"
         },
         {
           "fan_in": 2,
@@ -40305,7 +40310,7 @@
         },
         {
           "fan_in": 4,
-          "fan_out": 5,
+          "fan_out": 6,
           "module": "server.data"
         },
         {
@@ -40349,7 +40354,7 @@
           "module": "server.deck_artwork_feedback"
         },
         {
-          "fan_in": 14,
+          "fan_in": 15,
           "fan_out": 1,
           "module": "server.deck_artwork_media"
         },
@@ -40574,7 +40579,7 @@
           "module": "server.replay_playlists"
         },
         {
-          "fan_in": 39,
+          "fan_in": 40,
           "fan_out": 1,
           "module": "server.request_auth"
         },
@@ -40639,8 +40644,8 @@
           "module": "server.spectator_share_routes"
         },
         {
-          "fan_in": 50,
-          "fan_out": 23,
+          "fan_in": 51,
+          "fan_out": 24,
           "module": "server.store"
         },
         {
@@ -40748,7 +40753,7 @@
       ]
     },
     "production": {
-      "file_count": 4120,
+      "file_count": 4122,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -40784,24 +40789,24 @@
           "visibility": "public"
         },
         {
-          "end_line": 1766,
+          "end_line": 1795,
           "file": "server/app.py",
           "kind": "function",
-          "line": 1246,
-          "logical_lines": 482,
+          "line": 1252,
+          "logical_lines": 503,
           "name": "create_app",
-          "physical_lines": 521,
+          "physical_lines": 544,
           "symbol": "create_app",
           "visibility": "public"
         },
         {
-          "end_line": 3005,
+          "end_line": 3048,
           "file": "quorune/loop_shortcut.py",
           "kind": "method",
-          "line": 2657,
-          "logical_lines": 339,
+          "line": 2693,
+          "logical_lines": 346,
           "name": "_walk_next_repeat",
-          "physical_lines": 349,
+          "physical_lines": 356,
           "symbol": "LoopShortcut._walk_next_repeat",
           "visibility": "private"
         },
@@ -40828,10 +40833,10 @@
           "visibility": "public"
         },
         {
-          "end_line": 3712,
+          "end_line": 3714,
           "file": "quorune/engine.py",
           "kind": "method",
-          "line": 3473,
+          "line": 3475,
           "logical_lines": 237,
           "name": "_prepare_stack_resolution",
           "physical_lines": 240,
@@ -40839,10 +40844,10 @@
           "visibility": "private"
         },
         {
-          "end_line": 1600,
+          "end_line": 1602,
           "file": "quorune/loop_shortcut.py",
           "kind": "function",
-          "line": 1350,
+          "line": 1352,
           "logical_lines": 236,
           "name": "_replay_observed_priority_cycle",
           "physical_lines": 251,
@@ -40861,6 +40866,17 @@
           "visibility": "public"
         },
         {
+          "end_line": 6739,
+          "file": "quorune/engine.py",
+          "kind": "method",
+          "line": 6497,
+          "logical_lines": 234,
+          "name": "_stabilize",
+          "physical_lines": 243,
+          "symbol": "CommanderEngine._stabilize",
+          "visibility": "private"
+        },
+        {
           "end_line": 346,
           "file": "quorune/cli.py",
           "kind": "function",
@@ -40869,17 +40885,6 @@
           "name": "_scripted_choice",
           "physical_lines": 235,
           "symbol": "_scripted_choice",
-          "visibility": "private"
-        },
-        {
-          "end_line": 6733,
-          "file": "quorune/engine.py",
-          "kind": "method",
-          "line": 6492,
-          "logical_lines": 233,
-          "name": "_stabilize",
-          "physical_lines": 242,
-          "symbol": "CommanderEngine._stabilize",
           "visibility": "private"
         },
         {
@@ -40894,10 +40899,10 @@
           "visibility": "private"
         },
         {
-          "end_line": 5097,
+          "end_line": 5096,
           "file": "quorune/engine.py",
           "kind": "method",
-          "line": 4875,
+          "line": 4874,
           "logical_lines": 222,
           "name": "_declaration_restrictions",
           "physical_lines": 223,
@@ -41004,6 +41009,17 @@
           "visibility": "public"
         },
         {
+          "end_line": 2494,
+          "file": "quorune/loop_shortcut.py",
+          "kind": "method",
+          "line": 2324,
+          "logical_lines": 171,
+          "name": "_display_steps",
+          "physical_lines": 171,
+          "symbol": "LoopShortcut._display_steps",
+          "visibility": "private"
+        },
+        {
           "end_line": 1470,
           "file": "quorune/rules_corpus.py",
           "kind": "function",
@@ -41024,17 +41040,6 @@
           "physical_lines": 188,
           "symbol": "extract_mana_modes",
           "visibility": "public"
-        },
-        {
-          "end_line": 2459,
-          "file": "quorune/loop_shortcut.py",
-          "kind": "method",
-          "line": 2293,
-          "logical_lines": 167,
-          "name": "_display_steps",
-          "physical_lines": 167,
-          "symbol": "LoopShortcut._display_steps",
-          "visibility": "private"
         },
         {
           "end_line": 795,
@@ -41059,17 +41064,6 @@
           "visibility": "public"
         },
         {
-          "end_line": 1256,
-          "file": "quorune/runtime.py",
-          "kind": "method",
-          "line": 1092,
-          "logical_lines": 159,
-          "name": "_serve_mailbox",
-          "physical_lines": 165,
-          "symbol": "GameActor._serve_mailbox",
-          "visibility": "private"
-        },
-        {
           "end_line": 1208,
           "file": "quorune/codex_cli.py",
           "kind": "method",
@@ -41079,29 +41073,40 @@
           "physical_lines": 156,
           "symbol": "CodexCliArenaRunner.run",
           "visibility": "public"
+        },
+        {
+          "end_line": 1347,
+          "file": "quorune/runtime.py",
+          "kind": "method",
+          "line": 1186,
+          "logical_lines": 156,
+          "name": "_serve_mailbox",
+          "physical_lines": 162,
+          "symbol": "GameActor._serve_mailbox",
+          "visibility": "private"
         }
       ],
-      "logical_lines": 649361,
+      "logical_lines": 650601,
       "methods": {
         "dunder": 1587,
-        "private": 1475,
-        "public": 6391,
-        "total": 9453
+        "private": 1482,
+        "public": 6405,
+        "total": 9474
       },
       "modules": [
         {
           "file": "quorune/engine.py",
           "functions_and_methods": 227,
           "language": "python",
-          "logical_lines": 6512,
-          "physical_lines": 7040
+          "logical_lines": 6518,
+          "physical_lines": 7047
         },
         {
           "file": "quorune/loop_shortcut.py",
-          "functions_and_methods": 112,
+          "functions_and_methods": 113,
           "language": "python",
-          "logical_lines": 3183,
-          "physical_lines": 3455
+          "logical_lines": 3229,
+          "physical_lines": 3504
         },
         {
           "file": "quorune/declaration_restrictions.py",
@@ -41128,22 +41133,29 @@
           "file": "quorune/model.py",
           "functions_and_methods": 76,
           "language": "python",
-          "logical_lines": 1633,
-          "physical_lines": 1869
+          "logical_lines": 1634,
+          "physical_lines": 1870
         },
         {
           "file": "server/app.py",
-          "functions_and_methods": 93,
+          "functions_and_methods": 94,
           "language": "python",
-          "logical_lines": 1601,
-          "physical_lines": 1766
+          "logical_lines": 1628,
+          "physical_lines": 1795
         },
         {
           "file": "server/store.py",
           "functions_and_methods": 81,
           "language": "python",
-          "logical_lines": 1553,
-          "physical_lines": 1873
+          "logical_lines": 1555,
+          "physical_lines": 1875
+        },
+        {
+          "file": "quorune/projection.py",
+          "functions_and_methods": 49,
+          "language": "python",
+          "logical_lines": 1523,
+          "physical_lines": 1622
         },
         {
           "file": "quorune/compiler/keyword_nodes.py",
@@ -41195,18 +41207,18 @@
           "physical_lines": 1633
         },
         {
+          "file": "quorune/damage.py",
+          "functions_and_methods": 50,
+          "language": "python",
+          "logical_lines": 1498,
+          "physical_lines": 1637
+        },
+        {
           "file": "quorune/work_selection.py",
           "functions_and_methods": 28,
           "language": "python",
           "logical_lines": 1496,
           "physical_lines": 1558
-        },
-        {
-          "file": "quorune/damage.py",
-          "functions_and_methods": 50,
-          "language": "python",
-          "logical_lines": 1495,
-          "physical_lines": 1634
         },
         {
           "file": "quorune/semantic_runtime/ability_fragments.py",
@@ -41228,13 +41240,6 @@
           "language": "python",
           "logical_lines": 1492,
           "physical_lines": 1569
-        },
-        {
-          "file": "quorune/projection.py",
-          "functions_and_methods": 48,
-          "language": "python",
-          "logical_lines": 1489,
-          "physical_lines": 1586
         },
         {
           "file": "quorune/rules/casting/commit.py",
@@ -41454,6 +41459,13 @@
           "physical_lines": 1464
         },
         {
+          "file": "quorune/runtime.py",
+          "functions_and_methods": 73,
+          "language": "python",
+          "logical_lines": 1337,
+          "physical_lines": 1446
+        },
+        {
           "file": "quorune/compiler/activated_mana_nodes.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -41471,8 +41483,8 @@
           "file": "web/src/table-layout.css",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1317,
-          "physical_lines": 1333
+          "logical_lines": 1323,
+          "physical_lines": 1339
         },
         {
           "file": "quorune/rules/node_capability_shapes.py",
@@ -41520,8 +41532,8 @@
           "file": "quorune/trigger_processing.py",
           "functions_and_methods": 65,
           "language": "python",
-          "logical_lines": 1261,
-          "physical_lines": 1433
+          "logical_lines": 1264,
+          "physical_lines": 1437
         },
         {
           "file": "quorune/public_zone_moves.py",
@@ -41536,13 +41548,6 @@
           "language": "web",
           "logical_lines": 1255,
           "physical_lines": 1290
-        },
-        {
-          "file": "quorune/runtime.py",
-          "functions_and_methods": 68,
-          "language": "python",
-          "logical_lines": 1251,
-          "physical_lines": 1355
         },
         {
           "file": "quorune/replacement/application.py",
@@ -41576,8 +41581,8 @@
           "file": "quorune/characteristic_evaluation_host.py",
           "functions_and_methods": 55,
           "language": "python",
-          "logical_lines": 1189,
-          "physical_lines": 1314
+          "logical_lines": 1188,
+          "physical_lines": 1313
         },
         {
           "file": "quorune/rules/activation/commit.py",
@@ -41720,6 +41725,13 @@
           "physical_lines": 1152
         },
         {
+          "file": "web/src/api.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 1025,
+          "physical_lines": 1093
+        },
+        {
           "file": "quorune/compiler/attached_granted_ability_nodes.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -41732,13 +41744,6 @@
           "language": "python",
           "logical_lines": 1019,
           "physical_lines": 1123
-        },
-        {
-          "file": "web/src/api.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 1019,
-          "physical_lines": 1087
         },
         {
           "file": "quorune/semantic_runtime/action_permissions.py",
@@ -42042,6 +42047,13 @@
           "physical_lines": 953
         },
         {
+          "file": "web/src/styles.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 826,
+          "physical_lines": 843
+        },
+        {
           "file": "quorune/work_selection_bundles.py",
           "functions_and_methods": 26,
           "language": "python",
@@ -42061,13 +42073,6 @@
           "language": "python",
           "logical_lines": 819,
           "physical_lines": 893
-        },
-        {
-          "file": "web/src/styles.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 817,
-          "physical_lines": 833
         },
         {
           "file": "quorune/drawing/transaction.py",
@@ -42124,6 +42129,13 @@
           "language": "python",
           "logical_lines": 788,
           "physical_lines": 914
+        },
+        {
+          "file": "quorune/turn_priority_owner.py",
+          "functions_and_methods": 37,
+          "language": "python",
+          "logical_lines": 785,
+          "physical_lines": 842
         },
         {
           "file": "quorune/semantic_runtime/token_replacements.py",
@@ -42196,13 +42208,6 @@
           "physical_lines": 841
         },
         {
-          "file": "quorune/turn_priority_owner.py",
-          "functions_and_methods": 33,
-          "language": "python",
-          "logical_lines": 758,
-          "physical_lines": 808
-        },
-        {
           "file": "server/deck_workspace.py",
           "functions_and_methods": 51,
           "language": "python",
@@ -42273,6 +42278,13 @@
           "physical_lines": 803
         },
         {
+          "file": "quorune/zone_trigger_processing.py",
+          "functions_and_methods": 30,
+          "language": "python",
+          "logical_lines": 713,
+          "physical_lines": 824
+        },
+        {
           "file": "web/src/RoomView.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -42308,6 +42320,13 @@
           "physical_lines": 741
         },
         {
+          "file": "web/src/CardSurface.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 694,
+          "physical_lines": 724
+        },
+        {
           "file": "quorune/mana_provenance.py",
           "functions_and_methods": 31,
           "language": "python",
@@ -42315,11 +42334,11 @@
           "physical_lines": 763
         },
         {
-          "file": "web/src/CardSurface.tsx",
-          "functions_and_methods": null,
-          "language": "web",
+          "file": "server/data.py",
+          "functions_and_methods": 42,
+          "language": "python",
           "logical_lines": 689,
-          "physical_lines": 719
+          "physical_lines": 759
         },
         {
           "file": "quorune/compiler/token_templates.py",
@@ -42378,13 +42397,6 @@
           "physical_lines": 757
         },
         {
-          "file": "quorune/zone_trigger_processing.py",
-          "functions_and_methods": 27,
-          "language": "python",
-          "logical_lines": 674,
-          "physical_lines": 773
-        },
-        {
           "file": "quorune/attack_counter_triggers.py",
           "functions_and_methods": 30,
           "language": "python",
@@ -42397,13 +42409,6 @@
           "language": "python",
           "logical_lines": 670,
           "physical_lines": 726
-        },
-        {
-          "file": "server/data.py",
-          "functions_and_methods": 40,
-          "language": "python",
-          "logical_lines": 667,
-          "physical_lines": 734
         },
         {
           "file": "quorune/card_programs/model.py",
@@ -42448,6 +42453,13 @@
           "physical_lines": 691
         },
         {
+          "file": "quorune/state_based_execution.py",
+          "functions_and_methods": 26,
+          "language": "python",
+          "logical_lines": 638,
+          "physical_lines": 726
+        },
+        {
           "file": "quorune/enchant_spec.py",
           "functions_and_methods": 25,
           "language": "python",
@@ -42474,13 +42486,6 @@
           "language": "python",
           "logical_lines": 629,
           "physical_lines": 701
-        },
-        {
-          "file": "quorune/state_based_execution.py",
-          "functions_and_methods": 25,
-          "language": "python",
-          "logical_lines": 624,
-          "physical_lines": 709
         },
         {
           "file": "quorune/compiler/action_permission_templates.py",
@@ -42553,6 +42558,13 @@
           "physical_lines": 652
         },
         {
+          "file": "quorune/trigger_batches.py",
+          "functions_and_methods": 47,
+          "language": "python",
+          "logical_lines": 596,
+          "physical_lines": 688
+        },
+        {
           "file": "quorune/compiler/fixed_library_selection_templates.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -42572,13 +42584,6 @@
           "language": "python",
           "logical_lines": 592,
           "physical_lines": 701
-        },
-        {
-          "file": "quorune/trigger_batches.py",
-          "functions_and_methods": 47,
-          "language": "python",
-          "logical_lines": 591,
-          "physical_lines": 681
         },
         {
           "file": "server/deck_artwork_batch.py",
@@ -42728,6 +42733,13 @@
           "physical_lines": 586
         },
         {
+          "file": "quorune/semantic_runtime/untap_steps.py",
+          "functions_and_methods": 27,
+          "language": "python",
+          "logical_lines": 560,
+          "physical_lines": 637
+        },
+        {
           "file": "quorune/color_set_mana_abilities.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -42740,13 +42752,6 @@
           "language": "python",
           "logical_lines": 555,
           "physical_lines": 603
-        },
-        {
-          "file": "quorune/semantic_runtime/untap_steps.py",
-          "functions_and_methods": 27,
-          "language": "python",
-          "logical_lines": 555,
-          "physical_lines": 631
         },
         {
           "file": "server/artwork_template_management.py",
@@ -42903,6 +42908,13 @@
           "physical_lines": 557
         },
         {
+          "file": "quorune/event_log_projection.py",
+          "functions_and_methods": 35,
+          "language": "python",
+          "logical_lines": 515,
+          "physical_lines": 594
+        },
+        {
           "file": "quorune/rules/event_outcome_shapes.py",
           "functions_and_methods": 35,
           "language": "python",
@@ -42929,13 +42941,6 @@
           "language": "python",
           "logical_lines": 513,
           "physical_lines": 539
-        },
-        {
-          "file": "quorune/event_log_projection.py",
-          "functions_and_methods": 35,
-          "language": "python",
-          "logical_lines": 511,
-          "physical_lines": 590
         },
         {
           "file": "quorune/zone_object_state.py",
@@ -43176,6 +43181,13 @@
           "physical_lines": 516
         },
         {
+          "file": "web/src/PlayerBoard.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 476,
+          "physical_lines": 482
+        },
+        {
           "file": "quorune/declaration_rule_effects.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -43237,6 +43249,13 @@
           "language": "python",
           "logical_lines": 462,
           "physical_lines": 616
+        },
+        {
+          "file": "web/src/useTablePriority.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 461,
+          "physical_lines": 485
         },
         {
           "file": "quorune/aura/runtime.py",
@@ -43321,13 +43340,6 @@
           "language": "python",
           "logical_lines": 447,
           "physical_lines": 509
-        },
-        {
-          "file": "web/src/PlayerBoard.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 447,
-          "physical_lines": 453
         },
         {
           "file": "quorune/rules/fixed_controller_effect_shapes.py",
@@ -43477,13 +43489,6 @@
           "physical_lines": 434
         },
         {
-          "file": "web/src/useTablePriority.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 418,
-          "physical_lines": 443
-        },
-        {
           "file": "quorune/rules/action_proposals.py",
           "functions_and_methods": 21,
           "language": "python",
@@ -43519,18 +43524,18 @@
           "physical_lines": 477
         },
         {
+          "file": "quorune/phasing.py",
+          "functions_and_methods": 19,
+          "language": "python",
+          "logical_lines": 407,
+          "physical_lines": 471
+        },
+        {
           "file": "quorune/rules/temporary_ability_grant.py",
           "functions_and_methods": 22,
           "language": "python",
           "logical_lines": 407,
           "physical_lines": 472
-        },
-        {
-          "file": "quorune/phasing.py",
-          "functions_and_methods": 19,
-          "language": "python",
-          "logical_lines": 405,
-          "physical_lines": 469
         },
         {
           "file": "quorune/semantic_choices/amass.py",
@@ -43575,6 +43580,13 @@
           "physical_lines": 461
         },
         {
+          "file": "web/src/table-card-layout.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 399,
+          "physical_lines": 405
+        },
+        {
           "file": "quorune/rules/morph_actions.py",
           "functions_and_methods": 14,
           "language": "python",
@@ -43617,6 +43629,13 @@
           "physical_lines": 430
         },
         {
+          "file": "quorune/dynamic_characteristics.py",
+          "functions_and_methods": 18,
+          "language": "python",
+          "logical_lines": 391,
+          "physical_lines": 442
+        },
+        {
           "file": "quorune/semantic_choices/stack_targets.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -43629,6 +43648,13 @@
           "language": "python",
           "logical_lines": 389,
           "physical_lines": 421
+        },
+        {
+          "file": "web/src/Lobby.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 389,
+          "physical_lines": 400
         },
         {
           "file": "quorune/cycling_abilities.py",
@@ -43652,25 +43678,11 @@
           "physical_lines": 472
         },
         {
-          "file": "web/src/Lobby.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 387,
-          "physical_lines": 398
-        },
-        {
           "file": "quorune/discover_model.py",
           "functions_and_methods": 26,
           "language": "python",
           "logical_lines": 386,
           "physical_lines": 439
-        },
-        {
-          "file": "web/src/table-card-layout.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 386,
-          "physical_lines": 392
         },
         {
           "file": "quorune/compiler/cast_lifecycle_nodes.py",
@@ -43741,13 +43753,6 @@
           "language": "python",
           "logical_lines": 377,
           "physical_lines": 443
-        },
-        {
-          "file": "quorune/dynamic_characteristics.py",
-          "functions_and_methods": 17,
-          "language": "python",
-          "logical_lines": 377,
-          "physical_lines": 425
         },
         {
           "file": "quorune/mana_mode_effects.py",
@@ -43925,6 +43930,13 @@
           "physical_lines": 378
         },
         {
+          "file": "web/src/MatchArtwork.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 354,
+          "physical_lines": 379
+        },
+        {
           "file": "quorune/continuous_native.py",
           "functions_and_methods": 10,
           "language": "python",
@@ -43967,6 +43979,13 @@
           "physical_lines": 411
         },
         {
+          "file": "web/src/ContextualDecision.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 349,
+          "physical_lines": 360
+        },
+        {
           "file": "quorune/attachment_references.py",
           "functions_and_methods": 18,
           "language": "python",
@@ -43986,13 +44005,6 @@
           "language": "python",
           "logical_lines": 345,
           "physical_lines": 372
-        },
-        {
-          "file": "web/src/ContextualDecision.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 345,
-          "physical_lines": 356
         },
         {
           "file": "quorune/block_transition_engine_adapter.py",
@@ -44128,6 +44140,13 @@
           "physical_lines": 357
         },
         {
+          "file": "quorune/triggered_mana.py",
+          "functions_and_methods": 23,
+          "language": "python",
+          "logical_lines": 333,
+          "physical_lines": 390
+        },
+        {
           "file": "quorune/commander.py",
           "functions_and_methods": 10,
           "language": "python",
@@ -44140,13 +44159,6 @@
           "language": "python",
           "logical_lines": 332,
           "physical_lines": 371
-        },
-        {
-          "file": "quorune/triggered_mana.py",
-          "functions_and_methods": 23,
-          "language": "python",
-          "logical_lines": 332,
-          "physical_lines": 389
         },
         {
           "file": "quorune/semantic_runtime/entry_choices.py",
@@ -44247,6 +44259,13 @@
           "physical_lines": 368
         },
         {
+          "file": "quorune/turn_priority_model.py",
+          "functions_and_methods": 33,
+          "language": "python",
+          "logical_lines": 320,
+          "physical_lines": 385
+        },
+        {
           "file": "quorune/compiler/destruction_followup_templates.py",
           "functions_and_methods": 14,
           "language": "python",
@@ -44273,13 +44292,6 @@
           "language": "python",
           "logical_lines": 316,
           "physical_lines": 353
-        },
-        {
-          "file": "web/src/MatchArtwork.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 316,
-          "physical_lines": 337
         },
         {
           "file": "quorune/compiler/modal_templates.py",
@@ -44518,6 +44530,13 @@
           "language": "python",
           "logical_lines": 294,
           "physical_lines": 332
+        },
+        {
+          "file": "web/src/GamePerformance.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 294,
+          "physical_lines": 311
         },
         {
           "file": "quorune/combat_relationship_state.py",
@@ -45017,11 +45036,18 @@
           "physical_lines": 320
         },
         {
-          "file": "quorune/turn_priority_model.py",
-          "functions_and_methods": 32,
-          "language": "python",
+          "file": "web/src/adaptive-decision.css",
+          "functions_and_methods": null,
+          "language": "web",
           "logical_lines": 265,
-          "physical_lines": 329
+          "physical_lines": 295
+        },
+        {
+          "file": "web/src/table-art-layout.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 265,
+          "physical_lines": 281
         },
         {
           "file": "quorune/mentor.py",
@@ -45085,20 +45111,6 @@
           "language": "python",
           "logical_lines": 259,
           "physical_lines": 282
-        },
-        {
-          "file": "web/src/GamePerformance.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 259,
-          "physical_lines": 274
-        },
-        {
-          "file": "web/src/table-art-layout.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 259,
-          "physical_lines": 275
         },
         {
           "file": "quorune/commander_zones.py",
@@ -45248,6 +45260,13 @@
           "physical_lines": 298
         },
         {
+          "file": "quorune/untap_step_coordination.py",
+          "functions_and_methods": 10,
+          "language": "python",
+          "logical_lines": 252,
+          "physical_lines": 282
+        },
+        {
           "file": "server/game_rewinds.py",
           "functions_and_methods": 23,
           "language": "python",
@@ -45283,25 +45302,11 @@
           "physical_lines": 286
         },
         {
-          "file": "quorune/untap_step_coordination.py",
-          "functions_and_methods": 10,
-          "language": "python",
-          "logical_lines": 249,
-          "physical_lines": 278
-        },
-        {
           "file": "quorune/rules/optional_counter_capability_shapes.py",
           "functions_and_methods": 22,
           "language": "python",
           "logical_lines": 248,
           "physical_lines": 306
-        },
-        {
-          "file": "web/src/adaptive-decision.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 248,
-          "physical_lines": 277
         },
         {
           "file": "quorune/compiler/tap_state_event_bindings.py",
@@ -45416,6 +45421,13 @@
           "physical_lines": 267
         },
         {
+          "file": "server/match_artwork_routes.py",
+          "functions_and_methods": 15,
+          "language": "python",
+          "logical_lines": 240,
+          "physical_lines": 268
+        },
+        {
           "file": "web/src/ReplayPlaylists.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -45435,13 +45447,6 @@
           "language": "python",
           "logical_lines": 238,
           "physical_lines": 278
-        },
-        {
-          "file": "server/match_artwork_routes.py",
-          "functions_and_methods": 15,
-          "language": "python",
-          "logical_lines": 238,
-          "physical_lines": 266
         },
         {
           "file": "web/src/RewindControl.tsx",
@@ -45717,6 +45722,13 @@
           "physical_lines": 252
         },
         {
+          "file": "server/bug_reports.py",
+          "functions_and_methods": 14,
+          "language": "python",
+          "logical_lines": 225,
+          "physical_lines": 278
+        },
+        {
           "file": "web/src/DeckWorkspaceImport.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -45857,11 +45869,25 @@
           "physical_lines": 249
         },
         {
+          "file": "web/src/CardChoiceGrid.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 220,
+          "physical_lines": 229
+        },
+        {
           "file": "quorune/compiler/commander_pairing_nodes.py",
           "functions_and_methods": 3,
           "language": "python",
           "logical_lines": 219,
           "physical_lines": 230
+        },
+        {
+          "file": "quorune/maximum_hand_size.py",
+          "functions_and_methods": 20,
+          "language": "python",
+          "logical_lines": 219,
+          "physical_lines": 271
         },
         {
           "file": "quorune/rules/controller_top_exile_activation.py",
@@ -45899,6 +45925,13 @@
           "physical_lines": 247
         },
         {
+          "file": "server/game_stream_routes.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 219,
+          "physical_lines": 244
+        },
+        {
           "file": "quorune/compiler/temporary_player_rule_templates.py",
           "functions_and_methods": 12,
           "language": "python",
@@ -45920,13 +45953,6 @@
           "physical_lines": 253
         },
         {
-          "file": "web/src/CardChoiceGrid.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 218,
-          "physical_lines": 227
-        },
-        {
           "file": "quorune/compiler/experience_results.py",
           "functions_and_methods": 12,
           "language": "python",
@@ -45946,13 +45972,6 @@
           "language": "python",
           "logical_lines": 217,
           "physical_lines": 256
-        },
-        {
-          "file": "quorune/maximum_hand_size.py",
-          "functions_and_methods": 20,
-          "language": "python",
-          "logical_lines": 217,
-          "physical_lines": 269
         },
         {
           "file": "quorune/rules/creature_subtype_set_results.py",
@@ -46172,13 +46191,6 @@
           "physical_lines": 238
         },
         {
-          "file": "server/game_stream_routes.py",
-          "functions_and_methods": 9,
-          "language": "python",
-          "logical_lines": 209,
-          "physical_lines": 234
-        },
-        {
           "file": "quorune/compiled_cast_costs.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -46247,6 +46259,13 @@
           "language": "python",
           "logical_lines": 206,
           "physical_lines": 259
+        },
+        {
+          "file": "web/src/useDecisionInteraction.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 206,
+          "physical_lines": 225
         },
         {
           "file": "quorune/card_programs/alternative_price_overlay.py",
@@ -46660,13 +46679,6 @@
           "language": "python",
           "logical_lines": 191,
           "physical_lines": 213
-        },
-        {
-          "file": "web/src/useDecisionInteraction.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 191,
-          "physical_lines": 210
         },
         {
           "file": "quorune/compiler/collection_quantity_templates.py",
@@ -47089,6 +47101,13 @@
           "physical_lines": 197
         },
         {
+          "file": "quorune/loop_blink_record.py",
+          "functions_and_methods": 7,
+          "language": "python",
+          "logical_lines": 178,
+          "physical_lines": 199
+        },
+        {
           "file": "quorune/rules/casting/target_cardinality.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -47229,6 +47248,13 @@
           "physical_lines": 190
         },
         {
+          "file": "quorune/combat_damage_engine_adapter.py",
+          "functions_and_methods": 14,
+          "language": "python",
+          "logical_lines": 174,
+          "physical_lines": 200
+        },
+        {
           "file": "quorune/compiler/day_night_nodes.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -47299,6 +47325,13 @@
           "physical_lines": 241
         },
         {
+          "file": "web/src/tableAutomation.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 173,
+          "physical_lines": 203
+        },
+        {
           "file": "quorune/optional_untap.py",
           "functions_and_methods": 9,
           "language": "python",
@@ -47367,6 +47400,13 @@
           "language": "python",
           "logical_lines": 171,
           "physical_lines": 215
+        },
+        {
+          "file": "web/src/protocol.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 171,
+          "physical_lines": 192
         },
         {
           "file": "quorune/compiler/any_number_target_sets.py",
@@ -47451,13 +47491,6 @@
           "language": "python",
           "logical_lines": 170,
           "physical_lines": 210
-        },
-        {
-          "file": "web/src/protocol.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 170,
-          "physical_lines": 191
         },
         {
           "file": "quorune/compiler/replacement_residual_nodes.py",
@@ -47558,13 +47591,6 @@
           "physical_lines": 189
         },
         {
-          "file": "web/src/tableAutomation.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 167,
-          "physical_lines": 197
-        },
-        {
           "file": "quorune/activation_cost_modifiers.py",
           "functions_and_methods": 24,
           "language": "python",
@@ -47614,13 +47640,6 @@
           "physical_lines": 178
         },
         {
-          "file": "quorune/combat_damage_engine_adapter.py",
-          "functions_and_methods": 13,
-          "language": "python",
-          "logical_lines": 165,
-          "physical_lines": 189
-        },
-        {
           "file": "quorune/compiler/conditional_exile_templates.py",
           "functions_and_methods": 5,
           "language": "python",
@@ -47633,6 +47652,13 @@
           "language": "python",
           "logical_lines": 165,
           "physical_lines": 189
+        },
+        {
+          "file": "web/src/BattlefieldCardPages.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 165,
+          "physical_lines": 175
         },
         {
           "file": "quorune/compiler/granted_keyword_event_nodes.py",
@@ -47654,6 +47680,13 @@
           "language": "python",
           "logical_lines": 164,
           "physical_lines": 200
+        },
+        {
+          "file": "quorune/game_performance.py",
+          "functions_and_methods": 15,
+          "language": "python",
+          "logical_lines": 164,
+          "physical_lines": 196
         },
         {
           "file": "quorune/permanent_exile.py",
@@ -47703,13 +47736,6 @@
           "language": "python",
           "logical_lines": 163,
           "physical_lines": 177
-        },
-        {
-          "file": "quorune/game_performance.py",
-          "functions_and_methods": 15,
-          "language": "python",
-          "logical_lines": 163,
-          "physical_lines": 195
         },
         {
           "file": "quorune/library_order_model.py",
@@ -47775,6 +47801,13 @@
           "physical_lines": 179
         },
         {
+          "file": "quorune/loop_blink_closure.py",
+          "functions_and_methods": 2,
+          "language": "python",
+          "logical_lines": 162,
+          "physical_lines": 172
+        },
+        {
           "file": "quorune/loop_life_record.py",
           "functions_and_methods": 7,
           "language": "python",
@@ -47815,13 +47848,6 @@
           "language": "python",
           "logical_lines": 162,
           "physical_lines": 203
-        },
-        {
-          "file": "web/src/BattlefieldCardPages.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 162,
-          "physical_lines": 172
         },
         {
           "file": "quorune/compiler/activation_x_costs.py",
@@ -48074,13 +48100,6 @@
           "language": "python",
           "logical_lines": 156,
           "physical_lines": 178
-        },
-        {
-          "file": "quorune/loop_blink_closure.py",
-          "functions_and_methods": 2,
-          "language": "python",
-          "logical_lines": 156,
-          "physical_lines": 166
         },
         {
           "file": "quorune/rules/opponent_library_exile_triggers.py",
@@ -48424,13 +48443,6 @@
           "language": "python",
           "logical_lines": 151,
           "physical_lines": 162
-        },
-        {
-          "file": "quorune/loop_blink_record.py",
-          "functions_and_methods": 7,
-          "language": "python",
-          "logical_lines": 151,
-          "physical_lines": 171
         },
         {
           "file": "quorune/semantic_choices/ultimatum_search.py",
@@ -49077,6 +49089,13 @@
           "physical_lines": 157
         },
         {
+          "file": "quorune/game_response_time.py",
+          "functions_and_methods": 8,
+          "language": "python",
+          "logical_lines": 138,
+          "physical_lines": 164
+        },
+        {
           "file": "quorune/loop_execution.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -49210,6 +49229,13 @@
           "physical_lines": 176
         },
         {
+          "file": "quorune/loop_blink_outcome.py",
+          "functions_and_methods": 4,
+          "language": "python",
+          "logical_lines": 136,
+          "physical_lines": 147
+        },
+        {
           "file": "quorune/rules/casting/blight_costs.py",
           "functions_and_methods": 12,
           "language": "python",
@@ -49292,6 +49318,13 @@
           "language": "python",
           "logical_lines": 135,
           "physical_lines": 152
+        },
+        {
+          "file": "quorune/loop_entry_ping.py",
+          "functions_and_methods": 11,
+          "language": "python",
+          "logical_lines": 135,
+          "physical_lines": 156
         },
         {
           "file": "quorune/rules/casting/ordered_zone_cost_frame.py",
@@ -49572,6 +49605,13 @@
           "language": "python",
           "logical_lines": 132,
           "physical_lines": 147
+        },
+        {
+          "file": "web/src/GameMenu.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 132,
+          "physical_lines": 139
         },
         {
           "file": "web/src/useTableLoop.ts",
@@ -49922,13 +49962,6 @@
           "language": "python",
           "logical_lines": 126,
           "physical_lines": 153
-        },
-        {
-          "file": "quorune/loop_blink_outcome.py",
-          "functions_and_methods": 3,
-          "language": "python",
-          "logical_lines": 126,
-          "physical_lines": 135
         },
         {
           "file": "quorune/rules/first_combat_outcomes.py",
@@ -50631,6 +50664,13 @@
           "physical_lines": 127
         },
         {
+          "file": "web/src/PriorityControls.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 118,
+          "physical_lines": 120
+        },
+        {
           "file": "web/src/SoloPractice.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -50706,6 +50746,13 @@
           "language": "python",
           "logical_lines": 117,
           "physical_lines": 129
+        },
+        {
+          "file": "web/src/TableStatus.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 117,
+          "physical_lines": 131
         },
         {
           "file": "web/src/nativeBrowserRules.ts",
@@ -51534,13 +51581,6 @@
           "physical_lines": 128
         },
         {
-          "file": "web/src/TableStatus.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 108,
-          "physical_lines": 121
-        },
-        {
           "file": "quorune/entry_x_amount_model.py",
           "functions_and_methods": 12,
           "language": "python",
@@ -52136,6 +52176,13 @@
           "physical_lines": 127
         },
         {
+          "file": "quorune/match_artwork_subject.py",
+          "functions_and_methods": 5,
+          "language": "python",
+          "logical_lines": 101,
+          "physical_lines": 115
+        },
+        {
           "file": "quorune/power_up_model.py",
           "functions_and_methods": 9,
           "language": "python",
@@ -52323,13 +52370,6 @@
           "language": "python",
           "logical_lines": 100,
           "physical_lines": 114
-        },
-        {
-          "file": "web/src/GameMenu.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 100,
-          "physical_lines": 106
         },
         {
           "file": "web/src/deck-primer.css",
@@ -53305,13 +53345,6 @@
           "physical_lines": 104
         },
         {
-          "file": "quorune/game_response_time.py",
-          "functions_and_methods": 5,
-          "language": "python",
-          "logical_lines": 91,
-          "physical_lines": 112
-        },
-        {
           "file": "quorune/loop_mill_projection.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -54103,13 +54136,6 @@
           "physical_lines": 108
         },
         {
-          "file": "quorune/match_artwork_subject.py",
-          "functions_and_methods": 4,
-          "language": "python",
-          "logical_lines": 86,
-          "physical_lines": 99
-        },
-        {
           "file": "quorune/opening_hand_model.py",
           "functions_and_methods": 10,
           "language": "python",
@@ -54635,13 +54661,6 @@
           "physical_lines": 99
         },
         {
-          "file": "quorune/loop_entry_ping.py",
-          "functions_and_methods": 6,
-          "language": "python",
-          "logical_lines": 83,
-          "physical_lines": 96
-        },
-        {
           "file": "quorune/rules/activated_companion.py",
           "functions_and_methods": 7,
           "language": "python",
@@ -55165,13 +55184,6 @@
           "language": "python",
           "logical_lines": 80,
           "physical_lines": 91
-        },
-        {
-          "file": "web/src/PriorityControls.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 80,
-          "physical_lines": 81
         },
         {
           "file": "web/src/cardArtworkPreload.ts",
@@ -56749,6 +56761,13 @@
           "physical_lines": 84
         },
         {
+          "file": "web/src/BugReport.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 70,
+          "physical_lines": 74
+        },
+        {
           "file": "quorune/card_programs/independent_seat_runtime_requirements.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -57111,6 +57130,13 @@
           "language": "python",
           "logical_lines": 68,
           "physical_lines": 88
+        },
+        {
+          "file": "quorune/rules/enlist.py",
+          "functions_and_methods": 7,
+          "language": "python",
+          "logical_lines": 68,
+          "physical_lines": 82
         },
         {
           "file": "quorune/rules/evolve_entrant.py",
@@ -57573,6 +57599,13 @@
           "language": "python",
           "logical_lines": 66,
           "physical_lines": 81
+        },
+        {
+          "file": "quorune/rules/opponent_event_mana_payment.py",
+          "functions_and_methods": 13,
+          "language": "python",
+          "logical_lines": 66,
+          "physical_lines": 97
         },
         {
           "file": "quorune/rules/ordered_opponent_creature_sacrifice.py",
@@ -58630,13 +58663,6 @@
           "language": "python",
           "logical_lines": 61,
           "physical_lines": 69
-        },
-        {
-          "file": "quorune/rules/enlist.py",
-          "functions_and_methods": 7,
-          "language": "python",
-          "logical_lines": 61,
-          "physical_lines": 75
         },
         {
           "file": "quorune/rules/loyalty_creature_overwrite.py",
@@ -60949,13 +60975,6 @@
           "physical_lines": 56
         },
         {
-          "file": "web/src/ActivityEventText.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 50,
-          "physical_lines": 51
-        },
-        {
           "file": "web/src/PriorityActionMenu.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -61220,6 +61239,13 @@
           "language": "python",
           "logical_lines": 49,
           "physical_lines": 63
+        },
+        {
+          "file": "web/src/ActivityEventText.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 49,
+          "physical_lines": 50
         },
         {
           "file": "quorune/ability_source_information.py",
@@ -63798,6 +63824,13 @@
           "physical_lines": 48
         },
         {
+          "file": "server/request_body_limit.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 37,
+          "physical_lines": 49
+        },
+        {
           "file": "web/src/artworkRecipeCatalog.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -64566,13 +64599,6 @@
           "language": "python",
           "logical_lines": 34,
           "physical_lines": 43
-        },
-        {
-          "file": "server/request_body_limit.py",
-          "functions_and_methods": 3,
-          "language": "python",
-          "logical_lines": 34,
-          "physical_lines": 44
         },
         {
           "file": "quorune/as_unblocked.py",
@@ -65511,13 +65537,6 @@
           "language": "python",
           "logical_lines": 30,
           "physical_lines": 36
-        },
-        {
-          "file": "quorune/rules/opponent_event_mana_payment.py",
-          "functions_and_methods": 11,
-          "language": "python",
-          "logical_lines": 30,
-          "physical_lines": 56
         },
         {
           "file": "quorune/rules/tap_state_event_capability_shapes.py",
@@ -66612,6 +66631,13 @@
           "physical_lines": 35
         },
         {
+          "file": "quorune/toughness_assignment.py",
+          "functions_and_methods": 2,
+          "language": "python",
+          "logical_lines": 26,
+          "physical_lines": 32
+        },
+        {
           "file": "quorune/compiler/ability_qualified_query_grants.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -67086,13 +67112,6 @@
           "language": "python",
           "logical_lines": 24,
           "physical_lines": 32
-        },
-        {
-          "file": "quorune/toughness_assignment.py",
-          "functions_and_methods": 2,
-          "language": "python",
-          "logical_lines": 24,
-          "physical_lines": 30
         },
         {
           "file": "web/src/ArtworkTemplateRecipe.tsx",
@@ -69966,24 +69985,24 @@
           "visibility": "public"
         },
         {
-          "end_line": 1766,
+          "end_line": 1795,
           "file": "server/app.py",
           "kind": "function",
-          "line": 1246,
-          "logical_lines": 482,
+          "line": 1252,
+          "logical_lines": 503,
           "name": "create_app",
-          "physical_lines": 521,
+          "physical_lines": 544,
           "symbol": "create_app",
           "visibility": "public"
         },
         {
-          "end_line": 3005,
+          "end_line": 3048,
           "file": "quorune/loop_shortcut.py",
           "kind": "method",
-          "line": 2657,
-          "logical_lines": 339,
+          "line": 2693,
+          "logical_lines": 346,
           "name": "_walk_next_repeat",
-          "physical_lines": 349,
+          "physical_lines": 356,
           "symbol": "LoopShortcut._walk_next_repeat",
           "visibility": "private"
         },
@@ -70010,10 +70029,10 @@
           "visibility": "public"
         },
         {
-          "end_line": 3712,
+          "end_line": 3714,
           "file": "quorune/engine.py",
           "kind": "method",
-          "line": 3473,
+          "line": 3475,
           "logical_lines": 237,
           "name": "_prepare_stack_resolution",
           "physical_lines": 240,
@@ -70021,10 +70040,10 @@
           "visibility": "private"
         },
         {
-          "end_line": 1600,
+          "end_line": 1602,
           "file": "quorune/loop_shortcut.py",
           "kind": "function",
-          "line": 1350,
+          "line": 1352,
           "logical_lines": 236,
           "name": "_replay_observed_priority_cycle",
           "physical_lines": 251,
@@ -70043,6 +70062,17 @@
           "visibility": "public"
         },
         {
+          "end_line": 6739,
+          "file": "quorune/engine.py",
+          "kind": "method",
+          "line": 6497,
+          "logical_lines": 234,
+          "name": "_stabilize",
+          "physical_lines": 243,
+          "symbol": "CommanderEngine._stabilize",
+          "visibility": "private"
+        },
+        {
           "end_line": 346,
           "file": "quorune/cli.py",
           "kind": "function",
@@ -70051,17 +70081,6 @@
           "name": "_scripted_choice",
           "physical_lines": 235,
           "symbol": "_scripted_choice",
-          "visibility": "private"
-        },
-        {
-          "end_line": 6733,
-          "file": "quorune/engine.py",
-          "kind": "method",
-          "line": 6492,
-          "logical_lines": 233,
-          "name": "_stabilize",
-          "physical_lines": 242,
-          "symbol": "CommanderEngine._stabilize",
           "visibility": "private"
         },
         {
@@ -70076,10 +70095,10 @@
           "visibility": "private"
         },
         {
-          "end_line": 5097,
+          "end_line": 5096,
           "file": "quorune/engine.py",
           "kind": "method",
-          "line": 4875,
+          "line": 4874,
           "logical_lines": 222,
           "name": "_declaration_restrictions",
           "physical_lines": 223,
@@ -70186,6 +70205,17 @@
           "visibility": "public"
         },
         {
+          "end_line": 2494,
+          "file": "quorune/loop_shortcut.py",
+          "kind": "method",
+          "line": 2324,
+          "logical_lines": 171,
+          "name": "_display_steps",
+          "physical_lines": 171,
+          "symbol": "LoopShortcut._display_steps",
+          "visibility": "private"
+        },
+        {
           "end_line": 1470,
           "file": "quorune/rules_corpus.py",
           "kind": "function",
@@ -70206,17 +70236,6 @@
           "physical_lines": 188,
           "symbol": "extract_mana_modes",
           "visibility": "public"
-        },
-        {
-          "end_line": 2459,
-          "file": "quorune/loop_shortcut.py",
-          "kind": "method",
-          "line": 2293,
-          "logical_lines": 167,
-          "name": "_display_steps",
-          "physical_lines": 167,
-          "symbol": "LoopShortcut._display_steps",
-          "visibility": "private"
         },
         {
           "end_line": 795,
@@ -70241,17 +70260,6 @@
           "visibility": "public"
         },
         {
-          "end_line": 1256,
-          "file": "quorune/runtime.py",
-          "kind": "method",
-          "line": 1092,
-          "logical_lines": 159,
-          "name": "_serve_mailbox",
-          "physical_lines": 165,
-          "symbol": "GameActor._serve_mailbox",
-          "visibility": "private"
-        },
-        {
           "end_line": 1208,
           "file": "quorune/codex_cli.py",
           "kind": "method",
@@ -70261,6 +70269,17 @@
           "physical_lines": 156,
           "symbol": "CodexCliArenaRunner.run",
           "visibility": "public"
+        },
+        {
+          "end_line": 1347,
+          "file": "quorune/runtime.py",
+          "kind": "method",
+          "line": 1186,
+          "logical_lines": 156,
+          "name": "_serve_mailbox",
+          "physical_lines": 162,
+          "symbol": "GameActor._serve_mailbox",
+          "visibility": "private"
         },
         {
           "end_line": 1613,
@@ -70285,21 +70304,21 @@
           "visibility": "public"
         }
       ],
-      "oversized_module_count": 8,
+      "oversized_module_count": 9,
       "oversized_modules": [
         {
           "file": "quorune/engine.py",
           "functions_and_methods": 227,
           "language": "python",
-          "logical_lines": 6512,
-          "physical_lines": 7040
+          "logical_lines": 6518,
+          "physical_lines": 7047
         },
         {
           "file": "quorune/loop_shortcut.py",
-          "functions_and_methods": 112,
+          "functions_and_methods": 113,
           "language": "python",
-          "logical_lines": 3183,
-          "physical_lines": 3455
+          "logical_lines": 3229,
+          "physical_lines": 3504
         },
         {
           "file": "quorune/declaration_restrictions.py",
@@ -70326,26 +70345,33 @@
           "file": "quorune/model.py",
           "functions_and_methods": 76,
           "language": "python",
-          "logical_lines": 1633,
-          "physical_lines": 1869
+          "logical_lines": 1634,
+          "physical_lines": 1870
         },
         {
           "file": "server/app.py",
-          "functions_and_methods": 93,
+          "functions_and_methods": 94,
           "language": "python",
-          "logical_lines": 1601,
-          "physical_lines": 1766
+          "logical_lines": 1628,
+          "physical_lines": 1795
         },
         {
           "file": "server/store.py",
           "functions_and_methods": 81,
           "language": "python",
-          "logical_lines": 1553,
-          "physical_lines": 1873
+          "logical_lines": 1555,
+          "physical_lines": 1875
+        },
+        {
+          "file": "quorune/projection.py",
+          "functions_and_methods": 49,
+          "language": "python",
+          "logical_lines": 1523,
+          "physical_lines": 1622
         }
       ],
-      "physical_lines": 740326,
-      "python_file_count": 3901,
+      "physical_lines": 741706,
+      "python_file_count": 3902,
       "review_thresholds": {
         "function_logical_lines_review": 150,
         "module_logical_lines_review": 1500
@@ -70362,8 +70388,8 @@
           "web/src"
         ]
       },
-      "top_level_functions": 21375,
-      "web_file_count": 219
+      "top_level_functions": 21401,
+      "web_file_count": 220
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -72441,7 +72467,7 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            1195
+            1224
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -72455,7 +72481,7 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            1207
+            1236
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -72469,7 +72495,7 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            423
+            437
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -72483,7 +72509,7 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            312
+            326
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -72498,8 +72524,8 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            310,
-            339
+            324,
+            353
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -72513,7 +72539,7 @@
           ],
           "file": "quorune/projection.py",
           "lines": [
-            394
+            408
           ],
           "member": "oracle_text",
           "rationale": "Card storage, inspection, or projection metadata.",
@@ -84351,7 +84377,7 @@
         "daretti_exchange": 1,
         "remora_tax": 2
       },
-      "count": 2879,
+      "count": 2880,
       "limitations": "AST heuristic covers if/match conditions whose source names op or operation.",
       "locations": [
         {
@@ -91151,7 +91177,7 @@
         {
           "condition": "effect.get(\"op\") == \"choose_cards_apnap\"",
           "file": "quorune/engine.py",
-          "line": 4039,
+          "line": 4041,
           "string_literals": [
             "choose_cards_apnap",
             "op"
@@ -91161,7 +91187,7 @@
         {
           "condition": "effect.get(\"op\") == \"search\"",
           "file": "quorune/engine.py",
-          "line": 4054,
+          "line": 4056,
           "string_literals": [
             "op",
             "search"
@@ -91171,7 +91197,7 @@
         {
           "condition": "str(effect.get(\"op\") or \"\") in default_semantic_choice_registry().operations",
           "file": "quorune/engine.py",
-          "line": 4105,
+          "line": 4107,
           "string_literals": [
             "",
             "op"
@@ -91995,7 +92021,7 @@
         {
           "condition": "context.get(\"operation\") != UNTARGETED_UNTAP_OPERATION or context.get(\"stack\") != current.ref or continuation.get(\"stack_ref\") != current.ref or continuation.get(\"remaining\") or not isinstance(effect, Mapping) or effect.get(\"op\") != UNTARGE",
           "file": "quorune/loop_blink_outcome.py",
-          "line": 26,
+          "line": 31,
           "string_literals": [
             "op",
             "operation",
@@ -92010,7 +92036,7 @@
         {
           "condition": "len(effects) != 2 or any(effect.get(\"op\") != \"linked_exile_return\" for effect in effects) or effects[0].get(\"phase\") != \"exile\" or effects[1].get(\"phase\") != \"return\" or effects[0].get(\"cards\") != \"$source.zone_object\" or not effects[0].get",
           "file": "quorune/loop_blink_outcome.py",
-          "line": 101,
+          "line": 109,
           "string_literals": [
             "$source.zone_object",
             "actor",
@@ -92171,7 +92197,7 @@
         {
           "condition": "next_resolution.get(\"stack\") != match[0].get(\"stack\") or next_resolution.get(\"effects\") != [{\"op\": \"damage_each_opponent\", \"source\": \"$source\", \"amount\": amount}]",
           "file": "quorune/loop_entry_ping.py",
-          "line": 93,
+          "line": 94,
           "string_literals": [
             "$source",
             "amount",
@@ -92595,7 +92621,7 @@
         {
           "condition": "any((row[\"turn\"], row[\"phase\"], row[\"step\"]) != (state.turn_sequence, state.phase, state.step) or row[\"principal\"] != f\"pilot:{row['actor']}\" or (row[\"action_id\"] != \"pass\" if row[\"kind\"] == \"priority\" else row[\"actor\"] != seat or row[\"acti",
           "file": "quorune/loop_shortcut.py",
-          "line": 536,
+          "line": 538,
           "string_literals": [
             "action_id",
             "actor",
@@ -92617,7 +92643,7 @@
         {
           "condition": "any((row[\"turn\"], row[\"phase\"], row[\"step\"]) != (state.turn_sequence, state.phase, state.step) or row[\"principal\"] != f\"pilot:{row['actor']}\" or (row[\"action_id\"] != \"pass\" if row[\"kind\"] == \"priority\" else row[\"actor\"] != seat or row[\"acti",
           "file": "quorune/loop_shortcut.py",
-          "line": 603,
+          "line": 605,
           "string_literals": [
             "action_id",
             "actor",
@@ -92640,7 +92666,7 @@
         {
           "condition": "len(choices) != 1 or choices[0][\"decision_context\"].get(\"operation\") != \"offer_optional_effect\"",
           "file": "quorune/loop_shortcut.py",
-          "line": 1198,
+          "line": 1200,
           "string_literals": [
             "decision_context",
             "offer_optional_effect",
@@ -93271,9 +93297,18 @@
           "symbol": "decode_private_hand_collection"
         },
         {
+          "condition": "operation == \"offer_optional_mana_payment\"",
+          "file": "quorune/projection.py",
+          "line": 701,
+          "string_literals": [
+            "offer_optional_mana_payment"
+          ],
+          "symbol": "_present_resolution_choice"
+        },
+        {
           "condition": "decision.kind == \"semantic.choice\" and (decision.continuation.get(\"effect\") or {}).get(\"op\") == EXILE_UNTIL_SAME_NAME_OFFER_OPERATION",
           "file": "quorune/projection.py",
-          "line": 684,
+          "line": 706,
           "string_literals": [
             "effect",
             "op",
@@ -93284,7 +93319,7 @@
         {
           "condition": "decision.kind == \"semantic.choice\" and operation == UNTARGETED_UNTAP_OPERATION",
           "file": "quorune/projection.py",
-          "line": 687,
+          "line": 709,
           "string_literals": [
             "semantic.choice"
           ],
@@ -93293,7 +93328,7 @@
         {
           "condition": "not (is_search or is_fetch) and operation not in {\"offer_optional_effect\", \"offer_draw\", \"scry\"}",
           "file": "quorune/projection.py",
-          "line": 697,
+          "line": 719,
           "string_literals": [
             "offer_draw",
             "offer_optional_effect",
@@ -93304,7 +93339,7 @@
         {
           "condition": "operation == \"scry\"",
           "file": "quorune/projection.py",
-          "line": 708,
+          "line": 730,
           "string_literals": [
             "scry"
           ],
@@ -93313,7 +93348,7 @@
         {
           "condition": "operation == \"offer_draw\"",
           "file": "quorune/projection.py",
-          "line": 710,
+          "line": 732,
           "string_literals": [
             "offer_draw"
           ],
@@ -93322,7 +93357,7 @@
         {
           "condition": "effect.get(\"op\") == \"search\"",
           "file": "quorune/projection.py",
-          "line": 735,
+          "line": 757,
           "string_literals": [
             "op",
             "search"
@@ -93332,7 +93367,7 @@
         {
           "condition": "effect.get(\"op\") == \"draw\" and effect.get(\"count\") == 1",
           "file": "quorune/projection.py",
-          "line": 737,
+          "line": 759,
           "string_literals": [
             "count",
             "draw",
@@ -93343,7 +93378,7 @@
         {
           "condition": "effect[\"op\"] in {\"mill\", \"reanimate\", \"exile_graveyard\", \"exile_opponent_graveyards\"}",
           "file": "quorune/projection.py",
-          "line": 839,
+          "line": 868,
           "string_literals": [
             "exile_graveyard",
             "exile_opponent_graveyards",
@@ -93356,7 +93391,7 @@
         {
           "condition": "effect[\"op\"] == \"move_public_zone_set\" and isinstance(moves, Mapping) and moves.get(\"origin\") == \"graveyard\"",
           "file": "quorune/projection.py",
-          "line": 844,
+          "line": 873,
           "string_literals": [
             "graveyard",
             "move_public_zone_set",
@@ -117022,7 +117057,7 @@
         "offer_modular_counter_transfer": 2,
         "offer_optional_counter_placement": 6,
         "offer_optional_effect": 41,
-        "offer_optional_mana_payment": 41,
+        "offer_optional_mana_payment": 42,
         "offer_soulbond_pair": 1,
         "offered": 1,
         "once": 1,
@@ -117468,7 +117503,7 @@
             "visibility": "public"
           }
         ],
-        "primary_test_count": 123,
+        "primary_test_count": 124,
         "primary_tests": [
           "test_activated_companion",
           "test_aftermath_rules",
@@ -123997,7 +124032,7 @@
             "visibility": "public"
           }
         ],
-        "primary_test_count": 128,
+        "primary_test_count": 129,
         "primary_tests": [
           "test_aggregated_zone_event_triggers",
           "test_announced_graveyard_return",
@@ -124076,6 +124111,7 @@
           "test_mutate_cast_metadata",
           "test_next_creature_cast_entry",
           "test_opponent_discard_results",
+          "test_opponent_event_fixed_mana_payment",
           "test_optional_sacrifice_stat_results",
           "test_ordinary_token_cleanup",
           "test_prevention_trigger_stack",
@@ -124097,8 +124133,7 @@
           "test_saga_counter_progression",
           "test_saga_goad_and_hand_count",
           "test_saga_linked_library",
-          "test_saga_quoted_token",
-          "test_saga_source_controlled_block"
+          "test_saga_quoted_token"
         ],
         "privacy_sensitivity": "Trigger placement choices are seat scoped; public occurrence facts must not reveal hidden source data.",
         "prohibited_runtime_oracle_text_accesses": 0,
@@ -124365,7 +124400,7 @@
         ],
         "oversized_symbol_count": 0,
         "oversized_symbols": [],
-        "primary_test_count": 78,
+        "primary_test_count": 79,
         "primary_tests": [
           "test_actual_card_play_and_fixed_cleanup_limit",
           "test_additional_beginning_phases",
@@ -124394,6 +124429,7 @@
           "test_fixed_resolution_mana",
           "test_game_actor",
           "test_global_unbounded_cleanup_limit",
+          "test_goldberry_counter_movement",
           "test_granted_source_counter_cost",
           "test_graveyard_self_return_triggers",
           "test_greatest_artifact_upkeep",
@@ -126390,7 +126426,7 @@
           "canonical_program_fingerprint": [
             "quorune/card_programs/__init__.py:22",
             "quorune/card_programs/validation.py:15",
-            "quorune/engine.py:45"
+            "quorune/engine.py:46"
           ],
           "register_generated_programs": [
             "quorune/compiler/program_generation.py:1564",
@@ -126443,7 +126479,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "c1872202674344f6b35b8a135f0b0b423e9705151e718188ddfda15cc448dfbb",
+      "fingerprint": "78a95b0466d5c7aeefad47ad540400298dceb7e4210f5a90f856a23501d9ef16",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -127271,7 +127307,7 @@
   "tests": {
     "browser": {
       "node_unit_cases": 97,
-      "playwright_e2e_journeys": 234
+      "playwright_e2e_journeys": 241
     },
     "mutation_testing": {
       "capability_mutation_declarations": 3887,
@@ -127302,14 +127338,14 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 24404,
-      "discovered_total": 27713,
+      "conventional_ast_cases": 24427,
+      "discovered_total": 27736,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
-        "compiler_named": 526,
+        "compiler_named": 527,
         "fuzz_named": 1,
         "privacy_or_projection_named": 255,
-        "replay_named": 1541,
+        "replay_named": 1543,
         "server_named": 180
       },
       "reconciles": true,
