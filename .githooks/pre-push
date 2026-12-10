@@ -27,63 +27,50 @@ else
     "$PYTHON" "$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH"
 fi
 
-# Check current artifacts and the pushed ancestry before dependency validation
-# or census work. A generated receipt cannot waive repository safety policy.
-"$PYTHON" "$ROOT/scripts/validate_repository.py" --tracked-only
-
-# A current generated receipt does not cover source text-I/O policy. Run the
-# existing cheap changed-file sentinel before accepting either push path.
-"$PYTHON" "$ROOT/scripts/quick_gate.py" --validate-text-io --base origin/main
-
-# CI planning cannot construct its matrix when a discovered test module lacks
-# exactly one primary shard. Fail quickly before the expensive corpus census.
-# The finalizer also validates the reviewed architecture baseline after every
-# generated writer/check, so a new typed operation cannot first fail in CI.
-"$PYTHON" "$ROOT/scripts/test_shards.py" validate
-"$PYTHON" "$ROOT/scripts/build_test_database.py" validate-ci-dependencies --reuse-local-artifact
-
-# Both publication routes must pass the same cheap, full-branch source checks.
-# A current generated receipt cannot stand in for explicit text-I/O validation.
+# Run repository safety, explicit encoding, shard ownership and the remaining
+# source checks on both publication routes before consulting generated evidence.
 "$PYTHON" "$ROOT/scripts/quick_gate.py" \
         --phase pre-corpus --base origin/main
 
+verify_generated_receipt() {
+    if [ -n "${MTG_CARD_DB:-}" ]; then
+        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --verify-receipt --db "$MTG_CARD_DB"
+    else
+        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --verify-receipt
+    fi
+}
+
+# A source checkpoint may precede generated finalization. Validate compact
+# dependency closure before the source is sent to the cloud owner workflow.
 if [ -n "${QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON:-}" ]; then
+    "$PYTHON" "$ROOT/scripts/build_test_database.py" validate-ci-dependencies --reuse-local-artifact
     echo "Quorune pre-push: authorized cloud source checkpoint: $QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON"
     exit 0
 fi
 
-run_finalizer() {
-    if "$PYTHON" "$ROOT/scripts/finalize_generated.py" \
-        --verify-receipt "$@"; then
-        echo "Quorune pre-push: generated-finalization receipt is current."
-        return 0
-    fi
-    echo "Quorune pre-push: receipt missing or stale; running full finalization." >&2
-    "$PYTHON" "$ROOT/scripts/finalize_generated.py" \
-        --write --fail-on-change "$@"
-}
-
-if [ -n "${MTG_CARD_DB:-}" ]; then
-    # An explicit database selection is part of the requested certification
-    # identity and therefore requires a receipt bound to that exact database.
-    run_finalizer --db "$MTG_CARD_DB"
+# An exact ordinary receipt already covers this audit. With no usable receipt,
+# check compact dependencies before spending time on the generated writers.
+if verify_generated_receipt; then
+    echo "Quorune pre-push: generated-finalization receipt covers compact dependencies."
 else
-    # Accept the exact worktree receipt before inferring another database. A
-    # database-bound receipt verifies its recorded database identity, so a
-    # secondary worktree does not repeat a multi-minute finalization merely
-    # because the database lives in the canonical worktree.
-    if "$PYTHON" "$ROOT/scripts/finalize_generated.py" --verify-receipt; then
-        echo "Quorune pre-push: existing generated-finalization receipt is current."
+    "$PYTHON" "$ROOT/scripts/build_test_database.py" validate-ci-dependencies --reuse-local-artifact
+    echo "Quorune pre-push: receipt missing or stale; running full finalization." >&2
+    if [ -n "${MTG_CARD_DB:-}" ]; then
+        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --write --fail-on-change --db "$MTG_CARD_DB"
     elif [ -f "$ROOT/data/scryfall-current.sqlite3" ]; then
-        run_finalizer --db "$ROOT/data/scryfall-current.sqlite3"
+        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --write --fail-on-change --db "$ROOT/data/scryfall-current.sqlite3"
     else
         echo "Quorune pre-push: no pinned card database found; database-backed compiler coverage can only be checked." >&2
         echo "Set MTG_CARD_DB or provide data/scryfall-current.sqlite3 when compiler, capability, or CardProgram behavior changed." >&2
-        run_finalizer
+        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --write --fail-on-change
     fi
 fi
 
 # Match PR / Plan against the committed source and reports that Git will send.
+if [ "$(git rev-parse HEAD)" != "$HEAD_OID" ]; then
+    echo "Quorune pre-push: HEAD changed during validation." >&2
+    exit 1
+fi
 if ! git diff --quiet --ignore-submodules -- ||
    ! git diff --cached --quiet --ignore-submodules --; then
     echo "Quorune pre-push: commit the generated outputs before publishing the PR head." >&2

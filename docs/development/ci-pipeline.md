@@ -816,10 +816,29 @@ each missing historical blob separately while the scan runs.
 The default repository validator still performs all generated, architecture,
 documentation, and safety checks.
 
-Both ordinary receipt-based pushes and source checkpoints run the same cheap
-pre-corpus sentinels against the branch's main base. A current generated receipt
-cannot bypass explicit UTF-8 text-I/O, compiler-identity or source-policy checks.
+Both ordinary receipt-based pushes and source checkpoints run one pre-corpus
+quick gate against the branch's main base. The gate runs repository safety,
+UTF-8 text-I/O and test shard ownership checks before compilation and
+the remaining source checks. It also validates test selection references.
+Generated receipts apply after this gate.
 Source checkpoints still require a clean tracked worktree before the sentinels.
+The ordinary push reuses compact dependency closure from a verified finalization
+receipt. The receipt binds that report to the tracked source and generated
+outputs. A source checkpoint or an ordinary push without a usable receipt runs
+the compact dependency audit before any generated writers. Public PR planning
+checks compact dependency closure independently. It publishes the exact report
+for the generated-output and Windows compatibility jobs. Both consumers verify
+the same source, owner inputs, and output bytes before using it. Windows still
+builds the compact fixture database and runs the Windows tests.
+The generated-output job checks schema validity, the public replay fixture,
+and tracked repository safety separately with `validate_repository.py
+--source-contracts`. The finalizer already checks generated freshness,
+architecture policy, and documentation policy.
+
+During a local write, the finalizer reuses the compact generator's result for
+its freshness check when the report, source, and upstream generated inputs
+still match the writer's receipt. If those inputs change, it runs the compact
+checker again. Standalone checks continue to run the complete freshness check.
 
 The worktree readiness command installs and verifies the tracked pre-push hook.
 The hook-only installer remains available when repairing an existing setup:
@@ -839,12 +858,23 @@ and the selected database file identity. A commit containing the already
 finalized bytes preserves the receipt; any later relevant edit invalidates it.
 New files intended for that commit must already be Git-tracked or staged when
 the finalizer runs so they participate in the source fingerprint.
+
+| Identity | What it verifies |
+| --- | --- |
+| Source tree | The receipt covers the same tracked source paths and Git-normalized file contents. Generated reports are bound separately. |
+| Generated outputs | The reports and other outputs still match the verified revision. Transferred owner artifacts also carry hashes for the bytes sent by the producer. |
+| Owner inputs | A cached result belongs to the generator and declared source inputs that produced it, including upstream output hashes and a pinned database identity when applicable. |
+
+CI records these identities automatically. Use the PR description to explain
+the change, verification performed, and documentation affected. A valid local
+receipt saves local work while public CI checks the published revision.
+
 A configured worktree reports `.githooks` from `git config --get
 core.hooksPath`.
 
 The installer sets the local `core.hooksPath` to `.githooks` and refuses to
 overwrite another hook policy. The hook is a backstop that uses the
-worktree-local Python. It first runs `scripts/test_shards.py validate`, because
+worktree-local Python. Its quick gate runs `scripts/test_shards.py validate`, because
 an unassigned discovered test module or an unknown module or suite reference in
 the change-impact policy makes PR planning fail before any matrix job can run.
 These references are checked before test collection and dependency inspection.
@@ -1153,12 +1183,11 @@ coordination; other writer and freshness commands remain finalizer-owned.
 
 `PR / Plan` runs `scripts/validate_pr_body.py` before change-impact planning or
 any expensive matrix job. It reads the pull-request event payload without a
-GitHub API call and fails deterministically when the tracked template is still
-untouched, a required stable review field or compact evidence result is blank,
-an N/A has no reason, or a safety assertion remains unchecked. The body owns
-scope, typed ownership, explicit exclusions, semantic effect, focused evidence,
-limitations and rollback. It does not own exact-head fingerprints, generated
-metric tables, job conclusions or artifact inventories.
+GitHub API call and checks that the summary, verification, and documentation
+sections contain substantive text. The description explains the intended change,
+focused checks, and documentation affected. Include compatibility and rollback
+when applicable. Exact-head fingerprints, generated inventories, and job results
+come from the build and workflow.
 
 For source events, `PR / Plan` runs `scripts/pr_evidence.py` itself and publishes
 the exact base/head block in the check summary. The command reads represented
@@ -1170,8 +1199,10 @@ architecture baseline, and production/test/generated line changes. Missing
 source metadata remains an explicit reasoned N/A rather than an inferred
 identity. Editing the description starts only the separate metadata gate, so a
 contributor can correct metadata without changing the certified source tree or
-launching
-Linux, Windows, package, generated, or browser jobs. An `edited` event never
+launching Linux, Windows, package, generated, or browser jobs. The metadata
+workflow uses Python's standard library for description and certification
+receipt checks. It checks out the exact PR head to inspect the prior receipt and
+fetches the exact base for status provenance. An `edited` event never
 falls back to the complete matrix and never publishes a substitute
 certification receipt. Open, synchronize, and reopen events remain the only
 complete-matrix pull-request events.
@@ -1183,15 +1214,10 @@ immutable base and head.
 
 The PR workflow intentionally does not subscribe to `ready_for_review`; moving
 an unchanged draft into review therefore does not start regression by itself.
-Finalize the full template before the first source push and do not replace a
-green run's pending-CI sentence with a passed-CI sentence: that description
-edit is unnecessary even though it is Plan-only.
-
-Generated work named in the description must cite the canonical
-`scripts/finalize_generated.py --write` command. A claimed broad local pass
-must include its exact command and numeric result. A claimed broad CI pass must
-link the authoritative GitHub Actions run; before that run exists, state that
-required exact-head CI is pending rather than predicting its outcome.
+Complete the description before the first source push. Broad local success claims
+need the command and numeric result. Broad CI success claims need the authoritative
+GitHub Actions run. Generated artifacts still go through the normal finalization,
+freshness, and source-readiness checks.
 
 The same gate compares the candidate versions of
 `platform/readiness-source.json` and

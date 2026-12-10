@@ -333,24 +333,20 @@ SHA. Use that CI window for independent Slot B work instead of repeating the
 same suite locally. Every commit subject and pull-request title must use the
 Conventional Commit form `<type>: <imperative subject>`, for example `fix: preserve replay
 ordering`; choose the type that describes the durable outcome. Complete
-`.github/pull_request_template.md` before opening the pull request: remove its
-instructional comments, fill every required stable review field and compact
-evidence row, give a concrete reason for every N/A, and check every safety
-assertion. The exact source head and generated base/head evidence are published
-automatically in the `PR / Plan` summary; do not paste fingerprints, metric
-tables, job conclusions or generated inventories into the description. When
-generated inputs or outputs changed, the Generators run field must name
-`scripts/finalize_generated.py --write`. Do not claim a broad local pass without
-the exact command and numeric result, or a broad CI pass without the
-authoritative GitHub Actions run URL. `PR / Plan` enforces source-event policy
+`.github/pull_request_template.md` before opening the pull request. Fill in the
+summary, verification, and documentation sections. Link changed documentation
+or explain why the existing guidance covers the change. Mention generated
+outputs when relevant, and describe compatibility and rollback when the change
+affects stored data, authority, or deployments. The exact source head and
+generated base/head evidence appear in the `PR / Plan` summary. A broad local
+success claim needs the exact command and numeric result. A broad CI claim
+needs the authoritative GitHub Actions run URL. `PR / Plan` enforces source-event policy
 on open, synchronize, and reopen. The separate `PR metadata / Plan` workflow
 validates edits without creating a newer `PR / Certification` check. Moving a
 draft to ready for review starts no workflow and preserves the exact-head checks
 already produced for that unchanged pull request. Description edits never
-launch, replace, cancel, or wait for a regression matrix. Keep the
-description's scope, owner, exclusions, behavioral
-evidence, limitations and rollback facts current, but do not edit it merely to
-copy a new source SHA or change pending CI wording. The source event derives
+launch, replace, cancel, or wait for a regression matrix. Update the description
+when its scope, verification, documentation, or rollback guidance changes. The source event derives
 its own exact base/head evidence from the immutable GitHub event.
 
 Public CI has a hard 20-job concurrency envelope. The pull-request planner

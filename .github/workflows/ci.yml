@@ -34,6 +34,7 @@ jobs:
       certification_profile: ${{ steps.impact.outputs.certification_profile }}
       ci_peak_jobs: ${{ steps.impact.outputs.ci_peak_jobs }}
       ci_job_headroom: ${{ steps.impact.outputs.ci_job_headroom }}
+      compact_dependency_artifact_id: ${{ steps.compact_artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,7 +105,17 @@ jobs:
           --head "${{ github.event.pull_request.head.sha }}"
           --format markdown >> "${GITHUB_STEP_SUMMARY}"
       - name: Validate compact card and deck dependency closure
-        run: python scripts/build_test_database.py validate-ci-dependencies
+        run: >-
+          python scripts/build_test_database.py validate-ci-dependencies
+          --emit-artifact local/pr-compact-dependencies
+      - id: compact_artifact
+        name: Publish the exact compact dependency report
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-compact-dependencies-${{ github.run_id }}-${{ github.run_attempt }}
+          path: local/pr-compact-dependencies
+          if-no-files-found: error
+          retention-days: 14
 
   python:
     name: PR / Python / ${{ matrix.suite }}
@@ -225,8 +236,17 @@ jobs:
         run: |
           python scripts/validate_python_runtime.py
           python -m compileall -q quorune server tests scripts simctl.py
+      - name: Download the Plan dependency report
+        if: needs.plan.outputs.compact_dependency_artifact_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}
+          merge-multiple: true
+          path: local/pr-compact-dependencies
       - name: Verify generated outputs
-        run: python scripts/finalize_generated.py --check
+        run: >-
+          python scripts/finalize_generated.py --check
+          --compact-artifact local/pr-compact-dependencies
       - name: Run generated conformance and governance tests
         if: needs.plan.outputs.risk_class == 'high_risk_source'
         run: python scripts/test_shards.py run generated-validation
@@ -237,8 +257,8 @@ jobs:
         run: >-
           python scripts/test_shards.py run-modules
           ${{ needs.plan.outputs.generated_test_modules }}
-      - name: Verify architecture, documentation, and repository policy
-        run: python scripts/validate_repository.py
+      - name: Verify schemas, public replay fixture, and repository safety
+        run: python scripts/validate_repository.py --source-contracts
 
   package:
     name: PR / Package
@@ -281,11 +301,18 @@ jobs:
           cache: pip
       - name: Install package and test dependencies
         run: python -m pip install -e . -r requirements-dev.txt
+      - name: Download the Plan dependency report
+        if: needs.plan.outputs.compact_dependency_artifact_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}
+          merge-multiple: true
+          path: local/pr-compact-dependencies
       - name: Validate runtime and build compact card database
         shell: pwsh
         run: |
           python scripts/validate_python_runtime.py
-          python scripts/build_test_database.py validate-ci-dependencies
+          python scripts/build_test_database.py validate-ci-dependencies --verify-artifact local/pr-compact-dependencies
           python scripts/build_test_database.py build-ci `
             --output data/test-ci-windows-compat.sqlite3
       - name: Run focused Windows compatibility suite

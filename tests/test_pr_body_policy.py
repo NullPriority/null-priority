@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -10,7 +12,6 @@ from quorune.work_selection_evidence import ADMISSION_RECOVERY_IDS
 from quorune.work_selection_history_metrics import CATALOG_SNAPSHOT_CHANGE
 from tests.common import ROOT
 from scripts.validate_pr_body import (
-    EVIDENCE_CLASSES,
     validate_body,
     validate_generated_evidence,
     validate_status_changes,
@@ -32,68 +33,17 @@ TEMPLATE = (ROOT / ".github" / "pull_request_template.md").read_text(
 
 
 def valid_body() -> str:
-    evidence = "\n".join(
-        f"| {name} | N/A — this CI-policy change does not alter that behavioral surface. |"
-        for name in EVIDENCE_CLASSES
-    )
-    return f"""# Summary
+    return """## Summary
 
 Validate pull-request descriptions before expensive certification jobs begin.
 
-## Change class and authority
+## Verification
 
-- Change class: tooling
-- Governing rules or capabilities: N/A — repository policy only.
-- Oracle/rulings snapshot: N/A — no card data is changed.
-- Supported profile affected: N/A — protocol behavior is unchanged.
-- Exact source head: current GitHub PR head; see PR / Plan summary.
+Ran the focused PR description policy tests.
 
-## Ownership and implementation
+## Documentation
 
-- Shared owner: deterministic early CI validator
-- Supported grammar or mechanic: N/A — CI policy only.
-- Explicit exclusions: gameplay and compiler behavior are unchanged.
-- User-visible or semantic effect: pull-request review metadata is smaller.
-- Duplicate or superseded paths removed: none
-- Compiler/CardProgram effect: none
-
-## Evidence
-
-| Class | Result |
-| --- | --- |
-{evidence}
-
-## Generated artifacts
-
-- Source inputs changed: none
-- Generators run: N/A — no generated source or output changed.
-- Outputs changed: none
-- Freshness checks: canonical finalizer check remains in public CI.
-
-## Documentation and decisions
-
-- Current documents changed: CI contributor guidance
-- ADR added or superseded: N/A — this applies an existing policy.
-- Changelog effect: none
-
-## Limitations and rollback
-
-- Exact remaining limitations: semantic evidence quality still requires review.
-- Rollback plan: revert the validator and workflow step together.
-- Compatibility or migration risk: none
-
-## Safety checklist
-
-- [x] Each mechanic has a reviewable ownership and evidence boundary; unrelated cleanup is excluded.
-- [x] Advertised actions and accepted commands use the same authoritative legality path, or this is N/A with a reason above.
-- [x] No card-name, collector-number, set-code, or Oracle-ID behavior was added to the generic runtime.
-- [x] No direct `GameState` write was added outside a declared owner.
-- [x] Deterministic replay, protocol/schema versions, privacy projection, and rollback are preserved or explicitly versioned and certified.
-- [x] Generated outputs were regenerated only by their owners and contain no hand-edited metrics.
-- [x] No credential, capability, private hand, library order, checkpoint, live record, bulk archive, database, cache, or artwork was added.
-- [x] Third-party content remains within `docs/LEGAL_CONTENT_BOUNDARY.md`.
-- [x] Required checks were not weakened, bypassed, renamed, or made optional.
-- [x] Every N/A above includes a concrete reason.
+Updated the contributor guide to explain which review details to include.
 """
 
 
@@ -127,7 +77,7 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
         changed = supplied.replace("lost `1`", "lost `0`")
         duplicate = changed + f"- {label}: {value}\n"
         earlier = "## Generated base/head evidence\n"
-        with patch("scripts.validate_pr_body.pr_evidence_markdown_fields", side_effect=lambda fields: dict(fields)):
+        with patch("scripts.pr_evidence.pr_evidence_markdown_fields", side_effect=lambda fields: dict(fields)):
             expected = {label: value}
             self.assertEqual((), validate_generated_evidence(supplied, expected))
             self.assertEqual((), validate_generated_evidence(earlier, expected))
@@ -277,15 +227,63 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
         self.assertIn("No semantic support transition", metadata["non_harvest_reason"])
 
     def test_ci_entrypoint_imports_repository_package(self) -> None:
-        result = subprocess.run(
-            [sys.executable, "scripts/validate_pr_body.py", "--help"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
+        commands = (
+            ("scripts/validate_pr_body.py", "--help"),
+            ("scripts/certification_receipt.py", "can-reuse-pr", "--help"),
         )
+        for argv in commands:
+            with self.subTest(argv=argv):
+                result = subprocess.run(
+                    [sys.executable, "-E", "-S", *argv],
+                    cwd=ROOT, capture_output=True, text=True, check=False,
+                )
 
-        self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_metadata_validation_reads_a_shallowly_fetched_base(self) -> None:
+        with TemporaryDirectory() as raw:
+            origin = Path(raw) / "origin"
+            checkout = Path(raw) / "checkout"
+            origin.mkdir()
+
+            def git(cwd, *arguments):
+                return subprocess.check_output(["git", *arguments], cwd=cwd, text=True).strip()
+
+            git(origin, "init", "-q")
+            git(origin, "config", "user.name", "Metadata fixture")
+            git(origin, "config", "user.email", "metadata@example.invalid")
+            git(origin, "config", "commit.gpgsign", "false")
+            git(origin, "switch", "-c", "topic")
+            status = origin / "platform/readiness-source.json"
+            status.parent.mkdir()
+            status.write_text('{"status":"draft"}\n', encoding="utf-8")
+            git(origin, "add", ".")
+            git(origin, "commit", "-qm", "Base")
+            base = git(origin, "rev-parse", "HEAD")
+            status.write_text('{"status":"ready"}\n', encoding="utf-8")
+            git(origin, "commit", "-qam", "Update status")
+            head = git(origin, "rev-parse", "HEAD")
+
+            git(origin, "clone", "-q", "--no-tags", "--depth=1", origin.as_uri(), str(checkout))
+            git(checkout, "fetch", "-q", "--no-tags", "--depth=1", "origin", base)
+            self.assertEqual(head, git(checkout, "rev-parse", "HEAD"))
+            self.assertEqual(base, git(checkout, "rev-parse", "FETCH_HEAD"))
+
+            script = checkout / "scripts/validate_pr_body.py"
+            script.parent.mkdir()
+            script.write_bytes((ROOT / "scripts/validate_pr_body.py").read_bytes())
+            template = checkout / ".github/pull_request_template.md"
+            template.parent.mkdir()
+            template.write_text(TEMPLATE, encoding="utf-8")
+            event_path = checkout / "event.json"
+            event_path.write_text(json.dumps({"pull_request": {
+                "body": valid_body(), "base": {"sha": base}, "head": {"sha": head},
+            }}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-E", "-S", str(script), "--event", str(event_path)],
+                cwd=checkout, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def codes(self, body: str) -> set[str]:
         return {failure.code for failure in validate_body(body, TEMPLATE)}
@@ -293,71 +291,62 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
     def test_complete_description_is_accepted(self) -> None:
         self.assertEqual(set(), self.codes(valid_body()))
 
-    def test_untouched_template_comment_is_rejected(self) -> None:
-        comment = TEMPLATE.split("<!--", 1)[1].split("-->", 1)[0]
+    def test_untouched_template_has_three_empty_required_sections(self) -> None:
+        errors = validate_body(TEMPLATE, TEMPLATE)
+        self.assertEqual(["empty-section", "empty-section", "empty-section"], [error.code for error in errors])
+
+    def test_missing_or_duplicate_template_headings_are_rejected(self) -> None:
+        for template in ("<!-- Hidden instructions -->", TEMPLATE + "\n## Summary\n"):
+            with self.subTest(template=template):
+                errors = validate_body(valid_body(), template)
+                self.assertEqual(["invalid-template"], [error.code for error in errors])
+
+    def test_hidden_template_help_can_be_left_in_a_filled_description(self) -> None:
         body = valid_body().replace(
-            "Validate pull-request descriptions",
-            "<!--" + comment + "-->\n\n"
-            "Validate pull-request descriptions",
+            "## Verification",
+            "## Verification\n\n<!-- Include checks you ran.\n## Rollout and rollback\n-->",
         )
-        self.assertIn("template-comment", self.codes(body))
+
+        self.assertEqual(set(), self.codes(body))
 
     def test_missing_and_empty_required_sections_are_rejected(self) -> None:
-        missing = valid_body().replace("# Summary", "# Overview", 1)
+        missing = valid_body().replace("## Summary", "## Overview", 1)
         self.assertIn("missing-section", self.codes(missing))
         empty = valid_body().replace(
-            "Validate pull-request descriptions before expensive certification jobs begin.",
+            "Updated the contributor guide to explain which review details to include.",
             "",
-            1,
         )
         self.assertIn("empty-section", self.codes(empty))
 
-    def test_structured_fields_cannot_be_left_blank(self) -> None:
-        body = valid_body().replace(
-            "- Shared owner: deterministic early CI validator", "- Shared owner:"
-        )
-        self.assertIn("blank-field", self.codes(body))
+    def test_bare_placeholder_is_rejected_but_a_reason_is_allowed(self) -> None:
+        details = "Updated the contributor guide to explain which review details to include."
+        for placeholder in ("N/A", "- TODO", "None.", "- [ ] Add docs"):
+            with self.subTest(placeholder=placeholder):
+                self.assertIn("empty-section", self.codes(valid_body().replace(details, placeholder)))
 
-    def test_every_evidence_row_requires_a_result_or_reasoned_not_applicable(self) -> None:
-        blank = valid_body().replace(
-            "| Architecture and ownership | N/A — this CI-policy change does not alter that behavioral surface. |",
-            "| Architecture and ownership | |",
-        )
-        self.assertIn("blank-evidence", self.codes(blank))
-        bare = valid_body().replace(
-            "| Headless browser and protocol | N/A — this CI-policy change does not alter that behavioral surface. |",
-            "| Headless browser and protocol | N/A |",
-        )
-        self.assertIn("bare-not-applicable", self.codes(bare))
+        reason = "The existing workflow guide already covers this internal refactor."
+        self.assertEqual(set(), self.codes(valid_body().replace(details, reason)))
 
-    def test_generated_claim_requires_canonical_write_finalizer(self) -> None:
-        claimed = valid_body().replace(
-            "- Source inputs changed: none",
-            "- Source inputs changed: platform/readiness-source.json",
-        ).replace(
-            "- Outputs changed: none",
-            "- Outputs changed: coverage/platform-readiness.json",
-        )
-        self.assertIn("missing-finalizer", self.codes(claimed))
-        finalized = claimed.replace(
-            "- Generators run: N/A — no generated source or output changed.",
-            "- Generators run: `.\\.venv\\Scripts\\python.exe scripts/finalize_generated.py --write`",
-        )
-        self.assertNotIn("missing-finalizer", self.codes(finalized))
+    def test_existing_descriptions_can_use_their_old_headings(self) -> None:
+        body = valid_body().replace("## Verification", "## Evidence").replace(
+            "Ran the focused PR description policy tests.",
+            "| Class | Result |\n| --- | --- |\n| PR policy | Focused metadata checks passed. |",
+        ).replace("## Documentation", "## Documentation and decisions")
 
-        generator_row = "- Generators run: N/A — no generated source or output changed."
-        for commands, complete in (
-            ("python scripts/finalize_generated.py --assemble", False),
-            ("python scripts/cloud_generated_artifacts.py install-bundle", False),
-            (
-                "python scripts/finalize_generated.py --assemble and "
-                "python scripts/cloud_generated_artifacts.py install-bundle",
-                True,
-            ),
-        ):
-            with self.subTest(commands=commands):
-                cloud = claimed.replace(generator_row, "- Generators run: " + commands)
-                self.assertEqual(not complete, "missing-finalizer" in self.codes(cloud))
+        self.assertEqual(set(), self.codes(body))
+
+    def test_duplicate_current_or_legacy_headings_are_rejected(self) -> None:
+        for heading in ("Verification", "Evidence"):
+            with self.subTest(heading=heading):
+                body = f"{valid_body()}\n## {heading}\n\nRechecked the changed metadata.\n"
+                self.assertIn("duplicate-section", self.codes(body))
+
+    def test_rollout_section_is_optional_and_can_record_a_migration(self) -> None:
+        body = valid_body()
+        rollout = "\n## Rollout and rollback\n\nRestore the prior snapshot if migration fails.\n"
+
+        self.assertEqual(set(), self.codes(body))
+        self.assertEqual(set(), self.codes(body + rollout))
 
     def test_pr_evidence_reconciles_cardprogram_and_architecture_deltas(self) -> None:
         catalog = json.loads(
@@ -441,8 +430,8 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
         self.assertTrue(baseline["separate_from_actual_pr_source_delta"])
 
         body = valid_body()
-        prefix, suffix = body.split("## Evidence", 1)
-        body = prefix + render_pr_evidence_markdown(impulse) + "## Evidence" + suffix
+        prefix, suffix = body.split("## Verification", 1)
+        body = prefix + render_pr_evidence_markdown(impulse) + "## Verification" + suffix
         self.assertEqual((), validate_generated_evidence(body, impulse))
         stale = body.replace(impulse["exact_head_sha"], "f" * 40, 1)
         self.assertEqual(
@@ -455,7 +444,7 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
 
     def test_broad_local_success_claim_requires_command_and_numeric_result(self) -> None:
         unsupported = valid_body().replace(
-            "canonical finalizer check remains in public CI.",
+            "Ran the focused PR description policy tests.",
             "The full local test suite passed.",
         )
         self.assertIn("unsupported-local-claim", self.codes(unsupported))
@@ -478,19 +467,6 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
             "https://github.com/MoellerJDev/quorune/actions/runs/31340000000.",
         )
         self.assertNotIn("unsupported-ci-claim", self.codes(supported))
-
-    def test_unchecked_safety_assertion_is_rejected(self) -> None:
-        body = valid_body().replace(
-            "- [x] Each mechanic has a reviewable", "- [ ] Each mechanic has a reviewable"
-        )
-        self.assertIn("unchecked-safety", self.codes(body))
-
-    def test_missing_safety_assertion_is_rejected(self) -> None:
-        body = valid_body().replace(
-            "- [x] Required checks were not weakened, bypassed, renamed, or made optional.\n",
-            "",
-        )
-        self.assertIn("missing-safety", self.codes(body))
 
     def test_new_volatile_status_provenance_is_rejected(self) -> None:
         before = {"milestones": []}

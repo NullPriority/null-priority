@@ -238,15 +238,12 @@ or pull request. Community-conduct reports follow the private process in the
 
 ## Open a pull request
 
-Use the pull-request template and make the description reviewable without
-requiring archaeology. Identify the change class, supported profile and source
-authority; ownership before and after; duplicate paths removed; runtime,
-direct-write, prohibited identity-dispatch, and Oracle-ID literal deltas;
-compiler and CardProgram effects;
-tests by class; generated artifacts; documentation or ADR changes; exact
-remaining limitations; privacy and rollback considerations; and rollback plan.
-Use `N/A` with a concrete reason for sections that do not apply, especially for
-documentation-only changes.
+Use the [pull-request template](.github/pull_request_template.md) to explain
+what changed and why, which checks you ran, and where you updated the
+documentation. Explain any verification gaps and why the existing docs are
+sufficient when they already cover the change. Mention regenerated outputs
+when relevant. For changes that affect saved games, data, permissions, or
+deployment, describe compatibility and rollback.
 
 Keep the branch coherent and wait for normal required exact-head checks. Resolve
 review comments in focused commits, then regenerate affected evidence at the

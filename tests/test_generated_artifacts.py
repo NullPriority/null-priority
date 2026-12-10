@@ -863,13 +863,13 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
                 runner=runner,
             )
 
-        self.assertEqual(2, result["passes"])
+        self.assertEqual(2, result.passes)
         self.assertEqual(["first", "second", "first", "second"], calls)
         self.assertEqual(
             ("first.txt", "second.txt"),
-            result["changed_by_pass"][0],
+            result.changed_by_pass[0],
         )
-        self.assertEqual((), result["changed_by_pass"][1])
+        self.assertEqual((), result.changed_by_pass[1])
 
     def test_finalizer_detects_probe_drift_before_writing_without_database(self):
         with TemporaryDirectory() as raw:
@@ -968,7 +968,7 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
                 runner=runner,
             )
 
-        self.assertEqual(2, result["passes"])
+        self.assertEqual(2, result.passes)
         self.assertIn("--write", commands[0])
         self.assertIn(str(database), commands[0])
         self.assertIn("--refresh-derived", commands[1])
@@ -1063,7 +1063,7 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
                 runner=runner,
             )
 
-        self.assertEqual(2, result["passes"])
+        self.assertEqual(2, result.passes)
         self.assertEqual(['pre-corpus-semantic-transition', "failed-owner", "failed-owner"], calls)
 
     def test_finalizer_resumes_disjoint_owners_and_checks_the_entire_manifest(self):
@@ -1090,14 +1090,17 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
                 self.subTest(flags=flags),
                 mock.patch.object(finalizer, "load_manifest", return_value=specs),
                 mock.patch.object(finalizer, "_database", return_value=None),
-                mock.patch.object(finalizer, "write_until_stable", return_value={"passes": 1}) as write,
+                mock.patch.object(
+                    finalizer, "write_until_stable",
+                    return_value=finalizer.StableWrite(1, ((),), ((),), None),
+                ) as write,
                 mock.patch.object(finalizer, "check_all", return_value=["unrelated"]) as check,
                 mock.patch.object(finalizer.sys, "argv", ["finalize_generated.py", "--write", *flags]),
                 mock.patch("builtins.print") as printed,
             ):
                 self.assertEqual(1, finalizer.main())
                 self.assertEqual(frozenset(selected), write.call_args.kwargs["initial_selected_ids"])
-                check.assert_called_once_with(specs)
+                check.assert_called_once_with(specs, compact_receipt=None)
                 receipt = json.loads(printed.call_args.args[0])
                 self.assertEqual(expected, receipt["resume_from"])
                 self.assertEqual(["unrelated"], receipt["failures"])
@@ -1151,13 +1154,7 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
         self.assertIn(".venv/bin/python", hook)
         self.assertIn(".venv/Scripts/python.exe", hook)
         self.assertIn("data/scryfall-current.sqlite3", hook)
-        self.assertIn('"$ROOT/scripts/test_shards.py" validate', hook)
-        encoding_check = '"$ROOT/scripts/quick_gate.py" --validate-text-io --base origin/main'
-        self.assertIn(encoding_check, hook)
-        self.assertLess(
-            hook.index(encoding_check),
-            hook.index('"$ROOT/scripts/test_shards.py" validate'),
-        )
+        source_check = '--phase pre-corpus --base origin/main'
         self.assertIn("QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON", hook)
         self.assertIn(
             '"$ROOT/scripts/quick_gate.py" \\\n        --phase pre-corpus --base origin/main',
@@ -1167,7 +1164,7 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
         checked_ref = '"$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH"'
         self.assertIn(source_ref_check, hook)
         self.assertIn(checked_ref + "\n", hook)
-        self.assertLess(hook.index(source_ref_check), hook.index(encoding_check))
+        self.assertLess(hook.index(source_ref_check), hook.index(source_check))
         self.assertIn("git diff --quiet --ignore-submodules --", hook)
         self.assertIn("git diff --cached --quiet --ignore-submodules --", hook)
         self.assertLess(
@@ -1175,15 +1172,15 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             hook.index('--phase pre-corpus --base origin/main'),
         )
         self.assertIn("--verify-receipt", hook)
-        self.assertLess(hook.index(encoding_check), hook.index("--verify-receipt"))
+        self.assertLess(hook.index(source_check), hook.index("--verify-receipt"))
         self.assertIn("--write --fail-on-change", hook)
         self.assertIn(
-            "existing generated-finalization receipt is current",
+            "generated-finalization receipt covers compact dependencies",
             hook,
         )
         self.assertLess(
-            hook.index("existing generated-finalization receipt is current"),
-            hook.index('run_finalizer --db "$ROOT/data/scryfall-current.sqlite3"'),
+            hook.index("if verify_generated_receipt; then"),
+            hook.index('--write --fail-on-change --db "$ROOT/data/scryfall-current.sqlite3"'),
         )
         self.assertLess(
             hook.index("--verify-receipt"),
@@ -1191,7 +1188,8 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
         )
         self.assertNotIn("python scripts/finalize_generated.py", hook)
 
-    def test_normal_receipt_push_cannot_bypass_pre_corpus_failure(self):
+    def _run_pre_push_fixture(self, *, pre_corpus=0, receipt=0, compact=0,
+                              checkpoint=False, pinned_database=None):
         shell=shutil.which('sh')
         if shell is None and (git:=shutil.which('git')) is not None:
             bundled=Path(git).resolve().parent.parent/'usr/bin/sh.exe'
@@ -1209,17 +1207,60 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
             update = f"HEAD {head} refs/heads/publisher {'0' * len(head)}\n"
             python=root/'.venv/bin/python';python.parent.mkdir(parents=True)
-            python.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> hook-calls.txt\ncase \"$*\" in *\"--phase pre-corpus\"*) exit 79;; esac\nexit 0\n",encoding='utf-8',newline='\n')
+            python.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> hook-calls.txt\n"
+                "case \"$*\" in\n"
+                f"  *\"--phase pre-corpus\"*) exit {pre_corpus} ;;\n"
+                f"  *\"--verify-receipt\"*) exit {receipt} ;;\n"
+                f"  *\"validate-ci-dependencies\"*) exit {compact} ;;\n"
+                "esac\n",
+                encoding="utf-8",
+                newline="\n",
+            )
             python.chmod(0o755)
             environment=dict(os.environ)
             environment.pop('QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON',None)
             environment.pop('MTG_CARD_DB',None)
+            if checkpoint:
+                environment["QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON"] = "fixture"
+            if pinned_database:
+                environment["MTG_CARD_DB"] = pinned_database
             result=subprocess.run([shell,(ROOT/'.githooks/pre-push').as_posix()],cwd=root,
                 input=update, env=environment, capture_output=True, text=True, encoding='utf-8')
-            self.assertEqual(79,result.returncode,result.stdout+result.stderr)
             calls=(root/'hook-calls.txt').read_text(encoding='utf-8').splitlines()
-            self.assertTrue(any('quick_gate.py' in call and '--phase pre-corpus' in call for call in calls))
-            self.assertFalse(any('finalize_generated.py' in call for call in calls))
+        return result, calls
+
+    def test_normal_receipt_push_cannot_bypass_pre_corpus_failure(self):
+        for checkpoint in (False, True):
+            with self.subTest(checkpoint=checkpoint):
+                result, calls = self._run_pre_push_fixture(pre_corpus=79, checkpoint=checkpoint)
+                self.assertEqual(79, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(1, sum(
+                    "quick_gate.py" in call and "--phase pre-corpus" in call for call in calls
+                ))
+                self.assertFalse(any("finalize_generated.py" in call for call in calls))
+                self.assertFalse(any("validate-ci-dependencies" in call for call in calls))
+
+    def test_pre_push_only_reuses_compact_closure_with_an_ordinary_exact_receipt(self):
+        cases = (
+            ("warm", {"pinned_database": "card snapshot.sqlite3"}, 0, False, False),
+            ("stale", {"receipt": 1}, 0, True, True),
+            ("unclosed", {"receipt": 1, "compact": 41}, 41, True, False),
+            ("checkpoint", {"checkpoint": True}, 0, True, False),
+            ("open-checkpoint", {"checkpoint": True, "compact": 41}, 41, True, False),
+        )
+        for label, options, exit_code, audit_compact, write_generated in cases:
+            with self.subTest(label=label):
+                result, calls = self._run_pre_push_fixture(**options)
+                self.assertEqual(exit_code, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(audit_compact, any("validate-ci-dependencies" in call for call in calls))
+                self.assertEqual(write_generated, any("--write --fail-on-change" in call for call in calls))
+                if options.get("checkpoint"):
+                    self.assertFalse(any("--verify-receipt" in call for call in calls))
+                if label == "warm":
+                    self.assertTrue(any("--verify-receipt --db card snapshot.sqlite3" in call for call in calls))
+                    self.assertTrue(any("--check-source-readiness" in call for call in calls))
 
     def test_finalizer_checks_the_architecture_policy_before_publication(self):
         self.assertIn(
