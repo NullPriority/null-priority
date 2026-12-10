@@ -379,9 +379,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               setReconnectAttempts(0);
             }
             streamView = next;
-            viewRef.current = next;
+            viewRef.current = { ...next, receivedAt: event.timeStamp };
             acceptedProjection = true;
-            setView({ ...next, receivedAt: event.timeStamp });
+            setView(viewRef.current);
             if (message.game) setLifecycle(message.game);
             setConnection("LIVE");
             if (refreshEvents) refreshLogHistory();

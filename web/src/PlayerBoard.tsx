@@ -316,14 +316,19 @@ export function PlayerBoard({
   }
   const nonlandLanes = (["creatures", "support", "planeswalkers"] as const).filter((group) => groupedLanes[group].capacity > 0);
   const combineLanes = nonlandLanes.length > 0 && (mine || sharedSpace.width > 0);
+  const hasLands = groups.lands.length > 0;
+  const inlineLands = combineLanes && hasLands && sharedSpace.width > 0 && sharedSpace.height < 132;
+  const columns: BattlefieldLane[] = inlineLands
+    ? mine ? [...nonlandLanes, "lands"] : ["lands", ...nonlandLanes]
+    : nonlandLanes;
   const preferHeight = (group: BattlefieldLane) => 190
     * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1);
-  const reserved = combineLanes && sharedSpace.width > 0 && !expandedGroup ? sharedBattlefieldPacking(nonlandLanes.map((group) => ({
-    id: group, label: nonlandLabels[group], preferredHeight: preferHeight(group),
+  const reserved = combineLanes && sharedSpace.width > 0 && !expandedGroup ? sharedBattlefieldPacking(columns.map((group) => ({
+    id: group, label: group === "lands" ? "Lands" : nonlandLabels[group], preferredHeight: preferHeight(group),
     count: groupedLanes[group].capacity,
     attachments: groups[group].filter((card) => attachments.byTarget.has(String(asRecord(card).id))).length,
-  })), sharedSpace.width, sharedSpace.height, groups.lands.length > 0) : undefined;
-  const laneColumns = nonlandLanes.map((group) => reserved
+  })), sharedSpace.width, sharedSpace.height, hasLands && !inlineLands) : undefined;
+  const laneColumns = columns.map((group) => reserved
     ? `${reserved.get(group)!.width}px`
     : `minmax(112px, ${groupedLanes[group].capacity * (battlefieldLaneScale?.[group] ?? 1)}fr)`).join(" ");
 
@@ -453,18 +458,18 @@ export function PlayerBoard({
         }}
       >
         {battlefield.length ? <div className="battlefield-lanes" data-lane-layout={combineLanes ? "combined" : undefined}
-          data-reserved-battlefield={reserved ? "true" : undefined}
+          data-reserved-battlefield={reserved ? "true" : undefined} data-inline-lands={inlineLands || undefined}
           style={combineLanes ? {
             "--combined-lane-columns": reserved ? laneColumns + " minmax(0, 1fr)" : laneColumns,
             ...(reserved ? { "--combined-lane-height": `${Math.max(...Array.from(reserved.values(), (lane) => lane.blockSize))}px` } : {}),
           } as CSSProperties : undefined}>
-          {!mine && !combineLanes && lands}
+          {!mine && lands}
           {combineLanes ? nonlandLanes.map((group) => lane(group, nonlandLabels[group])) : <>
             {lane("creatures", nonlandLabels.creatures)}
             {lane("planeswalkers", nonlandLabels.planeswalkers)}
             {lane("support", nonlandLabels.support)}
           </>}
-          {(mine || combineLanes) && lands}
+          {mine && lands}
         </div> : <em>{mine && dropEnabled ? "Drop a playable card here" : "Empty battlefield"}</em>}
       </div>
       <footer className="zone-summary">

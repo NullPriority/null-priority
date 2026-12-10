@@ -201,7 +201,10 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("run: python scripts/update_architecture_audit.py --check-source-readiness", plan)
         self.assertLess(plan.index("Require current generated source"), plan.index("Classify exact changed-file impact"))
         self.assertLess(plan.index("Require current generated source"), plan.index("Classify completed main regression state"))
-        self.assertIn("run: python scripts/finalize_generated.py --check", workflow)
+        self.assertIn(
+            "python scripts/finalize_generated.py --check --compact-artifact local/pr-compact-dependencies",
+            " ".join(workflow.split()),
+        )
         self.assertIn("Create exact-head certification receipt", workflow)
         self.assertIn("run: python scripts/verify_ci_needs.py", workflow)
         self.assertIn("python scripts/pr_evidence.py", plan)

@@ -41086,7 +41086,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 650615,
+      "logical_lines": 650622,
       "methods": {
         "dunder": 1587,
         "private": 1482,
@@ -41483,7 +41483,7 @@
           "file": "web/src/table-layout.css",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1323,
+          "logical_lines": 1324,
           "physical_lines": 1339
         },
         {
@@ -43160,6 +43160,13 @@
           "physical_lines": 533
         },
         {
+          "file": "web/src/PlayerBoard.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 481,
+          "physical_lines": 487
+        },
+        {
           "file": "quorune/rules/fixed_resolution_characteristic_shapes.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -43179,13 +43186,6 @@
           "language": "python",
           "logical_lines": 476,
           "physical_lines": 516
-        },
-        {
-          "file": "web/src/PlayerBoard.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 476,
-          "physical_lines": 482
         },
         {
           "file": "quorune/declaration_rule_effects.py",
@@ -45043,13 +45043,6 @@
           "physical_lines": 295
         },
         {
-          "file": "web/src/table-art-layout.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 265,
-          "physical_lines": 281
-        },
-        {
           "file": "quorune/mentor.py",
           "functions_and_methods": 13,
           "language": "python",
@@ -45083,6 +45076,13 @@
           "language": "python",
           "logical_lines": 262,
           "physical_lines": 299
+        },
+        {
+          "file": "web/src/table-art-layout.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 262,
+          "physical_lines": 278
         },
         {
           "file": "quorune/entry_counter_coordination.py",
@@ -45568,18 +45568,18 @@
           "physical_lines": 265
         },
         {
+          "file": "web/src/table-card-details.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 234,
+          "physical_lines": 248
+        },
+        {
           "file": "web/src/CombatAssignment.tsx",
           "functions_and_methods": null,
           "language": "web",
           "logical_lines": 233,
           "physical_lines": 240
-        },
-        {
-          "file": "web/src/table-card-details.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 233,
-          "physical_lines": 247
         },
         {
           "file": "quorune/ability_resolution_ordinal.py",
@@ -47535,6 +47535,13 @@
           "physical_lines": 194
         },
         {
+          "file": "web/src/BattlefieldCardPages.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 168,
+          "physical_lines": 178
+        },
+        {
           "file": "web/src/TableCommandPalette.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -47652,13 +47659,6 @@
           "language": "python",
           "logical_lines": 165,
           "physical_lines": 189
-        },
-        {
-          "file": "web/src/BattlefieldCardPages.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 165,
-          "physical_lines": 175
         },
         {
           "file": "quorune/compiler/granted_keyword_event_nodes.py",
@@ -70370,7 +70370,7 @@
           "physical_lines": 1618
         }
       ],
-      "physical_lines": 741723,
+      "physical_lines": 741729,
       "python_file_count": 3902,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -126479,7 +126479,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "57a369d812cff1fe685a24c8f825c5efb7384265562e337b51ef06fc32cd9e22",
+      "fingerprint": "f8e3f538e43c82091021495f940558ae7d3b8ff30a0363bfbc43eedf1f50c7e3",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

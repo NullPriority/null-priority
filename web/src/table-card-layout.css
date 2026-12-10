@@ -199,10 +199,10 @@
 }
 .card-choice-pages.from-library .card-choice-button {
   width: min(100%, max(7.35rem, calc(var(--picker-card-height) * 63 / 88 + .8rem)));
-  height: calc(var(--picker-card-height) + 3.55rem);
+  height: calc(var(--picker-card-height) + 4rem);
 }
 .card-choice-pages.from-library .card-choice-options {
-  height: max(calc(var(--picker-card-height) + 4rem), min(26dvh, 250px));
+  height: max(calc(var(--picker-card-height) + 4.45rem), min(26dvh, 250px));
 }
 .card-choice-pages .card-choice-button small,
 .card-inspector-panel .printing-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }

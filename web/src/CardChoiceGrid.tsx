@@ -220,9 +220,9 @@ export function CardChoiceGrid({
               </button>
             );
           }} /> : <p>{filtering ? "No eligible cards match this search." : "No eligible cards."}</p>}
-        {displayedPreview && <div className="card-choice-preview">
+        {displayedPreview && <section className="card-choice-preview" aria-label="Card preview">
           <CardInspector value={displayedPreview} view={view} imageSize="normal" />
-        </div>}
+        </section>}
       </div>
     </fieldset>
   );

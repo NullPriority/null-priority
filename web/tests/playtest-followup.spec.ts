@@ -601,7 +601,7 @@ test("@browser-rules Polluted Delta offers private hover and focus previews with
     expect(JSON.stringify(foreign)).not.toContain("Watery Grave");
     await expect(peer.getByTestId("contextual-decision")).toHaveCount(0);
 
-    const viewer = owner.getByRole("region", { name: "Card viewer", exact: true });
+    const viewer = selection.getByRole("region", { name: "Card preview", exact: true });
     await grave.hover();
     await expect(viewer.locator(".inspector-heading strong").filter({ hasText: /^Watery Grave$/ }).first()).toBeVisible();
     await island.focus();
@@ -645,8 +645,10 @@ test("@browser-rules Polluted Delta offers private hover and focus previews with
     expect(finished.decision?.kind).not.toBe("search.fetch");
     expect(JSON.stringify(finished.state.players)).not.toContain("Watery Grave");
     await owner.setViewportSize({ width: 1460, height: 900 });
-    await expect(viewer).toBeVisible();
-    await expect(viewer).not.toContainText("Watery Grave");
+    await expect(viewer).toHaveCount(0);
+    const tableViewer = owner.getByRole("region", { name: "Card viewer", exact: true });
+    await expect(tableViewer).toBeVisible();
+    await expect(tableViewer).not.toContainText("Watery Grave");
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

@@ -10,6 +10,7 @@ const MIN_CARD_HEIGHT = 58;
 const CARD_GAP = 4;
 const SECTION_GAP = 12;
 const LANE_HEADING_HEIGHT = 18;
+const MIN_LANDS_TRACK_HEIGHT = 52;
 
 type Footprint = { tapped: boolean; attached: boolean };
 type Packing = { height: number; rail: number; starts: number[]; count: number };
@@ -17,7 +18,9 @@ type SharedLane = { id: string; label: string; count: number; attachments: numbe
 export type SharedLanePacking = { height: number; rail: number; width: number; rows: number[]; blockSize: number };
 
 export function sharedBattlefieldPacking(lanes: SharedLane[], width: number, height: number, hasLands: boolean) {
-  const laneHeight = Math.floor(hasLands ? (height - CARD_GAP) * 1.65 / 2.65 : height) - LANE_HEADING_HEIGHT;
+  const usableHeight = height - CARD_GAP;
+  const landHeight = Math.max(usableHeight / 2.65, Math.min(MIN_LANDS_TRACK_HEIGHT, height / 2));
+  const laneHeight = Math.floor(hasLands ? usableHeight - landHeight : height) - LANE_HEADING_HEIGHT;
   const preferred = Math.max(...lanes.map((lane) => lane.preferredHeight));
   const attachmentWidth = 42;
 
