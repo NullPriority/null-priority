@@ -1190,17 +1190,21 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("scripts/main_health.py", pr)
         self.assertNotIn("certification_receipt.py can-reuse-pr", pr)
         self.assertIn("types: [edited]", metadata)
+        self.assertIn("ref: ${{ github.event.pull_request.head.sha }}", metadata)
+        self.assertIn("fetch-depth: 1", metadata)
+        self.assertIn('git fetch --no-tags --depth=1 origin "$PR_BASE_SHA"', metadata)
         self.assertIn("certification_receipt.py can-reuse-pr", metadata)
         self.assertIn('--event-action "edited"', metadata)
         self.assertIn('--wait-seconds "0"', metadata)
         self.assertNotIn("PR / Certification", metadata)
         self.assertNotIn("ci_plan.py", metadata)
         self.assertNotIn("test_shards.py", metadata)
-        for workflow in (pr, metadata):
-            self.assertLess(
-                workflow.index("python -m pip install -e . -r requirements-dev.txt"),
-                workflow.index("python scripts/validate_pr_body.py"),
-            )
+        self.assertIn("python scripts/validate_pr_body.py", metadata)
+        self.assertNotIn("pip install", metadata)
+        self.assertLess(
+            pr.index("python -m pip install -e . -r requirements-dev.txt"),
+            pr.index("python scripts/validate_pr_body.py"),
+        )
         self.assertLess(
             pr.index("python scripts/validate_pr_body.py"),
             pr.index("python scripts/ci_plan.py"),
@@ -1239,12 +1243,21 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("scripts/build_test_database.py build-ci", generated)
         self.assertIn("scripts/build_test_database.py validate-ci", generated)
         self.assertIn("scripts/finalize_generated.py --check", generated)
+        self.assertIn("--compact-artifact local/pr-compact-dependencies", generated)
+        self.assertIn("scripts/validate_repository.py --source-contracts", generated)
+        self.assertLess(
+            generated.index("scripts/finalize_generated.py --check"),
+            generated.index("scripts/validate_repository.py --source-contracts"),
+        )
         self.assertNotIn(
             "scripts/update_reusable_piece_matrix.py --check", generated
         )
         self.assertIn("python -m pip install -e .", package)
         self.assertIn("needs.plan.outputs.package_full", package)
-        self.assertIn("validate-ci-dependencies", windows_compat)
+        self.assertIn(
+            "validate-ci-dependencies --verify-artifact local/pr-compact-dependencies",
+            windows_compat,
+        )
         self.assertIn("python scripts/test_shards.py run windows-compat", windows_compat)
         self.assertIn("--platform windows", windows_compat)
         self.assertNotIn("matrix:", windows_compat)
@@ -1327,9 +1340,18 @@ runpy.run_path(path, run_name='__main__')
         nightly = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
         plan = workflow.split("\n  plan:\n", 1)[1].split("\n  python:\n", 1)[0]
         windows = workflow.split("\n  windows_compatibility:\n", 1)[1].split("\n  windows_package:\n", 1)[0]
-        self.assertNotIn("compact_dependency_artifact_id", plan)
+        generated = workflow.split("\n  generated:\n", 1)[1].split("\n  package:\n", 1)[0]
+        self.assertIn("--emit-artifact local/pr-compact-dependencies", plan)
+        self.assertIn("${{ steps.compact_artifact.outputs.artifact-id }}", plan)
         self.assertNotIn("\n  windows_full:", workflow)
-        self.assertLess(windows.index("validate-ci-dependencies"), windows.index("build-ci"))
+        for consumer in (windows, generated):
+            self.assertIn("needs: plan", consumer)
+            self.assertIn(
+                "artifact-ids: ${{ needs.plan.outputs.compact_dependency_artifact_id }}",
+                consumer,
+            )
+        self.assertLess(windows.index("--verify-artifact"), windows.index("build-ci"))
+        self.assertLess(generated.index("artifact-ids:"), generated.index("--compact-artifact"))
         self.assertIn("scripts/test_shards.py run windows-compat", windows)
         self.assertIn("17 7 * * *", nightly)
         actual = {row["shard"] for row in nightly_python_matrix()["include"] if row["platform"] == "windows"}

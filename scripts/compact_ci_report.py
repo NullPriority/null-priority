@@ -482,6 +482,15 @@ def verify_dependency_artifact(
     )
 
 
+def verified_dependency_artifact_receipt(
+    *, artifact_dir: Path, root: Path,
+) -> OwnerArtifactReceipt:
+    """Return the exact receipt that the consumer just verified."""
+    current = _dependency_report_receipt(root)
+    _verify_dependency_artifact(artifact_dir=artifact_dir, root=root, current=current)
+    return current
+
+
 def _verify_dependency_artifact(
     *, artifact_dir: Path, root: Path, current: OwnerArtifactReceipt,
 ) -> dict[str, object]:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -39,12 +40,28 @@ class GeneratedFinalizationError(RuntimeError):
 
 
 CommandRunner = Callable[[str, Sequence[str]], int]
+_COMPACT_OWNER = "compact-ci-card-dependencies"
 POST_CHECKS = (
     ("architecture-policy", ("scripts/validate_architecture.py", "--check")),
     ("documentation-policy", ("scripts/validate_documentation.py", "--check")),
     ("diff-hygiene", ("git", "diff", "--check")),
     ("staged-diff-hygiene", ("git", "diff", "--cached", "--check")),
 )
+
+
+@dataclass(frozen=True, slots=True)
+class StableWrite:
+    passes: int
+    changed_by_pass: tuple[tuple[str, ...], ...]
+    executed_by_pass: tuple[tuple[str, ...], ...]
+    compact_receipt: OwnerArtifactReceipt | None
+
+    def summary(self) -> dict[str, object]:
+        return {
+            "passes": self.passes,
+            "changed_by_pass": self.changed_by_pass,
+            "executed_by_pass": self.executed_by_pass,
+        }
 
 
 def _display(command: Sequence[str]) -> str:
@@ -113,7 +130,7 @@ def _write_pass(
                 raise GeneratedFinalizationError(f'pre-corpus semantic-transition policy failed ({code})')
             checked_transition = True
         compact_writer = (
-            spec.id == "compact-ci-card-dependencies"
+            spec.id == _COMPACT_OWNER
             and spec.reuse_policy == "safe"
             and tuple(command[1:]) == ("scripts/update_compact_ci_dependencies.py", "--write")
         )
@@ -203,7 +220,7 @@ def write_until_stable(
     initial_selected_ids: frozenset[str] | None = None,
     root: Path = ROOT,
     runner: CommandRunner = _run_command,
-) -> dict[str, object]:
+) -> StableWrite:
     if max_passes < 1:
         raise ValueError("max_passes must be positive")
     if database is None:
@@ -249,11 +266,12 @@ def write_until_stable(
             flush=True,
         )
         if not changed:
-            return {
-                "passes": pass_number,
-                "changed_by_pass": tuple(changed_by_pass),
-                "executed_by_pass": tuple(executed_by_pass),
-            }
+            return StableWrite(
+                passes=pass_number,
+                changed_by_pass=tuple(changed_by_pass),
+                executed_by_pass=tuple(executed_by_pass),
+                compact_receipt=compact_receipt,
+            )
         before = after
         selected_ids = stabilization_ids(specs, changed)
     raise GeneratedFinalizationError(
@@ -266,10 +284,21 @@ def check_all(
     specs: Sequence[GeneratorSpec],
     *,
     runner: CommandRunner = _run_command,
+    root: Path = ROOT,
+    compact_receipt: OwnerArtifactReceipt | None = None,
 ) -> tuple[dict[str, object], ...]:
     failures: list[dict[str, object]] = []
     for spec in topological_order(specs):
         command = check_command(spec)
+        if (
+            spec.id == _COMPACT_OWNER
+            and spec.reuse_policy == "safe"
+            and tuple(command[1:]) == ("scripts/update_compact_ci_dependencies.py", "--check")
+            and compact_receipt is not None
+            and _current_compact_write_receipt(root) == compact_receipt
+        ):
+            print(f"[{spec.id}] freshness verified against the exact dependency receipt", flush=True)
+            continue
         returncode = runner(spec.id, command)
         if returncode:
             failures.append(
@@ -406,6 +435,10 @@ def main() -> int:
     )
     mode.add_argument("--verify-receipt", action="store_true")
     parser.add_argument("--db")
+    parser.add_argument(
+        "--compact-artifact", type=Path,
+        help="With --check, verify an exact compact dependency artifact instead of rescanning.",
+    )
     parser.add_argument("--include-manual", action="store_true")
     parser.add_argument("--max-passes", type=int, default=3)
     parser.add_argument(
@@ -429,6 +462,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.resume_from and not args.write:
         parser.error("--resume-from requires --write")
+    if args.compact_artifact and not args.check:
+        parser.error("--compact-artifact requires --check")
     database = _database(args.db)
     if args.write:
         mode_name = "write"
@@ -480,14 +515,27 @@ def main() -> int:
             outputs = tuple(output for name in owners for output in by_id[name].outputs)
             selected_ids = stabilization_ids(specs, outputs)
             result["resume_from"] = owners[0] if len(owners) == 1 else owners
+        compact_receipt = None
+        if args.compact_artifact:
+            from scripts.compact_ci_report import verified_dependency_artifact_receipt
+            from scripts.generated_owner_cache import GeneratedOwnerCacheError
+
+            try:
+                compact_receipt = verified_dependency_artifact_receipt(
+                    artifact_dir=args.compact_artifact, root=ROOT,
+                )
+            except GeneratedOwnerCacheError as exc:
+                raise GeneratedFinalizationError(str(exc)) from exc
         if args.write:
-            result["write"] = write_until_stable(
+            write = write_until_stable(
                 specs,
                 database=database,
                 include_manual=args.include_manual,
                 max_passes=args.max_passes,
                 initial_selected_ids=selected_ids,
             )
+            result["write"] = write.summary()
+            compact_receipt = write.compact_receipt
         if args.assemble:
             from scripts.cloud_generated_artifacts import (
                 _owner_receipt_inventory,
@@ -497,7 +545,7 @@ def main() -> int:
             result["owner_receipts"] = inventory
             failures = check_assembled(specs)
         else:
-            failures = check_all(specs)
+            failures = check_all(specs, compact_receipt=compact_receipt)
         if failures:
             result["failures"] = failures
             print(json.dumps(result, indent=2, sort_keys=True))

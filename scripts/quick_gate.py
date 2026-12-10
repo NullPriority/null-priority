@@ -25,7 +25,7 @@ from scripts.change_impact import (
     changed_python_symbols,
     classify_changes,
 )
-from scripts.test_shards import load_manifest, suite_modules, validate_partition
+from scripts.test_shards import load_manifest, suite_modules
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -74,7 +74,6 @@ def build_plan(
         raise ValueError(f"unsupported quick-gate phase: {phase}")
     impact = classify_changes(paths, changed_symbols=changed_symbols)
     manifest = load_manifest()
-    validate_partition(manifest)
     modules = list(impact.test_modules)
     for suite in impact.test_suites:
         modules.extend(suite_modules(manifest, suite))
@@ -84,6 +83,12 @@ def build_plan(
     steps = [
         QuickStep("python-runtime", (python, "scripts/validate_python_runtime.py")),
         QuickStep("repository-artifacts", (python, "scripts/validate_repository.py", "--tracked-only")),
+        QuickStep(
+            "explicit-text-encoding",
+            (python, "scripts/quick_gate.py", "--validate-text-io", "--changed-files-stdin"),
+            input_text=json.dumps([path for path in paths if path.endswith(".py")]),
+        ),
+        QuickStep("test-shard-partition", (python, "scripts/test_shards.py", "validate")),
         QuickStep(
             "compile",
             (
@@ -119,8 +124,6 @@ def build_plan(
             ))
         steps.extend(
             (
-                QuickStep("explicit-text-encoding", (python, "scripts/quick_gate.py", "--validate-text-io", "--changed-files-stdin"),
-                    input_text=json.dumps([path for path in paths if path.endswith('.py')])),
                 QuickStep(
                     "mechanic-contract-source",
                     (python, "-c", "from scripts.update_card_unlock_frontier import _contracts; _contracts()"),
@@ -513,7 +516,6 @@ def build_plan(
             "scripts/update_rules_scheduler.py",
             "--check",
         ),
-        "test-shards": (python, "scripts/test_shards.py", "validate"),
         "work-selection-cohort-measurements": (
             python,
             "scripts/update_work_selection_cohort_measurements.py",

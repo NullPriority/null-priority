@@ -126479,7 +126479,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "78a95b0466d5c7aeefad47ad540400298dceb7e4210f5a90f856a23501d9ef16",
+      "fingerprint": "10804f5e32a54f1b4301f8172c1b4589032f17f250c21bbdc4c8d556d185563f",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -127338,14 +127338,14 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 24427,
-      "discovered_total": 27736,
+      "conventional_ast_cases": 24433,
+      "discovered_total": 27742,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 527,
         "fuzz_named": 1,
-        "privacy_or_projection_named": 255,
-        "replay_named": 1543,
+        "privacy_or_projection_named": 256,
+        "replay_named": 1544,
         "server_named": 180
       },
       "reconciles": true,
