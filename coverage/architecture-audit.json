@@ -126479,7 +126479,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "10804f5e32a54f1b4301f8172c1b4589032f17f250c21bbdc4c8d556d185563f",
+      "fingerprint": "efe78c4bbc4c949676ffa5cae867b7662a976ceb874567e384bc7863b7a5a614",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
