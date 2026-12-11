@@ -435,9 +435,24 @@ def selected_counter_runtime_dependencies(program):
         if {"nonland permanent", "creature"}.intersection({printed, selected[0]["t"]}) and printed != selected[0]["t"]:
             qualification = "nonland" if "nonland permanent" in (printed, selected[0]["t"]) else "creature"
             raise ValueError(f"Selected counter payment must preserve its printed {qualification} qualification")
+    if selected[0]["k"] == DISTRIBUTED_PLUS_COUNTER_COST_KIND:
+        _validate_distributed_counter_payer(schema, selected[0]["t"])
     if selected[0]["k"] == SELECTED_MINUS_COUNTER_COST_KIND:
         _validate_hybrid_counter_price(program, schema)
     return (SELECTED_COUNTER_COST_CAPABILITIES[selected[0]["k"]],)
+
+
+def _validate_distributed_counter_payer(schema, card_type):
+    from _quorune_rules_native import ActivationPriceCompiler
+
+    text = schema.get("text")
+    clauses = text.split(",") if type(text) is str else ()
+    printed = tuple(
+        payer for clause in clauses
+        if (payer := ActivationPriceCompiler.distributed_plus_counter_payer(" ".join(clause.strip(" .").split())))
+    )
+    if printed != (card_type,):
+        raise ValueError("Distributed counter payment must preserve the printed permanent type")
 
 
 def _validate_hybrid_counter_price(program, schema):

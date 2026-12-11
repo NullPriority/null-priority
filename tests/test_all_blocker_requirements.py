@@ -52,9 +52,12 @@ class AllBlockerRequirementModelTests(unittest.TestCase):
         rule=replace(old,effect_id='new',restriction=TemporaryAllBlockerSpec().to_requirement())
         value=rule.to_dict();self.assertEqual(3,value['schema_version']);self.assertNotIn('restriction',value)
         self.assertEqual(rule,ResolutionDeclarationRuleEffect.from_dict(value))
+        single = DeclarationRequirementTemplate('intrinsic-must-be-blocked-if-able-v1','block','must_be_blocked')
+        single_rule = replace(rule, restriction=single)
+        self.assertEqual(single_rule, ResolutionDeclarationRuleEffect.from_dict(single_rule.to_dict()))
         for changes in ({'schema_version':True},{'schema_version':2},{'locked_objects':[]},
                 {'restriction':old.restriction.to_dict()},{'live_query':None},
-                {'requirement':DeclarationRequirementTemplate('intrinsic-must-be-blocked-if-able-v1','block','must_be_blocked').to_dict()}):
+                {'requirement':{**single.to_dict(), 'declaration':'attack'}}):
             with self.subTest(changes=changes),self.assertRaises(ContinuousEffectError):
                 ResolutionDeclarationRuleEffect.from_dict({**value,**changes})
         for candidate in ({'schema_version':True,'kind':'all_able_blockers'},

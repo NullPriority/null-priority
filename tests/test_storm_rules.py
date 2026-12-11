@@ -209,6 +209,7 @@ class StormCompilerTests(unittest.TestCase):
                 "Haze of Rage",
                 "Hindering Touch",
                 "Hunting Pack",
+                "Mind's Desire",
                 "Radstorm",
                 "Reaping the Graves",
                 "Scattershot",

@@ -177,8 +177,9 @@ class SourceCharacteristicTapNativeTests(InheritedNativeFixture,unittest.TestCas
     def test_fresh_omitted_source_pronoun_binding_is_killed_by_original_normal_admission(self):
         import quorune.compiler.fixed_effect_clause_sequences as owner
         original = owner._two_sentence_clauses;observed = []
-        def omitted(text):
-            result = original(text);raw = owner._period_sentence_clauses(text)
+        def omitted(text, *, source_name=None):
+            result = original(text, source_name=source_name)
+            raw = owner._period_sentence_clauses(text)
             if raw is not None and raw[1].casefold()=='tap it.' and result!=raw:
                 observed.append(True);return raw
             return result

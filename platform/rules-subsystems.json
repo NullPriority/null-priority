@@ -11022,8 +11022,8 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1254-edhrec-commander-cards",
-      "compiler_version": "oracle-ir-v1254",
+      "transition_id": "oracle-ir-v1255-edhrec-commander-cards",
+      "compiler_version": "oracle-ir-v1255",
       "bundle_id": "bundle:edhrec-commander-20261210",
       "candidate_ids": [
         "bundle:edhrec-commander-20261210"

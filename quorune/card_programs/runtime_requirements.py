@@ -55,6 +55,7 @@ from ..rules.city_blessing_shapes import city_activation_runtime_dependencies
 from ..rules.graveyard_cast_costs import paid_graveyard_runtime_dependencies
 
 
+from .descriptor_requirements import typed_result_amount_runtime_dependencies as typed_result_amount_runtime_dependencies
 from .typed_amount_requirements import _typed_amount_value_runtime_requirements
 from .event_subscription_requirements import _normalized_event_condition_requirements
 from .zone_result_runtime_requirements import (

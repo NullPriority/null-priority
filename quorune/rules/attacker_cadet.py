@@ -40,9 +40,15 @@ def activation_template(text):
     return ACTIVATION_TEMPLATE,activation_effects(),None,(ACTIVATION_MECHANIC,'cr-111-tokens','cr-611-continuous-effects')
 
 
+def matches_cadet_haste_effects(effects):
+    return (len(effects) == 2 and effects[0].get("op") == "create_token"
+            and effects[0].get("name") == "Cadet"
+            and tuple(map(FrozenMap, effects)) == tuple(map(FrozenMap, activation_effects())))
+
+
 def activation_node_capabilities(effects,target_schema,mechanics):
-    if (target_schema is not None or ACTIVATION_MECHANIC not in mechanics
-            or tuple(FrozenMap(e) for e in effects)!=tuple(FrozenMap(e) for e in activation_effects())):return ()
+    if target_schema is not None or ACTIVATION_MECHANIC not in mechanics or not matches_cadet_haste_effects(effects):
+        return ()
     return ACTIVATION_DEPENDENCIES
 
 

@@ -27,8 +27,8 @@ def effect():
 
 
 def runtime_dependencies(program):
-    if (CAPABILITY not in program.capability_dependencies
-            and program.provenance.get("template_id") != TEMPLATE
+    if (CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and getattr(program, "provenance", {}).get("template_id") != TEMPLATE
             and FrozenMap(program.event_condition or {}) != FrozenMap(condition())):
         return ()
     if (len(program.effects) != 1 or type(program.effects[0].get("count")) is not int

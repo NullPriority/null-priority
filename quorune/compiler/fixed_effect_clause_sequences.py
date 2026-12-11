@@ -250,6 +250,7 @@ def fixed_effect_clause_sequence_template(
 ) -> FixedEffectClauseSequenceTemplate | None:
     """Lower two complete clauses already owned independently, in order."""
 
+    from ..rules.attacker_cadet import matches_cadet_haste_effects
     from .fixed_damage_life_sequences import fixed_damage_life_clauses
 
     shared = _DAMAGE_ATTACK_REQUIREMENT.fullmatch(" ".join(text.strip().split()))
@@ -272,6 +273,8 @@ def fixed_effect_clause_sequence_template(
         or FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC in mechanics
         for template_id, effects, _target_schema, mechanics in compiled
     ):
+        return None
+    if matches_cadet_haste_effects(tuple(effects[0] for _, effects, _, _ in compiled)):
         return None
     if (damage_life is not None
             and compiled[0][1][0].get('op') not in {'damage', 'damage_fixed_set', 'damage_each_opponent'}):

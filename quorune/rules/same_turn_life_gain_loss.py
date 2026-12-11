@@ -90,13 +90,14 @@ def life_gain_loss_context(state, trigger, context):
 
 
 def collect_life_gain_loss(host, event, pending):
-    if not host.state.delayed_triggers:
+    triggers = getattr(host.state, "delayed_triggers", ())
+    if not triggers:
         return
 
     from ..trigger_processing import TriggerProcessingOwner
 
     context = event.semantic_context()
     owner = TriggerProcessingOwner(host)
-    for trigger in host.state.delayed_triggers:
+    for trigger in triggers:
         if FIELD in trigger.condition and owner.trigger_matches(trigger, EVENT, context):
             pending.append(owner.materialize_delayed_trigger(trigger, event_context=context))

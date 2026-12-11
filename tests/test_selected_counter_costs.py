@@ -685,7 +685,9 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         self.assertIn(DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY, result.capability_dependencies)
         typed = CostChoice(DISTRIBUTED_PLUS_COUNTER_COST_KIND, card_type="creature")
         self.assertEqual(typed, CostChoice.from_dict(typed.to_dict()))
-        for mutated in ({"count": 2}, {"card_type": "artifact"}, {"counter_amount": 3}):
+        artifact = CostChoice(DISTRIBUTED_PLUS_COUNTER_COST_KIND, card_type="artifact")
+        self.assertEqual(artifact, CostChoice.from_dict(artifact.to_dict()))
+        for mutated in ({"count": 2}, {"card_type": "enchantment"}, {"counter_amount": 3}):
             with self.subTest(mutated=mutated), self.assertRaises(ValueError):
                 CostChoice.from_dict({**typed.to_dict(), **mutated})
         for text in (
@@ -707,6 +709,10 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         broken = replace(program, cost_schema={**program.cost_schema, "choices": []})
         with self.assertRaises(ValueError):
             selected_counter_runtime_dependencies(broken)
+        choice, = program.cost_schema["choices"]
+        wrong_payer = replace(program, cost_schema={**program.cost_schema, "choices": [{**choice, "t": "artifact"}]})
+        with self.assertRaisesRegex(ValueError, "printed permanent type"):
+            selected_counter_runtime_dependencies(wrong_payer)
         raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
         for dependency in (DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY, SELECTED_COUNTER_COST_CAPABILITY):
             with self.subTest(dependency=dependency):

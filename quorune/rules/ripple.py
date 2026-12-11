@@ -70,7 +70,8 @@ def ripple_payload_dependencies(effect):
 
 
 def ripple_program_dependencies(program):
-    if any(uses_energy_library_look(effect) for effect in program.effects) or ENERGY_LOOK_DEPENDENCIES[0] in program.capability_dependencies:
+    if (any(uses_energy_library_look(effect) for effect in program.effects)
+            or ENERGY_LOOK_DEPENDENCIES[0] in getattr(program, "capability_dependencies", ())):
         return energy_library_look_program_dependencies(program)
     if any(uses_attacking_power_library_look(effect) for effect in program.effects):
         return attacking_power_look_program_dependencies(program)

@@ -21198,7 +21198,7 @@
       "highest_fan_out": [
         {
           "fan_in": 5,
-          "fan_out": 365,
+          "fan_out": 366,
           "module": "quorune.card_programs.runtime_requirements"
         },
         {
@@ -21227,7 +21227,7 @@
           "module": "quorune.semantic_runtime.executor"
         },
         {
-          "fan_in": 3,
+          "fan_in": 4,
           "fan_out": 173,
           "module": "quorune.card_programs.descriptor_requirements"
         },
@@ -21272,7 +21272,7 @@
           "module": "quorune.compiler.effect_template_composition"
         }
       ],
-      "internal_edges": 31890,
+      "internal_edges": 31892,
       "modules": [
         {
           "fan_in": 16,
@@ -21800,7 +21800,7 @@
           "module": "quorune.card_programs.current_view_equivalence"
         },
         {
-          "fan_in": 3,
+          "fan_in": 4,
           "fan_out": 173,
           "module": "quorune.card_programs.descriptor_requirements"
         },
@@ -21876,7 +21876,7 @@
         },
         {
           "fan_in": 5,
-          "fan_out": 365,
+          "fan_out": 366,
           "module": "quorune.card_programs.runtime_requirements"
         },
         {
@@ -24016,7 +24016,7 @@
         },
         {
           "fan_in": 17,
-          "fan_out": 9,
+          "fan_out": 10,
           "module": "quorune.compiler.fixed_effect_clause_sequences"
         },
         {
@@ -30910,7 +30910,7 @@
           "module": "quorune.rules.attacked_player_life"
         },
         {
-          "fan_in": 7,
+          "fan_in": 8,
           "fan_out": 8,
           "module": "quorune.rules.attacker_cadet"
         },
@@ -41158,7 +41158,7 @@
       "covered_high_risk_pairs": 622,
       "covered_piece_pairs": 1956,
       "source": "coverage/reusable-piece-interactions.json.gz",
-      "source_fingerprint": "5e1148618199860943d42ec3e849df4eb7e433c05a73a8835a0f19b0b97f49eb",
+      "source_fingerprint": "07a9b2cb4598329aba20bb9fd14a2e9945cb7f14923d052883b29eb37ad5b9e7",
       "uncovered_high_risk_pairs": 458
     },
     "migration_queue": [],
@@ -41547,7 +41547,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 665478,
+      "logical_lines": 665501,
       "methods": {
         "dunder": 1589,
         "private": 1486,
@@ -41825,8 +41825,8 @@
           "file": "quorune/card_programs/runtime_requirements.py",
           "functions_and_methods": 27,
           "language": "python",
-          "logical_lines": 1423,
-          "physical_lines": 1541
+          "logical_lines": 1424,
+          "physical_lines": 1542
         },
         {
           "file": "quorune/compiler/fixed_counter_trigger_nodes.py",
@@ -43733,6 +43733,13 @@
           "physical_lines": 539
         },
         {
+          "file": "quorune/rules/selected_counter_costs.py",
+          "functions_and_methods": 31,
+          "language": "python",
+          "logical_lines": 464,
+          "physical_lines": 545
+        },
+        {
           "file": "quorune/trigger_participation.py",
           "functions_and_methods": 20,
           "language": "python",
@@ -43794,13 +43801,6 @@
           "language": "python",
           "logical_lines": 452,
           "physical_lines": 532
-        },
-        {
-          "file": "quorune/rules/selected_counter_costs.py",
-          "functions_and_methods": 30,
-          "language": "python",
-          "logical_lines": 452,
-          "physical_lines": 530
         },
         {
           "file": "quorune/compiler/public_state_fact_queries.py",
@@ -45294,6 +45294,13 @@
           "physical_lines": 310
         },
         {
+          "file": "quorune/compiler/fixed_effect_clause_sequences.py",
+          "functions_and_methods": 13,
+          "language": "python",
+          "logical_lines": 281,
+          "physical_lines": 325
+        },
+        {
           "file": "quorune/public_library_piles_model.py",
           "functions_and_methods": 25,
           "language": "python",
@@ -45334,13 +45341,6 @@
           "language": "web",
           "logical_lines": 280,
           "physical_lines": 294
-        },
-        {
-          "file": "quorune/compiler/fixed_effect_clause_sequences.py",
-          "functions_and_methods": 13,
-          "language": "python",
-          "logical_lines": 278,
-          "physical_lines": 322
         },
         {
           "file": "quorune/kicker.py",
@@ -51748,6 +51748,13 @@
           "physical_lines": 125
         },
         {
+          "file": "quorune/rules/casting/spell_mana_payments.py",
+          "functions_and_methods": 10,
+          "language": "python",
+          "logical_lines": 113,
+          "physical_lines": 146
+        },
+        {
           "file": "quorune/rules/evidence_storage.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -51858,13 +51865,6 @@
           "language": "python",
           "logical_lines": 112,
           "physical_lines": 143
-        },
-        {
-          "file": "quorune/rules/casting/spell_mana_payments.py",
-          "functions_and_methods": 10,
-          "language": "python",
-          "logical_lines": 112,
-          "physical_lines": 145
         },
         {
           "file": "quorune/rules/main_phase_creature_cohort.py",
@@ -55647,6 +55647,13 @@
           "physical_lines": 94
         },
         {
+          "file": "quorune/rules/ripple.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 82,
+          "physical_lines": 101
+        },
+        {
           "file": "quorune/rules/station_capability_shapes.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -55820,13 +55827,6 @@
           "language": "python",
           "logical_lines": 81,
           "physical_lines": 98
-        },
-        {
-          "file": "quorune/rules/ripple.py",
-          "functions_and_methods": 9,
-          "language": "python",
-          "logical_lines": 81,
-          "physical_lines": 100
         },
         {
           "file": "quorune/rules/rolled_graveyard_reanimation.py",
@@ -56655,6 +56655,13 @@
           "physical_lines": 100
         },
         {
+          "file": "quorune/rules/same_turn_life_gain_loss.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 76,
+          "physical_lines": 103
+        },
+        {
           "file": "quorune/rules/shared_type_library_play_model.py",
           "functions_and_methods": 5,
           "language": "python",
@@ -56758,13 +56765,6 @@
           "language": "python",
           "logical_lines": 75,
           "physical_lines": 93
-        },
-        {
-          "file": "quorune/rules/same_turn_life_gain_loss.py",
-          "functions_and_methods": 9,
-          "language": "python",
-          "logical_lines": 75,
-          "physical_lines": 102
         },
         {
           "file": "quorune/rules/surveil_nonland_return.py",
@@ -57178,6 +57178,13 @@
           "language": "python",
           "logical_lines": 72,
           "physical_lines": 93
+        },
+        {
+          "file": "quorune/rules/attacker_cadet.py",
+          "functions_and_methods": 8,
+          "language": "python",
+          "logical_lines": 72,
+          "physical_lines": 89
         },
         {
           "file": "quorune/rules/banding.py",
@@ -57969,13 +57976,6 @@
           "language": "python",
           "logical_lines": 68,
           "physical_lines": 88
-        },
-        {
-          "file": "quorune/rules/attacker_cadet.py",
-          "functions_and_methods": 7,
-          "language": "python",
-          "logical_lines": 68,
-          "physical_lines": 83
         },
         {
           "file": "quorune/rules/creature_control_draw_wipe.py",
@@ -71384,7 +71384,7 @@
           "physical_lines": 1650
         }
       ],
-      "physical_lines": 759322,
+      "physical_lines": 759350,
       "python_file_count": 3975,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -71402,7 +71402,7 @@
           "web/src"
         ]
       },
-      "top_level_functions": 22191,
+      "top_level_functions": 22193,
       "web_file_count": 225
     },
     "runtime_oracle_text_access": {
@@ -88742,7 +88742,7 @@
         {
           "condition": "damage_life is not None and compiled[0][1][0].get('op') not in {'damage', 'damage_fixed_set', 'damage_each_opponent'}",
           "file": "quorune/compiler/fixed_effect_clause_sequences.py",
-          "line": 276,
+          "line": 279,
           "string_literals": [
             "damage",
             "damage_each_opponent",
@@ -127248,7 +127248,7 @@
     "compiler_module": "quorune/oracle_ir.py",
     "compiler_module_logical_lines": 1456,
     "compiler_module_physical_lines": 1527,
-    "compiler_version": "oracle-ir-v1254",
+    "compiler_version": "oracle-ir-v1255",
     "current_ir": "OracleCardIR lowered to canonical CardProgram V2 with a derived SemanticProgram compatibility index",
     "full_oracle": {
       "current_snapshot_complete": false,
@@ -128137,7 +128137,7 @@
         "contract_fingerprint": "c2236556b5e78c8bb3d8cadadc64138b6e677798b619cfb20ad49abbe70d670d",
         "exact_cards_with_template": 945,
         "exact_nodes": 1041,
-        "fingerprint": "e56733cffb5d90f14f5f6ec76b55f8dcc01d9ad76b89f5f20976063de3d7210e",
+        "fingerprint": "d2084a48f12fe0d8294de5404f3a87eb3490eca7d85f508cb45f6fc72ee72c05",
         "grammar_source_fingerprint": "5f8e0ac0c47d2b0cefafc786614cf070031211ea91daff6e873b67d6ba9e12f5",
         "identity_fingerprint": "9982c811b3423c156a295d83298cd5a67f4c0f74e185209680428791be1cb774",
         "present": true,
@@ -128149,7 +128149,7 @@
         "contract_fingerprint": "c2236556b5e78c8bb3d8cadadc64138b6e677798b619cfb20ad49abbe70d670d",
         "exact_cards_with_template": 960,
         "exact_nodes": 1067,
-        "fingerprint": "edf20c6ba8d3c42043dbcc2cbbaa8ce6c3a80bd927c13643092a71d9c3ff22fd",
+        "fingerprint": "837f21c395f55b95be08243ca0725fbe3e2ee617a15dc588f52e02af02b3e397",
         "grammar_source_fingerprint": "5f8e0ac0c47d2b0cefafc786614cf070031211ea91daff6e873b67d6ba9e12f5",
         "identity_fingerprint": "416c088878fc3a6cef518bbff2cc0ae63af454e86f914f333ec41d193ba593ae",
         "present": true,
@@ -128168,7 +128168,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "b2673aaf78351d85607153710a6d1ae2078a5dc52d04658b9f7801299c9950dd",
+      "fingerprint": "3be3bc13a3ffb1782f589b4ce2074f76b4a7c1aeb3c1e9a6d7e3b7df9626a491",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -128712,7 +128712,7 @@
       "generic-search-v1": 7,
       "generic-search-v2": 7,
       "interaction-kernel": 14,
-      "oracle-ir-v1254": 30,
+      "oracle-ir-v1255": 30,
       "replacement-choice-nested-events": 1,
       "reviewed-predefined-token-name-correction": 1,
       "v0.8-artifact-engine-family": 22,

@@ -232,7 +232,7 @@ import test_public_condition_self_replacements as controls
 FIXTURE=ROOT/'tests/fixtures/hand-library-redraw-cards.json'
 CANDIDATES=('Whirlpool Rider','Whirlpool Drake','Whirlpool Warrior','Winds of Change','Credit Voucher',
             "Teferi's Puzzle Box",'Arjun, the Shifting Flame','Valakut Awakening // Valakut Stoneforge')
-NEIGHBORS=('Molten Psyche','Diminishing Returns','Time Spiral')
+NEIGHBORS=('Diminishing Returns','Time Spiral')
 RETENTION=('Brainstorm','Riverwise Augur','Cultivate')
 
 
@@ -242,7 +242,7 @@ class HandLibraryRedrawRegistrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'originals.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
-                for name in (*CANDIDATES,*NEIGHBORS,*RETENTION):
+                for name in (*CANDIDATES,'Molten Psyche',*NEIGHBORS,*RETENTION):
                     with self.subTest(name=name):
                         card=db.lookup(name,fuzzy=False)
                         register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=registry,

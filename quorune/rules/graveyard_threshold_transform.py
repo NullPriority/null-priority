@@ -53,8 +53,8 @@ def node_dependencies(rows, target_schema, cost_schema):
 
 
 def program_dependencies(program):
-    if (CAPABILITY not in program.capability_dependencies
-            and not contains_nested_key((program.effects, program.handlers), FIELD)):
+    if (CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not contains_nested_key((program.effects, getattr(program, "handlers", ())), FIELD)):
         return ()
     required = node_dependencies(program.effects, program.target_schema, program.cost_schema)
     if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")

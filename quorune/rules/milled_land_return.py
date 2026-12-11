@@ -34,7 +34,7 @@ def node_dependencies(effects, schema):
 def runtime_dependencies(program):
     schema = program.target_schema
     marked = isinstance(schema, Mapping) and schema.get("predicate") == PREDICATE
-    if not marked and CAPABILITY not in program.capability_dependencies:
+    if not marked and CAPABILITY not in getattr(program, "capability_dependencies", ()):
         return ()
     required = node_dependencies(program.effects, schema)
     if not required or (program.event, program.active_zone) != ("activate", "battlefield") or program.event_condition is not None:
