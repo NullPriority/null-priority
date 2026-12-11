@@ -89,7 +89,21 @@
 .deck-rail-unavailable { display: grid; gap: .35rem; justify-items: start; font-size: .78rem; }
 .deck-workspace-pending h2 { margin-block: 0 .5rem; }
 
-.deck-workspace-artwork-link { padding: .4rem .45rem; color: var(--accent); font-size: .82rem; text-underline-offset: .18em; }
+.deck-workspace-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.deck-workspace-heading-actions:empty { display: none; }
+.deck-workspace-artwork-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: .5rem .8rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.deck-workspace-artwork-link:hover { background: var(--accent); color: var(--surface); }
 .deck-artwork-page { display: grid; gap: .72rem; min-width: 0; }
 .deck-artwork-page .deck-artwork { border: 0; background: transparent; padding: 0; }
 .deck-artwork-page .deck-artwork > h2 { margin: 0; }

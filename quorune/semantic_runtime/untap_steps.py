@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
+from ..characteristic_read_frames import characteristic_read_method
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..drawing.model import QueuedDraw
 from ..object_query import object_query_result
@@ -583,10 +584,17 @@ def collect_untap_step_participations(
     )
 
 
+@characteristic_read_method
 def current_untap_step_plan(
     host: UntapStepHost,
     active_player: str,
 ) -> UntapStepPlan:
+    participations = collect_untap_step_participations(host)
+    types = next((row.scope.permanent_types for row in getattr(host.state, "next_player_untap_restrictions", ())
+                  if row.player == active_player), frozenset())
+    if not participations and not types:
+        return plan_untap_step(active_player, (), ())
+
     rows = []
     for card in host.state.cards.values():
         if card.zone != "battlefield" or card.phased_out:
@@ -607,13 +615,11 @@ def current_untap_step_plan(
                 ),
             )
         )
-    types = next((row.scope.permanent_types for row in getattr(host.state, "next_player_untap_restrictions", ())
-        if row.player == active_player), frozenset())
     prohibited = (row.object_id for row in rows if row.controller == active_player and not types.isdisjoint(row.types))
     return plan_untap_step(
         active_player,
         rows,
-        collect_untap_step_participations(host),
+        participations,
         prohibited_object_ids=prohibited,
     )
 

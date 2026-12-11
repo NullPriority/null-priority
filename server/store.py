@@ -167,6 +167,7 @@ class ServerStore(DeckLibraryStore):
     """Small SQLite control-plane store; game state stays in Game Record v3."""
 
     def __init__(self, path: str | Path, *, admin_guest_id: str | None = None) -> None:
+        from .bug_reports import initialize_bug_reports
         from .permissions import initialize_permissions
         from .practice import initialize_practice
 
@@ -184,6 +185,7 @@ class ServerStore(DeckLibraryStore):
             initialize_saved_deck_reviews(connection)
             initialize_practice(connection)
             initialize_permissions(connection)
+            initialize_bug_reports(connection)
 
     @contextmanager
     def _connection(self, *, write: bool = False, attach_artwork: bool = False) -> Iterator[sqlite3.Connection]:

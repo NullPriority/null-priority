@@ -4,11 +4,6 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .generation import (
-    DEFAULT_BASELINE_PATH,
-    DEFAULT_CARD_INDEX_PATH,
-    DEFAULT_COMPLEX_CARDS_PATH,
-    DEFAULT_DELTA_PATH,
-    DEFAULT_INTERACTIONS_PATH,
     DEFAULT_MATRIX_PATH,
     REUSABLE_PIECE_ALGORITHM_VERSION,
     REUSABLE_PIECE_SCHEMA_VERSION,
@@ -17,6 +12,7 @@ from .generation import (
     _validate_fingerprint,
     load_json,
     load_reusable_piece_policy,
+    read_tracked_reusable_piece_artifacts,
     validate_program_baseline,
     validate_reusable_piece_policy,
 )
@@ -670,14 +666,7 @@ def load_tracked_reusable_piece_artifacts(
     root: str | Path = ".",
 ) -> dict[str, dict[str, Any]]:
     base = Path(root)
-    artifacts = {
-        "matrix": load_json(base / DEFAULT_MATRIX_PATH),
-        "card_index": load_json(base / DEFAULT_CARD_INDEX_PATH),
-        "interactions": load_json(base / DEFAULT_INTERACTIONS_PATH),
-        "complex_cards": load_json(base / DEFAULT_COMPLEX_CARDS_PATH),
-        "baseline": load_json(base / DEFAULT_BASELINE_PATH),
-        "delta": load_json(base / DEFAULT_DELTA_PATH),
-    }
+    artifacts = read_tracked_reusable_piece_artifacts(base)
     policy = load_reusable_piece_policy(base)
     validate_reusable_piece_artifacts(artifacts, policy=policy)
     return artifacts

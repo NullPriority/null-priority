@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 import logging
 import time
 import traceback
@@ -12,17 +13,21 @@ from .characteristic_read_frames import characteristic_read_frame
 from .decision_bookmark_boundary import DecisionBookmarkBoundary, DecisionBookmarkRequest, capture_decision_bookmark
 from .game_performance import GameStackSampler, GameWorkTrace
 from .game_response_time import GameResponseTime, GameResponseWindowClock, ReceivedResponse, ResponseTimeOrigin
+from .loop_compact_preparation import CompactLoopPreparation, planned_interval
+from .loop_priority_witness import loop_certification_holds
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
     LoopIntervention, LoopShortcut, _BlinkCycle, _BounceCycle, _CombatCycle, _CounterTokenCycle, _DrawCycle, _ExtraTurnCopyCycle, _KnownTopTurnCycle, _LifeCycle, _LinkedSpellCycle, _ManaCycle, _MillCycle, _RechargeCycle,
-    _DeferredDamageCycle, _Proposal, _TokenCycle, _TokenSpellCopyCycle,
+    _DeferredDamageCycle, _Proposal, _TokenCycle, _TokenSpellCopyCycle, _detached_session, _repeated_action_suffix,
 )
 from .match_artwork_subject import (
     MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
 )
 from .match_hand_display import HandDisplayCard, match_hand_display
+from .record_checkpoint import approved_shortcut_checkpoint
 from .service import CommandEnvelope, CommandReceipt, GameService
 from .turn_priority_model import PriorityWindowHolds
+from .turn_priority_owner import passed_activation_digests
 
 
 if TYPE_CHECKING:
@@ -71,6 +76,20 @@ class GameTurnBoundary:
     committed: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _LoopDiscovery:
+    boundary: tuple[int, int, str | None]
+    shortcut: LoopShortcut
+    holds: Mapping[str, PriorityWindowHolds]
+    task: asyncio.Task[None]
+
+
+@dataclass(frozen=True, slots=True)
+class _LoopPreparation:
+    proposal: _Proposal
+    task: asyncio.Task[CompactLoopPreparation | None]
+
+
 @dataclass(slots=True)
 class _ActorMessage:
     kind: Literal[
@@ -84,6 +103,7 @@ class _ActorMessage:
         "cache_loop_forecast",
         "execute_loop_shortcut",
         "decision_bookmark",
+        "priority_holds",
         "drop_cursor",
         "command",
         "poll",
@@ -114,10 +134,15 @@ class _ActorMessage:
     loop_response: Mapping[str, Any] | None = None
     loop_intervention: LoopIntervention | None = None
     loop_forecast: NativeLoopForecast | None = None
+    loop_discovery: _LoopDiscovery | None = None
     bookmark_request: DecisionBookmarkRequest | None = None
+    holds: PriorityWindowHolds | None = None
     enqueued_at: float = field(default_factory=time.perf_counter)
     response_received_ns: int | None = None
     response_guest_id: str | None = None
+    response_tab_id: str | None = None
+    browser_timing: tuple[bool, int, int | None] | None = None
+    request_intake_ms: int | None = None
     admit: Callable[[], object] | None = None
 
 
@@ -177,6 +202,9 @@ class GameActor:
         self._last_command_by_principal: dict[str, dict[str, str | float | int | bool]] = {}
         self._observation_epoch = object()
         self._loop_shortcut = LoopShortcut()
+        self._loop_certification_holds: dict[str, PriorityWindowHolds] = {}
+        self._loop_discovery: _LoopDiscovery | None = None
+        self._loop_preparation: _LoopPreparation | None = None
         self._loop_forecast: NativeLoopForecast | None = None
         self._prepared_loop_source = prepared_loop_source
         self._terminal_review_task: asyncio.Task[None] | None = None
@@ -202,7 +230,7 @@ class GameActor:
         return effective
 
     def set_priority_window_holds(self, seat: str, holds: PriorityWindowHolds) -> None:
-        if holds.steps or holds.preserve_empty:
+        if holds.steps or holds.seat_steps or holds.preserve_empty or holds.resume_turn_after is not None:
             self._priority_window_holds[seat] = holds
         else:
             self._priority_window_holds.pop(seat, None)
@@ -226,6 +254,34 @@ class GameActor:
             await self.start()
             await self._mailbox.put(message)
         return await message.future
+
+    def _configure_priority_holds(self, seat: str, holds: PriorityWindowHolds | None) -> None:
+        state = self.service.session.state
+        if holds is None:
+            raise RuntimeError("Priority settings are missing")
+        previous = self._priority_window_holds.get(seat)
+        was_scheduled = previous is not None and previous.concede_on_return
+        if (holds.concede_on_return or was_scheduled) and (state.game_over or not state.players[seat].in_game):
+            raise GameLifecycleConflict("This seat has already left the game")
+        if holds.resume_turn_after is not None and holds.resume_turn_after > state.turn_sequence:
+            raise ValueError("Pass turn cannot start in a future turn")
+        if (holds.concede_on_return and holds.resume_turn_after != state.turn_sequence
+                and (not was_scheduled or holds.resume_turn_after != previous.resume_turn_after)):
+            raise GameLifecycleConflict("The turn changed. Schedule the concession again.")
+        if (previous is not None and previous.resume_turn_after == holds.resume_turn_after
+                and previous.concede_on_return == holds.concede_on_return
+                and previous.activation_waiver_turn == state.turn_sequence):
+            holds = replace(holds, activation_waiver_turn=previous.activation_waiver_turn,
+                            activation_waivers=previous.activation_waivers)
+        self.set_priority_window_holds(seat, holds)
+
+    async def configure_priority_window_holds(
+        self, seat: str, holds: PriorityWindowHolds, *, admit: Callable[[], object] | None = None,
+    ) -> None:
+        await self._request(_ActorMessage(
+            kind="priority_holds", future=asyncio.get_running_loop().create_future(),
+            display_seat=seat, holds=holds, admit=admit,
+        ))
 
     async def observe(
         self,
@@ -330,9 +386,18 @@ class GameActor:
             )
         )
 
+    def mark_stream_send(self, principal: str, decision_id: str, tab_id: str, *,
+                         started_at_ns: int, actor_observation_ns: int) -> None:
+        if self._response_windows is not None:
+            self._response_windows.mark_stream_send(
+                principal, decision_id, tab_id, started_at_ns=started_at_ns, actor_observation_ns=actor_observation_ns,
+            )
+
     async def command(
         self, principal: str, envelope: CommandEnvelope, *, response_guest_id: str | None = None,
-        admit: Callable[[], object] | None = None,
+        response_tab_id: str | None = None,
+        request_intake_ms: int | None = None,
+        admit: Callable[[], object] | None = None, browser_timing: tuple[bool, int, int | None] | None = None,
     ) -> CommandReceipt:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -346,6 +411,9 @@ class GameActor:
                     if response_guest_id is not None and self._response_windows is not None else None
                 ),
                 response_guest_id=response_guest_id,
+                response_tab_id=response_tab_id,
+                browser_timing=browser_timing,
+                request_intake_ms=request_intake_ms,
                 admit=admit,
             )
         )
@@ -359,9 +427,16 @@ class GameActor:
         *, intervention: LoopIntervention | None = None, admit: Callable[[], object] | None = None,
     ) -> dict[str, Any] | None:
         loop = asyncio.get_running_loop()
-        return await self._request(_ActorMessage(
+        value = await self._request(_ActorMessage(
             kind="loop_shortcut", future=loop.create_future(), principal=principal, loop_response=response,
             loop_intervention=intervention, admit=admit,
+        ))
+        if not isinstance(value, _LoopDiscovery):
+            return value
+        await asyncio.shield(value.task)
+        return await self._request(_ActorMessage(
+            kind="loop_shortcut", future=loop.create_future(), principal=principal, loop_discovery=value,
+            admit=admit,
         ))
 
     async def cache_loop_forecast(self, forecast: NativeLoopForecast) -> bool:
@@ -373,7 +448,8 @@ class GameActor:
 
     def _cache_loop_forecast(self, forecast: NativeLoopForecast) -> bool:
         session = self.service.session
-        self._loop_shortcut.refresh(session)
+        with loop_certification_holds(self._bind_loop_certification_holds()):
+            self._loop_shortcut.refresh(session)
         proposal = self._loop_shortcut.proposal
         if (proposal is None or proposal.stage != "consent"
                 or NativeForecastBoundary.capture(session, proposal) != forecast.boundary):
@@ -457,12 +533,17 @@ class GameActor:
             self._last_loop_result["life_playback"] = [
                 {"seat": outcome.target, "starting_life": starting_life[outcome.target], "delta": -outcome.damage},
             ]
-        if (isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and proposal.pattern.ping is not None
-                and starting_life is not None and proposal.completed_repeats):
-            self._last_loop_result["life_playback"] = [
-                {"seat": seat, "starting_life": starting_life[seat], "delta": -proposal.pattern.ping.amount}
-                for seat in proposal.pattern.ping.opponents
-            ]
+        if isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and starting_life and proposal.completed_repeats:
+            pattern = proposal.pattern
+            deltas = {seat: -pattern.ping.amount for seat in pattern.ping.opponents} if pattern.ping else {}
+            if isinstance(pattern, _BlinkCycle) and pattern.opposing_gain:
+                gain = pattern.opposing_gain
+                deltas[gain.seat] = deltas.get(gain.seat, 0) + gain.amount
+            if deltas:
+                self._last_loop_result["life_playback"] = [
+                    {"seat": seat, "starting_life": starting_life[seat], "delta": delta}
+                    for seat, delta in deltas.items() if delta
+                ]
         if isinstance(proposal.pattern, _KnownTopTurnCycle) and proposal.completed_repeats:
             self._last_loop_result["turn_playback"] = {"seat": proposal.pattern.proposer, "per_repeat": 1, "advances": True}
         if isinstance(proposal.pattern, _ExtraTurnCopyCycle) and proposal.completed_repeats:
@@ -485,7 +566,87 @@ class GameActor:
                     "starting_graveyard": starting_graveyard, "refs": refs,
                 }
 
-    async def _handle_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | None:
+    @staticmethod
+    def _has_stacked_witness(session: CommanderSession) -> bool:
+        state = session.state
+        seat = state.priority_player
+        return bool(seat and len(state.stack) > 1 and state.pending_decision is not None
+                    and state.pending_decision.kind == "priority"
+                    and _repeated_action_suffix(session.decisions, state, seat, max_actions=12))
+
+    def _capture_loop_witness(self, session: CommanderSession) -> CommanderSession:
+        detached = _detached_session(session)
+        detached.engine.semantics = deepcopy(session.engine.semantics)
+        detached.engine.semantics.path = None
+        detached.commands = list(session.commands)
+        detached.decisions = list(session.decisions)
+        return detached
+
+    async def _profile_detached_loop(self, kind, phase, session: CommanderSession, work, *args):
+        sampler, record = self._performance_sampler, self._record_performance
+        trace = GameWorkTrace(sampler, kind, time.perf_counter()) if sampler and record else None
+        turn, revision = session.state.turn_sequence, session.state.revision
+        try:
+            if trace is None:
+                return await asyncio.to_thread(work, session, *args)
+            return await asyncio.to_thread(trace.run, phase, work, session, *args)
+        finally:
+            if trace is not None:
+                try:
+                    record(self.game_id, turn, revision, trace.payload())
+                except Exception:
+                    LOG.warning("A diagnostic game work sample could not be recorded")
+
+    def _prepare_loop_interval(self, session: CommanderSession, proposal: _Proposal) -> None:
+        active = self._loop_preparation
+        if active is not None and (active.proposal.id == proposal.id or not active.task.done()):
+            return
+        planned = planned_interval(proposal)
+        if planned is None:
+            return
+        detached = self._capture_loop_witness(session)
+        detached.plans = deepcopy(session.plans)
+        detached.cursors = dict(session.cursors)
+        task = asyncio.create_task(self._profile_detached_loop(
+            "loop_preparation", "Compact prefix proof", detached, CompactLoopPreparation.prepare, planned,
+        ))
+        task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+        self._loop_preparation = _LoopPreparation(planned, task)
+
+    async def _prepared_loop_interval(self, proposal: _Proposal) -> CompactLoopPreparation | None:
+        active = self._loop_preparation
+        if (active is None or active.proposal.id != proposal.id or active.proposal.responses != proposal.responses
+                or proposal.interval_voters != set(proposal.opponents)):
+            return None
+        try:
+            pending = asyncio.shield(active.task)
+            if self._performance_trace is not None and not active.task.done():
+                return await self._performance_trace.wait_for("Wait for compact prefix", pending)
+            return await pending
+        except Exception as exc:
+            LOG.warning("Compact loop preparation failed: %s", type(exc).__name__)
+            return None
+        finally:
+            self._loop_preparation = None
+
+    def _bind_loop_certification_holds(self) -> Mapping[str, PriorityWindowHolds]:
+        holds = self.priority_window_holds
+        if holds != self._loop_certification_holds:
+            self._loop_certification_holds = holds
+            self._loop_forecast = None
+            shortcut = self._loop_shortcut
+            shortcut._checked_revision = None
+            if shortcut.proposal is not None and shortcut.proposal.stage != "finished":
+                shortcut.proposal = None
+                shortcut.version += 1
+                self._notify_loop_shortcut()
+        return self._loop_certification_holds
+
+    async def _handle_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | _LoopDiscovery | None:
+        with loop_certification_holds(self._bind_loop_certification_holds()):
+            return await self._run_loop_shortcut(message)
+
+    async def _run_loop_shortcut(self, message: _ActorMessage) -> dict[str, Any] | _LoopDiscovery | None:
         session = self.service.session
         shortcut = self._loop_shortcut
         if message.kind == "execute_loop_shortcut":
@@ -506,6 +667,9 @@ class GameActor:
                                  for seat in (proposal.pattern.proposer, proposal.pattern.outcome.target)}
             if isinstance(proposal.pattern, (_BlinkCycle, _TokenCycle)) and proposal.pattern.ping is not None:
                 starting_life = {seat: session.state.players[seat].life for seat in proposal.pattern.ping.opponents}
+            if isinstance(proposal.pattern, _BlinkCycle) and proposal.pattern.opposing_gain:
+                seat = proposal.pattern.opposing_gain.seat
+                starting_life[seat] = session.state.players[seat].life
             if isinstance(proposal.pattern, _MillCycle):
                 zones = session.state.players[proposal.pattern.outcome.target].zones
                 starting_mill_zones = len(zones["library"]), len(zones["graveyard"])
@@ -523,12 +687,14 @@ class GameActor:
                     self._remember_loop_result(proposal)
                     self._notify_loop_shortcut()
                     return None
+            compact_prepared = await self._prepared_loop_interval(proposal)
             await asyncio.to_thread(self._run_profiled, "Loop execution", shortcut.execute_approved,
-                                    session, proposal, holds, prepared=forecast)
+                                    session, proposal, holds, prepared=forecast, compact_prepared=compact_prepared)
             self._loop_hold_seats.update(proposal.held)
             deferred_review = False
             if session.state.revision != starting_revision:
-                deferred_review = await self._persist(terminal_shortcut=session.state.game_over)
+                with approved_shortcut_checkpoint():
+                    deferred_review = await self._persist(defer_terminal_review=session.state.game_over)
                 self._refresh_response_windows()
             token_refs = ()
             if isinstance(proposal.pattern, (_TokenCycle, _CounterTokenCycle, _TokenSpellCopyCycle)):
@@ -556,19 +722,57 @@ class GameActor:
             if principal.startswith("pilot:") and seat in self._loop_hold_seats:
                 self._loop_hold_seats.remove(seat)
                 shortcut.version += 1
-            value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
+            with loop_certification_holds(self._bind_loop_certification_holds()):
+                value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
         elif message.loop_response is not None:
             proposal = await asyncio.to_thread(
                 self._run_profiled, "Loop analysis", shortcut.respond, session, str(message.principal), message.loop_response,
-                intervention=message.loop_intervention, holds=self.priority_window_holds,
+                intervention=message.loop_intervention, holds=self._loop_certification_holds,
             )
+            self._bind_loop_certification_holds()
+            if proposal is not shortcut.proposal:
+                proposal = None
             if proposal is None:
                 self._loop_forecast = None
             elif proposal.stage == "executing":
                 asyncio.create_task(self._execute_loop_shortcut(proposal.id))
+            elif proposal.stage == "consent":
+                self._prepare_loop_interval(session, proposal)
             value = proposal.public() if proposal is not None else None
         else:
-            value = await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.view, session, message.principal)
+            principal = str(message.principal)
+            if not principal.startswith("pilot:") or principal[6:] not in session.state.active_seats():
+                return None
+            if message.loop_discovery is not None:
+                discovery = message.loop_discovery
+                if discovery.holds == self._loop_certification_holds:
+                    shortcut.accept_discovery(session, discovery.boundary, discovery.shortcut)
+                if self._loop_discovery is discovery:
+                    self._loop_discovery = None
+            elif (boundary := shortcut.discovery_boundary(session)) is not None:
+                if self._has_stacked_witness(session):
+                    discovery = self._loop_discovery
+                    if discovery is None or (discovery.task.done() and (
+                        discovery.boundary != boundary or discovery.holds != self._loop_certification_holds
+                        or discovery.task.exception() is not None
+                    )):
+                        probe = shortcut.fork_discovery()
+                        detached = self._run_profiled("Capture loop witness", self._capture_loop_witness, session)
+                        task = asyncio.create_task(self._profile_detached_loop(
+                            "loop_discovery", "Loop certification", detached, probe.refresh,
+                        ))
+                        discovery = self._loop_discovery = _LoopDiscovery(
+                            boundary, probe, self._loop_certification_holds, task,
+                        )
+                        task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+                    if discovery.boundary == boundary and discovery.holds == self._loop_certification_holds:
+                        if shortcut.version != version:
+                            self._notify_loop_shortcut()
+                        return discovery
+                else:
+                    await asyncio.to_thread(self._run_profiled, "Loop projection", shortcut.refresh, session)
+                    self._bind_loop_certification_holds()
+            value = shortcut.proposal.public() if shortcut.proposal is not None else None
             if value is not None and self._prepared_loop_source is not None:
                 preferred = self._prepared_loop_source.preferred_targets(session, value)
                 if preferred:
@@ -667,7 +871,7 @@ class GameActor:
         try:
             await asyncio.to_thread(self.persistence.finish_shortcut_review, self.service)
         except Exception as exc:
-            LOG.warning("Terminal shortcut review could not be written: %s", type(exc).__name__)
+            LOG.warning("Terminal match review could not be written: %s", type(exc).__name__)
 
     def _run_profiled(self, phase: str, work: Callable, /, *args, **kwargs):
         trace = self._performance_trace
@@ -694,12 +898,15 @@ class GameActor:
         except Exception:
             LOG.warning("A diagnostic game work sample could not be recorded")
 
-    async def _persist(self, *, terminal_shortcut: bool = False) -> bool:
+    async def _persist(self, *, defer_terminal_review: bool = False) -> bool:
         if self.persistence is None:
             return False
         shortcut_writer = getattr(self.persistence, "save_shortcut_terminal", None)
         review_writer = getattr(self.persistence, "finish_shortcut_review", None)
-        deferred = terminal_shortcut and callable(shortcut_writer) and callable(review_writer)
+        deferred = (
+            defer_terminal_review and callable(shortcut_writer) and callable(review_writer)
+            and self.service.session.record_status == "complete" and self.service.session.state.game_over
+        )
         writer = shortcut_writer if deferred else self.persistence.save
         self._persistence_pending = True
         self._persistence_started_at = time.perf_counter()
@@ -804,6 +1011,20 @@ class GameActor:
                 LOG.warning("A private game response time could not be captured", exc_info=True)
         self._refresh_response_windows()
 
+    def _remember_passed_activations(self, seat: str, holds: PriorityWindowHolds | None, turn: int,
+                                     envelope: CommandEnvelope, decision: Any) -> None:
+        ignored = envelope.choices.get("ignored_activation_ids")
+        if (holds is None or holds.resume_turn_after is None or holds is not self._priority_window_holds.get(seat)
+                or envelope.action_id != "pass" or not isinstance(ignored, list) or not ignored
+                or envelope.choices.get("pass_turn_sequence") != turn):
+            return
+        offers = decision.payload_by_actor.get(seat, {}).get("legal", {}).get("actions", ())
+        digests = passed_activation_digests(offers, ignored)
+        if digests:
+            self._priority_window_holds[seat] = replace(
+                holds, activation_waiver_turn=turn, activation_waivers=digests,
+            )
+
     async def _handle_command(self, message: _ActorMessage) -> CommandReceipt:
         if message.envelope is None:
             raise RuntimeError("Command message is missing envelope")
@@ -812,9 +1033,13 @@ class GameActor:
         if self._response_windows is not None and message.response_received_ns is not None:
             received = self._response_windows.receive(
                 principal, message.envelope.decision_id, message.response_received_ns, len(self.service.session.commands),
+                tab_id=message.response_tab_id,
             )
-        current_decision = getattr(self.service.session.state, "pending_decision", None)
+        state = self.service.session.state
+        current_decision = getattr(state, "pending_decision", None)
         acted_priority = current_decision is not None and current_decision.kind == "priority"
+        turn_before = getattr(state, "turn_sequence", None)
+        can_record_waivers = acted_priority and turn_before is not None and not state.stack
         holds = self.priority_window_holds
         started = time.perf_counter()
         result = await asyncio.to_thread(
@@ -829,8 +1054,9 @@ class GameActor:
         accepted_update = result.ok and result.state_changed and not result.replayed
         if accepted_update:
             self._loop_forecast = None
+        deferred_review = False
         if accepted_update and self.persistence is not None:
-            await self._persist()
+            deferred_review = await self._persist(defer_terminal_review=True)
             persistence_ms = (time.perf_counter() - executed) * 1000
         if not result.replayed and result.code not in {"invalid_envelope", "idempotency_conflict"}:
             self._run_profiled("Index command receipt", self.service.remember, message.envelope, principal, result)
@@ -844,6 +1070,18 @@ class GameActor:
             "actor_ms": round((time.perf_counter() - started) * 1000, 2),
         }
         if accepted_update:
+            if self._performance_trace is not None and received is not None and message.browser_timing is not None:
+                automated, browser_ms, render_ms = message.browser_timing
+                ready_ms = (received.received_at_ns - received.window.ready_at_ns) // 1_000_000
+                self._performance_trace.response = {
+                    "automated": automated, "browser_ms": browser_ms, "ready_to_receive_ms": ready_ms,
+                    **({"browser_render_ms": render_ms} if render_ms is not None else {}),
+                    **({"request_intake_ms": message.request_intake_ms} if message.request_intake_ms is not None else {}),
+                    **received.stream_timing_ms(),
+                }
+            if can_record_waivers:
+                seat = principal.removeprefix("pilot:")
+                self._remember_passed_activations(seat, holds.get(seat), turn_before, message.envelope, current_decision)
             if self._loop_hold_seats:
                 if acted_priority:
                     self._loop_hold_seats.discard(principal.removeprefix("pilot:"))
@@ -851,7 +1089,19 @@ class GameActor:
             self._finish_response_window(received, result.state_revision, message.response_guest_id)
             if self._publish_command_change:
                 self._publish_command_change(self.game_id)
+        if deferred_review:
+            self._terminal_review_task = asyncio.create_task(self._publish_terminal_review())
         return result
+
+    async def _abort_match(self, reason: str | None) -> dict[str, Any]:
+        session = self.service.session
+        if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
+            raise GameLifecycleConflict("Only an active or paused match can be abandoned")
+        session.abort(reason or "Match abandoned by a moderator")
+        self._refresh_response_windows()
+        if self.persistence is not None:
+            await self._persist()
+        return {**self._lifecycle_summary(), "changed": True}
 
     async def _pause_match(
         self, reason: str | None, kind: GamePauseKind, *,
@@ -958,10 +1208,10 @@ class GameActor:
                         f"Game actor {self.game_id} requires recovery"
                     )
                 # Transport revocation can occur while this operation waits for the writer.
-                if message.admit is not None:
-                    message.admit()
-                admitted = True
                 self._begin_work_trace(message)
+                if message.admit is not None:
+                    self._run_profiled("Request authorization", message.admit)
+                admitted = True
                 if message.kind in {"command", "poll", "pause", "resume", "abort"}:
                     self._observation_epoch = object()
                 if message.kind == "observe":
@@ -991,6 +1241,8 @@ class GameActor:
                     if message.bookmark_request is None:
                         raise RuntimeError("Decision bookmark message is missing its boundary")
                     result = capture_decision_bookmark(self.service.session, message.bookmark_request)
+                elif message.kind == "priority_holds":
+                    result = self._configure_priority_holds(message.display_seat, message.holds)
                 elif message.kind == "drop_cursor":
                     if message.cursor_key is None:
                         raise RuntimeError("Projection cursor key is missing")
@@ -1014,14 +1266,7 @@ class GameActor:
                         message.reason, message.pause_kind, codex_boundary=message.codex_pause_boundary,
                     )
                 elif message.kind == "abort":
-                    session = self.service.session
-                    if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
-                        raise GameLifecycleConflict("Only an active or paused match can be abandoned")
-                    session.abort(message.reason or "Match abandoned by a moderator")
-                    self._refresh_response_windows()
-                    if self.persistence is not None:
-                        await self._persist()
-                    result = {**self._lifecycle_summary(), "changed": True}
+                    result = await self._abort_match(message.reason)
                 elif message.kind == "resume":
                     session = self.service.session
                     if session.state.game_over or session.record_status in {
@@ -1097,6 +1342,8 @@ class GameActor:
                     # exception. Keep the live worker frame out of that trace.
                     message.future.set_exception(response_exception.with_traceback(None))
             finally:
+                if not admitted:
+                    self._performance_trace = None
                 self._finish_message()
 
     def _finish_message(self) -> None:
@@ -1121,6 +1368,12 @@ class GameActor:
                 self._worker = None
         finally:
             try:
+                if self._loop_discovery is not None:
+                    await asyncio.gather(self._loop_discovery.task, return_exceptions=True)
+                    self._loop_discovery = None
+                if self._loop_preparation is not None:
+                    await asyncio.gather(self._loop_preparation.task, return_exceptions=True)
+                    self._loop_preparation = None
                 if self._terminal_review_task is not None:
                     await self._terminal_review_task
                     self._terminal_review_task = None

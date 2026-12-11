@@ -301,7 +301,9 @@ SECONDARY_TRIGGER_CONTEXT = "after_ordinary_trigger_placement"
 _TRIGGER_MULTIPLIER_AUDIT_FIELDS = ("additional_trigger_copy", "additional_trigger_source")
 
 
-def equivalent_untargeted_trigger_refs(items: Sequence[PendingTriggerItem], effect_program: Any) -> list[str] | None:
+def equivalent_untargeted_trigger_refs(
+    items: Sequence[PendingTriggerItem], effect_program: Any, *, ignore_draw_ordinals: bool = False,
+) -> list[str] | None:
     # Recognize separate occurrences whose resolver reads the same facts.
 
     if (effect_program is None or effect_program.trust_level != "trusted" or effect_program.requires_arbiter
@@ -334,6 +336,11 @@ def equivalent_untargeted_trigger_refs(items: Sequence[PendingTriggerItem], effe
             type(copy_index) is not int or copy_index < 1 or not isinstance(copy_source, Mapping) or not copy_source
         ):
             return None
+        if ignore_draw_ordinals and payload["context"].get("event") == "card.drawn":
+            # The closed resolver uses the original drawer and fixed payment.
+            # Draw numbering remains on the actual trigger and in the journal.
+            payload["context"].pop("draw_ordinal", None)
+            payload["context"].pop("draw_step_ordinal", None)
         current = stable_json(payload)
         if signature is None:
             signature = current

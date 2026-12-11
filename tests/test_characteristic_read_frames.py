@@ -4,7 +4,7 @@ import unittest
 import gc
 import weakref
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from quorune.characteristic_read_frames import characteristic_read_frame, memoized_characteristic_read
 
@@ -337,7 +337,12 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             for index, name in enumerate(("first", "second"))
         ]
         program = SimpleNamespace(key="fixture-provider")
-        host = SimpleNamespace(
+        class ProviderProbe(SimpleNamespace):
+            def _effective_card_selection(self, card, selection):
+                self.selection = selection
+                return read_card(card)
+
+        host = ProviderProbe(
             state=SimpleNamespace(continuous_effects=[]),
             semantics=SimpleNamespace(programs_for_event=lambda event: (program,)),
             semantic_program_is_current_trusted=lambda entry: True,
@@ -355,12 +360,14 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             seen.append((card.object_id, memoized_characteristic_read(host, ("board",), read_board)))
             return {"ability_fragments": ()}
 
-        host._effective_card_data = read_card
+        host._effective_card_data = Mock(side_effect=read_card)
         with patch("quorune.triggered_mana.fixed_triggered_mana_spec", return_value=object()):
             self.assertEqual((), fixed_mana_providers(host))
             board[0] = "changed"
             self.assertEqual((), fixed_mana_providers(host))
         self.assertEqual(["initial", "changed"], builds)
+        self.assertEqual(("ability_fragments",), host.selection)
+        host._effective_card_data.assert_not_called()
         self.assertEqual(
             [("first", "initial"), ("second", "initial"), ("first", "changed"), ("second", "changed")],
             seen,

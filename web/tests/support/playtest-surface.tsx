@@ -55,16 +55,19 @@ function MatchArtworkCache() {
   const card = { id: "A425", n: "Preloaded card", cid: "000001a8", o: "Destroy target creature." };
   const permanent = { ...card, tap: tapped ? 1 : 0, ctr: { charge: 2 } };
   const spell = { ...card, id: "S425", ctl: "A", kind: "spell" };
-  const match = { ...view, principal: "pilot:A", viewRevision: ["hand", "stack", "battlefield", "graveyard"].indexOf(zone) * 2 + Number(tapped),
+  const revealed = { ...card, id: "B425" };
+  const match = { ...view, principal: "pilot:A", viewRevision: ["hand", "stack", "battlefield", "graveyard", "revealed"].indexOf(zone) * 2 + Number(tapped),
     state: { players: { A: { hand: zone === "hand" ? [card] : [], bf: zone === "battlefield" ? [permanent] : [],
-      gy: zone === "graveyard" ? [card] : [] } }, stack: zone === "stack" ? [spell] : [] } };
+      gy: zone === "graveyard" ? [card] : [] }, B: { known_hand: zone === "revealed" ? [revealed] : [] } },
+      stack: zone === "stack" ? [spell] : [] } };
   return <MatchArtworkProvider gameId={"a".repeat(32)} view={match}>
     <button type="button" onClick={() => setZone("stack")}>Move card to stack</button>
     <button type="button" onClick={() => setZone("battlefield")}>Move card to battlefield</button>
     <button type="button" onClick={() => setTapped(true)}>Tap permanent</button>
     <button type="button" onClick={() => setZone("graveyard")}>Move card to graveyard</button>
+    <button type="button" onClick={() => setZone("revealed")}>Move card to revealed hand</button>
     <div key={zone} data-testid={`${zone}-artwork`}>
-      <CardTile value={zone === "stack" ? spell : zone === "battlefield" ? permanent : card} view={match}
+      <CardTile value={zone === "stack" ? spell : zone === "battlefield" ? permanent : zone === "revealed" ? revealed : card} view={match}
         onInspect={() => undefined} />
     </div>
   </MatchArtworkProvider>;

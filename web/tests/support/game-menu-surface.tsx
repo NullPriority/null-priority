@@ -7,7 +7,9 @@ export function mountGameMenuSurface() {
   document.getElementById("root")?.setAttribute("hidden", "");
   createRoot(node).render(<div>
     <button type="button">Outside menu</button>
-    <GameMenu system={null} lifecycle={null} move={null} disabled={false}
+    <GameMenu system={null} lifecycle={null} move={null} disabled={false} gameId="fixture"
+      priority={{ canScheduleConcession: false, scheduledConcession: false,
+        scheduleConcession: () => undefined, cancelConcession: () => undefined }}
       settings={<button type="button" onKeyDown={(event) => {
         if (event.key === "Escape") event.preventDefault();
       }}>Fixture setting</button>}>

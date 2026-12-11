@@ -8,7 +8,7 @@ import sys
 from threading import Condition, Thread, get_ident
 from time import monotonic, perf_counter_ns, thread_time_ns, time_ns
 from types import CodeType, FrameType
-from typing import Callable, TypeVar
+from typing import Awaitable, Callable, TypeVar
 
 
 _T = TypeVar("_T")
@@ -169,11 +169,22 @@ class GameWorkTrace:
         self.at_ms = time_ns() // 1_000_000
         self.queue_ms = round(max(0, self.started_ns / 1_000_000 - queued_at * 1000), 3)
         self.phases: list[GameWorkPhase] = []
+        self.response: dict[str, bool | int] | None = None
 
     def run(self, phase_name: str, work: Callable[..., _T], /, *args, **kwargs) -> _T:
         phase = GameWorkPhase(phase_name)
         self.phases.append(phase)
         return self.sampler.run(phase, work, *args, **kwargs)
+
+    async def wait_for(self, phase_name: str, result: Awaitable[_T]) -> _T:
+        """Record waiting time while the worker reports its own CPU samples."""
+        phase = GameWorkPhase(phase_name)
+        self.phases.append(phase)
+        started = perf_counter_ns()
+        try:
+            return await result
+        finally:
+            phase.wall_ms = round((perf_counter_ns() - started) / 1_000_000, 3)
 
     def payload(self) -> dict:
         wall_ms = round((perf_counter_ns() - self.started_ns) / 1_000_000, 3)
@@ -182,4 +193,4 @@ class GameWorkTrace:
         if overhead:
             phases.append({"name": "Actor overhead", "wall_ms": overhead, "spans": [], "unmapped_samples": 0, "stacks": []})
         return {"kind": self.kind, "at_ms": self.at_ms, "queue_ms": self.queue_ms,
-                "wall_ms": wall_ms, "phases": phases}
+                "wall_ms": wall_ms, "phases": phases, **({"response": self.response} if self.response else {})}

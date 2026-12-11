@@ -9,6 +9,17 @@ maintenance: "hand-maintained"
 
 # Rules kernel
 
+## Find a rules owner
+
+Start with [responsibility](#responsibility) and [state and mutations](#state-and-mutations)
+for the engine's transaction boundary. Follow
+[casting, activation, and action offers](#casting-activation-and-action-offers)
+for legal offers, current proposal checks, and cost commitment. For a compiled
+ability, start at the [typed handler route](semantic-handlers.md#find-a-handler)
+and follow its intent into the existing rule transaction. Use
+[extension and event participation](#extension-and-event-participation) to
+locate trigger, replacement, and stabilization boundaries.
+
 The APNAP trigger owner places equivalent untargeted occurrences in discovery
 order when they share one exact source incarnation and resolution context.
 Each occurrence remains a separate stack object. Earlier replay checkpoints
@@ -1157,6 +1168,10 @@ the current controller and occurs on each other player's untap step; duplicate
 permissions cause one untap attempt. An own-step-only prohibition does not
 block that additional untap. General prohibitions and stun replacement still
 apply, and resulting triggers wait for upkeep and ordinary APNAP placement.
+After the simultaneous untap commits, the trigger collector shares current
+battlefield reads across its individual untap occurrences. Trigger admission
+and newly collected delayed triggers invalidate those reads before the next
+occurrence.
 
 A conditional untap prohibition evaluates the current source ability and
 public facts before the simultaneous step. A count for an opponent is tested
@@ -1461,6 +1476,8 @@ commit paths keep the bonus separate from the original output's spending
 restriction and snow provenance. Both paths account for providers removed by
 mana costs. The production owner recognizes one tap occurrence from the base
 activation, then records its separate bonus outputs.
+Mana-provider discovery reads the effective ability fragments for each
+permanent and requests the full characteristics only for matching providers.
 
 A resolving spell can create a repeatable delayed mana trigger until cleanup.
 The planner and commit owner count every active contribution for the player
@@ -1724,6 +1741,12 @@ that step. At resolution its original source incarnation identifies current
 block pairs. The compiled result sends the public group to the simultaneous
 destruction or counter-placement owner and uses its ordinary replacement
 choices.
+
+An attacker declaration offer shares current characteristic reads across
+eligible attackers, defenders, Banding, Enlist, and Exert. The offer looks for
+Enlist supporters only when an eligible attacker has Enlist. The read scope
+ends before the offer is issued, and declaration submission checks the current
+game state.
 
 Ordinary Banding declares optional disjoint groups of current attacking
 incarnations through `rules/banding.py`. Every group attacks the same player,
@@ -2513,6 +2536,10 @@ the turn owner retains the pending grant through those choices. On resume,
 the rules engine grants priority from the completed resolution without
 entering the step a second time. The optional v3 provenance marker preserves
 the legacy behavior of earlier records.
+After ordinary resolution, the turn owner can grant priority using the
+completed state-based scan. If that scan still has deathtouch markers to
+consume, triggers to place, or trigger targets to process, the follow-up
+check runs before priority is granted.
 
 Controller-relative win and loss restrictions read trusted abilities from the
 current battlefield after layer-six grants and removals. An attached grant

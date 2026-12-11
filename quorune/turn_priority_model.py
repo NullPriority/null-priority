@@ -156,12 +156,47 @@ class PriorityWindowHolds:
 
     steps: tuple[str, ...]
     preserve_empty: bool
+    resume_turn_after: int | None = None
+    activation_waiver_turn: int | None = None
+    activation_waivers: tuple[str, ...] = ()
+    concede_on_return: bool = False
+    seat_steps: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.preserve_empty) is not bool or type(self.steps) is not tuple or any(
             type(step) is not str or step not in PRIORITY_STOP_IDS for step in self.steps
         ) or len(set(self.steps)) != len(self.steps):
             raise ValueError("Priority holds require distinct known steps and a boolean empty-window preference")
+        if self.resume_turn_after is not None and (
+            type(self.resume_turn_after) is not int or self.resume_turn_after < 1
+        ):
+            raise ValueError("Pass turn requires a positive starting turn")
+        if self.activation_waiver_turn is not None and (
+            self.resume_turn_after is None or type(self.activation_waiver_turn) is not int
+            or self.activation_waiver_turn < self.resume_turn_after or not self.activation_waivers
+        ):
+            raise ValueError("Activation waivers require their Pass Turn and current turn")
+        if (type(self.activation_waivers) is not tuple or len(self.activation_waivers) > 64
+                or any(type(ref) is not str or len(ref) != 64 or any(c not in "0123456789abcdef" for c in ref)
+                       for ref in self.activation_waivers)
+                or len(set(self.activation_waivers)) != len(self.activation_waivers)
+                or bool(self.activation_waivers) != (self.activation_waiver_turn is not None)):
+            raise ValueError("Activation waivers require distinct offer digests")
+        if (type(self.seat_steps) is not tuple or any(
+            type(entry) is not tuple or len(entry) != 2 or type(entry[0]) is not str
+            or entry[0] not in ("A", "B", "C", "D") or type(entry[1]) is not tuple
+            or any(type(step) is not str or step not in PRIORITY_STOP_IDS or step == "before_my_turn"
+                   for step in entry[1])
+            or len(entry[1]) != len(set(entry[1]))
+            for entry in self.seat_steps
+        ) or len({seat for seat, _ in self.seat_steps}) != len(self.seat_steps)):
+            raise ValueError("Seat-specific priority holds require distinct known seats and steps")
+        if type(self.concede_on_return) is not bool or self.concede_on_return and self.resume_turn_after is None:
+            raise ValueError("Deferred concession requires a Pass Turn scope")
+
+    def returned_turn(self, state: GameState, seat: str | None) -> bool:
+        return (self.resume_turn_after is not None and seat == state.active_player
+                and state.turn_sequence > self.resume_turn_after)
 
     def matches(self, state: GameState, seat: str | None = None) -> bool:
         step = state.step
@@ -169,19 +204,40 @@ class PriorityWindowHolds:
             step = "first_strike_damage"
         if self.preserve_empty or step in self.steps or state.phase in self.steps:
             return True
+        if any(active == state.active_player and (step in steps or state.phase in steps)
+               for active, steps in self.seat_steps):
+            return True
+        if self.returned_turn(state, seat):
+            return True
         return (
             seat is not None and step == "end_step" and "before_my_turn" in self.steps
             and upcoming_turn_player(state) == seat
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"steps": list(self.steps), "preserve_empty": self.preserve_empty}
+        return {"steps": list(self.steps), "preserve_empty": self.preserve_empty,
+                **({"resume_turn_after": self.resume_turn_after} if self.resume_turn_after is not None else {}),
+                **({"activation_waiver_turn": self.activation_waiver_turn, "activation_waivers": list(self.activation_waivers)}
+                   if self.activation_waiver_turn is not None else {}),
+                **({"concede_on_return": True} if self.concede_on_return else {}),
+                **({"seat_steps": {seat: list(steps) for seat, steps in self.seat_steps}} if self.seat_steps else {})}
 
     @classmethod
     def from_dict(cls, value: Any) -> PriorityWindowHolds:
-        if not isinstance(value, Mapping) or set(value) != {"steps", "preserve_empty"} or not isinstance(value["steps"], list):
+        required = {"steps", "preserve_empty"}
+        optional_turns = {"resume_turn_after", "activation_waiver_turn"}
+        if (not isinstance(value, Mapping) or not required <= value.keys()
+                or set(value) - required - optional_turns - {"activation_waivers", "concede_on_return", "seat_steps"}
+                or not isinstance(value["steps"], list)
+                or any(type(value[key]) is not int for key in optional_turns & value.keys())
+                or ("activation_waivers" in value and not isinstance(value["activation_waivers"], list))):
             raise ValueError("Priority window settings are malformed")
-        return cls(tuple(value["steps"]), value["preserve_empty"])
+        seat_steps = value.get("seat_steps", {})
+        if not isinstance(seat_steps, Mapping) or any(not isinstance(steps, list) for steps in seat_steps.values()):
+            raise ValueError("Seat-specific priority holds are malformed")
+        return cls(tuple(value["steps"]), value["preserve_empty"], value.get("resume_turn_after"),
+                   value.get("activation_waiver_turn"), tuple(value.get("activation_waivers", ())),
+                   value.get("concede_on_return", False), tuple((seat, tuple(steps)) for seat, steps in seat_steps.items()))
 
 
 def priority_window_holds_from_record(value: Any, seats: Sequence[str]) -> dict[str, PriorityWindowHolds]:

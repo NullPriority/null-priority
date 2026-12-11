@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import fields, replace
 
-from .loop_entry_ping import EntryPing, observed_entry_ping
+from .loop_entry_ping import EntryPing, OpposingEntryGain, observed_entry_ping, observed_opposing_entry_gain
 from .loop_transcript import public_effect_events, state_changed_outside
 from .model import GameState, StackItem
 from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
@@ -12,6 +12,11 @@ BLINK_CYCLE_EVENTS = frozenset({
     "mana.ability", "stack.activate", "priority.pass", "creature.unpaired", "stack.resolve",
     "stack.trigger", "permanent.untap", "permanent.untap.choice", "creature.paired",
 })
+
+
+def blink_cycle_events(ping, opposing_gain):
+    return (BLINK_CYCLE_EVENTS | ({"effect.damage"} if ping else set())
+            | ({"effect.life"} if opposing_gain else set()))
 
 
 def untap_return_trigger_boundary(state: GameState, seat: str) -> tuple[StackItem, tuple[str, ...]] | None:
@@ -40,6 +45,7 @@ def untap_return_trigger_boundary(state: GameState, seat: str) -> tuple[StackIte
 def public_blink_cycle_outcome(
     before: GameState, after: GameState, seat: str, object_id: str, journal_fields: set[str],
     ping: EntryPing | None = None,
+    opposing_gain: OpposingEntryGain | None = None,
 ) -> tuple[str, tuple[str, ...]] | None:
     old = before.cards.get(object_id)
     new = after.cards.get(object_id)
@@ -84,15 +90,17 @@ def public_blink_cycle_outcome(
             or partner_card.face_down or partner_card.phased_out):
         return None
 
-    allowed = BLINK_CYCLE_EVENTS | {"effect.damage"} if ping is not None else BLINK_CYCLE_EVENTS
-    public = public_effect_events(after.events[len(before.events):], allowed)
+    public = public_effect_events(after.events[len(before.events):], blink_cycle_events(ping, opposing_gain))
     if public is None:
         return None
-    if ping is not None and observed_entry_ping(before, after, seat) != ping:
+    if ping is not None and observed_entry_ping(before, after, seat, life_gain=opposing_gain) != ping:
+        return None
+    if opposing_gain is not None and observed_opposing_entry_gain(before, after, seat) != opposing_gain:
         return None
     resolutions = [event.details for event in public if event.code == "stack.resolve"]
     activations = [event for event in public if event.code == "stack.activate"]
-    if (len(resolutions) != 3 + (ping is not None) or len(activations) != 1 or activations[0].actor != seat
+    if (len(resolutions) != 3 + (ping is not None) + (opposing_gain is not None)
+            or len(activations) != 1 or activations[0].actor != seat
             or activations[0].details.get("source") != old.ref
             or resolutions[0].get("stack") != activations[0].details.get("stack")
             or sum(row.get("effects") == [] for row in resolutions[1:]) != 2):
@@ -125,11 +133,15 @@ def public_blink_cycle_outcome(
         ("permanent_entered", seat, new.logical_object_id),
     ):
         return None
-    if ping is None:
-        if len(added) != 3:
+    remaining = added[3:]
+    if opposing_gain is not None:
+        if not remaining or not opposing_gain.matches_fact(remaining[0]):
             return None
-    else:
+        remaining = remaining[1:]
+    if ping is not None:
         source = next(card for card in before.cards.values() if card.ref == ping.source)
-        if not ping.matches_facts(added[3:], seat, source.logical_object_id):
+        if not ping.matches_facts(remaining, seat, source.logical_object_id):
             return None
+    elif remaining:
+        return None
     return partner_card.ref, untaps

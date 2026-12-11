@@ -103,6 +103,26 @@ class RepositoryHistoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'historical blob exceeds 10 MiB: oversized.json'):
                 repository.main()
 
+    def test_source_contracts_keep_schemas_replay_and_history_separate_from_generated_checks(self):
+        output = io.StringIO()
+        with (
+            patch("sys.argv", ["validate_repository.py", "--source-contracts"]),
+            patch.object(repository, "validate_python_runtime", return_value="fixture"),
+            patch.object(repository, "validate_schemas", return_value=4) as schemas,
+            patch.object(repository, "validate_public_fixture") as replay,
+            patch.object(repository, "validate_generated_architecture_audit",
+                         side_effect=AssertionError("repeated generated check")),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(0, repository.main())
+        schemas.assert_called_once_with()
+        replay.assert_called_once_with()
+        report = json.loads(output.getvalue())
+        self.assertEqual(4, report["schemas_checked"])
+        self.assertEqual("pass", report["public_replay_fixture"])
+        self.assertEqual("pass", report["history_artifact_scan"])
+        self.assertNotIn("architecture_policy", report)
+
 
 if __name__ == '__main__':
     unittest.main()

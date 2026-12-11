@@ -8,6 +8,11 @@ from .model import Capability, DecisionGroup, GameState
 from .library_search_control import pending_library_search_control
 
 
+def is_public_visibility(visibility: Collection[str], table_seats: Iterable[str]) -> bool:
+    """Apply the public audience convention shared by stack items and events."""
+    return not visibility or "spectator" in visibility or set(table_seats).issubset(visibility)
+
+
 class PermissionDenied(RuntimeError):
     """Raised when a principal attempts an action outside its issued capability."""
 

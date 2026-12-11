@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from .carddb import CardDatabase
 from .model import CardInstance, Event, GameState
+from .permissions import is_public_visibility
 
 _REVEAL_EVENTS = {
     "card.reveal", "card.draw.reveal", "hand.reveal", "hand.reveal.captured_draws",
@@ -519,6 +520,26 @@ def library_placement_presentation(state: GameState, event: Event) -> CardEventP
     return CardEventPresentation(event.code, player, summary)
 
 
+def _has_explicit_search_reveal(state: GameState, event: Event) -> bool:
+    refs = frozenset(_strings(event.details.get("objects")))
+    if not refs:
+        return False
+    end = bisect_left(state.events, event.event_id, key=lambda row: row.event_id)
+    for index in range(end - 1, -1, -1):
+        prior = state.events[index]
+        if prior.revision != event.revision:
+            break
+        if prior.actor != event.actor:
+            continue
+        if prior.code == "library.search":
+            break
+        if (prior.code == "library.search.reveal"
+                and refs == frozenset(_strings(prior.details.get("objects")))
+                and is_public_visibility(prior.visibility, state.players)):
+            return True
+    return False
+
+
 def present_card_event(
     state: GameState, card_db: CardDatabase | None, event: Event, *,
     public: bool, public_source: Callable[[str], CardInstance | None], definition: Callable[[str], dict],
@@ -529,7 +550,8 @@ def present_card_event(
         return library_placement_presentation(state, event)
     if event.code in {"zone.move", "zone.move.private", "card.discard", "card.discard.private"}:
         return _discard(event, state, card_db, definition, public)
-    if event.code not in _REVEAL_EVENTS | {"hand.look", "library.look"}:
+    search_reveal = event.code == "library.search" and event.details.get("revealed") is True
+    if not search_reveal and event.code not in _REVEAL_EVENTS | {"hand.look", "library.look"}:
         return None
     player = event.details.get("player", event.actor)
     if not isinstance(player, str) or player not in state.players:
@@ -537,6 +559,8 @@ def present_card_event(
     if not public or event.code == "hand.look":
         return _look(event, state, player) if event.code in {"hand.look", "library.look"} else None
     cards = _revealed_cards(state, event)
+    if search_reveal and (not cards or _has_explicit_search_reveal(state, event)):
+        return None
     names = ", ".join(card.name for card in cards)
     if event.code == "hand.reveal":
         shown = f"their hand ({names})" if names else "their hand"

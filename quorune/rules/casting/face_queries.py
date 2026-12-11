@@ -1,5 +1,5 @@
 from __future__ import annotations
-from ...characteristic_read_frames import read_characteristic_field
+from ...characteristic_read_frames import memoized_characteristic_read, read_characteristic_field
 
 """Read-only prospective face views shared by cast offers and cost legality."""
 
@@ -126,26 +126,47 @@ def selected_cast_program(host,request,record,face,method_spec,card):
     return key,program
 
 
-def offered_cast_methods(host,card):
+def offered_cast_methods(host, card):
+    from ...engine import _STOCK_CARD_RECORD, _uses_stock_live_observer_host
+    from ...model import CardInstance
+
+    # Plain physical copies use the same printed methods. Permission and price
+    # are still evaluated per object and for the actual player.
+    if (type(card) is CardInstance and card.object_kind == "card" and not card.annotations
+            and _uses_stock_live_observer_host(host)
+            and getattr(host.card_record, "__func__", None) is _STOCK_CARD_RECORD):
+        key = ("printed-cast-methods", card.oracle_id, card.printing, card.active_face, card.zone)
+        return memoized_characteristic_read(
+            host, key, lambda: _discover_cast_methods(host, card), immutable=True,
+        )
+    return memoized_characteristic_read(
+        host, ("cast-methods", id(card)), lambda: _discover_cast_methods(host, card),
+        identity=card, immutable=True,
+    )
+
+
+def _discover_cast_methods(host, card):
     from ...compiled_morph import printed_face_down_cast_methods
     record=host.card_record(card)
     from ...preparation_model import PREPARE_COPY_FIELD
     if PREPARE_COPY_FIELD in card.annotations:
         from ...preparation import preparation_cast_face
         return ((None,preparation_cast_face(card,record)),)
+    if record is None:
+        return ((None, None),)
     from ...cast_face_offers import complete_cast_face_offers
     face_layouts={'split','modal_dfc'}|({'adventure'} if complete_cast_face_offers(host.state) else set())
     faces=tuple(str(f['name']) for f in record.faces) if record is not None and record.layout in face_layouts else (None,)
     from .disturb_costs import compiled_disturb_spec, compiled_more_than_meets_the_eye_spec
-    back_face_cast = compiled_more_than_meets_the_eye_spec(host, card)
+    back_face_cast = compiled_more_than_meets_the_eye_spec(host, card, record=record)
     if back_face_cast is None and card.zone == 'graveyard':
-        back_face_cast = compiled_disturb_spec(host, card)
+        back_face_cast = compiled_disturb_spec(host, card, record=record)
     if back_face_cast is not None:
         faces = (*faces, back_face_cast.back_face)
     from ..prototype import compiled_prototype_spec
-    prototype=(('prototype',None),) if compiled_prototype_spec(host,card) is not None else ()
+    prototype=(('prototype',None),) if compiled_prototype_spec(host, card, record=record) is not None else ()
     from ..fuse import compiled_fuse_spec
-    fuse=(('fuse',None),) if card.zone=='hand' and compiled_fuse_spec(host,card) is not None else ()
+    fuse=(('fuse',None),) if card.zone=='hand' and compiled_fuse_spec(host, card, record=record) is not None else ()
     face_down = tuple(
         (method, None) for method in printed_face_down_cast_methods(record)
     ) if card.annotations.get("copy_overrides") is None else ()

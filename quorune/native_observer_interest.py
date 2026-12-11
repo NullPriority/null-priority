@@ -16,6 +16,7 @@ from .characteristic_read_frames import (
     memoized_characteristic_read, read_compiled_characteristics, read_pinned_state_interest,
 )
 from .copiable_program_source import COPIABLE_ORACLE_FIELD
+from .continuous_effect_model import ContinuousEffect, ContinuousOperation
 from .continuous_effect_state import active_resolution_effects
 from .entry_copy import copiable_oracle_id
 from .loyalty_usage import LOYALTY_TURN_MARKER_FIELD
@@ -179,6 +180,35 @@ def _stock_tap_observer_readers(host, registry):
     )
 
 
+_PASSIVE_OBSERVER_OPERATIONS = frozenset({
+    "set_colors", "add_colors", "remove_colors", "remove_all_colors", "modify_power_toughness", "set_power_toughness",
+})
+
+
+def _can_supply_observer(effect, event):
+    if type(effect) is not ContinuousEffect:
+        return True
+    for operation in effect.operations:
+        if type(operation) is not ContinuousOperation:
+            return True
+        if operation.op in _PASSIVE_OBSERVER_OPERATIONS:
+            continue
+        if operation.op != "add_ability_fragment":
+            return True
+        fragment = ability_fragment_from_dict(operation.value)
+        if type(fragment) is not GrantedTriggeredAbilitySpec or fragment.event.removesuffix(".self") == event:
+            return True
+    return False
+
+
+def resolution_observers_possible(host, event):
+    effects = getattr(getattr(host, "state", None), "continuous_effects", ())
+    try:
+        return any(_can_supply_observer(effect, event) for effect in (effects or ()))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return True
+
+
 def _tap_ambient_effects_present(host):
     from .ring_state import current_ring_rule_views
 
@@ -187,7 +217,7 @@ def _tap_ambient_effects_present(host):
 
 def _plain_tap_printed_programs(registry, source, event):
     from .replacement.immutable import FrozenMap
-    from .rules.event_subscriptions import EVENT_SUBSCRIPTIONS_FIELD
+    from .rules.event_subscriptions import FixedEventSubscriptionSet
 
     for program in registry.programs_for_oracle(source.oracle_id, active_zone=source.zone):
         if (type(program) is not SemanticProgram or type(program.event) is not str
@@ -196,12 +226,12 @@ def _plain_tap_printed_programs(registry, source, event):
                 or any(type(key) is not str for key in program.provenance)):
             return False
         condition = program.event_condition
-        if condition is not None:
-            if (type(condition) not in (dict, FrozenMap)
-                    or any(type(key) is not str for key in condition)
-                    or EVENT_SUBSCRIPTIONS_FIELD in condition):
-                return False
-        if program.event.removesuffix(".self") == event:
+        if condition is not None and (type(condition) not in (dict, FrozenMap)
+                                      or any(type(key) is not str for key in condition)):
+            return False
+        subscriptions = FixedEventSubscriptionSet.from_condition(condition)
+        events = (program.event,) if subscriptions is None else (sub.event for sub in subscriptions.subscriptions)
+        if any(declared.removesuffix(".self") == event for declared in events):
             return False
     return True
 
@@ -221,13 +251,8 @@ def _plain_tap_battlefield_source(source):
     )
 
 
-def _no_tap_resolution_effects(state):
-    effects = state.continuous_effects
-    return effects is None or (type(effects) in (list, tuple) and not effects)
-
-
-def can_skip_live_tap_observer(host, source, event):
-    """Prove there is no current tap/untap observer on one plain battlefield source."""
+def can_skip_plain_live_observer(host, source, event):
+    """Prove one plain battlefield source has no printed or granted observer."""
     from .engine import _uses_stock_live_observer_host
 
     if not _uses_stock_live_observer_host(host):
@@ -235,20 +260,21 @@ def can_skip_live_tap_observer(host, source, event):
     if (native is None or type(source) is not CardInstance
             or CardInstance.__getattribute__ is not object.__getattribute__):
         return False
+    if not _plain_tap_battlefield_source(source) or host.state.continuous_effects:
+        return False
     registry = host.semantics
     if not memoized_characteristic_read(
         host, ("tap-standard-observer-readers", id(registry)), lambda: _stock_tap_observer_readers(host, registry),
     ):
         return False
-    if not _plain_tap_battlefield_source(source) or not _no_tap_resolution_effects(host.state):
-        return False
     try:
+        if memoized_characteristic_read(
+            host, ("tap-observer-ambient", registry._oracle_lookup_identity),
+            lambda: _tap_ambient_effects_present(host), immutable=True,
+        ) or not _plain_tap_printed_programs(registry, source, event):
+            return False
         base = host._read_live_compiled_base(source)
         if type(base) is not dict or COPIABLE_ORACLE_FIELD in base:
-            return False
-        if memoized_characteristic_read(
-            host, ("tap-observer-ambient", registry._oracle_lookup_identity), lambda: _tap_ambient_effects_present(host),
-        ):
             return False
         raw = base.get("ability_fragments", ())
         if type(raw) not in (list, tuple) or not all(
@@ -257,9 +283,7 @@ def can_skip_live_tap_observer(host, source, event):
         ):
             return False
         # Reconfirm the source after compiled and registry reads before relying on their proof.
-        return (_plain_tap_printed_programs(registry, source, event)
-                and _plain_tap_battlefield_source(source)
-                and _no_tap_resolution_effects(host.state))
+        return _plain_tap_battlefield_source(source)
     except (AttributeError, TypeError, ValueError, KeyError, UnicodeError):
         return False
 

@@ -34,6 +34,9 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   const talkMessages: { id: string; from_seat: string; to_seat: string; message: string }[] = [];
   const loopResponses: LoopResponse[] = [];
   const commands: CommandEnvelope[] = [];
+  const decisionTimings: string[] = [];
+  const priorityHolds: unknown[] = [];
+  const bugReports: unknown[] = [];
   const room: Room = { room_id: roomId, owner_guest_id: guestId, game_id: gameId, status: "active", spectator: false,
     format_profile: "commander_duel", seat_count: 2, seats: [] };
   const lifecycle = (): GameLifecycle => ({
@@ -57,9 +60,16 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences, colors: null } });
       case "/api/v1/rooms/" + roomId: return route.fulfill({ json: { room } });
       case "/api/v1/games/" + gameId: return route.fulfill({ json: { game: lifecycle() } });
-      case "/api/v1/games/" + gameId + "/priority-holds":
-        if (loopVersion !== undefined) return route.fulfill({ json: { holds: route.request().postDataJSON() } });
-        return route.fulfill({ status: 404, body: "No fixture priority holds." });
+      case "/api/v1/games/" + gameId + "/priority-holds": {
+        const holds = route.request().postDataJSON();
+        priorityHolds.push(holds);
+        return route.fulfill({ json: { holds } });
+      }
+      case "/api/v1/bug-reports": {
+        const report = route.request().postDataJSON();
+        bugReports.push(report);
+        return route.fulfill({ status: 202, json: { status: "queued", report_id: report.report_id } });
+      }
       case "/api/v1/games/" + gameId + "/loop-shortcut": {
         if (route.request().method() === "POST") {
           const response = route.request().postDataJSON() as LoopResponse;
@@ -87,6 +97,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       case "/api/v1/games/" + gameId + "/commands": {
         const command = route.request().postDataJSON() as CommandEnvelope;
         commands.push(command);
+        decisionTimings.push(route.request().headers()["x-np-decision-timing"] ?? "");
         return route.fulfill({ json: { receipt: {
           ok: true, code: "accepted", summary: "Fixture accepts the command.", game_id: gameId,
           command_id: command.command_id, decision_id: command.decision_id, state_revision: revision,
@@ -101,9 +112,12 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
   await expect.poll(() => Boolean(stream)).toBe(true);
   return {
     commands,
+    decisionTimings,
     loopResponses,
     rewindVotes,
     talkMessages,
+    priorityHolds,
+    bugReports,
     watchAsConceded(value: boolean) {
       watching = value;
     },
@@ -142,7 +156,8 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
     async publish(decision: Decision | null, nextStatus: GameLifecycle["status"] = "active",
       stack: Record<string, JsonValue>[] = [], battlefield: Record<string, JsonValue>[] = [],
       opponentBattlefield?: Record<string, JsonValue>[], hand: Record<string, JsonValue>[] = [],
-      opponentZones?: { lib_n: number; gy: Record<string, JsonValue>[]; ex?: Record<string, JsonValue>[] }) {
+      opponentZones?: { lib_n: number; gy: Record<string, JsonValue>[]; ex?: Record<string, JsonValue>[];
+        known_hand?: Record<string, JsonValue>[]; counters?: Record<string, number> }) {
       status = nextStatus;
       revision++;
       const state = { game: { id: gameId }, players: {
@@ -505,8 +520,8 @@ for (const { controller, stop, passes } of [
   });
 }
 
-test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ page }) => {
-  const fixture = await table(page);
+test("Pass turn resumes after a remembered draw and holds only for a new counterable spell", async ({ page }) => {
+  const fixture = await table(page, { holdCounterableSpells: true });
   const tutor = { id: "S1", kind: "spell", ctl: "B", label: "Enlightened Tutor" };
   const trigger = { id: "S2", kind: "triggered_ability", ctl: "A", cid: "rhystic", label: "Rhystic Study" };
   const priority = (id: string, otherActions: Decision["legal_actions"] = []): Decision => ({
@@ -530,10 +545,114 @@ test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ 
   await fixture.publish(offer, "active", [trigger, tutor]);
   await expect.poll(() => fixture.commands.length).toBe(2);
   expect(fixture.commands[1]).toMatchObject({ decision_id: "rhystic-draw", choices: { choice: "draw" } });
-  await fixture.publish(priority("after-trigger"), "active", [tutor]);
+  const afterTrigger = priority("after-trigger", [{ id: "cast", action: "cast", label: "Respond" }]);
+  await fixture.publish({ ...afterTrigger, ctx: { counterable_spells: [tutor.id] } }, "active", [tutor]);
   await expect.poll(() => fixture.commands.length).toBe(3);
-  expect(fixture.commands[2]).toMatchObject({ decision_id: "after-trigger", action_id: "pass", choices: {} });
-  await expect(page.getByText("Priority held · Required choice", { exact: true })).toHaveCount(0);
+  expect(fixture.commands[2]).toMatchObject({ decision_id: "after-trigger", action_id: "pass", choices: { pass_turn_sequence: 1 } });
+  const newSpell = { ...tutor, id: "S3", label: "Swan Song" };
+  await fixture.publish({ ...afterTrigger, id: "new-spell", ctx: { counterable_spells: [newSpell.id, tutor.id] } },
+    "active", [newSpell, tutor]);
+  await expect(page.getByText("Priority held · Can counter Swan Song")).toBeVisible();
+  expect(fixture.commands).toHaveLength(3);
+  expect(fixture.decisionTimings).toEqual(Array(3).fill(expect.stringMatching(/^a:[0-9]+:[0-9]+$/)));
+});
+
+test("the battlefield shows linked exile, phasing, and player counters", async ({ page }) => {
+  const fixture = await table(page);
+  const touch = { id: "A10", n: "Touch the Spirit Realm", t: "Enchantment", linked_exile: ["B22"] };
+  const phased = { id: "A11", n: "Phased creature", t: "Creature", phased_out: true };
+  const held = { id: "B22", n: "Exiled commander", t: "Creature", cmd: 1 };
+  const player = { lib_n: 80, gy: [], ex: [held], counters: { experience: 3 } };
+  await fixture.publish(null, "active", [], [touch, phased], [], [], player);
+  const board = page.getByTestId("player-A");
+  const linked = board.getByRole("group", { name: "Cards associated with Touch the Spirit Realm" });
+  await expect(linked.getByRole("button", { name: "Inspect Exiled commander" })).toBeVisible();
+  await expect(board.locator('[data-card-ref="A11"][data-phased-out="true"]')).toContainText("Phased out");
+  await expect(page.getByTestId("player-B").getByRole("group", { name: "Player counters" })).toContainText("3 experience");
+  await fixture.publish(null, "active", [], [touch, phased], [], [], { ...player, ex: [] });
+  await expect(linked).toHaveCount(0);
+});
+
+test("a deferred concession is confirmed and canceling it clears the server instruction", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  await page.getByTestId("open-game-menu").click();
+  await page.getByRole("button", { name: "Concede on my next turn" }).click();
+  const dialog = page.getByRole("dialog", { name: "Concede on my next turn" });
+  await dialog.getByRole("button", { name: "Schedule concession" }).click();
+  await expect.poll(() => fixture.priorityHolds.at(-1)).toMatchObject({ resume_turn_after: 1, concede_on_return: true });
+  await page.getByTestId("table-bottom-dock").getByRole("button", { name: "Cancel scheduled concession" }).click();
+  await expect.poll(() => fixture.priorityHolds.at(-1)).not.toHaveProperty("concede_on_return");
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("the game menu queues a public bug report against the current match", async ({ page }) => {
+  const fixture = await table(page);
+  await fixture.publish(null);
+  await page.getByTestId("open-game-menu").click();
+  await page.getByRole("button", { name: "Report a bug" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report a bug" });
+  await dialog.getByLabel("Title").fill("Slow priority handoff");
+  await dialog.getByLabel("What happened").fill("The end step took several seconds.");
+  await dialog.getByRole("button", { name: "Queue report" }).click();
+  await expect(dialog.getByRole("status")).toContainText("after the match");
+  expect(fixture.bugReports).toEqual([expect.objectContaining({ game_id: gameId, title: "Slow priority handoff" })]);
+});
+
+test("retrying an unchanged report keeps its ID and editing starts a separate report", async ({ page }) => {
+  const fixture = await table(page);
+  const attempts: { report_id: string; description: string }[] = [];
+  await page.route("**/api/v1/bug-reports", async (route) => {
+    const report = route.request().postDataJSON();
+    attempts.push(report);
+    if (attempts.length < 3) {
+      await route.fulfill({ status: 503, json: { detail: "Please retry your report." } });
+    } else {
+      await route.fulfill({ status: 202, json: { status: "queued", report_id: report.report_id } });
+    }
+  });
+  await fixture.publish(null);
+  await page.getByTestId("open-game-menu").click();
+  await page.getByRole("button", { name: "Report a bug" }).click();
+  const dialog = page.getByRole("dialog", { name: "Report a bug" });
+  const description = dialog.getByLabel("What happened");
+  const submit = dialog.getByRole("button", { name: "Queue report" });
+  await dialog.getByLabel("Title").fill("Slow priority handoff");
+  await description.fill("The end step took several seconds.");
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await submit.click();
+    await expect.poll(() => attempts.length).toBe(attempt);
+    await expect(dialog.getByRole("alert")).toContainText("Please retry");
+  }
+  await description.fill("The delay occurred during combat.");
+  await submit.click();
+  await expect(dialog.getByRole("status")).toContainText("after the match");
+  expect(attempts[0].report_id).toBe(attempts[1].report_id);
+  expect(attempts[2].report_id).not.toBe(attempts[1].report_id);
+  expect(attempts[2].description).toBe("The delay occurred during combat.");
+});
+
+test("Auto-pass declines only a server-confirmed unaffordable trigger payment", async ({ page }) => {
+  const fixture = await table(page);
+  const stack = [{ id: "S1", kind: "triggered_ability", ctl: "B", label: "Esper Sentinel" }];
+  const payment = (id: string, payable: boolean, eligible = false) => {
+    const decision = modal(id, [{ name: "pay", control: "boolean", required: true,
+      legal_values: payable ? [true, false] : [false] }], "offer_optional_mana_payment");
+    return { ...decision, ctx: { ...decision.ctx, payable, stack: "S1",
+      ...(eligible ? { allow_automatic_decline: true } : {}) } };
+  };
+  await fixture.publish(payment("can-pay", true), "active", stack);
+  await expect(page.getByRole("radio", { name: "Pay", exact: true })).toBeVisible();
+  await fixture.publish(payment("other-unaffordable-payment", false), "active", stack);
+  await expect(page.getByRole("radio", { name: "Decline", exact: true })).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await fixture.publish(payment("cannot-pay", false, true), "active", stack);
+  await expect.poll(() => fixture.commands.map((command) => command.choices)).toEqual([{ pay: false }]);
+  await fixture.publish(null);
+  await page.getByTestId("auto-pass-toggle").click();
+  await fixture.publish(payment("autopass-off", false, true), "active", stack);
+  await expect(page.getByRole("radio", { name: "Decline", exact: true })).toBeVisible();
+  expect(fixture.commands).toHaveLength(1);
 });
 
 test("shares the dock toolbar and resizes the right column and activity independently", async ({ page }) => {
@@ -1197,17 +1316,17 @@ test("offers detected repeats and lets an opponent hold after the last repeat", 
   const prompt = page.getByTestId("detected-loop");
   await expect(prompt.getByRole("heading")).toHaveText("Damage loop");
   await prompt.getByLabel("Repeat count").fill("8");
-  await expect(prompt.getByRole("button", { name: "Offer loop" })).toBeDisabled();
+  await expect(prompt.getByRole("button", { name: "Offer shortcut" })).toBeDisabled();
   await prompt.getByLabel("Repeat count").fill("3");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses).toEqual([{ id: offer.id, repeat_count: 3 }]);
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses).toEqual([{ id: offer.id, repeat_count: 3, approve_interval: true }]);
 
   const consent: DetectedLoop = {
     ...offer, id: "opponent-loop", proposer: "B", target: "A", repeat_count: 3, stage: "consent",
   };
   fixture.showLoop(consent);
   await expect(prompt.getByLabel("Hold after repeat")).toHaveValue("3");
-  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await prompt.getByRole("button", { name: "Approve up to this hold" }).click();
   await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
     id: consent.id, pass_repeats: 3, hold_after: true,
   });
@@ -1254,8 +1373,8 @@ test("shows the complete ordered loop plan and uses an absolute hold count", asy
   const prompt = page.getByTestId("detected-loop");
   await prompt.getByLabel("Plan a loop for each remaining opponent").check();
   await prompt.getByLabel("Opponent 1").selectOption("C");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: offer.id, targets: ["C", "B", "D"] });
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: offer.id, targets: ["C", "B", "D"], approve_interval: true });
 
   const endgame: DetectedLoop = {
     ...offer, id: "opponents-endgame-loop", proposer: "D", target: "C", repeat_count: 15, stage: "consent",
@@ -1265,8 +1384,8 @@ test("shows the complete ordered loop plan and uses an absolute hold count", asy
   await expect(prompt.getByTestId("loop-repeat-total")).toHaveText("15 repeats selected");
   await expect(prompt.getByRole("listitem").first()).toHaveText("Seat C · 6 repeats");
   await prompt.getByLabel("Hold after repeat").fill("7");
-  await expect(prompt.getByText("Hold after 7 of 15 repeats.")).toBeVisible();
-  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await expect(prompt.getByText("Request ordinary priority after 7 of 15 repeats.")).toBeVisible();
+  await prompt.getByRole("button", { name: "Approve up to this hold" }).click();
   await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
     id: "opponents-endgame-loop", pass_repeats: 7, hold_after: true,
   });
@@ -1284,7 +1403,7 @@ test("can request priority at a named step of the next repeat", async ({ page })
   await fixture.publish(null);
   fixture.showLoop({
     id: "named-priority-window", revision: 1, proposer: "D", target: "B",
-    max_repeats: 15, repeat_count: 15, responses: {}, stage: "consent", held: [],
+    max_repeats: 15, repeat_count: 15, responses: {}, stage: "consent", held: [], interval_consent: true,
     steps: [
       { source: "D1", description: "{T}: Activate the demonstrated ability." },
       { source: "D1", description: "Resolve undying.", window: "undying" },
@@ -1293,13 +1412,13 @@ test("can request priority at a named step of the next repeat", async ({ page })
   });
   const prompt = page.getByTestId("detected-loop");
   await expect(prompt.getByRole("img", { name: "tap" })).toBeVisible();
-  await expect(prompt.getByRole("button", { name: "Pass through loop" })).toBeInViewport();
+  await expect(prompt.getByRole("button", { name: "Approve all 15 repeats" })).toBeInViewport();
   await prompt.getByLabel("Priority window").selectOption("undying");
-  await prompt.getByLabel("Hold after repeat").fill("10");
-  await expect(prompt.getByText("Hold before the selected ability resolves in repeat 11.")).toBeVisible();
-  await prompt.getByRole("button", { name: "Confirm hold" }).click();
+  await prompt.getByLabel("Hold during repeat").fill("11");
+  await expect(prompt.getByText("Request priority at the selected window in repeat 11.")).toBeVisible();
+  await prompt.getByRole("button", { name: "Approve up to this hold" }).click();
   await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({
-    id: "named-priority-window", pass_repeats: 10, hold_step: "undying",
+    id: "named-priority-window", pass_repeats: 10, hold_step: "undying", approve_interval: true,
   });
 });
 
@@ -1314,8 +1433,8 @@ test("shows the tokens produced by the demonstrated repeat", async ({ page }) =>
   await expect(prompt.getByRole("heading", { name: "Token loop" })).toBeVisible();
   await expect(prompt.getByText("Seat A creates Pestermite tokens each repeat.")).toBeVisible();
   await prompt.getByLabel("Repeat count").fill("12");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "token-loop", repeat_count: 12 });
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "token-loop", repeat_count: 12, approve_interval: true });
 });
 
 test("offers a bounded mana loop with the verified gain per repeat", async ({ page }) => {
@@ -1334,8 +1453,8 @@ test("offers a bounded mana loop with the verified gain per repeat", async ({ pa
   await expect(page.getByTestId("hover-card-preview")).toContainText("Add");
   await expect(prompt.getByLabel("Plan a loop for each remaining opponent")).toHaveCount(0);
   await prompt.getByLabel("Repeat count").fill("100");
-  await prompt.getByRole("button", { name: "Offer loop" }).click();
-  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "mana-loop", repeat_count: 100 });
+  await prompt.getByRole("button", { name: "Offer shortcut" }).click();
+  await expect.poll(() => fixture.loopResponses.at(-1)).toEqual({ id: "mana-loop", repeat_count: 100, approve_interval: true });
 });
 
 test("shows entry damage alongside the blink loop mana gain", async ({ page }) => {
@@ -1544,6 +1663,11 @@ test("@browser-rules search controls stay reachable above a scrollable result li
   const fields = await form.locator(".contextual-fields").boundingBox();
   const footer = await form.locator("footer").boundingBox();
   expect(fields!.y + fields!.height).toBeLessThanOrEqual(footer!.y + 1);
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const results = form.getByRole("group", { name: "Search results", exact: true });
+  await expect.poll(() => results.locator(".card-choice-button").evaluateAll((tiles) =>
+    new Set(tiles.map((tile) => Math.round(tile.getBoundingClientRect().top))).size)).toBeGreaterThanOrEqual(2);
 
   await form.getByRole("searchbox", { name: "Filter cards by name" }).fill("Fixture land 24");
   const last = form.getByRole("button", { name: "Fixture land 24", exact: true });

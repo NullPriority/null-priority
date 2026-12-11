@@ -7,9 +7,12 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from types import MethodType
 from typing import TYPE_CHECKING, Any, Protocol
 
-from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
+from .characteristic_read_frames import (
+    characteristic_read_frame, characteristic_read_method, invalidate_characteristic_reads,
+)
 from .model import CardInstance, StackItem
 from .discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_EVENT, OPPONENT_SOURCE_DISCARD_EVENT, opponent_discard_origin
 from .creature_power_damage_model import OCCURRENCE_POWER_DAMAGE_CONTEXT
@@ -196,6 +199,22 @@ def ordered_trigger_source_reads(host):
         _LIVE_EVENT_ROSTER.reset(token)
 
 
+@contextmanager
+def committed_trigger_source_reads(host):
+    """Share live source reads across notifications of an already committed group."""
+    from .engine import CommanderEngine, _STOCK_EVENT_DISPATCH
+
+    dispatch = host._dispatch_semantic_event
+    stock_dispatch, stock_code = _STOCK_EVENT_DISPATCH
+    # Stock dispatch releases characteristic reads around trigger admission.
+    reads = characteristic_read_frame(host) if (
+        type(host) is CommanderEngine and type(dispatch) is MethodType
+        and dispatch.__func__ is stock_dispatch and stock_dispatch.__code__ is stock_code
+    ) else nullcontext()
+    with ordered_trigger_source_reads(host), reads:
+        yield
+
+
 def ordered_trigger_source_method(owner):
     from functools import wraps
 
@@ -293,10 +312,12 @@ def capture_zone_trigger_snapshot(
 ) -> DepartureTriggerSnapshot:
     """Detach the sources with one consistent pre-move characteristic read."""
 
-    sources = tuple(copy.deepcopy(source) for source in candidates)
+    sources = tuple(candidates)
     return DepartureTriggerSnapshot(
-        sources=sources,
+        sources=tuple(copy.deepcopy(source) for source in sources),
         source_zones={source.object_id: source.zone for source in sources},
+        # Use the original incarnations for pre-move reads so the layer solver
+        # can share its battlefield order across observers in this frame.
         source_characteristics={
             source.object_id: _damage_source_characteristics(host, source)
             for source in sources
@@ -456,6 +477,37 @@ def _committed_entry_context(host, context, card, occurrence):
     return capture_tapped_entry_fact(host, context, card, occurrence)
 
 
+def _prepare_entry_notification(host, context, card, occurrence, pending):
+    from .delayed_triggers import collect_same_turn_entry_draws
+    from .rules.voyage_exile import collect_voyage_land_entry
+
+    context = _committed_entry_context(host, context, card, occurrence)
+    collect_same_turn_entry_draws(host, context, pending)
+    collect_voyage_land_entry(host, occurrence, context, pending)
+    if getattr(card, "face_down", False):
+        from .face_up_effect_model import FACE_DOWN_ENTRY_CAPABILITY, FACE_DOWN_ENTRY_FIELD
+
+        if event_has_capability_subscriber(host, "permanent.enter", FACE_DOWN_ENTRY_CAPABILITY):
+            context = {**context, FACE_DOWN_ENTRY_FIELD: True}
+    return context
+
+
+_TYPED_ENTRY_NOTIFICATIONS = frozenset({"artifact.enter", "creature.enter", "land.enter", "enchantment.enter"})
+
+
+def _dispatch_live_entry_notifications(host, events, card, occurrence, pending):
+    """Share reads across the live notifications of one committed entry."""
+    first = events[0]
+    first_context = _prepare_entry_notification(host, first.context, card, occurrence, pending)
+    with committed_trigger_source_reads(host):
+        for event in events:
+            preceding_count = len(pending)
+            context = first_context if event is first else event.context
+            host._dispatch_semantic_event(event.kind, context, trigger_batch=pending)
+            if len(pending) != preceding_count:
+                invalidate_characteristic_reads(host)
+
+
 def dispatch_zone_change_occurrence(
     host: ZoneTriggerProcessingHost,
     occurrence: ZoneChangeOccurrence,
@@ -486,7 +538,16 @@ def dispatch_zone_change_occurrence(
         tuple(departure_sources), departure_source_zones, departure_source_characteristics,
     )
     dispatch_departure_unattachments(host, occurrence, departure, trigger_batch=pending)
-    for event in events:
+    remaining_events = events
+    if (
+        len(events) > 1
+        and events[0].kind == "permanent.enter"
+        and events[0].source_timing == "after"
+        and all(event.source_timing == "after" and event.kind in _TYPED_ENTRY_NOTIFICATIONS for event in events[1:])
+    ):
+        _dispatch_live_entry_notifications(host, events, card, occurrence, pending)
+        remaining_events = ()
+    for event in remaining_events:
         if event.kind == OWNED_ZONE_EXILE_EVENT and not _has_owned_zone_exile_subscriber(host):
             continue
         context = event.context
@@ -498,12 +559,7 @@ def dispatch_zone_change_occurrence(
             context = capture_discard_graveyard_arrival(host, card, context, occurrence)
             _dispatch_opponent_source_discard(host, card, occurrence, context, pending)
         if event.kind == "permanent.enter":
-            from .delayed_triggers import collect_same_turn_entry_draws
-            from .rules.voyage_exile import collect_voyage_land_entry
-
-            context = _committed_entry_context(host, context, card, occurrence)
-            collect_same_turn_entry_draws(host, context, pending)
-            collect_voyage_land_entry(host, occurrence, context, pending)
+            context = _prepare_entry_notification(host, context, card, occurrence, pending)
         if event.kind == "permanent.sacrificed":
             from .rules.sacrifice_battlefield_return import capture_sacrifice_arrivals
 
@@ -558,11 +614,6 @@ def dispatch_zone_change_occurrence(
                 from .event_card_return import event_library_departure_context
 
                 context = event_library_departure_context(host, context, occurrence, composition_departures)
-        if event.kind == "permanent.enter" and getattr(card, "face_down", False):
-            from .face_up_effect_model import FACE_DOWN_ENTRY_CAPABILITY, FACE_DOWN_ENTRY_FIELD
-
-            if event_has_capability_subscriber(host, event.kind, FACE_DOWN_ENTRY_CAPABILITY):
-                context = {**dict(context), FACE_DOWN_ENTRY_FIELD: True}
         if event.source_timing == "before":
             characteristics = departure_source_characteristics
             if event.kind == "creature.dies":

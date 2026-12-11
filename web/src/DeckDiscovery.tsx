@@ -4,6 +4,7 @@ import { ApiError, api, request, type FollowedDeck, type PublicDeckDetailRespons
 import { DeckCardArtwork, useDeckArtworkCache, type DeckArtworkCache, type SharedArtworkFace } from "./DeckCardArtwork";
 import { DeckPrimerReader } from "./DeckPrimer";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
+import { DeckExport } from "./DeckExport";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { deckFormatLabel } from "./DeckWorkspace";
 import "./deck-discovery.css";
@@ -192,11 +193,11 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     }
   }
 
-  async function copyList(moxfield = false) {
+  async function copyMoxfieldList() {
     setProblem("");
     setNotice("");
     try {
-      await navigator.clipboard.writeText(deckEditorText(entries, { moxfield }));
+      await navigator.clipboard.writeText(deckEditorText(entries, { moxfield: true }));
       setNotice("Decklist copied.");
     } catch {
       setProblem("Couldn’t copy the decklist.");
@@ -232,15 +233,13 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
           disabled={busy !== undefined} onClick={() => void playFollowed()}>
           {busy === "play" ? "Opening table…" : "Play followed deck"}
         </button>}
-        {selected && entries.length > 0 && <details className="deck-public-export">
-          <summary>Export deck</summary>
-          <div>
-            <button type="button" className="secondary-button" onClick={() => void copyList()}>Copy decklist</button>
-            <button type="button" className="secondary-button" onClick={() => void copyList(true)}>Copy for Moxfield</button>
+        {selected && entries.length > 0 && <DeckExport title={selected.name} entries={entries} details={details}
+          key={selected.id} includeJson={false} artwork={artworkDeckId ? { deckId: artworkDeckId, kind: "public" } : undefined}
+          extraActions={<>
+            <button type="button" className="secondary-button" onClick={() => void copyMoxfieldList()}>Copy for Moxfield</button>
             {!historicalPath && <button type="button" className="secondary-button" disabled={busy !== undefined}
               onClick={() => void downloadRevision()}>{busy === "export" ? "Exporting…" : "Download deck file"}</button>}
-          </div>
-        </details>}
+          </>} />}
       </div>}
       {canSave && <p className="deck-public-help" id="public-deck-copy-help">
         Add to Saved decks to edit your own private copy. {!following && "Follow to play the latest public list."}

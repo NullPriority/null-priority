@@ -15,6 +15,7 @@ class TranscriptEntry:
     actor: str
     clock: tuple[int, str, str]
     response: Mapping[str, Any] | None
+    priority_epoch: int | None = None
 
 
 def collect_transcript(
@@ -31,6 +32,7 @@ def collect_transcript(
         return ()
     issued = {row["decision_id"]: row for row in decisions}
     automatic = []
+    epochs = {}
     for opportunity in opportunities:
         if not boundaries[0] <= opportunity["event_sequence"] < end_event:
             continue
@@ -46,6 +48,8 @@ def collect_transcript(
             row["actor"], row["turn"], row["phase"], row["step"],
         ):
             return ()
+        else:
+            epochs[decision_id] = opportunity.get("priority_epoch")
     remaining = iter(automatic)
     pending = next(remaining, None)
     result = []
@@ -54,13 +58,14 @@ def collect_transcript(
         if (not start < stop or row["turn"] < first_turn or not row.get("accepted")
                 or row["principal"] != f"pilot:{actor}"):
             return ()
-        result.append(TranscriptEntry(actor, (row["turn"] - first_turn, row["phase"], row["step"]), row))
+        result.append(TranscriptEntry(actor, (row["turn"] - first_turn, row["phase"], row["step"]), row,
+                                      epochs.get(row["decision_id"])))
         while pending is not None and pending["event_sequence"] < stop:
             if (pending["outcome"] != "pass_only_auto_pass" or pending["meaningful_actions_exist"]
                     or pending["turn_sequence"] < first_turn):
                 return ()
             clock = pending["turn_sequence"] - first_turn, pending["phase"], pending["step"]
-            result.append(TranscriptEntry(pending["seat"], clock, None))
+            result.append(TranscriptEntry(pending["seat"], clock, None, pending.get("priority_epoch")))
             pending = next(remaining, None)
     return tuple(result)
 

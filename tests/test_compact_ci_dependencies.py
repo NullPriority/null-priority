@@ -374,6 +374,31 @@ class CompactDependencyArtifactTests(unittest.TestCase):
         self.assertEqual(1, summary["fixture_count"])
         self.assertEqual(converted, {path: path.read_bytes() for path in converted})
 
+    def test_finalizer_accepts_only_the_exact_downloaded_compact_receipt(self):
+        from scripts import finalize_generated as finalizer
+        from scripts.compact_ci_report import current_dependency_report_receipt
+
+        self.cli("--emit-artifact", str(self.artifact))
+        expected = current_dependency_report_receipt(root=self.root)
+        specs = load_manifest(self.root / "platform/generated-artifacts.json", root=self.root)
+        argv = ["finalize_generated.py", "--check", "--compact-artifact", str(self.artifact)]
+        output = StringIO()
+        with (
+            mock.patch.object(finalizer, "ROOT", self.root),
+            mock.patch.object(finalizer, "load_manifest", return_value=specs),
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.object(finalizer, "check_all", return_value=()) as checks,
+            redirect_stdout(output),
+        ):
+            self.assertEqual(0, finalizer.main())
+            checks.assert_called_once_with(specs, compact_receipt=expected)
+            checks.reset_mock()
+            corrupt = self.artifact / COMPACT_CI_REPORT_MARKDOWN_PATH
+            corrupt.write_text("Corrupt cached output\n", encoding="utf-8")
+            self.assertEqual(1, finalizer.main())
+            checks.assert_not_called()
+        self.assertIn("artifact output is corrupt", output.getvalue())
+
     def test_pre_push_reuses_only_exact_compact_bundle_evidence(self):
         from scripts.compact_ci_report import (
             current_dependency_report_receipt,
@@ -475,7 +500,7 @@ class CompactDependencyArtifactTests(unittest.TestCase):
         self.assertFalse(self.artifact.exists())
 
 
-    def run_finalization(self, change_second_pass=None):
+    def run_finalization(self, change_second_pass=None, before_check=None, *, reuse=True):
         manifest = self.root / "platform/generated-artifacts.json"
         specs = load_manifest(manifest, root=self.root)
         calls = []
@@ -506,45 +531,72 @@ class CompactDependencyArtifactTests(unittest.TestCase):
                 specs, database=None, include_manual=False,
                 max_passes=3, root=self.root, runner=runner,
             )
-            self.assertEqual((), check_all(specs, runner=runner))
-        self.assertEqual(1, calls.count(("compact-ci-card-dependencies", "--check")))
-        return result, calls.count(("compact-ci-card-dependencies", "--write"))
+            if before_check is not None:
+                before_check()
+            failures = check_all(
+                specs, runner=runner, root=self.root,
+                compact_receipt=result.compact_receipt if reuse else None,
+            )
+        return result, calls, failures
 
     def test_generated_finalization_reuses_a_stable_compact_write_with_full_freshness_check(self):
         self.markdown_output.write_text("Stale report\n", encoding="utf-8")
-        result, writes = self.run_finalization()
-        self.assertEqual(2, result["passes"])
-        self.assertEqual(1, writes)
-        self.assertNotIn("compact-ci-card-dependencies", result["executed_by_pass"][1])
+        result, calls, failures = self.run_finalization()
+        self.assertEqual((), failures)
+        self.assertEqual(2, result.passes)
+        self.assertEqual(1, calls.count(("compact-ci-card-dependencies", "--write")))
+        self.assertNotIn("compact-ci-card-dependencies", result.executed_by_pass[1])
+        self.assertNotIn(("compact-ci-card-dependencies", "--check"), calls)
+        self.assertIn(("ci-escape-report", "--check"), calls)
 
-        next_run, next_writes = self.run_finalization()
-        self.assertEqual(1, next_run["passes"])
-        self.assertEqual(1, next_writes)
+        next_run, next_calls, failures = self.run_finalization(reuse=False)
+        self.assertEqual((), failures)
+        self.assertEqual(1, next_run.passes)
+        self.assertEqual(1, next_calls.count(("compact-ci-card-dependencies", "--write")))
+        self.assertIn(("compact-ci-card-dependencies", "--check"), next_calls)
+
+    def test_compact_freshness_rechecks_when_source_or_output_drifts_after_write(self):
+        for path in (self.source, self.upstream, self.markdown_output, self.json_output):
+            with self.subTest(path=path.name):
+                original = path.read_bytes()
+                def mutate():
+                    path.write_bytes(b"Changed after the writer finished\n")
+
+                try:
+                    _, calls, failures = self.run_finalization(before_check=mutate)
+                    self.assertIn(("compact-ci-card-dependencies", "--check"), calls)
+                    expected_failures = [] if path == self.upstream else ["compact-ci-card-dependencies"]
+                    self.assertEqual(expected_failures, [failure["check"] for failure in failures])
+                finally:
+                    path.write_bytes(original)
 
     def test_generated_finalization_reruns_compact_write_after_upstream_changes(self):
         def mutate():
             self.upstream.write_text('{"revision": 2}\n', encoding="utf-8")
 
-        result, writes = self.run_finalization(mutate)
-        self.assertEqual(3, result["passes"])
-        self.assertEqual(2, writes)
+        result, calls, failures = self.run_finalization(mutate)
+        self.assertEqual((), failures)
+        self.assertEqual(3, result.passes)
+        self.assertEqual(2, calls.count(("compact-ci-card-dependencies", "--write")))
 
     def test_generated_finalization_reruns_compact_write_after_report_corruption(self):
         def mutate():
             self.markdown_output.write_text("Corrupt report\n", encoding="utf-8")
 
-        result, writes = self.run_finalization(mutate)
-        self.assertEqual(2, result["passes"])
-        self.assertEqual(2, writes)
+        result, calls, failures = self.run_finalization(mutate)
+        self.assertEqual((), failures)
+        self.assertEqual(2, result.passes)
+        self.assertEqual(2, calls.count(("compact-ci-card-dependencies", "--write")))
         self.assertEqual(report_markdown(self.report), self.markdown_output.read_text(encoding="utf-8"))
 
     def test_generated_finalization_reruns_compact_write_after_other_tracked_source_changes(self):
         def mutate():
             self.source.write_text("Different tracked source\n", encoding="utf-8")
 
-        result, writes = self.run_finalization(mutate)
-        self.assertEqual(3, result["passes"])
-        self.assertEqual(2, writes)
+        result, calls, failures = self.run_finalization(mutate)
+        self.assertEqual((), failures)
+        self.assertEqual(3, result.passes)
+        self.assertEqual(2, calls.count(("compact-ci-card-dependencies", "--write")))
         updated = load_dependency_report(self.json_output)
         self.assertNotEqual(self.report["source_tree_fingerprint"], updated["source_tree_fingerprint"])
 

@@ -285,8 +285,7 @@ class CharacteristicEvaluationHostMixin:
                             if value.object_id != card.object_id and value.zone == "battlefield")
             views = []
             for member in (card, *members):
-                data = base if member is card else self._compiled_base_characteristics(
-                    member, self.card_record(member), error_type=GameRuleError)
+                data = base if member is card else self._read_compiled_base(member)
                 local = active_resolution_effects(self.state, member)
                 views.append(battlefield_type_dependency_view(
                     member, data, runtime_effects=(*local, *shared),

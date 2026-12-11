@@ -79,7 +79,7 @@ import {
   tablePreferenceStyle,
   type OpponentView,
   type RightRailPanel,
-  type TablePreferences,
+  type TablePreferences, withoutPriorityStops,
 } from "./tablePreferences";
 import { useTableDockClearance } from "./useTableDockClearance";
 import { ReplayClipPanel } from "./ReplayClipPanel";
@@ -379,9 +379,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               setReconnectAttempts(0);
             }
             streamView = next;
-            viewRef.current = next;
+            viewRef.current = { ...next, receivedAt: event.timeStamp };
             acceptedProjection = true;
-            setView(next);
+            setView(viewRef.current);
             if (message.game) setLifecycle(message.game);
             setConnection("LIVE");
             if (refreshEvents) refreshLogHistory();
@@ -1026,7 +1026,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id}
           active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
           seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)} />
-        <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove}
+        <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove} priority={priorityAutomation} gameId={gameId}
           disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}
           quick={<GameMenuQuickActions showInspection={showInspection} onInspect={() => setShowInspection((value) => !value)}
             onLog={() => setActivityFullscreen(true)} />}
@@ -1427,7 +1427,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       </div>}
       {!isSpectator && <div className="table-dock-toolbar">
       {!isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation}
-        preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
+        preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop} onClearStops={() => setTablePreferences(withoutPriorityStops)}
         onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
       <ZonePiles localDock seat={ownSeat} player={boardPlayer(ownSeat, ownPlayer)} view={view} hidden={false} selection={publicSelection}
         highlightedTargets={choiceRef ? [...stackTargets, choiceRef] : stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })}
@@ -1515,7 +1515,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               autoPass={tablePreferences.autoPass} disabled={actionDisabled} submitting={submitting} labelFor={labelFor} presentation={presentation}
               onInspect={inspectChoice} onEndInspection={clearChoicePreview}
               onBlockDraft={(decision, blocks) => setBlockDraft({ decision, blocks })}
-              onSubmit={(action, choices) => { void act(action, choices); }} />
+              onSubmit={(action, choices, automatic) => { void act(action, choices, automatic); }} />
           ) : view.decision ? (
             <>
               <div className="decision-copy">

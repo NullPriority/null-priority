@@ -1399,6 +1399,38 @@ class TargetSelectionOwnerMixin:
             )
         return len(rejected)
 
+    @characteristic_read_method
+    def _resolution_target_candidates(self, controller, plan, source_ref, acting_source):
+        # A closed, single-player domain also supplies the exact historical
+        # candidate count. Any wider domain retains general candidate generation.
+        if len(plan.groups) == 1:
+            group = plan.groups[0]
+            if group == TargetGroup(
+                group_id=group.group_id, zones=("player",), categories=("player",),
+                player_relation=group.player_relation, controller_seat=group.controller_seat,
+            ):
+                eligible = [seat for seat in self.active_seats
+                            if group.controller_seat in (None, seat)
+                            and self._relation_matches(seat, controller, group.player_relation)]
+                if len(eligible) <= 1:
+                    from ..target_restrictions import current_target_prohibitions
+
+                    prohibitions = current_target_prohibitions(self)
+                    legal = {
+                        seat for seat in eligible
+                        if self._target_row_matches(
+                            controller, group, {
+                                "ref": seat, "zone": "player", "category": "player",
+                                "controller": seat, "owner": seat, "card": None,
+                                **TargetCharacteristicSnapshot().row_values(),
+                            },
+                            source_ref=source_ref, acting_source=acting_source, prohibitions=prohibitions,
+                        )
+                    }
+                    self._optimization_stats(controller)["target_candidates_generated"] += len(legal)
+                    return {group.group_id: legal}
+        return self._target_candidate_map(controller, plan, source_ref=source_ref, acting_source=acting_source)
+
     def _revalidate_resolution_targets(self, item: StackItem) -> bool:
         if item.context.get("targets_revalidated"):
             return True
@@ -1413,12 +1445,9 @@ class TargetSelectionOwnerMixin:
                 item.modes,
                 require_modes=bool(available_modes(target_schema)),
             )
-            candidates = self._target_candidate_map(
-                item.controller,
-                plan,
-                source_ref=self._stack_source_ref(item),
-                acting_source=stack_targeting_source(self,item),
-            )
+            source_ref = self._stack_source_ref(item)
+            acting_source = stack_targeting_source(self, item)
+            candidates = self._resolution_target_candidates(item.controller, plan, source_ref, acting_source)
             grouped = dict(item.context.get("target_groups") or {})
             if not grouped:
                 grouped = self._group_target_submission(plan, item.targets)

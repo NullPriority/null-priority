@@ -256,11 +256,14 @@ class ConditionalExileZoneBoundaryTests(unittest.TestCase):
             current=ConditionalExileBinding('current-hold',ContinuousObjectIdentity(second.object_id,second.logical_object_id),
                 (ExiledObjectIdentity(held.object_id,held.ref,held.logical_object_id),))
             owner.remember_conditional_exile(current)
+            self.assertNotIn('linked_exile', session.projector._obj(first, 'spectator'))
+            self.assertEqual([held.ref], session.projector._obj(second, 'spectator')['linked_exile'])
             owner.move_card(first.object_id,'hand',reason='retired binding source departs')
             self.assertEqual('exile',held.zone)
             owner.move_card(second.object_id,'hand',reason='current binding source departs')
             self.assertEqual(('battlefield','B'),(held.zone,held.controller))
             self.assertEqual(3,held.zone_change_counter)
+            self.assertNotIn('linked_exile', session.projector._obj(second, 'spectator'))
         finally:Actions.tearDownClass()
 
     def test_exiling_a_bound_source_returns_its_hold_then_outer_departure_returns_that_source(self):

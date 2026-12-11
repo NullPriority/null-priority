@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { request } from "./api";
-import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
+import { readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
 import type { JsonValue } from "./generated/protocol";
@@ -15,15 +15,19 @@ type Choice = { deck: string; id: string; name: string };
 type OwnChoices = { choices: Choice[]; selected: string | null; default_revision?: string | null; original?: boolean };
 const SAVED_ARTWORK = "saved";
 type Asset = { asset: string; src: string; card: ArtworkFace; frame?: ArtworkFrameSpec };
-type VisibleFace = { face: number; seat: string; oracle: string; token?: string; fromPack?: boolean };
+type CachedAsset = { image: Asset; readOrder: number };
+type VisibleFace = { face: number; seat: string; oracle: string; token?: string; fromPack?: boolean; ownHand?: boolean };
 type PreloadFace = { seat: string; oracle: string; face: number; asset: string; path: string; token_key?: string };
 type Preload = { version: string | null; faces: PreloadFace[]; originals: string[] };
-type ImagePayload = ArtworkPixels & { asset?: string; card?: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkCrop };
+type ImagePayload = ArtworkPixels & {
+  asset?: string; card?: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkCrop; missing?: boolean;
+};
 type ReadScope = {
   path: string;
   active: boolean;
   epoch: number;
   revision: number;
+  viewer: string;
   visibleFaces: ReadonlyMap<string, VisibleFace>;
   ownerRevision?: string;
   publicVersion?: string;
@@ -32,8 +36,8 @@ type ReadScope = {
   checkingStatus: boolean;
   manifestReady: boolean;
   packed: (face: VisibleFace) => Asset | undefined;
-  loaded: (identity: string) => Asset | undefined;
-  load: (reference: string, face: VisibleFace, identity: string, version: string) => Promise<Asset | null>;
+  loaded: (identity: string, cacheKey: string) => Asset | undefined;
+  load: (reference: string, face: VisibleFace, identity: string, cacheKey: string, version: string) => Promise<Asset | null>;
   update: (status: Status) => void;
 };
 
@@ -49,7 +53,7 @@ function preloadKey(seat: string, oracle: string, face: number, token?: string) 
 }
 
 function previewAsset(image: ImagePayload, asset?: string): Asset | null {
-  const src = artworkPreviewSource(image);
+  const src = image.webp ? "data:image/webp;base64," + image.webp : undefined;
   const identity = image.asset ?? asset;
   return src && identity && image.card
     ? { asset: identity, src, card: { ...image.card, crop: image.crop }, frame: image.frame } : null;
@@ -61,32 +65,40 @@ export function MatchArtworkProvider({ gameId, view, children }: {
   const path = "/api/v1/games/" + encodeURIComponent(gameId) + "/artwork";
   const [status, update] = useState<Status>(NO_ARTWORK);
   const [checkingStatus, setCheckingStatus] = useState(true);
-  const assets = useRef(new Map<string, Asset>());
+  const assets = useRef(new Map<string, CachedAsset>());
+  const readOrder = useRef(0);
   const bytes = useRef(0);
   const reads = useRef(new Map<string, Promise<Asset | null>>());
   const checked = useRef(new Map<string, string | null>());
-  const authorized = useRef(new Map<string, string>());
+  const authorized = useRef(new Map<string, string | null>());
   const packed = useRef({ images: new Map<string, Asset>(), byAsset: new Map<string, Asset>(), pending: new Map<string, Promise<void>>() });
   const [manifestVersion, setManifestVersion] = useState("");
+  const manifestReady = manifestVersion === (status.saved_version ?? "");
   const [, updatePacked] = useState(0);
   const visibleFaces = useMemo(() => {
     const result = new Map<string, VisibleFace>();
     const ownSeat = view.principal.startsWith("pilot:") ? view.principal.slice("pilot:".length) : null;
-    function add(card: Record<string, JsonValue>, seat: string, fromPack = false) {
+    function add(card: Record<string, JsonValue>, seat: string, options: Pick<VisibleFace, "fromPack" | "ownHand"> = {}) {
       if (typeof card.id !== "string" || typeof card.cid !== "string" || card.n === "?" || card.fd) return;
       const token = card.tok ? view.tokenArt?.[card.id] : undefined;
       if (!card.tok || token) result.set(card.id, {
         face: Number(card.face ?? 0), seat: token && typeof card.owner === "string" ? card.owner : seat,
-        oracle: card.cid, token, fromPack,
+        oracle: card.cid, token, ...options,
       });
     }
     for (const [seat, player] of Object.entries(record(view.state.players))) {
       const seats = record(player);
       for (const zone of [seats.bf, seats.cmd, seats.gy, seats.ex, ...(seat === ownSeat ? [seats.hand] : [])]) {
         if (!Array.isArray(zone)) continue;
-        for (const value of zone) add(record(value), seat);
+        for (const value of zone) add(record(value), seat, { ownHand: zone === seats.hand });
       }
-      if (Array.isArray(seats.known_top)) for (const value of seats.known_top) add(record(value), seat, true);
+      for (const zone of [seats.known_top, seats.known_hand]) {
+        if (!Array.isArray(zone)) continue;
+        for (const value of zone) {
+          const card = record(value);
+          if (typeof card.id === "string" && !result.has(card.id)) add(card, seat, { fromPack: zone === seats.known_top });
+        }
+      }
     }
     if (Array.isArray(view.state.stack)) for (const value of view.state.stack) {
       const card = record(value);
@@ -95,7 +107,7 @@ export function MatchArtworkProvider({ gameId, view, children }: {
     if (Array.isArray(view.decision?.ctx.preview_cards)) for (const value of view.decision.ctx.preview_cards) {
       const card = record(value);
       if (typeof card.artwork_seat === "string" && typeof card.id === "string" && !result.has(card.id)) {
-        add(card, card.artwork_seat, true);
+        add(card, card.artwork_seat, { fromPack: true });
       }
     }
     return result;
@@ -120,14 +132,23 @@ export function MatchArtworkProvider({ gameId, view, children }: {
     const controller = new AbortController();
     const version = status.saved_version ?? "";
     const cache = { images: new Map<string, Asset>(), byAsset: new Map<string, Asset>(), pending: new Map<string, Promise<void>>() };
-    packed.current = cache;
     let cancelOriginals: (() => void) | undefined;
     void request<Preload>(path + "/preload", { signal: controller.signal }).then(async (manifest) => {
       if (controller.signal.aborted || (manifest.version ?? "") !== version) return;
       cancelOriginals = queueArtwork(manifest.originals);
       const visibleKeys = new Set([...visibleFaces.values()].map((card) =>
         preloadKey(card.seat, card.oracle, card.face, card.token)));
-      const faces = [...manifest.faces].sort((a, b) =>
+      const previous = packed.current.images;
+      // Carry previews still authorized by the new manifest for the exact face.
+      const faces = manifest.faces.filter((face) => {
+        const key = preloadKey(face.seat, face.oracle, face.face, face.token_key);
+        const asset = previous.get(key);
+        if (!asset || asset.asset !== face.asset) return true;
+        cache.images.set(key, asset);
+        cache.byAsset.set(asset.asset, asset);
+        return false;
+      });
+      faces.sort((a, b) =>
         Number(visibleKeys.has(preloadKey(b.seat, b.oracle, b.face, b.token_key))) -
         Number(visibleKeys.has(preloadKey(a.seat, a.oracle, a.face, a.token_key))));
       let next = 0;
@@ -139,6 +160,7 @@ export function MatchArtworkProvider({ gameId, view, children }: {
         return [key, ready];
       }));
       controller.signal.addEventListener("abort", () => waiting.forEach((ready) => ready()), { once: true });
+      packed.current = cache;
       setManifestVersion(version);
       const downloads = new Map<string, Promise<Asset | null>>();
       await Promise.all(Array.from({ length: Math.min(faces.length, 8) }, async () => {
@@ -166,24 +188,33 @@ export function MatchArtworkProvider({ gameId, view, children }: {
           }
         }
       }));
-    }).catch(() => { if (!controller.signal.aborted) setManifestVersion(version); });
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        packed.current = cache;
+        setManifestVersion(version);
+      }
+    });
     return () => { controller.abort(); cancelOriginals?.(); };
   }, [path, status.saved_version, checkingStatus]);
 
-  function loaded(identity: string): Asset | undefined {
+  function loaded(identity: string, cacheKey: string): Asset | undefined {
     const key = authorized.current.get(identity);
-    return assets.current.get(identity) ?? (key ? packed.current.byAsset.get(key) : undefined);
+    if (!key) return undefined;
+    const cached = assets.current.get(cacheKey)?.image;
+    return cached?.asset === key ? cached : manifestReady ? packed.current.byAsset.get(key) : undefined;
   }
 
-  function load(reference: string, face: VisibleFace, identity: string, version: string): Promise<Asset | null> {
-    const scope = identity + ":" + version;
+  function load(reference: string, face: VisibleFace, identity: string, cacheKey: string, version: string): Promise<Asset | null> {
+    const absenceKey = identity + (face.ownHand ? ":hand" : ":public");
+    const scope = absenceKey + ":" + version;
     const key = preloadKey(face.seat, face.oracle, face.face, face.token);
-    const known = loaded(identity);
+    const known = loaded(identity, cacheKey);
     const confirmed = checked.current.get(scope);
-    if (confirmed === null) return Promise.resolve(null);
+    if (confirmed === null || authorized.current.get(absenceKey) === null) return Promise.resolve(null);
     if (known && known.asset === confirmed) return Promise.resolve(known);
     const latest = reads.current.get(scope);
     if (latest) return latest;
+    const order = ++readOrder.current;
     const pending = (async () => {
       const cache = packed.current;
       if (face.fromPack) {
@@ -192,21 +223,27 @@ export function MatchArtworkProvider({ gameId, view, children }: {
       }
       await cache.pending.get(key);
       const query = new URLSearchParams({ reference, face: String(face.face) });
-      const preloaded = assets.current.get(identity) ?? cache.images.get(key);
+      // Older bytes can seed the conditional request. The server must still confirm
+      // the current viewer can see this exact face before the browser displays them.
+      const preloaded = cache.images.get(key) ?? assets.current.get(cacheKey)?.image;
       if (preloaded) query.set("known", preloaded.asset);
       const image = await readArtworkPreview<ImagePayload>(path + "/image?" + query, undefined, 488);
       const asset = previewAsset(image) ?? (preloaded && image.asset === preloaded.asset ? preloaded : null);
-      if (asset) {
-        authorized.current.set(identity, asset.asset);
+      if (asset || image.missing) {
+        authorized.current.set(asset ? identity : absenceKey, asset?.asset ?? null);
         if (authorized.current.size > 1024) authorized.current.delete(authorized.current.keys().next().value!);
+      }
+      if (asset) {
         if (cache.byAsset.has(asset.asset)) return asset;
-        bytes.current -= assets.current.get(identity)?.src.length ?? 0;
-        assets.current.delete(identity);
-        assets.current.set(identity, asset);
+        const previous = assets.current.get(cacheKey);
+        if (previous && previous.readOrder > order) return asset;
+        bytes.current -= previous?.image.src.length ?? 0;
+        assets.current.delete(cacheKey);
+        assets.current.set(cacheKey, { image: asset, readOrder: order });
         bytes.current += asset.src.length;
         while (bytes.current > 32 * 1024 * 1024 || assets.current.size > 32) {
           const [oldest, evicted] = assets.current.entries().next().value!;
-          bytes.current -= evicted.src.length;
+          bytes.current -= evicted.image.src.length;
           assets.current.delete(oldest);
         }
         return asset;
@@ -225,9 +262,9 @@ export function MatchArtworkProvider({ gameId, view, children }: {
     path, active: status.active, epoch: status.epoch, ownerRevision: status.owner_revision, publicVersion: status.public_version,
     savedVersion: status.saved_version, approvedSeats: status.approved_seats ?? [],
     checkingStatus,
-    manifestReady: manifestVersion === (status.saved_version ?? ""),
-    revision: view.viewRevision, visibleFaces, load, update, loaded,
-    packed: (face) => packed.current.images.get(preloadKey(face.seat, face.oracle, face.face, face.token)),
+    manifestReady,
+    revision: view.viewRevision, viewer: view.principal, visibleFaces, load, update, loaded,
+    packed: (face) => manifestReady ? packed.current.images.get(preloadKey(face.seat, face.oracle, face.face, face.token)) : undefined,
   }}>{children}</ArtworkContext.Provider>;
 }
 
@@ -240,31 +277,36 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number, prel
   const projected = current?.face === face ? current : (seat && typeof card.cid === "string"
     ? { face, seat, oracle: card.cid, fromPack: true } : undefined);
   const visible = projected?.face === face && card.cid === projected.oracle && card.n !== "?" && !card.fd;
-  const identity = scope?.active && visible
-    ? JSON.stringify([
-      scope.path, scope.epoch, scope.savedVersion, scope.publicVersion,
-      projected.token ? [projected.seat, projected.token] : id, face, projected.oracle, projected.fromPack,
-    ]) : "";
+  const cacheKey = scope && visible ? JSON.stringify([
+    scope.path, scope.viewer, projected.token ? [projected.seat, projected.token] : id, face, projected.oracle, projected.fromPack,
+  ]) : "";
+  const identity = scope?.active && cacheKey
+    ? JSON.stringify([cacheKey, scope.epoch, scope.savedVersion, scope.publicVersion]) : "";
   const version = scope?.revision ?? -1;
   const [resolved, setResolved] = useState<{ identity: string; image: Asset | null }>();
   const packOnly = projected?.fromPack;
   const cached = identity && scope && projected
-    ? ((packOnly || projected.token) ? scope.packed(projected) : undefined) ?? scope.loaded(identity)
+    ? ((packOnly || projected.token) ? scope.packed(projected) : undefined) ?? scope.loaded(identity, cacheKey)
     : undefined;
 
   useEffect(() => {
-    if (!identity || !scope || !projected || cached || packOnly && !scope.manifestReady) return;
+    if (!identity || !scope || !projected || cached || !scope.manifestReady) return;
     let current = true;
-    void scope.load(id, projected, identity, String(version)).then((image) => {
-      if (current) setResolved({ identity, image });
+    void scope.load(id, projected, identity, cacheKey, String(version)).then((image) => {
+      if (current) setResolved((previous) =>
+        previous?.identity === identity && previous.image === image ? previous : { identity, image });
     });
     return () => { current = false; };
     // Recheck the authorized face in each projection without clearing a still-current image.
-  }, [identity, version, cached, scope?.manifestReady]);
+  }, [identity, cacheKey, version, cached, scope?.manifestReady, projected?.ownHand]);
 
   const artwork = cached ?? (identity && resolved?.identity === identity ? resolved.image ?? undefined : undefined);
   return { artwork, pending: Boolean(visible && (scope?.checkingStatus ||
     (identity && !artwork && resolved?.identity !== identity && scope?.approvedSeats.includes(projected.seat)))) };
+}
+
+export function useMatchPreview(): boolean {
+  return useContext(ArtworkContext) !== null;
 }
 
 export function useOriginalArtworkWarmup() {

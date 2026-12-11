@@ -428,8 +428,8 @@ export function RoomView({
       }
       setLegalityReview(null);
       setMessageKind("success");
-      setMessage(result.editor ? "Edit your current list or choose another deck, then check and submit it."
-        : "Choose a deck, then check and submit it.");
+      setMessage(result.editor ? "Edit your current list or choose another deck, then check and use it."
+        : "Choose a deck to check and use at this table.");
     } catch (caught) {
       setMessageKind("error");
       setMessage(caught instanceof Error ? caught.message : String(caught));
@@ -681,7 +681,7 @@ export function RoomView({
       <div className="room-action-bar" data-testid="room-action-bar">
       {showDeckPicker && <div className="room-deck-submit">
         <button data-testid="submit-deck" form={ROOM_DECK_FORM} disabled={busy || !canSubmitDeck} type="submit">
-          {busy ? "Checking deck…" : "Check and submit deck"}
+          {busy ? "Checking deck…" : "Check and use this deck"}
         </button>
       </div>}
       {owner && (

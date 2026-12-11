@@ -1345,6 +1345,23 @@ class CardImageDatabaseTests(unittest.TestCase):
 
 
 class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_match_preview_reuses_one_webp_for_card_sizes(self):
+        from unittest.mock import AsyncMock
+
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "0-normal.jpg"
+            Image.new("RGB", (488, 680), "blue").save(source)
+            cache = CardImageCache(Path(folder), lambda: ())
+            with patch.object(cache, "get", new_callable=AsyncMock, return_value=(source, "image/jpeg")) as load:
+                normal = await cache.get_preview("12345678", face=0, size="normal")
+                requested_png = await cache.get_preview("12345678", face=0, size="png")
+            self.assertEqual(normal, requested_png)
+            self.assertEqual("image/webp", normal[1])
+            self.assertEqual(b"WEBP", normal[0].read_bytes()[8:12])
+            self.assertTrue(all(call.kwargs["size"] == "normal" for call in load.call_args_list))
+
     async def test_deck_printings_default_to_english_and_cache_the_explicit_multilingual_view_separately(self):
         import urllib.parse
 
@@ -1412,6 +1429,8 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_deck_warmup_prepares_the_same_printed_reverse_tile_the_table_requests(self):
+        from PIL import Image
+
         oracle = "12345678-1234-1234-1234-1234567890ab"
         faces = [
             {"name": side, "image_uris": {
@@ -1428,7 +1447,10 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
             requested.append(url)
             if url == provider:
                 return BytesIO(json.dumps(metadata).encode())
-            return _ImageResponse(b"\xff\xd8\xff" + url.encode())
+            color = "blue" if "/front/" in url else "red"
+            image = BytesIO()
+            Image.new("RGB", (8, 8), color).save(image, format="JPEG")
+            return _ImageResponse(image.getvalue())
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1445,18 +1467,17 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
                 with patch("server.data.open_public_https_get", side_effect=urlopen):
                     await cache.prefetch([(card, printing), (card, printing)])
                     warmed = list(requested)
-                    path, mime = await cache.get(oracle[:8], face=1, size="small", printing=coordinates)
-                    for face in (0, 1):
-                        detail, mime = await cache.get(oracle[:8], face=face, size="large", printing=coordinates)
-                        self.assertEqual(b"\xff\xd8\xff" + faces[face]["image_uris"]["large"].encode(), detail.read_bytes())
+                    for face, channel in ((0, 2), (1, 0)):
+                        tile, mime = await cache.get_preview(oracle[:8], face=face, size="small", printing=coordinates)
+                        detail, detail_mime = await cache.get_preview(oracle[:8], face=face, size="large", printing=coordinates)
+                        self.assertEqual((tile, "image/webp"), (detail, detail_mime))
+                        self.assertEqual("image/webp", mime)
+                        with Image.open(tile) as preview:
+                            self.assertEqual("WEBP", preview.format)
+                            pixel = preview.getpixel((0, 0))
+                            self.assertEqual(channel, pixel.index(max(pixel)))
                 self.assertEqual(warmed, requested)
-                self.assertEqual("image/jpeg", mime)
-                self.assertEqual(b"\xff\xd8\xff" + faces[1]["image_uris"]["small"].encode(), path.read_bytes())
-                self.assertEqual(provider, warmed[0])
-                self.assertCountEqual(
-                    [*faces[0]["image_uris"].values(), faces[1]["image_uris"]["large"], faces[1]["image_uris"]["small"]],
-                    warmed[1:],
-                )
+                self.assertEqual([provider, *(face["image_uris"]["normal"] for face in faces)], warmed)
 
 
     async def test_adventure_uses_the_cached_front_image_for_both_faces(self):

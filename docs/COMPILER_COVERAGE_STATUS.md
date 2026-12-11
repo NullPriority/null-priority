@@ -2,7 +2,7 @@
 title: "Compiler coverage status"
 status: "generated"
 authoritative_source: "coverage/architecture-audit.json"
-verified: "bb20f01ceb04a1d801da159f073f96cdf9e40cf2739b63c2974da2d23d5596d7"
+verified: "2422800536b43a0f169eb0abed316921eefa73fc4f35fbf8ade97174f82e660a"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 generated_source: "coverage/architecture-audit.json"
@@ -11,11 +11,11 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_architecture_audi
 
 # Compiler coverage status
 
-Source fingerprint: `bb20f01ceb04a1d801da159f073f96cdf9e40cf2739b63c2974da2d23d5596d7`
+Source fingerprint: `2422800536b43a0f169eb0abed316921eefa73fc4f35fbf8ade97174f82e660a`
 
 ## Current top-level state
 
-- Compiler version: `oracle-ir-v1252`
+- Compiler version: `oracle-ir-v1253`
 - Runtime IR: `OracleCardIR lowered to canonical CardProgram V2 with a derived SemanticProgram compatibility index`
 - CardProgram schema version: `2`
 - Commander Oracle objects: `32643`

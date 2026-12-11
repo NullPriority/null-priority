@@ -78,6 +78,27 @@ class ExactTargetingTests(unittest.TestCase):
         engine.state.stack.append(item)
         return item
 
+    def test_single_opponent_resolution_query_keeps_protection_and_candidate_count(self):
+        from unittest.mock import patch
+
+        from quorune.selection import targeting
+        from quorune.target_protection import TargetProtectionVerdict
+        from quorune.targets import TargetPlan
+
+        engine = self.make_session().engine
+        group = TargetGroup(zones=("player",), categories=("player",), player_relation="opponent")
+        plan = TargetPlan(groups=(group,))
+        before = engine._optimization_stats("A")["target_candidates_generated"]
+        with patch.object(engine, "_target_candidate_map", side_effect=AssertionError("Enumerated a closed domain")):
+            legal = engine._resolution_target_candidates("A", plan, None, None)
+            self.assertEqual({group.group_id: {"B"}}, legal)
+            with patch.object(targeting, "target_protection_verdict_for_row",
+                              return_value=TargetProtectionVerdict.SOURCE_PROHIBITION) as protection:
+                legal = engine._resolution_target_candidates("A", plan, None, None)
+                self.assertEqual({group.group_id: set()}, legal)
+                self.assertEqual("B", protection.call_args.kwargs["row"]["ref"])
+        self.assertEqual(before + 1, engine._optimization_stats("A")["target_candidates_generated"])
+
     def test_an_offer_empty_stack_and_treasure_resolution(self):
         session = self.make_session()
         engine = session.engine
@@ -346,6 +367,11 @@ class ExactTargetingTests(unittest.TestCase):
                 for event in engine.state.events
             )
         )
+
+        rows = session.projector.event_page("spectator", newest=True)["events"]
+        self.assertTrue(any(row["code"] == "stack.counter"
+                            and "An Offer You Can't Refuse did not resolve because all of its targets became illegal." == row["summary"]
+                            for row in rows))
 
     def test_hidden_zones_are_rejected_by_target_schema(self):
         with self.assertRaises(ValueError):

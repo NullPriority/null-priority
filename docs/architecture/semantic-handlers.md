@@ -9,6 +9,20 @@ maintenance: "hand-maintained"
 
 # Typed semantic handlers
 
+## Find a handler
+
+Start with the operation and capability IDs from the
+[card inspection route](../extension/card-implementation.md#find-the-implementation-owner).
+Follow the family registered in [the handler registry](../../quorune/semantic_runtime/__init__.py)
+to the typed handler, then trace the intent through
+[the executor](../../quorune/semantic_runtime/executor.py) to the rule owner.
+For example, the [return-to-hand handler](../../quorune/semantic_runtime/return_to_hand_handlers.py)
+requests the [return transaction](../../quorune/return_to_hand.py), which owns
+revalidation and replacement-aware movement. The
+[focused tests](../../tests/test_return_to_hand_rules.py) exercise the actual
+transaction. If an operation needs a new family, use the
+[semantic node extension guide](../extension/semantic-node.md).
+
 A controller attack can privately inspect a fixed library prefix and offer one
 spell whose declared face fits the current greatest power of their attacking
 creatures. Its optional cast uses the ordinary resolving-cast price and target

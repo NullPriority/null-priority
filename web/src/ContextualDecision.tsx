@@ -97,7 +97,7 @@ type ContextualDecisionProps = {
   onInspect?: (card: JsonValue, anchor?: HTMLElement) => void;
   onEndInspection?: () => void;
   presentation?: DecisionPresentation;
-  onSubmit: (action: LegalAction, choices: ChoiceValues) => void;
+  onSubmit: (action: LegalAction, choices: ChoiceValues, automatic?: boolean) => void;
   onBlockDraft?: (decision: string, blocks: JsonValue | undefined) => void;
 };
 
@@ -162,6 +162,10 @@ function StandardDecision({
   const optionalPayment = binary && field.name === "pay" && ["offer_optional_mana_payment", "remora_tax"].includes(String(operation));
   const optionalDraw = isOptional && operation === "offer_draw" && optionalValues.every((value) => value === "draw" || value === "decline");
   const trigger = asRecord(asList(view.state.stack).find((item) => asRecord(item).id === decision.ctx.stack));
+  const unableToPay = optionalPayment && trigger.kind === "triggered_ability"
+    && view.principal === `pilot:${decision.actor}` && decision.ctx.payable === false
+    && decision.ctx.allow_automatic_decline === true
+    && exactBoolean.length === 1 && exactBoolean[0] === false;
   const gameId = asRecord(view.state.game).id;
   const triggerOrder = triggerOrderPreference(view, action, gameId);
   const preferenceKey = (optionalPayment || optionalDraw) && gameId && trigger.cid && trigger.kind === "triggered_ability"
@@ -206,7 +210,7 @@ function StandardDecision({
     if (!modal) return;
     const next = forcedModalChoices(form);
     if (!next || !recordAutomaticAttempt(modal)) return;
-    onSubmit(action, next);
+    onSubmit(action, next, true);
   }, [action, disabled, form, minimized, onSubmit, submitting, view]);
   useEffect(() => {
     if (!autoPass || disabled || submitting || minimized || automated.current) return;
@@ -223,16 +227,16 @@ function StandardDecision({
     } else {
       if (!optionalPayment && !optionalDraw) return;
       const saved = preferenceKey ? sessionStorage.getItem(preferenceKey) : null;
-      const answer = optionalValues.find((value) => JSON.stringify(value) === saved);
+      const answer = unableToPay ? false : optionalValues.find((value) => JSON.stringify(value) === saved);
       if (answer === undefined) return;
       next = { [String(field.name)]: answer };
     }
     if (validateChoices(form, next).length) return;
     if (triggerOrder && !recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]))) return;
     automated.current = true;
-    onSubmit(action, executableChoices(form, next));
+    onSubmit(action, executableChoices(form, next), true);
   }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment,
-    optionalValues, preferenceKey, submitting, triggerOrder, view.principal]);
+    optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal]);
   const save = (next: ChoiceValues) => {
     setValues(next);
     setErrors([]);

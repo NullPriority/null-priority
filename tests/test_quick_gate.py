@@ -6,30 +6,36 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from scripts.quick_gate import build_plan
 
 
 class QuickGatePlanTests(unittest.TestCase):
-    @patch('scripts.quick_gate.validate_partition')
-    def test_artifact_guard_precedes_expensive_checks_and_both_push_paths(self, _partition):
+    def test_artifact_guard_precedes_expensive_checks_and_both_push_paths(self):
         for phase in ('normal', 'pre-corpus'):
             with self.subTest(phase=phase):
-                steps = build_plan(('docs/index.md',), phase=phase)['steps']
+                steps = build_plan(('platform/test-shards.json',), phase=phase)['steps']
+                names = [step.name for step in steps]
                 guard, = [step for step in steps if step.name == 'repository-artifacts']
                 self.assertEqual(('scripts/validate_repository.py', '--tracked-only'), guard.command[-2:])
-                self.assertLess(steps.index(guard), next(i for i, step in enumerate(steps)
-                    if step.name == 'generated-owner-plan'))
+                ownership, = [step for step in steps
+                              if step.command[1:] == ('scripts/test_shards.py', 'validate')]
+                self.assertEqual('test-shard-partition', ownership.name)
+                self.assertLess(names.index(guard.name), names.index('explicit-text-encoding'))
+                self.assertLess(names.index('explicit-text-encoding'), names.index(ownership.name))
+                self.assertLess(names.index(ownership.name), names.index('compile'))
+                self.assertLess(names.index(ownership.name), names.index('generated-owner-plan'))
         root = Path(__file__).resolve().parents[1]
         hook = (root / '.githooks' / 'pre-push').read_text(encoding='utf-8')
-        guard = hook.index('"$ROOT/scripts/validate_repository.py" --tracked-only')
+        guard = hook.index('--phase pre-corpus --base origin/main')
+        self.assertNotIn('scripts/validate_repository.py', hook)
+        self.assertNotIn('scripts/test_shards.py', hook)
+        self.assertNotIn('--validate-text-io', hook)
         self.assertLess(guard, hook.index('validate-ci-dependencies'))
         self.assertLess(guard, hook.index('authorized cloud source checkpoint:'))
         self.assertLess(guard, hook.index('--verify-receipt'))
 
-    @patch('scripts.quick_gate.validate_partition')
-    def test_grammar_and_trust_changes_run_self_hosted_interaction_promotion_contract(self, _partition):
+    def test_grammar_and_trust_changes_run_self_hosted_interaction_promotion_contract(self):
         for source in ('quorune/compiler/fixed_damage_roles.py', 'quorune/rules/temporary_keyword_removal.py',
                        'tests/high_risk_interaction_support.py', 'platform/reusable-piece-interaction-evidence.json'):
             for phase in ('normal', 'pre-corpus'):
@@ -52,8 +58,7 @@ class QuickGatePlanTests(unittest.TestCase):
         unrelated = build_plan(('docs/index.md',), phase='pre-corpus')
         self.assertNotIn('interaction-boundary-promotion-contract', [s.name for s in unrelated['steps']])
 
-    @patch('scripts.quick_gate.validate_partition')
-    def test_player_sequence_changes_select_existing_compiler_consumers_before_census(self, _partition_validation):
+    def test_player_sequence_changes_select_existing_compiler_consumers_before_census(self):
         # This unit checks routing. Real partition validation remains covered by
         # the manifest owner and the normal/pre-corpus integration check below.
         sources=('quorune/compiler/target_player_sequences.py',
@@ -70,8 +75,7 @@ class QuickGatePlanTests(unittest.TestCase):
         unrelated=build_plan(('docs/index.md',),phase='pre-corpus')
         self.assertNotIn('target-player-sequence-owner-contract',[row.name for row in unrelated['steps']])
 
-    @patch("scripts.quick_gate.validate_partition")
-    def test_retained_program_owner_changes_select_a_single_scoped_gate(self, _partition):
+    def test_retained_program_owner_changes_select_a_single_scoped_gate(self):
         token = "quorune/fixed_token_production.py"
         ordered = "quorune/rules/closed_effect_program_shapes.py"
 
@@ -88,8 +92,7 @@ class QuickGatePlanTests(unittest.TestCase):
         self.assertTrue(all(name.startswith("tests.test_") for name in combined))
         self.assertEqual([], selected("quorune/compiler/query_characteristic_templates.py"))
 
-    @patch("scripts.quick_gate.validate_partition")
-    def test_changed_workflows_run_the_generated_contract_early(self, _partition):
+    def test_changed_workflows_run_the_generated_contract_early(self):
         for phase in ("normal", "pre-corpus"):
             with self.subTest(phase=phase):
                 changed = build_plan((".github/workflows/ci.yml",), phase=phase)["steps"]

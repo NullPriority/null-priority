@@ -20,6 +20,12 @@ Full and suffix replay seal the private engine's event and opportunity
 journals before submitting commands. The verifier can reuse the finalized
 prefix for hashing and rollback while preserving the record bytes.
 
+The semantic registry can reuse an unchanged `semantics.json` only after its
+input proof and the digest of its current file bytes both match the last
+save. A missing file, read error, or mismatching digest takes the ordinary
+save path. The stored snapshot retains mode order for execution. The
+canonical semantic fingerprint uses its separate sorted representation.
+
 The card-play event fact marker enables physical-card observations in new
 records. A normalized spell-cast event uses version eight with a required
 boolean recording whether the cast object is a physical card. The land-play event carries

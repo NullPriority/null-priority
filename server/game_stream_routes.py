@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
+from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any
 import uuid
 
@@ -96,7 +97,9 @@ async def _serve_live_game_stream(
     version = runtime.hub.version(game_id)
 
     async def send_projection(*, full: bool = False) -> dict[str, Any]:
+        started_at_ns = perf_counter_ns()
         access.require_current_membership()
+        observation_started_at_ns = perf_counter_ns()
         if resident:
             capture = await runtime.observe_resident_game(
                 game_id, access.token, access.guest_id, membership, cursor_key, full=full,
@@ -108,6 +111,7 @@ async def _serve_live_game_stream(
             )
             if runtime._game_actor(game_id) is not actor:
                 raise GameActorClosed("The match timeline changed during observation")
+        actor_observation_ns = perf_counter_ns() - observation_started_at_ns
         game = runtime.describe_game(game_id, access.guest_id, capture["lifecycle"])
         if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
             raise StoreForbidden("Game membership changed during the connection")
@@ -115,6 +119,12 @@ async def _serve_live_game_stream(
         art = capture.get("token_art")
         access.require_current_credential()
         reconnect.observe(packet["principal"])
+        decision = packet.get("decision")
+        if actor is not None and tab_id is not None and packet["principal"] == principal and isinstance(decision, Mapping):
+            decision_id = decision.get("id")
+            if isinstance(decision_id, str):
+                actor.mark_stream_send(principal, decision_id, tab_id, started_at_ns=started_at_ns,
+                                       actor_observation_ns=actor_observation_ns)
         await websocket.send_json({
             "type": "projection",
             "packet": packet,

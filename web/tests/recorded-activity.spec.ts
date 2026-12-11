@@ -170,7 +170,7 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   await activity.getByRole("button", { name: "Ash Barrens", exact: true }).first().hover();
   const hoverImage = full.locator(".activity-log-card-image");
   await expect(hoverImage).toBeVisible();
-  await expect(hoverImage).toHaveAttribute("src", /size=large/);
+  await expect(hoverImage).toHaveAttribute("src", /size=normal&face=0&preview=true/);
   await expect(page.locator(".table-card-viewer")).toContainText("Ash Barrens");
   await full.getByRole("heading", { name: "Complete game log" }).hover();
   await expect(hoverImage).toHaveCount(0);

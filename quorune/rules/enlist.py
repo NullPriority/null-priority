@@ -26,12 +26,19 @@ def enlist_candidates(host,seat):
         and card.attacking is None and not summoning_sickness_prohibits_attack(host,card))
 
 
-def enlist_offer_rows(host,seat,candidates):
-    legal=[card.ref for card in enlist_candidates(host,seat)]
-    return [{'value':str(row['id']),'label':str(row.get('name') or row['id']),
-        'maximum':enlist_count(host,next(c for c in host.state.cards.values() if c.ref==row['id'])),
-        'options':[{'value':ref,'label':ref} for ref in legal if ref!=row['id']]} for row in candidates
-        if enlist_count(host,next(c for c in host.state.cards.values() if c.ref==row['id']))]
+def enlist_offer_rows(host, seat, candidates):
+    cards = {card.ref: card for card in host.state.cards.values()}
+    rows = []
+    for candidate in candidates:
+        ref = candidate["id"]
+        count = enlist_count(host, cards[ref])
+        if count:
+            rows.append({"value": str(ref), "label": str(candidate.get("name") or ref), "maximum": count})
+    if rows:
+        legal = [card.ref for card in enlist_candidates(host, seat)]
+        for row in rows:
+            row["options"] = [{"value": ref, "label": ref} for ref in legal if ref != row["value"]]
+    return rows
 
 
 def prepare_enlist_costs(host,seat,chosen,raw):

@@ -1101,7 +1101,7 @@ class GameConfig:
     max_players: int = 6
     trace_level: str = "standard"
     priority_special_actions_version: int | None = 1
-    identical_trigger_order_version: int | None = 1
+    identical_trigger_order_version: int | None = 2
     token_attack_history_version: int | None = 1
     connive_occurrence_type_version: int | None = 1
 
@@ -1143,7 +1143,8 @@ class GameConfig:
             "connive_occurrence_type_version": "Unsupported Connive occurrence type version",
         }
         for field_name, error in version_errors.items():
-            if field_name in data and (type(data[field_name]) is not int or data[field_name] != 1):
+            supported = (1, 2) if field_name == "identical_trigger_order_version" else (1,)
+            if field_name in data and (type(data[field_name]) is not int or data[field_name] not in supported):
                 raise ValueError(error)
         return cls(**({field_name: None for field_name in version_errors} | data))
 

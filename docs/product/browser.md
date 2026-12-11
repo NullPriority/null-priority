@@ -59,18 +59,22 @@ cards drawn in and outside your own draw step. These are recorded action counts.
 If a completed record lacks the required timing fields, the corresponding totals
 are unavailable. Saved games are analyzed in the background, including older games.
 If the profile fails to load, use **Retry loading profile**.
-**Your response times** groups your accepted actions by turn in each saved
-match. It measures how long the server waited for your command after making
-the action ready. A pause or reopening starts a new measurement. Older matches
-without samples show that no response times were recorded. The timing report
-is private to your account.
-
-Operators with **View game performance profiles** can open **Game performance**
-on their profile. Choose a game, turn, and activity or open one recorded action.
-Click a flamegraph block to zoom. **Measured calls** shows elapsed time and
-thread CPU for instrumented boundaries. **Sampled Python stacks** shows the
-distribution of the samples within each phase. The recorded activity list
-separates queue time from server work.
+Administrators with **View game performance profiles** can open
+**Game performance** under **Administration**. Choose a game, turn, and activity
+or select the slowest capture in the filtered results. Click a flamegraph block
+to zoom. **Measured calls** shows elapsed time and thread CPU for instrumented
+boundaries. **Sampled Python stacks** shows the distribution of samples within
+each phase. The summary and activity list show queue time and server work.
+For captured browser commands, HTTP intake covers the time from the server
+receiving the request to submitting it to the match actor. The flamegraph
+shows the actor's authorization check separately from its queue wait.
+Hover **Server to stream** to see the time before stream work began, the actor's
+observation time, and the stream's remaining setup time when those measurements are available.
+**Delivery estimate** is the decision wait left after subtracting server work
+before sending the projection, browser rendering, time from render to
+submission, and HTTP intake. It includes stream serialization, transport in
+both directions, and browser scheduling before the projection is handled.
+The estimate is unavailable when one of those measurements is missing.
 Earlier games may have no captured data. A resumed game starts collecting when
 its actor processes new work.
 
@@ -227,21 +231,44 @@ same saved Commander list. Edits to the commanders or main deck can change
 which games match. These results are visible only to you, including when you
 share a deck.
 
-**Save draft** keeps the latest editing revision in the library. **Check deck**
-reviews legality and rules support without opening a table. Open the rules
+**Save draft** keeps the latest editing revision in the library.
+**Check legality and card coverage** reviews legality and rules support without opening a table. Open the rules
 review list to see the reason for each affected entry. Choose a card to reveal
 and focus its exact printing in the editor. Editing the list clears its checks.
-**Check and submit**
-opens a table and starts checking the selected revision as soon as the table
+**Check and start a lobby** opens a lobby and starts checking the selected revision as soon as it
 opens. The ordinary deck checks and preview confirmations apply.
 
 A public link import into an empty draft shows cards in the editor while
 Commander legality and rules coverage run. The draft keeps its source link.
 Use **Text and import** to add entries or preview a replacement. **Changes if
 replaced** shows additions and removals by section and printing. Confirm a full
-replacement to change the draft before saving. Download Null Priority JSON
-for a portable copy with quantities, sections, tags, printing details, and
-public import provenance. Use **Open text or JSON file** to reopen that copy.
+replacement to change the draft before saving. Open **Export** for TXT, CSV,
+clipboard, or a portable Null Priority JSON copy with quantities, sections,
+tags, printings, and public import provenance. Use **Open text or JSON file** to
+reopen the JSON copy.
+
+**Export PDF** fits nine 63 × 88 mm cards on US Letter with 2 mm white gaps.
+Trim marks in the page margins identify both edges of each gap. The PDF
+requests Actual Size in viewers that honor its print settings. Selected full-card artwork
+uses its original PNG. Entries with illustration-only artwork use the
+chosen card printing. Choose fronts only, a playtest card back, or a PNG
+or JPEG from your computer. Fit the whole back to the card or crop to fill.
+Two-sided exports pair each front sheet with
+its mirrored back for a long-edge flip. The default includes commander, mainboard, sideboard, and listed token
+printings with their quantities. Set individual **Token copies** as needed.
+Choose **Include Maybeboard** to print optional cards.
+Use **First sheet only** to test alignment and **Adjust back alignment** to correct a measured offset.
+In your PDF viewer, verify Actual Size and the printer's paper settings.
+The PDF requests single-sided printing so you can feed the back manually.
+
+On a Windows host with a local print profile, open the app through
+localhost to use **Direct print with manual flip**. Allow the app to print
+this deck, then submit the test front and back individually. Wait for ink
+to dry, flip on the long edge, and reload the same sheet with its unprinted
+side up and the same short edge first. Confirm the alignment to unlock the
+remaining sheets. The app requests US Letter, Actual Size, color and
+single-sided jobs. Epson media type, quality, and color management use the
+Windows printing preferences for that queue.
 The **Tokens** section keeps listed token printings for reference outside the
 playable deck. Deck checks exclude those entries.
 Choose **Remove saved deck** in the editor and confirm to remove the list from
@@ -339,6 +366,7 @@ Expand **Check the printed text against the card** to compare its rules, mana co
 A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
 The card toolbar places **Generate all**, **Apply all**, and **Apply all, overriding manual review** alongside the filters.
 **Apply all** selects verified drafts in one private revision. The override also applies drafts with text warnings or manual-review layouts.
+**Discard all drafts** clears finished, unapproved card drafts for the saved deck. It keeps applied artwork and lets active renders finish.
 Shared-print cards occupy one tile in the rail, including split cards. Applying a draft leaves earlier drafts in the artwork history without showing them as the active draft.
 For cards with multiple copies, choose an individual copy when approving a draft. Use the card's copy selector to view its distinct artwork. The private artwork archive includes the copy number.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
@@ -940,8 +968,15 @@ effects are not locally reversible.
 the bottom right keeps passing your priority during the current turn, even
 when a spell or ability is available. It declares no attackers whenever an
 empty declaration is legal. Required attacks, blocker declarations, and other
-required choices wait for you and end the turn yield. The turn yield also
-ends when the next turn begins or you refresh. **Cancel pass turn** holds your
+required choices wait for you before passing resumes. Pass Turn ends when
+your next turn begins or you refresh. A pass releases the counterable-spell
+stop for spells already on the stack. Newly cast spells can still cause a stop.
+When **Auto-pass** is on, the browser declines Rhystic Study and Esper Sentinel
+payments if the server confirms you cannot pay them. Other payment prompts
+still wait for your choice.
+Use **Concede on my next turn** in the game menu to pass priority until the
+first priority window you control on your next turn, when the server concedes
+for you. You can cancel the scheduled concession before then. **Cancel pass turn** holds your
 next priority. **Resolve stack** passes your priority while the current stack
 resolves. A required choice, a new stack item, or a changed response offer
 returns control to you.
@@ -955,8 +990,10 @@ the end step that precedes your currently scheduled turn. Extra turns and
 whole-turn skips are included in that schedule. Choose a phase on the turn
 rail to edit its holds. During combat, the rail shows each step and lets you
 set its stop directly. To hold only during a selected opponent’s turn,
-choose that seat in **Priority stops**, then select its steps. Use **After
-attackers are declared** to hold for a declared attack. Before the first
+choose that seat in **Priority stops**, then select its steps. **Clear all
+priority stops** clears table-wide stops, seat-specific stops, and stops
+for stack or graveyard activity while retaining your auto-pass settings.
+Use **After attackers are declared** to hold for a declared attack. Before the first
 main phase, choose **Main 1** and **Advance to first main** to pass your
 priority until that boundary. Required decisions and any selected earlier
 holds can interrupt the advance.
@@ -997,14 +1034,15 @@ of the public return triggers. A supported blink or token loop with a fixed
 entry-damage trigger shows its mana or token result alongside damage per repeat.
 The prompt lists the public actions in one repeat. Hover or focus a
 card name to read its rules, or select it to open the card viewer. The proposing pilot chooses a
-finite repeat count. Each opponent can pass the proposed iterations or hold
-before the first one or at a later iteration boundary. To respond within a
-repeat, choose how many full repeats to allow and select the ability under
-**Priority window**. The shortcut ends with that ability on the stack and
-normal priority at the requested seat. If the window changes, the table
-returns to ordinary priority before that partial repeat. The server runs only the
-agreed prefix, keeps any unaffected older stack items in place, and stops if
-an iteration changes. A Codex pilot names the card or ability it plans to use
+finite repeat count. Each opponent can approve all repeats, stop the loop
+before it begins, or approve up to a chosen hold. Select **Hold after repeat**
+for a boundary between repeats. To stop during a repeat, select an available
+**Priority window** and enter the repeat number containing that window.
+The shortcut uses the earliest requested stop. When the entire table
+explicitly approves the interval, saved priority stops resume at the end
+of the shortcut. Changed results and required choices can return control
+earlier. If a named window cannot be reached, play resumes before that
+partial repeat. Unaffected older stack items stay in place. A Codex pilot names the card or ability it plans to use
 at its requested boundary. The rules engine verifies the offer there or
 during the next demonstrated repeat if the planned response needs the stack.
 A Codex hold without a verified offer counts as a pass. Human players can
@@ -1093,6 +1131,13 @@ can open it immediately. A remaining player can open it if the host has left.
 Players who stayed return to the room with their saved deck selected and
 readiness cleared. They can edit or change decks before readying up.
 
+## Bug reports
+
+Use **Report a bug** in the lobby or the game menu. Match reports include the
+current step and revision and wait until the match ends before posting to
+GitHub. Retrying unchanged text keeps the original report and match details.
+Submitting edited text starts a separate report.
+
 ## Account and match administration
 
 Open **Administration** from the lobby if your account has administrative
@@ -1153,8 +1198,7 @@ available in the current decision window. **Game menu** contains playtest
 feedback, build details, the public log, and match controls.
 
 While it is your decision, open **Game menu** and choose **Bookmark decision**.
-Save a private label. The entry appears in **Recent decision bookmarks**
-under **Your profile**.
+Save a private label to find the decision in the match’s replay chapters.
 
 In a completed match, open **Replay clip preview** and select a turn, stack
 item, or your own bookmark from **Replay chapter**. This fills the clip’s
@@ -1212,7 +1256,9 @@ The card picker shows which cards you can put on the bottom after a
 mulligan or discard at cleanup. During a legend choice, it distinguishes
 commanders from same-name token copies. When you control several triggers
 waiting to go on the stack, drag their cards or use the arrow buttons to order
-them by resolution. The first and last labels describe your group. The
+them by resolution. Draw triggers show which seat drew a card, so you can
+distinguish repeated abilities such as Smothering Tithe. The first and last
+labels describe your group. The
 active player's group goes on first, then the other players' groups follow in
 turn order. The last group placed resolves first.
 
@@ -1256,3 +1302,11 @@ The game menu has **Match**, **Table settings**, and **About** sections. Open
 **Your library** to combine card type, mana value, and color filters. Choose
 **List** or **Card grid** and use arrow keys to move between cards from the
 selected card row.
+
+### Reporting a bug
+
+Signed-in players can report a bug from the lobby or game menu. Match reports
+wait until the game ends before publication. The report sends the text you
+enter, the client and server builds, and basic match metadata. Server operators
+configure `QUORUNE_BUG_REPORT_GITHUB_TOKEN` with write permission for issues
+in `QUORUNE_BUG_REPORT_REPOSITORY`, which defaults to `NullPriority/null-priority`.

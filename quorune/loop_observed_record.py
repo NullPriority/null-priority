@@ -30,8 +30,9 @@ def apply_observed_projection(
     *,
     pin_deck_bindings: bool = False,
     first_repeat: Callable[[_RollbackBoundary], _ObservedReplay | None] | None = None,
+    close_on_projection: bool = False,
 ) -> bool:
-    """Commit the projected span only if both native boundary repeats succeed."""
+    """Commit a witnessed projection, also verifying its tail unless it is closed."""
     initial = _RollbackBoundary.capture(session)
     accepted = False
     binding_scope = deck_component_binding_snapshot() if pin_deck_bindings else nullcontext()
@@ -40,6 +41,9 @@ def apply_observed_projection(
             first = native_repeat() if first_repeat is None else first_repeat(initial)
             if first is None or first.interrupted or not project_middle(initial.state):
                 return False
+            if close_on_projection:
+                accepted = True
+                return True
             last = native_repeat()
             accepted = last is not None and not last.interrupted
             return accepted
@@ -53,7 +57,8 @@ def apply_observed_projection(
 def apply_observed_priority_projection(
     session: CommanderSession, steps: tuple[_ObservedStep, ...], holds: Mapping[str, PriorityWindowHolds],
     project_middle: Callable[[GameState], bool], *, consented: Collection[str] | Callable[[], Collection[str]],
-    verify: Callable[[GameState, GameState], bool], pin_deck_bindings: bool = False, **replay_options: Any,
+    verify: Callable[[GameState, GameState], bool], pin_deck_bindings: bool = False,
+    prepared_witness=None, close_on_projection: bool = False, **replay_options: Any,
 ) -> bool:
     """Run both native witnesses, lending the first checkpoint for closed repeats."""
     def replay(boundary=None):
@@ -63,14 +68,43 @@ def apply_observed_priority_projection(
             _outer_boundary=boundary, **replay_options,
         )
 
+    def begin(boundary):
+        if (prepared_witness is not None and prepared_witness.matches(session)
+                and verify(boundary.state, prepared_witness.reference.state)):
+            prepared_witness.install(session)
+            return _ObservedReplay(boundary, False)
+        return replay(boundary)
+
     # Knowledge-changing or intervention replays have their own interruption
     # lifecycle. Keep that boundary independent of an outer projection.
     first_repeat = None if any(replay_options.get(name) is not None for name in (
         "known_top_turn", "draw_outcome", "mill_outcome", "at_window",
-    )) else replay
+    )) else begin
     return apply_observed_projection(
         session, replay, project_middle, pin_deck_bindings=pin_deck_bindings, first_repeat=first_repeat,
+        close_on_projection=close_on_projection,
     )
+
+
+def prepare_first_priority_witness(session, reference, steps, verify, **replay_options):
+    """Keep an executed witness when recognition and compaction use the same route."""
+    from .loop_native_forecast import ObservedRepeatWitness, catalog_checkpoint_identity
+
+    catalog = catalog_checkpoint_identity(reference.card_db)
+    anchor = authoritative_state_hash(reference.state)
+    command_prefix = len(session.commands)
+    reference.commands = list(session.commands)
+    reference.decisions = list(session.decisions)
+    reference.plans = deepcopy(session.plans)
+    reference.cursors = dict(session.cursors)
+    options = {"batch_pass_rounds": True, "batch_announcements": False, "approved_interval": True, **replay_options}
+    replay = _replay_observed_priority_cycle(
+        reference, steps, {}, consented=frozenset(reference.state.active_seats()), verify=verify,
+        allow_candidate_growth=True, before_hash=anchor, **options,
+    )
+    if replay is None or replay.interrupted or len(reference.commands) <= command_prefix:
+        return None
+    return ObservedRepeatWitness.capture(session, anchor, catalog, reference)
 
 
 
@@ -119,6 +153,7 @@ class ObservedLoopRecord:
                  "trigger_order": [list(identity) for identity in step.trigger_order],
                  **({"combat_step": step.combat_step} if self.version == 10 else {}),
                  **({"batch_order": _encode_batch_order(step.batch_order)} if self.version == 11 else {}),
+                 **({"automatic_passes_after": list(step.automatic_passes_after)} if self.version in {30, 31, 32} else {}),
                  **({"turn_clock": list(step.turn_clock), "automatic": step.automatic} if self.version == 22 else {})}
                 for step in self.steps
             ],
@@ -131,7 +166,7 @@ class ObservedLoopRecord:
 
     @classmethod
     def decode(cls, value: Any) -> ObservedLoopRecord:
-        if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in {8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28}:
+        if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in {8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}:
             raise ValueError("Malformed compact observed loop")
         version = value["version"]
         fields = {"version", "proposal_id", "proposer", "object_id", "steps", "total", "ballots"}
@@ -175,7 +210,7 @@ class ObservedLoopRecord:
             actions = {"priority": {"activate", "pass"}, "semantic.target": {"choose"}}
         if version in {16, 20, 21}:
             actions = {"priority": {"pass"}, "semantic.target": {"choose"}, "semantic.choice": {"choose"}}
-        if version in {26, 27, 28}:
+        if version in {26, 27, 28, 29, 30, 31}:
             actions = {"priority": {"activate", "pass"}}
         if version == 25:
             actions = {"priority": {"activate", "cast", "pass"}}
@@ -192,6 +227,8 @@ class ObservedLoopRecord:
         if version == 11:
             actions["priority"] = {"pass"}
             step_fields.add("batch_order")
+        if version in {30, 31, 32}:
+            step_fields.add("automatic_passes_after")
         for row in value["steps"]:
             if (not isinstance(row, dict) or set(row) != step_fields
                     or any(type(row[key]) is not str or not row[key] for key in ("seat", "action_id", "kind"))
@@ -216,6 +253,15 @@ class ObservedLoopRecord:
                 raise ValueError("Malformed compact mill order")
             clock = row.get("turn_clock")
             automatic = row.get("automatic", False)
+            automatic_after = row.get("automatic_passes_after", [])
+            if version in {30, 31, 32} and (
+                not isinstance(automatic_after, list)
+                or any(type(seat) is not str or seat == row["seat"] or seat not in {value["proposer"], *(name for name, _ in ballots)}
+                       for seat in automatic_after)
+                or len(automatic_after) != len(set(automatic_after))
+                or (automatic_after and (row["action_id"], row["choices"]) != ("pass", {}))
+            ):
+                raise ValueError("Malformed observed automatic pass round")
             if version == 22 and (
                 type(automatic) is not bool or not isinstance(clock, list) or len(clock) != 3
                 or type(clock[0]) is not int or clock[0] not in (0, 1)
@@ -225,7 +271,7 @@ class ObservedLoopRecord:
                 raise ValueError("Malformed observed turn clock")
             steps.append(_ObservedStep(
                 row["seat"], row["action_id"], row["offer"], row["choices"], row["kind"], order, combat_step, batch,
-                tuple(clock) if clock is not None else None, automatic,
+                tuple(clock) if clock is not None else None, automatic, tuple(automatic_after),
             ))
         return cls(value["proposal_id"], value["proposer"], value["object_id"], tuple(steps), value["total"], tuple(ballots),
                    version, tuple(tuple(entry) for entry in witness), committed, prior)

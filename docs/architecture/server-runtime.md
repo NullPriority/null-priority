@@ -25,6 +25,29 @@ static browser assets. Account, community, and replay clip routes use the same
 request authentication and CSRF dependencies. Transport dependencies do not enter
 `quorune/`.
 
+## Trace an offered action
+
+The browser's `useDecisionInteraction.act` resolves the current offer and
+submits the signed-in seat's issued capability with the decision and view
+revision. `server.app.submit_command` derives the principal and checks room
+access. The Python path enters `GameActor.command`, `GameService.command`,
+and `CommanderSession.act` before `CommanderEngine.submit` authorizes and
+dispatches the transaction. The resident configuration uses
+`server.resident_commands.ResidentCommands` at the transport boundary.
+A successful receipt follows durable persistence. The state and stream
+routes deliver a separate principal-scoped projection.
+
+For a manually paid cast, follow
+[the cast commit owner](../../quorune/rules/casting/commit.py) for current
+proposal revalidation and [the payment owner](../../quorune/cost_payments.py)
+for the selected pool units, source restrictions, and exact price.
+[The manual-cast browser test](../../web/tests/manual-cast.spec.ts) covers
+resuming a paid draft with its target intact. The
+[priced-mana tests](../../tests/test_priced_mana_sources.py) cover explicit
+payment and atomic rejection. For a saved game, follow the
+[replay contract](replay.md) and the
+[public-history checks](visibility.md#public-history-and-images).
+
 ## Optional Discord sign-in
 
 Set `QUORUNE_DISCORD_CLIENT_ID` and `QUORUNE_DISCORD_CALLBACK` to enable
@@ -310,6 +333,131 @@ already sent keeps its original settings. The next call records usage
 and reads its current speed together. A single match-level
 watcher collects the public activity stream for the next bot decision
 while the game waits for a person.
+
+## Loop shortcut consent
+
+An offer identifies a witnessed sequence at the current game revision. Offering
+it grants the proposer’s consent. Each other active seat can approve the full
+sequence, stop before it begins, stop between repeats, or name an available
+priority window inside a repeat. The wire counts completed repeats. A named
+window after two complete repeats is a window in repeat three. Passing the
+entire offer gives ordinary play back at its end.
+
+The first agreed stop wins. A boundary stop precedes every window in the next
+repeat. Seats requesting a window within the same repeat are visited in native
+priority order. The server cannot give a seat priority earlier by moving its
+decision or resolving a stack object in the wrong order. An unavailable
+window returns to the last verified boundary.
+
+When everyone explicitly approves the interval, the sequence governs passing
+until the stop. Stored priority stops remain available for ordinary play.
+An older ballot keeps the ordinary hold contract for the table. Every repeat
+still has to satisfy real costs, choices, trigger order and rules authority.
+A changed or private decision can end the shortcut at an earlier real
+boundary. Consent applies to the witnessed actions, with selections and
+publicly specified effects carried by its exact replay proof.
+
+A proposal that was canceled, unanswered, or refused before any action ran
+can appear again after the recognizer has enough fresh decisions to recognize
+the same sequence. The next offer has its own identity and requires fresh
+ballots. Earlier demonstrations cannot
+reopen the offer after a single repeat, and executing an approved shortcut
+does not itself renew the offer.
+
+The fast executor accepts a proved prefix of complete repeats. An intra-repeat
+stop is a separate native tail and cannot disqualify the complete prefix by
+itself. The prefix can use the existing typed compact owners. Unsupported
+sequences replay through the normal rules engine. During an explicitly
+approved replay, a witnessed empty pass round can skip the passed menus if
+its phase, priority grant, participants, and stack match. Consecutive
+announcements can quote just the next witnessed activation if the first
+announcement leaves the expected public stack object on top. An additional
+object or changed grant follows the ordinary menu path. These replay scopes
+are bound to individual authoritative submissions. The initial state, valid
+ballots, exact legal actions, stack order, and physical object identities
+continue to govern replay.
+
+The nightly loop assurance report groups scenarios by their repeated
+authoritative result and its first different decision. It separates offer
+certification, full-repeat execution, native overrides, and cases with fresh
+knowledge. See the scenario inventory in the nightly runner for exact test
+identities.
+
+
+### Recognized categories
+
+Choose the row by what closes the repeating game-state boundary. A sequence
+may produce multiple resources. Its category follows the authoritative
+shape of the witness.
+
+| Category | Repeated boundary and deliberate stop |
+| --- | --- |
+| Resolved damage | The damage resolves each time. A lethal result or a different target begins a new proof. |
+| Queued damage and sacrifice | Return the source while keeping the queued stack entries in place. The return itself can be held. |
+| Mana production | Restore the same usable sources and retain a positive mana difference. |
+| Paid copy of an untap ability | Pay the fixed copy cost and return to the same inventory after the copy and original resolve. |
+| Token production | Create a fixed batch while restoring the resources and sources that created it. |
+| Sacrifice with replacement tokens | Replace an exact cost object and its funding. Preserve any effects left on the stack. |
+| Counters with token production | Recreate the ordered counter and token occurrence while binding the new objects. |
+| Counter recharge | Replenish the paid counter and repeat the fixed triggered resource or life result. |
+| Public graveyard recast | Sacrifice and cast the same physical card with its represented permissions and costs. |
+| Bounce and recast | Return and recast known cards, restoring their roles and funding at the boundary. |
+| Blink and return | Renew the source incarnation and replay the witnessed entry outcomes, such as mana or damage. |
+| Life transfer | Apply fixed loss and gain through the demonstrated sequence. Stop at a changed replacement or life threshold. |
+| Linked spell recast | Cast a fresh copy of a known linked spell and bind the new object in the approved order. |
+| Token and spell copy | Rebind the copied spell to a current legal specimen and preserve custody and cleanup. |
+| Draw and damage | Retain each completed private draw. Stop for changed legal choices without using future knowledge to propose a shortcut. |
+| Public mill | Repeat a known public occurrence, including its declared loss and gain, until the observed result changes. |
+| Known-top turn advance | Repeat a turn using public top placement and the observed turn order. Ordinary play can resume at a specific permitted grant. |
+| Extra-turn copy | Queue additional turns using the proved payment and target, with a hold before the next copy resolves. |
+| Extra combat | Repeat an exact combat sequence and stop when attack, block, or damage assumptions change. |
+
+Open-ended searches, randomness with new outcomes, undisclosed decisions,
+unproved replacement chains, and compulsory repetition without a player
+choice are outside the finite consent contract. The recorded sequence grants
+no authority for those steps. The nightly report includes a changed-result
+counterexample as well as a recognized witness for each candidate family.
+
+### Coverage of unusual interactions
+
+The [Comprehensive Rules for taking shortcuts](https://magic.wizards.com/en/rules)
+allow a predictable sequence to contain multiple or nested loops. They also
+distinguish fragmented loops, where different players independently restore
+the same state, from mandatory loops that can end in a draw. A legal tabletop
+shortcut can exist before the app has a recognizer for it.
+
+| Interaction | Coverage |
+| --- | --- |
+| A player declines, cancels, or cannot answer | The offer stops. A fresh demonstration can reopen an offer that ended before any action ran, with a new ID and fresh ballots. |
+| Some opponents use the older ballot | A mixed ballot keeps ordinary hold behavior. The explicit interval applies once every opponent opts in. |
+| Two players choose an interruption after the same repeat | A boundary stop wins over a named window in the next repeat. Two named holds at the same window follow native priority order, regardless of ballot arrival order. |
+| The shortcut crosses an opponent’s elimination | The ordered damage plan reopens the proof for the next target. Remaining players, control of borrowed permanents, and the next priority stop matter at that boundary. |
+| A later iteration has different objects or choices | Graveyard-recast witnesses track the physical card, and returning objects and copies can receive new incarnation identities under the relevant proof. A changed target, cost, or trigger order can invalidate the demonstrated sequence. |
+| A creature’s return also triggers an opponent’s ability | Blink can include one witnessed mandatory opposing life-gain trigger alongside its mana gain and optional fixed entry damage. The offer identifies the trigger and lets a player stop before it resolves. The rules proof accounts for the gained life even when damage cancels it out. |
+| An opponent flashes in a creature at a hold | The native priority window accepts the response. Its new triggers are placed and ordered using ordinary rules while the earlier stack entries remain in place. |
+| A fresh draw or a new effect changes the available choices | Covered cases keep the already completed result or restore the last safe boundary. Open-ended private choices and random outcomes need ordinary play. |
+| An opponent must choose whether an extra trigger applies | A Suture Priest witness keeps the opponent’s choice in ordinary play. An earlier choice supplies no authority to make that choice on later repeats. |
+| Another player controls a turn | A finite shortcut may be legal. The app withholds these offers until it has a rule for whose decisions and approval the shortcut can use. |
+| A mandatory damage cycle can repeat permanently | The separate received-damage rules owner has draw, prevention, and legal interruption tests. There is no finite approval ballot for the mandatory case. |
+| Several loops are composed or nested | Ordered damage segments and the individually recognized cross-turn and combat patterns have witnesses. General nesting and arbitrary compositions need separate recognition and evidence. |
+| An optional sequence restores the same position without gaining a resource | Recognized recast sequences can restore their mana and physical spell. Other valid sequences with no net gain need a recognizer that binds their choices and proves the return to the same position. |
+| Independent player choices keep returning to the same state | General fragmented-loop adjudication is outside the set of finite recognizers above. It needs its own tests for choosing who breaks the loop and when. |
+
+The queued damage owner can append multiple fixed activations above existing
+unresolved abilities when it proves that only the return trigger resolves.
+For a closed sequence of fixed counter payments, a sacrifice and one pass
+round, it reuses the accepted action transcript and the verified recognition
+witness. The projection rebinds stack entries, cost snapshots and turn facts
+to each new incarnation. It grants full native priority once at the end,
+where the usual state checks still run. Broader fixed queues retain native
+witnesses on both sides of the projected span. Unproved effects fall back to
+ordinary play.
+
+For eligible public loops, the game actor can prepare a detached compact
+prefix during voting. It installs a result only when the authoritative
+boundary, rules inputs, and actual unanimous interval ballots match.
+Preparation has a separate performance phase so approval latency can be
+measured with and without the result already available.
 
 ## Game performance
 

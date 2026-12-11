@@ -231,7 +231,7 @@ class MatchArtworkStore(ArtworkStore):
                            (SELECT selected FROM art_profiles WHERE (owner,deck,digest)=(?,?,?)), ?
                         ) WHERE NOT EXISTS(SELECT 1 FROM match_artwork_original_choices WHERE game=? AND seat=?))
                    ) AND f.oracle=? AND f.face=?""",
-                (game, subject.seat, *owner_scope, shared_revision if subject.public else None,
+                (game, subject.seat, *owner_scope, shared_revision if subject.allows_shared_artwork else None,
                  game, subject.seat, subject.oracle, subject.face),
             ).fetchone()
             if row is None:

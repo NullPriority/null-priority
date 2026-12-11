@@ -244,7 +244,7 @@ def _ability_offers(
     keep_catalog = (builder is _STOCK_BUILD_ACTIVATION_OFFER
                     and builder.__code__ is _STOCK_BUILD_ACTIVATION_OFFER_CODE)
     for card, ability, catalog in activation_offer_candidates(host, seat):
-        hint = _ability_hint(host, seat, card, ability)
+        hint = None if keep_catalog else _ability_hint(host, seat, card, ability)
         if keep_catalog:
             result = builder(host, seat, card, ability, _catalog=catalog)
         else:
@@ -252,13 +252,15 @@ def _ability_offers(
         if result.status != "payable":
             if result.status in {"unpayable", "unresolved"} or result.reason == "mandatory_target_unavailable":
                 diagnostics.append({
-                    **hint,
+                    **(hint if hint is not None else _ability_hint(host, seat, card, ability)),
                     "id": f"activate:{card.ref}:{ability.ability_id}",
                     "status": result.status,
                     "reason": result.reason,
                 })
             continue
         assert result.offer is not None
+        if hint is None:
+            hint = _ability_hint(host, seat, card, ability)
         if ability.mana_ability:
             mana.append(hint)
         ordinary_mana = ability.mana_ability and not (
@@ -369,11 +371,19 @@ def _pass_only_actions(host, seat, companion):
     if type(state) is not GameState or seat not in state.players:
         return None
     zones = state.players[seat].zones
-    if (companion is not None or any(zones[name] for name in ("hand", "command", "battlefield"))
-            or any(state.players[owner].zones[name] for owner in host.active_seats
-                   for name in ("graveyard", "exile", "battlefield"))):
+    if companion is not None or any(zones[name] for name in ("hand", "command", "battlefield", "graveyard", "exile")):
         return None
-    if zones["library"]:
+    has_public_candidates = any(
+        state.players[owner].zones[name] for owner in host.active_seats
+        for name in ("graveyard", "exile", "battlefield")
+    )
+    if has_public_candidates:
+        # Empty personal zones still allow public-zone casts, land plays,
+        # and public activations on an opponent's permanent.
+        if (_cast_candidates(host, seat) or _land_candidates(host, seat)
+                or next(activation_offer_candidates(host, seat), None) is not None):
+            return None
+    elif zones["library"]:
         card = state.cards[zones["library"][-1]]
         if candidate_zone_cast_permission(host, seat, card) or host._compiled_land_play_permission(seat, card):
             return None

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api } from "./api";
-import { executableChoices, initialChoices, record, restoreCastChoices, validateChoices, type ChoiceValues } from "./choices";
+import { initialChoices, prepareChoicesForSubmission, record, restoreCastChoices, validateChoices, type ChoiceValues } from "./choices";
 import type { CommandEnvelope, LegalAction } from "./generated/protocol";
 import type { MoveFeedback } from "./GameMenu";
 import type { ProjectedView } from "./protocol";
@@ -40,6 +40,16 @@ export function useDecisionInteraction({
   current.current = view;
   currentTimeline.current = timeline;
   const decision = view?.decision;
+  const visibleSince = useRef<{ id: string; time: number; timeline?: string; rendering?: number } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const now = performance.now();
+    const arrival = view?.receivedAt;
+    if (!decision?.id) visibleSince.current = undefined;
+    else if (visibleSince.current?.id !== decision.id || visibleSince.current.timeline !== timeline) {
+      visibleSince.current = { id: decision.id, time: now, timeline,
+        rendering: arrival === undefined ? undefined : Math.min(9_999_999, Math.round(now - arrival)) };
+    }
+  }, [gameId, timeline, decision?.id, view?.receivedAt]);
   const turn = record(view?.state.turn);
   const boundary = `${turn.seq}/${turn.phase}/${turn.step}`;
   const stale = draft !== null && (draft.decisionId !== decision?.id || draft.viewRevision !== view?.viewRevision);
@@ -122,12 +132,17 @@ export function useDecisionInteraction({
 
   async function send(
     envelope: CommandEnvelope, label: string, observed?: Omit<ObservedTableAction, "accepted" | "revision">,
+    automatic?: boolean,
   ) {
     const started = performance.now();
     const sentTimeline = currentTimeline.current;
     updateSubmission({ kind: "submitting" });
     try {
-      const { receipt } = await api.command(gameId, envelope);
+      const visible = visibleSince.current;
+      const timing = automatic === undefined || visible?.id !== envelope.decision_id ? undefined
+        : `${automatic ? "a" : "m"}:${Math.min(9_999_999, Math.round(started - visible.time))}`
+          + (visible.rendering === undefined ? "" : `:${visible.rendering}`);
+      const { receipt } = await api.command(gameId, envelope, timing);
       if (currentTimeline.current !== sentTimeline) return;
       if (observed) actionObserver?.current?.({ ...observed, accepted: receipt.ok, revision: receipt.state_revision });
       setLastMove({
@@ -158,7 +173,7 @@ export function useDecisionInteraction({
     }
   }
 
-  function act(action: LegalAction, choices: ChoiceValues = {}): boolean {
+  function act(action: LegalAction, choices: ChoiceValues = {}, automatic = false): boolean {
     if (!enabled || !view?.decision || commitment.current) return false;
     const currentAction = view.decision.legal_actions.find((row) => row.id === action.id);
     if (!currentAction) return false;
@@ -178,19 +193,19 @@ export function useDecisionInteraction({
       choices,
     }, actionTitle(action), actionObserver?.current ? {
       before: view, action: currentAction, choices: structuredClone(choices),
-    } : undefined);
+    } : undefined, automatic);
     return true;
   }
 
   function submitDraft() {
     if (!active) return;
     const { action, values } = active;
-    const errors = action.form ? validateChoices(action.form, values) : [];
-    if (errors.length > 0) {
+    const { errors, choices } = prepareChoicesForSubmission(action.form, values);
+    if (!choices) {
       setDraft({ ...active, errors });
       return;
     }
-    act(action, action.form ? executableChoices(action.form, values) : {});
+    act(action, choices);
   }
 
   function retry() {

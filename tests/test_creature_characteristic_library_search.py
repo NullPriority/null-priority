@@ -127,6 +127,10 @@ class CreatureCharacteristicLibrarySearchTests(InheritedNativeFixture, unittest.
                 event, = (event for event in game.state.events if event.code == "library.search")
                 self.assertEqual([selected.ref], event.details["objects"])
                 self.assertTrue(event.details["revealed"])
+                reveal, = game.projector.event_page("spectator", after=event.event_id - 1, limit=1)["events"]
+                self.assertEqual("library.search", reveal["code"])
+                self.assertIn(f"revealed {selected.printed_name}", reveal["summary"])
+                self.assertTrue(any(card["n"] == selected.printed_name for card in reveal["cards"]))
                 for seat in "ACD":
                     packet = json.dumps(game.packet(f"pilot:{seat}", full=True))
                     self.assertIn(selected.ref, packet)

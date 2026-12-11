@@ -27,6 +27,15 @@ from quorune.reusable_pieces import (
     validate_reusable_piece_artifacts,
 )
 from quorune.rule_conformance import discover_unittest_ids
+from quorune.reusable_pieces.generation import (
+    DEFAULT_BASELINE_PATH,
+    DEFAULT_CARD_INDEX_PATH,
+    DEFAULT_COMPLEX_CARDS_PATH,
+    DEFAULT_DELTA_PATH,
+    DEFAULT_INTERACTIONS_PATH,
+    DEFAULT_MATRIX_PATH,
+    read_tracked_reusable_piece_artifacts,
+)
 from quorune.reusable_pieces.interactions import validate_interaction_test_references
 from quorune.rules.capabilities import (
     load_default_capability_registry,
@@ -35,19 +44,15 @@ from quorune.util import stable_json
 from scripts.validate_python_runtime import require_supported_python
 
 
-MATRIX_OUTPUT = ROOT / "coverage" / "reusable-piece-matrix.json.gz"
+MATRIX_OUTPUT = ROOT / DEFAULT_MATRIX_PATH
 MATRIX_MARKDOWN = ROOT / "coverage" / "reusable-piece-matrix.md"
-CARD_INDEX_OUTPUT = (
-    ROOT / "coverage" / "reusable-piece-card-index.json.gz"
-)
-INTERACTIONS_OUTPUT = (
-    ROOT / "coverage" / "reusable-piece-interactions.json.gz"
-)
-DELTA_OUTPUT = ROOT / "coverage" / "reusable-piece-delta.json"
+CARD_INDEX_OUTPUT = ROOT / DEFAULT_CARD_INDEX_PATH
+INTERACTIONS_OUTPUT = ROOT / DEFAULT_INTERACTIONS_PATH
+DELTA_OUTPUT = ROOT / DEFAULT_DELTA_PATH
 DELTA_MARKDOWN = ROOT / "coverage" / "reusable-piece-delta.md"
-COMPLEX_OUTPUT = ROOT / "coverage" / "complex-card-composition.json"
+COMPLEX_OUTPUT = ROOT / DEFAULT_COMPLEX_CARDS_PATH
 COMPLEX_MARKDOWN = ROOT / "coverage" / "complex-card-composition.md"
-BASELINE_OUTPUT = ROOT / "coverage" / "program-baseline.json"
+BASELINE_OUTPUT = ROOT / DEFAULT_BASELINE_PATH
 
 FRONTIER_INPUT = ROOT / "coverage" / "card-unlock-frontier.json.gz"
 CAPABILITY_INPUT = (
@@ -136,17 +141,6 @@ def _build(
         baseline=baseline,
         ruling_counts=_ruling_counts(db_path),
     )
-
-
-def _load_tracked() -> dict[str, dict]:
-    return {
-        "matrix": load_json(MATRIX_OUTPUT),
-        "card_index": load_json(CARD_INDEX_OUTPUT),
-        "interactions": load_json(INTERACTIONS_OUTPUT),
-        "complex_cards": load_json(COMPLEX_OUTPUT),
-        "baseline": load_json(BASELINE_OUTPUT),
-        "delta": load_json(DELTA_OUTPUT),
-    }
 
 
 def _expected_delta(artifacts: dict[str, dict]) -> dict:
@@ -302,7 +296,7 @@ def main() -> int:
         )
         return 0
     if args.refresh_derived:
-        artifacts = _load_tracked()
+        artifacts = read_tracked_reusable_piece_artifacts(ROOT)
         _check_canonical(artifacts)
         _check_freshness(artifacts, check_derived=False)
         delta = _expected_delta(artifacts)
@@ -320,7 +314,7 @@ def main() -> int:
         artifacts = _build(db_path=args.db, baseline=baseline)
         _write_artifacts(artifacts)
         return 0
-    artifacts = _load_tracked()
+    artifacts = read_tracked_reusable_piece_artifacts(ROOT)
     _check_canonical(artifacts)
     _check_freshness(artifacts)
     if args.db is not None:

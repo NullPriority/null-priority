@@ -269,7 +269,7 @@
 .boards-grid { flex: 1 1 0; min-height: 0; overflow: hidden; grid-template: minmax(0, .98fr) minmax(0, 1.02fr) / repeat(3, minmax(0, 1fr)); gap: .45rem; }
 .boards-grid.one-opponent { grid-template-columns: minmax(0, 1fr); }
 .boards-grid.one-opponent:has(.player-board:nth-child(4)):not(.compact-board-row) {
-  grid-template-rows: minmax(0, 1.14fr) minmax(0, .86fr);
+  grid-template-rows: minmax(0, 1.26fr) minmax(0, .74fr);
 }
 .boards-grid:not(.watching) > .own-board { grid-column: 1 / -1; grid-row: 2; }
 .boards-grid.compact-board-row { grid-template-rows: minmax(0, 1fr); }
@@ -394,11 +394,6 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.player-board:not(.own-board) .battlefield-lanes:has(> .lane-support) > .battlefield-lane {
-  /* Leave room for the 58px card floor, its caption and the lane heading. */
-  min-block-size: 106px;
-}
-.player-board:not(.own-board) .battlefield-lanes:has(> .lane-support) > .lane-lands { min-block-size: 62px; }
 .lane-creatures { --battlefield-lane-scale: var(--creatures-lane-scale, 1); }
 .lane-planeswalkers { --battlefield-lane-scale: var(--planeswalkers-lane-scale, 1); }
 .lane-planeswalkers:not(:first-child) { border-block-start: 1px solid var(--line); }
@@ -487,7 +482,7 @@
   gap: .1rem;
   overflow: hidden;
 }
-.card-choice-pages .card-choice-button .card-tile { width: 100%; height: var(--picker-card-height); }
+.card-choice-pages .card-choice-button .card-tile { width: 100%; height: var(--picker-card-height); min-height: 0; }
 .card-choice-pages .card-choice-button small { font-size: .64rem; }
 .game-shell .scry-preview .card-tile.compact {
   width: calc(128px * var(--library-card-scale, 1));
@@ -709,6 +704,12 @@
 :is(.priority-controls, .loop-controls) > summary { padding: .55rem .7rem; border: 1px solid #536258; border-radius: 7px; background: #18211b; cursor: pointer; font-size: .68rem; }
 :is(.priority-controls, .loop-controls)[open] > summary { border-color: #e9ba62; }
 .priority-controls-panel { position: absolute; bottom: calc(100% + .4rem); right: 0; z-index: 24; width: min(25rem, 88vw); max-height: calc(100dvh - 4.5rem); overflow: auto; display: grid; gap: .45rem; padding: .65rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.priority-controls > .priority-controls-panel {
+  position: fixed;
+  right: auto;
+  width: min(25rem, calc(100vw - 16px));
+  overscroll-behavior: contain;
+}
 .priority-controls-panel .combat-stop-options { grid-template-columns: repeat(auto-fit, minmax(6.7rem, 1fr)); gap: .3rem; }
 .priority-controls-panel .combat-stop-options > button { min-height: 2rem; padding: .32rem .45rem; }
 .priority-controls-panel .combat-stop-options .common-priority-stop { grid-column: 1 / -1; }
@@ -1065,6 +1066,11 @@
   .zone-browser-layout > .card-inspector-panel { order: 0; max-height: 21dvh; padding: .45rem; }
   .zone-browser-layout .inspector-art { display: none; }
   .zone-browser-layout .inspector-text { padding: .22rem .35rem; }
+}
+@media (701px <= width <= 950px) and (max-height: 565px) {
+  .game-topbar > .turn-status:not(.terminal) {
+    grid-template: "tools" auto "turn" auto "phases" auto / minmax(0, 1fr);
+  }
 }
 @media (max-height: 565px) {
   .game-shell .table-workspace { min-height: 105px; }

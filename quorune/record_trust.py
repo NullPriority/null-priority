@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from functools import wraps
 from copy import deepcopy
 
 import copy
@@ -9,7 +10,7 @@ import json
 from os import fstat
 from pathlib import Path
 from threading import Lock
-from types import MappingProxyType
+from types import MappingProxyType, MethodType
 from typing import Any, Callable, Iterable, Mapping
 
 from . import util
@@ -21,7 +22,12 @@ from .semantic_runtime import (
     runtime_component_inventory,
     runtime_component_registry_fingerprint,
 )
-from .semantics import SemanticRegistry, canonical_registry_program_bytes
+from .semantics import (
+    SemanticRegistry,
+    _read_matching_record_snapshot,
+    _record_snapshot_inputs,
+    canonical_registry_program_bytes,
+)
 from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound, observed_stack_targets
 from .stack_resolution import trusted_generic_empty_resolution, physical_stack_record
 from .stack_resolution_inputs import StackResolutionInputs, capture_stack_resolutions
@@ -30,6 +36,57 @@ from .util import stable_json_bytes
 
 class RecordRulesMismatch(ValueError):
     """A record pins an engine or rules authority this runtime does not match."""
+
+
+_STOCK_SEMANTIC_SAVE = SemanticRegistry.save
+_STOCK_SEMANTIC_SAVE_CODE = _STOCK_SEMANTIC_SAVE.__code__
+
+
+_CLONE_RECORD_JSON = getattr(_native, "clone_plain_json", None)
+
+
+def copy_record_decision_context(context: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Detach a wire-shaped decision for its record row before any engine writes."""
+    if _CLONE_RECORD_JSON is not None:
+        result = _CLONE_RECORD_JSON(context)
+        if result is not None:
+            return result
+    return deepcopy(context)
+
+
+def save_record_semantics(registry: SemanticRegistry, *, reuse_unchanged: bool) -> dict[str, Any] | None:
+    save = registry.save
+    if (reuse_unchanged and type(registry) is SemanticRegistry and registry.path is not None
+            and type(save) is MethodType and save.__func__ is _STOCK_SEMANTIC_SAVE
+            and save.__func__.__code__ is _STOCK_SEMANTIC_SAVE_CODE):
+        prior = registry._record_snapshot
+        # A previous save already exceeded the native proof's shape or budget.
+        # Validate the existing fallback before trying to build that proof again.
+        if prior is not None and type(prior[0]) is bytes and _record_snapshot_inputs(
+            sorted(registry._programs.items()), registry.card_programs(),
+        ) == prior[0]:
+            if _read_matching_record_snapshot(registry.path, prior[1]) is not None:
+                return None
+    return save(return_payload=not reuse_unchanged, reuse_unchanged=reuse_unchanged)
+
+
+def verified_replay_read_scope(replay):
+    """Share frozen catalog and handler reads for an observer-free verification."""
+    @wraps(replay)
+    def scoped(engine, commands, semantics, *, verify, capability_profile,
+               require_runtime_provenance, after_verified_command=None):
+        if not verify or after_verified_command is not None:
+            return replay(engine, commands, semantics, verify=verify, capability_profile=capability_profile,
+                          require_runtime_provenance=require_runtime_provenance,
+                          after_verified_command=after_verified_command)
+        from .card_programs.binding import deck_component_binding_snapshot
+        from .characteristic_read_frames import pinned_oracle_program_reads
+
+        with pinned_oracle_program_reads(semantics, catalog=getattr(engine, "card_db", None)), deck_component_binding_snapshot():
+            return replay(engine, commands, semantics, verify=True, capability_profile=capability_profile,
+                          require_runtime_provenance=require_runtime_provenance)
+
+    return scoped
 
 
 def verify_record_build(

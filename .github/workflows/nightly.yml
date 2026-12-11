@@ -275,10 +275,37 @@ jobs:
           npm ci --prefix web
           npm audit --prefix web --audit-level=high
 
+  loop-performance:
+    name: Nightly / Loop correctness and performance
+    runs-on: ubuntu-latest
+    env:
+      MTG_CARD_DB: data/test-ci-loop-nightly.sqlite3
+      QUORUNE_ARTWORK_PROVIDER: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+          cache: pip
+      - name: Install rules runtime and build the compact catalog
+        run: |
+          python -m pip install -e . -r requirements-dev.txt
+          python scripts/build_test_database.py build-ci --output data/test-ci-loop-nightly.sqlite3
+      - name: Measure loop recognition, approved execution and holds
+        run: python tests/nightly/loop_shortcut_assurance.py --output local/nightly-loop/timings.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-loop-timing-${{ github.run_id }}
+          path: local/nightly-loop/timings.json
+          if-no-files-found: warn
+          retention-days: 30
+
   certification:
     name: Nightly / Certification
     if: always()
-    needs: [plan, python, browser, properties, mutation-and-soak, corpus, security]
+    needs: [plan, python, browser, properties, mutation-and-soak, corpus, security, loop-performance]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -297,3 +297,22 @@ npm run e2e --prefix web
 Automation must keep browsers isolated and headless and must stop processes it
 starts. See the [CI guide](../development/ci-pipeline.md) for exact-head
 certification and [hosted boundary](hosted.md) before considering deployment.
+
+
+## Direct deck printing on Windows
+
+The local print profile names one Windows printer queue and the installed
+SumatraPDF executable. Put the configuration in
+`%LOCALAPPDATA%/NullPriority/local-print.json` with the following fields.
+
+- `executable` is the absolute path to `SumatraPDF.exe`.
+- `printer` is the exact Windows queue name.
+- `tray` is the driver paper source's numeric `RawKind`.
+- `port` is the local app port, which defaults to 8000.
+
+The print controls appear on that loopback port. A session starts after the
+player explicitly authorizes the queue and ends when the player closes the
+session. Each button submits one side on US Letter at Actual Size. The
+remaining sheets require a confirmed test sheet. The selected queue's
+Windows Printing Preferences control media, quality, and color management.
+Remove the local profile file to disable direct printing.

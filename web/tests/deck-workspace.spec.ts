@@ -122,7 +122,7 @@ test("@browser-lifecycle saves, reopens and submits the exact library workspace 
   await expect(workspace.getByText("100 / 100", { exact: true })).toBeVisible();
   await workspace.getByRole("button", { name: /Mountain.*Mainboard/ }).click();
   await expect(workspace.getByLabel("Tags", { exact: true })).toHaveValue("Mana base");
-  await workspace.getByRole("button", { name: "Check deck", exact: true }).click();
+  await workspace.getByRole("button", { name: "Check legality and card coverage", exact: true }).click();
   await expect(workspace.getByText("Commander legality passed.", { exact: true })).toBeVisible();
   expect(roomRequests).toBe(0);
 
@@ -138,7 +138,7 @@ test("@browser-lifecycle saves, reopens and submits the exact library workspace 
   const refreshed = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks")
     && response.request().method() === "GET");
   try {
-    await workspace.getByRole("button", { name: "Check and submit", exact: true }).click();
+    await workspace.getByRole("button", { name: "Check and start a lobby", exact: true }).click();
     const first = await Promise.race([
       submitted.then(() => "deck submission"),
       listRequested.promise.then(() => "library refresh"),
@@ -195,7 +195,7 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await editor.locator("summary", { hasText: "Filter by tags" }).click();
   await editor.getByLabel("Filter cards, types, and tags").fill("Krenko");
   await expect(editor.getByRole("button", { name: /Mountain.*Mainboard/ })).toHaveCount(0);
-  await workspace.getByRole("button", { name: "Check deck", exact: true }).click();
+  await workspace.getByRole("button", { name: "Check legality and card coverage", exact: true }).click();
   const overview = workspace.getByRole("complementary", { name: "Deck overview" });
   await expect(overview.getByText("Rules review needed", { exact: true })).toBeVisible();
   await overview.getByText("2 entries need rules review", { exact: true }).click();
@@ -381,6 +381,7 @@ test("@browser-lifecycle toggles quick tags without changing custom groups", asy
 
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const downloaded = page.waitForEvent("download");
+  await workspace.locator(".deck-export > summary").click();
   await workspace.getByRole("button", { name: "Download Null Priority JSON" }).click();
   const exported = JSON.parse(await readFile(await (await downloaded).path(), "utf-8"));
   expect(exported.deck.entries.map((entry: { name: string; tags: string[] }) => [entry.name, entry.tags])).toEqual([
@@ -662,6 +663,7 @@ test("@browser-lifecycle reviews bulk changes and exports structured metadata at
   expect(sizes).toEqual({ workspace: true, page: true });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const ready = page.waitForEvent("download");
+  await workspace.locator(".deck-export > summary").click();
   await workspace.getByRole("button", { name: "Download Null Priority JSON", exact: true }).click();
   const download = await ready;
   const exported = JSON.parse(await readFile((await download.path())!, "utf8"));
@@ -847,6 +849,7 @@ test("@browser-lifecycle reopens a portable file and keeps its printing through 
   await workspace.getByRole("button", { name: "Confirm full replacement", exact: true }).click();
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const downloaded = page.waitForEvent("download");
+  await workspace.locator(".deck-export > summary").click();
   await workspace.getByRole("button", { name: "Download Null Priority JSON", exact: true }).click();
   const exported = JSON.parse(await readFile((await (await downloaded).path())!, "utf8"));
   expect(exported.deck.metadata).toEqual({ format: "commander" });

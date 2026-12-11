@@ -20,7 +20,7 @@ PERMISSIONS = {
     "account.credentials": ("Rotate account credentials and revoke sessions", False),
     "account.delete": ("Delete user accounts", False),
     "match.pause": ("Pause matches", True),
-    "match.performance": ("View game performance profiles", False),
+    "match.performance": ("View game performance profiles (requires role management)", False),
     "match.resume": ("Resume matches", True),
     "match.abandon": ("Force-abandon matches", True),
     "match.codex": ("Configure and start Codex seats", False),
@@ -86,11 +86,19 @@ def has_permission(
 def require_live_permission(
     store: ServerStore, guest_id: str, token: str, permission: str, *, game_id: str | None = None,
 ) -> None:
+    require_live_permissions(store, guest_id, token, permission, game_id=game_id)
+
+
+def require_live_permissions(
+    store: ServerStore, guest_id: str, token: str, *permissions: str, game_id: str | None = None,
+) -> None:
     with store._connection() as connection:
         connection.execute("BEGIN")
         try:
             require_session(connection, guest_id, token)
         except StoreForbidden as exc:
             raise HTTPException(401, str(exc)) from exc
-        if permission not in effective_permissions(connection, store, guest_id, game_id):
-            raise HTTPException(403, f"Permission required: {permission}")
+        allowed = effective_permissions(connection, store, guest_id, game_id)
+        for permission in permissions:
+            if permission not in allowed:
+                raise HTTPException(403, f"Permission required: {permission}")

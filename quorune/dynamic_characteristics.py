@@ -14,7 +14,7 @@ from .characteristic_fragments import (
     CharacteristicQuantityReduction,
 )
 from .continuous_effects import Layer
-from .characteristic_read_frames import read_object_query_characteristics
+from .characteristic_read_frames import memoized_characteristic_read, read_object_query_characteristics
 from .object_query import object_matches_query, object_query_result
 from .public_quantity_reductions import reduce_public_quantity
 from .counter_snapshot import permanent_counter_total
@@ -222,11 +222,28 @@ def query_characteristic_count(
         # zone directly keeps hidden card characteristics outside this owner.
         return len(object_ids) * quantity.multiplier + quantity.offset
 
-    amount = _reduce_characteristic_collection(
-        host, source, quantity, zone, object_ids,
-        enforce_applicability=_enforce_static_component_applicability,
-        maximum_layer=_maximum_layer,
-    )
+    def reduce():
+        return _reduce_characteristic_collection(
+            host, source, quantity, zone, object_ids,
+            enforce_applicability=_enforce_static_component_applicability,
+            maximum_layer=_maximum_layer,
+        )
+
+    if (
+        zone == "battlefield" and _maximum_layer is Layer.COLOR
+        and quantity.scope is CharacteristicQuantityScope.CONTROLLER_ZONE
+        and quantity.reduction is CharacteristicQuantityReduction.OBJECT_COUNT
+        and quantity.schema_version == 1
+        and not quantity.exclude_source and not quantity.exclude_attached_object
+    ):
+        # The source only selects the collection. A stable read can share this
+        # count across sources without including mutable objects in the key.
+        amount = memoized_characteristic_read(
+            host, ("controlled-battlefield-count", quantity.query, object_ids, _enforce_static_component_applicability),
+            reduce, immutable=True,
+        )
+    else:
+        amount = reduce()
     return amount * quantity.multiplier + quantity.offset
 
 

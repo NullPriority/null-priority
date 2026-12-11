@@ -3,8 +3,8 @@ import { projectedChoiceCards } from "./CardChoiceGrid";
 import { asRecord, CardTile } from "./CardSurface";
 import { OrderedPartition } from "./ChoiceForm";
 import {
-  choiceCompatibilityErrors, executableChoices, initialChoices, list, orderedPartitionNames,
-  record, validateChoices, type ChoiceField, type ChoiceValues,
+  choiceCompatibilityErrors, initialChoices, list, orderedPartitionNames,
+  prepareChoicesForSubmission, record, type ChoiceField, type ChoiceValues,
 } from "./choices";
 import type { ChoiceForm, JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -70,9 +70,9 @@ export function LibraryLookDecision({
 
   function commit(next: ChoiceValues) {
     if (disabled || minimized) return;
-    const problems = validateChoices(form, next);
+    const { errors: problems, choices } = prepareChoicesForSubmission(form, next);
     setErrors(problems);
-    if (problems.length === 0) onSubmit(executableChoices(form, next));
+    if (choices) onSubmit(choices);
   }
 
   if (minimized) return <form className="contextual-decision compact-decision" data-testid="contextual-decision" aria-label={title}

@@ -119,8 +119,71 @@ def deferred_damage_outcome(before, after, proposer, target, journal_fields, *, 
     return DeferredDamage(amount, tuple(pending), queued)
 
 
-def deferred_damage_steps(steps):
-    return tuple(
+DEFERRED_RETURN_WINDOW = "before-deferred-return"
+
+
+def deferred_damage_steps(steps, *, queued=False):
+    actions = tuple(
         (step.offer.get("source"), str(step.offer.get("label") or "Activate the demonstrated ability."), None)
         for step in steps if step.offer.get("action") == "activate"
-    ) + (("", "Leave the newly queued abilities on the stack. Their choices remain open.", None),)
+    )
+    if queued:
+        actions += (("", "Before the creature returns from the graveyard", DEFERRED_RETURN_WINDOW),)
+    return actions + (("", "Leave the newly queued abilities on the stack.", None),)
+
+
+def walk_deferred_return_window(session, pattern, at_window):
+    """Play only the demonstrated announcements before the held return priority."""
+    from .loop_shortcut import _actions, _demonstrated_payload
+    from .turn_priority_model import PriorityWindowHolds
+
+    if pattern.outcome is None or not pattern.outcome.queued_amount:
+        return False
+    activations = [step for step in pattern.steps if step.offer.get("action") == "activate"]
+    if (len(activations) < 2 or any(step.seat != pattern.proposer for step in activations)
+            or set(activations[-1].choices) != {"cost_cards"}):
+        return False
+
+    state = session.state
+    older_stack = tuple(state.stack)
+    seats = tuple(state.active_seats())
+    preserve = {seat: PriorityWindowHolds((), True) for seat in seats}
+    for index, proposed in enumerate(activations):
+        candidate = next((offer for offer in _actions(session, proposed.seat)
+                          if offer.get("id") == proposed.action_id), None)
+        if candidate is None or _demonstrated_payload(candidate) != _demonstrated_payload(proposed.offer):
+            return False
+        # The sacrifice produces the named response window. Retain every
+        # real priority grant there so ordinary auto-pass cannot cross it.
+        holds = preserve if index == len(activations) - 1 else {}
+        if not session.act(
+            f"pilot:{proposed.seat}", {"action_id": proposed.action_id, "choices": proposed.choices},
+            priority_window_holds=holds,
+        ).ok:
+            return False
+    state = session.state
+    additions = state.stack[len(older_stack):]
+    if (tuple(state.stack[:len(older_stack)]) != older_stack
+            or len(additions) != len(pattern.outcome.pending) + 1):
+        return False
+    pending = tuple((item.source_object_id, item.semantic_key, tuple(item.targets)) for item in additions[:-1])
+    returning = additions[-1]
+    source = state.cards.get(returning.source_object_id)
+    if (pending != pattern.outcome.pending or returning.kind != "triggered_ability"
+            or returning.controller != pattern.proposer or source is None
+            or source.zone != "graveyard" or source.ref not in activations[-1].choices["cost_cards"]
+            or returning.targets or returning.context.get("trigger_target_selection_pending")):
+        return False
+    for _ in seats:
+        state = session.state
+        seat = state.priority_player
+        if (seat not in seats or state.pending_decision is None
+                or state.pending_decision.kind != "priority" or state.stack[-1] != returning):
+            return False
+        if at_window(seat, DEFERRED_RETURN_WINDOW):
+            return True
+        if len(state.priority_passes) + 1 >= len(seats):
+            return False
+        if not session.act(f"pilot:{seat}", {"action_id": "pass"}, priority_window_holds=preserve).ok:
+            return False
+    return False

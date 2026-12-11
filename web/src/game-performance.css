@@ -1,9 +1,10 @@
 .game-performance {
   display: grid;
-  gap: .7rem;
+  gap: 1rem;
+  min-width: 0;
 }
 
-.game-performance :is(h3, p) {
+.game-performance :is(h2, h3, p) {
   margin-block: 0;
 }
 
@@ -18,6 +19,43 @@
   flex: 1 1 min(12rem, 100%);
 }
 
+.game-performance-filters, .game-flamegraph {
+  padding: clamp(.65rem, 2vw, 1rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.game-performance-filters label:first-child { flex-grow: 2; }
+
+.game-performance-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .65rem;
+}
+
+.game-performance-selection label { flex: 1 1 min(14rem, 100%); }
+
+.game-performance-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .55rem;
+  margin: 0;
+}
+
+.game-performance-totals > div {
+  display: grid;
+  gap: .2rem;
+  padding: .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.game-performance-totals dt { color: var(--muted); font-size: .8rem; }
+.game-performance-totals dd { margin: 0; font-size: clamp(1rem, 2vw, 1.35rem); font-variant-numeric: tabular-nums; }
+
 .game-performance label :is(select, input) {
   width: 100%;
   min-width: 0;
@@ -31,6 +69,8 @@
 .game-performance-path {
   overflow-wrap: anywhere;
 }
+
+.game-performance-help > p { margin-block-start: .45rem; max-width: 74ch; color: var(--muted); }
 
 .game-flamegraph-plot {
   position: relative;
@@ -91,3 +131,6 @@
   padding: .35rem;
   border-block-end: 1px solid var(--line);
 }
+
+.game-performance-activity th { position: sticky; top: 0; background: var(--surface); }
+.game-performance-activity :is(td, th):nth-last-child(-n + 2) { text-align: end; font-variant-numeric: tabular-nums; }

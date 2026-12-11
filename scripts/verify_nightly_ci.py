@@ -31,6 +31,7 @@ EXPECTED_DEPENDENCIES = frozenset(
         "browser",
         "properties",
         "mutation-and-soak",
+        "loop-performance",
         "corpus",
         "security",
     }

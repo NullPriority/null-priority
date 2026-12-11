@@ -441,6 +441,21 @@ class EnlistRuntimeTests(unittest.TestCase):
         self.assertFalse(e.state.cards[source.object_id].tapped);self.assertTrue(e.state.cards[body.object_id].tapped);self.assertEqual(1,len(e.state.stack))
         self.resolve(s);data=e._effective_card_data(e.state.cards[source.object_id]);self.assertEqual(3,int(data['power']));self.assertEqual(3,int(data['toughness']));self.replay(s,load=True)
 
+    def test_supporters_are_not_queried_when_no_eligible_attacker_has_enlist(self):
+        session = self.session(327009)
+        source = self.add(session.engine, "Benalish Faithbonder")
+        attacker = self.add(session.engine, "Generic Bound Body")
+        source.acquired_control_turn_count = attacker.acquired_control_turn_count = -1
+        source.tapped = True
+
+        with patch("quorune.rules.enlist.enlist_candidates") as supporters:
+            self.attacks(session)
+
+        context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual([attacker.ref], [candidate["id"] for candidate in context["candidates"]])
+        self.assertNotIn("enlist", context)
+        supporters.assert_not_called()
+
     def test_enlist_wrong_principal_self_attacking_or_sick_source_rejects_atomically(self):
         s=self.session(327002);e=s.engine;source=self.add(e,'Benalish Faithbonder');source.acquired_control_turn_count=-1
         body=self.add(e,'Generic Bound Body');body.acquired_control_turn_count=-1;sick=self.add(e,'Generic Bound Body',ref='sick-enlist-body');sick.acquired_control_turn_count=e.state.players['A'].turns_begun

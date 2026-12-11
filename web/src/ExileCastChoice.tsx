@@ -1,15 +1,14 @@
 import { CardTile, asList, asRecord } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
-import { activeFields, choiceCompatibilityErrors, executableChoices, initialChoices, validateChoices, type ChoiceValues } from "./choices";
+import { activeFields, initialChoices, prepareChoicesForSubmission, type ChoiceValues } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 
 export function immediateExileCastChoices(action: LegalAction): ChoiceValues | null {
   if (!action.form) return {};
   const choices = initialChoices(action.form);
-  if (activeFields(action.form, choices).length || asList(asRecord(action.form.variants).options).length > 1
-    || choiceCompatibilityErrors(action.form, choices).length || validateChoices(action.form, choices).length) return null;
-  return executableChoices(action.form, choices);
+  if (activeFields(action.form, choices).length || asList(asRecord(action.form.variants).options).length > 1) return null;
+  return prepareChoicesForSubmission(action.form, choices).choices ?? null;
 }
 
 export function ExileCastChoice({ view, disabled, onAnswer, onInspect }: {

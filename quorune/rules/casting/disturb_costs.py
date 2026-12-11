@@ -8,8 +8,9 @@ from ...disturb_model import DISTURB_HANDLER, MORE_THAN_MEETS_THE_EYE_COST_ID, M
 from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 
 
-def _compiled_back_face_cast_spec(host, card, handler_id):
-    record = host.card_record(card)
+def _compiled_back_face_cast_spec(host, card, handler_id, *, record=None):
+    if record is None:
+        record = host.card_record(card)
     if (record is None or record.layout != 'transform' or len(record.faces) != 2
             or card.object_kind != 'card' or card.annotations.get('copy_overrides') is not None):
         return None
@@ -31,12 +32,12 @@ def _compiled_back_face_cast_spec(host, card, handler_id):
     return found[0] if len(found) == 1 else None
 
 
-def compiled_disturb_spec(host, card):
-    return _compiled_back_face_cast_spec(host, card, DISTURB_HANDLER)
+def compiled_disturb_spec(host, card, *, record=None):
+    return _compiled_back_face_cast_spec(host, card, DISTURB_HANDLER, record=record)
 
 
-def compiled_more_than_meets_the_eye_spec(host, card):
-    return _compiled_back_face_cast_spec(host, card, MORE_THAN_MEETS_THE_EYE_HANDLER)
+def compiled_more_than_meets_the_eye_spec(host, card, *, record=None):
+    return _compiled_back_face_cast_spec(host, card, MORE_THAN_MEETS_THE_EYE_HANDLER, record=record)
 
 
 def more_than_meets_the_eye_back_face(host, card, face_name=None):

@@ -131,6 +131,9 @@ Typed trigger participation evaluates current characteristic inputs inside one
 existing read frame per collection pass. Explicit event-time source snapshots
 remain separate inputs. The frame ends before the caller resumes, so later
 ability removal, control changes and source departures receive fresh reads.
+The permanent and type-specific notifications for one committed entry can
+reuse the same live reads. Each notification retains its own event facts and
+trigger order. Trigger admission clears the read scope before later observers.
 Departure snapshots share characteristic reads for both individual and
 simultaneous moves. The read frame closes before zone replacement and
 mutation. Player-speed discovery and Battle protector scans also share
@@ -207,6 +210,15 @@ registered semantic handler and runtime component. Missing declarations,
 handler schema/event drift, untrusted closure, or a fingerprint mismatch fail
 closed. The global inventories are metadata aggregations; family registries
 remain the execution owners.
+
+To trace a clause that parses but cannot bind, open [the CardProgram trust
+tests](../../tests/test_card_program_trust.py) and find
+`test_intrinsic_classification_retains_descriptor_admission_blockers`. A
+compiled temporary keyword removal keeps its exact Oracle IR while a
+missing capability blocks strict admission. The
+[runtime requirements owner](../../quorune/card_programs/runtime_requirements.py)
+derives that capability independently of the declaration. For a stale
+binding on a compiled program, see `test_runtime_binding_fails_closed_on_stale_closure`.
 
 A component whose historical registration inventories several typed variants
 requires the dependencies of its validated represented variant. The inventory

@@ -18,6 +18,11 @@ class MatchArtworkSubject:
     face: int
     public: bool = True
     token_key: str | None = None
+    other_visible_hand: bool = False
+
+    @property
+    def allows_shared_artwork(self) -> bool:
+        return self.public or self.other_visible_hand
 
 
 def created_token_art_key(card) -> str | None:
@@ -69,10 +74,11 @@ def visible_match_artwork_subject(
         card = next((item for item in state.cards.values() if item.ref == reference), None)
     else:
         card = state.cards.get(stack_item.card_object_id or stack_item.source_object_id)
-    own_hand = stack_item is None and card is not None and viewer_seat == card.owner and card.zone == "hand"
-    if (card is None or (not own_hand and card.zone not in {"battlefield", "command", "exile", "graveyard", "stack"})
+    if (card is None or card.zone not in {"hand", "battlefield", "command", "exile", "graveyard", "stack"}
             or card.face_down or card.phased_out or card.permanent_composition is not None or card.shared_type_doors is not None
             or card.annotations.get("copy_overrides") or card.annotations.get("hidden_after_owner_left")):
+        return None
+    if card.zone == "hand" and stack_item is not None:
         return None
     if card.is_token:
         key = created_token_art_key(card) if card.zone == "battlefield" and face == 0 else None
@@ -88,7 +94,17 @@ def visible_match_artwork_subject(
         return None
     projector = session.projector
     projector.state = state
-    if not own_hand and not projector._card_visible(card, "spectator"):
+    own_hand = card.zone == "hand" and viewer_seat == card.owner
+    public = not own_hand and projector._card_visible(card, "spectator")
+    viewer = (
+        state.players.get(viewer_seat)
+        if viewer_seat is not None and card.zone == "hand" and not own_hand and not public
+        else None
+    )
+    other_visible_hand = bool(
+        viewer and viewer.in_game and projector._card_visible(card, f"pilot:{viewer_seat}")
+    )
+    if not (own_hand or public or other_visible_hand):
         return None
     with characteristic_read_frame(session.engine):
         current = projector._effective(card).get("face", 0)
@@ -96,4 +112,4 @@ def visible_match_artwork_subject(
         current = 0
     if type(current) is not int or current != face:
         return None
-    return MatchArtworkSubject(card.owner, card.oracle_id, face, public=not own_hand)
+    return MatchArtworkSubject(card.owner, card.oracle_id, face, public=public, other_visible_hand=other_visible_hand)

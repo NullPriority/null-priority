@@ -1,3 +1,4 @@
+import { Duplex, PDFDocument, PrintScaling } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
@@ -51,7 +52,8 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await expect(visibility).not.toBeChecked();
     await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
     const downloaded = owner.waitForEvent("download");
-    await workspace.getByRole("button", { name: "Download Null Priority JSON" }).click();
+    await workspace.locator(".deck-export > summary").click();
+  await workspace.getByRole("button", { name: "Download Null Priority JSON" }).click();
     const exportFile = JSON.parse(await readFile(await (await downloaded).path(), "utf-8"));
     expect(exportFile.deck.name).toBe(privateName);
 
@@ -263,6 +265,35 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
 test("@browser-lifecycle publishes creator notes and downloads an exact public revision", async ({ page: owner, browser, baseURL }) => {
   const viewerContext = await browser.newContext({ baseURL });
   const viewer = await viewerContext.newPage();
+  await viewer.route("**/api/v1/me/deck-editor/tokens", (route) => route.fulfill({ json: {
+    tokens: [{ oracle_id: "12345678-1234-1234-1234-123456789abc", name: "Goblin", sources: ["Krenko, Tin Street Kingpin"],
+      card: { cid: "12345678", mana_value: 0, mana_cost: "", type_line: "Token Creature — Goblin" },
+      faces: [{ name: "Goblin", type_line: "Token Creature — Goblin", colors: ["R"], oracle_text: "", power: "1", toughness: "1" }],
+    }], unresolved: [],
+  } }));
+  const submitted: number[] = [];
+  let continued = false;
+  await viewer.route("**/api/v1/local-print", (route) => route.fulfill({ json: { printer: "Fixture ET-8550" } }));
+  await viewer.route("**/api/v1/local-print/authorize", async (route) => {
+    expect(route.request().postDataJSON().sheets).toBe(12);
+    expect(submitted).toEqual([]);
+    await route.fulfill({ json: { token: "fixture-local-print-permission", printer: "Fixture ET-8550" } });
+  });
+  await viewer.route("**/api/v1/local-print/side", async (route) => {
+    const { ["x-print-token"]: token, ["x-print-page"]: page } = route.request().headers();
+    expect(token).toBe("fixture-local-print-permission");
+    const pdf = await PDFDocument.load(route.request().postDataBuffer()!);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.catalog.getViewerPreferences()?.getDuplex()).toBe(Duplex.Simplex);
+    submitted.push(Number(page));
+    await route.fulfill({ json: { next_page: Number(page) + 1, submitted: Number(page) } });
+  });
+  await viewer.route("**/api/v1/local-print/continue", async (route) => {
+    expect(submitted).toEqual([1, 2]);
+    continued = true;
+    await route.fulfill({ json: { next_page: 3 } });
+  });
+
   try {
     for (const page of [owner, viewer]) {
       await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
@@ -307,7 +338,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     await expect(detail.getByRole("region", { name: "Creator notes" })).toContainText(note);
     const firstTimestamp = await clock.getAttribute("datetime");
     const downloading = viewer.waitForEvent("download");
-    await detail.getByText("Export deck", { exact: true }).click();
+    await detail.locator(".deck-export > summary").click();
     await detail.getByRole("button", { name: "Download deck file", exact: true }).click();
     const downloaded = await downloading;
     const bytes = await readFile(await downloaded.path());
@@ -316,6 +347,62 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     expect(envelope.revision).toEqual({ id: published.id, saved_at: firstTimestamp });
     expect(envelope.deck.entries.find((entry: { name: string }) => entry.name === "Mountain")).toMatchObject({ tags: [] });
     expect(envelope.deck).not.toHaveProperty("publication");
+
+    const tinyPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aR90AAAAASUVORK5CYII=", "base64",
+    );
+    const fullSizes = new Set<string>();
+    await viewer.route("**/api/v1/cards/**/image?**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get("size") === "png" && !url.searchParams.has("preview")) {
+        fullSizes.add(url.pathname);
+      }
+      await route.fulfill({ contentType: "image/png", body: tinyPng });
+    });
+    await detail.getByRole("button", { name: "Export PDF", exact: true }).click();
+    const print = viewer.getByRole("dialog", { name: "Export print PDF" });
+    await print.getByLabel("Card back").selectOption("custom");
+    const back = Buffer.from(await viewer.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 126;
+      canvas.height = 176;
+      const ink = canvas.getContext("2d")!;
+      ink.fillStyle = "#21493b";
+      ink.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL().split(",")[1];
+    }), "base64");
+    await print.locator("input[type=file]").setInputFiles({ name: "print-back.png", mimeType: "image/png", buffer: back });
+    await expect(print.locator("select").last()).toHaveValue("stretch");
+    await print.getByText("Token copies · 8 open on last sheet", { exact: true }).click();
+    await print.getByRole("spinbutton", { name: /Goblin/ }).fill("8", { timeout: 10_000 });
+    await expect(print.getByText("Token copies · 0 open on last sheet", { exact: true })).toBeVisible();
+    await expect(print.getByText("108 cards · 12 sheets · 24 PDF pages", { exact: true })).toBeVisible();
+    await print.getByRole("checkbox", { name: "First sheet only" }).check();
+    const downloadingPdf = viewer.waitForEvent("download");
+    await print.getByRole("button", { name: "Download PDF", exact: true }).click();
+    const downloadedPdf = await downloadingPdf;
+    const pdf = await PDFDocument.load(await readFile(await downloadedPdf.path()));
+    expect(downloadedPdf.suggestedFilename()).toMatch(/-first-sheet\.pdf$/);
+    expect(pdf.getPages().map((page) => page.getSize())).toEqual([{ width: 612, height: 792 }, { width: 612, height: 792 }]);
+    expect(pdf.catalog.getViewerPreferences()?.getPrintScaling()).toBe(PrintScaling.None);
+    expect(pdf.catalog.getViewerPreferences()?.getDuplex()).toBe(Duplex.Simplex);
+    expect(fullSizes.size).toBe(2);
+    await print.getByRole("button", { name: "Direct print with manual flip", exact: true }).click();
+    await print.getByRole("button", { name: "Allow direct printing for this deck" }).click();
+    await expect(print.getByRole("button", { name: "Print test front", exact: true })).toBeVisible();
+    expect(submitted).toEqual([]);
+    await print.getByRole("button", { name: "Print test front", exact: true }).click();
+    await print.getByRole("button", { name: "Print test back", exact: true }).click();
+    await expect(print.getByRole("button", { name: "Test sheet is aligned", exact: true })).toBeVisible();
+    await expect(print.getByRole("button", { name: "Print sheet 2 front", exact: true })).toHaveCount(0);
+    expect(submitted).toEqual([1, 2]);
+    await print.getByRole("button", { name: "Test sheet is aligned", exact: true }).click();
+    await print.getByRole("button", { name: "Print sheet 2 front", exact: true }).click();
+    await expect(print.getByRole("button", { name: "Print sheet 2 back", exact: true })).toBeVisible();
+    expect(continued).toBe(true);
+    expect(submitted).toEqual([1, 2, 3]);
+    await print.getByRole("button", { name: "End print session", exact: true }).click();
+    await print.getByRole("button", { name: "Close", exact: true }).click();
 
     await detail.getByRole("button", { name: "Follow", exact: true }).click();
     await expect(detail.getByRole("button", { name: "Unfollow", exact: true })).toBeVisible();

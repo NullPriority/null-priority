@@ -62,7 +62,9 @@ def _domains(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any,
         LoopOccurrenceDomain("player.committed_crime", {
             "player": actor, "active_player": host.state.active_player,
             "stack_kind": "activated_ability", "qualifying_target_count": 1,
-        }, {"crime_count_this_turn": ClosedNumberRange(count + 1, count + plan.repetitions)}),
+        }, {"crime_count_this_turn": ClosedNumberRange(
+            count + 1, count + plan.repetitions * getattr(plan, "queued_activations", 1),
+        )}),
         LoopOccurrenceDomain("state.condition", {"fixed_public_state_trigger": True}, {}),
         *(LoopOccurrenceDomain(event, departure, {}) for event in (
             "permanent.sacrificed", "permanent.leave", "creature.dies",
@@ -119,7 +121,11 @@ def certify_loop_observers(host: Any, plan: NativeLoopResourcePlan, moving: Any,
     paid_host = CharacteristicReadHost(host, state)
     grave_host, _ = _graveyard_view(host, paid)
     expected = {(moving.object_id, plan.undying.trigger_key, "permanent.graveyard")}
-    if (_would_observe(host, domains) != expected or _would_observe(paid_host, domains) != expected
-            or _would_observe(grave_host, domains)):
+    views = [host, paid_host]
+    for amount in range(1, getattr(plan, "queued_activations", 1)):
+        intermediate = copy(state)
+        intermediate.cards = {**state.cards, moving.object_id: replace(moving, counters={"+1/+1": amount})}
+        views.append(CharacteristicReadHost(host, intermediate))
+    if any(_would_observe(view, domains) != expected for view in views) or _would_observe(grave_host, domains):
         raise ValueError("A represented source can observe a different event during the approved loop.")
     return LoopObserverCertificate(plan.undying.trigger_key, tuple(dict.fromkeys(domain.event for domain in domains)))

@@ -17,6 +17,12 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   let artworkReads = 0;
   let definition: WorkspaceDeck | undefined;
   let png = "";
+  const bulkPath = path + "/artwork/candidates/discard-drafts";
+  const drafts = ["7".repeat(32), "8".repeat(32)].map(id => ({
+    id, oracle: fixtureOracle, face: 0, status: "ready", kind: "full_card",
+    approved: false, is_selected: false, origin: "generation", attempt: 1,
+  }));
+  let candidates: typeof drafts = [];
 
   await page.route("**/api/v1/**", (route) => {
     const request = route.request();
@@ -45,10 +51,14 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
         artworkReads++;
         return route.fulfill({ json: {
           deck_revision: deckId, theme: "", reference: "", generation_available: false, full_card_verification_available: false,
-          cards: [{ oracle: fixtureOracle, name: fixtureName, faces: [fixtureName] }], candidates: [],
+          cards: [{ oracle: fixtureOracle, name: fixtureName, faces: [fixtureName] }], candidates,
           revisions: [{ id: revisionId, name: "Fixture highlight", faces: [{ oracle: fixtureOracle, face: 0 }] }],
           selected_revision: revisionId, publication: { deck_public: false, shared_revision: null },
         } });
+      case bulkPath:
+        expect(request.postDataJSON()).toEqual({ deck_revision: deckId });
+        candidates = [];
+        return route.fulfill({ json: { discarded: drafts.map(draft => draft.id) } });
       case selectedImage:
         return route.fulfill({ json: { png, card: {
           name: fixtureName, display_name: "Fixture copper crest", mana_cost: "{2}", type_line: "Artifact Creature",
@@ -78,7 +88,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await workspace.getByRole("searchbox", { name: "Find a card" }).fill(fixtureName);
   await workspace.getByRole("button", { name: "Add " + fixtureName + " to Mainboard", exact: true }).click();
   const artwork = workspace.getByRole("button", { name: "Artwork for " + fixtureName, exact: true });
-  const artworkLink = workspace.getByRole("link", { name: "Alternate artwork", exact: true });
+  const artworkLink = workspace.locator("header").getByRole("link", { name: "Alternate artwork", exact: true });
   const save = workspace.getByRole("button", { name: "Save draft", exact: true });
   await expect(workspace.getByRole("list", { name: "Deck entries" })).toContainText(fixtureName);
   await expect(artwork).toHaveCount(0);
@@ -123,6 +133,19 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  candidates = drafts;
+  await page.reload();
+  const discardAll = panel.getByRole("button", { name: "Discard all drafts", exact: true });
+  await expect(discardAll).toBeEnabled();
+  page.once("dialog", dialog => dialog.dismiss());
+  await discardAll.click();
+  expect(writeRequests).toEqual(["POST /api/v1/me/decks/draft"]);
+  page.once("dialog", dialog => dialog.accept());
+  await discardAll.click();
+  await expect(panel.getByRole("status").filter({ hasText: "Discarded 2 drafts." })).toBeVisible();
+  await expect(discardAll).toBeDisabled();
+  await expect(panel.getByTestId("artwork-card-face")).toContainText("Fixture copper crest");
+
   await panel.getByRole("button", { name: "← Return to Fixture deck", exact: true }).click();
   await expect(artwork).toBeFocused();
   await expect(panel).toHaveCount(0);
@@ -130,5 +153,5 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await expect(artwork).toHaveCount(0);
   await expect(artworkLink).toBeVisible();
   await expect(workspace.getByRole("checkbox", { name: /Carry selected artwork when saving/ })).not.toBeChecked();
-  expect(writeRequests).toEqual(["POST /api/v1/me/decks/draft"]);
+  expect(writeRequests).toEqual(["POST /api/v1/me/decks/draft", "POST " + bulkPath]);
 });

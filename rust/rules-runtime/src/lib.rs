@@ -511,6 +511,10 @@ use pyo3::types::PyTuple;
 #[cfg(feature = "python")]
 #[pymodule]
 fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        python_canonical_wire::clone_plain_json,
+        module
+    )?)?;
     source_counter_cast::python::register(module)?;
     source_counter_damage_quantity::register(module)?;
     source_threshold_cast_counter::register(module)?;

@@ -177,6 +177,27 @@
       "summary": "Draft Thumbnail"
     },
     {
+      "method": "GET",
+      "operation_id": "games_api_v1_admin_game_performance_get",
+      "path": "/api/v1/admin/game-performance",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Games"
+    },
+    {
+      "method": "GET",
+      "operation_id": "breakdown_api_v1_admin_game_performance__game_id__get",
+      "path": "/api/v1/admin/game-performance/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Breakdown"
+    },
+    {
       "method": "PUT",
       "operation_id": "edit_grant_api_v1_admin_grants_put",
       "path": "/api/v1/admin/grants",
@@ -313,6 +334,17 @@
         "200"
       ],
       "summary": "Authentication Providers"
+    },
+    {
+      "method": "POST",
+      "operation_id": "bug_report_api_v1_bug_reports_post",
+      "path": "/api/v1/bug-reports",
+      "request_schema": "#/components/schemas/PlayerBugReport",
+      "response_statuses": [
+        "202",
+        "422"
+      ],
+      "summary": "Bug Report"
     },
     {
       "method": "GET",
@@ -865,6 +897,60 @@
     },
     {
       "method": "GET",
+      "operation_id": "local_print_status_api_v1_local_print_get",
+      "path": "/api/v1/local-print",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Local Print Status"
+    },
+    {
+      "method": "POST",
+      "operation_id": "authorize_local_print_api_v1_local_print_authorize_post",
+      "path": "/api/v1/local-print/authorize",
+      "request_schema": "#/components/schemas/ConfirmPrinter",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Authorize Local Print"
+    },
+    {
+      "method": "POST",
+      "operation_id": "confirm_test_sheet_api_v1_local_print_continue_post",
+      "path": "/api/v1/local-print/continue",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Confirm Test Sheet"
+    },
+    {
+      "method": "POST",
+      "operation_id": "end_local_print_api_v1_local_print_end_post",
+      "path": "/api/v1/local-print/end",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "End Local Print"
+    },
+    {
+      "method": "POST",
+      "operation_id": "print_side_api_v1_local_print_side_post",
+      "path": "/api/v1/local-print/side",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Print Side"
+    },
+    {
+      "method": "GET",
       "operation_id": "me_api_v1_me_get",
       "path": "/api/v1/me",
       "request_schema": null,
@@ -1219,6 +1305,17 @@
         "422"
       ],
       "summary": "Adjust Candidate"
+    },
+    {
+      "method": "POST",
+      "operation_id": "discard_card_drafts_api_v1_me_decks__deck_id__artwork_candidates_discard_drafts_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/discard-drafts",
+      "request_schema": "#/components/schemas/RevisionCheck",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Discard Card Drafts"
     },
     {
       "method": "POST",
@@ -1747,27 +1844,6 @@
         "422"
       ],
       "summary": "Staged Review Proposal"
-    },
-    {
-      "method": "GET",
-      "operation_id": "games_api_v1_me_game_performance_get",
-      "path": "/api/v1/me/game-performance",
-      "request_schema": null,
-      "response_statuses": [
-        "200"
-      ],
-      "summary": "Games"
-    },
-    {
-      "method": "GET",
-      "operation_id": "breakdown_api_v1_me_game_performance__game_id__get",
-      "path": "/api/v1/me/game-performance/{game_id}",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Breakdown"
     },
     {
       "method": "GET",
@@ -3170,7 +3246,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "38aeeb73955450fbab9c1d95b038167af0d0daa56a52564bc3b9b93739934eff",
+  "source_fingerprint": "fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f77580d",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

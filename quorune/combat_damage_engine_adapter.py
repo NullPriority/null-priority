@@ -12,7 +12,7 @@ from .combat_damage_snapshot import (
     build_combat_damage_snapshot,
     CombatDamageParticipant,
     CombatDamageRecipient,
-    CombatDamageSnapshotError,
+    CombatDamageSnapshot, CombatDamageSnapshotError,
 )
 
 if TYPE_CHECKING:
@@ -25,7 +25,7 @@ class EngineCombatDamageQuery:
 
     def __init__(self, engine: CommanderEngine) -> None:
         self._engine = engine
-        self._toughness_rule_sources=current_toughness_rule_sources(engine)
+        self._toughness_rule_sources = None
 
     def damage_step_identity(self) -> str:
         state = self._engine.state
@@ -78,7 +78,10 @@ class EngineCombatDamageQuery:
             raise CombatDamageSnapshotError(
                 f"Combat participant {card.ref} is not a creature"
             )
-        power=engine._numeric_stat(card.object_id,'power');toughness=engine._numeric_stat(card.object_id,'toughness')
+        power = engine._numeric_stat(card.object_id, "power")
+        toughness = engine._numeric_stat(card.object_id, "toughness")
+        if self._toughness_rule_sources is None:
+            self._toughness_rule_sources = current_toughness_rule_sources(engine)
         return CombatDamageParticipant(
             object_id=card.object_id,
             logical_object_id=card.logical_object_id,
@@ -172,18 +175,26 @@ def current_combat_damage_proposal(
         return project_combat_damage_assignment(EngineCombatDamageQuery(engine), seat)
 
 
-def current_combat_damage_actors(engine: CommanderEngine) -> tuple[str, ...]:
-    """Find assignment actors from one immutable snapshot in APNAP order."""
+def current_combat_damage_snapshot(engine: CommanderEngine) -> CombatDamageSnapshot:
     with characteristic_read_frame(engine):
-        seats = engine.apnap_order()
-        if not seats:
-            return ()
-        snapshot = build_combat_damage_snapshot(EngineCombatDamageQuery(engine))
-        return tuple(
-            seat
-            for seat in seats
-            if build_combat_damage_assignment_proposal(seat=seat, snapshot=snapshot).projected_options()
-        )
+        return build_combat_damage_snapshot(EngineCombatDamageQuery(engine))
 
 
-__all__ = ["EngineCombatDamageQuery", "current_combat_damage_actors", "current_combat_damage_proposal"]
+def current_combat_damage_actors(
+    engine: CommanderEngine, *, snapshot: CombatDamageSnapshot | None = None,
+) -> tuple[str, ...]:
+    """Find assignment actors from one immutable snapshot in APNAP order."""
+    seats = engine.apnap_order()
+    if not seats:
+        return ()
+    if snapshot is None:
+        snapshot = current_combat_damage_snapshot(engine)
+    return tuple(
+        seat
+        for seat in seats
+        if build_combat_damage_assignment_proposal(seat=seat, snapshot=snapshot).projected_options()
+    )
+
+
+__all__ = ["EngineCombatDamageQuery", "current_combat_damage_actors", "current_combat_damage_proposal",
+           "current_combat_damage_snapshot"]

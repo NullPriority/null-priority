@@ -36,10 +36,6 @@
 .deck-public-meta, .deck-public-help { color: var(--muted); font-size: .85rem; }
 .deck-public-help { max-width: none; }
 .deck-public-revisions { display: grid; gap: .3rem; max-inline-size: min(100%, 27rem); }
-.deck-public-export { position: relative; padding: .45rem .65rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
-.deck-public-export summary { cursor: pointer; }
-.deck-public-export > div { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
-.deck-public-export button { font-size: .76rem; }
 .deck-discovery-back { justify-self: start; }
 .deck-discovery-board {
   padding: .65rem .85rem;

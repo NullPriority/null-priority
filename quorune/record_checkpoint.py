@@ -34,6 +34,19 @@ _RECOVERABLE_JOURNAL_DIRECTORY: ContextVar[Path | None] = ContextVar(
 )
 
 
+_APPROVED_SHORTCUT_BOUNDARY: ContextVar[bool] = ContextVar("approved_shortcut_boundary", default=False)
+
+
+@contextmanager
+def approved_shortcut_checkpoint():
+    """Retain the authoritative checkpoint from the committed end of a shortcut."""
+    token = _APPROVED_SHORTCUT_BOUNDARY.set(True)
+    try:
+        yield
+    finally:
+        _APPROVED_SHORTCUT_BOUNDARY.reset(token)
+
+
 @contextmanager
 def recoverable_journal_appends(directory: Path):
     """Allow in-place appends while the record owner holds a rollback boundary."""
@@ -469,9 +482,16 @@ _LOG = logging.getLogger(__name__)
 
 
 def _checkpoint_path(directory: Path, command: Mapping[str, Any]) -> Path | None:
-    revision = (command.get("client_receipt") or {}).get("state_revision")
+    receipt = command.get("client_receipt")
     digest = command.get("after_state_hash")
-    if type(revision) is not int or revision < 1 or not isinstance(digest, str) or not _HASH.fullmatch(digest):
+    if not isinstance(digest, str) or not _HASH.fullmatch(digest):
+        return None
+    if receipt is None:
+        return directory / _DIRECTORY / f"shortcut-{digest}.json.gz"
+    if not isinstance(receipt, Mapping):
+        return None
+    revision = receipt.get("state_revision")
+    if type(revision) is not int or revision < 1:
         return None
     return directory / _DIRECTORY / f"{revision}-{digest}.json.gz"
 
@@ -506,8 +526,9 @@ def retain_rewind_checkpoint(
     """Keep the already written snapshots for recent actions and earlier checkpoints."""
     if not commands or not decisions or commands[-1].get("after_state_hash") != state_hash:
         return
+    shortcut = commands[-1].get("client_receipt") is None
     path = _checkpoint_path(directory, commands[-1])
-    if path is None:
+    if path is None or (shortcut and not _APPROVED_SHORTCUT_BOUNDARY.get()):
         return
     last = decisions[-1]
     turn_started = last.get("turn") != state.turn_sequence
@@ -520,7 +541,7 @@ def retain_rewind_checkpoint(
         )
         if turn_started:
             _prune_recent_turns(recent, state.turn_sequence)
-        if (changed_step or state.revision % _INTERVAL == 0) and not path.exists():
+        if (shortcut or changed_step or state.revision % _INTERVAL == 0) and not path.exists():
             temporary = path.with_suffix(".tmp")
             with gzip.open(temporary, "wb", compresslevel=1) as stream:
                 stream.writelines(parts)
@@ -561,7 +582,10 @@ def newest_rewind_checkpoint(
             state = checkpoint["state"]
             if checkpoint["schema_version"] != RECORD_SCHEMA_VERSION or checkpoint["state_hash"] != digest:
                 continue
-            if state["revision"] != anchor["client_receipt"]["state_revision"]:
+            receipt = anchor.get("client_receipt")
+            revision = state.get("revision")
+            if (type(revision) is not int or revision < 1
+                    or (receipt is not None and revision != receipt["state_revision"])):
                 continue
             if "opportunity_journal_rows" in checkpoint:
                 count = checkpoint["opportunity_journal_rows"]

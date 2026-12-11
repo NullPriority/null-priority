@@ -372,10 +372,17 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
         source=self.add(session.engine,'Murkfiend Liege',ref='held-extra-untap-source')
         observer=self.add(session.engine,'Wake Thrasher',ref='held-extra-untap-observer')
         for card in (source,observer):self.assert_closed(session,card);card.tapped=True
+        stunned = self.add(session.engine, "Grizzly Bears", ref="stunned-green-untap")
+        opposing = self.add(session.engine, "Wandering Ones", seat="B", ref="active-blue-untap")
+        stunned.counters["stun"] = 1
+        stunned.tapped = opposing.tapped = True
         self.end_step(session);self.checkpoint(session);self.next_turn(session)
         self.assertEqual(('B','upkeep'),(session.state.active_player,session.state.step))
         self.assertFalse(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.cards[observer.object_id].tapped)
+        self.assertTrue(session.state.cards[stunned.object_id].tapped)
+        self.assertNotIn("stun", session.state.cards[stunned.object_id].counters)
+        self.assertFalse(session.state.cards[opposing.object_id].tapped)
         self.assertEqual('trigger.order',session.state.pending_decision.kind)
         self.assertFalse(session.state.stack)
         self.assertEqual('2',session.engine._effective_card_data(session.state.cards[observer.object_id])['power'])
@@ -388,6 +395,7 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
         self.assertTrue(result.ok,result.summary)
         self.assertEqual(2,len(session.state.stack))
         self.assertEqual({'A'},{item.controller for item in session.state.stack})
+        self.assertEqual({source.ref, observer.ref}, {item.context.get("card") for item in session.state.stack})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('4',session.engine._effective_card_data(session.state.cards[observer.object_id])['power'])
         self.replay(session,load=True)

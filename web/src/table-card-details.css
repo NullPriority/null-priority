@@ -28,6 +28,7 @@
   --battlefield-slot-width: min(100cqw - 4px, max(96px, var(--battlefield-card-height)));
 }
 .battlefield-land-grid .battlefield-card-slot:has(.battlefield-card-footer) {
+  --land-caption-height: var(--battlefield-caption-height);
   --land-printed-width: calc(var(--battlefield-card-height) * var(--land-print-width-ratio));
   --battlefield-slot-width: min(100cqw - 4px, max(44px, var(--land-printed-width)));
 }

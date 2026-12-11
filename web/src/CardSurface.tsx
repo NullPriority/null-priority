@@ -16,7 +16,7 @@ import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks"
 import { ManaText, OracleText, spokenMana } from "./ManaText";
 import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
-import { useMatchArtwork, useOriginalArtworkWarmup } from "./MatchArtwork";
+import { useMatchArtwork, useMatchPreview, useOriginalArtworkWarmup } from "./MatchArtwork";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { artworkCropStyle } from "./artwork-frame";
 import { actionTitle, cardActionCost, isCardDropAction, projectedKeywords } from "./tablePresentation";
@@ -61,7 +61,7 @@ export function printingLabel(value: JsonValue): string {
 }
 
 export function cardImageUrl(value: JsonValue, size: string, face = Number(asRecord(value).face ?? 0),
-    { allowDefault = true, tokenArt }: { allowDefault?: boolean; tokenArt?: ProjectedView["tokenArt"] } = {}): string | undefined {
+    { allowDefault = true, tokenArt, preview = false }: { allowDefault?: boolean; tokenArt?: ProjectedView["tokenArt"]; preview?: boolean } = {}): string | undefined {
   const card = asRecord(value);
   if (card.tok === 1 && card.fd) return undefined;
   const tokenName = card.tok === 1 && !card.fd && !card.printing && typeof card.n === "string" && card.n !== "?"
@@ -69,7 +69,9 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
   const existingCid = typeof card.cid === "string" ? card.cid : "";
   const cid = tokenName && !/^[0-9a-fA-F-]{8,36}$/.test(existingCid) ? "token" : existingCid;
   if (!cid || card.n === "?") return undefined;
-  const query = new URLSearchParams({ size, face: String(face) });
+  const variant = preview && size !== "art_crop" ? "normal" : size;
+  const query = new URLSearchParams({ size: variant, face: String(face) });
+  if (preview) query.set("preview", "true");
   if (tokenName) {
     query.set("token_name", tokenName);
     const art = typeof card.id === "string" ? tokenArt?.[card.id] : undefined;
@@ -90,7 +92,7 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
 export function visibleCardImageUrl(value: JsonValue | undefined, size: string, view: ProjectedView) {
   const projected = asRecord(value);
   return value && !projected.fd && projected.n !== "?"
-    ? cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt }) : undefined;
+    ? cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt, preview: true }) : undefined;
 }
 
 export function useCardArtworkWarmup(view: ProjectedView) {
@@ -99,16 +101,17 @@ export function useCardArtworkWarmup(view: ProjectedView) {
     ? visibleCardImageUrl(card, size, view) : undefined;
 }
 
-export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false }: {
-  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt">; preloadSeat?: string; absolute?: boolean;
+export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className }: {
+  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt">; preloadSeat?: string; absolute?: boolean; className?: string;
 }) {
   const [failed, setFailed] = useState<string>();
   const face = Number(asRecord(value).face ?? 0);
   const { artwork, pending } = useMatchArtwork(value, face, preloadSeat);
-  const original = () => cardImageUrl(value, size, face, { tokenArt: view?.tokenArt });
+  const preview = useMatchPreview();
+  const original = () => cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview });
   const src = pending ? undefined : artwork && artwork.src !== failed ? artwork.src : original();
   return src && src !== failed ? <img src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
-    alt="" loading="lazy" draggable={false} onError={() => setFailed(src)} /> : null;
+    alt="" className={className} loading="lazy" draggable={false} onError={() => setFailed(src)} /> : null;
 }
 
 export function GameCardImageWarmup({ view }: { view: ProjectedView }) {
@@ -118,11 +121,9 @@ export function GameCardImageWarmup({ view }: { view: ProjectedView }) {
   const visible = players.flatMap((player) =>
     ["cmd", "hand", "known_hand", "known_top", "gy", "ex"].flatMap((zone) => asList(player[zone]).slice(-12))
   ).filter(warmOriginal);
-  useArtworkPreload(battlefield.slice(0, 48).map((card) => visibleCardImageUrl(card, "art_crop", view)), "nearby");
-  useArtworkPreload([...visible.slice(0, 48), ...asList(view.state.stack).filter(warmOriginal).slice(0, 8)]
-    .map((card) => visibleCardImageUrl(card, "small", view)));
-  useArtworkPreload([...battlefield.slice(0, 6), ...visible.slice(0, 6)]
-    .map((card) => visibleCardImageUrl(card, "large", view)));
+  useArtworkPreload([...battlefield.slice(0, 48), ...visible.slice(0, 48),
+    ...asList(view.state.stack).filter(warmOriginal).slice(0, 8)]
+    .map((card) => visibleCardImageUrl(card, "normal", view)));
   return null;
 }
 
@@ -146,7 +147,7 @@ export function CombatCardFace({ value, view, statsId, assigned = 0 }: {
   const [loadedImage, setLoadedImage] = useState<string>();
   const [failedImage, setFailedImage] = useState<string>();
   const image = artwork && artwork.src !== failedImage ? artwork.src
-    : artworkPending ? undefined : cardImageUrl(value, "art_crop", face, { tokenArt: view.tokenArt });
+    : artworkPending ? undefined : cardImageUrl(value, "art_crop", face, { tokenArt: view.tokenArt, preview: true });
   const name = cardName(value);
   const hasArt = Boolean(image && image === loadedImage && image !== failedImage);
   return <span className="combat-card-face">
@@ -278,12 +279,13 @@ export function CardTile({
   const ref = String(card.id ?? "");
   const face = Number(card.face ?? 0);
   const { artwork, pending: artworkPending } = useMatchArtwork(value, face);
+  const preview = useMatchPreview();
   const flipped = card.flip === 1 && !card.fd;
-  const imageSizes = flipped ? ["normal", "small"] : artCrop ? ["art_crop", "normal"] : highResolution ? ["large", "normal", "small"]
+  const imageSizes = preview ? (artCrop && !flipped ? ["art_crop", "normal"] : ["normal"]) : flipped ? ["normal", "small"] : artCrop ? ["art_crop", "normal"] : highResolution ? ["large", "normal", "small"]
     : compact || table ? ["small", "normal"] : ["normal"];
   const imageSource = artwork && !failedImages.includes(artwork.src)
     ? { size: artwork.card.artwork_kind === "full_card" ? "normal" : "art_crop", url: artwork.src }
-    : artworkPending ? undefined : imageSizes.map((size) => ({ size, url: cardImageUrl(value, size, face, { tokenArt: view.tokenArt }) }))
+    : artworkPending ? undefined : imageSizes.map((size) => ({ size, url: cardImageUrl(value, size, face, { tokenArt: view.tokenArt, preview }) }))
       .find(({ url }) => url !== undefined && !failedImages.includes(url));
   const image = imageSource?.url;
   const battlefield = table === "battlefield";
@@ -405,6 +407,7 @@ export function CardTile({
       data-zone-offer={origin ? "true" : undefined}
       data-choice-candidate={choice ? "true" : undefined}
       data-tapped={card.tap ? "true" : "false"}
+      data-phased-out={battlefield && card.phased_out ? "true" : undefined}
       data-flipped={flipped ? "true" : undefined}
       data-attack-source={attackSource ? "true" : undefined}
       data-staged-attack={attackSource?.staged ? "true" : undefined}
@@ -467,6 +470,7 @@ export function CardTile({
           </span>
         </div>}
         <BattlefieldAbilityBadges abilities={abilities} id={abilityDescription} />
+        {card.phased_out && <span className="battlefield-phased-label">Phased out</span>}
       </div> : printedImage ?? (card.kind === "emblem" && <span className="emblem-placeholder" aria-hidden="true">◆</span>)}
       {battlefield && describedBattlefieldCounters.length > 0 && <span hidden id={counterDescription}>
         {describedBattlefieldCounters.map(describeCounter).join(", ")}
@@ -569,10 +573,11 @@ export function CardInspector({
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const inspector = useRef<HTMLElement>(null);
   const warmOriginal = useOriginalArtworkWarmup();
+  const preview = useMatchPreview();
   const faceIndex = faceChoice?.identity === identity ? faceChoice.index : projectedFace;
   const { artwork, pending: artworkPending } = useMatchArtwork(value, faceIndex);
   const themed = artwork && artwork.src !== failedImage ? artwork : undefined;
-  const image = value == null || artworkPending ? undefined : cardImageUrl(value, imageSize, faceIndex, { tokenArt: view.tokenArt });
+  const image = value == null || artworkPending ? undefined : cardImageUrl(value, imageSize, faceIndex, { tokenArt: view.tokenArt, preview });
 
   if (!value || !Object.keys(card).length) {
     return (
@@ -625,7 +630,7 @@ export function CardInspector({
       </div>
       {!previewOnly && cid && !card.fd && card.tok !== 1 && warmOriginal(value) && faces.map((_, index) => {
         if (index === projectedFace) return null;
-        const url = cardImageUrl(value, imageSize, index);
+        const url = cardImageUrl(value, imageSize, index, { preview });
         return url && <PrintedFacePreload key={url} url={url} inspector={inspector} />;
       })}
       {!previewOnly && faces.length > 1 && (

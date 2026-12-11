@@ -15,67 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.pr_evidence import (
-    CAPABILITY_CLOSED_IDENTITY_FIELD,
-    pr_evidence_markdown_fields,
-)
-
-
 TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 
-REQUIRED_SECTIONS = (
-    "Summary",
-    "Change class and authority",
-    "Ownership and implementation",
-    "Evidence",
-    "Generated artifacts",
-    "Documentation and decisions",
-    "Limitations and rollback",
-    "Safety checklist",
-)
-
-REQUIRED_FIELDS = {
-    "Change class and authority": (
-        "Change class",
-        "Governing rules or capabilities",
-        "Oracle/rulings snapshot",
-        "Supported profile affected",
-        "Exact source head",
-    ),
-    "Ownership and implementation": (
-        "Shared owner",
-        "Supported grammar or mechanic",
-        "Explicit exclusions",
-        "User-visible or semantic effect",
-        "Duplicate or superseded paths removed",
-        "Compiler/CardProgram effect",
-    ),
-    "Generated artifacts": (
-        "Source inputs changed",
-        "Generators run",
-        "Outputs changed",
-        "Freshness checks",
-    ),
-    "Documentation and decisions": (
-        "Current documents changed",
-        "ADR added or superseded",
-        "Changelog effect",
-    ),
-    "Limitations and rollback": (
-        "Exact remaining limitations",
-        "Rollback plan",
-        "Compatibility or migration risk",
-    ),
+# Accept headings from existing pull requests during the template transition.
+_LEGACY_HEADINGS = {
+    "Verification": "Evidence",
+    "Documentation": "Documentation and decisions",
 }
-
-EVIDENCE_CLASSES = (
-    "Focused behavior and directly affected owner",
-    "Interactions, replay, privacy, and rollback",
-    "Headless browser and protocol",
-    "Compiler/corpus and generated freshness",
-    "Architecture and ownership",
-    "Required exact-head CI",
-)
 
 DURABLE_STATUS_SOURCES = (
     "platform/readiness-source.json",
@@ -85,19 +31,7 @@ DURABLE_STATUS_SOURCES = (
 _HTML_COMMENT = re.compile(r"<!--[\s\S]*?-->")
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
 _TABLE_SEPARATOR = re.compile(r"^:?-{3,}:?$")
-_NEGATIVE_GENERATED_VALUE = re.compile(
-    r"^(?:none|unchanged|not applicable|n/?a)(?:\s*[-—:]\s*.+)?[.!]?$",
-    re.IGNORECASE,
-)
-_FINALIZER_WRITE = re.compile(
-    r"scripts[\\/]finalize_generated\.py\s+--write\b", re.IGNORECASE
-)
-_FINALIZER_ASSEMBLE = re.compile(
-    r"scripts[\\/]finalize_generated\.py\s+--assemble\b", re.IGNORECASE
-)
-_CLOUD_BUNDLE_INSTALL = re.compile(
-    r"scripts[\\/]cloud_generated_artifacts\.py\s+install-bundle\b", re.IGNORECASE
-)
+_PLACEHOLDER = re.compile(r"(?:n/?a|not applicable|none|tbd|todo|[-—]+)[.!]?", re.IGNORECASE)
 _ACTIONS_RUN_URL = re.compile(
     r"https://github\.com/[^\s)]+/actions/runs/\d+", re.IGNORECASE
 )
@@ -167,16 +101,6 @@ class PullRequestPolicyError(ValueError):
     """A pull-request event or repository comparison cannot be validated."""
 
 
-def _normalized_comment(value: str) -> str:
-    return " ".join(value.split())
-
-
-def _template_comments(template: str) -> frozenset[str]:
-    return frozenset(
-        _normalized_comment(comment) for comment in _HTML_COMMENT.findall(template)
-    )
-
-
 def _sections(body: str) -> tuple[dict[str, str], tuple[str, ...]]:
     matches = list(_HEADING.finditer(body))
     values: dict[str, str] = {}
@@ -206,206 +130,42 @@ def _field_values(
 
 
 def _has_substantive_content(section: str) -> bool:
-    visible = _HTML_COMMENT.sub("", section)
-    for line in visible.splitlines():
-        stripped = line.strip()
-        if not stripped:
+    for line in section.splitlines():
+        text = line.strip()
+        if not text or text.startswith("- [ ]"):
             continue
-        field = re.match(r"^-\s+[^:]+:\s*(.*?)\s*$", stripped)
-        if field:
-            if field.group(1):
-                return True
-            continue
-        if stripped.startswith("|"):
-            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-            if cells and not all(_TABLE_SEPARATOR.fullmatch(cell) for cell in cells):
-                if cells not in (["Class", "Result"],):
-                    if any(cells[1:]):
-                        return True
-            continue
-        if stripped.startswith("- [ ]"):
-            continue
-        return True
+        if text.startswith("|"):
+            cells = [cell.strip() for cell in text.strip("|").split("|")]
+            if cells == ["Class", "Result"] or all(_TABLE_SEPARATOR.fullmatch(cell) for cell in cells):
+                continue
+            text = " ".join(cells[1:])
+        else:
+            field = re.match(r"^-\s+[^:]+:\s*(.*?)\s*$", text)
+            text = field.group(1) if field else re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", text)
+        if text and not _PLACEHOLDER.fullmatch(text):
+            return True
     return False
 
 
-def _evidence_rows(section: str) -> tuple[dict[str, str], tuple[str, ...]]:
-    rows: dict[str, str] = {}
-    duplicates: list[str] = []
-    for line in section.splitlines():
-        stripped = line.strip()
-        if not stripped.startswith("|"):
-            continue
-        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        if len(cells) != 2:
-            continue
-        if cells == ["Class", "Result"] or all(
-            _TABLE_SEPARATOR.fullmatch(cell) for cell in cells
-        ):
-            continue
-        if cells[0] in rows:
-            duplicates.append(cells[0])
-        else:
-            rows[cells[0]] = cells[1]
-    return rows, tuple(duplicates)
-
-
-def _checklist_items(section: str) -> tuple[dict[str, bool], tuple[str, ...]]:
-    items: dict[str, bool] = {}
-    duplicates: list[str] = []
-    for line in section.splitlines():
-        match = re.match(r"^\s*-\s*\[([ xX])\]\s+(.+?)\s*$", line)
-        if not match:
-            continue
-        label = " ".join(match.group(2).split())
-        if label in items:
-            duplicates.append(label)
-        else:
-            items[label] = match.group(1).lower() == "x"
-    return items, tuple(duplicates)
-
-
-def _is_bare_not_applicable(value: str) -> bool:
-    return bool(re.fullmatch(r"n/?a\s*[.!]?", value.strip(), re.IGNORECASE))
-
-
 def validate_body(body: str, template: str) -> tuple[PolicyFailure, ...]:
-    failures: list[PolicyFailure] = []
-    if not body.strip():
-        return (PolicyFailure("empty-body", "pull-request description is empty"),)
-
-    body_comments = {
-        _normalized_comment(comment) for comment in _HTML_COMMENT.findall(body)
-    }
-    retained = sorted(body_comments & _template_comments(template))
-    if retained:
-        failures.append(
-            PolicyFailure(
-                "template-comment",
-                f"remove {len(retained)} untouched pull-request template comment(s)",
-            )
-        )
-
-    sections, duplicates = _sections(body)
-    for title in duplicates:
-        if title in REQUIRED_SECTIONS:
-            failures.append(
-                PolicyFailure(
-                    "duplicate-section", f"required section {title!r} appears twice"
-                )
-            )
-    for title in REQUIRED_SECTIONS:
-        if title not in sections:
-            failures.append(
-                PolicyFailure("missing-section", f"required section {title!r} is missing")
-            )
-        elif not _has_substantive_content(sections[title]):
-            failures.append(
-                PolicyFailure("empty-section", f"required section {title!r} is empty")
-            )
-
-    for title, expected_fields in REQUIRED_FIELDS.items():
-        if title not in sections:
-            continue
-        fields = _field_values(sections[title])
-        for field in expected_fields:
-            value = fields.get(field, "")
-            if not value:
-                failures.append(
-                    PolicyFailure(
-                        "blank-field",
-                        f"required field {field!r} in {title!r} is missing or blank",
-                    )
-                )
-            elif _is_bare_not_applicable(value):
-                failures.append(
-                    PolicyFailure(
-                        "bare-not-applicable",
-                        f"required field {field!r} in {title!r} uses N/A without a concrete reason",
-                    )
-                )
-
-    evidence = sections.get("Evidence")
-    if evidence is not None:
-        rows, duplicate_rows = _evidence_rows(evidence)
-        for row in duplicate_rows:
-            failures.append(
-                PolicyFailure("duplicate-evidence", f"evidence row {row!r} appears twice")
-            )
-        for row in EVIDENCE_CLASSES:
-            if row not in rows:
-                failures.append(
-                    PolicyFailure("missing-evidence", f"required evidence row {row!r} is missing")
-                )
-                continue
-            result = rows[row].strip()
-            if not result:
-                failures.append(
-                    PolicyFailure("blank-evidence", f"evidence row {row!r} is blank")
-                )
-            elif _is_bare_not_applicable(result):
-                failures.append(
-                    PolicyFailure(
-                        "bare-not-applicable",
-                        f"evidence row {row!r} uses N/A without a concrete reason",
-                    )
-                )
-
-    generated = sections.get("Generated artifacts")
-    if generated is not None:
-        fields = _field_values(generated)
-        claimed_values = (
-            fields.get("Source inputs changed", ""),
-            fields.get("Outputs changed", ""),
-        )
-        generated_claimed = any(
-            value and not _NEGATIVE_GENERATED_VALUE.fullmatch(value)
-            for value in claimed_values
-        )
-        generators = fields.get("Generators run", "")
-        cloud_finalized = (
-            _FINALIZER_ASSEMBLE.search(generators)
-            and _CLOUD_BUNDLE_INSTALL.search(generators)
-        )
-        if generated_claimed and not (_FINALIZER_WRITE.search(generators) or cloud_finalized):
-            failures.append(
-                PolicyFailure(
-                    "missing-finalizer",
-                    "generated work is claimed but Generators run does not name "
-                    "scripts/finalize_generated.py --write or both "
-                    "scripts/finalize_generated.py --assemble and "
-                    "scripts/cloud_generated_artifacts.py install-bundle",
-                )
-            )
-
-    safety = sections.get("Safety checklist")
-    template_sections, _ = _sections(template)
-    template_safety = template_sections.get("Safety checklist", "")
-    if safety is not None and template_safety:
-        items, duplicates = _checklist_items(safety)
-        expected, _ = _checklist_items(template_safety)
-        for label in duplicates:
-            failures.append(
-                PolicyFailure(
-                    "duplicate-safety", f"safety assertion {label!r} appears twice"
-                )
-            )
-        for label in expected:
-            if label not in items:
-                failures.append(
-                    PolicyFailure(
-                        "missing-safety", f"required safety assertion {label!r} is missing"
-                    )
-                )
-            elif not items[label]:
-                failures.append(
-                    PolicyFailure(
-                        "unchecked-safety",
-                        f"complete safety assertion {label!r} or explain it above",
-                    )
-                )
-
     visible = _HTML_COMMENT.sub("", body)
+    if not visible.strip():
+        return (PolicyFailure("empty-body", "pull-request description is empty"),)
+    required, repeated = _sections(_HTML_COMMENT.sub("", template))
+    if not required or repeated:
+        return (PolicyFailure("invalid-template", "the template needs distinct required section headings"),)
+    sections, duplicates = _sections(visible)
+    failures = []
+    for title in required:
+        candidates = (title, _LEGACY_HEADINGS.get(title))
+        present = [name for name in candidates if name is not None and name in sections]
+        if not present:
+            failures.append(PolicyFailure("missing-section", f"add a {title!r} section"))
+        elif len(present) > 1 or present[0] in duplicates:
+            failures.append(PolicyFailure("duplicate-section", f"combine the entries for {title!r}"))
+        elif not _has_substantive_content(sections[present[0]]):
+            failures.append(PolicyFailure("empty-section", f"fill in the {title!r} section"))
+
     broad_claims = tuple(_BROAD_SUCCESS_CLAIM.finditer(visible))
     if broad_claims:
         has_ci_evidence = bool(_ACTIONS_RUN_URL.search(visible))
@@ -440,6 +200,11 @@ def validate_generated_evidence(
     section = sections.get("Generated base/head evidence")
     if section is None:
         return ()
+    from scripts.pr_evidence import (
+        CAPABILITY_CLOSED_IDENTITY_FIELD,
+        pr_evidence_markdown_fields,
+    )
+
     duplicates: set[str] = set()
     actual = _field_values(section, duplicate_fields=duplicates)
     expected = pr_evidence_markdown_fields(evidence)

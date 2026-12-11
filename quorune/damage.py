@@ -5,7 +5,7 @@ from .rules.damage_snapshots import source_snapshot,recipient_snapshot
 import hashlib
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 from .counter_placement_event_model import CounterPlacementOccurrence
-from .characteristic_read_frames import characteristic_read_method
+from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method, release_characteristic_reads
 from .counter_prevention import collect_shield_counter_effects
 from .drawing.model import QueuedDraw
 from .model import StackItem
@@ -535,6 +535,7 @@ def damage_proposal(
     )
 
 
+@characteristic_read_method
 def combat_damage_proposals(
     host: DamageHost,
     assignments: Sequence[Mapping[str, Any]],
@@ -570,28 +571,30 @@ def combat_damage_proposals(
             # CR 120.8: zero produces no event or replacement window.
             continue
         if source.zone != "battlefield":
-            host._log(
-                source.controller,
-                "combat.damage.no_source",
-                (
-                    f"{source.ref} assigned no combat damage because "
-                    "it was no longer on the battlefield."
-                ),
-                {"source": source.ref, "target": target, "amount": amount},
-                importance=1,
-            )
+            with release_characteristic_reads(host):
+                host._log(
+                    source.controller,
+                    "combat.damage.no_source",
+                    (
+                        f"{source.ref} assigned no combat damage because "
+                        "it was no longer on the battlefield."
+                    ),
+                    {"source": source.ref, "target": target, "amount": amount},
+                    importance=1,
+                )
             continue
         if not host._combat_damage_target_exists(target):
-            host._log(
-                source.controller,
-                "combat.damage.no_target",
-                (
-                    f"{source.ref} assigned no combat damage; {target} "
-                    "was no longer a legal damage recipient."
-                ),
-                {"source": source.ref, "target": target, "amount": amount},
-                importance=1,
-            )
+            with release_characteristic_reads(host):
+                host._log(
+                    source.controller,
+                    "combat.damage.no_target",
+                    (
+                        f"{source.ref} assigned no combat damage; {target} "
+                        "was no longer a legal damage recipient."
+                    ),
+                    {"source": source.ref, "target": target, "amount": amount},
+                    importance=1,
+                )
             continue
         if replacement_ids and event_index >= len(replacement_ids):
             raise DamageError("Combat replacement event identity count is stale")
@@ -1456,17 +1459,14 @@ def _collect_damage_result_triggers(
         source_zones=trigger_source_zones, trigger_batch=trigger_batch)
     trigger_batch.extend(result.ring_trigger_items)
     dispatch_counter_placement_occurrences(host,result.counter_occurrences,trigger_batch=trigger_batch)
-    dispatch_lifelink_gain_events(
-        host,
-        result.lifelink_gains,
-        sources=trigger_sources,
-        source_zones=trigger_source_zones,
-        trigger_batch=trigger_batch,
-    )
-
-    dispatch_life_loss_records(host, result.result_events, trigger_batch=trigger_batch,
-        sources=trigger_sources, source_zones=trigger_source_zones,
-        first_loss_player=result.first_own_turn_loss_player)
+    # Stock dispatch releases these reads before trigger admission changes
+    # state. Both notifications consume results already committed above.
+    with characteristic_read_frame(host):
+        dispatch_lifelink_gain_events(host, result.lifelink_gains,
+            sources=trigger_sources, source_zones=trigger_source_zones, trigger_batch=trigger_batch)
+        dispatch_life_loss_records(host, result.result_events, trigger_batch=trigger_batch,
+            sources=trigger_sources, source_zones=trigger_source_zones,
+            first_loss_player=result.first_own_turn_loss_player)
 
     for prevention in result.prevention_events:
         occurrence = prevention.trigger_occurrence()
@@ -1622,10 +1622,10 @@ def resolve_damage_batch(
         raise
     result = commit_prepared_damage_batch(host, prepared, collect_excess=collect_excess)
 
-    from .zone_trigger_processing import ordered_trigger_source_reads
+    from .zone_trigger_processing import committed_trigger_source_reads
 
     trigger_batch: list[Any] = []
-    with ordered_trigger_source_reads(host):
+    with committed_trigger_source_reads(host):
         _collect_damage_result_triggers(
             host,
             result,
