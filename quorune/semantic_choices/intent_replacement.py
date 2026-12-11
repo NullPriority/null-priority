@@ -406,6 +406,8 @@ def _counter_batch_intent_identity(intent: PlaceCounterBatchIntent) -> dict[str,
         value["recipient_identity"] = intent.recipient_identity
         if intent.source_departure:
             value["source_departure"] = True
+    if intent.graveyard_cost:
+        value["graveyard_cost"] = True
     return value
 
 
@@ -1073,9 +1075,14 @@ def _validate_zone_move_intent_identity(value):
         "optional_if_missing": value["optional_if_missing"],
     }
     if manifest_entry or cloak_entry:
-        if (value['expected_zones'] != ['library'] or destination != 'battlefield' or new_controller != actor
+        from ..manifest import face_down_entry_source_zone
+
+        zones = value["expected_zones"]
+        if (len(zones) != 1 or not face_down_entry_source_zone(zones[0], cloaked=cloak_entry)
+                or zones[0] == "hand" and value["owned_only"] is not True
+                or destination != 'battlefield' or new_controller != actor
                 or type(value.get('expected_zone_change_counter')) is not int):
-            raise SemanticChoiceError('Face-down intent library/controller binding is malformed')
+            raise SemanticChoiceError('Face-down intent source and controller binding is malformed')
         result['cloak_entry' if cloak_entry else 'manifest_entry'] = True
     if transformed_entry:
         if (manifest_entry or cloak_entry or value["expected_zones"] != ["graveyard"] or destination != "battlefield"
@@ -1235,8 +1242,11 @@ def _validate_life_change_intent_identity(
 def _validate_counter_batch_intent_identity(
     value: Mapping[str, Any],
 ) -> dict[str, Any]:
-    if not isinstance(value, Mapping) or set(value) - {"paired_source", "recipient_identity", "source_departure"} != _COUNTER_BATCH_INTENT_FIELDS:
+    optional = {"paired_source", "recipient_identity", "source_departure", "graveyard_cost"}
+    if not isinstance(value, Mapping) or set(value) - optional != _COUNTER_BATCH_INTENT_FIELDS:
         raise SemanticChoiceError("Counter batch intent identity fields are malformed")
+    if "graveyard_cost" in value and value["graveyard_cost"] is not True:
+        raise SemanticChoiceError("Graveyard-cost counter batch requires its exact scope")
     if "source_departure" in value and (value["source_departure"] is not True or "recipient_identity" not in value):
         raise SemanticChoiceError(
             "Counter batch intent identity fields are malformed"
@@ -1277,6 +1287,7 @@ def _validate_counter_batch_intent_identity(
             paired_source_ref=paired_source,
             recipient_identity=value.get("recipient_identity"),
             source_departure=value.get("source_departure", False),
+            graveyard_cost=value.get("graveyard_cost", False),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise SemanticChoiceError(

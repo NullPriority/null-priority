@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "377179d5-ac83-4d34-b5b1-f3d8caa60f79",
+      "name": "Subtlety",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Elemental Incarnation",
+      "oracle_text": "Flash\nFlying\nWhen this creature enters, choose up to one target creature spell or planeswalker spell. Its owner puts it on their choice of the top or bottom of their library.\nEvoke—Exile a blue card from your hand.",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2021-06-18",
+      "cmc": 4.0,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Flying",
+        "Evoke",
+        "Flash"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "banned",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "banned",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "8c411f4e-a091-447c-9450-d895b10b4985",
+      "name": "Carnage Tyrant",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "This spell can't be countered.\nTrample, hexproof",
+      "power": "7",
+      "toughness": "6",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2017-09-29",
+      "cmc": 6.0,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Hexproof",
+        "Trample"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{W}",
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "oracle_text": "",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2020-07-17",
+      "toughness": "2",
+      "type_line": "Legendary Creature — Dog"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "377179d5-ac83-4d34-b5b1-f3d8caa60f79",
+      "published_at": "2021-06-18",
+      "source": "wotc",
+      "comment": "A spell that's put into its owner's library doesn't resolve, but it isn't countered. This will work on spells that say they can't be countered."
+    },
+    {
+      "oracle_id": "377179d5-ac83-4d34-b5b1-f3d8caa60f79",
+      "published_at": "2021-06-18",
+      "source": "wotc",
+      "comment": "If you pay the evoke cost, you can have the creature's own triggered ability resolve before the evoke triggered ability. You can cast spells after that ability resolves but before you have to sacrifice the creature."
+    },
+    {
+      "oracle_id": "377179d5-ac83-4d34-b5b1-f3d8caa60f79",
+      "published_at": "2021-06-18",
+      "source": "wotc",
+      "comment": "Subtlety's triggered ability targets a spell on the stack. It can't target creatures or planeswalkers on the battlefield."
+    },
+    {
+      "oracle_id": "377179d5-ac83-4d34-b5b1-f3d8caa60f79",
+      "published_at": "2021-06-18",
+      "source": "wotc",
+      "comment": "The owner of the spell is the one who chooses whether it goes on the top or bottom of their library. All players will know this information."
+    },
+    {
+      "oracle_id": "377179d5-ac83-4d34-b5b1-f3d8caa60f79",
+      "published_at": "2021-06-18",
+      "source": "wotc",
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost you're paying (such as an evoke cost), add any cost increases, then apply any cost reductions. The mana value of the spell is determined by only its mana cost, no matter what the total cost to cast that spell was."
+    }
+  ]
+}

@@ -62,10 +62,56 @@ def _counter_transfer_entry_nodes(*, record, node_id, line, material_line, span,
     ),)
 
 
+def _tapped_entry_and_untap_prohibition(*, record, node_id, line, material_line, span,
+                                        capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..native_rules import native
+    from ..rules.source_references import SourceReferenceSpec
+    from .dependency_gate import explicit_capabilities_gate
+    from .entry_state_templates import static_entry_state_handler
+    from .ir_model import OracleNode, append_residual
+    from .untap_step_templates import static_untap_step_handler
+
+    name = native.EntryCharacteristicPlans.tapped_and_untap_step_source(material_line)
+    if name is None or not SourceReferenceSpec(record.name).matches(name):
+        return None
+    entry = static_entry_state_handler("This permanent enters tapped.", source_name=record.name)
+    untap = static_untap_step_handler("This permanent doesn't untap during your untap step.", source_name=record.name)
+    if entry is None or untap is None:
+        return None
+    nodes = []
+    for kind, suffix, active_zone, (template, descriptor, capabilities) in (
+        ("replacement_effect", "", "all", entry),
+        ("static_ability", ":untap-step", "battlefield", untap),
+    ):
+        gate = explicit_capabilities_gate(
+            (capabilities,) if isinstance(capabilities, str) else capabilities,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        blocked = (append_residual(
+            residuals, kind="dependency_contract", text=line, span=span,
+            reason="Tapped entry and untap prohibition require their respective static owners",
+            blockers=gate.blockers,
+        ),) if gate.blockers else ()
+        closure = gate.closure
+        nodes.append(OracleNode(
+            node_id=node_id+suffix, kind=kind, text=line, span=span, active_zone=active_zone,
+            event=descriptor["event"], lowerable=True, exact=not blocked, template_id=template,
+            handlers=(descriptor,), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            residual_ids=blocked, capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        ))
+    return tuple(nodes)
+
+
 def compound_entry_keyword_nodes(*,record,node_id,line,material_line,span,printed_card_types,
         capability_registry,capability_profile,residuals):
     values=dict(node_id=node_id,line=line,material_line=material_line,span=span,
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    if tapped_and_prohibited := _tapped_entry_and_untap_prohibition(record=record, **values):
+        return tapped_and_prohibited
     if "land" in printed_card_types and "Hideaway" in record.keywords:
         from .hideaway_nodes import hideaway_keyword_node
 

@@ -7,12 +7,14 @@ from ..per_player_query_life_model import (
     PER_PLAYER_QUERY_LIFE_KIND as KIND,BOUND_PER_PLAYER_QUERY_LIFE_KIND as BOUND_KIND,
     PER_PLAYER_QUERY_LIFE_CAPABILITY as CAP,
     OPPONENT_SUBTYPE_ABSENCE_LIFE_VERSION,OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
-    OPPONENT_ACTUAL_TURN_LOSS_VERSION,
+    OPPONENT_ACTUAL_TURN_LOSS_VERSION,OPPONENT_DIRECT_ATTACKER_COUNT_VERSION,
 )
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 
 POISON_THRESHOLD_CAPABILITY = 'life.loss.opponent_poison_counter_threshold'
 OPPONENT_ACTUAL_TURN_LOSS_CAPABILITY = 'life.loss.per_opponent_actual_turn_loss'
+OPPONENT_DIRECT_ATTACKER_COUNT_CAPABILITY = 'life.loss.per_opponent_current_direct_attacker'
+CONTROLLER_ATTACK_CONDITION = FrozenMap({'field': 'controller', 'op': 'eq', 'value': '$source.controller'})
 _EACH_END_STEP = FrozenMap({'all': [{'field': 'step', 'op': 'eq', 'value': 'end_step'}]})
 
 
@@ -26,6 +28,9 @@ def per_player_query_life_value_dependencies(value):
         return (CAP, POISON_THRESHOLD_CAPABILITY, 'life.change.effect')
     if spec.schema_version == OPPONENT_ACTUAL_TURN_LOSS_VERSION:
         return (CAP, OPPONENT_ACTUAL_TURN_LOSS_CAPABILITY, 'life.change.effect')
+    if spec.schema_version == OPPONENT_DIRECT_ATTACKER_COUNT_VERSION:
+        return (CAP, OPPONENT_DIRECT_ATTACKER_COUNT_CAPABILITY, 'life.change.effect',
+                *spec.amount.capability_dependencies)
     return tuple(sorted({CAP,PUBLIC_QUERY_AMOUNT_CAPABILITY,'life.change.effect',
         *characteristic_quantity_capabilities(spec.amount.quantity)}))
 
@@ -57,7 +62,15 @@ def per_player_query_life_program_dependencies(program):
     absence = version == OPPONENT_SUBTYPE_ABSENCE_LIFE_VERSION
     poison = version == OPPONENT_POISON_THRESHOLD_LIFE_VERSION
     history = version == OPPONENT_ACTUAL_TURN_LOSS_VERSION
-    if history:
+    direct_attack = version == OPPONENT_DIRECT_ATTACKER_COUNT_VERSION
+    if direct_attack:
+        if ((program.event, program.active_zone) != ('creature.attacks', 'battlefield')
+                or not str(program.ability_id).startswith('trigger:')
+                or 'one_or_more_event_batch' not in program.coverage
+                or not isinstance(program.event_condition, Mapping)
+                or FrozenMap(program.event_condition) != CONTROLLER_ATTACK_CONDITION):
+            raise ValueError("Direct-attacker life loss needs the controller's attack declaration batch")
+    elif history:
         if ((program.event, program.active_zone) != ('step.begin', 'battlefield')
                 or not str(program.ability_id).startswith('trigger:')
                 or not isinstance(program.event_condition, Mapping)
@@ -90,7 +103,7 @@ def per_player_query_life_program_dependencies(program):
         return tuple(sorted({*required, 'trigger.placement.apnap'}))
     if absence:
         return tuple(sorted({*required, 'trigger.event.normalized_self_attack', 'trigger.placement.apnap'}))
-    if poison:
+    if poison or direct_attack:
         return tuple(sorted({*required, 'trigger.event.normalized_public_action', 'trigger.placement.apnap'}))
     return required
 

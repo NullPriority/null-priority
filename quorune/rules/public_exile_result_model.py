@@ -17,6 +17,10 @@ PUBLIC_EXILE_RESULT_CAPABILITY = "card.exile.public_graveyard_result_quantity"
 PUBLIC_EXILE_RESULT_MECHANIC = "committed-graveyard-exile-quantity"
 ATTACKING_EXILE_SEARCH_CAPABILITY = "zone.exile.attacking_creatures_optional_basic_search"
 ATTACKING_EXILE_SEARCH_MECHANIC = "committed-attacking-creature-exile-search"
+CREATURE_EXILE_INCUBATE_CAPABILITY = "token.creation.incubate_committed_creature_exile"
+CREATURE_EXILE_INCUBATE_MECHANIC = "committed-creature-exile-incubate"
+CREATURE_EXILE_INCUBATE_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+_INCUBATE_CREATURE_EXILE = FrozenMap({"kind": "incubate_committed_creature_count"})
 ATTACKING_CREATURE_EXILE_QUERY = ObjectQuerySpec(
     zones=("battlefield",), types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True),
 )
@@ -37,8 +41,14 @@ class PublicExileFollowup:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4}:
             raise ValueError("Unknown public exile follow-up version")
+        if self.schema_version == 4:
+            if (self.query != CREATURE_EXILE_INCUBATE_QUERY or not isinstance(self.effect, Mapping)
+                    or FrozenMap(self.effect) != _INCUBATE_CREATURE_EXILE):
+                raise ValueError("Incubate requires the exact original mass creature exile")
+            object.__setattr__(self, "effect", _INCUBATE_CREATURE_EXILE)
+            return
         if self.schema_version == 3:
             from .affected_library_search_batch import EXILE_SEARCH_QUERY
 
@@ -65,6 +75,14 @@ class PublicExileFollowup:
             PublicZoneRelationAxis, PublicZoneSeatRelation,
         )
 
+        if self.schema_version == 4:
+            expected = PublicZoneMoveSetSpec(
+                query=CREATURE_EXILE_INCUBATE_QUERY, origin=PublicZoneOrigin.BATTLEFIELD,
+                destination=PublicZoneDestination.EXILE,
+            )
+            if spec != expected:
+                raise ValueError("Incubate must count committed moves from the complete creature set")
+            return
         if self.schema_version == 3:
             if spec != PublicZoneMoveSetSpec(
                 query=self.query, origin=PublicZoneOrigin.BATTLEFIELD, destination=PublicZoneDestination.EXILE,
@@ -103,6 +121,10 @@ class PublicExileFollowup:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == 4:
+            from ..incubate_model import INCUBATE_DEPENDENCIES
+
+            return (CREATURE_EXILE_INCUBATE_CAPABILITY, *INCUBATE_DEPENDENCIES)
         if self.schema_version == 3:
             from .affected_library_search_batch import exile_land_search_dependencies
 
@@ -120,7 +142,7 @@ class PublicExileFollowup:
         if (
             not isinstance(value, Mapping)
             or set(value) != {"schema_version", "query", "effect"}
-            or type(value["schema_version"]) is not int or value["schema_version"] not in {1, 2, 3}
+            or type(value["schema_version"]) is not int or value["schema_version"] not in {1, 2, 3, 4}
         ):
             raise ValueError("Public exile follow-up descriptor is malformed")
         return cls(ObjectQuerySpec.from_dict(value["query"]), value["effect"], value["schema_version"])
@@ -130,12 +152,23 @@ class PublicExileFollowup:
         return cls(ATTACKING_CREATURE_EXILE_QUERY, _ATTACKING_SEARCH, schema_version=2)
 
     @classmethod
+    def creature_exile_incubate(cls):
+        return cls(CREATURE_EXILE_INCUBATE_QUERY, _INCUBATE_CREATURE_EXILE, schema_version=4)
+
+    @classmethod
     def controller_land_search(cls):
         from .affected_library_search_batch import EXILE_SEARCH_QUERY
 
         return cls(EXILE_SEARCH_QUERY, _CONTROLLER_LAND_SEARCH, schema_version=3)
 
     def from_committed_count(self, count: int, *, target_player: str | None = None) -> CommittedQuantityFollowup:
+        if self.schema_version == 4:
+            from ..incubate_model import INCUBATE_OPERATION, validate_incubate_effect
+
+            effect = {"op": INCUBATE_OPERATION, "schema_version": 1, "controller": "$controller",
+                      "source": "$source", "amount": count, "repetitions": 1}
+            validate_incubate_effect(effect)
+            return CommittedQuantityFollowup((FrozenMap(effect),))
         if self.schema_version == 2:
             from ..library_search_model import committed_attacking_exile_search_effect
 

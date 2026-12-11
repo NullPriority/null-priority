@@ -58,6 +58,55 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def tokens(self,s,name):return [c for c in s.state.cards.values() if c.zone=='battlefield' and c.is_token and c.printed_name==name]
 
+    def _rionya_copies_from_committed_casts(self, seed):
+        from quorune.haste import has_effective_haste
+
+        game = self.session(seed)
+        source = self.add(game.engine, "Rionya, Fire Dancer")
+        model = self.add(game.engine, "Generic Bound Body", ref="rionya-original-model")
+        instant = self.add(game.engine, "Giant Growth", zone="hand")
+        sorcery = self.add(game.engine, "Divination", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"G": 1, "U": 1, "C": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", instant, [model.ref])
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", sorcery)
+        self.assertIsNone(self.resolve(game))
+        self.target(game, "A", [model.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        copies = self.tokens(game, "Generic Bound Body")
+        self.assertEqual(3, len(copies))
+        self.assertEqual(3, len({card.logical_object_id for card in copies}))
+        self.assertTrue(all(has_effective_haste(game.engine, card) for card in copies))
+        self.assertTrue(all(game.engine._numeric_stat(card.object_id, "power") == 2 for card in copies))
+        return game, copies
+
+    def test_rionya_uses_both_spell_types_copies_printed_values_and_exiles_the_created_group(self):
+        # 603.3d, 608.2h and 707.2: choose the original creature and count
+        # the two committed casts, then copy its unmodified base values.
+        game, copies = self._rionya_copies_from_committed_casts(608200409)
+        self.until(game, lambda state: state.state.step == "end_step" and bool(state.state.stack))
+        event_start = len(game.state.events)
+        self.assertIsNone(self.resolve(game))
+        expected = {(card.ref, "token", "exile") for card in copies}
+        ceased = {
+            (row["object"], row["kind"], row["zone"])
+            for event in game.state.events[event_start:] if event.code == "state.objects_ceased"
+            for row in event.details["objects"]
+        }
+        self.assertEqual(expected, ceased)
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "outside" for card in copies))
+        self.replay(game, load=True)
+
+    def test_rionya_kills_omitted_committed_casts_mutation(self):
+        from unittest.mock import patch
+
+        self._rionya_copies_from_committed_casts(608200410)
+        with patch("_quorune_rules_native.native_controller_instant_sorcery_cast_count", return_value=0), self.assertRaises(AssertionError):
+            self._rionya_copies_from_committed_casts(608200411)
+
     def test_actual_hydra_death_uses_immediate_last_known_power_and_tapped_treasures(self):
         s=self.session(608200301)
         source=self.add(s.engine,'Goldvein Hydra');source.counters['+1/+1']=2

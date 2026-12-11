@@ -38,7 +38,31 @@ def cast_source_copy_node(*, printed_card_types, source_name, **scope):
         node = compiler(printed_card_types=printed_card_types, **scope)
         if node is not None:
             return node
-    return commander_cast_copy_node(**scope)
+    return _permanent_subtype_cast_copy_node(**scope) or commander_cast_copy_node(**scope)
+
+
+def _permanent_subtype_cast_copy_node(*, node_id, line, material_line, span,
+                                     capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+    from ..event_spell_copy_model import EVENT_SPELL_COPY_MECHANIC, event_spell_copy_effect
+    from ..rules.event_spell_copy import (
+        PERMANENT_SUBTYPE_CAST_COPY_COVERAGE, permanent_subtype_cast_copy_condition,
+        permanent_subtype_cast_copy_dependencies,
+    )
+
+    if not native.OutcomeTemplates.faerie_or_wizard_permanent_cast_copy_text(" ".join(material_line.split())):
+        return None
+    return _cast_copy_trigger_node(
+        node_id=node_id, line=line, span=span, condition=permanent_subtype_cast_copy_condition(),
+        effect=event_spell_copy_effect(retain_targets_only=True), active_zone="battlefield",
+        template_id="controller-faerie-or-wizard-permanent-spell-copy-v1",
+        dependencies=permanent_subtype_cast_copy_dependencies,
+        dependency_reason="Permanent spell copies require the original cast and qualifying card type and subtype",
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        coverage=(PERMANENT_SUBTYPE_CAST_COPY_COVERAGE,),
+        mechanics=(EVENT_SPELL_COPY_MECHANIC, "cr-707-copying-objects",
+                   "trigger-event-normalized-spell-cast", "cr-603-handling-triggered-abilities"),
+    )
 
 
 def _attacking_source_cast_copy_node(*, source_name, node_id, line, material_line, span,

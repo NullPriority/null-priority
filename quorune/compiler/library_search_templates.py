@@ -21,6 +21,7 @@ from ..library_search_model import (
     TARGET_PLAYER_BASIC_LAND_SEARCH_MECHANIC,
     SEARCH_ALTERNATIVES,
     artifact_or_dragon_battlefield_search,
+    distinct_basic_or_town_battlefield_search,
     counted_search_selector_is_closed,
     search_selector,
     target_player_basic_land_search_effect,
@@ -282,7 +283,7 @@ def _search_query(
     return None
 
 
-def _selector(query: ObjectQuerySpec) -> dict[str, list[str]]:
+def _selector(query: ObjectQuerySpec) -> dict[str, list[str] | bool]:
     return search_selector(query)
 
 
@@ -317,7 +318,13 @@ def _disjunctive_selector(quality, *, destination, mana_value):
 
 def _counted_search_selector(match, *, destination):
     quality = match["quality"] or ""
-    query = _search_query(quality, destination=destination) if quality else ObjectQuerySpec()
+    if quality.casefold().startswith("colorless "):
+        from _quorune_rules_native import native_counted_search_colorless_creature
+
+        query = (ObjectQuerySpec(types_all=("creature",), colorless=True)
+                 if native_counted_search_colorless_creature(quality) else None)
+    else:
+        query = _search_query(quality, destination=destination) if quality else ObjectQuerySpec()
     mana_value = None
     if match["mv"] is not None:
         comparison = match["comparison"].casefold() if match["comparison"] else None
@@ -357,6 +364,16 @@ def fixed_counted_library_search_effect_template(
     text: str,
 ) -> FixedCountedLibrarySearchTemplate | None:
     normalized = " ".join(text.strip().split())
+    from ..native_rules import native
+
+    if native.native_distinct_basic_or_town_search(normalized):
+        return distinct_basic_or_town_battlefield_search()
+    excluded_dragon_name = native.native_distinct_dragon_search_excluded_name(normalized)
+    if excluded_dragon_name is not None:
+        return FixedCountedLibrarySearchTemplate(
+            5, True, FrozenMap({"subtypes_any": ["dragon"], "excluded_name": excluded_dragon_name}),
+            "hand", True, different_names=True,
+        )
     if normalized.casefold() == (
         "search your library for an artifact or dragon card, put that card onto the battlefield, then shuffle."
     ):

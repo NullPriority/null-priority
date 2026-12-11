@@ -864,6 +864,12 @@ fn occurrence_flags(program: &Value<'_>) -> PyResult<(bool, bool, bool)> {
     ))
 }
 
+fn noncast_illusion_entry(program: &Value<'_>) -> PyResult<bool> {
+    program
+        .getattr("capability_dependencies")?
+        .contains("token.creation.noncast_entry_illusion_copy")
+}
+
 fn occurrence_recipient(effects: &Value<'_>) -> PyResult<bool> {
     truth(&call(
         effects.py(),
@@ -921,7 +927,12 @@ fn trigger_context<'py>(
         return Ok(result.into_any());
     }
     let (enchantment, artifact, temporary) = occurrence_flags(program)?;
-    if !(enchantment || artifact || temporary || occurrence_recipient(&effects)?) {
+    if !(enchantment
+        || artifact
+        || temporary
+        || noncast_illusion_entry(program)?
+        || occurrence_recipient(&effects)?)
+    {
         return Ok(retained);
     }
     let logical = get(context, "card_object_identity")?;
@@ -1027,6 +1038,7 @@ fn retained_occurrence<'py>(
     if !(enchantment
         || artifact
         || temporary
+        || noncast_illusion_entry(&program)?
         || occurrence_recipient(&effects)?
         || any_cast_target(&effects)?)
     {

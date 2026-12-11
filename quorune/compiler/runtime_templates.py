@@ -542,11 +542,32 @@ def _attacking_count_bushido_runtime_template(text, *, source_name):
     )
 
 
+def _class_turn_equipped_creature_keywords():
+    from dataclasses import replace
+    from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+    from .continuous_templates import fixed_public_state_characteristics_handler
+
+    compiled = fixed_public_state_characteristics_handler(
+        "During your turn, creatures you control have double strike and haste.", source_name="Class",
+    )
+    if compiled is None:
+        return None
+    _, descriptor, capabilities = compiled
+    target = descriptor["target"]
+    query = ObjectQuerySpec.from_dict(target["predicate"])
+    equipped_query = replace(query, state_predicate=PermanentStatePredicateSpec(equipped=True))
+    return (
+        "class-turn-equipped-creature-keywords-v1",
+        {**descriptor, "target": {**target, "predicate": equipped_query.to_dict()}},
+        capabilities,
+    )
+
+
 def _keyword_grant_runtime_template(text, *, source_is_class: bool):
     from .attached_ability_templates import fixed_query_keywords_and_color_protection_handler
     from .conditional_color_grants import controller_creature_color_keyword_handler
     from ..riot import riot_grant_handler_descriptor
-    from ..semantic_runtime.riot_grants import NontokenRiotGrantHandler
+    from ..semantic_runtime.riot_grants import NontokenRiotGrantHandler, OtherSpiderRiotGrantHandler
     from ..semantic_runtime.conditional_flash import OwnedOffBattlefieldFlashHandler, owned_flash_descriptor
 
     normalized = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
@@ -558,13 +579,18 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
             dependency_reason="Off-battlefield Flash requires live owner-relative layer-six characteristics",
         )
 
-    if not source_is_class and " ".join(text.casefold().split()).removesuffix(".") == "nontoken creatures you control have riot":
-        handler = NontokenRiotGrantHandler()
-        return StaticRuntimeTemplate(
-            compiled=("controlled-nontoken-riot-grant-v1", riot_grant_handler_descriptor(), handler.capability_dependencies),
-            kind="static_ability", event=handler.event, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Granted Riot requires the live non-token creature and native entry owners",
-        )
+    if not source_is_class and normalized.endswith(" have riot"):
+        from _quorune_rules_native import fixed_riot_grant_scope
+
+        scope = fixed_riot_grant_scope(normalized)
+        if scope is not None:
+            spider = scope == "other-spider"
+            handler = OtherSpiderRiotGrantHandler() if spider else NontokenRiotGrantHandler()
+            return StaticRuntimeTemplate(
+                compiled=(f"controlled-{scope}-riot-grant-v1", riot_grant_handler_descriptor(spider), handler.capability_dependencies),
+                kind="static_ability", event=handler.event, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Granted Riot requires its live recipient query and native entry owner",
+            )
 
     granted_read_ahead = re.fullmatch(r"Sagas you control have read ahead[.]?(?: \([^()]*\))?", text, re.I)
     if granted_read_ahead and not source_is_class:
@@ -573,6 +599,21 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
         compiled = ("continuous-controlled-saga-read-ahead-v1", controlled_saga_read_ahead_grant(),
                     ("continuous.ability.fixed_query_keyword_grant", GRANTED_READ_AHEAD_CAPABILITY))
     elif source_is_class:
+        from ..native_rules import native
+
+        if native.is_class_turn_equipped_creature_keywords_text(text):
+            compiled = _class_turn_equipped_creature_keywords()
+            return StaticRuntimeTemplate(
+                compiled=compiled, kind="static_ability", event="characteristics.evaluate",
+                dependency_reason="Class combat keywords require live turn and Equipment membership",
+            ) if compiled is not None else None
+        if native.native_class_controller_haste_text(text):
+            compiled = fixed_query_keyword_grant_handler(text)
+            return StaticRuntimeTemplate(
+                compiled=("class-controlled-creature-haste-v1", *compiled[1:]),
+                kind="static_ability", event="characteristics.evaluate",
+                dependency_reason="Class level three grants haste to its current controlled creatures",
+            ) if compiled is not None else None
         if " ".join(text.casefold().split()).removesuffix(".") != "permanents you control with counters on them have ward {1}":
             return None
         compiled = fixed_query_keyword_grant_handler(text)
@@ -1010,6 +1051,20 @@ def _permanent_static_runtime_template(text, *, source_name, source_is_class, ca
             dependency_reason="Creature-card entry prohibition requires the original zone admission owner",
         )
     """Select native static and replacement components for a permanent source."""
+    from ..native_rules import native
+
+    if native.AttachmentReassignment.attached_face_up_prohibition_text(text):
+        from ..semantic_runtime.face_up_admission import (
+            FACE_UP_ADMISSION_CAPABILITY, FACE_UP_ADMISSION_EVENT, attached_face_up_prohibition_descriptor,
+        )
+
+        return StaticRuntimeTemplate(
+            compiled=("attached-face-up-prohibition-v1", attached_face_up_prohibition_descriptor(),
+                      FACE_UP_ADMISSION_CAPABILITY),
+            kind="static_ability", event=FACE_UP_ADMISSION_EVENT,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Face-up prohibition requires the exact current Aura attachment",
+        )
     from .target_requirement_templates import flagbearer_target_requirement_template
 
     requirement = flagbearer_target_requirement_template(text)

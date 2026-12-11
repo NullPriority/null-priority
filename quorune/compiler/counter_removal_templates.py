@@ -140,6 +140,16 @@ def fixed_counter_removal_effect_template(
     )
 
 
+def all_opponent_counter_removal_template(text):
+    from ..native_rules import native
+    from ..counter_removal import all_opponent_counter_removal_effect
+
+    if not native.DestructionCompiler.is_all_opponents_lose_counters(" ".join(text.split())):
+        return None
+    return ("all-opponents-lose-counters-v1", (all_opponent_counter_removal_effect(),),
+            None, ("cr-122-counters",))
+
+
 def all_permanent_counters_then_token_exile_template(text):
     if " ".join(text.split()).casefold() != "remove all counters from all permanents and exile all tokens.":
         return None

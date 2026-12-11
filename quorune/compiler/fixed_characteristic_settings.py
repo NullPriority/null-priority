@@ -233,6 +233,12 @@ def _controlled_aura_receiver_setting(text):
 
 
 def fixed_characteristic_setting_handler(text: str, *, source_name: str | None = None):
+    from ..native_rules import native
+
+    if native.is_slime_counter_creature_settings_text(text):
+        from ..semantic_runtime.fixed_characteristic_settings import slime_counter_creature_settings_descriptor
+
+        return "static-slime-counter-creature-settings-v1", slime_counter_creature_settings_descriptor(), (SETTING_CAPABILITY,)
     aura_recipient = _controlled_aura_receiver_setting(text)
     if aura_recipient is not None:
         return aura_recipient
@@ -256,6 +262,11 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
     if animation is not None:return animation
     source_condition = None
     if source_name is not None:
+        # Source settings already apply only to the source's battlefield incarnation.
+        from ..native_rules import native
+
+        if native.is_battlefield_source_additional_land_text(text):
+            text = "This creature is a land in addition to its other types."
         parsed = fixed_public_state_parts(text, source_name=source_name)
         if parsed is not None:
             source_condition, text = parsed

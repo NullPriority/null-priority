@@ -13,7 +13,8 @@ from ..rules.modal_selection import (
 )
 from ..util import stable_json
 from ..rules.modal_selection import (
-    DISTINCT_TURN_GRAVEYARD_MODES_VERSION, DISTINCT_TURN_TRIGGER_MODES_FIELD, valid_distinct_turn_trigger_modes,
+    DISTINCT_TURN_GRAVEYARD_MODES_VERSION, DISTINCT_TURN_PIRATE_ATTACK_MODES_VERSION,
+    DISTINCT_TURN_PIRATE_ATTACK_PREFIX, DISTINCT_TURN_TRIGGER_MODES_FIELD, valid_distinct_turn_trigger_modes,
 )
 from .declared_effect_amounts import contains_declared_effect_amount
 from .linked_exile_return_templates import scope_linked_return_bindings
@@ -269,11 +270,10 @@ def fixed_nonrepeating_modal_template(
     if any(body is None or not body.strip() for body in bodies):
         return None
     distinct_turn_modes = header in _DISTINCT_TURN_HEADERS
-    distinct_turn_version = (
-        DISTINCT_TURN_GRAVEYARD_MODES_VERSION
-        if context_prefix.casefold() == "whenever one or more cards leave your graveyard, "
-        else 1
-    )
+    distinct_turn_version = {
+        "whenever one or more cards leave your graveyard, ": DISTINCT_TURN_GRAVEYARD_MODES_VERSION,
+        DISTINCT_TURN_PIRATE_ATTACK_PREFIX: DISTINCT_TURN_PIRATE_ATTACK_MODES_VERSION,
+    }.get(context_prefix.casefold(), 1)
     if distinct_turn_modes and (not context_prefix or len(bodies) != 3):
         return None
     minimum_modes, fixed_maximum = (1, 1) if distinct_turn_modes else _NONREPEATING_HEADERS[header]
@@ -292,8 +292,9 @@ def fixed_nonrepeating_modal_template(
     ):
         return None
 
-    if distinct_turn_modes and any(schema is not None for _, _, schema, _ in compiled):
-        return None
+    if distinct_turn_modes and distinct_turn_version != DISTINCT_TURN_PIRATE_ATTACK_MODES_VERSION:
+        if any(schema is not None for _, _, schema, _ in compiled):
+            return None
     modes: dict[str, dict[str, Any]] = {}
     mechanic_ids = [FIXED_NONREPEATING_MODAL_MECHANIC]
     for index, (_template, effects, target_schema, mechanics) in enumerate(
@@ -318,6 +319,15 @@ def fixed_nonrepeating_modal_template(
             "mechanics": list(mechanics),
         }
         mechanic_ids.extend(mechanics)
+    schema = {
+        "mode_count": minimum_modes,
+        "min_modes": minimum_modes,
+        "max_modes": maximum_modes,
+        "modes": modes,
+        **({DISTINCT_TURN_TRIGGER_MODES_FIELD: distinct_turn_version} if distinct_turn_modes else {}),
+    }
+    if distinct_turn_modes and not valid_distinct_turn_trigger_modes(schema):
+        return None
     return FixedNonrepeatingModalTemplate(
         component_template_ids=tuple(
             str(template_id)
@@ -326,13 +336,7 @@ def fixed_nonrepeating_modal_template(
         minimum_modes=minimum_modes,
         maximum_modes=maximum_modes,
         context_prefix=context_prefix,
-        _target_schema={
-            "mode_count": minimum_modes,
-            "min_modes": minimum_modes,
-            "max_modes": maximum_modes,
-            "modes": modes,
-            **({DISTINCT_TURN_TRIGGER_MODES_FIELD: distinct_turn_version} if distinct_turn_modes else {}),
-        },
+        _target_schema=schema,
         mechanic_ids=tuple(dict.fromkeys(mechanic_ids)),
     )
 

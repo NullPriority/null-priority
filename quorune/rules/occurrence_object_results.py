@@ -185,6 +185,13 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
         return (*required, TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY, "target.revalidate_resolution")
     if subject == CONTROLLED_LAND_PHASE_OUT_SUBJECT:
         return (*required, "trigger.effect.fixed_event", "trigger.placement.apnap") if target_schema is None else ()
+    from ..phasing_model import EQUIPPED_CREATURE_PHASE_OUT_SUBJECT
+
+    if subject == EQUIPPED_CREATURE_PHASE_OUT_SUBJECT:
+        from ..attachment_references import ATTACHMENT_INFORMATION_CAPABILITY
+
+        return (*required, ATTACHMENT_INFORMATION_CAPABILITY,
+                "attachment.reference.current_or_lki") if target_schema is None else ()
     if subject == "source":
         return required if target_schema is None else ()
     if (effect["card"] != "$target.0" or not isinstance(target_schema, Mapping)
@@ -253,7 +260,13 @@ def phase_out_runtime_dependencies(program):
             or (program.effects[0]["subject"] == "source" and program.active_zone != "battlefield")):
         raise ValueError("Phase out requires one complete battlefield-source or single-target result")
     subject = program.effects[0]["subject"]
-    from ..phasing_model import CREATURE_SET_PHASE_HOLD_SUBJECT
+    from ..phasing_model import CREATURE_SET_PHASE_HOLD_SUBJECT, EQUIPPED_CREATURE_PHASE_OUT_SUBJECT
+
+    if subject == EQUIPPED_CREATURE_PHASE_OUT_SUBJECT and (
+        (program.event, program.active_zone) != ("activate", "battlefield")
+        or program.event_condition is not None or program.trigger_limit is not None
+    ):
+        raise ValueError("Equipped phasing requires its original Equipment activation")
     if subject == CREATURE_SET_PHASE_HOLD_SUBJECT:
         from .counted_creature_phase_hold import counted_creature_phase_hold_runtime_dependencies
 
@@ -394,6 +407,10 @@ def _bound_occurrence_result_dependencies(program):
 
 
 def occurrence_object_runtime_dependencies(program):
+    from .entry_explore import entry_explore_program_dependencies
+
+    if required := entry_explore_program_dependencies(program):
+        return required
     from .attacking_entry_copy import runtime_dependencies as attacking_entry_copy_dependencies
 
     if required := attacking_entry_copy_dependencies(program):
@@ -418,11 +435,11 @@ def occurrence_object_runtime_dependencies(program):
     if required := controlled_attacker_delayed_phase_out_runtime_dependencies(program):
         return required
     from .attachment_action_capability_shapes import targeted_equipment_attachment_runtime_dependencies
-    from .attachment_actions import created_entry_aura_attachment_runtime_dependencies, entry_equipment_attachment_runtime_dependencies
+    from .attachment_actions import created_entry_aura_attachment_runtime_dependencies, entry_attachment_runtime_dependencies
     from ..event_card_return import event_hand_return_runtime_dependencies, event_library_move_runtime_dependencies
 
     if required := (created_entry_aura_attachment_runtime_dependencies(program)
-                    or entry_equipment_attachment_runtime_dependencies(program)
+                    or entry_attachment_runtime_dependencies(program)
                     or targeted_equipment_attachment_runtime_dependencies(program)
                     or event_hand_return_runtime_dependencies(program)
                     or event_library_move_runtime_dependencies(program)):
@@ -532,7 +549,15 @@ def occurrence_object_runtime_dependencies(program):
         return dealer
     if bound_result := _bound_occurrence_result_dependencies(program):
         return bound_result
+    from .blocking_requirements import attack_block_requirement_runtime_dependencies
+
+    if requirement := attack_block_requirement_runtime_dependencies(program):
+        return requirement
     if not contains(program.effects):return ()
+    return _attack_and_tap_occurrence_dependencies(program)
+
+
+def _attack_and_tap_occurrence_dependencies(program):
     from .tap_state_capability_shapes import mana_tapped_land_untap_runtime_dependencies
 
     if restraint := mana_tapped_land_untap_runtime_dependencies(program):

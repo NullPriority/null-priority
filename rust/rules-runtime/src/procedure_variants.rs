@@ -383,6 +383,21 @@ fn public_library_procedure<'py>(
     Ok(Some(PyTuple::new(py, values)?.into_any()))
 }
 
+#[pyfunction]
+fn native_private_creature_entry_counter_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Look at the top seven cards of your library. ",
+        "You may put a creature card from among them onto the battlefield. ",
+        "If that card has mana value 3 or less, it enters with three additional +1/+1 counters on it. ",
+        "Put the rest on the bottom of your library in a random order."
+    ))
+}
+
+#[pyfunction]
+fn native_qualified_library_entry_counter_count(value: u64, limit: u64, counters: u64) -> u64 {
+    if value <= limit { counters } else { 0 }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(literal_library_procedure, module)?)?;
     module.add_function(wrap_pyfunction!(
@@ -391,5 +406,13 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(expand_library_procedure, module)?)?;
     module.add_function(wrap_pyfunction!(public_library_procedure, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_private_creature_entry_counter_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_qualified_library_entry_counter_count,
+        module
+    )?)?;
     Ok(())
 }

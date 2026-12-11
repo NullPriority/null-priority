@@ -31367,11 +31367,17 @@
         "quorune/semantic_runtime/zone_replacement_model.py",
         "quorune/zone_transitions.py",
         "tests/fixtures/faction-entry-trigger-cards.json",
-        "tests/test_faction_entry_trigger.py"
+        "tests/test_faction_entry_trigger.py",
+        "quorune/compiler/mirran_phyrexian_faction.py",
+        "quorune/rules/mirran_phyrexian_faction.py",
+        "rust/rules-runtime/src/mirran_phyrexian_faction.rs",
+        "tests/fixtures/mirran-phyrexian-faction-cards.json",
+        "tests/test_mirran_phyrexian_faction.py"
       ],
       "test_modules": [
         "test_draw_result_ordering",
         "test_faction_entry_trigger",
+        "test_mirran_phyrexian_faction",
         "test_fixed_player_counter_placement_effects",
         "test_linked_entry_opponent_hand_rules",
         "test_qualified_attack_batches"
@@ -38267,6 +38273,2675 @@
         "test_chrome_mox",
         "test_graveyard_copy_cast",
         "test_isochron_scepter"
+      ]
+    },
+    {
+      "id": "announced-x-token-threshold",
+      "patterns": [
+        "quorune/card_programs/descriptor_requirements.py",
+        "quorune/compiler/announced_x_token_threshold.py",
+        "quorune/compiler/declared_effect_amounts.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/rules/announced_x_token_threshold.py",
+        "quorune/rules/resolution_condition_shapes.py",
+        "quorune/semantic_choices/engine_coordination.py",
+        "quorune/semantic_choices/resolution_condition.py",
+        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "tests/fixtures/announced-x-token-threshold-cards.json",
+        "tests/test_announced_x_token_threshold.py"
+      ],
+      "test_modules": [
+        "test_announced_x_token_threshold"
+      ]
+    },
+    {
+      "id": "controlled-land-mana-value-search",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/query_bound_search_templates.py",
+        "quorune/rules/controlled_land_mana_value_search.py",
+        "quorune/rules/library_search_capability_shapes.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/library_search_permission.rs",
+        "tests/fixtures/controlled-land-mana-value-search-cards.json",
+        "tests/test_controlled_land_mana_value_search.py"
+      ],
+      "test_modules": [
+        "test_controlled_land_mana_value_search"
+      ]
+    },
+    {
+      "id": "threshold-looting",
+      "patterns": [
+        "quorune/compiler/threshold_looting.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "rust/rules-runtime/src/c9_reveal_partition.rs",
+        "tests/fixtures/threshold-looting-cards.json",
+        "tests/test_threshold_looting.py"
+      ],
+      "test_modules": [
+        "test_threshold_looting"
+      ]
+    },
+    {
+      "id": "equipped-creature-phasing",
+      "patterns": [
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/phasing_model.py",
+        "quorune/rules/occurrence_object_results.py",
+        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "tests/fixtures/equipped-creature-phasing-cards.json",
+        "tests/test_equipped_creature_phasing.py"
+      ],
+      "test_modules": [
+        "test_equipped_creature_phasing"
+      ]
+    },
+    {
+      "id": "token-entry-resolution-ordinal",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/token_entry_resolution_ordinal.py",
+        "quorune/compiler/typed_observer_nodes.py",
+        "quorune/rules/token_entry_resolution_ordinal.py",
+        "quorune/rules/trigger_limits.py",
+        "quorune/stack_resolution.py",
+        "tests/fixtures/token-entry-resolution-ordinal-cards.json",
+        "tests/test_token_entry_resolution_ordinal.py"
+      ],
+      "test_modules": [
+        "test_token_entry_resolution_ordinal"
+      ]
+    },
+    {
+      "id": "revolt-destruction",
+      "patterns": [
+        "quorune/compiler/public_replacement_rows.py",
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/rules/destruction_regeneration_capability_shapes.py",
+        "quorune/rules/permanent_predicate_capability_shapes.py",
+        "quorune/rules/revolt_destruction.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/revolt-destruction-cards.json",
+        "tests/test_revolt_destruction.py"
+      ],
+      "test_modules": [
+        "test_revolt_destruction"
+      ]
+    },
+    {
+      "id": "named-artifact-token-departure",
+      "patterns": [
+        "quorune/compiler/typed_token_ability_nodes.py",
+        "quorune/rules/token_creation_capability_shapes.py",
+        "tests/fixtures/named-artifact-token-departure-cards.json",
+        "tests/test_named_artifact_token_departure.py"
+      ],
+      "test_modules": [
+        "test_named_artifact_token_departure"
+      ]
+    },
+    {
+      "id": "upkeep-player-loss-counter",
+      "patterns": [
+        "quorune/compiler/scheduled_player_triggers.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/rules/scheduled_player_shapes.py",
+        "quorune/rules/upkeep_player_loss_counter.py",
+        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "tests/fixtures/upkeep-player-loss-counter-cards.json",
+        "tests/test_upkeep_player_loss_counter.py"
+      ],
+      "test_modules": [
+        "test_upkeep_player_loss_counter"
+      ]
+    },
+    {
+      "id": "enchanted-player-graveyard-mill",
+      "patterns": [
+        "quorune/attachment_information.py",
+        "quorune/compiler/scheduled_player_triggers.py",
+        "quorune/rules/enchanted_player_graveyard_mill.py",
+        "quorune/rules/mill_capability_shapes.py",
+        "quorune/rules/scheduled_player_shapes.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "quorune/trigger_discovery.py",
+        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "tests/fixtures/enchanted-player-graveyard-mill-cards.json",
+        "tests/test_enchanted_player_graveyard_mill.py"
+      ],
+      "test_modules": [
+        "test_enchanted_player_graveyard_mill"
+      ]
+    },
+    {
+      "id": "second-main-tapped-hand-entry",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/hand_entry_templates.py",
+        "quorune/compiler/public_trigger_conditions.py",
+        "quorune/hand_entry_queries.py",
+        "quorune/rules/event_subscriptions.py",
+        "quorune/rules/second_main_tapped_hand_entry.py",
+        "quorune/rules/trigger_source_information.py",
+        "rust/rules-runtime/src/c10_turn_history.rs",
+        "tests/fixtures/second-main-tapped-hand-entry-cards.json",
+        "tests/test_second_main_tapped_hand_entry.py"
+      ],
+      "test_modules": [
+        "test_second_main_tapped_hand_entry"
+      ]
+    },
+    {
+      "id": "entry-dinosaur-damage-result",
+      "patterns": [
+        "quorune/compiler/referenced_damage_templates.py",
+        "quorune/effect_runtime/damage_life_and_turns.py",
+        "quorune/rules/referenced_damage_shapes.py",
+        "tests/fixtures/entry-dinosaur-damage-result-cards.json",
+        "tests/test_entry_dinosaur_damage_result.py"
+      ],
+      "test_modules": [
+        "test_entry_dinosaur_damage_result"
+      ]
+    },
+    {
+      "id": "stinkweed-imp",
+      "patterns": [
+        "quorune/compiler/occurrence_object_results.py",
+        "quorune/rules/damage_permanent_recipients.py",
+        "quorune/rules/destruction_regeneration_capability_shapes.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/stinkweed-imp-cards.json",
+        "tests/test_stinkweed_imp.py"
+      ],
+      "test_modules": [
+        "test_stinkweed_imp"
+      ]
+    },
+    {
+      "id": "controller-color-damage-protection",
+      "patterns": [
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/rules/all_player_turn_rules.py",
+        "quorune/rules/controller_color_damage_protection.py",
+        "quorune/rules/effect_node_capabilities.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/controller-color-damage-protection-cards.json",
+        "tests/test_controller_color_damage_protection.py"
+      ],
+      "test_modules": [
+        "test_controller_color_damage_protection"
+      ]
+    },
+    {
+      "id": "landmark-counter-transform",
+      "patterns": [
+        "quorune/compiler/activation_paid_sacrifice_results.py",
+        "quorune/rules/landmark_counter_transform.py",
+        "quorune/rules/resolution_condition_shapes.py",
+        "quorune/semantic_choices/resolution_condition.py",
+        "tests/fixtures/landmark-counter-transform-cards.json",
+        "tests/test_landmark_counter_transform.py"
+      ],
+      "test_modules": [
+        "test_landmark_counter_transform"
+      ]
+    },
+    {
+      "id": "nonland-selected-counter-costs",
+      "patterns": [
+        "quorune/compiler/activated_counter_costs.py",
+        "quorune/rules/selected_counter_costs.py",
+        "rust/rules-runtime/src/python_activation_price_compiler.rs",
+        "tests/fixtures/nonland-selected-counter-cost-cards.json",
+        "tests/test_nonland_selected_counter_costs.py"
+      ],
+      "test_modules": [
+        "test_nonland_selected_counter_costs"
+      ]
+    },
+    {
+      "id": "controller-hand-base-stats",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/effect_runtime/characteristic_version_dispatch.py",
+        "quorune/rules/controller_hand_base_stats.py",
+        "quorune/rules/fixed_resolution_characteristic_shapes.py",
+        "tests/fixtures/controller-hand-base-stats-cards.json",
+        "tests/test_controller_hand_base_stats.py"
+      ],
+      "test_modules": [
+        "test_controller_hand_base_stats"
+      ]
+    },
+    {
+      "id": "norns-choirmaster",
+      "patterns": [
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/fixed_public_multi_event_bindings.py",
+        "quorune/rules/owned_commander_occurrences.py",
+        "quorune/rules/trigger_condition_values.py",
+        "rust/rules-runtime/src/c10_turn_history.rs",
+        "tests/fixtures/norns-choirmaster-cards.json",
+        "tests/test_norns_choirmaster.py"
+      ],
+      "test_modules": [
+        "test_norns_choirmaster"
+      ]
+    },
+    {
+      "id": "experience-attacking-tokens",
+      "patterns": [
+        "quorune/compiler/attacking_token_results.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/rules/attacking_token_results.py",
+        "quorune/rules/source_counter_attacking_tokens.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "tests/fixtures/experience-attacking-token-cards.json",
+        "tests/test_experience_attacking_tokens.py"
+      ],
+      "test_modules": [
+        "test_experience_attacking_tokens"
+      ]
+    },
+    {
+      "id": "sunfall-incubation",
+      "patterns": [
+        "quorune/compiler/public_exile_followup_templates.py",
+        "quorune/public_zone_moves.py",
+        "quorune/rules/public_exile_result_model.py",
+        "quorune/rules/public_zone_move_capability_shapes.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/sunfall-incubation-cards.json",
+        "tests/test_sunfall_incubation.py"
+      ],
+      "test_modules": [
+        "test_sunfall_incubation"
+      ]
+    },
+    {
+      "id": "monstrous-rage",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/role_token_nodes.py",
+        "quorune/rules/role_token_shapes.py",
+        "rust/rules-runtime/src/python_token_definition_alternatives.rs",
+        "tests/fixtures/monstrous-rage-cards.json",
+        "tests/test_monstrous_rage.py"
+      ],
+      "test_modules": [
+        "test_monstrous_rage"
+      ]
+    },
+    {
+      "id": "nuclear-fallout",
+      "patterns": [
+        "quorune/compiler/declared_effect_amounts.py",
+        "quorune/rad_counter_model.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "tests/fixtures/nuclear-fallout-cards.json",
+        "tests/test_nuclear_fallout.py"
+      ],
+      "test_modules": [
+        "test_nuclear_fallout"
+      ]
+    },
+    {
+      "id": "tapped-land-entry-modes",
+      "patterns": [
+        "quorune/compiler/modal_context_nodes.py",
+        "quorune/rules/entry_permanent_results.py",
+        "quorune/rules/modal_node_capabilities.py",
+        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "tests/fixtures/tapped-land-entry-modes-cards.json",
+        "tests/test_tapped_land_entry_modes.py"
+      ],
+      "test_modules": [
+        "test_tapped_land_entry_modes"
+      ]
+    },
+    {
+      "id": "splash-portal",
+      "patterns": [
+        "quorune/compiler/linked_exile_return_templates.py",
+        "quorune/linked_exile_return.py",
+        "quorune/rules/linked_exile_return_shapes.py",
+        "quorune/rules/linked_return_subtype_draw.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/splash-portal-cards.json",
+        "tests/test_splash_portal.py"
+      ],
+      "test_modules": [
+        "test_splash_portal"
+      ]
+    },
+    {
+      "id": "other-controlled-entry-pump",
+      "patterns": [
+        "quorune/compiler/event_card_return_templates.py",
+        "tests/fixtures/other-controlled-entry-pump-cards.json",
+        "tests/test_other_controlled_entry_pump.py"
+      ],
+      "test_modules": [
+        "test_other_controlled_entry_pump"
+      ]
+    },
+    {
+      "id": "entry-aura-reattachment",
+      "patterns": [
+        "quorune/compiler/occurrence_object_results.py",
+        "quorune/compiler/tap_state_event_bindings.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/effect_runtime/zones_and_attachments.py",
+        "quorune/rules/attachment_action_capability_shapes.py",
+        "quorune/rules/attachment_actions.py",
+        "quorune/rules/occurrence_object_results.py",
+        "quorune/semantic_choices/optional_effect.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "tests/fixtures/entry-aura-reattachment-cards.json",
+        "tests/test_entry_aura_reattachment.py"
+      ],
+      "test_modules": [
+        "test_entry_aura_reattachment"
+      ]
+    },
+    {
+      "id": "artifact-creature-or-vehicle-entry",
+      "patterns": [
+        "quorune/compiler/fixed_public_event_trigger_bindings.py",
+        "quorune/compiler/public_event_closure_variants.py",
+        "tests/fixtures/artifact-creature-or-vehicle-entry-cards.json",
+        "tests/test_artifact_creature_or_vehicle_entry.py"
+      ],
+      "test_modules": [
+        "test_artifact_creature_or_vehicle_entry"
+      ]
+    },
+    {
+      "id": "goro-goro-attack-activation",
+      "patterns": [
+        "quorune/compiler/public_state_queries.py",
+        "rust/rules-runtime/src/python_activation_restriction_text.rs",
+        "tests/fixtures/goro-goro-attack-activation-cards.json",
+        "tests/test_goro_goro_attack_activation.py"
+      ],
+      "test_modules": [
+        "test_goro_goro_attack_activation"
+      ]
+    },
+    {
+      "id": "coalition-relic-charge-mana",
+      "patterns": [
+        "quorune/compiler/scheduled_player_triggers.py",
+        "quorune/replacement_decisions.py",
+        "quorune/rules/effect_node_capabilities.py",
+        "quorune/rules/first_main_charge_removal_mana.py",
+        "quorune/rules/scheduled_player_shapes.py",
+        "quorune/semantic_runtime/counter_removal_handlers.py",
+        "quorune/semantic_runtime/intents.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "tests/fixtures/coalition-relic-charge-mana-cards.json",
+        "tests/test_coalition_relic_charge_mana.py"
+      ],
+      "test_modules": [
+        "test_coalition_relic_charge_mana"
+      ]
+    },
+    {
+      "id": "optional-committed-graveyard-copy",
+      "patterns": [
+        "quorune/compiler/graveyard_exile_token_templates.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/graveyard_exile_token_model.py",
+        "quorune/rules/graveyard_exile_tokens.py",
+        "quorune/semantic_runtime/graveyard_exile_token_handlers.py",
+        "tests/fixtures/optional-committed-graveyard-copy-cards.json",
+        "tests/test_optional_committed_graveyard_copy.py"
+      ],
+      "test_modules": [
+        "test_optional_committed_graveyard_copy"
+      ]
+    },
+    {
+      "id": "attack-or-opponent-spell-modal",
+      "patterns": [
+        "quorune/compiler/modal_context_nodes.py",
+        "quorune/rules/target_announcements.py",
+        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "tests/fixtures/attack-or-opponent-spell-modal-cards.json",
+        "tests/test_attack_or_opponent_spell_modal.py"
+      ],
+      "test_modules": [
+        "test_attack_or_opponent_spell_modal"
+      ]
+    },
+    {
+      "id": "white-plume-adventurer",
+      "patterns": [
+        "quorune/compiler/scheduled_player_triggers.py",
+        "quorune/rules/scheduled_player_shapes.py",
+        "quorune/rules/upkeep_dungeon_creature_untap.py",
+        "quorune/semantic_choices/defaults.py",
+        "quorune/semantic_choices/untargeted_untap.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "tests/fixtures/white-plume-adventurer-cards.json",
+        "tests/test_white_plume_adventurer.py"
+      ],
+      "test_modules": [
+        "test_white_plume_adventurer"
+      ]
+    },
+    {
+      "id": "indefinite-retaining-source-animation",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/resolution_characteristic_model.py",
+        "tests/fixtures/indefinite-retaining-source-animation-cards.json",
+        "tests/test_indefinite_retaining_source_animation.py"
+      ],
+      "test_modules": [
+        "test_indefinite_retaining_source_animation"
+      ]
+    },
+    {
+      "id": "death-power-basic-land-search",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/source_death_counter_shuffle.py",
+        "quorune/library_search_model.py",
+        "quorune/query_effect_amount_model.py",
+        "quorune/rules/query_bound_library_search.py",
+        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "tests/fixtures/death-power-basic-land-search-cards.json",
+        "tests/test_death_power_basic_land_search.py"
+      ],
+      "test_modules": [
+        "test_death_power_basic_land_search"
+      ]
+    },
+    {
+      "id": "spider-punk",
+      "patterns": [
+        "quorune/compiler/runtime_templates.py",
+        "quorune/riot.py",
+        "quorune/semantic_runtime/continuous_registry.py",
+        "quorune/semantic_runtime/riot_grants.py",
+        "rust/rules-runtime/src/python_command_storm_grant.rs",
+        "tests/fixtures/spider-punk-cards.json",
+        "tests/test_spider_punk.py"
+      ],
+      "test_modules": [
+        "test_spider_punk"
+      ]
+    },
+    {
+      "id": "entry-role-choice-modes",
+      "patterns": [
+        "quorune/compiler/modal_context_nodes.py",
+        "quorune/compiler/role_token_nodes.py",
+        "tests/fixtures/entry-role-choice-mode-cards.json",
+        "tests/test_entry_role_choice_modes.py"
+      ],
+      "test_modules": [
+        "test_entry_role_choice_modes"
+      ]
+    },
+    {
+      "id": "fain-counter-payments",
+      "patterns": [
+        "quorune/rules/selected_counter_costs.py",
+        "rust/rules-runtime/src/python_activation_price_compiler.rs",
+        "tests/fixtures/fain-counter-payments-cards.json",
+        "tests/test_fain_counter_payments.py"
+      ],
+      "test_modules": [
+        "test_fain_counter_payments"
+      ]
+    },
+    {
+      "id": "darksteel-reactor",
+      "patterns": [
+        "quorune/compiler/state_trigger_nodes.py",
+        "quorune/rules/state_triggers.py",
+        "quorune/state_trigger_model.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/darksteel-reactor-cards.json",
+        "tests/test_darksteel_reactor.py"
+      ],
+      "test_modules": [
+        "test_darksteel_reactor"
+      ]
+    },
+    {
+      "id": "controlled-combat-monarch",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/contextual_spell_faces.py",
+        "quorune/effect_runtime/delayed_trigger_results.py",
+        "quorune/rules/controlled_combat_monarch.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "quorune/trigger_processing.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/controlled-combat-monarch-cards.json",
+        "tests/test_controlled_combat_monarch.py"
+      ],
+      "test_modules": [
+        "test_controlled_combat_monarch"
+      ]
+    },
+    {
+      "id": "tempting-contract-creation",
+      "patterns": [
+        "quorune/compiler/effect_template_composition.py",
+        "quorune/compiler/tempt_draw_token_templates.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/replacement_decisions.py",
+        "quorune/rules/tempt_draw_token.py",
+        "quorune/semantic_choices/tempt_draw_token.py",
+        "quorune/semantic_runtime/creation_execution.py",
+        "quorune/semantic_runtime/distributed_token_creation.py",
+        "quorune/semantic_runtime/token_creation_intent.py",
+        "tests/fixtures/tempting-contract-creation-cards.json",
+        "tests/test_tempting_contract_creation.py"
+      ],
+      "test_modules": [
+        "test_tempting_contract_creation"
+      ]
+    },
+    {
+      "id": "source-and-samurai-extra-combat",
+      "patterns": [
+        "quorune/compiler/qualified_attack_subjects.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/extra_combat_model.py",
+        "quorune/rules/qualified_attacks.py",
+        "quorune/semantic_runtime/extra_combat.py",
+        "tests/fixtures/source-and-samurai-extra-combat-cards.json",
+        "tests/test_source_and_samurai_extra_combat.py"
+      ],
+      "test_modules": [
+        "test_source_and_samurai_extra_combat"
+      ]
+    },
+    {
+      "id": "feline-sovereign",
+      "patterns": [
+        "quorune/compiler/controlled_subtype_damage_batch.py",
+        "quorune/rules/controlled_subtype_damage_batch.py",
+        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "tests/fixtures/feline-sovereign-cards.json",
+        "tests/test_feline_sovereign.py"
+      ],
+      "test_modules": [
+        "test_feline_sovereign"
+      ]
+    },
+    {
+      "id": "cast-mana-value-source-growth",
+      "patterns": [
+        "quorune/cast_event_amounts.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/rules/node_capability_shapes.py",
+        "tests/fixtures/cast-mana-value-source-growth-cards.json",
+        "tests/test_cast_mana_value_source_growth.py"
+      ],
+      "test_modules": [
+        "test_cast_mana_value_source_growth"
+      ]
+    },
+    {
+      "id": "blossoming-tortoise",
+      "patterns": [
+        "rust/rules-runtime/src/python_scoped_committed_mill.rs",
+        "tests/fixtures/blossoming-tortoise-cards.json",
+        "tests/test_blossoming_tortoise.py"
+      ],
+      "test_modules": [
+        "test_blossoming_tortoise"
+      ]
+    },
+    {
+      "id": "declared-attack-group-stats",
+      "patterns": [
+        "quorune/compiler/attack_event_results.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/effect_runtime/characteristic_version_dispatch.py",
+        "quorune/rules/attack_batches.py",
+        "quorune/rules/attack_event_results.py",
+        "quorune/rules/declared_attack_stats.py",
+        "tests/fixtures/declared-attack-group-stats-cards.json",
+        "tests/test_declared_attack_group_stats.py"
+      ],
+      "test_modules": [
+        "test_declared_attack_group_stats"
+      ]
+    },
+    {
+      "id": "deadbridge-chant",
+      "patterns": [
+        "quorune/compiler/random_graveyard_returns.py",
+        "quorune/rules/random_graveyard_returns.py",
+        "quorune/semantic_runtime/random_graveyard_returns.py",
+        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "tests/fixtures/deadbridge-chant-cards.json",
+        "tests/test_deadbridge_chant.py"
+      ],
+      "test_modules": [
+        "test_deadbridge_chant"
+      ]
+    },
+    {
+      "id": "pirate-attack-mode-choices",
+      "patterns": [
+        "quorune/compiler/modal_templates.py",
+        "quorune/rules/modal_node_capabilities.py",
+        "quorune/rules/modal_selection.py",
+        "tests/fixtures/pirate-attack-mode-choice-cards.json",
+        "tests/test_pirate_attack_mode_choices.py"
+      ],
+      "test_modules": [
+        "test_pirate_attack_mode_choices"
+      ]
+    },
+    {
+      "id": "waterbender-ascension",
+      "patterns": [
+        "quorune/compiler/level_up_granted_attack.py",
+        "quorune/rules/level_up_granted_attack.py",
+        "rust/rules-runtime/src/level_up.rs",
+        "tests/fixtures/waterbender-ascension-cards.json",
+        "tests/test_waterbender_ascension.py"
+      ],
+      "test_modules": [
+        "test_waterbender_ascension"
+      ]
+    },
+    {
+      "id": "optional-controller-hand-redraw",
+      "patterns": [
+        "quorune/compiler/discard_result_templates.py",
+        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "tests/fixtures/optional-controller-hand-redraw-cards.json",
+        "tests/test_optional_controller_hand_redraw.py"
+      ],
+      "test_modules": [
+        "test_optional_controller_hand_redraw"
+      ]
+    },
+    {
+      "id": "bestow-dual-continuous-count",
+      "patterns": [
+        "quorune/compiler/attached_granted_ability_nodes.py",
+        "quorune/compiler/generated_program_identity.py",
+        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "tests/fixtures/bestow-dual-continuous-count-cards.json",
+        "tests/test_bestow_dual_continuous_count.py"
+      ],
+      "test_modules": [
+        "test_bestow_dual_continuous_count"
+      ]
+    },
+    {
+      "id": "mana-value-cast-reduction-protection",
+      "patterns": [
+        "quorune/compiler/attached_granted_ability_nodes.py",
+        "quorune/compiler/generated_program_identity.py",
+        "quorune/compiler/public_cast_cost_modifiers.py",
+        "quorune/compiler/static_cast_rule_templates.py",
+        "quorune/semantic_runtime/static_cast_rules.py",
+        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "tests/fixtures/mana-value-cast-reduction-protection-cards.json",
+        "tests/test_mana_value_cast_reduction_protection.py"
+      ],
+      "test_modules": [
+        "test_mana_value_cast_reduction_protection"
+      ]
+    },
+    {
+      "id": "combat-damage-subtype-entry",
+      "patterns": [
+        "quorune/compiler/variable_library_selection_templates.py",
+        "quorune/rules/variable_library_selection_shapes.py",
+        "quorune/variable_library_selection_model.py",
+        "tests/fixtures/combat-damage-subtype-entry-cards.json",
+        "tests/test_combat_damage_subtype_entry.py"
+      ],
+      "test_modules": [
+        "test_combat_damage_subtype_entry"
+      ]
+    },
+    {
+      "id": "final-act-player-counters",
+      "patterns": [
+        "quorune/compiler/counter_removal_templates.py",
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/counter_removal.py",
+        "quorune/rules/counter_removal_capabilities.py",
+        "quorune/semantic_choices/intent_host.py",
+        "quorune/semantic_runtime/counter_removal_handlers.py",
+        "quorune/semantic_runtime/executor.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/final-act-player-counters-cards.json",
+        "tests/test_final_act_player_counters.py"
+      ],
+      "test_modules": [
+        "test_final_act_player_counters"
+      ]
+    },
+    {
+      "id": "decadent-dragon",
+      "patterns": [
+        "quorune/compiler/targeted_library_exile_templates.py",
+        "quorune/opponent_library_exile.py",
+        "quorune/opponent_library_exile_model.py",
+        "quorune/rules/opponent_library_exile_triggers.py",
+        "quorune/rules/private_opponent_top_exile.py",
+        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "tests/fixtures/decadent-dragon-cards.json",
+        "tests/test_decadent_dragon.py"
+      ],
+      "test_modules": [
+        "test_decadent_dragon"
+      ]
+    },
+    {
+      "id": "entrant-explore",
+      "patterns": [
+        "quorune/compiler/occurrence_object_results.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/rules/entry_explore.py",
+        "quorune/rules/node_capability_shapes.py",
+        "quorune/rules/occurrence_object_results.py",
+        "quorune/semantic_choices/library_and_hand.py",
+        "quorune/semantic_runtime/explore.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "tests/fixtures/entrant-explore-cards.json",
+        "tests/test_entrant_explore.py"
+      ],
+      "test_modules": [
+        "test_entrant_explore"
+      ]
+    },
+    {
+      "id": "river-kelpie",
+      "patterns": [
+        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "tests/fixtures/river-kelpie-cards.json",
+        "tests/test_river_kelpie.py"
+      ],
+      "test_modules": [
+        "test_river_kelpie"
+      ]
+    },
+    {
+      "id": "athreos-shroud-veiled",
+      "patterns": [
+        "quorune/compiler/enchanted_departure_return_templates.py",
+        "quorune/rules/enchanted_departure_events.py",
+        "quorune/rules/enchanted_departure_return.py",
+        "quorune/rules/reanimation_capability_shapes.py",
+        "rust/rules-runtime/src/death_or_exile.rs",
+        "tests/fixtures/athreos-shroud-veiled-cards.json",
+        "tests/test_athreos_shroud_veiled.py"
+      ],
+      "test_modules": [
+        "test_athreos_shroud_veiled"
+      ]
+    },
+    {
+      "id": "legendary-equipped-attack-tokens",
+      "patterns": [
+        "quorune/compiler/attack_event_results.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/rules/attacking_token_results.py",
+        "quorune/rules/event_damage_sources.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/equipped_attacker_power_damage.rs",
+        "tests/fixtures/legendary-equipped-attack-tokens-cards.json",
+        "tests/test_legendary_equipped_attack_tokens.py"
+      ],
+      "test_modules": [
+        "test_legendary_equipped_attack_tokens"
+      ]
+    },
+    {
+      "id": "threshold-named-optional-token",
+      "patterns": [
+        "quorune/rules/token_creation_capability_shapes.py",
+        "tests/fixtures/threshold-named-optional-token-cards.json",
+        "tests/test_threshold_named_optional_token.py"
+      ],
+      "test_modules": [
+        "test_threshold_named_optional_token"
+      ]
+    },
+    {
+      "id": "radagast-of-rhosgobel",
+      "patterns": [
+        "quorune/compiler/static_cast_rule_templates.py",
+        "quorune/rules/keyword_runtime_requirements.py",
+        "quorune/semantic_runtime/cast_costs.py",
+        "quorune/semantic_runtime/static_cast_rules.py",
+        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "tests/fixtures/radagast-of-rhosgobel-cards.json",
+        "tests/test_radagast_of_rhosgobel.py"
+      ],
+      "test_modules": [
+        "test_radagast_of_rhosgobel"
+      ]
+    },
+    {
+      "id": "declared-attack-recipient-damage",
+      "patterns": [
+        "quorune/compiler/attack_event_results.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/rules/declared_attacks_damage.py",
+        "quorune/rules/event_damage_sources.py",
+        "quorune/rules/stack_damage_sources.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "tests/fixtures/declared-attack-recipient-damage-cards.json",
+        "tests/test_declared_attack_recipient_damage.py"
+      ],
+      "test_modules": [
+        "test_declared_attack_recipient_damage"
+      ]
+    },
+    {
+      "id": "granted-match-protection",
+      "patterns": [
+        "quorune/card_programs/descriptor_requirements.py",
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/attached_granted_ability_nodes.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/continuous_effect_state.py",
+        "quorune/resolution_characteristic_model.py",
+        "quorune/rules/granted_match_protection.py",
+        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "tests/fixtures/granted-match-protection-cards.json",
+        "tests/test_granted_match_protection.py"
+      ],
+      "test_modules": [
+        "test_granted_match_protection"
+      ]
+    },
+    {
+      "id": "hoarding-ogre",
+      "patterns": [
+        "quorune/compiler/die_damage_table.py",
+        "quorune/rules/die_roll_token_count.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/hoarding-ogre-cards.json",
+        "tests/test_hoarding_ogre.py"
+      ],
+      "test_modules": [
+        "test_hoarding_ogre"
+      ]
+    },
+    {
+      "id": "capped-first-nonland-exile",
+      "patterns": [
+        "quorune/compiler/discover_templates.py",
+        "quorune/discover_casting.py",
+        "quorune/discover_model.py",
+        "quorune/rules/discover_capability_shapes.py",
+        "quorune/semantic_choices/discover.py",
+        "quorune/semantic_choices/discover_cast.py",
+        "tests/fixtures/capped-first-nonland-exile-cards.json",
+        "tests/test_capped_first_nonland_exile.py"
+      ],
+      "test_modules": [
+        "test_capped_first_nonland_exile"
+      ]
+    },
+    {
+      "id": "optional-death-exile-return",
+      "patterns": [
+        "quorune/compiler/event_card_return_templates.py",
+        "quorune/effect_runtime/linked_zone_movement.py",
+        "quorune/event_card_return.py",
+        "quorune/rules/fixed_effect_clause_shapes.py",
+        "quorune/rules/optional_death_exile_return.py",
+        "quorune/semantic_choices/optional_effect.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "tests/fixtures/optional-death-exile-return-cards.json",
+        "tests/test_optional_death_exile_return.py"
+      ],
+      "test_modules": [
+        "test_optional_death_exile_return"
+      ]
+    },
+    {
+      "id": "minds-desire",
+      "patterns": [
+        "quorune/compiler/impulse_access_templates.py",
+        "quorune/impulse_access.py",
+        "quorune/impulse_access_model.py",
+        "quorune/rules/impulse_access_capability_shapes.py",
+        "quorune/semantic_runtime/impulse_access_handlers.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/minds-desire-cards.json",
+        "tests/test_minds_desire.py"
+      ],
+      "test_modules": [
+        "test_minds_desire"
+      ]
+    },
+    {
+      "id": "airbend-draw-spell",
+      "patterns": [
+        "quorune/compiler/airbend_templates.py",
+        "quorune/compiler/independent_target_rows.py",
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/rules/airbend.py",
+        "tests/fixtures/airbend-draw-spell-cards.json",
+        "tests/test_airbend_draw_spell.py"
+      ],
+      "test_modules": [
+        "test_airbend_draw_spell"
+      ]
+    },
+    {
+      "id": "brave-the-elements",
+      "patterns": [
+        "quorune/compiler/source_protection_choices.py",
+        "quorune/effect_runtime/zones_and_attachments.py",
+        "quorune/rules/source_protection_choice_shapes.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/brave-the-elements-cards.json",
+        "tests/test_brave_the_elements.py"
+      ],
+      "test_modules": [
+        "test_brave_the_elements"
+      ]
+    },
+    {
+      "id": "equipped-creature-damage-redirection",
+      "patterns": [
+        "quorune/compiler/closed_static_nodes.py",
+        "quorune/semantic_runtime/damage_replacements.py",
+        "tests/fixtures/equipped-creature-damage-redirection-cards.json",
+        "tests/test_equipped_creature_damage_redirection.py"
+      ],
+      "test_modules": [
+        "test_equipped_creature_damage_redirection"
+      ]
+    },
+    {
+      "id": "aetherworks-private-cast",
+      "patterns": [
+        "quorune/compiler/activated_mana_nodes.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/compiler/tap_state_event_bindings.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/compiler/variable_library_selection_templates.py",
+        "quorune/rules/revealed_library_cast.py",
+        "quorune/rules/ripple.py",
+        "quorune/rules/ripple_casting.py",
+        "quorune/rules/ripple_resolution_model.py",
+        "quorune/semantic_choices/ripple.py",
+        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "tests/fixtures/aetherworks-private-cast-cards.json",
+        "tests/test_aetherworks_private_cast.py"
+      ],
+      "test_modules": [
+        "test_aetherworks_private_cast"
+      ]
+    },
+    {
+      "id": "amphin-mutineer",
+      "patterns": [
+        "quorune/card_programs/zone_result_runtime_requirements.py",
+        "quorune/compiler/targeted_exile_token_templates.py",
+        "quorune/rules/targeted_exile_token_results.py",
+        "quorune/semantic_choices/simultaneous_movement.py",
+        "rust/rules-runtime/src/python_fixed_target_set.rs",
+        "tests/fixtures/amphin-mutineer-cards.json",
+        "tests/test_amphin_mutineer.py"
+      ],
+      "test_modules": [
+        "test_amphin_mutineer"
+      ]
+    },
+    {
+      "id": "public-top-creature-or-graveyard",
+      "patterns": [
+        "quorune/compiler/fixed_library_selection_templates.py",
+        "quorune/rules/library_selection_capability_shapes.py",
+        "quorune/semantic_choices/fixed_library_selection.py",
+        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "tests/fixtures/public-top-creature-or-graveyard-cards.json",
+        "tests/test_public_top_creature_or_graveyard.py"
+      ],
+      "test_modules": [
+        "test_public_top_creature_or_graveyard"
+      ]
+    },
+    {
+      "id": "orcrist-goblin-cleaver",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/resolution_characteristic_model.py",
+        "quorune/semantic_choices/scalar.py",
+        "rust/rules-runtime/src/chosen_type_result_grammar.rs",
+        "tests/fixtures/orcrist-goblin-cleaver-cards.json",
+        "tests/test_orcrist_goblin_cleaver.py"
+      ],
+      "test_modules": [
+        "test_orcrist_goblin_cleaver"
+      ]
+    },
+    {
+      "id": "printed-x-stack-counter",
+      "patterns": [
+        "quorune/compiler/counter_templates.py",
+        "quorune/rules/stack_controller_payment_shapes.py",
+        "quorune/selection/targeting.py",
+        "quorune/stack_counter.py",
+        "rust/rules-runtime/src/mixed_stack_counter_target.rs",
+        "tests/fixtures/printed-x-stack-counter-cards.json",
+        "tests/test_printed_x_stack_counter.py"
+      ],
+      "test_modules": [
+        "test_printed_x_stack_counter"
+      ]
+    },
+    {
+      "id": "dragon-cast-mana-life",
+      "patterns": [
+        "quorune/fixed_mana_abilities.py",
+        "quorune/fixed_mana_spend_templates.py",
+        "quorune/mana_ability_runtime.py",
+        "quorune/mana_spend_rules.py",
+        "quorune/rules/casting/mana_spend_triggers.py",
+        "quorune/rules/mana_pool_payment.py",
+        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "tests/fixtures/dragon-cast-mana-life-cards.json",
+        "tests/test_dragon_cast_mana_life.py"
+      ],
+      "test_modules": [
+        "test_dragon_cast_mana_life"
+      ]
+    },
+    {
+      "id": "extinguisher-battleship",
+      "patterns": [
+        "quorune/compiler/damage_templates.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/extinguisher-battleship-cards.json",
+        "tests/test_extinguisher_battleship.py"
+      ],
+      "test_modules": [
+        "test_extinguisher_battleship"
+      ]
+    },
+    {
+      "id": "creature-and-forest-keyword-set",
+      "patterns": [
+        "quorune/compiler/continuous_templates.py",
+        "quorune/compiler/fixed_resolution_characteristic_queries.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/creature-and-forest-keyword-cards.json",
+        "tests/test_creature_and_forest_keyword_set.py"
+      ],
+      "test_modules": [
+        "test_creature_and_forest_keyword_set"
+      ]
+    },
+    {
+      "id": "deathtouch-combat-poison",
+      "patterns": [
+        "quorune/compiler/typed_observer_nodes.py",
+        "quorune/rules/event_player_result_shapes.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/deathtouch-combat-poison-cards.json",
+        "tests/test_deathtouch_combat_poison.py"
+      ],
+      "test_modules": [
+        "test_deathtouch_combat_poison"
+      ]
+    },
+    {
+      "id": "opponent-death-exile-counters",
+      "patterns": [
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/event_card_return.py",
+        "quorune/rules/opponent_death_exile_counters.py",
+        "quorune/rules/special_node_shapes.py",
+        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "tests/fixtures/opponent-death-exile-counter-cards.json",
+        "tests/test_opponent_death_exile_counters.py"
+      ],
+      "test_modules": [
+        "test_opponent_death_exile_counters"
+      ]
+    },
+    {
+      "id": "graveyard-scaled-mobilize",
+      "patterns": [
+        "quorune/compiler/keyword_event_effect_nodes.py",
+        "quorune/rules/attacking_token_results.py",
+        "quorune/rules/graveyard_mobilize.py",
+        "quorune/rules/keyword_runtime_requirements.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/token_attack_play.rs",
+        "tests/fixtures/graveyard-scaled-mobilize-cards.json",
+        "tests/test_graveyard_scaled_mobilize.py"
+      ],
+      "test_modules": [
+        "test_graveyard_scaled_mobilize"
+      ]
+    },
+    {
+      "id": "storm-of-saruman",
+      "patterns": [
+        "quorune/compiler/fixed_stack_spell_copy.py",
+        "quorune/rules/event_spell_copy.py",
+        "quorune/rules/stack_spell_copy_shapes.py",
+        "quorune/semantic_choices/stack_targets.py",
+        "quorune/stack_spell_copy_model.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/storm-of-saruman-cards.json",
+        "tests/test_storm_of_saruman.py"
+      ],
+      "test_modules": [
+        "test_storm_of_saruman"
+      ]
+    },
+    {
+      "id": "awakened-land-type",
+      "patterns": [
+        "quorune/compiler/fixed_characteristic_settings.py",
+        "quorune/preflight.py",
+        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "tests/fixtures/awakened-land-type-cards.json",
+        "tests/test_awakened_land_type.py"
+      ],
+      "test_modules": [
+        "test_awakened_land_type"
+      ]
+    },
+    {
+      "id": "infiltration-lens",
+      "patterns": [
+        "quorune/compiler/fixed_public_event_trigger_bindings.py",
+        "rust/rules-runtime/src/equipped_attacker_power_damage.rs",
+        "tests/fixtures/infiltration-lens-cards.json",
+        "tests/test_infiltration_lens.py"
+      ],
+      "test_modules": [
+        "test_infiltration_lens"
+      ]
+    },
+    {
+      "id": "rootcast-apprenticeship",
+      "patterns": [
+        "quorune/compiler/pawprint_mode_templates.py",
+        "quorune/pawprint_modes.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/rootcast-apprenticeship-cards.json",
+        "tests/test_rootcast_apprenticeship.py"
+      ],
+      "test_modules": [
+        "test_rootcast_apprenticeship"
+      ]
+    },
+    {
+      "id": "goblin-turn-entry-damage",
+      "patterns": [
+        "quorune/public_history_query_model.py",
+        "rust/rules-runtime/src/python_scalar_amount_model.rs",
+        "rust/rules-runtime/src/python_scalar_effect_amounts.rs",
+        "tests/fixtures/goblin-turn-entry-damage-cards.json",
+        "tests/test_goblin_turn_entry_damage.py"
+      ],
+      "test_modules": [
+        "test_goblin_turn_entry_damage"
+      ]
+    },
+    {
+      "id": "hexplate-wallbreaker",
+      "patterns": [
+        "quorune/compiler/attack_event_results.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/extra_combat_model.py",
+        "quorune/rules/event_subscriptions.py",
+        "quorune/semantic_runtime/extra_combat.py",
+        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "tests/fixtures/hexplate-wallbreaker-cards.json",
+        "tests/test_hexplate_wallbreaker.py"
+      ],
+      "test_modules": [
+        "test_hexplate_wallbreaker"
+      ]
+    },
+    {
+      "id": "chainsaw",
+      "patterns": [
+        "quorune/compiler/damage_templates.py",
+        "quorune/rules/damage_capability_shapes.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/chainsaw-cards.json",
+        "tests/test_chainsaw.py"
+      ],
+      "test_modules": [
+        "test_chainsaw"
+      ]
+    },
+    {
+      "id": "curse-of-verbosity",
+      "patterns": [
+        "quorune/compiler/attack_event_results.py",
+        "quorune/compiler/fixed_public_action_event_bindings.py",
+        "quorune/rules/attack_batches.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/controller_counter_attack_amount.rs",
+        "tests/fixtures/curse-of-verbosity-cards.json",
+        "tests/test_curse_of_verbosity.py"
+      ],
+      "test_modules": [
+        "test_curse_of_verbosity"
+      ]
+    },
+    {
+      "id": "self-or-equipped-combat-goad",
+      "patterns": [
+        "quorune/compiler/fixed_public_event_trigger_bindings.py",
+        "quorune/rules/capability_mechanic_gates.py",
+        "quorune/rules/combat_recipient_goad.py",
+        "quorune/rules/trigger_source_information.py",
+        "rust/rules-runtime/src/python_combat_recipient_goad.rs",
+        "tests/fixtures/self-or-equipped-combat-goad-cards.json",
+        "tests/test_self_or_equipped_combat_goad.py"
+      ],
+      "test_modules": [
+        "test_self_or_equipped_combat_goad"
+      ]
+    },
+    {
+      "id": "bloodroot-apothecary",
+      "patterns": [
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/rules/event_player_result_shapes.py",
+        "quorune/rules/special_node_shapes.py",
+        "rust/rules-runtime/src/python_event_player_choice_compiler.rs",
+        "tests/fixtures/bloodroot-apothecary-cards.json",
+        "tests/test_bloodroot_apothecary.py"
+      ],
+      "test_modules": [
+        "test_bloodroot_apothecary"
+      ]
+    },
+    {
+      "id": "and-they-shall-know-no-fear",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/resolution_characteristic_model.py",
+        "quorune/rules/fixed_resolution_characteristic_shapes.py",
+        "quorune/semantic_choices/scalar.py",
+        "rust/rules-runtime/src/chosen_type_result_grammar.rs",
+        "tests/fixtures/and-they-shall-know-no-fear-cards.json",
+        "tests/test_and_they_shall_know_no_fear.py"
+      ],
+      "test_modules": [
+        "test_and_they_shall_know_no_fear"
+      ]
+    },
+    {
+      "id": "spell-mastery-search-mana",
+      "patterns": [
+        "quorune/compiler/resolution_condition_templates.py",
+        "quorune/resolution_conditions.py",
+        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "tests/fixtures/spell-mastery-search-mana-cards.json",
+        "tests/test_spell_mastery_search_mana.py"
+      ],
+      "test_modules": [
+        "test_spell_mastery_search_mana"
+      ]
+    },
+    {
+      "id": "attached-combat-damage-double",
+      "patterns": [
+        "quorune/compiler/damage_templates.py",
+        "quorune/semantic_runtime/damage_replacements.py",
+        "rust/rules-runtime/src/python_source_qualified_damage_double.rs",
+        "tests/fixtures/sound-of-drums-cards.json",
+        "tests/test_attached_combat_damage_double.py"
+      ],
+      "test_modules": [
+        "test_attached_combat_damage_double"
+      ]
+    },
+    {
+      "id": "firespitter-whelp",
+      "patterns": [
+        "quorune/compiler/spell_cast_predicates.py",
+        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "tests/fixtures/firespitter-whelp-cards.json",
+        "tests/test_firespitter_whelp.py"
+      ],
+      "test_modules": [
+        "test_firespitter_whelp"
+      ]
+    },
+    {
+      "id": "equipped-class-keywords",
+      "patterns": [
+        "quorune/compiler/class_context_nodes.py",
+        "quorune/compiler/runtime_templates.py",
+        "rust/rules-runtime/src/python_treasure_cast_results.rs",
+        "tests/fixtures/equipped-class-keywords-cards.json",
+        "tests/test_equipped_class_keywords.py"
+      ],
+      "test_modules": [
+        "test_equipped_class_keywords"
+      ]
+    },
+    {
+      "id": "legions-landing",
+      "patterns": [
+        "quorune/compiler/fixed_public_action_event_bindings.py",
+        "rust/rules-runtime/src/python_source_attack_power_stats.rs",
+        "tests/fixtures/legions-landing-cards.json",
+        "tests/test_legions_landing.py"
+      ],
+      "test_modules": [
+        "test_legions_landing"
+      ]
+    },
+    {
+      "id": "departure-counter-mutagen",
+      "patterns": [
+        "quorune/compiler/counter_movement_templates.py",
+        "quorune/compiler/fixed_counter_trigger_nodes.py",
+        "quorune/rules/departure_counter_copy.py",
+        "quorune/rules/special_node_shapes.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "quorune/trigger_discovery.py",
+        "rust/rules-runtime/src/graveyard_departure_draw.rs",
+        "tests/fixtures/departure-counter-mutagen-cards.json",
+        "tests/test_departure_counter_mutagen.py"
+      ],
+      "test_modules": [
+        "test_departure_counter_mutagen"
+      ]
+    },
+    {
+      "id": "named-dinosaur-self-copy",
+      "patterns": [
+        "quorune/compiler/persistent_self_copy_trigger.py",
+        "quorune/effect_runtime/persistent_copy.py",
+        "quorune/effect_runtime/persistent_self_copy_trigger.py",
+        "quorune/rules/persistent_self_copy_trigger.py",
+        "rust/rules-runtime/src/first_main_named_copy.rs",
+        "tests/fixtures/named-dinosaur-self-copy-cards.json",
+        "tests/test_named_dinosaur_self_copy.py"
+      ],
+      "test_modules": [
+        "test_named_dinosaur_self_copy"
+      ]
+    },
+    {
+      "id": "deadly-tempest",
+      "patterns": [
+        "quorune/compiler/destruction_followup_templates.py",
+        "quorune/rules/destruction_result_model.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/rules-runtime/src/python_destruction_sets.rs",
+        "tests/fixtures/deadly-tempest-cards.json",
+        "tests/test_deadly_tempest.py"
+      ],
+      "test_modules": [
+        "test_deadly_tempest"
+      ]
+    },
+    {
+      "id": "might-of-the-meek",
+      "patterns": [
+        "quorune/compiler/public_replacement_rows.py",
+        "quorune/compiler/resolution_condition_templates.py",
+        "quorune/rules/ferocious_keyword_append.py",
+        "quorune/rules/resolution_condition_shapes.py",
+        "rust/rules-runtime/src/c8_turn_results.rs",
+        "tests/fixtures/might-of-the-meek-cards.json",
+        "tests/test_might_of_the_meek.py"
+      ],
+      "test_modules": [
+        "test_might_of_the_meek"
+      ]
+    },
+    {
+      "id": "matoya-archon-elder",
+      "patterns": [
+        "quorune/compiler/fixed_public_action_event_bindings.py",
+        "rust/rules-runtime/src/c9_reveal_partition.rs",
+        "tests/fixtures/matoya-archon-elder-cards.json",
+        "tests/test_matoya_archon_elder.py"
+      ],
+      "test_modules": [
+        "test_matoya_archon_elder"
+      ]
+    },
+    {
+      "id": "saga-budgeted-graveyard-return",
+      "patterns": [
+        "quorune/compiler/saga_chapter_nodes.py",
+        "quorune/rules/fixed_homogeneous_target_set_capability_shapes.py",
+        "quorune/rules/linked_exile_return_shapes.py",
+        "rust/rules-runtime/src/saga_lore_reward.rs",
+        "tests/fixtures/saga-budgeted-graveyard-return-cards.json",
+        "tests/test_saga_budgeted_graveyard_return.py"
+      ],
+      "test_modules": [
+        "test_saga_budgeted_graveyard_return"
+      ]
+    },
+    {
+      "id": "off-turn-opponent-cast-token",
+      "patterns": [
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/off_turn_opponent_cast_token.py",
+        "quorune/rules/event_subscriptions.py",
+        "quorune/rules/spell_cast_events.py",
+        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "tests/fixtures/off-turn-opponent-cast-token-cards.json",
+        "tests/test_off_turn_opponent_cast_token.py"
+      ],
+      "test_modules": [
+        "test_off_turn_opponent_cast_token"
+      ]
+    },
+    {
+      "id": "boomerang-basics",
+      "patterns": [
+        "quorune/card_programs/zone_result_runtime_requirements.py",
+        "quorune/compiler/effect_template_composition.py",
+        "quorune/rules/node_capability_shapes.py",
+        "quorune/rules/return_controlled_draw.py",
+        "quorune/semantic_choices/completed_choice.py",
+        "quorune/semantic_runtime/executor.py",
+        "quorune/semantic_runtime/intents.py",
+        "quorune/semantic_runtime/return_to_hand_handlers.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/boomerang-basics-cards.json",
+        "tests/test_boomerang_basics.py"
+      ],
+      "test_modules": [
+        "test_boomerang_basics"
+      ]
+    },
+    {
+      "id": "airbender-reversal",
+      "patterns": [
+        "quorune/compiler/airbend_templates.py",
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/rules/airbend.py",
+        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "tests/fixtures/airbender-reversal-cards.json",
+        "tests/test_airbender_reversal.py"
+      ],
+      "test_modules": [
+        "test_airbender_reversal"
+      ]
+    },
+    {
+      "id": "equipped-death-library-reveal",
+      "patterns": [
+        "quorune/compiler/typed_observer_nodes.py",
+        "quorune/reveal_until_library_selection_model.py",
+        "quorune/rules/equipped_death_reveal.py",
+        "quorune/rules/reveal_until_reflexive.py",
+        "quorune/semantic_choices/reveal_until_library_selection.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/committed_creature_death.rs",
+        "tests/fixtures/equipped-death-library-reveal-cards.json",
+        "tests/test_equipped_death_library_reveal.py"
+      ],
+      "test_modules": [
+        "test_equipped_death_library_reveal"
+      ]
+    },
+    {
+      "id": "eviscerators-insight",
+      "patterns": [
+        "quorune/compiler/additional_cost_payment_faces.py",
+        "rust/rules-runtime/src/cast_origin_conditions.rs",
+        "tests/fixtures/eviscerators-insight-cards.json",
+        "tests/test_eviscerators_insight.py"
+      ],
+      "test_modules": [
+        "test_eviscerators_insight"
+      ]
+    },
+    {
+      "id": "windswift-slice",
+      "patterns": [
+        "quorune/compiler/creature_power_damage_templates.py",
+        "quorune/effect_runtime/damage_life_and_turns.py",
+        "quorune/excess_damage.py",
+        "quorune/replacement_decisions.py",
+        "quorune/rules/creature_power_damage_capability_shapes.py",
+        "quorune/rules/damage_capability_shapes.py",
+        "rust/rules-runtime/src/c10_turn_history.rs",
+        "tests/fixtures/windswift-slice-cards.json",
+        "tests/test_windswift_slice.py"
+      ],
+      "test_modules": [
+        "test_windswift_slice"
+      ]
+    },
+    {
+      "id": "shadowheart-paid-power-draw",
+      "patterns": [
+        "quorune/compiler/activation_paid_sacrifice_results.py",
+        "rust/rules-runtime/src/python_paid_sacrifice_amounts.rs",
+        "tests/fixtures/shadowheart-paid-power-draw-cards.json",
+        "tests/test_shadowheart_paid_power_draw.py"
+      ],
+      "test_modules": [
+        "test_shadowheart_paid_power_draw"
+      ]
+    },
+    {
+      "id": "chocobo-knights",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/chocobo-knights-cards.json",
+        "tests/test_chocobo_knights.py"
+      ],
+      "test_modules": [
+        "test_chocobo_knights"
+      ]
+    },
+    {
+      "id": "surveil-graveyard-transform",
+      "patterns": [
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/rules/graveyard_threshold_transform.py",
+        "quorune/rules/special_node_shapes.py",
+        "quorune/rules/transform_capability_shapes.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/ordered_upkeep_power_results.rs",
+        "tests/fixtures/surveil-graveyard-transform-cards.json",
+        "tests/test_surveil_graveyard_transform.py"
+      ],
+      "test_modules": [
+        "test_surveil_graveyard_transform"
+      ]
+    },
+    {
+      "id": "unctus-grand-metatect",
+      "patterns": [
+        "quorune/card_programs/descriptor_requirements.py",
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/compiler/resolution_characteristic_program_closure.py",
+        "quorune/resolution_characteristic_model.py",
+        "quorune/rules/fixed_resolution_characteristic_shapes.py",
+        "quorune/rules/resolution_characteristic_shapes.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/unctus-grand-metatect-cards.json",
+        "tests/test_unctus_grand_metatect.py"
+      ],
+      "test_modules": [
+        "test_unctus_grand_metatect"
+      ]
+    },
+    {
+      "id": "bottle-cap-blast",
+      "patterns": [
+        "quorune/compiler/damage_templates.py",
+        "quorune/compiler/effect_template_composition.py",
+        "quorune/effect_runtime/damage_life_and_turns.py",
+        "quorune/excess_damage.py",
+        "quorune/replacement_decisions.py",
+        "quorune/rules/damage_capability_shapes.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/bottle-cap-blast-cards.json",
+        "tests/test_bottle_cap_blast.py"
+      ],
+      "test_modules": [
+        "test_bottle_cap_blast"
+      ]
+    },
+    {
+      "id": "entry-chosen-opponent-hand-surplus",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/typed_observer_nodes.py",
+        "quorune/rules/chosen_opponent_hand_surplus.py",
+        "quorune/semantic_choices/scalar.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/python_event_player_draw_templates.rs",
+        "tests/fixtures/entry-chosen-opponent-hand-surplus-cards.json",
+        "tests/test_entry_chosen_opponent_hand_surplus.py"
+      ],
+      "test_modules": [
+        "test_entry_chosen_opponent_hand_surplus"
+      ]
+    },
+    {
+      "id": "sorin-imperious-bloodlord",
+      "patterns": [
+        "quorune/compiler/loyalty_spell_results.py",
+        "quorune/rules/loyalty_spell_results.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/sorin-imperious-bloodlord-cards.json",
+        "tests/test_sorin_imperious_bloodlord.py"
+      ],
+      "test_modules": [
+        "test_sorin_imperious_bloodlord"
+      ]
+    },
+    {
+      "id": "molten-psyche",
+      "patterns": [
+        "quorune/compiler/effect_template_composition.py",
+        "quorune/compiler/hand_library_redraw_templates.py",
+        "quorune/compiler/public_replacement_rows.py",
+        "quorune/rules/fixed_dual_damage.py",
+        "quorune/rules/hand_library_redraw.py",
+        "quorune/rules/redraw_history_damage.py",
+        "quorune/semantic_runtime/values.py",
+        "rust/rules-runtime/src/c10_turn_history.rs",
+        "tests/fixtures/molten-psyche-cards.json",
+        "tests/test_molten_psyche.py"
+      ],
+      "test_modules": [
+        "test_molten_psyche"
+      ]
+    },
+    {
+      "id": "noncast-entry-illusion-copy",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/typed_observer_nodes.py",
+        "quorune/rules/entry_cast_information.py",
+        "quorune/rules/noncast_entry_illusion_copy.py",
+        "quorune/trigger_discovery.py",
+        "rust/rules-runtime/src/python_token_copy_compiler.rs",
+        "rust/rules-runtime/src/python_token_copy_references.rs",
+        "tests/fixtures/noncast-entry-illusion-copy-cards.json",
+        "tests/test_noncast_entry_illusion_copy.py"
+      ],
+      "test_modules": [
+        "test_noncast_entry_illusion_copy"
+      ]
+    },
+    {
+      "id": "curse-of-disturbance",
+      "patterns": [
+        "quorune/compiler/attack_event_results.py",
+        "quorune/rules/attack_batches.py",
+        "rust/rules-runtime/src/controller_counter_attack_amount.rs",
+        "tests/fixtures/curse-of-disturbance-cards.json",
+        "tests/test_curse_of_disturbance.py"
+      ],
+      "test_modules": [
+        "test_curse_of_disturbance"
+      ]
+    },
+    {
+      "id": "inquisitors-flail",
+      "patterns": [
+        "quorune/compiler/damage_templates.py",
+        "quorune/semantic_runtime/damage_replacements.py",
+        "rust/rules-runtime/src/python_source_qualified_damage_double.rs",
+        "tests/fixtures/inquisitors-flail-cards.json",
+        "tests/test_inquisitors_flail.py"
+      ],
+      "test_modules": [
+        "test_inquisitors_flail"
+      ]
+    },
+    {
+      "id": "enter-the-avatar-state",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/resolution_characteristic_model.py",
+        "quorune/rules/resolution_characteristic_shapes.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/enter-the-avatar-state-cards.json",
+        "tests/test_enter_the_avatar_state.py"
+      ],
+      "test_modules": [
+        "test_enter_the_avatar_state"
+      ]
+    },
+    {
+      "id": "second-cast-created-equipment-choice",
+      "patterns": [
+        "quorune/compiler/typed_observer_nodes.py",
+        "quorune/rules/attachment_actions.py",
+        "quorune/semantic_choices/created_token_counters.py",
+        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "tests/fixtures/second-cast-created-equipment-choice-cards.json",
+        "tests/test_second_cast_created_equipment_choice.py"
+      ],
+      "test_modules": [
+        "test_second_cast_created_equipment_choice"
+      ]
+    },
+    {
+      "id": "barbarian-class",
+      "patterns": [
+        "quorune/compiler/class_context_nodes.py",
+        "quorune/compiler/retained_die_roll.py",
+        "quorune/compiler/runtime_templates.py",
+        "quorune/rules/retained_die_roll.py",
+        "rust/rules-runtime/src/python_treasure_cast_results.rs",
+        "tests/fixtures/barbarian-class-cards.json",
+        "tests/test_barbarian_class.py"
+      ],
+      "test_modules": [
+        "test_barbarian_class"
+      ]
+    },
+    {
+      "id": "virtue-of-courage",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/noncombat_damage_impulse.py",
+        "quorune/rules/fixed_effect_clause_shapes.py",
+        "quorune/rules/impulse_access_capability_shapes.py",
+        "quorune/rules/noncombat_damage_impulse.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/python_noncombat_opponent_damage_draw.rs",
+        "tests/fixtures/virtue-of-courage-cards.json",
+        "tests/test_virtue_of_courage.py"
+      ],
+      "test_modules": [
+        "test_virtue_of_courage"
+      ]
+    },
+    {
+      "id": "tapped-historic-untap",
+      "patterns": [
+        "quorune/compiler/entry_keyword_nodes.py",
+        "quorune/compiler/generated_program_identity.py",
+        "quorune/compiler/typed_observer_nodes.py",
+        "rust/rules-runtime/src/python_entry_characteristic_plans.rs",
+        "tests/fixtures/tapped-historic-untap-cards.json",
+        "tests/test_tapped_historic_untap.py"
+      ],
+      "test_modules": [
+        "test_tapped_historic_untap"
+      ]
+    },
+    {
+      "id": "wild-ricochet",
+      "patterns": [
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/rules/stack_target_change_shapes.py",
+        "quorune/stack_target_change_model.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/wild-ricochet-cards.json",
+        "tests/test_wild_ricochet.py"
+      ],
+      "test_modules": [
+        "test_wild_ricochet"
+      ]
+    },
+    {
+      "id": "contaminant-grafter",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/compiler/one_or_more_combat_proliferate.py",
+        "quorune/rules/aggregated_arrival_counters.py",
+        "quorune/rules/one_or_more_combat_proliferate.py",
+        "rust/rules-runtime/src/python_noncombat_opponent_damage_draw.rs",
+        "tests/fixtures/contaminant-grafter-cards.json",
+        "tests/test_contaminant_grafter.py"
+      ],
+      "test_modules": [
+        "test_contaminant_grafter"
+      ]
+    },
+    {
+      "id": "other-controlled-rat-toxic",
+      "patterns": [
+        "quorune/compiler/continuous_templates.py",
+        "quorune/semantic_runtime/continuous_components.py",
+        "rust/rules-runtime/src/owned_subtype_turn_death.rs",
+        "tests/fixtures/other-controlled-rat-toxic-cards.json",
+        "tests/test_other_controlled_rat_toxic.py"
+      ],
+      "test_modules": [
+        "test_other_controlled_rat_toxic"
+      ]
+    },
+    {
+      "id": "mirelurk-queen",
+      "patterns": [
+        "quorune/compiler/committed_nonland_mill.py",
+        "quorune/rules/committed_nonland_mill.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/mirelurk-queen-cards.json",
+        "tests/test_mirelurk_queen.py"
+      ],
+      "test_modules": [
+        "test_mirelurk_queen"
+      ]
+    },
+    {
+      "id": "scavenged-brawler",
+      "patterns": [
+        "quorune/card_programs/cost_runtime_requirements.py",
+        "quorune/compiler/activation_paid_sacrifice_results.py",
+        "quorune/rules/graveyard_counter_batch.py",
+        "quorune/rules/node_capability_shapes.py",
+        "quorune/semantic_choices/intent_replacement.py",
+        "quorune/semantic_runtime/counter_placement_handlers.py",
+        "quorune/semantic_runtime/intents.py",
+        "rust/rules-runtime/src/python_c10_zack.rs",
+        "tests/fixtures/scavenged-brawler-cards.json",
+        "tests/test_scavenged_brawler.py"
+      ],
+      "test_modules": [
+        "test_scavenged_brawler"
+      ]
+    },
+    {
+      "id": "my-precious",
+      "patterns": [
+        "quorune/rules/attachment_actions.py",
+        "rust/rules-runtime/src/python_attachment_reassignment.rs",
+        "tests/fixtures/my-precious-cards.json",
+        "tests/test_my_precious.py"
+      ],
+      "test_modules": [
+        "test_my_precious"
+      ]
+    },
+    {
+      "id": "slime-counter-creature-settings",
+      "patterns": [
+        "quorune/compiler/fixed_characteristic_settings.py",
+        "quorune/compiler/typed_observer_nodes.py",
+        "quorune/rules/node_capability_shapes.py",
+        "quorune/semantic_runtime/fixed_characteristic_settings.py",
+        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "tests/fixtures/slime-counter-creature-settings-cards.json",
+        "tests/test_slime_counter_creature_settings.py"
+      ],
+      "test_modules": [
+        "test_slime_counter_creature_settings"
+      ]
+    },
+    {
+      "id": "in-the-darkness-bind-them",
+      "patterns": [
+        "quorune/compiler/saga_chapter_nodes.py",
+        "quorune/rules/per_player_target_sets.py",
+        "quorune/rules/targeted_control_set.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/in-the-darkness-bind-them-cards.json",
+        "tests/test_in_the_darkness_bind_them.py"
+      ],
+      "test_modules": [
+        "test_in_the_darkness_bind_them"
+      ]
+    },
+    {
+      "id": "subtlety",
+      "patterns": [
+        "quorune/compiler/kicked_entry_trigger_nodes.py",
+        "quorune/effect_runtime/mixed_owner_library.py",
+        "quorune/rules/mixed_owner_library_choice.py",
+        "rust/rules-runtime/src/c8_turn_results.rs",
+        "tests/fixtures/subtlety-cards.json",
+        "tests/test_subtlety.py"
+      ],
+      "test_modules": [
+        "test_subtlety"
+      ]
+    },
+    {
+      "id": "well-rested",
+      "patterns": [
+        "quorune/compiler/granted_trigger_providers.py",
+        "quorune/compiler/public_event_closure_variants.py",
+        "quorune/compiler/tap_state_event_bindings.py",
+        "quorune/rules/special_node_shapes.py",
+        "quorune/rules/tap_state_capability_shapes.py",
+        "quorune/rules/well_rested_untap.py",
+        "quorune/semantic_runtime/attached_continuous.py",
+        "rust/rules-runtime/src/python_first_tap_untap.rs",
+        "tests/fixtures/well-rested-cards.json",
+        "tests/test_well_rested.py"
+      ],
+      "test_modules": [
+        "test_well_rested"
+      ]
+    },
+    {
+      "id": "noxious-ghoul",
+      "patterns": [
+        "quorune/compiler/qualified_entry_effects.py",
+        "quorune/rules/qualified_entry_effects.py",
+        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "tests/fixtures/noxious-ghoul-cards.json",
+        "tests/test_noxious_ghoul.py"
+      ],
+      "test_modules": [
+        "test_noxious_ghoul"
+      ]
+    },
+    {
+      "id": "distinct-dragon-search",
+      "patterns": [
+        "quorune/compiler/library_search_templates.py",
+        "quorune/library_search_model.py",
+        "quorune/rules/library_search_capability_shapes.py",
+        "quorune/selection/different_name_search.py",
+        "quorune/selection/search_predicates.py",
+        "rust/rules-runtime/src/three_subtype_library.rs",
+        "tests/fixtures/distinct-dragon-search-cards.json",
+        "tests/test_distinct_dragon_search.py"
+      ],
+      "test_modules": [
+        "test_distinct_dragon_search"
+      ]
+    },
+    {
+      "id": "akki-battle-squad",
+      "patterns": [
+        "quorune/compiler/attack_event_results.py",
+        "quorune/extra_combat_model.py",
+        "quorune/rules/attack_batches.py",
+        "quorune/semantic_runtime/extra_combat.py",
+        "rust/rules-runtime/src/first_equipped_combat_phase.rs",
+        "tests/fixtures/akki-battle-squad-cards.json",
+        "tests/test_akki_battle_squad.py"
+      ],
+      "test_modules": [
+        "test_akki_battle_squad"
+      ]
+    },
+    {
+      "id": "composer-of-spring",
+      "patterns": [
+        "quorune/compiler/hand_entry_templates.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/composer-of-spring-cards.json",
+        "tests/test_composer_of_spring.py"
+      ],
+      "test_modules": [
+        "test_composer_of_spring"
+      ]
+    },
+    {
+      "id": "distinct-town-search",
+      "patterns": [
+        "quorune/compiler/library_search_templates.py",
+        "quorune/library_search_model.py",
+        "quorune/selection/different_name_search.py",
+        "rust/rules-runtime/src/three_subtype_library.rs",
+        "tests/fixtures/distinct-town-search-cards.json",
+        "tests/test_distinct_town_search.py"
+      ],
+      "test_modules": [
+        "test_distinct_town_search"
+      ]
+    },
+    {
+      "id": "opponent-library-search-sacrifice-life",
+      "patterns": [
+        "quorune/compiler/opponent_library_search_templates.py",
+        "quorune/rules/event_player_choice_shapes.py",
+        "quorune/rules/event_player_result_shapes.py",
+        "quorune/rules/opponent_library_search.py",
+        "rust/rules-runtime/src/library_search_permission.rs",
+        "tests/fixtures/opponent-library-search-sacrifice-cards.json",
+        "tests/test_opponent_library_search_sacrifice_life.py"
+      ],
+      "test_modules": [
+        "test_opponent_library_search_sacrifice_life"
+      ]
+    },
+    {
+      "id": "banefire",
+      "patterns": [
+        "quorune/compiler/declared_effect_amounts.py",
+        "quorune/compiler/public_replacement_rows.py",
+        "quorune/effect_runtime/damage_life_and_turns.py",
+        "quorune/rules/announced_x_damage_protection.py",
+        "quorune/rules/damage_capability_shapes.py",
+        "quorune/stack_counter.py",
+        "rust/rules-runtime/src/mixed_stack_counter_target.rs",
+        "tests/fixtures/banefire-cards.json",
+        "tests/test_banefire.py"
+      ],
+      "test_modules": [
+        "test_banefire"
+      ]
+    },
+    {
+      "id": "self-combat-damage-other-opponents",
+      "patterns": [
+        "quorune/compiler/fixed_public_event_trigger_bindings.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/rules/event_damage_sources.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/self-combat-damage-other-opponents-cards.json",
+        "tests/test_self_combat_damage_other_opponents.py"
+      ],
+      "test_modules": [
+        "test_self_combat_damage_other_opponents"
+      ]
+    },
+    {
+      "id": "grouped-library-creature-arrival-tokens",
+      "patterns": [
+        "quorune/rules/library_creature_arrival.py",
+        "tests/fixtures/grouped-library-creature-arrival-token-cards.json",
+        "tests/test_grouped_library_creature_arrival_tokens.py"
+      ],
+      "test_modules": [
+        "test_grouped_library_creature_arrival_tokens"
+      ]
+    },
+    {
+      "id": "unable-to-scream",
+      "patterns": [
+        "quorune/compiler/runtime_templates.py",
+        "quorune/rules/morph_actions.py",
+        "quorune/semantic_runtime/components.py",
+        "quorune/semantic_runtime/face_up_admission.py",
+        "quorune/zone_transitions.py",
+        "rust/rules-runtime/src/python_attachment_reassignment.rs",
+        "tests/fixtures/unable-to-scream-cards.json",
+        "tests/test_unable_to_scream.py"
+      ],
+      "test_modules": [
+        "test_unable_to_scream"
+      ]
+    },
+    {
+      "id": "bounded-death-graveyard-return",
+      "patterns": [
+        "quorune/compiler/reanimation_templates.py",
+        "quorune/compiler/source_self_effect_templates.py",
+        "rust/rules-runtime/src/python_graveyard_return_compiler.rs",
+        "tests/fixtures/bounded-death-graveyard-return-cards.json",
+        "tests/test_bounded_death_graveyard_return.py"
+      ],
+      "test_modules": [
+        "test_bounded_death_graveyard_return"
+      ]
+    },
+    {
+      "id": "coppercoat-vanguard",
+      "patterns": [
+        "quorune/compiler/continuous_templates.py",
+        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "tests/fixtures/coppercoat-vanguard-cards.json",
+        "tests/test_coppercoat_vanguard.py"
+      ],
+      "test_modules": [
+        "test_coppercoat_vanguard"
+      ]
+    },
+    {
+      "id": "distinct-demon-upkeep-win",
+      "patterns": [
+        "quorune/characteristic_fragments.py",
+        "quorune/compiler/upkeep_game_win_nodes.py",
+        "quorune/rules/upkeep_game_win.py",
+        "rust/rules-runtime/src/python_victory_scope.rs",
+        "tests/fixtures/distinct-demon-upkeep-win-cards.json",
+        "tests/test_distinct_demon_upkeep_win.py"
+      ],
+      "test_modules": [
+        "test_distinct_demon_upkeep_win"
+      ]
+    },
+    {
+      "id": "verity-circle",
+      "patterns": [
+        "quorune/compiler/fixed_counter_trigger_nodes.py",
+        "tests/fixtures/verity-circle-cards.json",
+        "tests/test_verity_circle.py"
+      ],
+      "test_modules": [
+        "test_verity_circle"
+      ]
+    },
+    {
+      "id": "source-death-power-rad",
+      "patterns": [
+        "quorune/compiler/source_death_counter_shuffle.py",
+        "quorune/rules/event_player_result_shapes.py",
+        "quorune/rules/source_death_power_rad.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/qualified_zone_event_bindings.rs",
+        "tests/fixtures/source-death-power-rad-cards.json",
+        "tests/test_source_death_power_rad.py"
+      ],
+      "test_modules": [
+        "test_source_death_power_rad"
+      ]
+    },
+    {
+      "id": "archmage-of-echoes",
+      "patterns": [
+        "quorune/compiler/commander_cast_copy_nodes.py",
+        "quorune/rules/event_spell_copy.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/archmage-of-echoes-cards.json",
+        "tests/test_archmage_of_echoes.py"
+      ],
+      "test_modules": [
+        "test_archmage_of_echoes"
+      ]
+    },
+    {
+      "id": "discard-batch-token-creation",
+      "patterns": [
+        "quorune/compiler/fixed_public_action_event_bindings.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/discard_effect_origin.py",
+        "quorune/event_counter_reference.py",
+        "quorune/rules/discarded_card_exile.py",
+        "quorune/rules/token_creation_capability_shapes.py",
+        "rust/rules-runtime/src/c8_turn_results.rs",
+        "tests/fixtures/discard-batch-token-creation-cards.json",
+        "tests/test_discard_batch_token_creation.py"
+      ],
+      "test_modules": [
+        "test_discard_batch_token_creation"
+      ]
+    },
+    {
+      "id": "snow-mana-search-life",
+      "patterns": [
+        "quorune/card_programs/zone_result_runtime_requirements.py",
+        "quorune/compiler/declared_effect_amounts.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/library_search_model.py",
+        "quorune/rules/capabilities.py",
+        "quorune/rules/casting/commit.py",
+        "quorune/rules/library_search_capability_shapes.py",
+        "quorune/rules/snow_mana_search_life.py",
+        "quorune/semantic_runtime/stack_instruction_preparation.py",
+        "rust/rules-runtime/src/cast_locked_quantity.rs",
+        "tests/fixtures/snow-mana-search-life-cards.json",
+        "tests/test_snow_mana_search_life.py"
+      ],
+      "test_modules": [
+        "test_snow_mana_search_life"
+      ]
+    },
+    {
+      "id": "screeching-scorchbeast",
+      "patterns": [
+        "quorune/compiler/trigger_limit_nodes.py",
+        "quorune/rules/committed_nonland_mill.py",
+        "quorune/rules/fixed_effect_clause_shapes.py",
+        "quorune/rules/trigger_limits.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/screeching-scorchbeast-cards.json",
+        "tests/test_screeching_scorchbeast.py"
+      ],
+      "test_modules": [
+        "test_screeching_scorchbeast"
+      ]
+    },
+    {
+      "id": "within-range",
+      "patterns": [
+        "quorune/compiler/per_player_query_life.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/per_player_query_life_model.py",
+        "quorune/per_player_query_life_spec.py",
+        "quorune/rules/per_player_query_life.py",
+        "quorune/semantic_runtime/per_player_query_life.py",
+        "rust/rules-runtime/src/python_source_attack_power_stats.rs",
+        "tests/fixtures/within-range-cards.json",
+        "tests/test_within_range.py"
+      ],
+      "test_modules": [
+        "test_within_range"
+      ]
+    },
+    {
+      "id": "grouped-combat-opponent-draw-discard",
+      "patterns": [
+        "quorune/compiler/controlled_subtype_damage_batch.py",
+        "quorune/compiler/trigger_event_vocabulary.py",
+        "quorune/rules/capabilities.py",
+        "quorune/rules/combat_opponent_count_draw_discard.py",
+        "quorune/rules/controlled_subtype_damage_batch.py",
+        "quorune/semantic_choices/optional_effect.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/grouped-combat-opponent-draw-discard-cards.json",
+        "tests/test_grouped_combat_opponent_draw_discard.py"
+      ],
+      "test_modules": [
+        "test_grouped_combat_opponent_draw_discard"
+      ]
+    },
+    {
+      "id": "bandits-talent",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/draw_step_drawing_settlement.py",
+        "quorune/rules/opponent_hand_threshold_draw.py",
+        "quorune/rules/special_node_shapes.py",
+        "quorune/semantic_runtime/values.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/bandits-talent-cards.json",
+        "tests/test_bandits_talent.py"
+      ],
+      "test_modules": [
+        "test_bandits_talent"
+      ]
+    },
+    {
+      "id": "scroll-of-fate",
+      "patterns": [
+        "quorune/compiler/manifest_templates.py",
+        "quorune/compiler/revealed_hand_land_entry.py",
+        "quorune/manifest.py",
+        "quorune/rules/manifest_shapes.py",
+        "quorune/semantic_choices/intent_replacement.py",
+        "quorune/semantic_choices/manifest.py",
+        "quorune/semantic_runtime/zone_move_intent.py",
+        "quorune/zone_object_state.py",
+        "rust/rules-runtime/src/python_entry_characteristic_plans.rs",
+        "tests/fixtures/scroll-of-fate-cards.json",
+        "tests/test_scroll_of_fate.py"
+      ],
+      "test_modules": [
+        "test_scroll_of_fate"
+      ]
+    },
+    {
+      "id": "titania-natures-force",
+      "patterns": [
+        "quorune/compiler/action_permission_templates.py",
+        "quorune/engine.py",
+        "quorune/rules/action_catalog.py",
+        "quorune/rules/zone_action_permissions.py",
+        "quorune/semantic_runtime/action_permissions.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/titania-natures-force-cards.json",
+        "tests/test_titania_natures_force.py"
+      ],
+      "test_modules": [
+        "test_titania_natures_force"
+      ]
+    },
+    {
+      "id": "vicious-rumors",
+      "patterns": [
+        "quorune/compiler/multisentence_effect_components.py",
+        "rust/rules-runtime/src/c8_turn_results.rs",
+        "tests/fixtures/vicious-rumors-cards.json",
+        "tests/test_vicious_rumors.py"
+      ],
+      "test_modules": [
+        "test_vicious_rumors"
+      ]
+    },
+    {
+      "id": "private-opponent-top-two-play",
+      "patterns": [
+        "quorune/compiler/declared_effect_amounts.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/private_opponent_library_cast_model.py",
+        "quorune/rules/capabilities.py",
+        "quorune/rules/casting/spell_mana_payments.py",
+        "quorune/rules/library_selection.py",
+        "quorune/rules/private_opponent_library_cast.py",
+        "quorune/rules/private_opponent_library_cast_shapes.py",
+        "quorune/semantic_choices/fixed_library_selection.py",
+        "quorune/zone_object_state.py",
+        "rust/rules-runtime/src/library_search_permission.rs",
+        "tests/fixtures/private-opponent-top-two-play-cards.json",
+        "tests/test_private_opponent_top_two_play.py"
+      ],
+      "test_modules": [
+        "test_private_opponent_top_two_play"
+      ]
+    },
+    {
+      "id": "lilianas-triumph",
+      "patterns": [
+        "quorune/compiler/resolution_condition_templates.py",
+        "rust/rules-runtime/src/c8_turn_results.rs",
+        "tests/fixtures/lilianas-triumph-cards.json",
+        "tests/test_lilianas_triumph.py"
+      ],
+      "test_modules": [
+        "test_lilianas_triumph"
+      ]
+    },
+    {
+      "id": "end-step-draw-then-damage",
+      "patterns": [
+        "quorune/compiler/scheduled_player_triggers.py",
+        "quorune/rules/end_step_draw_then_damage.py",
+        "quorune/rules/scheduled_player_shapes.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/end_step_counter_reward.rs",
+        "tests/fixtures/end-step-draw-then-damage-cards.json",
+        "tests/test_end_step_draw_then_damage.py"
+      ],
+      "test_modules": [
+        "test_end_step_draw_then_damage"
+      ]
+    },
+    {
+      "id": "resurrection-orb",
+      "patterns": [
+        "quorune/compiler/opposing_death_delayed_return_templates.py",
+        "quorune/compiler/trigger_runtime_coverage.py",
+        "quorune/rules/death_battlefield_return.py",
+        "quorune/rules/opposing_death_delayed_return.py",
+        "quorune/rules/reanimation_capability_shapes.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/resurrection-orb-cards.json",
+        "tests/test_resurrection_orb.py"
+      ],
+      "test_modules": [
+        "test_resurrection_orb"
+      ]
+    },
+    {
+      "id": "inspiring-refrain",
+      "patterns": [
+        "quorune/compiler/cast_spell_suspend_templates.py",
+        "quorune/compiler/effect_template_composition.py",
+        "quorune/effect_runtime/cast_spell_suspend.py",
+        "quorune/rules/capabilities.py",
+        "quorune/rules/cast_spell_suspend.py",
+        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "tests/fixtures/inspiring-refrain-cards.json",
+        "tests/test_inspiring_refrain.py"
+      ],
+      "test_modules": [
+        "test_inspiring_refrain"
+      ]
+    },
+    {
+      "id": "inspirit-flagship-vessel",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/rules/combat_artifact_counter_choice.py",
+        "quorune/semantic_runtime/stack_effect_binding.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/inspirit-flagship-vessel-cards.json",
+        "tests/test_inspirit_flagship_vessel.py"
+      ],
+      "test_modules": [
+        "test_inspirit_flagship_vessel"
+      ]
+    },
+    {
+      "id": "milled-land-return",
+      "patterns": [
+        "quorune/compiler/reanimation_templates.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/rules/milled_land_return.py",
+        "quorune/rules/reanimation_capability_shapes.py",
+        "quorune/target_predicates.py",
+        "rust/rules-runtime/src/python_scoped_committed_mill.rs",
+        "tests/fixtures/milled-land-return-cards.json",
+        "tests/test_milled_land_return.py"
+      ],
+      "test_modules": [
+        "test_milled_land_return"
+      ]
+    },
+    {
+      "id": "azure-beastbinder",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/effect_runtime/characteristic_version_dispatch.py",
+        "quorune/rules/attacking_target_ability_loss.py",
+        "quorune/rules/fixed_resolution_characteristic_shapes.py",
+        "rust/rules-runtime/src/python_entry_characteristic_plans.rs",
+        "tests/fixtures/azure-beastbinder-cards.json",
+        "tests/test_azure_beastbinder.py"
+      ],
+      "test_modules": [
+        "test_azure_beastbinder"
+      ]
+    },
+    {
+      "id": "target-creature-count-wipe",
+      "patterns": [
+        "quorune/compiler/creature_control_draw_wipe.py",
+        "quorune/rules/capabilities.py",
+        "quorune/rules/target_player_query_amounts.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/target-creature-count-wipe-cards.json",
+        "tests/test_target_creature_count_wipe.py"
+      ],
+      "test_modules": [
+        "test_target_creature_count_wipe"
+      ]
+    },
+    {
+      "id": "blue-suns-twilight",
+      "patterns": [
+        "quorune/compiler/declared_effect_amounts.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/rules/announced_x_control_copy.py",
+        "quorune/rules/resolution_condition_shapes.py",
+        "quorune/semantic_choices/resolution_condition.py",
+        "rust/rules-runtime/src/python_announced_mana_value_rules.rs",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/blue-suns-twilight-cards.json",
+        "tests/test_blue_suns_twilight.py"
+      ],
+      "test_modules": [
+        "test_blue_suns_twilight"
+      ]
+    },
+    {
+      "id": "destroy-manifest-dread-recipient",
+      "patterns": [
+        "quorune/compiler/target_recipient_results.py",
+        "quorune/rules/target_recipient_results.py",
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "tests/fixtures/destroy-manifest-dread-recipient-cards.json",
+        "tests/test_destroy_manifest_dread_recipient.py"
+      ],
+      "test_modules": [
+        "test_destroy_manifest_dread_recipient"
+      ]
+    },
+    {
+      "id": "ob-nixilis-reignited",
+      "patterns": [
+        "quorune/compiler/emblem_nodes.py",
+        "quorune/emblem_program_model.py",
+        "quorune/semantic_runtime/emblem_creation.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/ob-nixilis-reignited-cards.json",
+        "tests/test_ob_nixilis_reignited.py"
+      ],
+      "test_modules": [
+        "test_ob_nixilis_reignited"
+      ]
+    },
+    {
+      "id": "spectral-deluge",
+      "patterns": [
+        "quorune/compiler/public_zone_move_templates.py",
+        "quorune/rules/island_toughness_return.py",
+        "quorune/rules/public_zone_move_capability_shapes.py",
+        "quorune/semantic_runtime/values.py",
+        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "tests/fixtures/spectral-deluge-cards.json",
+        "tests/test_spectral_deluge.py"
+      ],
+      "test_modules": [
+        "test_spectral_deluge"
+      ]
+    },
+    {
+      "id": "lesser-mana-value-death-return",
+      "patterns": [
+        "quorune/card_programs/binding.py",
+        "quorune/compiler/death_toughness_return.py",
+        "quorune/rules/lesser_mana_value_death_return.py",
+        "quorune/target_predicates.py",
+        "quorune/trigger_discovery.py",
+        "rust/rules-runtime/src/death_toughness_return.rs",
+        "tests/fixtures/lesser-mana-value-death-return-cards.json",
+        "tests/test_lesser_mana_value_death_return.py"
+      ],
+      "test_modules": [
+        "test_lesser_mana_value_death_return"
+      ]
+    },
+    {
+      "id": "city-of-death",
+      "patterns": [
+        "quorune/compiler/direct_target.py",
+        "rust/rules-runtime/src/python_token_copy_compiler.rs",
+        "tests/fixtures/city-of-death-cards.json",
+        "tests/test_city_of_death.py"
+      ],
+      "test_modules": [
+        "test_city_of_death"
+      ]
+    },
+    {
+      "id": "bestow-graveyard-creature-count",
+      "patterns": [
+        "quorune/compiler/attached_granted_ability_nodes.py",
+        "quorune/compiler/generated_program_identity.py",
+        "quorune/compiler/query_characteristic_templates.py",
+        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "tests/fixtures/bestow-graveyard-creature-count-cards.json",
+        "tests/test_bestow_graveyard_creature_count.py"
+      ],
+      "test_modules": [
+        "test_bestow_graveyard_creature_count"
+      ]
+    },
+    {
+      "id": "knollspine-dragon",
+      "patterns": [
+        "quorune/compiler/whole_hand_discard_templates.py",
+        "quorune/damage_turn_history.py",
+        "quorune/rules/optional_whole_hand_redraw.py",
+        "quorune/rules/whole_hand_discard_shapes.py",
+        "quorune/semantic_choices/optional_whole_hand_redraw.py",
+        "quorune/semantic_runtime/values.py",
+        "rust/rules-runtime/src/c10_turn_history.rs",
+        "tests/fixtures/knollspine-dragon-cards.json",
+        "tests/test_knollspine_dragon.py"
+      ],
+      "test_modules": [
+        "test_knollspine_dragon"
+      ]
+    },
+    {
+      "id": "optional-redraw-damage",
+      "patterns": [
+        "quorune/card_programs/binding.py",
+        "quorune/compiler/resolution_effect_templates.py",
+        "quorune/compiler/whole_hand_discard_templates.py",
+        "quorune/rules/optional_whole_hand_redraw.py",
+        "quorune/rules/whole_hand_discard_shapes.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/optional-redraw-damage-cards.json",
+        "tests/test_optional_redraw_damage.py"
+      ],
+      "test_modules": [
+        "test_optional_redraw_damage"
+      ]
+    },
+    {
+      "id": "legendary-coattacker-draw",
+      "patterns": [
+        "quorune/compiler/qualified_attack_batches.py",
+        "quorune/rules/attack_batches.py",
+        "quorune/rules/source_attack_legendary_coattacker.py",
+        "rust/rules-runtime/src/python_source_attack_power_stats.rs",
+        "tests/fixtures/legendary-coattacker-draw-cards.json",
+        "tests/test_legendary_coattacker_draw.py"
+      ],
+      "test_modules": [
+        "test_legendary_coattacker_draw"
+      ]
+    },
+    {
+      "id": "grouped-tapped-merfolk",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "quorune/public_tap_state_sets.py",
+        "quorune/rules/grouped_tapped_merfolk.py",
+        "quorune/tap_state.py",
+        "rust/rules-runtime/src/python_stat_untap_templates.rs",
+        "tests/fixtures/grouped-tapped-merfolk-cards.json",
+        "tests/test_grouped_tapped_merfolk.py"
+      ],
+      "test_modules": [
+        "test_grouped_tapped_merfolk"
+      ]
+    },
+    {
+      "id": "same-turn-life-gain-loss",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/nonleaf_effect_closure.py",
+        "quorune/compiler/temporary_player_rule_templates.py",
+        "quorune/effect_runtime/delayed_trigger_results.py",
+        "quorune/model.py",
+        "quorune/player_result_events.py",
+        "quorune/rules/delayed_draw_capability_shapes.py",
+        "quorune/rules/same_turn_life_gain_loss.py",
+        "quorune/trigger_processing.py",
+        "rust/rules-runtime/src/same_turn_occurrence_draw.rs",
+        "tests/fixtures/same-turn-life-gain-loss-cards.json",
+        "tests/test_same_turn_life_gain_loss.py"
+      ],
+      "test_modules": [
+        "test_same_turn_life_gain_loss"
+      ]
+    },
+    {
+      "id": "shuffled-nonland-reveal",
+      "patterns": [
+        "quorune/compiler/discover_templates.py",
+        "quorune/discover_model.py",
+        "quorune/rules/discover_capability_shapes.py",
+        "quorune/semantic_choices/defaults.py",
+        "quorune/semantic_choices/discover.py",
+        "quorune/semantic_choices/shuffled_nonland_reveal.py",
+        "rust/rules-runtime/src/python_mana_value_exile.rs",
+        "tests/fixtures/shuffled-nonland-reveal-cards.json",
+        "tests/test_shuffled_nonland_reveal.py"
+      ],
+      "test_modules": [
+        "test_shuffled_nonland_reveal"
       ]
     }
   ],

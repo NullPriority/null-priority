@@ -280,6 +280,90 @@ pub(crate) struct GraveyardReturnChoiceCompiler;
 #[pymethods]
 impl GraveyardReturnChoiceCompiler {
     #[staticmethod]
+    fn is_bounded_other_creature_death_return_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Return another target creature card with mana value 3 or less ",
+            "from your graveyard to the battlefield."
+        ))
+    }
+
+    #[staticmethod]
+    fn is_optional_death_exile_owned_return_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(
+            "you may exile it. If you do, return target card from your graveyard to your hand.",
+        )
+    }
+
+    #[staticmethod]
+    fn opponent_death_exile_counter_subtype(text: &str) -> Option<&str> {
+        const PREFIX: &str = "Exile it and put a +1/+1 counter on each ";
+        const SUFFIX: &str = " you control.";
+        let end = text.len().checked_sub(SUFFIX.len())?;
+        let subtype = text.get(PREFIX.len()..end)?;
+        (text.get(..PREFIX.len())?.eq_ignore_ascii_case(PREFIX)
+            && text.get(end..)?.eq_ignore_ascii_case(SUFFIX)
+            && !subtype.is_empty()
+            && !subtype.contains('\n'))
+        .then_some(subtype)
+    }
+
+    #[staticmethod]
+    fn random_creature_branch_text(text: &str) -> bool {
+        let material = text
+            .replace('’', "'")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        material.eq_ignore_ascii_case(concat!(
+            "Choose a card at random in your graveyard. If it's a creature card, ",
+            "put it onto the battlefield. Otherwise, put it into your hand.",
+        ))
+    }
+
+    #[staticmethod]
+    fn selected_player_graveyards_exile_and_draw_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case("Exile any number of target players' graveyards. Draw a card.")
+            || text.eq_ignore_ascii_case(
+                "Exile any number of target players’ graveyards. Draw a card.",
+            )
+    }
+
+    #[staticmethod]
+    fn gift_owned_permanent_hand_return_text(text: &str) -> bool {
+        text == concat!(
+            "return target permanent card from your graveyard to your hand. ",
+            "if the gift was promised, instead return two target permanent cards from your graveyard to your hand."
+        )
+    }
+
+    #[staticmethod]
+    fn qualified_creature_subtype_pair(
+        py: Python<'_>,
+        text: &str,
+    ) -> PyResult<Option<Vec<String>>> {
+        let Some(matched) = full(
+            py,
+            r"(?P<left>[A-Za-z][A-Za-z'’-]*) or (?P<right>[A-Za-z][A-Za-z'’-]*) creature",
+            text,
+        )?
+        else {
+            return Ok(None);
+        };
+        let Some(left) = subtype(&matched.get_item("left")?)? else {
+            return Ok(None);
+        };
+        let Some(right) = subtype(&matched.get_item("right")?)? else {
+            return Ok(None);
+        };
+        let mut terms = vec![left.extract::<String>()?, right.extract::<String>()?];
+        if terms[0] == terms[1] {
+            return Ok(None);
+        }
+        terms.sort_unstable();
+        Ok(Some(terms))
+    }
+
+    #[staticmethod]
     fn combat_surveil_land_return_template<'py>(
         binding: &Value<'py>,
         body: &Value<'py>,

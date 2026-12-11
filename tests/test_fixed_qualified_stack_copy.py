@@ -1361,3 +1361,195 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
         with patch("quorune.compiler.fixed_stack_spell_copy.fixed_qualified_stack_copy_template",return_value=None):
             with self.assertRaises(AssertionError):
                 witness()
+
+
+class RunicArmasaurNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "runic-armasaur.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/runic-armasaur-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Opposing nonmana activation", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def activate(self, game, seat, source, *, mana=False, targets=()):
+        self.priority(game, seat)
+        ability, = (ability for ability in game.engine._activated_abilities(game.state.cards[source.object_id])
+                    if ability.mana_ability is mana)
+        action = f"activate:{source.ref}:{ability.ability_id}"
+        legal = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertTrue(any(row["id"] == action for row in legal))
+        result = game.act("pilot:" + seat, {"action_id": action, "pay": "auto", "targets": list(targets)})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_runic_armasaur_reads_opponents_committed_creature_and_land_activations_and_replays(self):
+        for land in (False, True):
+            with self.subTest(land=land):
+                game = self.session(60220301 + int(land))
+                observer = self.add(game.engine, "Runic Armasaur")
+                player = "C" if land else "B"
+                source = self.add(game.engine, "Evolving Wilds" if land else "Prodigal Pyromancer", seat=player)
+                source.acquired_control_turn_count = -1
+                mana = self.add(game.engine, "Llanowar Elves", seat=player)
+                mana.acquired_control_turn_count = -1
+                artifact = self.add(game.engine, "Mind Stone", seat=player)
+                own_creature = self.add(game.engine, "Prodigal Pyromancer", ref="own-nonmana-creature")
+                own_creature.acquired_control_turn_count = -1
+                top = self.add(game.engine, "Forest", zone="library", ref="runic-private-draw")
+                top.known_to = []
+                top.revealed_to = []
+                for card in (observer, source, mana, artifact, own_creature):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, active=player, actor=player, mana={"C": 1})
+                self.checkpoint(game)
+                self.activate(game, player, mana, mana=True)
+                self.assertEqual(0, self.trigger_count(game, observer))
+                self.activate(game, player, artifact)
+                self.assertEqual(0, self.trigger_count(game, observer))
+                self.resolve_top(game)
+                self.activate(game, "A", own_creature, targets=["D"])
+                self.assertEqual(0, self.trigger_count(game, observer))
+                self.resolve_top(game)
+                self.activate(game, player, source, targets=() if land else ["D"])
+                if land:
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                activating, triggered = game.state.stack
+                self.assertEqual(("activated_ability", player), (activating.kind, activating.controller))
+                self.assertEqual((observer.object_id, "A"), (triggered.source_object_id, triggered.controller))
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                self.assertEqual([activating.ref], [item.ref for item in game.state.stack if item.kind == "activated_ability"])
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:" + player, {"action_id": "choose", "choice": "apply"})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("hand", game.state.cards[top.object_id].zone)
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(top.ref, json.dumps(game.packet(viewer, full=True)))
+                self.assertEqual([activating.ref], [item.ref for item in game.state.stack])
+                self.replay(game, load=True)
+
+    def test_runic_armasaur_rejects_changed_activation_qualifications_and_absent_native_grammar(self):
+        from quorune.rules.nonmana_activation_copy import (
+            OPPOSING_NONMANA_DRAW_CAPABILITY, opposing_nonmana_draw_condition, opposing_nonmana_draw_effect,
+        )
+
+        record = self.db.lookup("Runic Armasaur", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(OPPOSING_NONMANA_DRAW_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(opposing_nonmana_draw_condition(), node.event_condition)
+        self.assertEqual((opposing_nonmana_draw_effect(),), tuple(node.effects))
+        for old, nearby in (("an opponent", "a player"), ("a creature or land", "a creature or artifact"),
+                            ("isn't a mana ability", "is a mana ability")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, nearby))
+            with self.subTest(nearby=nearby):
+                self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+        with patch("quorune.compiler.nonmana_activation_copy.native.native_opponent_creature_or_land_nonmana_draw",
+                   return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+
+class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
+    activate = RunicArmasaurNativeTests.activate
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "harsh-mentor.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([fixtures / name for name in (
+            "bound-effect-program-cards.json", "runic-armasaur-cards.json", "harsh-mentor-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Committed opposing activations", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_harsh_mentor_uses_pre_payment_source_types_and_the_committed_opponent(self):
+        # 602.2b, 603.2, 605.1a: observe the committed activation above its
+        # original ability, even when paying it sacrificed the battlefield source.
+        for index, (name, player, targets) in enumerate((
+            ("Mind Stone", "B", ()), ("Prodigal Pyromancer", "C", ("D",)), ("Evolving Wilds", "D", ()),
+        )):
+            with self.subTest(source=name):
+                game = self.session(60220320 + index)
+                mentor = self.add(game.engine, "Harsh Mentor", ref="mentor-observer")
+                source = self.add(game.engine, name, seat=player, ref=f"mentor-source-{index}")
+                mana = self.add(game.engine, "Llanowar Elves", seat=player, ref=f"mentor-mana-{index}")
+                own = self.add(game.engine, "Prodigal Pyromancer")
+                for card in (source, mana, own):
+                    card.acquired_control_turn_count = -1
+                self.assert_closed(game, mentor)
+                self.prepare(game, active=player, actor=player, mana={"C": 1})
+                self.checkpoint(game)
+                self.activate(game, player, mana, mana=True)
+                self.assertEqual(0, self.trigger_count(game, mentor))
+                self.activate(game, "A", own, targets=["B"])
+                self.assertEqual(0, self.trigger_count(game, mentor))
+                self.resolve_top(game)
+                life = {seat: row.life for seat, row in game.state.players.items()}
+                self.activate(game, player, source, targets=targets)
+                if name != "Prodigal Pyromancer":
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                activating, triggered = game.state.stack
+                self.assertEqual(("activated_ability", player), (activating.kind, activating.controller))
+                self.assertEqual((mentor.object_id, "A", []), (triggered.source_object_id, triggered.controller, triggered.targets))
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual([activating.ref], [item.ref for item in game.state.stack])
+                self.assertEqual({seat: amount - (2 if seat == player else 0) for seat, amount in life.items()},
+                                 {seat: row.life for seat, row in game.state.players.items()})
+                self.replay(game, load=True)
+
+    def test_harsh_mentor_kills_compiler_damage_amount_mutation(self):
+        from quorune.rules.nonmana_activation_copy import OPPOSING_NONMANA_DAMAGE_CAPABILITY
+
+        record = self.db.lookup("Harsh Mentor", fuzzy=False)
+        opts = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        result = {"op": "damage", "source": "$source", "target": "$context.player", "amount": 2}
+
+        def witness():
+            oracle = compile_oracle_card(record, **opts)
+            self.assertEqual("exact", oracle.status, oracle.material_residuals)
+            node, = oracle.faces[0].nodes
+            self.assertIn(OPPOSING_NONMANA_DAMAGE_CAPABILITY, node.capability_dependencies)
+            self.assertEqual((result,), tuple(node.effects))
+
+        witness()
+        # A well-formed damage result must still deal exactly the printed two.
+        with patch("quorune.compiler.nonmana_activation_copy.opposing_nonmana_damage_effect",
+                   return_value={**result, "amount": 3}), self.assertRaises(AssertionError):
+            witness()
+
+    def test_harsh_mentor_rejects_changed_source_scope_and_native_grammar_withdrawal(self):
+        from quorune.rules.nonmana_activation_copy import OPPOSING_NONMANA_DAMAGE_CAPABILITY
+
+        record = self.db.lookup("Harsh Mentor", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(OPPOSING_NONMANA_DAMAGE_CAPABILITY, node.capability_dependencies)
+        for old, new in (("on the battlefield", "in a graveyard"), ("an opponent", "a player"),
+                         ("damage to that player", "damage to each opponent")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+        with patch("quorune.compiler.nonmana_activation_copy.native.native_opponent_battlefield_nonmana_activation_damage",
+                   return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)

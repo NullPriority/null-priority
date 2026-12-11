@@ -354,7 +354,67 @@ def bind_damaged_player_artifact_treasures(host, item, effect):
     return treasure_token_effect(count)
 
 
+SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY = "counter.producer.opponent_noncreature_token_sacrifice_poison"
+SACRIFICED_NONCREATURE_TOKEN_POISON_CONDITION = {"all": [
+    {"field": "previous_controller", "op": "ne", "value": "$source.controller"},
+    {"field": "token", "op": "truthy", "value": True},
+    {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
+]}
+_SACRIFICE_POISON_TARGET = "$context.previous_controller"
+
+
+def sacrificed_noncreature_token_poison_effect():
+    return {"op": "place_player_counters", "subjects": "target", "target": _SACRIFICE_POISON_TARGET,
+            "counter": "poison", "amount": 2, "source": "$source"}
+
+
+def uses_sacrificed_noncreature_token_poison(effect):
+    return (effect.get("op") == "place_player_counters" and effect.get("counter") == "poison"
+            and effect.get("target") == _SACRIFICE_POISON_TARGET)
+
+
+def sacrificed_noncreature_token_poison_capabilities(effects, target_schema):
+    if (len(effects) != 1 or target_schema is not None or type(effects[0].get("amount")) is not int
+            or FrozenMap(effects[0]) != FrozenMap(sacrificed_noncreature_token_poison_effect())):
+        return ()
+    return (SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY, "counter.producer.fixed_player_effect",
+            "counter.producer.fixed_event_trigger", "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+
+
+def _sacrificed_noncreature_token_poison_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    required = sacrificed_noncreature_token_poison_capabilities(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("permanent.sacrificed", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(SACRIFICED_NONCREATURE_TOKEN_POISON_CONDITION)
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)):
+        raise ValueError("Sacrifice poison requires the original opposing noncreature-token sacrifice")
+    return required
+
+
+def _bind_sacrificed_noncreature_token_poison(state, item, effect):
+    context = item.context
+    recipient = context.get("previous_controller")
+    player = state.players.get(recipient) if type(recipient) is str else None
+    copied_from = context.get("copied_from_stack")
+    if (player is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or context.get("event") != "permanent.sacrificed" or context.get("currently_resolving") is not True
+            or (item.kind == "triggered_ability" and recipient == item.controller)
+            or (item.kind == "triggered_ability_copy" and (
+                type(copied_from) is not str or not copied_from or copied_from == item.ref))
+            or item.targets or context.get("token") is not True
+            or "creature" in context.get("types", ())
+            or type(context.get("card_object_identity")) is not str or not context["card_object_identity"]
+            or not sacrificed_noncreature_token_poison_capabilities((effect,), None)):
+        raise ValueError("Sacrifice poison lost its original sacrificial player and noncreature token")
+    return effect if player.in_game else None
+
+
 def bind_event_player_count_effect(state, item, effect):
+    if uses_sacrificed_noncreature_token_poison(effect):
+        return _bind_sacrificed_noncreature_token_poison(state, item, effect)
     from .artifact_mana_tap_control import bind_artifact_mana_tap_control, uses_artifact_mana_tap_control
 
     if uses_artifact_mana_tap_control(effect):
@@ -564,6 +624,10 @@ def _equipped_combat_hand_count_capabilities(effects, target_schema, mechanics):
 
 
 def fixed_event_player_damage_node_capabilities(*,effects,target_schema,mechanic_ids):
+    from .creature_power_damage_capability_shapes import opponent_cast_power_damage_node_capabilities
+
+    if required := opponent_cast_power_damage_node_capabilities(effects, target_schema, mechanic_ids):
+        return required
     if any(uses_equipped_combat_hand_count(effect) for effect in effects):
         return _equipped_combat_hand_count_capabilities(effects, target_schema, mechanic_ids)
     if not {EVENT_PLAYER_RESULT_MECHANIC,EVENT_PLAYER_DAMAGE_MECHANIC}<=set(mechanic_ids) or target_schema is not None or len(effects)!=1:return ()
@@ -668,6 +732,16 @@ def _equipped_combat_hand_count_runtime_dependencies(program):
 
 
 def event_player_damage_runtime_dependencies(program):
+    from .source_death_power_rad import runtime_dependencies as source_death_power_rad_dependencies
+
+    if required := source_death_power_rad_dependencies(program):
+        return required
+    if (SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY in program.capability_dependencies
+            or any(uses_sacrificed_noncreature_token_poison(effect)
+                   for effect in nested_effects((program.effects, program.handlers)))):
+        return _sacrificed_noncreature_token_poison_dependencies(program)
+    if required := deathtouch_combat_poison_program_dependencies(program):
+        return required
     from .artifact_mana_tap_control import artifact_mana_tap_control_program_dependencies
     from ..land_entry_condition_model import OTHER_LAND_ARRIVAL_COVERAGE, uses_other_land_arrival_condition
     from ..triggered_mana_model import (
@@ -678,7 +752,26 @@ def event_player_damage_runtime_dependencies(program):
         SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY,
         SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE,
     )
+    from ..creature_power_damage_model import CREATURE_POWER_DAMAGE_OPERATION
+    from .creature_power_damage_capability_shapes import (
+        opponent_cast_power_damage_node_capabilities,
+        opponent_noncreature_cast_condition,
+    )
 
+    if any(
+        effect.get("op") == CREATURE_POWER_DAMAGE_OPERATION and (
+            effect.get("target") == "$context.player" or EVENT_PLAYER_DAMAGE_MECHANIC in program.coverage
+        )
+        for effect in nested_effects((program.effects, program.handlers))
+    ):
+        required = opponent_cast_power_damage_node_capabilities(
+            program.effects, program.target_schema, program.coverage,
+        )
+        if (not required or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+                or FrozenMap(program.event_condition or {}) != FrozenMap(opponent_noncreature_cast_condition())
+                or program.cost_schema is not None or program.handlers):
+            raise ValueError("Caster power damage needs the original opponent noncreature cast and source")
+        return required
     if artifact_control := artifact_mana_tap_control_program_dependencies(program):
         return artifact_control
     if (program.provenance.get("template_id") == SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE
@@ -881,7 +974,12 @@ def _source_combat_player_scope(condition):
 
 def _occurrence_player_reference_is_closed(event,condition,coverage,player):
     from .event_subscriptions import LAND_PLAY_EVENT
-    if player=='$context.player':return event in {LAND_PLAY_EVENT,'spell.cast','card.drawn','player.scried','player.surveilled'}
+    if player == "$context.player":
+        from .opponent_library_search import LIBRARY_SEARCHED_EVENT, OPPONENT_OWN_LIBRARY_SEARCH_CONDITION
+
+        if event == LIBRARY_SEARCHED_EVENT:
+            return condition == OPPONENT_OWN_LIBRARY_SEARCH_CONDITION
+        return event in {LAND_PLAY_EVENT, "spell.cast", "card.drawn", "player.scried", "player.surveilled"}
     if player=='$context.previous_controller':return event in OCCURRENCE_CONTROLLER_GRAVEYARD_EVENTS | {
         'card.discarded', 'creature.dies.self', 'permanent.sacrificed',
     }
@@ -904,6 +1002,68 @@ def combat_damage_energy_effect():
         "amount": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict(),
         "source": "$source",
     }
+
+
+DEATHTOUCH_COMBAT_POISON_FIELD = "controlled_deathtouch_combat_poison_version"
+DEATHTOUCH_COMBAT_POISON_CAPABILITY = "counter.producer.controlled_deathtouch_combat_poison"
+DEATHTOUCH_COMBAT_POISON_TEMPLATE = "controlled-deathtouch-combat-poison-v1"
+DEATHTOUCH_COMBAT_POISON_DEPENDENCIES = (
+    DEATHTOUCH_COMBAT_POISON_CAPABILITY, "counter.producer.fixed_player_effect",
+    "trigger.event.normalized_damage", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def deathtouch_combat_poison_condition():
+    return {"all": [
+        {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+        {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+        {"field": "source_keywords", "op": "contains_any", "value": ["deathtouch"]},
+        {"field": "source_zone", "op": "eq", "value": "battlefield"},
+        {"field": "combat", "op": "eq", "value": True},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+    ]}
+
+
+def deathtouch_combat_poison_effect():
+    return {"op": "place_player_counters", "subjects": "target", "counter": "poison", "amount": 2,
+            "target": "$context.target", "source": "$source", DEATHTOUCH_COMBAT_POISON_FIELD: 1}
+
+
+def deathtouch_combat_poison_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import contains_nested_key
+
+    if (DEATHTOUCH_COMBAT_POISON_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, program.handlers), DEATHTOUCH_COMBAT_POISON_FIELD)):
+        return ()
+    if ((program.event, program.active_zone) != ("damage.dealt", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(deathtouch_combat_poison_condition())
+            or tuple(FrozenMap(effect) for effect in program.effects) != (FrozenMap(deathtouch_combat_poison_effect()),)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Deathtouch poison requires one original positive combat damage to a player")
+    return DEATHTOUCH_COMBAT_POISON_DEPENDENCIES
+
+
+def bind_deathtouch_combat_poison(host, item, effect):
+    context = item.context
+    player = host.state.players.get(context.get("target"))
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(deathtouch_combat_poison_program_dependencies(program)) <= set(program.capability_dependencies)
+            or FrozenMap(effect) != FrozenMap(deathtouch_combat_poison_effect())
+            or context.get("currently_resolving") is not True or context.get("event") != "damage.dealt"
+            or context.get("target_kind") != "player" or context.get("combat") is not True or player is None
+            or context.get("source_zone") != "battlefield" or "creature" not in context.get("source_types", ())
+            or "deathtouch" not in context.get("source_keywords", ())
+            or type(context.get("amount")) is not int or context["amount"] <= 0
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or (item.kind == "triggered_ability" and context.get("source_controller") != item.controller)):
+        raise ValueError("Deathtouch poison lost its original committed dealer or player")
+    if not player.in_game:
+        return None
+    return {**{key: value for key, value in effect.items() if key != DEATHTOUCH_COMBAT_POISON_FIELD},
+            "target": context["target"], "source": host._stack_source_ref(item)}
 
 
 COMBAT_DAMAGE_POISON_CAPABILITY = "counter.producer.combat_damage_recipient_poison"

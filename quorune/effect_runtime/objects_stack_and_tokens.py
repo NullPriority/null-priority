@@ -295,7 +295,7 @@ def _apply_source_characteristics_until_end_of_turn(
     return card.ref
 
 
-def _apply_created_token_haste(host, effect, *, actor, reason):
+def _create_tokens_with_combat_effects(host, effect, *, actor, reason):
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD, created_token_keyword_grant
     from ..rules.token_creation_capability_shapes import created_token_haste_closure
     from ..token_creation import grant_haste_to_created_tokens
@@ -323,9 +323,10 @@ def _apply_created_token_haste(host, effect, *, actor, reason):
         )
         if created:
             targets = tuple(host._resolve_object(actor, ref, zones={"battlefield"}) for ref in created)
-            grant_haste_to_created_tokens(
-                host, source, targets, keywords=created_token_keyword_grant(public[CREATED_TOKEN_HASTE_FIELD]),
-            )
+            if CREATED_TOKEN_HASTE_FIELD in public:
+                grant_haste_to_created_tokens(
+                    host, source, targets, keywords=created_token_keyword_grant(public[CREATED_TOKEN_HASTE_FIELD]),
+                )
             if current_combat:
                 commit_created_token_combat_attacks(host, targets)
         return created
@@ -349,6 +350,7 @@ def _apply_create_token(
     if TOKEN_SWEEP_FIELD in effect:
         raise GameRuleError("A cast-X token sweep requires its trusted resolving spell")
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
     from ..reflexive_trigger_model import TOKEN_CREATION_REFLEXIVE_FIELD
     from ..rules.destroyed_creature_copy import COMMITTED_DEATH_COPY_FIELD, apply_committed_death_copy
 
@@ -360,8 +362,8 @@ def _apply_create_token(
         effect = owner_departure_token_payload(host, effect, actor=actor)
         if effect is None:
             return ()
-    if CREATED_TOKEN_HASTE_FIELD in effect and "token_cleanup" not in effect:
-        return _apply_created_token_haste(host, effect, actor=actor, reason=reason)
+    if (CREATED_TOKEN_HASTE_FIELD in effect or CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect) and "token_cleanup" not in effect:
+        return _create_tokens_with_combat_effects(host, effect, actor=actor, reason=reason)
     controller = str(effect.get("controller") or actor)
     reflexive = None
     if TOKEN_CREATION_REFLEXIVE_FIELD in effect:

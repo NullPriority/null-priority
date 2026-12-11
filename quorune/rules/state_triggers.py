@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from ..state_trigger_model import (PublicStateTriggerSpec,STATE_TRIGGER_EVENT,STATE_TRIGGER_FIELD,
-    STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY,SOURCE_COUNTER_EXILE_CAPABILITY,SOURCE_COUNTER_EXILE_VERSION)
+    STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY,SOURCE_COUNTER_EXILE_CAPABILITY,SOURCE_COUNTER_EXILE_VERSION,
+    SOURCE_CHARGE_WIN_CAPABILITY,SOURCE_CHARGE_WIN_VERSION)
 from ..source_maintenance import SourceMaintenanceSpec
 
 
@@ -12,7 +13,15 @@ def source_counter_state_exile_effect():
     return {"op": "exile_permanent", "card": "$source.zone_object"}
 
 
+def source_charge_state_win_effect():
+    return {"op": "win_game", "player": "$controller"}
+
+
 def state_trigger_capabilities(spec):
+    if spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
+        from .upkeep_game_win import PLAYER_WIN_CAPABILITY
+
+        return tuple(sorted({*spec.capabilities, SOURCE_CHARGE_WIN_CAPABILITY, PLAYER_WIN_CAPABILITY}))
     result = ({SOURCE_COUNTER_EXILE_CAPABILITY, "permanent.exile.effect"}
               if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION else set(SourceMaintenanceSpec().capabilities))
     return tuple(sorted({*spec.capabilities, *result}))
@@ -24,8 +33,13 @@ def state_trigger_runtime_dependencies(program):
         if marked:raise ValueError('State subscription requires its state event')
         return ()
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
-    expected = (source_counter_state_exile_effect() if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION
-                else SourceMaintenanceSpec().effect())
+    if spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
+        expected = source_charge_state_win_effect()
+        if program.handlers or program.cost_schema is not None or program.trigger_limit is not None:
+            raise ValueError("Source counter win requires an ordinary unconditional resolving trigger")
+    else:
+        expected = (source_counter_state_exile_effect() if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION
+                    else SourceMaintenanceSpec().effect())
     if program.active_zone != 'battlefield' or program.target_schema is not None or tuple(program.effects) != (expected,):
         raise ValueError('State trigger requires its exact original battlefield result')
     return state_trigger_capabilities(spec)

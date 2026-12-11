@@ -28,13 +28,77 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
+    def test_anzrag_is_required_to_be_blocked_in_the_extra_combat_it_creates(self):
+        game = self.session(906070)
+        anzrag = self.add(game.engine, "Anzrag, the Quake-Mole")
+        anzrag.acquired_control_turn_count = -1
+        friend = self.add(game.engine, "Grizzly Bears", ref="anzrag-other-untapped")
+        friend.tapped = True
+        blocker_b = self.add(game.engine, "Grizzly Bears", seat="B", ref="anzrag-first-blocker")
+        blocker_c = self.add(game.engine, "Grizzly Bears", seat="C", ref="anzrag-extra-blocker")
+        self.assert_closed(game, anzrag)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 3, "R": 2, "G": 2})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row["id"].startswith(f"activate:{anzrag.ref}:"))
+        activated = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(activated.ok, activated.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+
+        def require_real_block(seat, blocker):
+            self.until(game, lambda g: g.state.pending_decision is not None and g.state.pending_decision.kind == "combat.blockers")
+            before = authoritative_state_hash(game.state)
+            omitted = game.act("pilot:" + seat, {"action_id": "block", "blocks": {}})
+            self.assertFalse(omitted.ok, omitted.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            accepted = game.act("pilot:" + seat, {"action_id": "block", "blocks": {blocker.ref: anzrag.ref}})
+            self.assertTrue(accepted.ok, accepted.summary)
+            self.assertEqual(1, self.trigger_count(game, anzrag))
+
+        self.attack(game, [(anzrag, "B")])
+        require_real_block("B", blocker_b)
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.extra_combat_phases)
+        self.assertFalse(game.state.cards[anzrag.object_id].tapped)
+        self.assertFalse(game.state.cards[friend.object_id].tapped)
+        self.until(game, lambda g: g.state.pending_decision is not None and g.state.pending_decision.kind == "combat.attackers")
+        self.attack(game, [(anzrag, "C")])
+        game = self.replay(game, load=True)
+        require_real_block("C", blocker_c)
+        self.replay(game, load=True)
+
+    def test_anzrag_compiles_distinct_source_block_and_paid_turn_requirement(self):
+        from unittest.mock import patch
+        from quorune.compiler import source_blocked_combat
+        from quorune.rules.source_blocked_combat import (
+            MUST_BLOCK_SOURCE_CAPABILITY, blocked_extra_combat_effect, must_block_source_effect,
+        )
+
+        record = self.db.lookup("Anzrag, the Quake-Mole", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        triggered, activated = ir.faces[0].nodes
+        self.assertEqual("creature.becomes_blocked", triggered.event)
+        self.assertEqual((blocked_extra_combat_effect(),), tuple(triggered.effects))
+        self.assertEqual((must_block_source_effect(),), tuple(activated.effects))
+        self.assertIn(MUST_BLOCK_SOURCE_CAPABILITY, activated.capability_dependencies)
+        altered = replace(record, oracle_text=record.oracle_text.replace("{3}{R}{R}{G}{G}", "{4}{R}{R}{G}{G}"))
+        self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
+        with patch.object(source_blocked_combat, "native") as grammar:
+            grammar.source_blocked_extra_combat_subject.return_value = None
+            grammar.must_be_blocked_each_combat_subject.return_value = None
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "guarded-exert-combat.sqlite3"
         build_fixture_database([FIXTURES / name for name in (
             "guarded-exert-combat-cards.json", "exert-cards.json", "empty-permanent-cards.json",
-            "activation-result-views-cards.json", "bound-effect-program-cards.json",
+            "activation-result-views-cards.json", "bound-effect-program-cards.json", "anzrag-extra-combat-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()

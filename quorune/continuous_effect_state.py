@@ -413,6 +413,7 @@ def apply_fixed_resolution_characteristics(
     from .target_land_type_model import FixedTargetLandTypeSpec
     from .errors import GameRuleError
     from .rules.granted_land_animation import GrantedLandAnimation, validate_animation_grant
+    from .rules.granted_match_protection import GrantedMatchProtection, validate_granted_match_protection
 
     instruction = {key: value for key, value in effect.items()
                    if key not in {'_runtime_source', RUNTIME_SOURCE_CONTINUITY_FIELD}}
@@ -461,10 +462,12 @@ def apply_fixed_resolution_characteristics(
         source = resolution_effect_source(host, effect, fallback_card=affected[0] if affected else None)
         timing = ((spec.duration, None, None) if isinstance(
             spec, (FixedResolutionCardTypeAdditionSpec, IndefiniteTargetArtifactAnimationSpec,
-                   IndefiniteTargetLandAnimationSpec, GrantedLandAnimation),
+                   IndefiniteTargetLandAnimationSpec, GrantedLandAnimation, GrantedMatchProtection),
         ) else _characteristic_effect_timing(host, effect, actor=actor, source=source))
         if isinstance(spec, GrantedLandAnimation):
             validate_animation_grant(host, spec)
+        if isinstance(spec, GrantedMatchProtection):
+            validate_granted_match_protection(host, spec, source, affected[0], actor)
         if isinstance(spec, FixedTargetLandTypeSpec):
             land, = affected
             if land.phased_out or "land" not in host._effective_type_parts(land)[0]:

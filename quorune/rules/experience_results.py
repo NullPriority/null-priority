@@ -271,6 +271,12 @@ def experience_program_dependencies(program):
                 or program.trigger_limit is not None):
             raise ValueError("Experience draw and damage require the original untargeted tap activation")
         return draw_damage
+    from .source_counter_attacking_tokens import (
+        source_counter_attacking_tokens_program_dependencies, uses_experience_attacking_tokens,
+    )
+
+    if any(uses_experience_attacking_tokens(effect) for effect in program.effects):
+        return source_counter_attacking_tokens_program_dependencies(program)
     if not _contains_experience_value(program.effects):
         return ()
     from .source_power_firebending import is_experience_firebending_effect, source_power_firebending_dependencies

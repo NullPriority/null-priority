@@ -20,7 +20,7 @@ def permanent_spell_copy_node_dependencies(effect, target_schema):
         return ()
     if effect != spec.effects[0] or FrozenMap(target_schema or {}) != FrozenMap(spec.target_schema or {}):
         return ()
-    if spec.kind == "artifact":
+    if spec.kind in {"artifact", "second_cast_nonlegendary"}:
         return (PERMANENT_SPELL_COPY_CAPABILITY, EVENT_SPELL_COPY_CAPABILITY)
     if spec.kind == "exile_cast_grant":
         from ..stack_spell_copy_model import EXILE_CAST_COPY_CAPABILITY
@@ -120,7 +120,7 @@ def qualified_stack_copy_runtime_dependencies(program):
     if any(PERMANENT_SPELL_COPY_FIELD in effect for effect in effects):
         if len(effects) == 1:
             spec = PermanentSpellCopySpec.from_dict(effects[0][PERMANENT_SPELL_COPY_FIELD])
-            if spec.kind in {'artifact', 'exile_cast_grant'}:
+            if spec.kind in {'artifact', 'exile_cast_grant', 'second_cast_nonlegendary'}:
                 return ()
             if required := permanent_spell_copy_node_dependencies(effects[0], schema):
                 return required
@@ -193,7 +193,7 @@ def apply_permanent_spell_copy_exception(spec, characteristics):
     from ..token_copy_recipes import TokenCopyExceptionSpec, apply_copy_exception
 
     types, _, _ = type_parts(str(characteristics.get("type_line") or ""))
-    if "creature" not in types:
+    if spec.kind != "second_cast_nonlegendary" and "creature" not in types:
         raise ValueError("Permanent spell exception requires the represented copied creature spell")
     exception = (
         TokenCopyExceptionSpec(add_card_types=("artifact",))

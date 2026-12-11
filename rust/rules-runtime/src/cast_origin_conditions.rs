@@ -1283,6 +1283,15 @@ fn actual_main_phase_cast<'py>(
 }
 
 #[pyfunction]
+fn native_sacrifice_with_mana_flashback_price(text: &str) -> bool {
+    let material = text.trim().to_ascii_lowercase();
+    matches!(
+        material.strip_prefix("as an additional cost to cast this spell, sacrifice "),
+        Some("a nonland permanent." | "an artifact or creature.")
+    )
+}
+
+#[pyfunction]
 fn cast_fact_validate(caster: &Object<'_>, own: &Object<'_>) -> PyResult<()> {
     if !exact_string(caster)? || !exact_bool(own) {
         return Err(fail(
@@ -1859,7 +1868,118 @@ fn validate_main_phase_wire<'py>(
     Ok((condition, PyTuple::new(py, alternate)?, target))
 }
 
+#[pyfunction]
+fn native_next_instant_or_sorcery_copy_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "When you cast your next instant or sorcery spell this turn, copy that spell. ",
+        "You may choose new targets for the copy."
+    ))
+}
+
+#[pyfunction]
+fn is_casting_player_mandatory_discard_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case("Whenever a player casts a spell, that player discards a card.")
+}
+
+#[pyfunction]
+fn native_off_turn_opponent_elephant_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('’', "'")
+        .eq_ignore_ascii_case(concat!(
+            "Whenever an opponent casts a spell, if it's not their turn, ",
+            "you create a 3/3 green Elephant creature token."
+        ))
+}
+
+#[pyfunction]
+fn is_off_turn_cast_controller_damage_text(text: &str) -> bool {
+    text.replace('’', "'").eq_ignore_ascii_case(concat!(
+        "Whenever a player casts a spell, if it's not their turn, ",
+        "this creature deals 4 damage to them."
+    ))
+}
+
+#[pyfunction]
+fn native_cast_value_five_reduction_and_protection(text: &str) -> bool {
+    text.replace('’', "'").eq_ignore_ascii_case(concat!(
+        "Spells you cast with mana value 5 or greater cost {1} less to cast ",
+        "and can't be countered."
+    ))
+}
+
+#[pyfunction]
+fn native_first_creature_timing_cost_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "The first creature spell you cast each turn costs {2} less to cast ",
+        "and can be cast as though it had flash.",
+    ))
+}
+
+#[pyfunction]
+fn native_controller_noncreature_or_dragon_cast_body(text: &str) -> Option<String> {
+    let (head, body) = text.split_once(", ")?;
+    (head.eq_ignore_ascii_case("Whenever you cast a noncreature or Dragon spell")
+        && !body.is_empty())
+    .then(|| body.to_owned())
+}
+
+#[pyfunction]
+fn native_first_creature_cast_available(
+    events: &Bound<'_, PyAny>,
+    controller: &str,
+) -> PyResult<bool> {
+    for event in events.try_iter()? {
+        let event = event?;
+        if event.getattr("kind")?.eq("spell_cast")?
+            && event.getattr("actor")?.eq(controller)?
+            && event.getattr("types")?.contains("creature")?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[pyfunction]
+fn is_spell_mastery_fixed_mana_text(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case(concat!(
+        "If there are two or more instant and/or sorcery cards in your graveyard, ",
+        "add {B}{B}{B}."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(is_spell_mastery_fixed_mana_text, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_first_creature_timing_cost_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_first_creature_cast_available,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_cast_value_five_reduction_and_protection,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        is_off_turn_cast_controller_damage_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_off_turn_opponent_elephant_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        is_casting_player_mandatory_discard_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_next_instant_or_sorcery_copy_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(cast_origin_spell_template, module)?)?;
     module.add_function(wrap_pyfunction!(main_phase_spell_template, module)?)?;
     module.add_function(wrap_pyfunction!(cast_origin_compiler_call, module)?)?;
@@ -1869,12 +1989,20 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(needs_main_phase_cast_wire, module)?)?;
     module.add_function(wrap_pyfunction!(actual_origin_cast, module)?)?;
     module.add_function(wrap_pyfunction!(actual_main_phase_cast, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_controller_noncreature_or_dragon_cast_body,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(cast_fact_validate, module)?)?;
     module.add_function(wrap_pyfunction!(cast_fact_from_event, module)?)?;
     module.add_function(wrap_pyfunction!(cast_fact_from_wire, module)?)?;
     module.add_function(wrap_pyfunction!(cast_fact_wire, module)?)?;
     module.add_function(wrap_pyfunction!(origin_condition_wire, module)?)?;
     module.add_function(wrap_pyfunction!(main_phase_condition_wire, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_sacrifice_with_mana_flashback_price,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         origin_artifact_enchantment_schema,
         module

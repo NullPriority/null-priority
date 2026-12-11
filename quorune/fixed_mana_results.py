@@ -19,6 +19,15 @@ FIXED_MANA_POINT_COUNTER_CAPABILITY = "mana.activated.fixed_point_counter"
 PLACE_MANA_NEST_COUNTER = "place_mana_nest_counter"
 FIXED_MANA_NEST_COUNTER_CAPABILITY = "mana.activated.fixed_nest_counter"
 NEST_COUNTER_MANA_RESULT_VERSION = 9
+PLACE_MANA_STASH_COUNTER = "place_mana_stash_counter"
+FIXED_MANA_STASH_COUNTER_CAPABILITY = "mana.activated.fixed_stash_counter"
+STASH_COUNTER_MANA_RESULT_VERSION = 10
+SOURCE_COUNTER_MANA_RESULTS = {
+    4: ("point", PLACE_MANA_POINT_COUNTER, FIXED_MANA_POINT_COUNTER_CAPABILITY),
+    NEST_COUNTER_MANA_RESULT_VERSION: ("nest", PLACE_MANA_NEST_COUNTER, FIXED_MANA_NEST_COUNTER_CAPABILITY),
+    STASH_COUNTER_MANA_RESULT_VERSION: ("stash", PLACE_MANA_STASH_COUNTER, FIXED_MANA_STASH_COUNTER_CAPABILITY),
+}
+SOURCE_COUNTER_MANA_OPERATIONS = frozenset(operation for _, operation, _ in SOURCE_COUNTER_MANA_RESULTS.values())
 EXERT_MANA_SOURCE = "exert_mana_source"
 EXERT_MANA_CAPABILITY = "mana.activated.exert_source"
 DISCARD_HAND_MANA_SOURCE = "whole_hand_mana_cost"
@@ -47,7 +56,8 @@ class FixedManaResultSpec:
     counter_name: str | None = None
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, NEST_COUNTER_MANA_RESULT_VERSION}:
+        if type(self.schema_version) is not int or self.schema_version not in {
+                1, 2, 3, 5, 6, 7, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, *SOURCE_COUNTER_MANA_RESULTS}:
             raise ValueError('Fixed mana result schema version is unsupported')
         if self.schema_version == 7:
             if self.kind != DOUBLE_UNSPENT_MANA or type(self.amount) is not int or self.amount or self.counter_name is not None:
@@ -65,15 +75,10 @@ class FixedManaResultSpec:
             if self.kind != EXERT_MANA_SOURCE or type(self.amount) is not int or self.amount or self.counter_name is not None:
                 raise ValueError("Fixed exert mana requires one unmodified self-exert cost")
             return
-        if self.schema_version == NEST_COUNTER_MANA_RESULT_VERSION:
-            if (self.kind != PLACE_MANA_NEST_COUNTER or type(self.amount) is not int
-                    or self.amount != 1 or self.counter_name != "nest"):
-                raise ValueError("Mana nest placement requires exactly one nest counter")
-            return
-        if self.schema_version == 4:
-            if (self.kind != PLACE_MANA_POINT_COUNTER or type(self.amount) is not int
-                    or self.amount != 1 or self.counter_name != "point"):
-                raise ValueError("Mana point placement requires exactly one point counter")
+        if source_counter := SOURCE_COUNTER_MANA_RESULTS.get(self.schema_version):
+            name, operation, _ = source_counter
+            if self.kind != operation or type(self.amount) is not int or self.amount != 1 or self.counter_name != name:
+                raise ValueError(f"Mana {name} placement requires exactly one {name} counter")
             return
         if self.schema_version == 3:
             if (self.kind != GAIN_CONTROLLER_LIFE or type(self.amount) is not int
@@ -104,10 +109,8 @@ class FixedManaResultSpec:
             return (WHOLE_HAND_MANA_CAPABILITY, "zone.discard.whole_hand", "zone.change.destination_replacement")
         if self.schema_version == 5:
             return (EXERT_MANA_CAPABILITY, "untap.step.exert_player")
-        if self.schema_version == 4:
-            return (FIXED_MANA_RESULT_CAPABILITY, FIXED_MANA_POINT_COUNTER_CAPABILITY)
-        if self.schema_version == NEST_COUNTER_MANA_RESULT_VERSION:
-            return (FIXED_MANA_RESULT_CAPABILITY, FIXED_MANA_NEST_COUNTER_CAPABILITY)
+        if source_counter := SOURCE_COUNTER_MANA_RESULTS.get(self.schema_version):
+            return (FIXED_MANA_RESULT_CAPABILITY, source_counter[2])
         if self.schema_version == 3:
             return (FIXED_MANA_RESULT_CAPABILITY, FIXED_MANA_LIFE_GAIN_CAPABILITY)
         if self.schema_version == 2:
@@ -118,12 +121,12 @@ class FixedManaResultSpec:
 
     def to_dict(self):
         return {'schema_version':self.schema_version,'kind':self.kind,'amount':self.amount,
-                **({'counter_name':self.counter_name} if self.schema_version in {2, 4, NEST_COUNTER_MANA_RESULT_VERSION} else {})}
+                **({'counter_name':self.counter_name} if self.schema_version in {2, *SOURCE_COUNTER_MANA_RESULTS} else {})}
 
     @classmethod
     def from_dict(cls,value):
         expected = {'schema_version','kind','amount'}
-        if isinstance(value,dict) and value.get('schema_version') in {2, 4, NEST_COUNTER_MANA_RESULT_VERSION}:expected.add('counter_name')
+        if isinstance(value,dict) and value.get('schema_version') in {2, *SOURCE_COUNTER_MANA_RESULTS}:expected.add('counter_name')
         if not isinstance(value,dict) or set(value) != expected:
             raise ValueError('Fixed mana result fields are closed')
         return cls(**value)
@@ -137,7 +140,7 @@ class FixedManaResultSpec:
             raise ValueError("Whole-hand mana costs are committed before producing mana")
         if self.schema_version == 5:
             return {"op": EXERT_MANA_SOURCE}
-        if self.schema_version in {4, NEST_COUNTER_MANA_RESULT_VERSION}:
+        if self.schema_version in SOURCE_COUNTER_MANA_RESULTS:
             return {"op": self.kind}
         if self.schema_version == 3:
             return {"op": GAIN_CONTROLLER_LIFE, "amount": self.amount}

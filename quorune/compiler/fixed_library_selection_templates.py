@@ -122,6 +122,13 @@ def _term_predicates(term: str) -> tuple[dict[str, Any], ...] | None:
         return (_query(types_all=tuple(terms)),)
     if normalized.endswith(' creature') and normalized[:-9] in CREATURE_SUBTYPES:
         return (_query(types_any=('creature',), subtypes_any=(normalized[:-9],)),)
+    if normalized.startswith('non-') and normalized.endswith(' creature'):
+        from _quorune_rules_native import native_excluded_creature_subtype_library_term
+
+        subtype = native_excluded_creature_subtype_library_term(normalized)
+        if subtype in CREATURE_SUBTYPES:
+            return (_query(types_any=('creature',), excluded_subtypes=(subtype,)),)
+        return None
     if normalized.startswith('non-') and normalized.endswith(' permanent'):
         subtype = normalized[4:-10]
         if subtype in LIBRARY_SELECTION_SUBTYPES:
@@ -531,13 +538,27 @@ def target_player_private_top_search_template(text):
             (TARGET_PLAYER_MECHANIC, "cr-115-targets"))
 
 
+@dataclass(frozen=True, slots=True)
+class RevealedTopCreatureOrGraveyardTemplate:
+    def compiled(self):
+        from ..rules.library_selection_capability_shapes import revealed_top_creature_or_graveyard_effect
+
+        return ("revealed-top-creature-or-optional-graveyard-v1", (revealed_top_creature_or_graveyard_effect(),),
+                None, (FIXED_LIBRARY_SELECTION_MECHANIC,))
+
+
 def fixed_library_selection_effect_template(
     text: str,
 ) -> (FixedLibrarySelectionEffectTemplate | ChosenTypeLibrarySelectionEffectTemplate
       | ChosenTypeTopSelectionEffectTemplate | PrivateTopLandEntryEffectTemplate | PrivateTopLandOrHandEffectTemplate
       | PrivateTopLandOrGoblinEffectTemplate | RevealedTopHandLifeEffectTemplate
-      | PrivateFixedTopTakeOrGraveyardEffectTemplate | PrivateHandBottomExileEffectTemplate | RevealedLegendaryTreasureTemplate | None):
+      | PrivateFixedTopTakeOrGraveyardEffectTemplate | PrivateHandBottomExileEffectTemplate
+      | RevealedLegendaryTreasureTemplate | RevealedTopCreatureOrGraveyardTemplate | None):
     """Lower one complete fixed self-library hand/remainder instruction."""
+    from ..native_rules import native
+
+    if native.native_revealed_top_creature_or_graveyard_text(" ".join(text.split())):
+        return RevealedTopCreatureOrGraveyardTemplate()
 
     if " ".join(text.split()).casefold() == (
         "reveal the top four cards of your library. put any number of legendary cards from among them "

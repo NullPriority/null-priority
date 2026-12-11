@@ -39,6 +39,11 @@ pub fn tempting_draw_token_definition(text: &str) -> Option<String> {
 }
 
 #[pyfunction]
+fn tempting_announced_token_definition(text: &str) -> Option<String> {
+    grammar::tempting_announced_token(text).map(str::to_owned)
+}
+
+#[pyfunction]
 pub fn validate_defender_optional_draw_leaf(effect: &Bound<'_, PyMapping>) -> PyResult<bool> {
     let keys: BTreeSet<String> = effect.keys()?.extract::<Vec<_>>()?.into_iter().collect();
     if keys.iter().map(String::as_str).collect::<BTreeSet<_>>()
@@ -71,11 +76,134 @@ pub fn validate_defender_optional_draw_leaf(effect: &Bound<'_, PyMapping>) -> Py
     ))
 }
 
+#[pyfunction]
+fn native_opponent_creature_or_land_nonmana_draw(text: &str) -> bool {
+    text.replace('’', "'").eq_ignore_ascii_case(concat!(
+        "Whenever an opponent activates an ability of a creature or land that isn't a mana ability, ",
+        "you may draw a card."
+    ))
+}
+
+#[pyfunction]
+fn native_observed_nonmana_source_types(
+    source_types: Vec<String>,
+    artifact_or_creature: bool,
+    creature_or_land: bool,
+) -> Vec<&'static str> {
+    [
+        ("artifact", artifact_or_creature),
+        ("creature", artifact_or_creature || creature_or_land),
+        ("land", creature_or_land),
+    ]
+    .into_iter()
+    .filter_map(|(kind, observes)| {
+        (observes && source_types.iter().any(|value| value.as_str() == kind)).then_some(kind)
+    })
+    .collect()
+}
+
+#[pyfunction]
+fn native_opponent_battlefield_nonmana_activation_damage(text: &str) -> bool {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('’', "'").eq_ignore_ascii_case(concat!(
+        "Whenever an opponent activates an ability of an artifact, creature, or land on the battlefield, ",
+        "if it isn't a mana ability, this creature deals 2 damage to that player."
+    ))
+}
+
+#[pyfunction]
+fn native_optional_controller_whole_hand_redraw_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(
+        "You may discard all the cards in your hand. If you do, draw that many cards.",
+    )
+}
+
+#[pyfunction]
+fn native_controlled_permanent_graveyard_energy_text(text: &str) -> bool {
+    text.replace("} .", "}.").eq_ignore_ascii_case(
+        "Whenever a permanent you control is put into a graveyard, you get {E}.",
+    )
+}
+
+#[pyfunction]
+fn native_energy_top_six_free_cast_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Look at the top six cards of your library. You may cast a spell from among them without paying ",
+        "its mana cost. Put the rest on the bottom of your library in a random order."
+    ))
+}
+
+#[pyfunction]
+fn native_revealed_top_creature_or_graveyard_text(text: &str) -> bool {
+    text.replace('’', "'").eq_ignore_ascii_case(concat!(
+        "Reveal the top card of your library. If it's a creature card, put it into your hand. ",
+        "Otherwise, you may put it into your graveyard."
+    ))
+}
+
+#[pyfunction]
+fn is_entry_chosen_opponent_hand_surplus_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "When this creature enters, choose an opponent. If that player has more cards in hand ",
+            "than you, draw cards equal to the difference."
+        ))
+}
+
+#[pyfunction]
+fn chosen_opponent_hand_surpluses(
+    own: usize,
+    opponents: Vec<(String, usize)>,
+) -> Vec<(String, usize)> {
+    opponents
+        .into_iter()
+        .map(|(seat, count)| (seat, count.saturating_sub(own)))
+        .collect()
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        is_entry_chosen_opponent_hand_surplus_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(chosen_opponent_hand_surpluses, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_revealed_top_creature_or_graveyard_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_controlled_permanent_graveyard_energy_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_energy_top_six_free_cast_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_optional_controller_whole_hand_redraw_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(event_optional_draw_route, module)?)?;
     module.add_function(wrap_pyfunction!(tempting_draw_token_definition, module)?)?;
     module.add_function(wrap_pyfunction!(
+        tempting_announced_token_definition,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         validate_defender_optional_draw_leaf,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_opponent_creature_or_land_nonmana_draw,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_observed_nonmana_source_types,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_opponent_battlefield_nonmana_activation_damage,
         module
     )?)?;
     Ok(())

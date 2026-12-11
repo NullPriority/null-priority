@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for Raid Bombardment",
+  "cards": [
+    {
+      "oracle_id": "1734e777-d34a-4526-ae24-ef034f147cc5",
+      "name": "Raid Bombardment",
+      "mana_cost": "{2}{R}",
+      "cmc": 3.0,
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control with power 2 or less attacks, this enchantment deals 1 damage to the player or planeswalker that creature is attacking.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2018-12-07",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Jace Beleren"
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "1734e777-d34a-4526-ae24-ef034f147cc5",
+      "published_at": "2018-12-07",
+      "source": "wotc",
+      "comment": "A creature with 0 power can attack, as long as it doesn't also have defender."
+    },
+    {
+      "oracle_id": "1734e777-d34a-4526-ae24-ef034f147cc5",
+      "published_at": "2018-12-07",
+      "source": "wotc",
+      "comment": "If the attacking creature leaves the battlefield before Raid Bombardment's triggered ability resolves, Raid Bombardment deals 1 damage to the player or planeswalker that creature was attacking before it left the battlefield."
+    },
+    {
+      "oracle_id": "1734e777-d34a-4526-ae24-ef034f147cc5",
+      "published_at": "2018-12-07",
+      "source": "wotc",
+      "comment": "The power of the attacking creature is checked only when the ability triggers. Once it triggers, Raid Bombardment will deal 1 damage to the appropriate player or planeswalker even if the creature's power changes before the ability resolves."
+    },
+    {
+      "oracle_id": "1734e777-d34a-4526-ae24-ef034f147cc5",
+      "published_at": "2018-12-07",
+      "source": "wotc",
+      "comment": "If you attack with multiple creatures with power 2 or less, Raid Bombardment's ability triggers for each of them separately."
+    },
+    {
+      "oracle_id": "1734e777-d34a-4526-ae24-ef034f147cc5",
+      "published_at": "2023-09-01",
+      "source": "wotc",
+      "comment": "Raid Bombardment's ability won't do anything when a creature you control with power 2 or less attacks a battle."
+    }
+  ]
+}

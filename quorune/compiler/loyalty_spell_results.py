@@ -12,6 +12,7 @@ from ..rules.loyalty_spell_results import (
     CAPABILITY, COLORED_EXILE_TEXT, DRAW_EMPTY_LIBRARY_WIN_MECHANICS, DRAW_MECHANIC, HAND_DEPLOYMENT_TEXT,
     LOYALTY_IMPULSE_TEXT, MECHANIC, draw_then_empty_library_win_effects, loyalty_colored_exile_effect,
     hand_count_counter_instructions, loyalty_hand_deployment_effects, loyalty_impulse_choice, loyalty_spell_result_capabilities,
+    loyalty_vampire_grant_effects, loyalty_vampire_grant_target_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .activated_costs import activated_ability_cost
@@ -30,10 +31,16 @@ def fixed_loyalty_spell_result(ability, *, source_name, text, public_timing):
         COLORED_MECHANIC, COLORED_TEXT, OWN_CREATURE_TARGET, black_zombie_reanimation_effect,
     )
 
+    from ..native_rules import native
+
     delta = ability.loyalty_delta
     normalized = " ".join(text.strip().split())
     untap = untap_artifact_creature_result(normalized) if delta == 0 else None
-    if untap is not None:
+    if delta == 1 and native.TemporaryInteractionCompiler.loyalty_vampire_grant_counter_text(normalized):
+        result = ("loyalty-grant-and-vampire-counter-v1", loyalty_vampire_grant_effects(),
+                  loyalty_vampire_grant_target_schema(),
+                  (MECHANIC, "cr-611-continuous-effects", "cr-115-targets", "cr-122-counters", "deathtouch", "lifelink"))
+    elif untap is not None:
         effects, target_schema = untap
         result = ("loyalty-untap-artifact-creature-counter-v1", effects, target_schema, (MECHANIC, *UNTAP_MECHANICS))
     elif ability.loyalty_x and normalized.casefold() == COLORED_EXILE_TEXT.casefold():

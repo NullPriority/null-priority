@@ -33,6 +33,13 @@ DECLARED_ATTACK_COUNTER_REFERENCE = "$event.declared_attack_counter_members"
 DECLARED_ATTACK_COUNTER_CAPABILITY = "counter.producer.declared_attack_group"
 ATTACKING_OPPONENT_TOKEN_FIELD = "attacking_opponent_token_version"
 ATTACKING_OPPONENT_TOKEN_CAPABILITY = "token.creation.attacked_player_attacking_opponent"
+ATTACHED_PLAYER_ATTACK_DRAW_CAPABILITY = "trigger.effect.enchanted_player_attack_draw"
+ATTACHED_PLAYER_ATTACK_DRAW_FIELD = "enchanted_player_attack_draw_version"
+ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES = (
+    ATTACHED_PLAYER_ATTACK_DRAW_CAPABILITY, DIRECT_PLAYER_ATTACK_CAPABILITY,
+    "trigger.event.normalized_public_action", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "zone.draw.library_to_hand",
+)
 OTHER_ATTACK_DRAW_VARIANT = "other_player_declared_attack_draw"
 OTHER_ATTACK_DRAW_FIELD = "other_attack_draw_version"
 OTHER_ATTACK_DRAW_CAPABILITY = "trigger.effect.other_declared_attack_draw"
@@ -96,18 +103,32 @@ def bind_other_attack_draw(host, item, effect):
     return {"op": "draw", "player": attacker, "count": 1, "private": True}
 
 
-def attacking_opponent_token_effects():
-    return (gold_token_effect(), {
-        **gold_token_effect(), ATTACKING_OPPONENT_TOKEN_FIELD: 1,
-    })
+def attacking_opponent_token_effects(version=1):
+    if version == 1:
+        token = gold_token_effect()
+    elif version == 2:
+        from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD, fixed_ordinary_token_name
+
+        token = {
+            "op": "create_token", "controller": "$controller", "name": fixed_ordinary_token_name("Zombie"),
+            "quantity": 1, "characteristics": {
+                "type_line": "Token Creature — Zombie", "colors": ["B"], "power": "2", "toughness": "2",
+                TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+            },
+        }
+    else:
+        raise ValueError("The attacked-player token result version is unsupported")
+    return token, {**token, ATTACKING_OPPONENT_TOKEN_FIELD: version}
 
 
 def attacking_opponent_token_effects_are_closed(effects):
     return (len(effects) == 2
             and all(isinstance(effect, Mapping) for effect in effects)
             and type(effects[1].get(ATTACKING_OPPONENT_TOKEN_FIELD)) is int
+            and effects[1][ATTACKING_OPPONENT_TOKEN_FIELD] in (1, 2)
             and all(type(effect.get("quantity")) is int for effect in effects)
-            and tuple(thaw_value(effect) for effect in effects) == attacking_opponent_token_effects())
+            and tuple(thaw_value(effect) for effect in effects)
+            == attacking_opponent_token_effects(effects[1][ATTACKING_OPPONENT_TOKEN_FIELD]))
 
 
 def bind_attacking_opponent_token(host, item, effect):
@@ -117,16 +138,89 @@ def bind_attacking_opponent_token(host, item, effect):
 
     context = item.context
     attacker, defender = context.get("player"), context.get("defender")
-    if (item.kind != "triggered_ability" or context.get("event") != DIRECT_PLAYER_ATTACK_EVENT
+    version = effect[ATTACKING_OPPONENT_TOKEN_FIELD]
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError("Attacking-opponent creation requires its exact token version")
+    token, expected = attacking_opponent_token_effects(version)
+    if (context.get("event") != DIRECT_PLAYER_ATTACK_EVENT
             or context.get("currently_resolving") is not True
             or attacker not in host.seats or defender not in host.seats or attacker == defender
-            or not attacking_opponent_token_effects_are_closed((gold_token_effect(), effect))):
+            or not attacking_opponent_token_effects_are_closed((token, effect))):
         raise ValueError("Attacking-opponent creation needs its original direct-player attack")
+    if version == 1:
+        if item.kind != "triggered_ability":
+            raise ValueError("Gold creation requires its original attack trigger")
+    else:
+        program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+        copied_from = context.get("copied_from_stack")
+        if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+                or item.kind == "triggered_ability_copy" and (
+                    type(copied_from) is not str or not copied_from or copied_from == item.ref)
+                or item.targets or type(context.get("attacker_count")) is not int or context["attacker_count"] < 1
+                or program is None or not host.semantic_program_is_current_trusted(program)
+                or tuple(map(FrozenMap, program.effects)) != (FrozenMap(token), FrozenMap(expected))
+                or not set(qualified_attack_batch_runtime_dependencies(program)) <= set(program.capability_dependencies)):
+            raise ValueError("Zombie creation requires the exact trusted resolving attack and its sealed actor")
     if (attacker == item.controller or attacker != host.state.active_player
             or attacker not in host.active_seats or defender not in host.active_seats
             or not current_creature_attacking_controller(host, defender)):
         return None
-    return {**gold_token_effect(), "controller": attacker}
+    return {**token, "controller": attacker}
+
+
+def attacking_opponent_draw_effects():
+    return (
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        {"op": "draw", ATTACHED_PLAYER_ATTACK_DRAW_FIELD: 1},
+    )
+
+
+def _attacking_opponent_draw_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import contains_nested_key
+
+    if (ATTACHED_PLAYER_ATTACK_DRAW_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, program.handlers), ATTACHED_PLAYER_ATTACK_DRAW_FIELD)):
+        return ()
+    if ((program.event, program.active_zone) != (DIRECT_PLAYER_ATTACK_EVENT, "battlefield")
+            or thaw_value(program.event_condition) != direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or "intervening_condition" in program.coverage
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or tuple(thaw_value(effect) for effect in program.effects) != attacking_opponent_draw_effects()
+            or type(program.effects[0]["count"]) is not int
+            or program.effects[0]["private"] is not True
+            or type(program.effects[1][ATTACHED_PLAYER_ATTACK_DRAW_FIELD]) is not int):
+        raise ValueError("Enchanted-player draws require their original untargeted direct-player attack")
+    return ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES
+
+
+def bind_attacking_opponent_draw(host, item, effect):
+    if ATTACHED_PLAYER_ATTACK_DRAW_FIELD not in effect:
+        return effect
+    from .casting.public_conditions import current_creature_attacking_controller
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    context = item.context
+    attacker, defender = context.get("player"), context.get("defender")
+    copied_from = context.get("copied_from_stack")
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or (item.kind == "triggered_ability_copy" and (
+                type(copied_from) is not str or not copied_from or copied_from == item.ref))
+            or context.get("event") != DIRECT_PLAYER_ATTACK_EVENT or context.get("currently_resolving") is not True
+            or item.targets or type(attacker) is not str or attacker not in host.seats
+            or type(defender) is not str or defender not in host.seats or attacker == defender
+            or type(context.get("attacker_count")) is not int or context["attacker_count"] < 1
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not _attacking_opponent_draw_program_dependencies(program)
+            or not set(ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES) <= set(program.capability_dependencies)
+            or type(effect[ATTACHED_PLAYER_ATTACK_DRAW_FIELD]) is not int or effect != attacking_opponent_draw_effects()[1]):
+        raise ValueError("Enchanted-player draw lost its original resolving attack trigger")
+    if (attacker == item.controller or attacker != host.state.active_player
+            or attacker not in host.active_seats or defender not in host.active_seats
+            or not current_creature_attacking_controller(host, defender)):
+        return None
+    return {"op": "draw", "player": attacker, "count": 1, "private": True}
 
 
 def declared_attack_counter_set():
@@ -407,6 +501,10 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         return True, declared_attacker_has_equal_power_and_toughness(context)
     if field == ATTACK_BATCH_CONDITION:
         return True, qualified_attack_match_count(source, condition, context)
+    from . import source_attack_legendary_coattacker
+
+    if field == source_attack_legendary_coattacker.FIELD:
+        return True, source_attack_legendary_coattacker.holds(source, condition, context)
     from .source_commander_attack import (
         FIELD as SOURCE_COMMANDER_ATTACK_FIELD, SOLO_FIELD,
         controlled_commander_attacks_alone, source_commander_attack_holds,
@@ -505,7 +603,18 @@ def recheck_equipped_first_combat_phase(host, program, context):
 
 
 def qualified_attack_batch_runtime_dependencies(program):
-    from ..extra_combat_model import equipped_first_combat_program_dependencies
+    from .source_attack_legendary_coattacker import runtime_dependencies as legendary_coattacker_dependencies
+
+    if required := legendary_coattacker_dependencies(program):
+        return required
+    from ..extra_combat_model import (
+        equipped_first_combat_program_dependencies,
+    )
+
+    from .modified_attack_extra_combat import modified_attack_extra_combat_program_dependencies
+
+    if modified := modified_attack_extra_combat_program_dependencies(program):
+        return modified
 
     if equipped_first := equipped_first_combat_program_dependencies(program):
         return equipped_first
@@ -537,6 +646,8 @@ def qualified_attack_batch_runtime_dependencies(program):
     target = getattr(program, "target_schema", None)
     cost = getattr(program, "cost_schema", None)
     handlers = getattr(program, "handlers", ())
+    if required := _attacking_opponent_draw_program_dependencies(program):
+        return required
     attached_player = direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT)
     if (condition == attached_player or contains_nested_key((effects, target, cost, handlers), ATTACKING_OPPONENT_TOKEN_FIELD)
             or ATTACKING_OPPONENT_TOKEN_CAPABILITY in getattr(program, "capability_dependencies", ())):
@@ -581,6 +692,10 @@ def qualified_attack_batch_runtime_dependencies(program):
             raise ValueError("Declared attack power requires one source attack with a resolution recheck")
         _declared_attack_power_minimum(program.event_condition)
         return (DECLARED_ATTACK_POWER_CAPABILITY,)
+    from .declared_attack_stats import program_dependencies as declared_attack_stats_dependencies
+
+    if required := declared_attack_stats_dependencies(program):
+        return required
     extras = (target, cost, handlers)
     if _mentions_declared_attack_counter_group(extras):
         raise ValueError("Declared attack counters belong only to the original effect")

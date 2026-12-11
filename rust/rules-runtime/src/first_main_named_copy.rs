@@ -28,7 +28,24 @@ fn native_first_main_copy_shape(
             .any(|m| m == "first-main-named-public-creature-copy")
 }
 
+#[pyfunction]
+fn named_dinosaur_self_copy_name(text: &str) -> Option<String> {
+    const PREFIX: &str = concat!(
+        "whenever this creature attacks, you may have it become a copy of another target ",
+        "dinosaur you control, except its name is "
+    );
+    const SUFFIX: &str = " and it has this ability.";
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lowered = normalized.to_ascii_lowercase();
+    let name = lowered.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+    if name.is_empty() || name.trim() != name || !name.chars().all(|c| !c.is_control()) {
+        return None;
+    }
+    Some(normalized[PREFIX.len()..PREFIX.len() + name.len()].to_owned())
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(named_dinosaur_self_copy_name, module)?)?;
     module.add_function(wrap_pyfunction!(native_first_main_named_copy_body, module)?)?;
     module.add_function(wrap_pyfunction!(native_first_main_copy_shape, module)?)?;
     Ok(())

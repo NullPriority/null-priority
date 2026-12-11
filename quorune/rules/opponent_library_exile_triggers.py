@@ -11,6 +11,7 @@ from ..opponent_library_exile_model import (
     PRIVATE_TOP_EXILE_CAPABILITY, PRIVATE_TOP_EXILE_VERSION,
     ATTACKING_OPPONENT_TOP_EXILE_CAPABILITY, ATTACKING_OPPONENT_TOP_EXILE_VERSION,
     EXILE_INCARNATION_PLAY_CAPABILITY,
+    TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY, TARGET_OPPONENT_PRIVATE_TOP_VERSION, target_opponent_private_top_schema,
     OPPONENT_LIBRARY_EXILE_ACTOR_FIELD,
     OPPONENT_LIBRARY_EXILE_EVENT,
     OPPONENT_LIBRARY_EXILE_PLAY_CAPABILITY,
@@ -41,6 +42,10 @@ _PLAY_REQUIREMENTS = (
     OPPONENT_LIBRARY_EXILE_PLAY_CAPABILITY,
     "mana.spending.as_though",
     "trigger.placement.apnap",
+)
+_TARGET_PRIVATE_REQUIREMENTS = (
+    TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY, EACH_OPPONENT_TOP_EXILE_CAPABILITY,
+    "target.revalidate_resolution", "zone.change.destination_replacement",
 )
 _MECHANICS = {
     EACH_OPPONENT_TOP_EXILE_MECHANIC,
@@ -76,6 +81,15 @@ def library_exile_trigger_node_capabilities(*, effects, target_schema, mechanic_
         return _draw_then_exile_dependencies(effects, target_schema)
     if _MECHANICS.isdisjoint(mechanics):
         return None
+    if len(effects) == 1 and effects[0].get("schema_version") == TARGET_OPPONENT_PRIVATE_TOP_VERSION:
+        if (cost_schema is not None or FrozenMap(target_schema or {}) != FrozenMap(target_opponent_private_top_schema())
+                or type(target_schema.get("count")) is not int):
+            return ()
+        try:
+            validate_each_opponent_top_exile(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return _TARGET_PRIVATE_REQUIREMENTS
     if len(effects) != 1 or target_schema is not None or cost_schema is not None:
         return ()
     try:
@@ -134,6 +148,18 @@ def library_exile_trigger_runtime_dependencies(program):
     if required := poison_private_dependencies(program):
         return required
     operations = nested_effect_operations(program.effects)
+    if (TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY in program.capability_dependencies
+            or any(effect.get("op") == EACH_OPPONENT_TOP_EXILE_OPERATION
+                   and effect.get("schema_version") == TARGET_OPPONENT_PRIVATE_TOP_VERSION for effect in program.effects)):
+        required = library_exile_trigger_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema,
+            mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+        )
+        if (required != _TARGET_PRIVATE_REQUIREMENTS or (program.event, program.active_zone) != ("resolve", "stack")
+                or not program.ability_id.startswith("spell:") or program.event_condition is not None
+                or program.handlers or program.trigger_limit is not None):
+            raise ValueError("Private targeted top exile requires its original ordinary aimed spell")
+        return required
     top = EACH_OPPONENT_TOP_EXILE_OPERATION in operations
     play = OPPONENT_LIBRARY_EXILE_PLAY_OPERATION in operations or program.event == OPPONENT_LIBRARY_EXILE_EVENT
     activated_top = top and program.event == "activate"

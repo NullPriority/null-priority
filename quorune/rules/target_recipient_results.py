@@ -64,7 +64,8 @@ def _fixed_result_shape(effect,schema):
         recipient='controller' if op=='create_token' else 'player'
         return schema is None and effect.get(recipient)=='$controller' and type(effect.get(field)) is int
     if op == 'manifest_card':
-        return schema is None and effect == {'op': 'manifest_card', 'player': '$controller', 'mode': 'top'}
+        return (schema is None and effect.get("mode") in {"top", "dread"}
+                and effect == {"op": "manifest_card", "player": "$controller", "mode": effect["mode"]})
     if op=='choose_cards_apnap':
         return (schema==_PLAYER_SCHEMA and effect.get('players')==['$target.0']
             and effect.get('target')=='$target.0' and type(effect.get('count')) is int)
@@ -139,8 +140,16 @@ def target_recipient_result_node_capabilities(*,effects,target_schema,mechanic_i
         from ..replacement.immutable import thaw_value
         from .manifest_shapes import manifest_node_capabilities
 
-        if (relation != "controller" or effects[0] != {"op": "exile_permanent", "card": "$target.0"}
+        if (relation != "controller"
                 or thaw_value(target_schema) != direct_permanent_target_spec("target creature").to_target_schema()):
+            return ()
+        if restored["mode"] == "dread":
+            from ..compiler.destruction_templates import TargetedDestructionEffectTemplate
+
+            ordinary_destroy = TargetedDestructionEffectTemplate(direct_permanent_target_spec("target creature"))
+            if effects[0] != ordinary_destroy.effects[0]:
+                return ()
+        elif effects[0] != {"op": "exile_permanent", "card": "$target.0"}:
             return ()
         result = manifest_node_capabilities(effects=(restored,), target_schema=schema, mechanics=mechanics)
     else:
@@ -279,7 +288,7 @@ def target_recipient_result_runtime_dependencies(program):
         or not program.ability_id.startswith("spell:") or len(program.effects) != 2
         or not uses_target_recipient_manifest(program.effects[-1])
     ):
-        raise ValueError("Target-controller Manifest requires the original creature-exile spell resolution")
+        raise ValueError("Target-controller Manifest requires the original complete creature-removal spell resolution")
     if not (shuffle or manifest) and getattr(program,'provenance',{}).get('template_id')!=TARGET_RECIPIENT_RESULT_TEMPLATE:return ()
     from ..compiler.public_query_effect_amounts import public_query_amount_shape_context
     projected=public_query_amount_shape_context(program.effects,set(program.coverage),target_schema=program.target_schema)

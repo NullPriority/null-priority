@@ -136,6 +136,15 @@ def static_counter_quantity_replacement_handler(
     normalized = " ".join(text.casefold().split())
     if source_is_class and normalized != _CONTROLLER_COUNTER_DOUBLING_TEXT:
         return None
+    if "on another creature you control" in normalized:
+        from _quorune_rules_native import native_other_controlled_creature_counter_increment
+        from ..semantic_runtime.counter_replacements import EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD
+
+        if native_other_controlled_creature_counter_increment(text):
+            descriptor = _descriptor(effect_scope="any", placing_player_relation="any",
+                target=_TARGETS["a creature you control"], counters="+1/+1 counters", quantity="that many plus one")
+            return ("static-other-controlled-creature-counter-plus-one-v2",
+                    {**descriptor, EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD: True}, _CAPABILITY)
     if normalized == (
         "if you would get one or more counters, you get that many plus one "
         "of each of those kinds of counters instead."

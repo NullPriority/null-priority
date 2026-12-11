@@ -328,6 +328,10 @@ def single_explore_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if "explore" not in mechanics or len(effects) != 1:
         return ()
+    from .entry_explore import entry_explore_node_capabilities
+
+    if entry := entry_explore_node_capabilities(effects, target_schema):
+        return entry
     effect = effects[0]
     if (
         set(effect) != {"op", "player", "card"}
@@ -515,6 +519,10 @@ def targeted_return_to_hand_node_capabilities(
     ):
         return ()
     effect = effects[0]
+    from .return_controlled_draw import FIELD, return_controlled_draw_node_dependencies
+
+    if FIELD in effect:
+        return return_controlled_draw_node_dependencies(effect, target_schema)
     if (
         set(effect) != {"op", "card"}
         or effect.get("op") != "bounce"
@@ -709,6 +717,10 @@ def fixed_counter_placement_batch_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Return ownership for one closed fixed multi-kind counter batch."""
+    from .graveyard_counter_batch import FIELD as GRAVEYARD_BATCH, node_dependencies as graveyard_batch_dependencies
+
+    if any(GRAVEYARD_BATCH in effect for effect in effects):
+        return graveyard_batch_dependencies(effects, target_schema)
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if "cr-122-counters" not in mechanics or len(effects) != 1:
@@ -997,6 +1009,15 @@ def fixed_source_characteristics_node_capabilities(
         or effect.get("card") != SOURCE_ZONE_OBJECT
     ):
         return ()
+    from ..cast_event_amounts import is_colorless_cast_source_growth_effect
+
+    if is_colorless_cast_source_growth_effect(effect):
+        from ..cast_event_amounts import cast_mana_value_amount_dependencies
+        from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+
+        required = cast_mana_value_amount_dependencies(effects, mechanics)
+        return ("continuous.resolution.fixed_characteristics_until_end_of_turn", FIXED_SOURCE_CHARACTERISTIC_CAPABILITY,
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Trample"], *required)
     set_card_types = effect.get("set_card_types")
     set_subtypes = effect.get("set_subtypes")
     set_colors = effect.get("set_colors")
@@ -1049,6 +1070,10 @@ def fixed_source_characteristics_node_capabilities(
         or len(keywords) > 2
     ):
         return ()
+    return _source_type_setting_dependencies(base_power, power, set_card_types, set_subtypes, toughness)
+
+
+def _source_type_setting_dependencies(base_power, power, set_card_types, set_subtypes, toughness):
     if (
         (set_card_types is None) is not (set_subtypes is None)
         or (set_card_types is None) is not (base_power is None)
@@ -1293,7 +1318,18 @@ def fixed_counter_placement_target_set_node_capabilities(
             "counter.producer.support",
             "counter.producer.fixed_permanent_target_set_effect",
         )
-    if "source_exclusion" in schema:
+    if "source_exclusion" in schema and not (
+        effect.get("counter") == "slime"
+        and effect.get("amount") == 1
+        and schema
+        == {
+            "zones": ["battlefield"],
+            "categories": ["permanent"],
+            "types_any": ["creature"],
+            "source_exclusion": True,
+            "up_to": 1,
+        }
+    ):
         return ()
     if "support_source_context" in schema:
         return ()

@@ -1,0 +1,102 @@
+{
+  "cards": [
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Max speed",
+        "Start your engines!"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{R}",
+      "name": "Howlsquad Heavy",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "oracle_text": "Start your engines!\nOther Goblins you control have haste.\nAt the beginning of combat on your turn, create a 1/1 red Goblin creature token. That token attacks this combat if able.\nMax speed — {T}: Add {R} for each Goblin you control.",
+      "power": "2",
+      "produced_mana": [
+        "R"
+      ],
+      "released_at": "2025-02-14",
+      "toughness": "3",
+      "type_line": "Creature — Goblin Mercenary"
+    }
+  ],
+  "fixture_kind": "created_combat_attack_only",
+  "rulings": [
+    {
+      "comment": "A player “has max speed” if their speed is 4.",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "published_at": "2025-02-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Mana abilities don’t use the stack, which means that they can’t be responded to. Notably, this means that a player can’t respond to this creature’s last ability by destroying one of your Goblins.",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "published_at": "2025-02-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "“Max speed — [ability]” means “As long as you have max speed, this object has [ability].” If the granted ability functions in a zone other than the battlefield, the max speed ability does too.",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "published_at": "2025-02-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Each player tracks their speed (or lack thereof) separately. Increasing your speed has no effect on whether another player has speed.",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "published_at": "2025-02-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect needs to know what a player’s speed is and that player doesn’t have a speed, their speed is considered 0.",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "published_at": "2025-02-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Your speed doesn’t change until a spell or ability says so, such as the inherent triggered ability that cares about opponents losing life during your turn. Notably, losing control of permanents with start your engines! doesn’t affect your speed.",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "published_at": "2025-02-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Start your engines! isn’t a triggered ability. Increasing your speed to 1 is something that happens as a state-based action as soon as you control a permanent with the ability. Notably, this includes gaining control of a permanent with the ability that another player controls.",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "published_at": "2025-02-07",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1
+}

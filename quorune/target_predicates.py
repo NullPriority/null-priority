@@ -9,6 +9,7 @@ from .attachments import attached_object_identity
 from .continuous_effect_model import Layer
 from .enchant_public_state_model import OTHER_AURA_ATTACHED_PREDICATE
 from .model import CardInstance, StackItem
+from .native_rules import native
 from .public_characteristic_aggregates import reduce_public_characteristic_values
 from .relative_power_target import (
     CREATURE_POWER_PREDICATE,
@@ -122,38 +123,9 @@ def _spell_target_subject_matches(
     controller: str | None,
     source_incarnation: str | None,
 ) -> bool:
-    if isinstance(subject, str):
-        return predicate is StackSpellTargetPredicate.PLAYER or (
-            predicate in {StackSpellTargetPredicate.CONTROLLER,
-                          StackSpellTargetPredicate.CONTROLLER_OR_CONTROLLED_PERMANENT,
-                          StackSpellTargetPredicate.STACK_CONTROLLER_OR_CONTROLLED_CREATURE}
-            and subject == controller
-        )
-    if predicate is StackSpellTargetPredicate.SOURCE:
-        return subject.logical_object_id == source_incarnation
-    if predicate in {StackSpellTargetPredicate.CONTROLLED_PERMANENT,
-                     StackSpellTargetPredicate.CONTROLLER_OR_CONTROLLED_PERMANENT,
-                     StackSpellTargetPredicate.INSTANT_OR_AURA_CONTROLLED_PERMANENT}:
-        return subject.controller == controller
-    if predicate in {StackSpellTargetPredicate.CONTROLLED_CREATURE,
-                     StackSpellTargetPredicate.STACK_CONTROLLER_OR_CONTROLLED_CREATURE,
-                     StackSpellTargetPredicate.CONTROLLED_ARTIFACT_OR_CREATURE} and subject.controller != controller:
-        return False
-    required = _SPELL_SUBJECT_TYPES.get(predicate)
-    if required is None:
-        return False
-    effective = host._effective_card_data(subject)
-    subject_types, _, _ = host._type_parts(str(effective.get("type_line") or ""))
-    return bool(required.intersection(subject_types))
-
-
-_SPELL_SUBJECT_TYPES = {
-    StackSpellTargetPredicate.CREATURE: frozenset({"creature"}),
-    StackSpellTargetPredicate.ENCHANTMENT: frozenset({"enchantment"}),
-    StackSpellTargetPredicate.CONTROLLED_CREATURE: frozenset({"creature"}),
-    StackSpellTargetPredicate.STACK_CONTROLLER_OR_CONTROLLED_CREATURE: frozenset({"creature"}),
-    StackSpellTargetPredicate.CONTROLLED_ARTIFACT_OR_CREATURE: frozenset({"artifact", "creature"}),
-}
+    return native.native_stack_subject_matches(
+        predicate.value, host, subject, current_effective_creature_power, controller, source_incarnation,
+    )
 
 
 def _spell_targets_matching_subject(
@@ -172,9 +144,9 @@ def _spell_targets_matching_subject(
         return False
     spell = row.get("category") == "spell" and item.kind in {"spell", "spell_copy"}
     ability = (
-        predicate is StackSpellTargetPredicate.STACK_CONTROLLER_OR_CONTROLLED_CREATURE
-        and row.get("category") == "ability"
+        row.get("category") == "ability"
         and item.kind in {"activated_ability", "triggered_ability"}
+        and predicate.includes_abilities
     )
     if not (spell or ability):
         return False
@@ -304,7 +276,10 @@ def _qualified_zone_target_matches(
     from .rules.mixed_owner_library_choice import PREDICATE as MIXED_OWNER_LIBRARY_TARGET, native_owner_library_mixed_target
     from .rules.pirate_damage_control import PREDICATE as PIRATE_DAMAGE_CONTROLLER, target_matches as pirate_damage_target_matches
     from .rules.player_graveyard_selected_shuffle import PREDICATE as PLAYER_GRAVEYARD_CARDS
+    from .rules.milled_land_return import PREDICATE as MILLED_LAND, target_matches as milled_land_matches
 
+    if predicate == MILLED_LAND:
+        return milled_land_matches(host, card, types)
     if predicate == PIRATE_DAMAGE_CONTROLLER:
         return pirate_damage_target_matches(host, row)
     if predicate == PLAYER_GRAVEYARD_CARDS:
@@ -374,12 +349,16 @@ def target_predicate_matches(
 
     if predicate == DEATH_TOUGHNESS_TARGET:
         return death_toughness_target_matches(host, row, group.resolution_condition)
+    from .rules.lesser_mana_value_death_return import PREDICATE as LESSER_DEATH_MANA_VALUE, target_matches as lesser_death_mana_matches
+
+    if predicate == LESSER_DEATH_MANA_VALUE:
+        return lesser_death_mana_matches(host, row, group.resolution_condition)
     from .rules.life_gained_target_reanimation import (
         PREDICATE as LIFE_GAINED_REANIMATION_TARGET, life_gained_reanimation_target_matches,
     )
 
     if predicate == LIFE_GAINED_REANIMATION_TARGET:
-        return life_gained_reanimation_target_matches(host, row, actor=controller)
+        return life_gained_reanimation_target_matches(host, row, actor=controller, mandatory=group.min_targets == 1)
 
     from .rules.controller_graveyard_mana_targets import (
         CONTROLLER_GRAVEYARD_MANA_PREDICATE, controller_graveyard_mana_target_matches,
@@ -418,6 +397,14 @@ def target_predicate_matches(
             return matches_announced_stack_target(item)
         return matches_single_announced_stack_target(item)
     card = row.get("card")
+    from .stack_counter import PRINTED_X_SPELL_TARGET
+
+    if predicate == PRINTED_X_SPELL_TARGET:
+        item = row.get("stack_item")
+        if row.get("zone") != "stack" or not isinstance(item, StackItem) or not isinstance(card, CardInstance):
+            return False
+        mana_cost = host._effective_card_data(card).get("mana_cost")
+        return native.native_printed_x_spell_target(item.kind, str(mana_cost or ""))
     qualified = _qualified_zone_target_matches(
         host, predicate, row, card, types=types, supertypes=supertypes, controller=controller,
         source_ref=source_ref, source_incarnation=source_incarnation,
@@ -484,6 +471,10 @@ def target_predicate_matches(
         )
     if predicate == "nonblue_spell":
         return row.get("category") == "spell" and "U" not in colors
+    return _matches_attachment_target_predicate(host, card, group, predicate, row, source_ref)
+
+
+def _matches_attachment_target_predicate(host, card, group, predicate, row, source_ref):
     if predicate == "not_source_attachment":
         source = next(
             (

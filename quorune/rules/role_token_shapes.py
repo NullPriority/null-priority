@@ -10,9 +10,41 @@ from ..enchant_spec import SimpleEnchantSpec
 from ..targets import TargetGroup
 
 ROLE_TOKEN_CAPABILITY = 'token.creation.predefined_role'
+SHARED_ROYAL_TARGET_TEMPLATE = 'predefined-royal-role-hexproof-same-target-v1'
+SHARED_MONSTER_TARGET_TEMPLATE = 'predefined-monster-role-stats-same-target-v1'
+_ROYAL_GRANT = {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": "Hexproof"}
+_MONSTER_GRANT = {"op": "modify_stats_until_end_of_turn", "card": "$target.0", "power": 2, "toughness": 0}
+_MONSTER_TARGET = {
+    "zones": ["battlefield"], "categories": ["permanent"], "count": 1, "types_any": ["creature"],
+}
+_ROYAL_TARGET = {**_MONSTER_TARGET, "controller_relation": "you"}
 
 
 def role_token_node_capabilities(*, effects, target_schema, mechanics):
+    from ..replacement.immutable import thaw_value
+
+    if len(effects) == 2:
+        grant, role = effects
+        role_name = role.get("name")
+        if role_name == "Royal":
+            if (thaw_value(grant) != _ROYAL_GRANT or thaw_value(target_schema) != _ROYAL_TARGET
+                    or "hexproof" not in mechanics):
+                return ()
+        elif role_name == "Monster":
+            if (thaw_value(grant) != _MONSTER_GRANT or thaw_value(target_schema) != _MONSTER_TARGET
+                    or any(type(grant.get(key)) is not int for key in ("power", "toughness"))):
+                return ()
+        else:
+            return ()
+        if not {"cr-611-continuous-effects", "cr-115-targets", "cr-111-tokens"} <= set(mechanics):
+            return ()
+        role_requirements = role_token_node_capabilities(
+            effects=(role,), target_schema=target_schema, mechanics=mechanics,
+        )
+        if not role_requirements:
+            return ()
+        return (*role_requirements, "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                *(("target.protection.hexproof_permanent",) if role_name == "Royal" else ()))
     if 'predefined-role-token' not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
@@ -59,3 +91,30 @@ def role_token_node_capabilities(*, effects, target_schema, mechanics):
         'token.creation.fixed_definition', *(('target.revalidate_resolution',) if target_schema is not None else ()),
         *(('trigger.placement.apnap',) if 'cr-603-handling-triggered-abilities' in mechanics else ()),
         *(('trigger.event.normalized_zone_change',) if 'trigger-event-normalized-zone-change' in mechanics else ()))
+
+
+
+def _shared_role_target_runtime_dependencies(program, *, template, role):
+    marked = program.provenance.get("template_id") == template
+    effects = program.effects
+    composite = len(effects) > 1 and any(
+        effect.get("op") == "create_role_token" and effect.get("name") == role for effect in effects
+    )
+    if not marked and not composite:
+        return ()
+    required = role_token_node_capabilities(
+        effects=effects, target_schema=program.target_schema, mechanics=program.coverage,
+    )
+    if (not marked or len(effects) != 2 or effects[1].get("name") != role or not required
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.cost_schema is not None or program.event_condition is not None or program.handlers):
+        raise ValueError("The Role must follow the original grant on the spell's single announced creature")
+    return required
+
+
+def shared_royal_target_runtime_dependencies(program):
+    return _shared_role_target_runtime_dependencies(program, template=SHARED_ROYAL_TARGET_TEMPLATE, role="Royal")
+
+
+def shared_monster_target_runtime_dependencies(program):
+    return _shared_role_target_runtime_dependencies(program, template=SHARED_MONSTER_TARGET_TEMPLATE, role="Monster")

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.affected_player_discard_templates import (
     FIXED_AFFECTED_PLAYER_DISCARD_CAPABILITY,
@@ -1135,6 +1136,79 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         self.assertEqual((41, 40), (session.state.players["A"].life, session.state.players["B"].life))
         self.assertEqual("graveyard", next(card for card in session.state.cards.values() if card.ref == ref).zone)
         self.replay(session, load=True)
+
+
+class OppressionNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "oppression.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "oppression-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Casting-player discard", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_oppression_makes_both_its_controller_and_the_opposing_caster_choose_a_private_discard(self):
+        game = self.session(65123120)
+        oppression = self.add(game.engine, "Oppression")
+        bear = self.add(game.engine, "Grizzly Bears", zone="hand", ref="oppression-cast-a")
+        murder = self.add(game.engine, "Murder", seat="B", zone="hand", ref="oppression-cast-b")
+        private_a = self.add(game.engine, "Murder", zone="hand", ref="oppression-private-a")
+        private_b = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand", ref="oppression-private-b")
+        private_d = self.add(game.engine, "Murder", seat="D", zone="hand", ref="oppression-unrelated-private")
+        for card in (oppression, bear, murder):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+        self.prepare(game, mana={"C": 1, "G": 1})
+        self.checkpoint(game)
+        for seat, spell, targets, chosen in (("A", bear, (), private_a), ("B", murder, (bear.ref,), private_b)):
+            self.cast(game, seat, spell, list(targets))
+            item, trigger = game.state.stack
+            self.assertEqual((oppression.object_id, "A", item.ref, seat),
+                             (trigger.source_object_id, trigger.controller, trigger.context["stack"], trigger.context["controller"]))
+            self.assertEqual("choice.apnap", self.resolve(game).kind)
+            self.assertEqual(["pilot:" + seat], game.pending_principals())
+            for observer in set("ABCD") - {seat}:
+                packet = game.packet("pilot:" + observer, full=True)
+                self.assertNotIn(chosen.ref, json.dumps(packet))
+            self.assertNotIn(private_d.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+            command = {"action_id": "choose", "cards": [chosen.ref]}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:D", command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            game = self.replay(game, load=True)
+            do_discard = game.act("pilot:" + seat, command)
+            self.assertTrue(do_discard.ok, do_discard.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("graveyard", game.state.cards[chosen.object_id].zone)
+            self.assertEqual("hand", game.state.cards[private_d.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_oppression_closes_only_the_unqualified_cast_and_private_caster_role(self):
+        from quorune.native_rules import native
+        from quorune.rules.affected_player_discard_capability_shapes import (
+            CASTING_PLAYER_DISCARD_CAPABILITY, casting_player_discard_effect,
+        )
+
+        record = self.db.lookup("Oppression", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIsNone(node.event_condition)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual((casting_player_discard_effect(),), tuple(node.effects))
+        self.assertIn(CASTING_PLAYER_DISCARD_CAPABILITY, node.capability_dependencies)
+        with patch.object(native, "is_casting_player_mandatory_discard_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
 
 
 if __name__ == "__main__":

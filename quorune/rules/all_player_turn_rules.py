@@ -51,6 +51,21 @@ def controller_turn_hexproof_instruction(*, source="$stack", player="$controller
     }
 
 
+def controller_and_permanents_turn_hexproof_effects():
+    from ..object_predicate import ObjectQuerySpec
+
+    return (
+        controller_turn_hexproof_instruction(),
+        {
+            "op": "modify_all_matching_permanents_until_end_of_turn",
+            "predicate": ObjectQuerySpec(zones=("battlefield",), controller="$controller").to_dict(),
+            "power": 0,
+            "toughness": 0,
+            "keywords": ["Hexproof"],
+        },
+    )
+
+
 def decode_controller_turn_hexproof(effect, *, source="$stack", player="$controller") -> None:
     if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
             or dict(effect) != controller_turn_hexproof_instruction(source=source, player=player)):
@@ -89,6 +104,14 @@ def all_player_turn_rule_node_capabilities(*, effects, target_schema, mechanic_i
 
 
 def all_player_turn_rule_runtime_dependencies(program) -> tuple[str, ...]:
+    from .controller_color_damage_protection import controller_color_damage_protection_program_dependencies
+
+    if protection := controller_color_damage_protection_program_dependencies(program):
+        return protection
+    from .amass_capability_shapes import amass_then_hexproof_program_dependencies
+
+    if required := amass_then_hexproof_program_dependencies(program):
+        return required
     effects = tuple(effect for effect in nested_effects((*program.effects, *program.handlers))
                     if effect.get("op") == ALL_PLAYER_TURN_RULE_KIND)
     if not effects:

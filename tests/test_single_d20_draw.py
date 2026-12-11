@@ -895,6 +895,69 @@ class CombatD20GraveyardReanimationTests(InheritedNativeFixture, unittest.TestCa
                          (roll.actor, roll.details["sides"], roll.details["result"], roll.details["stack"]))
         return child
 
+    def test_bronze_dragon_uses_its_retained_d20_on_at_most_two_reflexive_creature_targets(self):
+        from quorune.rules.rolled_combat_counters import die_counter_result_effect
+
+        seed = next(seed for seed in range(136300, 140000)
+                    if roll_fixed_die(20, seed=seed, instruction_key="S1|0", seat="A") == 5)
+        game = self.session(seed)
+        bronze = self.add(game.engine, "Ancient Bronze Dragon")
+        bronze.acquired_control_turn_count = -1
+        own = self.add(game.engine, "Grizzly Bears", ref="bronze-own-creature")
+        foreign = self.add(game.engine, "Centaur Courser", seat="B", ref="bronze-foreign-creature")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        self.assert_closed(game, bronze)
+        record = self.db.lookup(bronze.printed_name, fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = [node for node in ir.faces[0].nodes if node.event == "damage.dealt.self"]
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual((die_counter_result_effect(),), trigger.effects)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(bronze, "B")])
+        self.until(game, lambda current: self.trigger_count(current, bronze) == 1)
+        parent, = game.state.stack
+        self.assertEqual([], parent.targets)
+        self.assertFalse(any(event.code == "die.roll" for event in game.state.events))
+
+        child = self.open_reflexive(game, parent)
+        game = self.replay(game, load=True)
+        view = game.packet("pilot:A", full=True)["decision"]
+        action, = (row for row in view["legal_actions"] if row["id"] == "choose")
+        group, = action["target_schema"]["groups"]
+        self.assertEqual((0, 2), (group["min"], group["max"]))
+        before = authoritative_state_hash(game.state)
+        for seat, targets in (("B", [own.ref]), ("A", [own.ref, own.ref]), ("A", [own.ref, foreign.ref, bronze.ref])):
+            denied = game.act("pilot:" + seat, {"action_id": "choose", "targets": targets})
+            self.assertFalse(denied.ok, denied.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", {"action_id": "choose", "targets": [own.ref, foreign.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.cast(game, "B", bounce, [foreign.ref])
+        self.resolve_top(game)
+        self.assertEqual(child.ref, game.state.stack[-1].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(5, game.state.cards[own.object_id].counters["+1/+1"])
+        self.assertEqual(("hand", {}), (game.state.cards[foreign.object_id].zone,
+                                        game.state.cards[foreign.object_id].counters))
+        self.assertEqual(1, sum(event.code == "die.roll" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_reactive_counter_roll_can_announce_targets_even_with_a_nonpositive_result(self):
+        from types import SimpleNamespace
+        from quorune.rules.rolled_combat_counters import RECEIPT, _counter_consequence, bind_rolled_counters
+
+        receipt = {"parent": "P", "source": "dragon@2", "result": 0}
+        child = SimpleNamespace(kind="triggered_ability", context={RECEIPT: receipt, "event": "trigger.reflexive",
+            "reflexive_parent": "P", "source_logical_object_id": "dragon@2", "currently_resolving": True},
+            targets=["creature1"])
+        self.assertIsNone(bind_rolled_counters(SimpleNamespace(), child, _counter_consequence(0)))
+        with self.assertRaises(ValueError):
+            bind_rolled_counters(SimpleNamespace(), child, _counter_consequence(1))
+
     def test_actual_retained_combat_die_seals_cross_owner_targets_and_partial_revalidation(self):
         game, dragon, parent, own, foreign, zero, four, high, wrong, hidden, crypt, bounce = self.scene(extra=True)
         self.cast(game, "B", bounce, [dragon.ref])

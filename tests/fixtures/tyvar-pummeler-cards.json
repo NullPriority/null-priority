@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for the attached named-source activation",
+  "cards": [
+    {
+      "oracle_id": "5a242eab-204c-4411-860f-c0f3582a8f38",
+      "name": "Tyvar, the Pummeler",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Legendary Creature — Elf Warrior",
+      "oracle_text": "Tap another untapped creature you control: Tyvar gains indestructible until end of turn. Tap it.\n{3}{G}{G}: Creatures you control get +X/+X until end of turn, where X is the greatest power among creatures you control.",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2024-09-27",
+      "cmc": 3.0,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "5a242eab-204c-4411-860f-c0f3582a8f38",
+      "source": "wotc",
+      "published_at": "2024-09-20",
+      "comment": "You can activate Tyvar's first ability even if Tyvar is already tapped."
+    },
+    {
+      "oracle_id": "5a242eab-204c-4411-860f-c0f3582a8f38",
+      "source": "wotc",
+      "published_at": "2024-09-20",
+      "comment": "The value of X is calculated only once, as Tyvar's last ability resolves."
+    }
+  ]
+}

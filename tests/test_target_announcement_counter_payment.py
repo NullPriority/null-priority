@@ -42,7 +42,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
             "attached-destruction-set-cards.json": {"Grizzly Bears", "Murder", "Unsummon", "Island", "Swamp"},
         }
-        fixtures = [FIXTURES / "target-announcement-counter-payment-cards.json"]
+        fixtures = [FIXTURES / "target-announcement-counter-payment-cards.json", FIXTURES / "thunderbreak-regent-cards.json"]
         for name, names in selections.items():
             data = json.loads((FIXTURES / name).read_bytes())
             data["cards"] = [row for row in data["cards"] if row["name"] in names]
@@ -96,6 +96,94 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
                 result = compile_oracle_card(replace(card, oracle_text=text),
                     capability_registry=self.registry, capability_profile=PROFILE)
                 self.assertNotEqual("exact", result.status)
+
+    def test_thunderbreak_hits_the_announced_spell_controller_after_the_source_leaves(self):
+        game = self.session(70296411)
+        regent = self.add(game.engine, "Thunderbreak Regent")
+        dragon = self.add(game.engine, "Shivan Dragon")
+        murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+        friendly = self.add(game.engine, "Unsummon", zone="hand", ref="regent-friendly-bounce")
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="regent-unrelated-private")
+        for card in (regent, murder, friendly):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+        self.cast(game, "B", murder, [dragon.ref])
+        original, trigger = game.state.stack
+        self.assertEqual((original.ref, "B", dragon.ref),
+                         (trigger.context["stack"], trigger.context["stack_controller"], trigger.context["card"]))
+        self.assertEqual(regent.object_id, trigger.source_object_id)
+        self.cast(game, "A", friendly, [regent.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[regent.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, regent))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 37, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+        self.assertEqual("graveyard", game.state.cards[dragon.object_id].zone)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.replay(game, load=True)
+
+    def test_thunderbreak_copied_opposing_activation_announces_its_new_dragon_target(self):
+        game = self.session(70296412)
+        regent = self.add(game.engine, "Thunderbreak Regent")
+        dragon = self.add(game.engine, "Shivan Dragon")
+        bear = self.add(game.engine, "Grizzly Bears")
+        pyromancer = self.add(game.engine, "Prodigal Pyromancer", seat="B")
+        copier = self.add(game.engine, "Lithoform Engine", seat="B")
+        pyromancer.acquired_control_turn_count = -1
+        for card in (regent, pyromancer, copier):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool["C"] = 2
+        self.prepare(game)
+        self.checkpoint(game)
+
+        def activate(card, target):
+            self.priority(game, "B")
+            actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+            action, = (row for row in actions if row["id"].startswith(f"activate:{card.ref}:")
+                       and target in row.get("target_schema", {}).get("legal_refs", ()))
+            result = game.act("pilot:B", {"action_id": action["id"], "targets": [target], "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+
+        activate(pyromancer, bear.ref)
+        original, = game.state.stack
+        self.assertEqual(0, self.trigger_count(game, regent))
+        activate(copier, original.ref)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        selected = game.act("pilot:B", {"action_id": "choose", "targets": [dragon.ref]})
+        self.assertTrue(selected.ok, selected.summary)
+        copied, trigger = game.state.stack[-2:]
+        self.assertEqual(original.ref, copied.context["copied_from_stack"])
+        self.assertEqual((regent.object_id, copied.ref, "B"),
+                         (trigger.source_object_id, trigger.context["stack"], trigger.context["stack_controller"]))
+        self.assertEqual(1, self.trigger_count(game, regent))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(37, game.state.players["B"].life)
+        self.assertEqual(1, game.state.cards[dragon.object_id].marked_damage)
+        self.assertEqual(1, game.state.cards[bear.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_thunderbreak_requires_the_closed_dragon_and_announcing_player_role(self):
+        from quorune.rules.target_announcements import (
+            TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY, controlled_dragon_opponent_target_condition,
+            target_announcing_player_damage_effect,
+        )
+
+        card = self.db.lookup("Thunderbreak Regent", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(card, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        event, = (node for node in ir.faces[0].nodes if node.event == TARGET_ANNOUNCEMENT_EVENT)
+        self.assertEqual(controlled_dragon_opponent_target_condition(), event.event_condition)
+        self.assertEqual((target_announcing_player_damage_effect(),), tuple(event.effects))
+        self.assertIn(TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY, event.capability_dependencies)
+        with patch("quorune.compiler.target_announcement_bindings.native_target_announcing_player_damage_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(card, **profile).status)
 
     def test_sealed_reference_reads_current_stack_controller_and_disappears_with_that_object(self):
         effect = target_announcement_counter_payment_effect()

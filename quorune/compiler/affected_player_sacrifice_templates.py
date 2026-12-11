@@ -82,6 +82,11 @@ class AffectedPlayerSacrificeSubject(str, Enum):
         }
 
 
+_FOOD_TOKEN_PREDICATE = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("artifact",), subtypes_all=("food",), token=True,
+)
+
+
 _SUBJECTS = {
     "you": AffectedPlayerSacrificeSubject.CONTROLLER,
     "target player": AffectedPlayerSacrificeSubject.TARGET_PLAYER,
@@ -163,6 +168,11 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
             types_all=("creature",),
             token=True,
         )
+    if normalized.endswith(" token"):
+        from _quorune_rules_native import AffectedSacrificeAlternative
+
+        if AffectedSacrificeAlternative.fixed_food_token_qualifier(normalized):
+            return _FOOD_TOKEN_PREDICATE
     if normalized in {"nontoken artifact", "nontoken creature"}:
         return ObjectQuerySpec(
             zones=("battlefield",),
@@ -226,7 +236,7 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
         predicate = ObjectQuerySpec.from_dict(value)
     except (TypeError, ValueError):
         return False
-    if stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
+    if predicate == _FOOD_TOKEN_PREDICATE or stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
         return True
     if len(predicate.excluded_subtypes) == 1:
         subtype = canonical_creature_subtype_surface(predicate.excluded_subtypes[0])

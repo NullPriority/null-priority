@@ -4,14 +4,53 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..compiler.source_keyword_choices import CAPABILITY, MECHANIC
+from ..compiler.source_keyword_choices import (
+    ATTACHED_STAT_CHOICE_CAPABILITY, ATTACHED_STAT_CHOICE_MECHANIC, CAPABILITY, MECHANIC,
+    attached_stat_choice_effect,
+)
+from ..replacement.immutable import thaw_value
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
 from ..keyword_counters import keyword_counter_mechanic
 from .node_capability_shapes import fixed_source_characteristics_node_capabilities
 
 
+def _attached_stat_choice_dependencies(effects, target_schema, mechanics):
+    from .fixed_resolution_characteristic_shapes import fixed_attached_characteristic_node_capabilities
+
+    if target_schema is not None or len(effects) != 1 or "cr-611-continuous-effects" not in mechanics:
+        return ()
+    choice = thaw_value(effects[0])
+    if not isinstance(choice, Mapping):
+        return ()
+    options, branches = choice.get("options"), choice.get("then_by_choice")
+    if (not isinstance(options, list) or len(options) != 2 or not isinstance(branches, Mapping) or len(branches) != 2):
+        return ()
+    deltas = []
+    dependencies = {ATTACHED_STAT_CHOICE_CAPABILITY}
+    for option in options:
+        if not isinstance(option, Mapping) or type(option.get("id")) is not str:
+            return ()
+        branch = branches.get(option["id"])
+        if not isinstance(branch, list) or len(branch) != 1 or not isinstance(branch[0], Mapping):
+            return ()
+        leaf = branch[0]
+        power, toughness = leaf.get("power"), leaf.get("toughness")
+        if any(type(value) is not int or not -99 <= value <= 99 for value in (power, toughness)):
+            return ()
+        owned = fixed_attached_characteristic_node_capabilities(effects=branch, target_schema=None, mechanic_ids=mechanics)
+        if not owned or leaf.get("op") != "modify_stats_until_end_of_turn":
+            return ()
+        deltas.append((power, toughness))
+        dependencies.update(owned)
+    if len(set(deltas)) != 2 or choice != attached_stat_choice_effect(deltas):
+        return ()
+    return tuple(sorted(dependencies))
+
+
 def source_keyword_choice_capabilities(*, effects, target_schema, mechanic_ids):
     mechanics = set(mechanic_ids)
+    if ATTACHED_STAT_CHOICE_MECHANIC in mechanics:
+        return _attached_stat_choice_dependencies(effects, target_schema, mechanics)
     if target_schema is not None or MECHANIC not in mechanics or not 1 <= len(effects) <= 2:
         return ()
     choice = effects[-1]
@@ -58,6 +97,12 @@ def source_keyword_choice_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def source_keyword_choice_runtime_dependencies(program):
+    if (ATTACHED_STAT_CHOICE_CAPABILITY in program.capability_dependencies
+            or ATTACHED_STAT_CHOICE_MECHANIC in program.coverage):
+        dependencies = _attached_stat_choice_dependencies(program.effects, program.target_schema, set(program.coverage))
+        if not dependencies or (program.event, program.active_zone) != ("activate", "battlefield"):
+            raise ValueError("Attached stat choice requires the complete original battlefield activation")
+        return dependencies
     marked = MECHANIC in program.coverage
     for effect in program.effects:
         branches = effect.get("then_by_choice")

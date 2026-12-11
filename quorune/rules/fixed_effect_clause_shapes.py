@@ -529,7 +529,20 @@ def fixed_optional_effect_node_capabilities(
     pair = searched_pair_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
     if pair:
         return pair
+    from .committed_nonland_mill import optional_mill_token_node_capabilities
+
+    if mill_tokens := optional_mill_token_node_capabilities(effects, target_schema, mechanics):
+        return mill_tokens
     wrapper = effects[0]
+
+    from .noncombat_damage_impulse import FIELD as NONCOMBAT_IMPULSE_FIELD, node_dependencies as impulse_dependencies
+
+    if NONCOMBAT_IMPULSE_FIELD in wrapper:
+        return impulse_dependencies(effects, target_schema)
+    from .optional_death_exile_return import dependencies as death_exile_return_dependencies, uses_result as uses_death_exile_return
+
+    if uses_death_exile_return(wrapper):
+        return death_exile_return_dependencies(effects, target_schema)
     from .prevention_component_shapes import cycled_optional_prevention_capabilities, uses_cycled_optional_prevention
 
     if uses_cycled_optional_prevention(wrapper):

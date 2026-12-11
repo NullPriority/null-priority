@@ -99,6 +99,22 @@ pub(crate) fn tempting_token(text: &str) -> Option<&str> {
     .then_some(definition)
 }
 
+pub(crate) fn tempting_announced_token(text: &str) -> Option<&str> {
+    let rest = remove_prefix(text, "tempting offer — ")
+        .or_else(|| remove_prefix(text, "tempting offer - "))
+        .unwrap_or(text);
+    let (definition, rest) = remove_prefix(rest, "create x ")?.split_once(". ")?;
+    let (opponent, rest) = remove_prefix(rest, "each opponent may create x ")?.split_once(". ")?;
+    let repeated =
+        remove_prefix(rest, "for each opponent who does, create x ")?.strip_suffix('.')?;
+    let normalized = definition.to_lowercase();
+    (!definition.is_empty()
+        && !definition.contains('.')
+        && normalized == opponent.to_lowercase()
+        && normalized == repeated.to_lowercase())
+    .then_some(definition)
+}
+
 fn remove_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let (head, rest) = text.split_at_checked(prefix.len())?;
     head.eq_ignore_ascii_case(prefix).then_some(rest)

@@ -1,7 +1,7 @@
 """Compile single graveyard exile with one fixed creature token result."""
 
 from ..graveyard_exile_token_model import (
-    ExiledCreatureCardPredicate, GraveyardExileCopyTokenSpec, GraveyardExileTokenSpec,
+    COMMITTED_COMBAT_COPY_VERSION, ExiledCreatureCardPredicate, GraveyardExileCopyTokenSpec, GraveyardExileTokenSpec,
 )
 from ..rules.graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
 from . import regex_working_set as re
@@ -15,7 +15,17 @@ _CLAUSE = (
 
 
 def graveyard_exile_token_template(text: str):
-    if " ".join(text.casefold().replace("’", "'").split()).removesuffix(".") == (
+    material = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    if material == (
+        "exile up to one target creature card from a graveyard. if you exiled a card this way, "
+        "create a token that's a copy of that card, except it's a 5/5 black demon"
+    ):
+        from ..rules.graveyard_exile_tokens import graveyard_exile_copy_token_target_schema
+
+        recipe = GraveyardExileCopyTokenSpec(COMMITTED_COMBAT_COPY_VERSION)
+        return ("graveyard-exile-demon-copy-token-v3", (recipe.effect(),),
+                graveyard_exile_copy_token_target_schema(recipe), ("exile", "fixed-public-zone-move", "cr-115-targets", "cr-111-tokens"))
+    if material == (
         "exile target creature card from a graveyard. create a token that's a copy of it, "
         "except it's a 4/4 black zombie"
     ):

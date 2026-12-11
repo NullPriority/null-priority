@@ -218,6 +218,31 @@ def _combat_damage_entry_binding(match, *, card_name, compile_binding):
     return replace(base, public_condition=condition, public_capabilities=required)
 
 
+def _second_main_tapped_hand_entry_binding(match, *, card_name, compile_binding):
+    if match["prefix"].casefold() != "at the beginning of your second main phase":
+        return None
+    from _quorune_rules_native import native_survival_hand_entry_body
+    from ..rules.second_main_tapped_hand_entry import CAPABILITY, TEMPLATE
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+    from ..rules.trigger_source_information import tapped_draw_source_condition
+
+    condition = match["condition"].strip()
+    if not condition.casefold().endswith(" is tapped") or not native_survival_hand_entry_body(match["body"]):
+        return None
+    subject = condition[:-len(" is tapped")]
+    if source_self_permanent_type(subject) != "creature" and not SourceReferenceSpec(card_name).matches(subject):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or (base.event.value, base.active_zone, base.variant) != ("step.begin", "battlefield", "your second main phase"):
+        return None
+    return replace(
+        base, public_state_condition=tapped_draw_source_condition(),
+        public_mechanic="cr-603-handling-triggered-abilities", public_template_id=TEMPLATE,
+        public_active_zone=base.active_zone, public_condition=base.event_condition,
+        public_capabilities=(*base.public_capabilities, CAPABILITY),
+    )
+
+
 def _tapped_draw_damage_binding(match, *, card_name, compile_binding):
     if tuple(match[field].casefold() for field in ("prefix", "condition", "body")) != (
         "at the beginning of your draw step", "this artifact is tapped", "it deals 1 damage to you.",
@@ -325,6 +350,18 @@ def _opponent_death_toughness_binding(match, *, card_name, compile_binding):
         condition={"all": [opponent, {"field": "toughness", "op": "lt", "value": 1}]},
     )
     return public_binding_from_spec(spec, binding_type=type(base), event_type=type(base.event))
+
+
+def _creature_death_negative_counter_binding(match, *, card_name, compile_binding):
+    if (match["prefix"].casefold(), match["condition"].casefold()) != (
+        "whenever a creature dies", "it had a -1/-1 counter on it",
+    ):
+        return None
+    # Both checks of the intervening condition read the same sealed departure fact.
+    return compile_binding(
+        f"Whenever a creature with a -1/-1 counter on it dies, {match['body']}",
+        card_name=card_name,
+    )
 
 
 def _entrant_land_advantage_binding(match, *, card_name, compile_binding):
@@ -723,6 +760,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return land_combat
     if death := _self_death_return_intervening_binding(match, card_name=card_name):
         return death
+    if death := _creature_death_negative_counter_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return death
     from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
     from .upkeep_other_subtype import upkeep_other_subtype_binding
 
@@ -754,6 +793,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return counter_draw
     if blink := _counter_end_step_blink_binding(match, card_name=card_name, compile_binding=compile_binding):
         return blink
+    if survival := _second_main_tapped_hand_entry_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return survival
     if tapped_draw := _tapped_draw_damage_binding(match, card_name=card_name, compile_binding=compile_binding):
         return tapped_draw
     if untapped_draw := _opponent_damage_untapped_draw_binding(match):

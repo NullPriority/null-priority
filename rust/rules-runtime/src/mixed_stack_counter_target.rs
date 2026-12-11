@@ -7,6 +7,9 @@ use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySlice, PyString, PyTuple};
 const INSTANT_SORCERY_OR_TRIGGERED: &str = "instant_sorcery_or_triggered_ability";
 const SPELL_FROM_OUTSIDE_HAND: &str = "spell_from_outside_hand";
 const OTHER_ABILITY: &str = "activated or triggered ability you don't control";
+const STACK_CONTROLLER_OR_CREATURE: &str = "stack_targets_controller_or_controlled_creature_v1";
+const STACK_CONTROLLED_PERMANENT: &str = "stack_targets_controlled_permanent_v1";
+const STACK_CONTROLLED_POWER_SEVEN: &str = "stack_targets_controlled_power_seven_creature_v1";
 const DESTINATION: &str =
     r"(Counter target [^.\n]+\.) If (?:that|the) spell is countered this way, ([^.\n]+)\.";
 const NUMERIC: &str =
@@ -242,6 +245,137 @@ fn exact_int(item: &Object<'_>) -> bool {
 }
 fn strict_bool(item: &Object<'_>) -> bool {
     item.is_exact_instance_of::<PyBool>()
+}
+
+#[pyfunction]
+fn native_stack_subject_counter_predicate(text: &str) -> Option<&'static str> {
+    let normalized = text.trim().to_lowercase();
+    let clause = normalized.strip_prefix("counter target ")?;
+    let (kind, subject) = clause.split_once(" that targets ")?;
+    let subject = subject.strip_suffix('.').unwrap_or(subject);
+    match (kind, subject) {
+        ("spell or ability", "you or a creature you control") => Some(STACK_CONTROLLER_OR_CREATURE),
+        ("spell or ability", "a permanent you control") => Some(STACK_CONTROLLED_PERMANENT),
+        ("instant or aura spell", "a permanent you control") => {
+            Some("instant_or_aura_targets_controlled_permanent_v1")
+        }
+        ("spell", "a player") => Some("spell_targets_player_v1"),
+        ("spell", "you") => Some("spell_targets_controller_v1"),
+        ("spell", "a creature") => Some("spell_targets_creature_v1"),
+        ("spell", "an enchantment") => Some("spell_targets_enchantment_v1"),
+        ("spell", "a permanent you control") => Some("spell_targets_controlled_permanent_v1"),
+        ("spell", "you or a permanent you control") => {
+            Some("spell_targets_controller_or_controlled_permanent_v1")
+        }
+        ("spell", "a creature you control") => Some("spell_targets_controlled_creature_v1"),
+        ("spell", "an artifact or creature you control") => {
+            Some("spell_targets_controlled_artifact_or_creature_v1")
+        }
+        ("spell", "this creature") => Some("spell_targets_current_ability_source_v1"),
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn native_printed_x_counter_payment_text(body: &str, cost: &str) -> bool {
+    cost == "{3}" && body.eq_ignore_ascii_case("counter target spell with {X} in its mana cost")
+}
+
+#[pyfunction]
+fn native_printed_x_spell_target(kind: &str, mana_cost: &str) -> bool {
+    matches!(kind, "spell" | "spell_copy") && mana_cost.contains("{X}")
+}
+
+#[pyfunction]
+fn native_stack_power_reduction_predicate(subject: &str) -> Option<&'static str> {
+    (subject == "spell or ability that targets a creature you control with power 7 or greater")
+        .then_some(STACK_CONTROLLED_POWER_SEVEN)
+}
+
+#[pyfunction]
+fn native_stack_subject_includes_abilities(predicate: &str) -> bool {
+    matches!(
+        predicate,
+        STACK_CONTROLLER_OR_CREATURE | STACK_CONTROLLED_PERMANENT | STACK_CONTROLLED_POWER_SEVEN
+    )
+}
+
+#[pyfunction]
+#[pyo3(signature = (predicate, host, subject, current_creature_power, controller=None, source_incarnation=None))]
+fn native_stack_subject_matches<'py>(
+    predicate: &str,
+    host: &Object<'py>,
+    subject: &Object<'py>,
+    current_creature_power: &Object<'py>,
+    controller: Option<&str>,
+    source_incarnation: Option<&str>,
+) -> PyResult<bool> {
+    if let Ok(player) = subject.cast::<PyString>() {
+        return Ok(predicate == "spell_targets_player_v1"
+            || (matches!(
+                predicate,
+                "spell_targets_controller_v1"
+                    | "spell_targets_controller_or_controlled_permanent_v1"
+                    | STACK_CONTROLLER_OR_CREATURE
+            ) && Some(player.to_str()?) == controller));
+    }
+    if predicate == "spell_targets_current_ability_source_v1" {
+        let current: Option<String> = subject.getattr("logical_object_id")?.extract()?;
+        return Ok(current.as_deref() == source_incarnation);
+    }
+    let controlled = matches!(
+        predicate,
+        "spell_targets_controlled_permanent_v1"
+            | "spell_targets_controller_or_controlled_permanent_v1"
+            | "instant_or_aura_targets_controlled_permanent_v1"
+            | "spell_targets_controlled_creature_v1"
+            | "spell_targets_controlled_artifact_or_creature_v1"
+            | STACK_CONTROLLER_OR_CREATURE
+            | STACK_CONTROLLED_PERMANENT
+            | STACK_CONTROLLED_POWER_SEVEN
+    );
+    if controlled {
+        let current: Option<String> = subject.getattr("controller")?.extract()?;
+        if current.as_deref() != controller {
+            return Ok(false);
+        }
+    }
+    if predicate == STACK_CONTROLLED_POWER_SEVEN {
+        let power = current_creature_power.call1((host, subject))?;
+        return if power.is_none() {
+            Ok(false)
+        } else {
+            power.ge(7)
+        };
+    }
+    let required: &[&str] = match predicate {
+        "spell_targets_controlled_permanent_v1"
+        | "spell_targets_controller_or_controlled_permanent_v1"
+        | "instant_or_aura_targets_controlled_permanent_v1"
+        | STACK_CONTROLLED_PERMANENT => return Ok(true),
+        "spell_targets_creature_v1"
+        | "spell_targets_controlled_creature_v1"
+        | STACK_CONTROLLER_OR_CREATURE => &["creature"],
+        "spell_targets_enchantment_v1" => &["enchantment"],
+        "spell_targets_controlled_artifact_or_creature_v1" => &["artifact", "creature"],
+        _ => return Ok(false),
+    };
+    let effective = host.call_method1("_effective_card_data", (subject,))?;
+    let type_line = effective.call_method1("get", ("type_line",))?;
+    let type_line = if type_line.is_truthy()? {
+        type_line.str()?.to_str()?.to_owned()
+    } else {
+        String::new()
+    };
+    let types = host
+        .call_method1("_type_parts", (type_line,))?
+        .get_item(0)?;
+    for kind in required {
+        if types.contains(*kind)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 macro_rules! wire { ($py:expr,$($key:literal=>$value:expr),* $(,)?)=>{{let out=PyDict::new($py);$(out.set_item($key,$value)?;)*out}}; }
 
@@ -666,7 +800,38 @@ fn native_mixed_stack_counter_matches<'py>(
     Ok(Some(accepted))
 }
 
+#[pyfunction]
+fn native_protected_announced_x_damage_source(text: &str) -> Option<String> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('’', "'");
+    let suffix = concat!(
+        " deals X damage to any target. If X is 5 or more, ",
+        "this spell can't be countered and the damage can't be prevented."
+    );
+    let start = normalized.len().checked_sub(suffix.len())?;
+    if start == 0 || !normalized.get(start..)?.eq_ignore_ascii_case(suffix) {
+        return None;
+    }
+    Some(normalized.get(..start)?.to_owned())
+}
+
+#[pyfunction]
+fn native_protected_announced_x_is_high(x: &Bound<'_, PyAny>) -> PyResult<bool> {
+    Ok(x.is_exact_instance_of::<PyInt>() && x.ge(5i64)?)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_protected_announced_x_damage_source,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_protected_announced_x_is_high,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_counter_destination_clause, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_stack_counter_schema_closed,
@@ -679,6 +844,24 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_counter_effects, module)?)?;
     module.add_function(wrap_pyfunction!(native_direct_counter_template, module)?)?;
     module.add_function(wrap_pyfunction!(native_other_ability_counter, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_stack_subject_counter_predicate,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_printed_x_counter_payment_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_printed_x_spell_target, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_stack_power_reduction_predicate,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_stack_subject_includes_abilities,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_stack_subject_matches, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_mixed_stack_counter_matches,
         module

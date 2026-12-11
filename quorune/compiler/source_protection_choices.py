@@ -21,11 +21,19 @@ def source_color_protection_effect(word):
 
 
 def source_protection_choice_template(text, *, source_is_permanent, source_card_types, source_name):
+    material = " ".join(text.strip().split())
+    if source_is_permanent is False and material.casefold().startswith("choose a color. white creatures"):
+        from _quorune_rules_native import OutcomeTemplates
+        from ..rules.source_protection_choice_shapes import white_creature_protection_choice
+
+        if OutcomeTemplates.white_creature_protection_spell_text(material):
+            return ("white-creature-protection-choice-v1", (white_creature_protection_choice(),),
+                    None, ("protection", "cr-611-continuous-effects"))
     if source_is_permanent is not True or "creature" not in {str(value).casefold() for value in source_card_types}:
         return None
     subject = rf"(?:this creature|{SourceReferenceSpec(source_name).regex_pattern})" if source_name else r"this creature"
     if re.fullmatch(rf"{subject} gains protection from the color of your choice until end of turn\.?",
-                    " ".join(text.strip().split()), re.I) is None:
+                    material, re.I) is None:
         return None
     branches = {}
     for symbol, word in COLORS:

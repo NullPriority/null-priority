@@ -753,6 +753,44 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         result = session.act(f"pilot:{seat}", {"action_id": "choose", "cards": list(cards)})
         self.assertTrue(result.ok, result.summary)
 
+    def test_cabbage_merchant_sacrifices_one_controlled_food_token_after_combat_damage(self):
+        # 603.2, 701.17a, and 111.1 require one combat trigger and a
+        # controlled token of the proper type. A nontoken Food is ineligible.
+        game = self.session(70102408)
+        merchant = self.add(game.engine, "The Cabbage Merchant", seat="B")
+        cookie = self.add(game.engine, "Tough Cookie", seat="B")
+        attacker = self.add(game.engine, "Generic Bound Body")
+        spells = [self.add(game.engine, "Generic Bound Counter Doubler", zone="hand", ref=f"cabbage-opposing-spell-{index}")
+                  for index in range(2)]
+        for permanent in (merchant, cookie):
+            permanent.tapped = True
+        attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, merchant)
+        self.prepare(game, mana={"G": 2})
+        self.checkpoint(game)
+        for spell in spells:
+            self.cast_for(game, "A", spell)
+            self.assertIsNone(self.resolve(game))
+        food = tuple(card for card in game.state.cards.values()
+                     if card.is_token and card.zone == "battlefield" and card.controller == "B")
+        self.assertEqual(2, len(food))
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda current: self.trigger_count(current, merchant) == 1)
+        decision = self.resolve(game)
+        self.assertEqual("choice.apnap", decision.kind)
+        self.assertEqual(["pilot:B"], game.pending_principals())
+        before = authoritative_state_hash(game.state)
+        invalid = {"action_id": "choose", "cards": [cookie.ref]}
+        self.assertFalse(game.act("pilot:B", invalid).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self._select(game, "B", food[0].ref)
+        self.assertEqual("battlefield", game.state.cards[food[1].object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[cookie.object_id].zone)
+        self.assertFalse(any(card.object_id == food[0].object_id and card.zone == "battlefield"
+                             for card in game.state.cards.values()))
+        self.replay(game, load=True)
+
     def test_paid_x_repeats_fresh_mixed_rounds_and_replays_privately(self):
         session = self.session(70102400)
         spell = self._spell(session)

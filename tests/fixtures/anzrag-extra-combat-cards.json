@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "4adcd967-9ff7-4940-b8b9-0c4215bbcb75",
+      "name": "Anzrag, the Quake-Mole",
+      "mana_cost": "{2}{R}{G}",
+      "type_line": "Legendary Creature — Mole God",
+      "oracle_text": "Whenever Anzrag becomes blocked, untap each creature you control. After this phase, there is an additional combat phase.\n{3}{R}{R}{G}{G}: Anzrag must be blocked each combat this turn if able.",
+      "power": "8",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2024-02-09",
+      "cmc": 4.0,
+      "colors": [
+        "G",
+        "R"
+      ],
+      "color_identity": [
+        "G",
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "4adcd967-9ff7-4940-b8b9-0c4215bbcb75",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If multiple creatures block Anzrag, the Quake-Mole, its first ability still triggers only once."
+    },
+    {
+      "oracle_id": "4adcd967-9ff7-4940-b8b9-0c4215bbcb75",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you activate Anzrag, the Quake-Mole's last ability, but each creature the defending player controls can't block for any reason, Anzrag isn't blocked. If there's a cost associated with blocking Anzrag, the defending player isn't forced to pay that cost, so it doesn't have to be blocked in that case either."
+    },
+    {
+      "oracle_id": "4adcd967-9ff7-4940-b8b9-0c4215bbcb75",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you activate Anzrag, the Quake-Mole's last ability, only one creature is required to block it each combat this turn. Other creatures may also block it and are free to block other creatures or not block at all."
+    },
+    {
+      "oracle_id": "4adcd967-9ff7-4940-b8b9-0c4215bbcb75",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Anzrag, the Quake-Mole's first ability may trigger multiple times in the same turn. Each time it resolves, you create an additional combat phase."
+    }
+  ]
+}

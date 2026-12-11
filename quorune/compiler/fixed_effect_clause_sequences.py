@@ -42,48 +42,45 @@ def _fixed_upkeep_payment_clauses(text, compile_clause):
             ("fixed-own-upkeep-payment-v1", (payment,), None, ("cr-603-handling-triggered-abilities",)))
 
 
-def _period_sentence_clauses(text: str) -> tuple[str, str] | None:
-    """Split exactly two top-level sentences without entering quoted rules."""
+def _source_and_subtype_hand_pump_clauses(text, compile_clause, source_name):
+    normalized = " ".join(text.casefold().split())
+    if not source_name or " you control each get +x/+x " not in normalized:
+        return None
+    from _quorune_rules_native import source_and_controlled_subtype_hand_pump_parts
+    from ..creature_subtypes import canonical_creature_subtype_surface
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 
-    normalized = text.strip()
-    if not normalized.endswith("."):
+    parts = source_and_controlled_subtype_hand_pump_parts(normalized)
+    if parts is None:
         return None
-    clauses: list[str] = []
-    start = 0
-    parenthetical_depth = 0
-    quoted = False
-    for index, character in enumerate(normalized):
-        if character == '"':
-            quoted = not quoted
-            continue
-        if quoted:
-            continue
-        if character == "(":
-            parenthetical_depth += 1
-            continue
-        if character == ")":
-            if parenthetical_depth == 0:
-                return None
-            parenthetical_depth -= 1
-            continue
-        if (
-            character == "."
-            and parenthetical_depth == 0
-            and (
-                index == len(normalized) - 1
-                or normalized[index + 1].isspace()
-            )
-        ):
-            clause = normalized[start : index + 1].strip()
-            if not clause:
-                return None
-            clauses.append(clause)
-            start = index + 1
-    if quoted or parenthetical_depth or normalized[start:].strip():
+    source, group = parts
+    if source_self_permanent_type(source) is None and not SourceReferenceSpec(source_name).matches(source):
         return None
-    if len(clauses) != 2:
+    subtype = canonical_creature_subtype_surface(group)
+    if subtype is None:
         return None
-    return clauses[0], clauses[1]
+    result = "+X/+X until end of turn, where X is the number of cards in your hand."
+    first = compile_clause(f"This creature gets {result}")
+    second = compile_clause(f"Other {group} you control get {result}")
+    if first[0] is None or second[0] is None or len(first[1]) != 1 or len(second[1]) != 1:
+        return None
+    source_effect, = first[1]
+    subtype_effect, = second[1]
+    if (source_effect.get("op") != "apply_source_characteristics_until_end_of_turn"
+            or subtype_effect.get("op") != "modify_all_matching_permanents_until_end_of_turn"):
+        return None
+    amount = subtype_effect["power"]
+    predicate = {**subtype_effect["predicate"], "types_all": [], "exclude_ref": "$source.zone_object"}
+    return (
+        (first[0], ({**source_effect, "power": amount, "toughness": amount},), first[2], first[3]),
+        (second[0], ({**subtype_effect, "predicate": predicate},), second[2], second[3]),
+    )
+
+
+def _period_sentence_clauses(text: str) -> tuple[str, str] | None:
+    from _quorune_rules_native import split_fixed_effect_sentences
+
+    return split_fixed_effect_sentences(text)
 
 
 def _top_level_scope_text(text: str) -> str:
@@ -97,14 +94,25 @@ def _top_level_scope_text(text: str) -> str:
     return ''.join(result)
 
 
-def _two_sentence_clauses(text: str) -> tuple[str, str] | None:
+def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple[str, str] | None:
     """Retain period grammar and close two top-level printed-order clauses."""
+    if text.casefold().startswith("each opponent sacrifices a creature of their choice and "):
+        from _quorune_rules_native import native_joined_sacrifice_return_clauses
+
+        if ordered := native_joined_sacrifice_return_clauses(" ".join(text.split())):
+            return ordered
     existing = _period_sentence_clauses(text)
     if existing is not None:
-        source = re.fullmatch(r'(?P<subject>this [A-Za-z]+) (?:gets|gains) [^.]+\.',existing[0],re.I)
+        source = re.fullmatch(r'(?P<subject>.+?) (?:gets|gains) [^.]+\.', existing[0], re.I)
         action = re.fullmatch(r'(?P<action>Tap|Untap) it\.',existing[1],re.I)
         if source is not None and action is not None:
-            return existing[0],f"{action['action']} {source['subject']}."
+            subject = source["subject"]
+            if re.fullmatch(r"this [A-Za-z]+", subject, re.I):
+                return existing[0], f"{action['action']} {subject}."
+            from ..rules.source_references import SourceReferenceSpec
+
+            if source_name and SourceReferenceSpec(source_name).matches(subject):
+                return existing[0], f"{action['action']} this permanent."
     if 'then' not in text.casefold() or (existing is not None and not re.match(r'Then\b',existing[1],re.I)):
         return existing
     normalized = text.strip()
@@ -236,6 +244,8 @@ def fixed_effect_clause_sequence_template(
     text: str,
     *,
     compile_clause: ClauseCompiler,
+    compile_amount_clause: ClauseCompiler | None = None,
+    source_name: str | None = None,
     damage_life: tuple[str, str] | None = None,
 ) -> FixedEffectClauseSequenceTemplate | None:
     """Lower two complete clauses already owned independently, in order."""
@@ -244,12 +254,13 @@ def fixed_effect_clause_sequence_template(
 
     shared = _DAMAGE_ATTACK_REQUIREMENT.fullmatch(" ".join(text.strip().split()))
     compiled = (_fixed_upkeep_payment_clauses(text, compile_clause)
-                or _optional_controlled_token_copy_clauses(text, compile_clause))
+                or _optional_controlled_token_copy_clauses(text, compile_clause)
+                or _source_and_subtype_hand_pump_clauses(text, compile_amount_clause or compile_clause, source_name))
     if damage_life is None:
         damage_life = fixed_damage_life_clauses(text)
     if compiled is None:
         clauses = (shared["damage"], "Target creature attacks this turn if able.") if shared else (
-            damage_life or _two_sentence_clauses(text)
+            damage_life or _two_sentence_clauses(text, source_name=source_name)
         )
         if clauses is None:
             return None

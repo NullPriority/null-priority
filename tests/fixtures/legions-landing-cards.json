@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "f7d8b91b-6541-4d3e-af51-7e000eac69c1",
+      "name": "Legion's Landing // Adanto, the First Fort",
+      "mana_cost": "{W} // ",
+      "type_line": "Legendary Enchantment // Legendary Land",
+      "oracle_text": "Legion's Landing: When Legion's Landing enters, create a 1/1 white Vampire creature token with lifelink.\nWhen you attack with three or more creatures, transform Legion's Landing.\n//\nAdanto, the First Fort: (Transforms from Legion's Landing.)\n{T}: Add {W}.\n{2}{W}, {T}: Create a 1/1 white Vampire creature token with lifelink.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Transform"
+      ],
+      "produced_mana": [
+        "W"
+      ],
+      "layout": "transform",
+      "released_at": "2017-09-29",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 1.0,
+      "card_faces": [
+        {
+          "colors": [
+            "W"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{W}",
+          "name": "Legion's Landing",
+          "oracle_text": "When Legion's Landing enters, create a 1/1 white Vampire creature token with lifelink.\nWhen you attack with three or more creatures, transform Legion's Landing.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Legendary Enchantment"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Adanto, the First Fort",
+          "oracle_text": "(Transforms from Legion's Landing.)\n{T}: Add {W}.\n{2}{W}, {T}: Create a 1/1 white Vampire creature token with lifelink.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Legendary Land"
+        }
+      ]
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "f7d8b91b-6541-4d3e-af51-7e000eac69c1",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "The last ability of Legion's Landing only counts creatures that you declare as attacking creatures. Creatures that enter the battlefield attacking won't count."
+    },
+    {
+      "oracle_id": "f7d8b91b-6541-4d3e-af51-7e000eac69c1",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "Once you've attacked with three or more creatures, Legion's Landing will transform even if some of those creatures leave the battlefield or are removed from combat."
+    }
+  ]
+}

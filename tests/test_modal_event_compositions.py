@@ -19,6 +19,28 @@ TEXT='Whenever this creature attacks or blocks, choose one —\n• Create a 3/3
 
 
 class ModalEventCompilerTests(unittest.TestCase):
+    def test_untargeted_shield_counter_is_a_closed_two_mode_entry_result(self):
+        from quorune.counter_placement_targets import controlled_creature_shield_counter_choice_effect
+        from quorune.rules.modal_capability_shapes import fixed_nonrepeating_modal_branches
+
+        text = ("When this creature enters, choose two —\n"
+                "• Create a 4/4 green Rhino Warrior creature token.\n"
+                "• Put a shield counter on a creature you control.")
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(query_record(text), capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        branches = fixed_nonrepeating_modal_branches(effects=node.effects, target_schema=node.target_schema,
+                                                      mechanic_ids=node.mechanics)
+        self.assertIsNone(branches[1].target_schema)
+        self.assertEqual((controlled_creature_shield_counter_choice_effect(),), branches[1].effects)
+        broken = deepcopy(node.target_schema)
+        broken["modes"]["mode_2"]["effects"][0]["then"][0]["amount"] = 2
+        from quorune.rules.modal_node_capabilities import fixed_modal_capability_dependencies
+
+        self.assertEqual((), fixed_modal_capability_dependencies(effects=node.effects, target_schema=broken,
+                                                                  mechanics=node.mechanics))
+
     def test_known_outer_event_wrappers_preserve_every_closed_branch(self):
         from quorune.rules.modal_node_capabilities import fixed_modal_capability_dependencies
         ir=compile_oracle_card(query_record(TEXT),capability_registry=load_default_capability_registry());self.assertEqual('exact',ir.status,ir.material_residuals)
@@ -78,6 +100,45 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
         command={'action_id':'choose','modes':[mode],'targets':list(targets)};before=authoritative_state_hash(session.state);foreign='D' if seat!='D' else 'C'
         self.assertFalse(session.act('pilot:'+foreign,command).ok);self.assertEqual(before,authoritative_state_hash(session.state));result=session.act('pilot:'+seat,command);self.assertTrue(result.ok,result.summary)
         self.assertEqual('priority',session.state.pending_decision.kind)
+
+    def test_titan_shield_selects_current_creatures_without_targeting_and_replays(self):
+        for choose_rhino in (False, True):
+            with self.subTest(choose_rhino=choose_rhino):
+                session = self.session(603647095 + choose_rhino)
+                titan = self.add(session.engine, "Titan of Industry", zone="hand")
+                shrouded = self.add(session.engine, "Grizzly Bears", ref="titan-shrouded-creature")
+                foreign = self.add(session.engine, "Grizzly Bears", seat="B", ref="titan-foreign-creature")
+                cloak = self.add(session.engine, "Alexi's Cloak", zone="hand")
+                self.assert_closed(session, titan)
+                self.prepare(session, mana={"C": 5, "G": 3, "U": 1})
+                self.checkpoint(session)
+                self.cast_for(session, "A", cloak, [shrouded.ref], reserve={"C": 4, "G": 3})
+                self.resolve_top(session)
+
+                self.cast_for(session, "A", titan)
+                self.until(session, lambda current: current.state.pending_decision is not None
+                           and current.state.pending_decision.kind == "semantic.target")
+                before = authoritative_state_hash(session.state)
+                only_shield = {"action_id": "choose", "modes": ["mode_4"], "targets": []}
+                self.assertFalse(session.act("pilot:A", only_shield).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                result = session.act("pilot:A", {"action_id": "choose", "modes": ["mode_3", "mode_4"], "targets": []})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual([], session.state.stack[-1].targets)
+                self.assertEqual("semantic.choice", self.resolve(session).kind)
+                rhino, = (card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield")
+                ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertEqual({titan.ref, shrouded.ref, rhino.ref}, {row["id"] for row in ctx["objects"]})
+                before = authoritative_state_hash(session.state)
+                self.assertFalse(session.act("pilot:A", {"action_id": "choose", "objects": [foreign.ref]}).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                session = self.replay(session, load=True)
+                selected = rhino if choose_rhino else shrouded
+                result = session.act("pilot:A", {"action_id": "choose", "objects": [selected.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(1, session.state.cards[selected.object_id].counters["shield"])
+                self.replay(session, load=True)
 
     def test_actual_elder_modes_are_chosen_before_priority_and_survive_source_departure(self):
         for mode in ('mode_1','mode_3'):

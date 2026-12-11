@@ -12,6 +12,8 @@ const EVENT_MECHANIC: &str = "trigger-event-normalized-zone-change";
 const ZONE_TEMPLATE: &str = "fixed-counter-public-zone-trigger-v1";
 const NONCREATURE_RETURN: &str =
     "Whenever a noncreature permanent is returned to hand, (?P<body>draw a card\\.)";
+const ALL_GRAVEYARD_PERMANENT_ENTRY: &str =
+    "Whenever this creature or another permanent enters from a graveyard, (?P<body>draw a card\\.)";
 const BATTLEFIELD_EXILE: &str = "Whenever a creature is exiled from the battlefield, (?P<body>.+)";
 const ATTACHED_PLAYER_ENTRY: &str =
     "Whenever a creature enchanted player controls enters, (?P<body>.+)";
@@ -36,6 +38,7 @@ const SUBJECT_STATE: &str = concat!(
 );
 const SUBJECT_TOKEN: &str = r"(?P<head>(?:another )?target) (?P<token>nontoken|token) (?P<body>.+)";
 const SUBJECT_RELATION: &str = r"(?P<head>.+?) (?P<relation>you control|you don't control|an opponent controls)(?P<tail> with .+| without .+)";
+const OPPONENTS_CONTROL: &str = r"(?P<query>.+) your opponents control";
 const SOURCE_UNION: &str = r"(?P<self>.+?) or another (?P<other>.+)";
 const PUBLIC_SELF: &str = r"this (?:artifact|creature|enchantment|land|permanent)";
 const SUBJECT_ARTICLE: &str = r"(?P<article>a|an|another) (?P<query>.+)";
@@ -409,11 +412,16 @@ fn general_binding<'py>(
     } else {
         "target"
     };
-    let target = PyString::new(
-        host.py(),
-        &format!("{head} {}", group_text(&article, "query")?),
-    )
-    .into_any();
+    let query = article.get_item("query")?;
+    let target = if let Some(opponents) = host.fullmatch(OPPONENTS_CONTROL, &query)? {
+        format!(
+            "{head} {} an opponent controls",
+            group_text(&opponents, "query")?
+        )
+    } else {
+        format!("{head} {}", query.extract::<String>()?)
+    };
+    let target = PyString::new(host.py(), &target).into_any();
     let Some((spec, token)) = subject_query(host, &target, true)? else {
         return Ok(None);
     };
@@ -597,6 +605,16 @@ fn qualified_zone_event_binding<'py>(
 ) -> PyResult<Option<Object<'py>>> {
     let host = Host(namespace);
     let py = host.py();
+    if let Some(matched) = host.fullmatch(ALL_GRAVEYARD_PERMANENT_ENTRY, text)? {
+        return Ok(Some(host.binding(
+            "permanent.enter",
+            QUALIFIED_VARIANT,
+            matched.get_item("body")?,
+            ZONE_TEMPLATE,
+            Some(field(py, "from", "eq", "graveyard")?),
+            &[QUALIFIED],
+        )?));
+    }
     if let Some(matched) = host.fullmatch(NONCREATURE_RETURN, text)? {
         return Ok(Some(host.binding(
             "permanent.leave",
@@ -635,6 +653,17 @@ fn qualified_zone_event_binding<'py>(
 }
 
 #[pyfunction]
+fn native_source_or_zombie_entry_shrink_body(text: &str) -> Option<&'static str> {
+    let material = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    material
+        .eq_ignore_ascii_case(concat!(
+            "Whenever this creature or another Zombie enters, ",
+            "all non-Zombie creatures get -1/-1 until end of turn."
+        ))
+        .then_some("all non-Zombie creatures get -1/-1 until end of turn.")
+}
+
+#[pyfunction]
 fn public_zone_binding_from_spec<'py>(
     spec: &Object<'py>,
     binding_type: &Object<'py>,
@@ -659,7 +688,88 @@ fn public_zone_binding_from_spec<'py>(
     Ok(Some(binding_type.call((), Some(&args))?))
 }
 
+#[pyfunction]
+fn native_second_landfall_counter_replacement_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Put a +1/+1 counter on target creature you control. ",
+        "If this is the second time this ability has resolved this turn, ",
+        "double the number of +1/+1 counters on that creature instead."
+    ))
+}
+
+#[pyfunction]
+fn native_tapped_land_entry_modal_text(header: &str, untap: &str, tap: &str) -> bool {
+    header.eq_ignore_ascii_case("Whenever a land you control enters tapped, choose one —")
+        && untap.eq_ignore_ascii_case("• Untap that land.")
+        && tap.eq_ignore_ascii_case("• Tap target nonland permanent an opponent controls.")
+}
+
+#[pyfunction]
+fn native_entry_aura_reattachment_body(text: &str) -> Option<&str> {
+    const ENTRY_PREFIX: &str = "Whenever a creature enters, ";
+    const BODY: &str = "you may attach this Aura to that creature.";
+    let prefix = text.get(..ENTRY_PREFIX.len())?;
+    let body = text.get(ENTRY_PREFIX.len()..)?;
+    (prefix.eq_ignore_ascii_case(ENTRY_PREFIX) && body.eq_ignore_ascii_case(BODY)).then_some(body)
+}
+
+#[pyfunction]
+fn native_attack_or_opponent_spell_target_modal_text(
+    header: &str,
+    damage: &str,
+    exile: &str,
+) -> bool {
+    header.eq_ignore_ascii_case(concat!(
+        "Whenever this creature attacks or becomes the target of a spell an opponent controls, ",
+        "choose one —"
+    )) && damage.eq_ignore_ascii_case("• This creature deals 3 damage to each opponent.")
+        && exile.eq_ignore_ascii_case(concat!(
+            "• Exile the top two cards of your library. Choose one of them. ",
+            "Until the end of your next turn, you may play that card."
+        ))
+}
+
+#[pyfunction]
+fn native_source_death_power_rad_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "When this creature dies, each opponent gets a number of rad counters ",
+        "equal to its power."
+    ))
+}
+
+#[pyfunction]
+fn native_source_death_power_basic_land_search_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "When this creature dies, search your library for up to X basic land cards, ",
+        "where X is this creature's power, put them onto the battlefield, then shuffle."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_source_death_power_basic_land_search_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_source_death_power_rad_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_attack_or_opponent_spell_target_modal_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_entry_aura_reattachment_body,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_tapped_land_entry_modal_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_second_landfall_counter_replacement_text,
+        module
+    )?)?;
     module.add("QUALIFIED_ZONE_CAPABILITY", QUALIFIED)?;
     module.add("COUNTER_QUALIFIED_ZONE_CAPABILITY", COUNTER_QUALIFIED)?;
     module.add("QUALIFIED_ZONE_VARIANT", QUALIFIED_VARIANT)?;
@@ -680,5 +790,9 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(qualified_zone_event_binding, module)?)?;
     module.add_function(wrap_pyfunction!(public_zone_binding_from_spec, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_source_or_zombie_entry_shrink_body,
+        module
+    )?)?;
     Ok(())
 }

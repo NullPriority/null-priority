@@ -17,6 +17,7 @@ from .impulse_access_model import (
     LOYALTY_REMOVAL_IMPULSE_VERSION, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
     ImpulseAccessDuration,
     SHUFFLED_TOP_FREE_PLAY_VERSION,
+    SHUFFLED_TOP_FREE_SPELL_VERSION,
     TOP_FREE_INSTANT_SORCERY_VERSION,
     TemporaryCastPermissionError,
     TemporaryCastPermissionGrant,
@@ -25,7 +26,7 @@ from .impulse_access_model import (
     impulse_access_play_policy_is_legal,
 )
 from .model import CardInstance, GameState
-from .opponent_library_top_model import OPPONENT_TOP_EXILE_VERSION
+from .opponent_library_top_model import OPPONENT_TOP_EXILE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION
 from .zone_transitions import ZoneTransitionOwner
 
 
@@ -66,7 +67,7 @@ class ImpulseAccessRequest:
     def beneficiary(self) -> str:
         if self.schema_version in {
             OPPONENT_TOP_EXILE_VERSION, COMBAT_DAMAGE_EXILE_VERSION, COMBAT_DAMAGE_CAST_EXILE_VERSION,
-            COMBAT_DAMAGE_COLOR_CAST_EXILE_VERSION,
+            COMBAT_DAMAGE_COLOR_CAST_EXILE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION,
         }:
             return self.actor
         return self.player
@@ -204,7 +205,9 @@ def _play_permission(
     if request.duration is None:
         return None
     spell_types_only = request.schema_version == TOP_FREE_INSTANT_SORCERY_VERSION
-    free_play = spell_types_only or request.schema_version in {COMBAT_DAMAGE_EXILE_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION}
+    free_play = spell_types_only or request.schema_version in {
+        COMBAT_DAMAGE_EXILE_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION,
+    }
     permission: dict[str, Any] = {
         "player": request.beneficiary,
         "zone": "exile",
@@ -252,7 +255,8 @@ def commit_fixed_impulse_access(
         if object_ids
         else ()
     )
-    permission = _play_permission(host, plan.request)
+    bounded_opponent_access = plan.request.schema_version == OPPONENT_NEXT_TURN_TOP_EXILE_VERSION
+    permission = None if bounded_opponent_access else _play_permission(host, plan.request)
     exiled: list[CardInstance] = []
     for card in moved:
         if card.zone != "exile":
@@ -264,7 +268,11 @@ def commit_fixed_impulse_access(
             LOYALTY_REMOVAL_IMPULSE_VERSION: LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
         }.get(plan.request.schema_version)
         needs_visible_incarnation = color_cast or incarnation_field is not None
-        if permission is not None and (not needs_visible_incarnation or not card.face_down):
+        if bounded_opponent_access and not card.face_down and card.is_card_object:
+            from .opponent_library_exile import grant_bounded_opponent_play
+
+            grant_bounded_opponent_play(host, card, plan.request.beneficiary)
+        elif permission is not None and (not needs_visible_incarnation or not card.face_down):
             card.annotations["temporary_play_permission"] = {
                 **({incarnation_field: card.logical_object_id} if incarnation_field else {}),
                 **permission,
@@ -274,14 +282,15 @@ def commit_fixed_impulse_access(
             }
         exiled.append(card)
     changed_players = [plan.request.player]
-    if exiled and permission is not None and plan.request.beneficiary != plan.request.player:
+    has_play_access = bounded_opponent_access or permission is not None
+    if exiled and has_play_access and plan.request.beneficiary != plan.request.player:
         changed_players.append(plan.request.beneficiary)
     host._log(
         plan.request.actor,
         "library.impulse_access",
         (
             f"{plan.request.player} exiled {len(exiled)} card(s) with temporary play permission."
-            if permission is not None else
+            if has_play_access else
             f"{plan.request.player} exiled {len(exiled)} card(s) from their library."
         ),
         {

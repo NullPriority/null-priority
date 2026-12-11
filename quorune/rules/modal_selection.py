@@ -68,6 +68,8 @@ _CONTROLLER_CAST_CONDITION = FrozenMap({
 DISTINCT_TURN_TRIGGER_MODES_CAPABILITY = "choice.modal.distinct_trigger_modes_this_turn"
 DISTINCT_TURN_TRIGGER_MODES_FIELD = "distinct_trigger_modes_this_turn_version"
 DISTINCT_TURN_GRAVEYARD_MODES_VERSION = 2
+DISTINCT_TURN_PIRATE_ATTACK_MODES_VERSION = 3
+DISTINCT_TURN_PIRATE_ATTACK_PREFIX = "whenever a pirate you control attacks, "
 _OWNER_GRAVEYARD_DEPARTURE = FrozenMap({"field": "owner", "op": "eq", "value": "$source.controller"})
 _OTHER_CONTROLLED_CREATURE_ENTRY = FrozenMap({"all": [
     {"field": "controller", "op": "eq", "value": "$source.controller"},
@@ -140,17 +142,34 @@ def has_distinct_turn_trigger_modes(schema):
 
 
 def valid_distinct_turn_trigger_modes(schema):
-    return (
-        has_distinct_turn_trigger_modes(schema)
-        and type(schema[DISTINCT_TURN_TRIGGER_MODES_FIELD]) is int
-        and schema[DISTINCT_TURN_TRIGGER_MODES_FIELD] in (1, DISTINCT_TURN_GRAVEYARD_MODES_VERSION)
-        and all(type(schema.get(key)) is int and schema[key] == 1
-                for key in ("mode_count", "min_modes", "max_modes"))
-        and isinstance(schema.get("modes"), Mapping)
-        and tuple(schema["modes"]) == _DISTINCT_TURN_MODES
-        and all(isinstance(mode, Mapping) and mode.get("groups") in ([], ())
-                for mode in schema["modes"].values())
-    )
+    if (
+        not has_distinct_turn_trigger_modes(schema)
+        or type(schema[DISTINCT_TURN_TRIGGER_MODES_FIELD]) is not int
+        or any(type(schema.get(key)) is not int or schema[key] != 1
+               for key in ("mode_count", "min_modes", "max_modes"))
+        or not isinstance(schema.get("modes"), Mapping)
+        or tuple(schema["modes"]) != _DISTINCT_TURN_MODES
+        or any(not isinstance(mode, Mapping) for mode in schema["modes"].values())
+    ):
+        return False
+    version = schema[DISTINCT_TURN_TRIGGER_MODES_FIELD]
+    groups = tuple(schema["modes"][mode].get("groups") for mode in _DISTINCT_TURN_MODES)
+    if version == DISTINCT_TURN_PIRATE_ATTACK_MODES_VERSION:
+        untargeted_first, targeted, untargeted_third = groups
+        expected_target = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                           "types_any": ["creature"], "id": "mode_2_target_1"}
+        return (untargeted_first in ([], ()) and untargeted_third in ([], ())
+                and isinstance(targeted, (list, tuple)) and len(targeted) == 1
+                and isinstance(targeted[0], Mapping) and type(targeted[0].get("count")) is int
+                and FrozenMap(targeted[0]) == FrozenMap(expected_target))
+    return (version in (1, DISTINCT_TURN_GRAVEYARD_MODES_VERSION)
+            and all(group in ([], ()) for group in groups))
+
+
+def uses_distinct_turn_pirate_attack_modes(schema):
+    return (has_distinct_turn_trigger_modes(schema)
+            and type(schema[DISTINCT_TURN_TRIGGER_MODES_FIELD]) is int
+            and schema[DISTINCT_TURN_TRIGGER_MODES_FIELD] == DISTINCT_TURN_PIRATE_ATTACK_MODES_VERSION)
 
 
 def uses_distinct_turn_graveyard_modes(schema):
@@ -160,6 +179,17 @@ def uses_distinct_turn_graveyard_modes(schema):
 
 
 def distinct_turn_trigger_context_matches(*, event, active_zone, event_condition, schema):
+    if uses_distinct_turn_pirate_attack_modes(schema):
+        from ..qualified_attack_model import ATTACK_FACT_PREFIX
+
+        expected = {"all": [
+            {"field": ATTACK_FACT_PREFIX + "version", "op": "eq", "value": 1},
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": ATTACK_FACT_PREFIX + "types", "op": "contains_any", "value": ["creature"]},
+            {"field": ATTACK_FACT_PREFIX + "subtypes", "op": "contains_any", "value": ["pirate"]},
+        ]}
+        return ((event, active_zone) == ("creature.attacks", "battlefield")
+                and isinstance(event_condition, Mapping) and FrozenMap(event_condition) == FrozenMap(expected))
     if uses_distinct_turn_graveyard_modes(schema):
         from .event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
 

@@ -33,6 +33,24 @@ import test_bound_effect_programs as witnesses
 
 
 class PublicQuantityManaCompilerTests(unittest.TestCase):
+    def test_other_creature_toughness_maximum_has_a_closed_source_excluding_shape(self):
+        from quorune.public_characteristic_aggregate_model import PublicCharacteristicAggregateSpec
+
+        body = "Add X mana of any one color, where X is the greatest toughness among other creatures you control."
+        output = public_quantity_mana_template(body, source_name="Arbor Adherent")
+        self.assertIsNotNone(output)
+        self.assertEqual("choose_one", output.selection)
+        aggregate = output.amount.aggregate
+        self.assertEqual((5, "toughness", "maximum", True), (
+            aggregate.schema_version, aggregate.characteristic, aggregate.reduction, aggregate.excludes_source,
+        ))
+        self.assertEqual(aggregate, PublicCharacteristicAggregateSpec.from_dict(aggregate.to_dict()))
+        for forged in ({"schema_version": True}, {"reduction": "sum"}, {"controller_relation": "any"}):
+            with self.subTest(forged=forged), self.assertRaises(ValueError):
+                PublicCharacteristicAggregateSpec.from_dict({**aggregate.to_dict(), **forged})
+        for text in (body.replace("toughness", "power"), body.replace("you control", "an opponent controls")):
+            self.assertIsNone(public_quantity_mana_template(text, source_name="Arbor Adherent"))
+
     def test_paid_sacrifice_output_keeps_the_typed_price_and_capability(self):
         from quorune.compiler.activated_zone_change_costs import fixed_activated_zone_change_cost
         from quorune.compiler.paid_sacrifice_amount_templates import paid_sacrifice_activation_mana_output
@@ -236,6 +254,34 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
     priority = InheritedNativeFixture.priority
     cast = InheritedNativeFixture.cast
     assert_closed = InheritedNativeFixture.assert_closed
+
+    def test_arbor_adherent_uses_other_current_controlled_toughness_in_the_normal_mana_action(self):
+        session = self.session(283066)
+        engine = session.engine
+        arbor = self.add(engine, "Arbor Adherent")
+        arbor.acquired_control_turn_count = -1
+        self.add(engine, "Leafkin Druid")
+        self.add(engine, "Cradle Clearcutter", seat="B", ref="foreign-maximum-toughness")
+        self.assert_closed(session, arbor)
+        self.assertGreater(engine._numeric_stat(arbor.object_id, "toughness"), 3)
+        self.ready(session, arbor, {})
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        mana_actions = [row for row in actions if row.get("source") == arbor.ref
+                        and "mana_output" in (row.get("choice_schema") or {})]
+        self.assertEqual(2, len(mana_actions))
+        action, = (row for row in mana_actions if row["choice_schema"]["mana_output"].get("total") == 3)
+        self.checkpoint(session)
+        command = {"action_id": action["id"], "mana_output": {"U": 3}, "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:B", command).ok)
+        self.assertFalse(session.act("pilot:A", {**command, "mana_output": {"C": 3}}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(session.state.cards[arbor.object_id].tapped)
+        self.assertEqual(3, session.state.players["A"].mana_pool["U"])
+        self.assertFalse(session.state.stack)
+        self.replay(session, load=True)
 
     def browser_errors(self, action, allocation):
         node = shutil.which('node')

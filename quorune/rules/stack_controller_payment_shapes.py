@@ -116,6 +116,16 @@ def stack_controller_payment_node_capabilities(
     ):
         return ()
     from .node_capability_shapes import targeted_counter_node_capabilities
+    from ..stack_counter import PRINTED_X_SPELL_TARGET, printed_x_spell_schema
+    from ..util import mana_cost_to_vector
+
+    if isinstance(target_schema, Mapping) and target_schema.get("predicate") == PRINTED_X_SPELL_TARGET:
+        expected_price, _ = mana_cost_to_vector("{3}")
+        if (type(target_schema.get("count")) is not int or FrozenMap(target_schema) != FrozenMap(printed_x_spell_schema())
+                or payment.schema_version != 2 or COUNTER_DESTINATION_FIELD in effect
+                or FrozenMap(effect["cost"]) != FrozenMap(expected_price)):
+            return ()
+        target_schema = {key: value for key, value in target_schema.items() if key != "predicate"}
     counter_effect = {"op": "counter_stack_target", "stack": "$target.0"}
     if COUNTER_DESTINATION_FIELD in effects[0]:
         counter_effect[COUNTER_DESTINATION_FIELD] = effects[0][COUNTER_DESTINATION_FIELD]
@@ -160,7 +170,18 @@ def stack_controller_payment_scope_dependencies(program: Any) -> tuple[str, ...]
     if scoped := counter_power_tax_program_dependencies(program):
         return scoped
     from .whole_hand_counter_payment import whole_hand_counter_runtime_dependencies
+    from ..stack_counter import PRINTED_X_SPELL_TARGET
 
+    schema = program.target_schema
+    if isinstance(schema, Mapping) and schema.get("predicate") == PRINTED_X_SPELL_TARGET:
+        required = stack_controller_payment_node_capabilities(
+            effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
+        )
+        if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+                or program.event_condition is not None or not isinstance(program.cost_schema, Mapping)
+                or program.cost_schema.get("sacrifice_source") is not True):
+            raise ValueError("Printed-X stack payment requires its original source-sacrifice activation")
+        return required
     if required := whole_hand_counter_runtime_dependencies(program):
         return required
     if any(effect.get("op") == "counter_unless_pay"

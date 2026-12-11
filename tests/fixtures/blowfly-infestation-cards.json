@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for a negative-counter death trigger",
+  "cards": [
+    {
+      "oracle_id": "3859873f-2a0f-463b-8ed9-7f2ab5ed393a",
+      "name": "Blowfly Infestation",
+      "mana_cost": "{2}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature dies, if it had a -1/-1 counter on it, put a -1/-1 counter on target creature.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2026-01-23",
+      "cmc": 3.0,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "3859873f-2a0f-463b-8ed9-7f2ab5ed393a",
+      "source": "wotc",
+      "published_at": "2008-05-01",
+      "comment": "When Blowfly Infestation's ability resolves, it will put a single -1/-1 counter on the targeted creature. It doesn't matter how many -1/-1 counters were on the creature that went to a graveyard as long as it had at least one on it."
+    },
+    {
+      "oracle_id": "3859873f-2a0f-463b-8ed9-7f2ab5ed393a",
+      "source": "wotc",
+      "published_at": "2008-05-01",
+      "comment": "This ability is mandatory. If you're the only player who controls any creatures when this ability triggers, you must target one of them."
+    }
+  ]
+}

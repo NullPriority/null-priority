@@ -694,13 +694,24 @@ fn plain_recipe<'py>(
         target = call(py, MODEL, "graveyard_target_token_copy_schema", (), None)?;
         "graveyard_target"
     } else if base.starts_with("target ") || base.starts_with("another target ") {
-        let query = call(
-            py,
-            "quorune.compiler.direct_target",
-            "direct_permanent_target_spec",
-            (&subject,),
-            None,
-        )?;
+        let target_owner = "quorune.compiler.direct_target";
+        let query = if base == "target non-saga token you control" {
+            call(
+                py,
+                target_owner,
+                "controlled_non_saga_token_target_spec",
+                (),
+                None,
+            )?
+        } else {
+            call(
+                py,
+                target_owner,
+                "direct_permanent_target_spec",
+                (&subject,),
+                None,
+            )?
+        };
         if query.is_none() {
             return Ok(None);
         }
@@ -1033,6 +1044,14 @@ pub(crate) struct TokenCopyCompiler;
 
 #[pymethods]
 impl TokenCopyCompiler {
+    #[staticmethod]
+    fn is_noncast_illusion_entry_copy_text(text: &str) -> bool {
+        text.replace('’', "'").eq_ignore_ascii_case(concat!(
+            "Whenever another nontoken creature you control enters, if it wasn't cast, ",
+            "create a token that's a copy of that creature, except it's a 0/1 white Illusion."
+        ))
+    }
+
     #[staticmethod]
     fn fixed_exception<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
         fixed_exception(py, text)

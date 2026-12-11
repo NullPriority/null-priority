@@ -152,7 +152,7 @@ PERMANENT_SPELL_COPY_CAPABILITY = "stack.copy.permanent_spell.fixed_exception"
 
 @dataclass(frozen=True, slots=True)
 class PermanentSpellCopySpec:
-    """One printed characteristic exception on a real creature spell copy."""
+    """One printed characteristic exception on a committed spell copy."""
 
     kind: str
     schema_version: int = 1
@@ -166,6 +166,10 @@ class PermanentSpellCopySpec:
                     or not isinstance(self.grant, GrantedTriggeredAbilitySpec)
                     or self.grant.schema_version != 1 or self.grant.event != "step.begin"):
                 raise ValueError("An exile-cast copy requires the exact recurring triggered grant")
+            return
+        if self.kind == "second_cast_nonlegendary":
+            if type(self.schema_version) is not int or self.schema_version != 3 or self.grant is not None:
+                raise ValueError("A second-cast copy requires the exact nonlegendary spell exception")
             return
         if (
             type(self.kind) is not str or self.kind not in {"nonlegendary", "artifact"}
@@ -195,7 +199,7 @@ class PermanentSpellCopySpec:
 
     @property
     def effects(self):
-        if self.kind in {"artifact", "exile_cast_grant"}:
+        if self.kind in {"artifact", "exile_cast_grant", "second_cast_nonlegendary"}:
             from .event_spell_copy_model import event_spell_copy_effect
 
             effect = event_spell_copy_effect(retain_targets_only=self.kind == "artifact")

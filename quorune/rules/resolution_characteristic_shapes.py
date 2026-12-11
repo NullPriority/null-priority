@@ -320,6 +320,12 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
         if (not {TARGET_CARD_TYPE_ADDITION_MECHANIC, "cr-115-targets"} <= mechanics
                 or selection != "$target.0" or not direct_permanent_target_schema_is_closed(target_schema)):
             return ()
+        if spec.added_color is not None:
+            from ..compiler.direct_target import direct_permanent_target_spec
+
+            controlled_creature = direct_permanent_target_spec("target creature you control").to_target_schema()
+            if target_schema != controlled_creature or type(target_schema.get("count")) is not int:
+                return ()
         if ((spec.power or spec.toughness) and target_schema.get("types_any") != ["creature"]
                 and "creature" not in target_schema.get("types_all", ())):
             return ()
@@ -383,6 +389,14 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
         return tuple(sorted(dependencies)) if target_schema is None and selection == all_creatures else ()
     if not {keyword.casefold() for keyword in spec.keywords}<=mechanics:return ()
     if isinstance(spec, FixedResolutionSubtypeGrantSpec):
+        from ..resolution_characteristic_model import AVATAR_KEYWORD_GRANT_VERSION
+
+        if spec.schema_version == AVATAR_KEYWORD_GRANT_VERSION:
+            from ..compiler.direct_target import direct_permanent_target_spec
+
+            controlled_creature = direct_permanent_target_spec("target creature you control").to_target_schema()
+            if target_schema != controlled_creature or type(target_schema.get("count")) is not int:
+                return ()
         if spec.base_power_toughness is not None:
             if target_schema is not None or not isinstance(selection, ObjectQuerySpec):
                 return ()

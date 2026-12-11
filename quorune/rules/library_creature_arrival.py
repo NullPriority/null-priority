@@ -1,5 +1,6 @@
 """Group committed library-to-graveyard arrivals by owner and printed condition."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..native_rules import native
@@ -79,7 +80,32 @@ def arrival_node_capabilities(effects, target_schema, mechanics, cost_schema):
     return matches[0].dependencies
 
 
+_CREATURE_TOKEN_DEPENDENCIES = (
+    CAPABILITY, "token.creation.fixed_definition", "trigger.event.normalized_zone_change",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def _library_arrival_creature_token_program_is_closed(program):
+    if program.event != EVENT or len(program.effects) != 1:
+        return False
+    effect = program.effects[0]
+    characteristics = effect.get("characteristics")
+    if (effect.get("op") != "create_token" or type(effect.get("quantity")) is not int
+            or not isinstance(characteristics, Mapping) or type(characteristics.get("literal_token_name_version")) is not int):
+        return False
+    expected = {"op": "create_token", "controller": "$controller", "name": "Zombie Token", "quantity": 1,
+                "characteristics": {"type_line": "Token Creature — Zombie", "literal_token_name_version": 1,
+                                    "colors": ["B"], "power": "2", "toughness": "2"}}
+    return native.native_closed_turn_result(
+        program, ("trigger:", EVENT, "battlefield"), ((expected,), None, arrival_condition()),
+        ("one_or_more_event_batch",),
+    )
+
+
 def arrival_program_dependencies(program):
+    if _library_arrival_creature_token_program_is_closed(program):
+        return _CREATURE_TOKEN_DEPENDENCIES
     operations = {effect.get("op") for effect in nested_effects((program.effects, program.handlers))}
     matches = tuple(family for family in RETURNS if program.event == family.event
                     or family.mechanic in program.coverage or family.operation in operations)

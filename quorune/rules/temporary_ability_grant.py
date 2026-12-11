@@ -19,6 +19,13 @@ TEMPORARY_COMBAT_FIREBENDING_TEMPLATE = "temporary-combat-firebending-eot-v1"
 POWER_BOUNDED_COMBAT_DRAW_CAPABILITY = "continuous.ability.power_bounded_temporary_combat_draw"
 POWER_BOUNDED_COMBAT_DRAW_MECHANIC = "power-bounded-temporary-combat-draw"
 POWER_BOUNDED_COMBAT_DRAW_TEMPLATE = "power-bounded-trample-and-combat-draw-eot-v1"
+INDESTRUCTIBLE_DAMAGE_COUNTERS_CAPABILITY = "continuous.ability.temporary_indestructible_and_received_damage_counters"
+INDESTRUCTIBLE_DAMAGE_COUNTERS_MECHANIC = "temporary-indestructible-and-received-damage-counters"
+INDESTRUCTIBLE_DAMAGE_COUNTERS_TEMPLATE = f"{INDESTRUCTIBLE_DAMAGE_COUNTERS_MECHANIC}-v1"
+_CONTROLLED_CREATURE_TARGET = FrozenMap({
+    "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+    "controller_relation": "you", "count": 1,
+})
 _OPTIONAL_CREATURE_TARGET = FrozenMap({
     "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 1,
 })
@@ -170,6 +177,61 @@ def validate_power_bounded_combat_draw_child(activation, lookup):
         raise ValueError("Power-bounded combat draw requires its independent source combat damage draw child")
 
 
+def indestructible_damage_counter_child_is_closed(child):
+    from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    condition = {"field": "target", "op": "eq", "value": "$source.ref"}
+    effect = {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1", "source": "$source",
+              "amount": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()}
+    return (child.event == "damage.received" and child.active_zone == "battlefield"
+            and child.target_schema is None and child.trigger_limit is None and not getattr(child, "handlers", ())
+            and getattr(child, "cost_schema", getattr(child, "cost", None)) is None
+            and FrozenMap(child.event_condition or {}) == FrozenMap(condition)
+            and len(child.effects) == 1 and FrozenMap(child.effects[0]) == FrozenMap(effect))
+
+
+def _indestructible_damage_counters_capabilities(effects, target_schema, mechanics, cost_schema):
+    if (len(effects) != 1 or cost_schema is not None or INDESTRUCTIBLE_DAMAGE_COUNTERS_MECHANIC not in mechanics
+            or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or FrozenMap(target_schema) != _CONTROLLED_CREATURE_TARGET):
+        return ()
+    grant, = effects
+    try:
+        keywords, fragments = decode_temporary_ability_grant(grant)
+    except (TypeError, ValueError, KeyError):
+        return ()
+    if (grant.get("schema_version") != 7 or grant.get("card") != "$target.0" or grant.get("printed_only") is not False
+            or grant.get("exclude_source") is not False or tuple(keywords) != ("Indestructible",) or len(fragments) != 1
+            or fragments[0]["kind"] != "granted_triggered" or fragments[0]["value"]["event"] != "damage.received"):
+        return ()
+    return (INDESTRUCTIBLE_DAMAGE_COUNTERS_CAPABILITY, TEMPORARY_QUOTED_GRANT_CAPABILITY,
+            "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution",
+            *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Indestructible"])
+
+
+def indestructible_damage_counters_runtime_dependencies(program):
+    if (INDESTRUCTIBLE_DAMAGE_COUNTERS_MECHANIC not in program.coverage
+            and INDESTRUCTIBLE_DAMAGE_COUNTERS_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != INDESTRUCTIBLE_DAMAGE_COUNTERS_TEMPLATE):
+        return ()
+    required = _indestructible_damage_counters_capabilities(program.effects, program.target_schema,
+                                                         program.coverage, program.cost_schema)
+    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.event_condition is not None or program.handlers):
+        raise ValueError("Indestructible and received-damage counters require the original targeted resolving spell")
+    return required
+
+
+def validate_indestructible_damage_counter_child(program, lookup):
+    if program is None or not indestructible_damage_counters_runtime_dependencies(program):
+        return
+    fragment = program.effects[0]["ability_fragments"][0]["value"]
+    child = lookup(fragment["semantic_key"])
+    if (child is None or child.oracle_id != program.oracle_id or child.ability_id != fragment["ability_id"]
+            or "granted_triggered_ability" not in child.coverage or not indestructible_damage_counter_child_is_closed(child)):
+        raise ValueError("The registered grant must preserve the exact receiving creature and committed damage counter result")
+
+
 def each_color_protection_fragments():
     from ..ability_fragments import ProtectionQualityKind, ProtectionSpec
 
@@ -223,6 +285,8 @@ def temporary_quoted_grant_node_capabilities(*, effects, target_schema, mechanic
         return untap_tap_damage_node_capabilities(effects, target_schema, cost_schema)
     if POWER_BOUNDED_COMBAT_DRAW_MECHANIC in mechanic_ids:
         return _power_bounded_combat_draw_capabilities(effects, target_schema, mechanic_ids, cost_schema)
+    if INDESTRUCTIBLE_DAMAGE_COUNTERS_MECHANIC in mechanic_ids:
+        return _indestructible_damage_counters_capabilities(effects, target_schema, mechanic_ids, cost_schema)
     if TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC in mechanic_ids:
         return _temporary_combat_draw_unblockable_dependencies(effects, target_schema, cost_schema)
     if len(effects) == 2 and effects[0].get("op") == "lose_life" and cost_schema is None:

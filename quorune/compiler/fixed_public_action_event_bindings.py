@@ -29,11 +29,6 @@ from .fixed_public_event_trigger_bindings import (
 )
 
 
-_PUBLIC_ATTACK_BATCH_TRIGGER = re.compile(
-    r"^Whenever you attack(?: with (?P<count>two|three) or more creatures)?, "
-    r"(?P<body>.+)$",
-    re.IGNORECASE,
-)
 _PUBLIC_CONTROLLER_CYCLE_TRIGGER = re.compile(
     r"^Whenever you cycle a card, (?P<body>.+)$",
     re.IGNORECASE,
@@ -438,20 +433,28 @@ def _public_discard_spec(
 def _public_discard_batch_spec(material_line):
     from ..discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_EVENT, DISCARD_BATCH_VARIANT
     from ..impulse_access_model import ImpulseAccessDuration
-    from .event_counter_results import is_discard_batch_source_counter_body
+    from ..native_rules import native
+    from ..rules.discarded_card_exile import DISCARD_BATCH_DAMAGE_DEPENDENCIES, DISCARD_BATCH_TOKEN_CAPABILITY
+    from .event_counter_results import is_discard_batch_source_counter_body, is_discard_batch_source_damage_body
     from .impulse_access_templates import fixed_impulse_access_effect_template
 
     match = re.fullmatch(r'Whenever you discard one or more cards, (?P<body>.+)', material_line, re.I)
     if match is None:
         return None
-    impulse = fixed_impulse_access_effect_template(match['body'])
-    if not is_discard_batch_source_counter_body(match["body"]) and (
+    body = match["body"]
+    impulse = fixed_impulse_access_effect_template(body)
+    damage = is_discard_batch_source_damage_body(body)
+    tapped_tokens = native.native_controller_discard_tapped_zombies_body(body)
+    if not damage and not tapped_tokens and not is_discard_batch_source_counter_body(body) and (
         impulse is None or impulse.count != 1 or impulse.duration != ImpulseAccessDuration.NEXT_END_STEP.value
     ):
         return None
-    return _spec(DISCARD_BATCH_EVENT, DISCARD_BATCH_VARIANT, match['body'],
+    capabilities = DISCARD_BATCH_DAMAGE_DEPENDENCIES if damage else (DISCARD_BATCH_CAPABILITY,)
+    if tapped_tokens:
+        capabilities += (DISCARD_BATCH_TOKEN_CAPABILITY,)
+    return _spec(DISCARD_BATCH_EVENT, DISCARD_BATCH_VARIANT, body,
         'fixed-counter-public-zone-trigger-v1', 'trigger-event-normalized-zone-change',
-        condition=_actor_condition('you', field='previous_controller'), capabilities=(DISCARD_BATCH_CAPABILITY,))
+        condition=_actor_condition('you', field='previous_controller'), capabilities=capabilities)
 
 
 def _graveyard_departure_spec(
@@ -829,9 +832,9 @@ def _point_combat_spec(material_line):
                  condition=point_combat_condition(outbound=outbound), capabilities=capabilities)
 
 
-def fixed_source_combat_damage_recipient_condition(recipient):
+def fixed_source_combat_damage_recipient_condition(recipient, *, source_condition=None):
     return _all_conditions(
-        {"field": "source", "op": "eq", "value": "$source.ref"},
+        source_condition or {"field": "source", "op": "eq", "value": "$source.ref"},
         {"field": "combat", "op": "truthy", "value": True},
         {"any": [
             {"field": "target_kind", "op": "eq", "value": "player"},
@@ -846,6 +849,17 @@ def fixed_source_combat_damage_recipient_condition(recipient):
 def _public_damage_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    if "a player or battle" in material_line.casefold():
+        from _quorune_rules_native import native_equipped_combat_player_or_battle_body
+
+        if body := native_equipped_combat_player_or_battle_body(material_line):
+            attached = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"}
+            return _spec(
+                "damage.dealt", "equipped_creature_combat_damage_a_player_or_battle", body,
+                "fixed-counter-public-damage-trigger-v1", "trigger-event-normalized-damage",
+                condition=fixed_source_combat_damage_recipient_condition("battle", source_condition=attached),
+                capabilities=("attachment.reference.current_or_lki",),
+            )
     token = re.fullmatch(
         r"Whenever a creature token you control deals combat damage to a player, (?P<body>draw a card[.]?)",
         material_line, re.I,
@@ -964,15 +978,15 @@ def _public_damage_spec(
 def _public_attack_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
-    match = _PUBLIC_ATTACK_BATCH_TRIGGER.fullmatch(material_line)
-    if match is None:
+    from ..native_rules import native
+
+    batch = native.native_controller_attack_batch_binding(material_line)
+    if batch is None:
         from .attack_event_results import other_attack_draw_binding
         from .qualified_attack_batches import qualified_attack_batch_binding_spec
 
         return other_attack_draw_binding(material_line) or qualified_attack_batch_binding_spec(material_line)
-    minimum = {"two": 2, "three": 3}.get(
-        str(match.group("count") or "").casefold()
-    )
+    minimum, body = batch
     return _spec(
         "creature.attacks",
         (
@@ -980,7 +994,7 @@ def _public_attack_spec(
             if minimum is not None
             else "controller_attack_batch"
         ),
-        match.group("body"),
+        body,
         "fixed-counter-public-attack-trigger-v1",
         "trigger-event-normalized-public-action",
         condition=_all_conditions(
@@ -1021,8 +1035,10 @@ def _player_or_walker_attacked_spec(text):
 
 def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec | None:
     from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT
-    from ..rules.attack_batches import ATTACKING_OPPONENT_TOKEN_CAPABILITY
-    from .attack_event_results import attached_player_attack_token_body_is_closed
+    from ..rules.attack_batches import ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES, ATTACKING_OPPONENT_TOKEN_CAPABILITY
+    from .attack_event_results import (
+        attached_player_attack_draw_body_is_closed, attached_player_attack_token_body_is_closed,
+    )
 
     match = re.fullmatch(
         r"Whenever (?P<head>you attack a player|you attack the player who has the initiative|"
@@ -1039,7 +1055,7 @@ def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec 
         variant = ("controller_attacks_initiative_holder" if head.endswith("initiative")
                    else "controller_attacks_player")
     elif head == "enchanted player is attacked":
-        if match["count"] or not attached_player_attack_token_body_is_closed(match["body"]):
+        if match["count"]:
             return None
         variant = ATTACHED_PLAYER_ATTACK_VARIANT
     else:
@@ -1049,7 +1065,12 @@ def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec 
     if variant == "controller_attacks_initiative_holder":
         capabilities += (TAKE_INITIATIVE_CAPABILITY,)
     if variant == ATTACHED_PLAYER_ATTACK_VARIANT:
-        capabilities += (ATTACKING_OPPONENT_TOKEN_CAPABILITY,)
+        if attached_player_attack_token_body_is_closed(match["body"]):
+            capabilities += (ATTACKING_OPPONENT_TOKEN_CAPABILITY,)
+        elif attached_player_attack_draw_body_is_closed(match["body"]):
+            capabilities = ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES
+        else:
+            return None
     body = match["body"]
     if (variant == "opponent_attacks_controller"
             and body.casefold() == "choose target creature attacking you. put a stun counter on that creature."):
@@ -1396,6 +1417,20 @@ def _public_ring_spec(material_line):
 
 
 def _public_library_action_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    from ..native_rules import native
+
+    if native.native_controller_scry_or_surveil_draw(material_line):
+        from ..rules.event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+        condition = _actor_condition("you", field="player")
+        subscriptions = tuple(
+            FixedEventSubscription(event, condition) for event in ("player.scried", "player.surveilled")
+        )
+        return _spec(
+            "player.scried", "public_library_action", "Draw a card.", "fixed-library-action-trigger-v1",
+            "trigger-event-normalized-public-action", condition=fixed_event_subscription_condition(subscriptions),
+            capabilities=("trigger.subscription.fixed_multi_event",),
+        )
     match = re.fullmatch(
         r"Whenever (?P<actor>you|a player|an opponent) "
         r"(?P<action>scry|scries|surveil|surveils), (?P<body>.+)", material_line, re.I,

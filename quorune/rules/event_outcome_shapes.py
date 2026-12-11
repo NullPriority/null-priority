@@ -406,6 +406,10 @@ def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def event_outcome_runtime_dependencies(program):
+    from .first_multicolored_cast_draw import first_multicolored_draw_runtime_dependencies
+
+    if first_multicolored := first_multicolored_draw_runtime_dependencies(program):
+        return first_multicolored
     from .combat_point_counters import attack_win_runtime_dependencies
 
     if required := attack_win_runtime_dependencies(program):

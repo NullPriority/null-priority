@@ -413,9 +413,74 @@ pub struct EntryCharacteristicPlans;
 #[pymethods]
 impl EntryCharacteristicPlans {
     #[staticmethod]
+    fn manifest_hand_clause(text: &str) -> bool {
+        text.eq_ignore_ascii_case("manifest a card from your hand.")
+    }
+
+    #[staticmethod]
+    fn face_down_entry_source_zone(zone: &str, cloaked: bool) -> bool {
+        zone == "library" || (zone == "hand" && !cloaked)
+    }
+
+    #[staticmethod]
+    fn tapped_and_untap_step_source(text: &str) -> Option<String> {
+        text.trim()
+            .replace('’', "'")
+            .to_ascii_lowercase()
+            .strip_suffix(" enters tapped and doesn't untap during your untap step.")
+            .filter(|name| !name.is_empty() && name.trim() == *name)
+            .map(str::to_owned)
+    }
+
+    #[staticmethod]
+    fn historic_source_untap_subject(text: &str) -> Option<String> {
+        let normalized = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        normalized
+            .strip_prefix("whenever you cast a historic spell, untap ")?
+            .strip_suffix('.')
+            .filter(|name| !name.is_empty() && name.trim() == *name)
+            .map(str::to_owned)
+    }
+
+    #[staticmethod]
     fn validate(addition: &Value<'_>) -> PyResult<()> {
         validate(addition)
     }
+    #[staticmethod]
+    fn attack_suppression_text(text: &str) -> bool {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace('’', "'")
+            .eq_ignore_ascii_case(concat!(
+                "up to one target artifact, creature, or planeswalker an opponent controls loses all ",
+                "abilities until your next turn. if it's a creature, it also has base power and ",
+                "toughness 2/2 until your next turn."
+            ))
+    }
+
+    #[staticmethod]
+    fn attack_suppression_recipient(
+        types: Vec<String>,
+        controller: &str,
+        actor: &str,
+        phased_out: bool,
+    ) -> Option<bool> {
+        if controller == actor || phased_out {
+            return None;
+        }
+        let creature = types.iter().any(|kind| kind == "creature");
+        (creature
+            || types
+                .iter()
+                .any(|kind| matches!(kind.as_str(), "artifact" | "planeswalker")))
+        .then_some(creature)
+    }
+
     #[staticmethod]
     fn prospective<'py>(
         host: &Value<'py>,

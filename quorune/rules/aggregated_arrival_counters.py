@@ -109,6 +109,7 @@ def coalesce_trigger_aggregation(item, pending):
 def capture_trigger_aggregation_context(stack_context, program, source, event, context):
     """Capture the source and occurrence identity for one aggregate trigger."""
     from .experience_attack_death import retains_individual_experience_death
+    from .one_or_more_combat_proliferate import CAPABILITY as WHOLE_COMBAT_PROLIFERATE
 
     if "one_or_more_event_batch" in program.coverage and not retains_individual_experience_death(program, event):
         try:
@@ -117,7 +118,7 @@ def capture_trigger_aggregation_context(stack_context, program, source, event, c
             raise GameRuleError(str(exc)) from exc
         aggregation_scope = (
             {"damaged_player": context.get("player")}
-            if event == "damage.dealt"
+            if event == "damage.dealt" and WHOLE_COMBAT_PROLIFERATE not in program.capability_dependencies
             else {}
         )
         if event == 'creature.attacks':

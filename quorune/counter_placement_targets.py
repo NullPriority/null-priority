@@ -23,6 +23,7 @@ CONTROLLED_CREATURE_COUNTER_SNAPSHOTS = "_controlled_creature_counter_incarnatio
 OPPONENT_CREATURE_COUNTER_CHOICE_VERSION = 2
 CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION = 4
 CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION = 5
+CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION = 6
 OPPONENT_CREATURE_COUNTER_CHOICE_CAPABILITY = "counter.choice.target_opponent_creature"
 
 
@@ -58,6 +59,15 @@ def controlled_creature_two_counters_choice_effect() -> dict[str, Any]:
         "prompt": "Choose a creature you control for two +1/+1 counters.",
         "then": [{"op": "add_counter_selected", "counter": "+1/+1", "amount": 2}],
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD: CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION,
+    }
+
+
+def controlled_creature_shield_counter_choice_effect() -> dict[str, Any]:
+    return {
+        **controlled_creature_counter_choice_effect(),
+        "prompt": "Choose a creature you control for a shield counter.",
+        "then": [{"op": "add_counter_selected", "counter": "shield", "amount": 1}],
+        CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD: CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION,
     }
 
 
@@ -101,6 +111,12 @@ def controlled_creature_counter_choice_dependencies(
                 or any(type(data[key]) is not int for key in ("minimum", "maximum", CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD))
                 or type(data["then"][0]["amount"]) is not int):
             raise ValueError("The controlled creature choice requires exactly two +1/+1 counters")
+        return ("counter.producer.fixed_effect",)
+    if version == CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION:
+        if (data != controlled_creature_shield_counter_choice_effect()
+                or any(type(data[key]) is not int for key in ("minimum", "maximum", CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD))
+                or type(data["then"][0]["amount"]) is not int):
+            raise ValueError("The controlled creature choice requires exactly one shield counter")
         return ("counter.producer.fixed_effect",)
     if version == OPPONENT_CREATURE_COUNTER_CHOICE_VERSION:
         expected = opponent_creature_counter_choice_effect(

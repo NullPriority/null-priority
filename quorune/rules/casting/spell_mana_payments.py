@@ -59,6 +59,8 @@ def cast_mana_spend_context(host, seat, card, type_line):
         from ...private_opponent_library_cast_model import has_private_opponent_library_mana_waiver
 
         if has_private_opponent_library_mana_waiver(host, actor=seat, card=card):
+            if card.annotations["temporary_play_permission"]["schema_version"] == 3:
+                return granted_spell_mana_spend_context(context, seat, color_only=True)
             return bind_exiled_spell_mana_spending(context, payer=seat)
     return context
 

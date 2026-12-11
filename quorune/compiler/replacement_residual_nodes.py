@@ -62,6 +62,12 @@ def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
             return None
     if spell and printed_bargain_spec(record) is not None and compile_effect(material_line,card_name=source_name,bargain_available=True)[0] in {'linked-bargain-same-target-v1','linked-bargain-procedure-replacement-v1'}:
         return None
+    if spell and "revolt" in material_line.casefold():
+        from ..rules.revolt_destruction import TEMPLATE, revolt_destruction_node_capabilities
+
+        template, effects, targets, mechanics = compile_effect(material_line, card_name=source_name)
+        if template == TEMPLATE and revolt_destruction_node_capabilities(effects, targets, mechanics):
+            return None
     if spell and is_fixed_spell_self_replacement(material_line,source_name,
             compile_effect,has_faces=bool(record.faces)):
         return None

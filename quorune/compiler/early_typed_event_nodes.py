@@ -60,20 +60,29 @@ def _created_token_combat_attack_node(*, node_id, line, material_line, span,
         r"That token gains haste until end of turn and attacks this combat if able[.]",
         material_line, re.I,
     )
-    if match is None:
+    attacks_without_haste = native.native_create_goblin_attack_this_combat(material_line)
+    if match is None and not attacks_without_haste:
         return None
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.temporary_attack_requirements import created_token_combat_attack_condition
     from ..rules.token_creation_capability_shapes import created_token_haste_closure
-    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE
+    from ..temporary_attack_requirement_model import (
+        CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION, CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE,
+    )
     from .dependency_gate import explicit_capabilities_gate
     from .ir_model import OracleNode, append_residual
     from .token_templates import fixed_token_creation_effect_template
 
-    template = fixed_token_creation_effect_template(match["creation"] + ". That token gains haste until end of turn.")
+    if attacks_without_haste:
+        creation = "Create a 1/1 red Goblin creature token."
+        version = CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION
+    else:
+        creation = match["creation"] + ". That token gains haste until end of turn."
+        version = 1
+    template = fixed_token_creation_effect_template(creation)
     if template is None:
         return None
-    effect = {**template.effect, CREATED_TOKEN_COMBAT_ATTACK_FIELD: 1}
+    effect = {**template.effect, CREATED_TOKEN_COMBAT_ATTACK_FIELD: version}
     try:
         capabilities, _ = created_token_haste_closure(effect)
     except (ValueError, TypeError):
@@ -81,14 +90,15 @@ def _created_token_combat_attack_node(*, node_id, line, material_line, span,
     gate = explicit_capabilities_gate((*capabilities, "trigger.effect.fixed_event", "trigger.placement.apnap"),
         capability_registry=capability_registry, capability_profile=capability_profile)
     blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Created-token attack requires fixed creation, temporary haste and current-combat declaration authority",
+        reason="Created-token attack requires its fixed creation and current-combat declaration authority",
         blockers=gate.blockers),) if gate.blockers else ()
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="step.begin", event_condition=created_token_combat_attack_condition(),
         effects=(effect,), mechanics=template.mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        template_id=CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE, lowerable=True, exact=not blocked, residual_ids=blocked,
+        template_id=("created-token-attack-this-combat-v2" if attacks_without_haste else CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE),
+        lowerable=True, exact=not blocked, residual_ids=blocked,
         capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None,
@@ -204,30 +214,72 @@ def _first_occurrence_result_node(*, node_id, line, material_line, span, capabil
     return None
 
 
+def _artifact_counter_choice_node(*, node_id, line, material_line, span,
+                                  capability_registry, capability_profile, residuals):
+    if not native.OutcomeTemplates.combat_other_artifact_counter_choice_text(" ".join(material_line.split())):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.combat_artifact_counter_choice import (
+        DEPENDENCIES, TEMPLATE, artifact_counter_choice_effect, artifact_counter_choice_schema,
+    )
+    from ..rules.temporary_attack_requirements import created_token_combat_attack_condition
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+    residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Artifact counters require the original combat subscription and optional target",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="step.begin", event_condition=created_token_combat_attack_condition(),
+        lowerable=True, exact=not residual_ids, template_id=TEMPLATE,
+        effects=(artifact_counter_choice_effect(),), target_schema=artifact_counter_choice_schema(),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets", "cr-122-counters"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def early_typed_event_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
     from .active_turn_ordinal_nodes import active_turn_second_action_node
+    from .affected_player_discard_templates import casting_player_discard_node
     from .cast_power_discover import cast_creature_discover_node
     from .cast_spell_color_counter_nodes import cast_spell_color_counter_node
     from .class_context_nodes import treasure_paid_cast_node
     from .conditional_search_templates import repeat_plains_search_entry_node
     from .counter_threshold_reset import counter_threshold_reset_node
+    from .damage_templates import off_turn_cast_damage_node
     from .death_toughness_return import death_toughness_return_node
     from .entry_death_shrink import entry_death_shrink_node
-    from .fixed_public_multi_event_bindings import owned_commander_page_node
+    from .fixed_public_multi_event_bindings import controlled_commander_proliferate_node, owned_commander_page_node
+    from .first_multicolored_cast_draw import first_multicolored_cast_draw_node
+    from .fixed_self_entry_counter_templates import other_subtype_entry_counter_node
     from .hand_entry_templates import source_departure_land_bounded_hand_node
     from .landfall_quest_counter import landfall_quest_counter_node
+    from ..rules.grouped_tapped_merfolk import grouped_tap_node
     from .night_shift_dice import night_shift_token_node
+    from .noncombat_damage_impulse import noncombat_damage_impulse_node
+    from .off_turn_opponent_cast_token import off_turn_opponent_token_node
+    from .one_or_more_combat_proliferate import one_or_more_combat_proliferate_node
     from .opponent_land_prefix import opponent_land_prefix_node
     from .opposing_hand_creature_exile import opposing_hand_creature_exile_node
     from .ordered_upkeep_power_results import ordered_upkeep_power_node
     from .paired_kicker_triggers import paired_kicker_trigger_node
+    from .per_player_query_damage import entry_nonbasic_damage_node
     from .qualified_attack_batches import source_commander_attack_node
     from .retained_die_roll import retained_dice_counter_node
     from .sacrifice_lesser_return import sacrifice_lesser_return_node
     from .sacrifice_source_power import sacrifice_source_power_node
     from .source_death_counter_shuffle import source_death_counter_shuffle_node
+    from .source_blocked_combat import blocked_extra_combat_node
     from .source_sacrifice_reflexive_search import source_sacrifice_reflexive_search_node
+    from .target_announcement_bindings import target_announcing_player_damage_node
     from .token_copy_templates import source_death_copy_node
 
     # The first exact producer owns the original clause.
@@ -235,20 +287,32 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (death_toughness_return_node, True),
         (ordered_upkeep_power_node, False),
         (_noncombat_opponent_draw_node, False),
+        (one_or_more_combat_proliferate_node, False),
+        (noncombat_damage_impulse_node, False),
+        (grouped_tap_node, False),
+        (target_announcing_player_damage_node, False),
         (_affected_player_damage_multiplier_node, True),
+        (blocked_extra_combat_node, True),
         (opposing_hand_creature_exile_node, True),
+        (_artifact_counter_choice_node, False),
         (_created_token_combat_attack_node, False),
         (active_turn_second_action_node, False),
+        (casting_player_discard_node, False),
+        (off_turn_cast_damage_node, False),
         (counter_threshold_reset_node, False),
         (landfall_quest_counter_node, False),
         (_creature_growth_cast_node, True),
         (entry_death_shrink_node, True),
+        (entry_nonbasic_damage_node, False),
+        (other_subtype_entry_counter_node, False),
         (_entry_number_cast_node, False),
         (sacrifice_source_power_node, True),
         (sacrifice_lesser_return_node, False),
+        (off_turn_opponent_token_node, False),
         (opponent_land_prefix_node, False),
         (_first_occurrence_result_node, False),
         (cast_spell_color_counter_node, True),
+        (first_multicolored_cast_draw_node, False),
         (treasure_paid_cast_node, False),
         (paired_kicker_trigger_node, False),
         (cast_creature_discover_node, False),
@@ -261,6 +325,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (night_shift_token_node, False),
         (repeat_plains_search_entry_node, True),
         (owned_commander_page_node, True),
+        (controlled_commander_proliferate_node, True),
         (_modified_aura_cast_node, False),
     )
     source = dict(node_id=node_id, line=line, material_line=material_line, span=span,

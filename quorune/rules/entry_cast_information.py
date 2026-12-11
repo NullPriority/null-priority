@@ -28,8 +28,11 @@ def source_entry_cast_reader_present(host):
     from .entry_and_death_characteristics import NONHAND_ENTRY_PUMP_CAPABILITY
     from .nonhand_cast_entry_haste import CAPABILITY as ENTRY_HASTE_CAPABILITY
     from .unpaid_creature_entry import graveyard_copy_reader_present
+    from .noncast_entry_illusion_copy import CAPABILITY as NONCAST_COPY_CAPABILITY
 
-    return graveyard_copy_reader_present(host) or any(
+    noncast_copy = any(NONCAST_COPY_CAPABILITY in program.capability_dependencies
+                       and host.semantic_program_is_current_trusted(program) for program in programs("creature.enter"))
+    return noncast_copy or graveyard_copy_reader_present(host) or any(
         isinstance(getattr(program,'event_condition',None),Mapping) and program.event_condition.get('field')==SOURCE_ENTRY_CAST_CONDITION
         and host.semantic_program_is_current_trusted(program)
         for program in programs('permanent.enter.self')
@@ -182,11 +185,14 @@ def entry_condition_actual(host, field, condition, *, source, context):
     from ..errors import GameRuleError
     from ..source_entry_cast_information import validate_source_entry_cast_condition
     from .unpaid_creature_entry import CONDITION_FIELD, condition_actual
+    from .noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY, was_not_cast
 
     from .entry_and_death_characteristics import NONHAND_ENTRY_PUMP_CONDITION
     from .nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION, condition_descriptor, entry_was_not_cast_from_own_hand
 
     try:
+        if field == NONCAST_ENTRY_COPY:
+            return was_not_cast(condition, context)
         if field == ENTRY_HASTE_CONDITION:
             if condition != condition_descriptor() or condition["value"] is not True:
                 raise ValueError("Expected an original entrant's own-hand cast exclusion")

@@ -8,9 +8,11 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..state_trigger_model import (
     PublicStateTriggerSpec, STATE_TRIGGER_EVENT, STATE_TRIGGER_MECHANIC,
     SOURCE_POWER_SACRIFICE_VERSION, source_power_threshold,
+    SOURCE_COUNTER_EXILE_VERSION, source_incarnation_threshold,
+    SOURCE_CHARGE_WIN_VERSION, source_charge_win_threshold,
 )
 from ..source_maintenance import SourceMaintenanceSpec
-from ..rules.state_triggers import state_trigger_capabilities
+from ..rules.state_triggers import state_trigger_capabilities, source_charge_state_win_effect, source_counter_state_exile_effect
 from ..characteristic_fragments import CharacteristicQuantitySpec,CharacteristicQuantityScope
 from ..continuous_conditions import FixedPublicStateConditionSpec,FixedPublicStateConditionKind
 from ..object_predicate import ObjectQuerySpec
@@ -58,17 +60,23 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         return graveyard_aura_entry_node(node_id=node_id, line=line, material_line=material_line, span=span,
                                         type_line=type_line, capability_registry=capability_registry,
                                         capability_profile=capability_profile, residuals=residuals)
-    if material_line.casefold().rstrip(".").endswith("you win the game"):
+    material = material_line.casefold()
+    state_result = None
+    if material.startswith("when ") and ("charge counters" in material or "incarnation counters" in material):
+        from _quorune_rules_native import OutcomeTemplates
+
+        state_result = OutcomeTemplates.source_counter_state_result(material_line, type_line)
+    if state_result == "charge-win":
+        condition, version = source_charge_win_threshold(), SOURCE_CHARGE_WIN_VERSION
+        template = "source-charge-counter-state-win-v1"
+        effect = source_charge_state_win_effect()
+        mechanics = (STATE_TRIGGER_MECHANIC, "cr-603-handling-triggered-abilities")
+    elif material.rstrip(".").endswith("you win the game"):
         return upkeep_game_win_node(
             node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         )
-    if ("enchantment" in type_line.casefold().split() and re.fullmatch(
-        r"When there are nine or more incarnation counters on this enchantment, exile it\.", material_line, re.I,
-    )):
-        from ..state_trigger_model import SOURCE_COUNTER_EXILE_VERSION, source_incarnation_threshold
-        from ..rules.state_triggers import source_counter_state_exile_effect
-
+    elif state_result == "incarnation-exile":
         condition, version = source_incarnation_threshold(), SOURCE_COUNTER_EXILE_VERSION
         template = "source-incarnation-state-exile-v1"
         effect = source_counter_state_exile_effect()

@@ -6,6 +6,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..native_rules import native
 from ..rules.temporary_ability_grant import (
     TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY, TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
     TEMPORARY_COMBAT_FIREBENDING_TEMPLATE, POWER_BOUNDED_COMBAT_DRAW_CAPABILITY,
@@ -458,6 +459,10 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         return attack_keyword
     from ..rules import untap_tap_damage_grant
 
+    indestructible_counters = native.TemporaryInteractionCompiler.is_indestructible_damage_counter_grant(material_line) is True
+    if indestructible_counters:
+        material_line = re.sub(r"indestructible and ", "", material_line, count=1, flags=re.IGNORECASE)
+
     tap_damage = _UNTAP_AND_TAP_DAMAGE.fullmatch(material_line)
     if tap_damage is not None:
         material_line = f'Until end of turn, target creature gains "{tap_damage["quoted"]}"'
@@ -542,7 +547,6 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         effect = {'op': effect['op'], 'schema_version': 9, 'card': '$target.0',
             'power': int(stats['p']), 'toughness': int(stats['t']),
             'ability_fragments': effect['ability_fragments']}
-    from ..rules.capabilities import capability_dependencies_for_node
     mechanics = (TEMPORARY_QUOTED_GRANT_MECHANIC, 'cr-611-continuous-effects',
         *(['cr-115-targets'] if target is not None else []))
     schema = target.to_target_schema() if target is not None else None
@@ -552,6 +556,19 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
     owner = TEMPORARY_QUOTED_GRANT_CAPABILITY
     template = 'temporary-quoted-ability-eot-v1'
     child_span = inner.span
+    if indestructible_counters:
+        from ..rules.temporary_ability_grant import (
+            INDESTRUCTIBLE_DAMAGE_COUNTERS_CAPABILITY, INDESTRUCTIBLE_DAMAGE_COUNTERS_MECHANIC,
+            INDESTRUCTIBLE_DAMAGE_COUNTERS_TEMPLATE, indestructible_damage_counter_child_is_closed,
+        )
+
+        if not indestructible_damage_counter_child_is_closed(inner):
+            return None
+        effect["keywords"] = ["Indestructible"]
+        owner, template = INDESTRUCTIBLE_DAMAGE_COUNTERS_CAPABILITY, INDESTRUCTIBLE_DAMAGE_COUNTERS_TEMPLATE
+        mechanics = (*mechanics, INDESTRUCTIBLE_DAMAGE_COUNTERS_MECHANIC, "indestructible")
+        offset = line.index(quoted)
+        child_span = SourceSpan(span.start + offset, span.start + offset + len(quoted), span.line)
     if tap_damage is not None:
         if not untap_tap_damage_grant.source_tap_power_damage_child_is_closed(inner):
             return None
@@ -576,6 +593,20 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         if composed is None:
             return None
         template, effects, mechanics, child_span = composed
+    return _finalize_temporary_quoted_grant(
+        paid=paid, damage_offer=damage_offer, power_bounded=power_bounded, line=line, source_name=source_name,
+        record=record, effects=effects, mechanics=mechanics, template=template, owner=owner, cost=cost,
+        cost_capabilities=cost_capabilities, child_span=child_span, quoted=quoted, span=span, schema=schema,
+        inner=inner, node_id=node_id, printed_card_types=printed_card_types, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals, plan=plan, role_children=role_children,
+    )
+
+
+def _finalize_temporary_quoted_grant(*, paid, damage_offer, power_bounded, line, source_name, record, effects, mechanics,
+        template, owner, cost, cost_capabilities, child_span, quoted, span, schema, inner, node_id,
+        printed_card_types, capability_registry, capability_profile, residuals, plan, role_children):
+    from ..rules.capabilities import capability_dependencies_for_node
+
     paid_activation = paid is not None or damage_offer is not None or power_bounded is not None
     if paid_activation:
         parts = _paid_grant_parts(

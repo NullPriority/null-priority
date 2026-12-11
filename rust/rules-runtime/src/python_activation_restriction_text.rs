@@ -71,7 +71,16 @@ fn read_compound_activation<'py>(
     Ok(Some((sorcery_speed, limit, conditions)))
 }
 
+#[pyfunction]
+fn native_controls_attacking_modified_creature(text: &str) -> bool {
+    text.eq_ignore_ascii_case("you control an attacking modified creature")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_controls_attacking_modified_creature,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         compiled_activation_restriction_suffix,
         module

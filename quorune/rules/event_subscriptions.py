@@ -1095,10 +1095,19 @@ def _land_entry_intervening_recheck(host, program, context, controller):
 
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
-    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_CAPABILITY
+    from .spell_cast_events import (
+        OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY, recheck_off_turn_cast_damage,
+    )
+
+    if {OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies):
+        try:
+            return recheck_off_turn_cast_damage(host.state, context)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_CAPABILITIES
     from .attack_batches import recheck_equipped_first_combat_phase
 
-    if EQUIPPED_FIRST_COMBAT_CAPABILITY in program.capability_dependencies:
+    if EQUIPPED_FIRST_COMBAT_CAPABILITIES.intersection(program.capability_dependencies):
         try:
             return recheck_equipped_first_combat_phase(host, program, context)
         except (TypeError, ValueError) as exc:
@@ -1195,11 +1204,14 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
         land_entry = _land_entry_intervening_recheck(host, program, context, controller)
         if land_entry is not None:
             return land_entry
+        from .second_main_tapped_hand_entry import CAPABILITY as SURVIVAL_HAND_ENTRY
+
         expected_tapped = original_source_tap_expectation(host.state, program)
         if expected_tapped is not None:
             return recheck_original_source_tap(
                 host, context, event=program.event, controller=controller, source_object_id=source_object_id,
                 expected_tapped=expected_tapped,
+                step="main" if SURVIVAL_HAND_ENTRY in program.capability_dependencies else "draw",
             )
         if COMBAT_DAMAGE_ENTRY_COVERAGE in program.coverage:
             return recheck_combat_damage_entry(host.state, context)

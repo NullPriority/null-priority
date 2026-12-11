@@ -619,7 +619,10 @@ def _fixed_shape_effects(
         ):
             return None
     elif len(projected) != 1:
-        return None
+        from .target_land_count_counter_grant import is_target_land_count_counter_grant
+
+        if not is_target_land_count_counter_grant(projected):
+            return None
     descriptor_count = 0
     for effect in projected:
         operation = str(effect.get("op") or "")

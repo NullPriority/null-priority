@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Shared read-only legality for ordinary cast and land source zones."""
 
-from typing import Any
+from typing import Any, Mapping
 
 from ..compiled_cast_lifecycles import compiled_fixed_zone_cast_permission
 from ..compiled_cast_lifecycles import compiled_mayhem_permission, compiled_fixed_cast_lifecycle_spec
@@ -25,7 +25,10 @@ def _has_linked_graveyard_exile_permission(host, seat, card):
     return bool(controller_linked_graveyard_exile_permissions(host, seat, card))
 
 
-def compiled_land_play_permission(host: Any, seat: str, card: Any, *, include_source_grants: bool = True) -> bool:
+def compiled_land_play_permission(
+    host: Any, seat: str, card: Any, *, include_source_grants: bool = True,
+    land_face: Mapping[str, Any] | None = None,
+) -> bool:
     permission = host._temporary_play_permission(seat, card)
     if permission is not None and bool(permission.get("allow_land", True)):
         return True
@@ -48,14 +51,24 @@ def compiled_land_play_permission(host: Any, seat: str, card: Any, *, include_so
         spec = compiled_fixed_cast_lifecycle_spec(host, card, FixedCastLifecycleKind.MAYHEM)
         if spec is not None and spec.mana_cost is None:
             return True
-    return bool(
-        card.zone == "graveyard"
-        and controller_has_action_permission(
-            host,
-            seat,
-            ActionPermissionKind.LAND_PLAY_FROM_OWN_GRAVEYARD,
-        )
-    )
+    if card.zone != "graveyard":
+        return False
+    if controller_has_action_permission(host, seat, ActionPermissionKind.LAND_PLAY_FROM_OWN_GRAVEYARD):
+        return True
+    if not (card.is_card_object and controller_has_action_permission(
+            host, seat, ActionPermissionKind.FOREST_PLAY_FROM_OWN_GRAVEYARD)):
+        return False
+    from .land_play_permissions import land_play_face_type_line
+
+    record = host.card_record(card)
+    if record is None:
+        return False
+    faces = (land_face,) if land_face is not None else host._land_play_faces(record)
+    for face in faces:
+        types, subtypes, _ = host._type_parts(land_play_face_type_line(record, face))
+        if "land" in types and "forest" in subtypes:
+            return True
+    return False
 
 
 def compiled_zone_cast_permission(host: Any, seat: str, card: Any, *, include_source_grants: bool = True,

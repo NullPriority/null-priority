@@ -6,7 +6,28 @@ from ..spell_history_ordinal_model import QualifiedSpellOrdinalSpec
 
 def qualified_spell_cast_number(state,condition,context):
     spec = QualifiedSpellOrdinalSpec.from_condition(condition)
+    if spec.minimum_colors is not None:
+        return multicolored_spell_cast_ordinal(state, context)
     return qualified_spell_cast_ordinal(state, spec.query, context)
+
+
+def multicolored_spell_cast_ordinal(state, context):
+    from _quorune_rules_native import native_multicolored_cast_ordinal
+
+    caster = context.get('controller')
+    identity = context.get('logical_object_id')
+    colors = context.get('colors')
+    history = state.turn_history
+    if (type(caster) is not str or caster not in state.players or type(identity) is not str or not identity
+            or not isinstance(colors, (tuple, list)) or history is None or history.turn_sequence != state.turn_sequence
+            or history.spell_color_history_version != 1):
+        raise ValueError('A multicolored spell ordinal requires the committed caster, color and turn history')
+    casts = [(row.object_incarnation, row.spell_colors) for row in history.events
+             if row.kind == 'spell_cast' and row.actor == caster]
+    result = native_multicolored_cast_ordinal(identity, colors, casts)
+    if result is None:
+        raise ValueError('Multicolored spell history lost its exact committed occurrence or previous color facts')
+    return result
 
 
 def qualified_spell_cast_ordinal(state, query, context):

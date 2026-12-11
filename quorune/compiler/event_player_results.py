@@ -374,6 +374,21 @@ def _equipped_combat_hand_count_results(binding, body):
 
 
 def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
+    if ((binding.event.value, binding.active_zone) == ("spell.cast", "battlefield")
+            and body == binding.body
+            and body.casefold() == "this creature deals damage equal to its power to that player."):
+        from ..creature_power_damage_model import CREATURE_POWER_DAMAGE_MECHANIC
+        from ..rules.creature_power_damage_capability_shapes import (
+            OPPONENT_CAST_POWER_DAMAGE_TEMPLATE,
+            opponent_cast_power_damage_effect,
+            opponent_noncreature_cast_condition,
+        )
+
+        if binding.event_condition == opponent_noncreature_cast_condition():
+            return (
+                OPPONENT_CAST_POWER_DAMAGE_TEMPLATE, (opponent_cast_power_damage_effect(),), None,
+                (CREATURE_POWER_DAMAGE_MECHANIC, EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC),
+            ), False
     if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
             and body == binding.body
             and body.casefold() == "it deals damage to defending player equal to the number of artifacts they control."):

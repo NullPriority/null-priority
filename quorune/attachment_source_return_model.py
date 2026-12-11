@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from quorune.native_rules import translated_wire as _generated_wire
+from quorune.native_rules import native, translated_wire as _generated_wire
 
 OPERATION = 'reanimate'
 RETURN_VERSION = 7
@@ -23,15 +23,16 @@ class AttachmentSourceReturnSpec:
     schema_version: int = 1
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version != 1:
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2):
             raise ValueError('Unsupported attachment-source return version')
         if (type(self.graveyard_scope) is not str or type(self.timing) is not str
                 or type(self.transformed) is not bool) or (
-            self.graveyard_scope, self.timing, self.transformed
+            self.graveyard_scope, self.timing, self.transformed, self.schema_version
         ) not in {
-            ('controller', 'immediate', False),
-            ('any', 'next_end_step', False),
-            ('any', 'immediate', True),
+            ('controller', 'immediate', False, 1),
+            ('any', 'next_end_step', False, 1),
+            ('any', 'immediate', True, 1),
+            ('any', 'immediate', False, 2),
         }:
             raise ValueError('Unrepresented attachment-source return instruction')
 
@@ -65,7 +66,14 @@ class AttachmentSourceReturnSpec:
                 'source': SOURCE_REFERENCE, 'phase': 'start'}
 
     @property
+    def returns_to_owner_hand(self):
+        return self.schema_version == 2
+
+    @property
     def capabilities(self):
+        if self.returns_to_owner_hand:
+            return (CAPABILITY, 'attachment.reference.current_or_lki',
+                    'zone.change.destination_replacement', 'zone.single_owner_move.fixed_destination')
         return tuple(sorted({CAPABILITY, 'attachment.reference.current_or_lki',
             'zone.change.destination_replacement',
             *({'permanent.transform.face_change'} if self.transformed else {'attachment.aura.simple_object'}),
@@ -133,7 +141,7 @@ def validate_attachment_source_return(effect, *, compiled=False):
             raise ValueError('Compiled attachment-source return requires the original death occurrence')
     else:
         AttachmentDepartureSource.from_dict(effect['source'])
-        if '_aura_target_ref' in effect and (spec.transformed or
+        if '_aura_target_ref' in effect and (spec.transformed or spec.returns_to_owner_hand or
                 type(effect['_aura_target_ref']) is not str or not effect['_aura_target_ref']):
             raise ValueError('Aura entry choice is invalid for this return')
         selections = effect.get('_replacement_selections', ())
@@ -145,11 +153,5 @@ def validate_attachment_source_return(effect, *, compiled=False):
 def compile_attachment_source_return_body(text):
     if type(text) is not str:
         return None
-    body = ' '.join(text.strip().split()).casefold()
-    if body == 'return this card from your graveyard to the battlefield.':
-        return AttachmentSourceReturnSpec('controller', 'immediate')
-    if body == 'return this card to the battlefield at the beginning of the next end step.':
-        return AttachmentSourceReturnSpec('any', 'next_end_step')
-    if body == 'return this card to the battlefield transformed under your control.':
-        return AttachmentSourceReturnSpec('any', 'immediate', transformed=True)
-    return None
+    route = native.GraveyardAttachedReturn.attachment_source_return_route(text)
+    return AttachmentSourceReturnSpec(*route) if route is not None else None

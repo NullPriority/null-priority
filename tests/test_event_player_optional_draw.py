@@ -233,6 +233,61 @@ class EventOptionalDrawRuntimeTests(combat.InheritedNativeFixture, unittest.Test
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
 
+    def test_tempt_with_vengeance_seals_announced_quantity_and_distinct_public_opponent_choices(self):
+        from quorune.engine import TURN_STEPS
+        from quorune.query_effect_amount_model import CastXAmountSpec
+        from quorune.rules.tempt_draw_token import FIELD as TOKEN_OFFER_FIELD
+
+        game = self.session(57319208)
+        card = self.add(game.engine, "Tempt with Vengeance", zone="hand")
+        self.closed(game, card)
+        record = self.db.lookup("Tempt with Vengeance", fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        token, offer = node.effects
+        self.assertEqual((2, token), (offer[TOKEN_OFFER_FIELD], offer["token"]))
+        self.assertEqual(CastXAmountSpec().to_dict(), token["quantity"])
+        for changed in (record.oracle_text.replace("Each opponent may", "Each player may"),
+                        record.oracle_text.replace("may create X", "may create two")):
+            self.assertTrue(compile_oracle_card(replace(record, oracle_text=changed), capability_registry=self.registry,
+                             capability_profile="commander_review").material_residuals)
+        self.prepare(game, card, {"C": 2, "R": 1})
+        game.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
+        self.checkpoint(game)
+
+        def counts(current):
+            return {seat: sum(token.is_token and token.zone == "battlefield" and token.controller == seat
+                              for token in current.state.cards.values()) for seat in "ABCD"}
+
+        drawn = {seat: len(game.state.players[seat].draw_history) for seat in "ABCD"}
+        offered, = (action for action in self.actions(game, "A") if action.get("card") == card.ref)
+        result = game.act("pilot:A", {"action_id": offered["id"], "x": 2, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(("semantic.choice", ["B"]), (self.resolve(game).kind, game.state.pending_decision.actors))
+        self.assertEqual({"A": 2, "B": 0, "C": 0, "D": 0}, counts(game))
+        previous = []
+        for seat, answer in (("B", "accept"), ("C", "decline"), ("D", "accept")):
+            decision = game.packet("pilot:" + seat, full=True)["decision"]
+            self.assertEqual(previous, decision["ctx"]["previous_choices"])
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choice": answer}).ok)
+            self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "choice": "draw"}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            result = game.act("pilot:" + seat, {"action_id": "choose", "choice": answer})
+            self.assertTrue(result.ok, result.summary)
+            previous.append({"player": seat, "choice": answer})
+            if seat != "D":
+                self.assertEqual({"A": 2, "B": 0, "C": 0, "D": 0}, counts(game))
+                game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"A": 6, "B": 2, "C": 0, "D": 2}, counts(game))
+        self.assertEqual(drawn, {seat: len(game.state.players[seat].draw_history) for seat in "ABCD"})
+        for permanent in game.state.cards.values():
+            if permanent.is_token and permanent.zone == "battlefield":
+                self.assertIn("haste", game.engine._combat_keywords(permanent))
+        self.replay(game, load=True)
+
     def world(self, seed, name=CANDIDATES[0], *, extras=(), empty=False):
         session = self.session(seed)
         source = self.add(session.engine, name, zone='hand')

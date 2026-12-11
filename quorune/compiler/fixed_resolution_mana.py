@@ -7,7 +7,7 @@ from . import regex_working_set as re
 from ..abilities import _mana_spend_restriction
 from ..mana_spend_rules import NONCAST_MANA_PAYMENT_RESTRICTION
 
-FIXED_RESOLUTION_MANA_MECHANIC = 'fixed-resolution-mana'
+from ..resolution_conditions import FIXED_RESOLUTION_MANA_MECHANIC
 FIXED_RESOLUTION_MANA_CAPABILITY = 'mana.production.fixed_resolution'
 
 

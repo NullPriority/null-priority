@@ -13,6 +13,9 @@ from .reanimation_followup import current_linked_subject
 
 
 ENCHANTED_DEPARTURE_RETURN_VERSION = 22
+COIN_DEPARTURE_RETURN_VERSION = 39
+COIN_DEPARTURE_RETURN_CAPABILITY = "zone.return.coin_counter_departure_linked_battlefield"
+COIN_DEPARTURE_RETURN_MECHANIC = "coin-counter-departure-linked-return"
 ENCHANTED_DEPARTURE_RETURN_CAPABILITY = "zone.return.enchanted_departure_linked_battlefield"
 ENCHANTED_DEPARTURE_RETURN_MECHANIC = "enchanted-departure-linked-return"
 ENCHANTED_DEPARTURE_ARRIVALS = "enchanted_departure_arrivals"
@@ -32,9 +35,13 @@ def enchanted_departure_return_effect():
     }
 
 
+def coin_departure_return_effect():
+    return {**enchanted_departure_return_effect(), "schema_version": COIN_DEPARTURE_RETURN_VERSION}
+
+
 def is_enchanted_departure_return(effect):
     return effect.get("op") == REANIMATE_OPERATION and (
-        effect.get("schema_version") == ENCHANTED_DEPARTURE_RETURN_VERSION
+        effect.get("schema_version") in (ENCHANTED_DEPARTURE_RETURN_VERSION, COIN_DEPARTURE_RETURN_VERSION)
         or ENCHANTED_DEPARTURE_ARRIVALS in effect
     )
 
@@ -54,12 +61,15 @@ def _decode_arrivals(value):
 
 
 def validate_enchanted_departure_return(effect, *, materialized=False):
-    expected = enchanted_departure_return_effect()
+    if not isinstance(effect, Mapping):
+        raise ValueError("Departure requires its exact linked return instruction")
+    coin = effect.get("schema_version") == COIN_DEPARTURE_RETURN_VERSION
+    expected = coin_departure_return_effect() if coin else enchanted_departure_return_effect()
     required = set(expected)
     allowed = required | (_RUNTIME_FIELDS if materialized else set())
-    if (not isinstance(effect, Mapping) or not required <= set(effect) <= allowed
+    if (not required <= set(effect) <= allowed
             or effect["op"] != REANIMATE_OPERATION or type(effect["schema_version"]) is not int
-            or effect["schema_version"] != ENCHANTED_DEPARTURE_RETURN_VERSION):
+            or effect["schema_version"] != expected["schema_version"]):
         raise ValueError("Enchanted departure requires its exact linked return instruction")
     if not materialized:
         if effect != expected:
@@ -78,7 +88,7 @@ def validate_enchanted_departure_return(effect, *, materialized=False):
     return arrivals
 
 
-def _validate_departure_observer(item, source):
+def _validate_departure_observer(item, source, *, requires_attachment):
     context = item.context
     observer = context.get(ENCHANTED_DEPARTURE_OBSERVER)
     attachments = context.get("attachments")
@@ -87,7 +97,7 @@ def _validate_departure_observer(item, source):
             or any(type(value) is not str or not value for value in observer.values())
             or observer["object_id"] != item.source_object_id
             or observer["logical_object_id"] != context.get("source_logical_object_id")
-            or not isinstance(attachments, (list, tuple)) or observer["reference"] not in attachments):
+            or requires_attachment and (not isinstance(attachments, (list, tuple)) or observer["reference"] not in attachments)):
         raise ValueError("Enchanted departure lost its look-back Aura observer")
     if "copied_from_stack" in context:
         copied_from = context["copied_from_stack"]
@@ -105,7 +115,9 @@ def _validate_departure_observer(item, source):
 def _resolving_departure(host, effect, actor, arrivals):
     source = ResolutionEffectSource.from_effect(effect)
     item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
-    if (item is None or item.kind != "triggered_ability" or item.controller != actor or item.targets
+    coin = effect["schema_version"] == COIN_DEPARTURE_RETURN_VERSION
+    kinds = {"triggered_ability", "triggered_ability_copy"} if coin else {"triggered_ability"}
+    if (item is None or item.kind not in kinds or item.controller != actor or item.targets
             or effect["controller"] != actor or item.context.get("currently_resolving") is not True):
         raise ValueError("Enchanted departure requires its original resolving trigger and controller")
     context = item.context
@@ -119,7 +131,15 @@ def _resolving_departure(host, effect, actor, arrivals):
             or scope["previous_logical_object_id"] != context.get("card_object_identity")
             or _decode_arrivals(context.get(ENCHANTED_DEPARTURE_ARRIVALS)) != arrivals):
         raise ValueError("Enchanted departure lost its exact battlefield occurrence and public arrivals")
-    _validate_departure_observer(item, source)
+    if coin:
+        from .enchanted_departure_events import enchanted_departure_return_runtime_dependencies
+
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or COIN_DEPARTURE_RETURN_CAPABILITY not in enchanted_departure_return_runtime_dependencies(program)
+                or "creature" not in context.get("types", ()) or "coin" not in context.get("counter_names", ())):
+            raise ValueError("The original creature departure requires its recorded coin counter")
+    _validate_departure_observer(item, source, requires_attachment=not coin)
     if "composition" not in context and any(
             row.object_id != scope["object_id"] or row.reference != scope["reference"]
             or row.zone_change_counter != context.get("card_zone_change_counter")

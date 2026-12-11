@@ -3,7 +3,7 @@ from __future__ import annotations
 """Sealed public incarnation for one counter-result occurrence object."""
 
 from collections.abc import Mapping
-from .discard_effect_origin import DISCARD_BATCH_COUNTER_AMOUNT
+from .discard_effect_origin import DISCARD_BATCH_COUNTER_AMOUNT, DISCARD_BATCH_DAMAGE_AMOUNT, DISCARD_BATCH_TOKEN_QUANTITY
 from .damage_recipient_model import (DAMAGE_PERMANENT_OBJECT,DAMAGE_PERMANENT_CONTEXT,
     uses_damaged_permanent,capture_damaged_permanent)
 from .transform_timestamp_model import TRANSFORM_EVENT
@@ -128,6 +128,14 @@ def resolve_block_counterpart_recipient(host, item):
 
 
 def resolve_sealed_event_object_value(host, item, value):
+    if value == DISCARD_BATCH_TOKEN_QUANTITY:
+        from .rules.discarded_card_exile import read_controller_discard_count_or_copy
+
+        return True, read_controller_discard_count_or_copy(item)
+    if value == DISCARD_BATCH_DAMAGE_AMOUNT:
+        from .rules.discarded_card_exile import read_controller_discard_damage_count
+
+        return True, read_controller_discard_damage_count(item)
     if value == DISCARD_BATCH_COUNTER_AMOUNT:
         from .rules.discarded_card_exile import read_controller_discard_count
 

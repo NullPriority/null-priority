@@ -27,6 +27,7 @@ from ..resolution_conditions import (
 from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateFact
 from ..ability_resolution_ordinal import (
     is_first_ability_counter, is_second_ability_draw, is_second_ability_reveal, is_second_ability_scry_replacement,
+    is_second_ability_counter_replacement,
     is_third_ability_result,
 )
 from ..other_spell_history_model import is_other_spell_draw
@@ -36,6 +37,7 @@ from .ability_resolution_ordinal_shapes import (
     second_ability_draw_node_capabilities, second_ability_draw_runtime_dependencies,
     second_ability_reveal_node_capabilities, second_ability_reveal_runtime_dependencies,
     second_ability_scry_replacement_node_capabilities, second_ability_scry_replacement_runtime_dependencies,
+    second_landfall_counter_node_capabilities, second_landfall_counter_runtime_dependencies,
     third_ability_result_node_capabilities, third_ability_result_runtime_dependencies,
 )
 from ..replacement.immutable import thaw_value
@@ -288,6 +290,10 @@ def resolution_condition_node_capabilities(
     mechanic_ids: Iterable[str],
     cost_schema: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
+    from .landmark_counter_transform import node_dependencies as landmark_counter_dependencies
+
+    if (landmark := landmark_counter_dependencies(effects, target_schema, cost_schema)) is not None:
+        return landmark
     if effects and "end_step_reward_counter_threshold" in effects[-1]:
         from ..native_rules import native
         from ..replacement.immutable import thaw_value
@@ -322,8 +328,23 @@ def resolution_condition_node_capabilities(
     announced_draw = announced_x_draw_replacement_node_capabilities(effects, target_schema, cost_schema)
     if announced_draw is not None:
         return announced_draw
-    from .ferocious_keyword_append import ferocious_keyword_append_capabilities, uses_ferocious_keyword_append
+    from .announced_x_token_threshold import announced_x_token_threshold_node_capabilities
 
+    from .announced_x_control_copy import node_capabilities as announced_control_copy_capabilities
+
+    announced_control_copy = announced_control_copy_capabilities(effects, target_schema, cost_schema)
+    if announced_control_copy is not None:
+        return announced_control_copy
+    announced_tokens = announced_x_token_threshold_node_capabilities(effects, target_schema, cost_schema)
+    if announced_tokens is not None:
+        return announced_tokens
+    from .ferocious_keyword_append import (
+        ferocious_keyword_append_capabilities, subtype_pump_cantrip_capabilities,
+        uses_ferocious_keyword_append, uses_subtype_pump_cantrip,
+    )
+
+    if uses_subtype_pump_cantrip(effects):
+        return subtype_pump_cantrip_capabilities(effects, target_schema, mechanic_ids, cost_schema)
     if uses_ferocious_keyword_append(effects):
         return ferocious_keyword_append_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids, cost_schema=cost_schema,
@@ -412,12 +433,18 @@ def resolution_condition_node_capabilities(
         return third_ability_result_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if any(is_first_ability_counter(effect) for effect in effects):
         return first_ability_counter_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+    if any(is_second_ability_counter_replacement(effect) for effect in effects):
+        return second_landfall_counter_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if any(is_second_ability_scry_replacement(effect) for effect in effects):
         return second_ability_scry_replacement_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
     if any(is_second_ability_draw(effect) for effect in effects):
         return second_ability_draw_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+    return _reveal_and_paid_condition_dependencies(effects, cost_schema, mechanic_ids, target_schema)
+
+
+def _reveal_and_paid_condition_dependencies(effects, cost_schema, mechanic_ids, target_schema):
     if any(is_second_ability_reveal(effect) for effect in effects):
         return second_ability_reveal_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     from .paid_alternative_cast_facts import is_paid_opponent_draw_instruction
@@ -637,6 +664,19 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
 
 
 def bound_resolution_condition_runtime_dependencies(program):
+
+    from .announced_x_token_threshold import announced_x_token_threshold_program_dependencies
+
+    if announced_tokens := announced_x_token_threshold_program_dependencies(program):
+        return announced_tokens
+    from .announced_x_control_copy import runtime_dependencies as announced_control_copy_dependencies
+
+    if announced_control_copy := announced_control_copy_dependencies(program):
+        return announced_control_copy
+    from .landmark_counter_transform import program_dependencies as landmark_counter_dependencies
+
+    if landmark := landmark_counter_dependencies(program):
+        return landmark
     if program.effects and "end_step_reward_counter_threshold" in program.effects[-1]:
         from .event_optional_draw_shapes import controller_end_step_condition
         from ..replacement.immutable import FrozenMap
@@ -659,8 +699,12 @@ def bound_resolution_condition_runtime_dependencies(program):
     if paid_types := paid_type_runtime_dependencies(program):
         return paid_types
 
-    from .ferocious_keyword_append import ferocious_keyword_append_program_dependencies
+    from .ferocious_keyword_append import (
+        ferocious_keyword_append_program_dependencies, subtype_pump_cantrip_program_dependencies,
+    )
 
+    if subtype_pump := subtype_pump_cantrip_program_dependencies(program):
+        return subtype_pump
     if ferocious := ferocious_keyword_append_program_dependencies(program):
         return ferocious
     from .activation.paid_characteristic_results import activation_paid_characteristic_runtime_dependencies
@@ -694,6 +738,7 @@ def bound_resolution_condition_runtime_dependencies(program):
         return activation_characteristic
     ordinal = (first_ability_counter_runtime_dependencies(program) or second_ability_reveal_runtime_dependencies(program)
                or other_spell_draw_runtime_dependencies(program)
+               or second_landfall_counter_runtime_dependencies(program)
                or second_ability_scry_replacement_runtime_dependencies(program)
                or second_ability_draw_runtime_dependencies(program)
                or third_ability_result_runtime_dependencies(program))

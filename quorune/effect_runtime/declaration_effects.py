@@ -133,6 +133,13 @@ def _apply_grant_declaration_restriction_until_end_of_turn(
 
     if effect.get("restriction") in LIVE_OPPONENT_ATTACK_RULES:
         return commit_live_opponent_attack_rule(host, effect, actor=actor, next_turn=next_turn, reason=reason)
+    from ..rules.source_blocked_combat import MUST_BLOCK_SOURCE_RULE
+
+    if effect.get("restriction") == MUST_BLOCK_SOURCE_RULE:
+        if next_turn or "card" not in effect:
+            raise GameRuleError("The block requirement needs this turn and its original source")
+        if effect["card"] is None:
+            return []
     from ..rules.source_optional_unblockable import is_source_optional_unblockable, prepare_source_optional_unblockable
     if is_source_optional_unblockable(effect):
         try:

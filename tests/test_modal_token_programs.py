@@ -3,6 +3,7 @@ from __future__ import annotations
 """CR 111/602/700.2: modal token definitions retain closed child programs."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 import tempfile
 import unittest
@@ -90,6 +91,32 @@ class ModalTokenProgramCompilerTests(unittest.TestCase):
         next(row for row in raw['capabilities'] if row['id'] == CAPABILITY).update(status='blocked', blockers=['typed token owner withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Sorcery'),
             capability_registry=CapabilityRegistry(raw), capability_profile='commander_review').status)
+
+    def test_eldrazi_confluence_keeps_independent_repeatable_blink_receipts_and_a_typed_scion(self):
+        from quorune.pawprint_modes import REPEATABLE_MODE_CAPABILITY, REPEATABLE_MODE_FIELD, FixedRepeatableModeChoices
+
+        source = self.db.lookup("Eldrazi Confluence", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(source, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        spell, = (node for node in ir.faces[0].nodes if node.kind == "spell_ability")
+        mana, = (node for node in ir.faces[0].nodes if node.kind == "granted_mana_ability")
+        self.assertEqual("activate", mana.event)
+        self.assertIn(REPEATABLE_MODE_CAPABILITY, spell.capability_dependencies)
+        model = FixedRepeatableModeChoices.from_dict(spell.cost[REPEATABLE_MODE_FIELD])
+        selection = model.selection(["mode_2", "mode_2", "mode_3"])
+        selected = model.selected_schema(spell.target_schema, selection)
+        blink = selected["modes"]["mode_2"]["effects"]
+        repeated = selected["modes"]["mode_2_repeat_2"]["effects"]
+        self.assertEqual(blink[0]["binding_id"], blink[1]["binding_id"])
+        self.assertEqual(repeated[0]["binding_id"], repeated[1]["binding_id"])
+        self.assertNotEqual(blink[0]["binding_id"], repeated[0]["binding_id"])
+        for field, value in (("timing", "next_end_step"), ("tapped", False)):
+            malformed = deepcopy(spell.target_schema)
+            for effect in malformed["modes"]["mode_2"]["effects"]:
+                effect["spec"][field] = value
+            with self.assertRaises(ValueError):
+                model.validate_schema(malformed)
 
 
 class ModalTokenProgramRuntimeTests(unittest.TestCase):
@@ -205,6 +232,49 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
         self.assertEqual('graveyard', session.state.cards[target.object_id].zone)
         self.assertFalse(any(card.is_token and card.zone == 'battlefield' for card in session.state.cards.values()))
         self.replay(session, load=True)
+
+    def test_eldrazi_confluence_repeated_blinks_keep_target_incarnations_and_fund_real_mana(self):
+        for choose_same in (False, True):
+            with self.subTest(choose_same=choose_same):
+                session = self.session(70020301 + int(choose_same))
+                spell = self.add(session.engine, "Eldrazi Confluence", zone="hand")
+                first = self.add(session.engine, "Generic Conditional Detective", seat="B", ref="confluence-blink-first")
+                second = self.add(session.engine, "Generic Conditional Detective", seat="C", ref="confluence-blink-second")
+                land = self.add(session.engine, "Generic Bound Plains", seat="B")
+                self.assert_closed(session, spell)
+                session.state.config.semantic_policy = "trusted_only"
+                self.prepare(session, mana={"C": 4})
+                self.checkpoint(session)
+                before = first.zone_change_counter, second.zone_change_counter
+                modes = ["mode_2", "mode_2_repeat_2", "mode_3"]
+                action, = (row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                           if row["id"] == "cast:" + spell.ref)
+                option, = (row for row in action["cost_options"] if row["id"] == "normal+repeatable_modes:" + ",".join(modes))
+                declarations = option["target_schema"]["mode_schemas"]
+                groups = [group["id"] for mode in modes for group in declarations[mode]["groups"]]
+                selected = [first.ref, first.ref if choose_same else second.ref]
+                targets = [{"group": group, "ref": ref} for group, ref in zip(groups, selected, strict=True)]
+                command = {"action_id": action["id"], "cost_option": option["id"], "modes": modes, "targets": targets, "pay": "auto"}
+                self.reject(session, "B", command)
+                self.reject(session, "A", {**command, "targets": [targets[0], {**targets[1], "ref": land.ref}]})
+                cast = session.act("pilot:A", command)
+                self.assertTrue(cast.ok, cast.summary)
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                original = session.state.cards[first.object_id]
+                other = session.state.cards[second.object_id]
+                self.assertEqual(("battlefield", "B", True, before[0] + 2),
+                                 (original.zone, original.controller, original.tapped, original.zone_change_counter))
+                self.assertEqual(("battlefield", "C", not choose_same, before[1] + (0 if choose_same else 2)),
+                                 (other.zone, other.controller, other.tapped, other.zone_change_counter))
+                scion, = (card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield")
+                self.assertEqual("Eldrazi Scion Token", scion.printed_name)
+                effect = self.token_action(session, scion, "A")
+                result = session.act("pilot:A", {"action_id": effect["id"], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(1, session.state.players["A"].mana_pool["C"])
+                self.assertNotEqual("battlefield", session.state.cards[scion.object_id].zone)
+                self.replay(session, load=True)
 
     def test_real_token_control_change_uses_current_activator_targets_and_child_program(self):
         session = self.session(417010)

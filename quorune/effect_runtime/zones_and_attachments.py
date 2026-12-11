@@ -9,10 +9,9 @@ from ..attachment_source_return import apply_attachment_source_return
 from .controlled_attachment_batch import commit_legal_object_attachment as _commit_legal_object_attachment
 from ..rules.attachment_actions import (
     ENTRY_ATTACHMENT_VERSION, PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY,
-    TARGETED_EQUIPMENT_VERSION, equipment_attachment_is_legal, uses_controlled_attachment_pair,
-    resolve_targeted_equipment_attachment, validate_entry_equipment_attachment,
+    TARGETED_EQUIPMENT_VERSION, aura_attachment_is_legal, equipment_attachment_is_legal, uses_controlled_attachment_pair,
+    resolve_targeted_equipment_attachment, validate_entry_attachment,
 )
-from ..aura import legal_aura_target_refs
 from ..continuous_effects import ContinuousOperation, Layer
 from ..continuous_effect_state import (
     ContinuousEffectStateError,
@@ -392,28 +391,7 @@ def _attachment_target_is_legal(
 ) -> bool:
     if attachment_kind == "equipment":
         return equipment_attachment_is_legal(host, attachment, creature)
-    attachment_types, attachment_subtypes, _ = host._type_parts(
-        str(read_characteristic_field(host, attachment, "type_line") or "")
-    )
-    creature_types, _, _ = host._type_parts(
-        str(read_characteristic_field(host, creature, "type_line") or "")
-    )
-    if "creature" not in creature_types:
-        return False
-    enchant_spec = host._compiled_enchant_spec(attachment)
-    return bool(
-        "enchantment" in attachment_types
-        and "aura" in attachment_subtypes
-        and enchant_spec is not None
-        and creature.ref
-        in legal_aura_target_refs(
-            host,
-            attachment,
-            enchant_spec,
-            controller=attachment.controller,
-            as_target=False,
-        )
-    )
+    return aura_attachment_is_legal(host, attachment, creature)
 
 
 def _planeswalker_equip_is_current(host, effect, *, equipment, target, actor):
@@ -504,7 +482,7 @@ def _apply_attach(
     op = operation
     if ENTRY_ATTACHMENT_VERSION in effect:
         try:
-            validate_entry_equipment_attachment(effect, resolved=True)
+            validate_entry_attachment(effect, resolved=True)
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
     legacy_equipment_shape = (
@@ -1190,7 +1168,11 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
     if next_turn and host.state.continuous_effects is None:
         raise GameRuleError("Next-turn expiry requires the resolution effect journal")
     expiry_player = actor if next_turn else None
-    keywords = _fixed_characteristic_keywords(effect)
+    from ..rules.source_protection_choice_shapes import (
+        WHITE_CREATURE_PROTECTION_FIELD, validate_white_creature_protection_result,
+    )
+
+    keywords = () if WHITE_CREATURE_PROTECTION_FIELD in effect else _fixed_characteristic_keywords(effect)
     from ..rules.fixed_resolution_characteristic_shapes import (
         EACH_COLOR_PROTECTION_FIELD, fixed_set_each_color_protection_is_closed,
     )
@@ -1230,6 +1212,16 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
             ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color))
             for color in "WUBRG"
         )
+    elif WHITE_CREATURE_PROTECTION_FIELD in effect:
+        if next_turn or host.state.continuous_effects is None:
+            raise GameRuleError("Chosen color protection requires its ordinary until-end-of-turn grant")
+        from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_to_dict
+
+        try:
+            color = validate_white_creature_protection_result(effect, actor)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        fragments = (ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color)),)
     try:
         affected = matching_battlefield_objects(host, predicate)
     except ContinuousEffectStateError as exc:

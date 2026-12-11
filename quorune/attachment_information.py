@@ -15,6 +15,10 @@ def _departure_context(host, context, departing, *, phase_out):
         return attachment_count_departure_context(host, context, departing)
     if phase_out:
         return None
+    from .rules.enchanted_player_graveyard_mill import CONTEXT as MILL_ATTACHMENT, enchanted_player_mill_departure_context
+
+    if MILL_ATTACHMENT in context:
+        return enchanted_player_mill_departure_context(host.state, context, departing)
     cards = host.state.cards
     if CONTROLLER_VERSION in context:
         return attachment_controller_departure_context(cards,context,departing)

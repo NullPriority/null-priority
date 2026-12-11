@@ -190,9 +190,16 @@ def target_recipient_result_template(text, *, compile_component):
     if tail['kind'] and not _target_type_is_guaranteed(schema,tail['kind'].casefold()): return None
     verb = tail['verb'].casefold().removesuffix('s')
     if verb == 'manifest':
-        if relation != 'controller' or tail['body'].casefold() != 'the top card of their library':
+        from ..native_rules import native
+
+        if relation != 'controller':
             return None
-        result = compile_component('Manifest the top card of your library.')
+        if tail['body'].casefold() == 'the top card of their library':
+            result = compile_component('Manifest the top card of your library.')
+        elif native.DestructionCompiler.is_destroy_then_target_controller_manifest_dread(" ".join(text.split())):
+            result = compile_component("Manifest dread.")
+        else:
+            return None
     else:
         targeted = verb in {'discard','get'} or verb=='gain' and tail['body'].casefold().startswith('control of ')
         subject = 'Target player ' + tail['verb'] if targeted else 'Create' if verb=='create' else 'You ' + verb

@@ -21,6 +21,7 @@ from ..resolution_conditions import (
     RESOLUTION_CONDITION_OPERATION,
     resolution_condition_is_closed,
     resolution_result_is_fixed,
+    spell_mastery_mana_result_is_fixed,
     validate_resolution_condition_instruction,
 )
 from .closed_effect_programs import CompiledEffectTemplate, _top_level_positions
@@ -210,6 +211,19 @@ def second_ability_reveal_trigger_result(binding, body):
 
 
 def second_ability_trigger_result(binding, body):
+    from ..ability_resolution_ordinal import second_ability_counter_replacement
+    from ..native_rules import native
+    from ..replacement.immutable import FrozenMap
+    from ..rules.ability_resolution_ordinal_shapes import (
+        CONTROLLED_LAND_ENTRY, SECOND_LANDFALL_COUNTER_TEMPLATE, second_landfall_counter_target_schema,
+    )
+
+    if ((binding.event.value, binding.variant, binding.active_zone) == ("land.enter", "controlled_land", "battlefield")
+            and body == binding.body and FrozenMap(binding.event_condition or {}) == CONTROLLED_LAND_ENTRY
+            and native.native_second_landfall_counter_replacement_text(" ".join(body.split()))):
+        effect = second_ability_counter_replacement()
+        return (SECOND_LANDFALL_COUNTER_TEMPLATE, (effect,), second_landfall_counter_target_schema(),
+                (RESOLUTION_CONDITION_MECHANIC, *effect["mechanic_ids"]))
     return second_ability_scry_replacement_trigger_result(binding, body) or second_ability_reveal_trigger_result(binding, body)
 
 
@@ -305,12 +319,59 @@ def _controlled_artifact_tap_exile_template(text, *, source_name, compile_compon
     return CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE, effects, tap[2], mechanics
 
 
+def _sacrifice_then_planeswalker_discard_template(text, compile_component):
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+    from ..native_rules import native
+    from ..object_predicate import ObjectQuerySpec
+    from ..type_subtype_vocabulary import PLANESWALKER_SUBTYPES
+
+    subtype = native.native_sacrifice_then_planeswalker_discard_subtype(text)
+    if subtype not in PLANESWALKER_SUBTYPES:
+        return None
+    prefix = compile_component("Each opponent sacrifices a creature of their choice.")
+    discard = compile_component("Each opponent discards a card.")
+    if any(template is None or schema is not None or len(effects) != 1
+           for template, effects, schema, _ in (prefix, discard)):
+        return None
+    condition = FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, amount=1, schema_version=2,
+        quantity=CharacteristicQuantitySpec(
+            scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=ObjectQuerySpec(zones=("battlefield",), types_all=("planeswalker",), subtypes_all=(subtype,)),
+        ),
+    )
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION,
+        "player": "$controller",
+        "condition": condition.to_dict(),
+        "effects": list(discard[1]),
+        "mechanic_ids": list(discard[3]),
+        "prefix_mechanic_ids": list(prefix[3]),
+    }
+    mechanics = tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *prefix[3], *discard[3])))
+    return "fixed-resolution-public-condition-v1", (*prefix[1], wrapper), None, mechanics
+
+
 def resolution_condition_template(
     text: str,
     *,
     source_name: str,
     compile_component: Callable[[str], CompiledEffectTemplate],
 ) -> CompiledEffectTemplate | None:
+    from _quorune_rules_native import native_subtype_pump_cantrip_text
+    from ..creature_subtypes import canonical_creature_subtype
+    from ..rules.ferocious_keyword_append import (
+        SUBTYPE_PUMP_CANTRIP_MECHANICS, SUBTYPE_PUMP_CANTRIP_TEMPLATE,
+        subtype_pump_cantrip_effects, subtype_pump_cantrip_target,
+    )
+
+    if discard := _sacrifice_then_planeswalker_discard_template(text, compile_component):
+        return discard
+    subtype = native_subtype_pump_cantrip_text(text)
+    if subtype is not None and (canonical := canonical_creature_subtype(subtype)):
+        return (SUBTYPE_PUMP_CANTRIP_TEMPLATE, subtype_pump_cantrip_effects(canonical),
+                subtype_pump_cantrip_target(), SUBTYPE_PUMP_CANTRIP_MECHANICS)
     tap_exile = _controlled_artifact_tap_exile_template(
         text, source_name=source_name, compile_component=compile_component,
     )
@@ -323,7 +384,10 @@ def resolution_condition_template(
 
     if ferocious := ferocious_keyword_append_template(text, source_name=source_name, compile_component=compile_component):
         return ferocious
+    from ..native_rules import native
+
     normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,80} — ", "", text.strip())
+    mastery = native.is_spell_mastery_fixed_mana_text(normalized)
     if attack_discard := _ATTACK_HISTORY_DRAW_DISCARD.fullmatch(normalized):
         normalized = f"{attack_discard['draw']} If you haven't attacked this turn, discard a card."
     if ordinal := _second_ability_draw_template(normalized, compile_component):
@@ -397,7 +461,9 @@ def resolution_condition_template(
             continue
         if standalone_suffix and len(conditional[1]) != 1:
             continue
-        if not resolution_result_is_fixed(conditional[1], conditional[3]):
+        if not resolution_result_is_fixed(conditional[1], conditional[3]) and not (
+            mastery and not otherwise and spell_mastery_mana_result_is_fixed(condition, conditional[1], conditional[3])
+        ):
             continue
         if "fixed-next-turn-upkeep-draw" in (*mandatory[3], *conditional[3]):
             continue

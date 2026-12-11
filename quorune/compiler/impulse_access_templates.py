@@ -31,8 +31,24 @@ class FixedImpulseAccessTemplate:
         )
 
 
-def fixed_impulse_access_effect_template(text: str) -> FixedImpulseAccessTemplate | None:
-    owner = native.parse_impulse_access_template(" ".join(text.casefold().split()), fixed_number)
+class ShuffledSpellImpulseTemplate:
+    count = 1
+    duration = "until_end_of_turn"
+
+    def compiled(self):
+        from ..library_order_model import SHUFFLE_MECHANIC
+        from ..rules.impulse_access_capability_shapes import shuffled_top_free_play_effects
+
+        return ("shuffle-top-free-play-spell-v1", shuffled_top_free_play_effects(spell=True),
+                None, (SHUFFLE_MECHANIC, IMPULSE_ACCESS_MECHANIC_ID))
+
+
+def fixed_impulse_access_effect_template(text: str) -> FixedImpulseAccessTemplate | ShuffledSpellImpulseTemplate | None:
+    normalized = " ".join(text.casefold().split())
+    if normalized.startswith("shuffle your library. then exile the top card"):
+        if native.OutcomeTemplates.shuffled_top_free_spell_text(normalized):
+            return ShuffledSpellImpulseTemplate()
+    owner = native.parse_impulse_access_template(normalized, fixed_number)
     return None if owner is None else FixedImpulseAccessTemplate(*owner)
 
 

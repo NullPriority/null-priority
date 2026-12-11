@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from ..replacement.immutable import FrozenMap
 from ..rules.opposing_death_delayed_return import (
-    OPPOSING_DEATH_DELAYED_RETURN_MECHANIC,
+    EQUIPPED_DEATH_DELAYED_RETURN_TEMPLATE, EQUIPPED_DEATH_DELAYED_RETURN_VERSION,
+    OPPOSING_DEATH_DELAYED_RETURN_MECHANIC, equipped_death_delayed_return_condition,
     opposing_creature_death_condition,
     opposing_death_delayed_return_effect,
 )
@@ -18,6 +19,20 @@ _BODY = (
 
 
 def opposing_death_delayed_return_template(binding, body):
+    from ..native_rules import native
+
+    if (
+        (binding.event.value, binding.active_zone, binding.variant) ==
+            ("creature.dies", "battlefield", "equipped_creature_dies")
+        and FrozenMap(binding.event_condition or {}) == FrozenMap(equipped_death_delayed_return_condition())
+        and body == binding.body
+        and native.OutcomeTemplates.equipped_death_delayed_owner_return_text(" ".join(body.split()))
+    ):
+        return (
+            EQUIPPED_DEATH_DELAYED_RETURN_TEMPLATE,
+            (opposing_death_delayed_return_effect(version=EQUIPPED_DEATH_DELAYED_RETURN_VERSION),),
+            None, ("cr-603-handling-triggered-abilities",),
+        )
     if (
         binding.event.value != "creature.dies" or binding.active_zone != "battlefield"
         or binding.variant != "creature:opponent:including_source:any_object"

@@ -8,8 +8,21 @@ from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION,WHOLE_HAND_D
 from .draw_templates import fixed_draw_effect_template
 
 
-def optional_whole_hand_redraw_template(text):
-    from ..rules.optional_whole_hand_redraw import MECHANIC, optional_whole_hand_redraw_effect
+def optional_whole_hand_redraw_template(text, *, source_name=""):
+    from ..native_rules import native
+    from ..rules.source_references import SourceReferenceSpec
+    from ..rules.optional_whole_hand_redraw import (
+        MECHANIC, TARGET_DAMAGE_REDRAW_TEMPLATE, optional_whole_hand_redraw_effect,
+        target_damage_redraw_effect, target_damage_redraw_target_schema,
+    )
+
+    if native.native_optional_target_damage_redraw_text(text):
+        return (TARGET_DAMAGE_REDRAW_TEMPLATE, (target_damage_redraw_effect(),),
+                target_damage_redraw_target_schema(), (MECHANIC, "cr-115-targets"))
+    if source_name and (subject := native.DamageEventBindings.optional_hand_redraw_damage_source(" ".join(text.split()))):
+        if SourceReferenceSpec(source_name).matches(subject):
+            return ("optional-table-redraw-then-damage-v3", (optional_whole_hand_redraw_effect(5, damage=True),),
+                    None, (MECHANIC,))
     from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
     match = re.fullmatch(rf"Each player may discard their hand and draw (?P<count>{FIXED_COUNT_PATTERN}) cards?\.",

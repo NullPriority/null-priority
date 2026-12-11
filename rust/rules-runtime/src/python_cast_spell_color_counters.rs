@@ -86,11 +86,49 @@ fn original_cast_spell_color_item(
     )
 }
 
+#[pyfunction]
+fn native_first_multicolored_other_draw_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "whenever a player casts their first multicolored spell each turn, ",
+        "each other player draws a card."
+    ))
+}
+
+#[pyfunction]
+fn native_multicolored_cast_ordinal(
+    identity: &str,
+    expected_colors: Vec<String>,
+    casts: Vec<(String, Option<Vec<String>>)>,
+) -> Option<usize> {
+    let mut occurrences = casts
+        .iter()
+        .enumerate()
+        .filter(|(_, (reference, _))| reference == identity);
+    let (index, (_, colors)) = occurrences.next()?;
+    let colors = colors.as_ref()?;
+    if occurrences.next().is_some() || *colors != expected_colors {
+        return None;
+    }
+    if colors.len() < 2 {
+        return Some(0);
+    }
+    casts[..=index]
+        .iter()
+        .try_fold(0usize, |count, (_, colors)| {
+            Some(count + if colors.as_ref()?.len() >= 2 { 1 } else { 0 })
+        })
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(parse_cast_color_counter_subject, module)?)?;
     module.add_function(wrap_pyfunction!(canonical_cast_spell_colors, module)?)?;
     module.add_function(wrap_pyfunction!(original_cast_spell_color_program, module)?)?;
     module.add_function(wrap_pyfunction!(original_cast_spell_color_shape, module)?)?;
     module.add_function(wrap_pyfunction!(original_cast_spell_color_item, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_first_multicolored_other_draw_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_multicolored_cast_ordinal, module)?)?;
     Ok(())
 }

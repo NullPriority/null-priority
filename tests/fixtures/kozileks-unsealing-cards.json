@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for exact spell cast mana-value choices",
+  "cards": [
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "name": "Kozilek's Unsealing",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Devoid (This card has no color.)\nWhenever you cast a creature spell with mana value 4, 5, or 6, create two 0/1 colorless Eldrazi Spawn creature tokens with \"Sacrifice this token: Add {C}.\"\nWhenever you cast a creature spell with mana value 7 or greater, draw three cards.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2024-06-14",
+      "cmc": 3.0,
+      "colors": [],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Devoid"
+      ],
+      "produced_mana": [
+        "C"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "source": "wotc",
+      "published_at": "2024-06-07",
+      "comment": "Devoid works in all zones, not just on the battlefield."
+    },
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "source": "wotc",
+      "published_at": "2024-06-07",
+      "comment": "Other cards and abilities can give a card with devoid a color. If that happens, it's just the new color, not that color and colorless."
+    },
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "source": "wotc",
+      "published_at": "2024-06-07",
+      "comment": "If a card loses devoid, it will still be colorless. This is because effects that change an object's color (like the one created by devoid) are considered before the object loses devoid."
+    },
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "source": "wotc",
+      "published_at": "2024-06-07",
+      "comment": "Kozilek's Unsealing's triggered abilities trigger before the spell that causes it to trigger. The ability will resolve even if that spell is countered or otherwise leaves the stack."
+    },
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "source": "wotc",
+      "published_at": "2024-06-07",
+      "comment": "A card with devoid is just colorless. It's not colorless and the colors of mana in its mana cost."
+    },
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "source": "wotc",
+      "published_at": "2024-06-07",
+      "comment": "Devoid doesn't affect the color identity of the card for the purposes of the Commander variant. For example, while Abstruse Appropriation is colorless because it has devoid, its color identity is still white and black, and it can't be included in a Commander deck where the commander's color identity doesn't include both white and black."
+    },
+    {
+      "oracle_id": "bd9d761f-79cc-4082-8375-51af582f1472",
+      "source": "wotc",
+      "published_at": "2024-06-07",
+      "comment": "If you cast a creature spell with {X} in its mana cost, use the value of X that was chosen when it was cast to determine its mana value."
+    }
+  ]
+}

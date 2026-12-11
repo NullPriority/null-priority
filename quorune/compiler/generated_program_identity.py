@@ -146,7 +146,9 @@ def generated_ability_id(
         if str(node_id or '').endswith(':max-speed-scope'):return f'static:{face_id}:n{line}:max-speed-scope'
         parts = str(node_id or "").split(":")
         suffix = parts[-1]
-        if suffix in {'flash-keyword', 'flash-stack', 'attached-counter-prohibition', 'impending-price'}:
+        if suffix in {'flash-keyword', 'flash-stack', 'attached-counter-prohibition', 'impending-price',
+                      'attached-creature-and-aura-counts', 'attached-graveyard-creature-count',
+                      'mana-value-cast-protection', 'untap-step'}:
             return f'static:{face_id}:n{line}:{suffix}'
         if suffix in {"unleash-entry", "unleash-block"}:
             if (

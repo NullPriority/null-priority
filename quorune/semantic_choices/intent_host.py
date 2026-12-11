@@ -1,6 +1,6 @@
 from __future__ import annotations
 from ..rules.opponent_blight import OpponentBlightBatchIntent
-from .token_creation_intents import execute_token_creation_intent
+from .token_creation_intents import execute_controlled_token_copy_intent, execute_token_creation_intent
 from ..semantic_runtime.stack_execution import execute_stack_copy, execute_stack_counter
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
@@ -13,7 +13,6 @@ from ..semantic_runtime.connive_intent import ConniveCompletedIntent
 from ..semantic_runtime.exploit_intent import ExploitSacrificeIntent
 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
-import copy
 import random
 from typing import Any
 
@@ -32,6 +31,7 @@ from ..counter_placement_targets import (
 )
 from ..counter_removal import (
     AllPermanentCountersThenTokenExileIntent,
+    RemoveAllOpponentCountersIntent,
     commit_all_counter_removal_effect,
     commit_counter_removal_effect,
     AllCounterRemovalResult,
@@ -41,7 +41,7 @@ from ..counter_removal import (
     plan_all_counter_removal_effect,
     plan_counter_removal_effect,
 )
-from ..counter_state import player_counter_snapshot
+from ..counter_state import CounterTransition, player_counter_snapshot
 from ..continuous_effect_state import ResolutionEffectSource
 from ..errors import GameRuleError
 from ..trigger_processing import schedule_delayed_trigger
@@ -1141,8 +1141,22 @@ class SemanticChoiceIntentHostMixin:
 
     def remove_all_counters_intent(
         self,
-        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent,
-    ) -> AllCounterRemovalResult | tuple[AllCounterRemovalResult, ...]:
+        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent | RemoveAllOpponentCountersIntent,
+    ) -> AllCounterRemovalResult | tuple[AllCounterRemovalResult, ...] | tuple[CounterTransition, ...]:
+        if isinstance(intent, RemoveAllOpponentCountersIntent):
+            from ..counter_removal import commit_all_opponent_counter_removals
+
+            try:
+                results = commit_all_opponent_counter_removals(self, intent.actor)
+            except CounterRemovalError as exc:
+                raise GameRuleError(str(exc)) from exc
+            for result in results:
+                self._log(intent.actor, "player.counters_removed",
+                          f"{result.subject_id} lost {-result.applied_delta} {result.counter_name} counter(s).",
+                          {"player": result.subject_id, "counter": result.counter_name,
+                           "amount": -result.applied_delta, "source": intent.source_ref, "reason": intent.reason},
+                          importance=1, changed_players=[result.subject_id])
+            return results
         if isinstance(intent, AllPermanentCountersThenTokenExileIntent):
             from ..counter_removal import commit_all_permanent_counter_removals
 
@@ -1363,59 +1377,7 @@ class SemanticChoiceIntentHostMixin:
         self,
         intent: CopyControlledTokensIntent,
     ) -> tuple[str, ...]:
-        original = self._resolve_object(
-            intent.actor,
-            intent.chosen_token_ref,
-            zones={"battlefield"},
-            controlled_only=True,
-        )
-        from ..entry_results import record_persistent_copy
-
-        current_copy = intent.schema_version == 2
-        if not original.is_token:
-            raise GameRuleError("Token-copy choice requires a token")
-        if current_copy and (
-            original.phased_out or original.controller != intent.controller or intent.controller != intent.actor
-        ):
-            raise GameRuleError("Token-copy choice requires a present controlled token")
-        characteristics = self._copyable_characteristics(original)
-        changed: list[str] = []
-        for object_id in tuple(
-            self.state.players[intent.controller].zones["battlefield"]
-        ):
-            token = self.state.cards[object_id]
-            if (
-                token.controller != intent.controller
-                or not token.is_token
-                or token.object_id == original.object_id
-                or (current_copy and token.phased_out)
-            ):
-                continue
-            if current_copy:
-                record_persistent_copy(token, characteristics, host=self)
-            else:
-                # Archived mandatory-copy payloads retain their original state transition.
-                token.annotations["copy_overrides"] = copy.deepcopy(characteristics)
-            changed.append(token.object_id)
-        changed_refs = tuple(
-            self.state.cards[object_id].ref for object_id in changed
-        )
-        self._log(
-            intent.actor,
-            "token.copy_all",
-            (
-                f"{len(changed)} other token(s) became copies of "
-                f"{original.ref}."
-            ),
-            {
-                "source": intent.source_stack_ref,
-                "chosen_token": original.ref,
-                "objects": list(changed_refs),
-            },
-            importance=2,
-            changed_objects=changed,
-        )
-        return changed_refs
+        return execute_controlled_token_copy_intent(self, intent)
 
     def add_subtype_intent(self, intent: AddSubtypeIntent) -> str:
         card = self._resolve_object(

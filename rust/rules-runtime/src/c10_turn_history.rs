@@ -1,5 +1,5 @@
 use pyo3::prelude::*;
-use pyo3::types::{PyModule, PyString};
+use pyo3::types::{PyInt, PyModule, PyString};
 
 use crate::python_scalar_bridge::{Value, exact_fields, exact_int, get, map};
 
@@ -20,6 +20,15 @@ fn native_blocking_requirement_wire(value: &Value<'_>) -> PyResult<bool> {
     } else {
         exact_int(&version, 1)
     }
+}
+
+#[pyfunction]
+fn blocking_requirement_pair_is_current(
+    attacker: &str,
+    blocker: &str,
+    attackers: &Value<'_>,
+) -> PyResult<bool> {
+    Ok(attacker != blocker && attackers.contains(attacker)?)
 }
 
 #[pyfunction]
@@ -208,8 +217,29 @@ fn native_plot_hand_eligible(types: Vec<String>, mana_value: f64, physical: bool
 }
 
 #[pyfunction]
+fn native_controlled_commander_proliferate_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("Whenever a commander you control enters or attacks, proliferate.")
+}
+
+#[pyfunction]
 fn native_eminence_dragon_source(text: &str) -> Option<String> {
     crate::eminence_sphinx_cost::parse_eminence_subtype_source(text, "dragon")
+}
+
+#[pyfunction]
+fn native_private_hand_entry_permanent_subject(subject: &str) -> bool {
+    subject == "permanent"
+}
+
+#[pyfunction]
+fn native_survival_hand_entry_body(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("You may put a permanent card from your hand onto the battlefield.")
 }
 
 #[pyfunction]
@@ -320,9 +350,118 @@ fn is_prior_spell_cast_surcharge(text: &str) -> bool {
     )
 }
 
+#[pyfunction]
+fn native_bite_excess_elf_warrior_text(text: &str) -> bool {
+    text.replace('’', "'").eq_ignore_ascii_case(concat!(
+        "Target creature you control deals damage equal to its power to target creature you don't control. ",
+        "Create a number of 1/1 green Elf Warrior creature tokens equal to the amount of excess damage dealt this way."
+    ))
+}
+
+#[pyfunction]
+fn native_metalcraft_redraw_damage_source(text: &str) -> Option<String> {
+    let prefix = concat!(
+        "each player shuffles the cards from their hand into their library, then draws that many cards. ",
+        "metalcraft — if you control three or more artifacts, "
+    );
+    let suffix = concat!(
+        " deals damage to each opponent equal to the number of cards ",
+        "that player has drawn this turn."
+    );
+    let head = text.get(..prefix.len())?;
+    let tail_start = text.len().checked_sub(suffix.len())?;
+    if tail_start <= prefix.len()
+        || !head.eq_ignore_ascii_case(prefix)
+        || !text.get(tail_start..)?.eq_ignore_ascii_case(suffix)
+    {
+        return None;
+    }
+    Some(text.get(prefix.len()..tail_start)?.to_owned())
+}
+
+#[pyfunction]
+fn native_metalcraft_redraw_damage_shares(
+    artifacts: usize,
+    ordered_opponents: Vec<String>,
+    read_committed_draw_count: &Bound<'_, PyAny>,
+) -> PyResult<Vec<(String, usize)>> {
+    let mut shares = Vec::new();
+    if artifacts < 3 {
+        return Ok(shares);
+    }
+    for seat in ordered_opponents {
+        let count = read_committed_draw_count.call1((&seat,))?;
+        if !count.is_exact_instance_of::<pyo3::types::PyInt>() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Post-redraw damage requires committed current-turn draw facts",
+            ));
+        }
+        let amount = count.extract::<usize>()?;
+        if amount > 0 {
+            shares.push((seat, amount));
+        }
+    }
+    Ok(shares)
+}
+
+#[pyfunction]
+fn native_optional_target_damage_redraw_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "you may discard your hand and draw cards equal to the damage dealt to ",
+            "target opponent this turn."
+        ))
+}
+
+#[pyfunction]
+fn native_committed_player_damage_total<'py>(
+    py: Python<'py>,
+    recipient: &str,
+    events: Vec<(String, Option<String>, Bound<'py, PyAny>)>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let mut total = py.get_type::<PyInt>().call0()?;
+    for (kind, target, amount) in events {
+        if kind == "player_damaged" && target.as_deref() == Some(recipient) {
+            if !amount.is_exact_instance_of::<PyInt>() || amount.lt(0)? {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "Committed damage history requires nonnegative integer amounts",
+                ));
+            }
+            total = total.add(amount)?;
+        }
+    }
+    Ok(total)
+}
+
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_optional_target_damage_redraw_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_committed_player_damage_total,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_metalcraft_redraw_damage_shares,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_metalcraft_redraw_damage_source,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_bite_excess_elf_warrior_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(is_prior_spell_cast_surcharge, module)?)?;
     module.add_function(wrap_pyfunction!(native_blocking_requirement_wire, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        blocking_requirement_pair_is_current,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_hybrid_combat_child, module)?)?;
     module.add_function(wrap_pyfunction!(native_fight_or_block_draw_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_hybrid_combat_payment_text, module)?)?;
@@ -365,6 +504,15 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_plot_hand_eligible, module)?)?;
     module.add_function(wrap_pyfunction!(native_eminence_dragon_source, module)?)?;
     module.add_function(wrap_pyfunction!(native_attack_draw_permanent_body, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_controlled_commander_proliferate_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_survival_hand_entry_body, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_private_hand_entry_permanent_subject,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_attacking_subtype_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_treasure_saga_result, module)?)?;
     module.add_function(wrap_pyfunction!(

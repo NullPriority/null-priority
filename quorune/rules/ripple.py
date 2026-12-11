@@ -6,6 +6,7 @@ from .revealed_library_cast import (
     MANA_VALUE_CAST_FIELD, decode_mana_value_cast_instruction, mana_value_cast_payload_dependencies,
     mana_value_cast_program_dependencies, ATTACK_POWER_LOOK_DEPENDENCIES, attacking_power_look_program_dependencies,
     decode_attacking_power_look, uses_attacking_power_library_look,
+    ENERGY_LOOK_DEPENDENCIES, decode_energy_library_look, energy_library_look_program_dependencies, uses_energy_library_look,
 )
 
 RIPPLE_FIELD = 'ripple'
@@ -45,6 +46,8 @@ def uses_revealed_library_cast(effect):
 
 
 def decode_revealed_library_cast(effect, *, actor, allow_symbolic):
+    if uses_energy_library_look(effect):
+        return None, decode_energy_library_look(effect, actor=actor)
     if uses_attacking_power_library_look(effect):
         return None, decode_attacking_power_look(effect, actor=actor)
     if MANA_VALUE_CAST_FIELD in effect:
@@ -54,6 +57,9 @@ def decode_revealed_library_cast(effect, *, actor, allow_symbolic):
 
 def ripple_payload_dependencies(effect):
     if not uses_revealed_library_cast(effect):return ()
+    if uses_energy_library_look(effect):
+        decode_energy_library_look(effect, actor="$controller")
+        return ENERGY_LOOK_DEPENDENCIES
     if uses_attacking_power_library_look(effect):
         decode_attacking_power_look(effect, actor="$controller")
         return ATTACK_POWER_LOOK_DEPENDENCIES
@@ -64,6 +70,8 @@ def ripple_payload_dependencies(effect):
 
 
 def ripple_program_dependencies(program):
+    if any(uses_energy_library_look(effect) for effect in program.effects) or ENERGY_LOOK_DEPENDENCIES[0] in program.capability_dependencies:
+        return energy_library_look_program_dependencies(program)
     if any(uses_attacking_power_library_look(effect) for effect in program.effects):
         return attacking_power_look_program_dependencies(program)
     if any(isinstance(e, Mapping) and MANA_VALUE_CAST_FIELD in e for e in program.effects):

@@ -9,6 +9,8 @@ from ..rules.qualified_entry_effects import (
     ENTRY_SUBTYPE_DAMAGE_TEMPLATE, SOURCE_OR_SUBTYPE_DAMAGE_CAPABILITY, SOURCE_OR_SUBTYPE_DAMAGE_TEMPLATE,
     source_or_controlled_subtype_entry_condition,
     controlled_subtype_entry_condition, entry_subtype_damage_capabilities, entry_subtype_damage_effect,
+    ZOMBIE_ENTRY_SHRINK_VARIANT, ZOMBIE_ENTRY_SHRINK_TEMPLATE,
+    zombie_entry_shrink_condition, zombie_entry_shrink_effect, zombie_entry_shrink_node_dependencies,
     entry_subtype_damage_target_schema,
     flying_entry_haste_effect, flying_entry_haste_node_capabilities,
 )
@@ -51,8 +53,15 @@ def _named_legendary_occurrence_copy(body, *, card_name):
 
 
 def qualified_entry_result_binding(text, *, spec, card_name=None):
+    from ..native_rules import native
     from ..rules.entrant_endure import DEPENDENCIES, TEMPLATE, VARIANT
 
+    if body := native.native_source_or_zombie_entry_shrink_body(text):
+        return spec(
+            "permanent.enter", ZOMBIE_ENTRY_SHRINK_VARIANT, body, ZOMBIE_ENTRY_SHRINK_TEMPLATE,
+            "trigger-event-normalized-zone-change", condition=zombie_entry_shrink_condition(),
+            capabilities=zombie_entry_shrink_node_dependencies(),
+        )
     if match := _ENTRANT_ENDURE.fullmatch(text):
         return spec(
             "creature.enter", VARIANT, match["body"], TEMPLATE, "trigger-event-normalized-zone-change",
@@ -104,6 +113,10 @@ def qualified_entry_result_binding(text, *, spec, card_name=None):
 def qualified_entry_result(binding, body, *, card_name=None):
     if body != binding.body:
         return None
+    if (binding.variant == ZOMBIE_ENTRY_SHRINK_VARIANT and binding.event.value == "permanent.enter"
+            and binding.active_zone == "battlefield" and binding.event_condition == zombie_entry_shrink_condition()):
+        return (ZOMBIE_ENTRY_SHRINK_TEMPLATE, (zombie_entry_shrink_effect(),), None,
+                ("cr-611-continuous-effects",)), False
     from ..rules.endure_model import ENDURE_MECHANIC
     from ..rules.entrant_endure import TEMPLATE, VARIANT, entrant_endure_instruction
 

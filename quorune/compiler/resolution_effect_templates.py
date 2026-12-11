@@ -68,7 +68,7 @@ from .counter_placement_templates import (
     support_counter_placement_effect_template,
 )
 from .counter_removal_templates import (
-    all_counter_removal_effect_template, all_permanent_counters_then_token_exile_template,
+    all_counter_removal_effect_template, all_opponent_counter_removal_template, all_permanent_counters_then_token_exile_template,
     fixed_counter_removal_effect_template,
 )
 from .counter_templates import (
@@ -137,12 +137,23 @@ def _attachment_or_zone_result(
     from .fixed_resolution_characteristics import (
         fixed_attached_keyword_effect_template, fixed_attached_stat_effect_template,
     )
+    from .source_keyword_choices import attached_stat_choice_template
+
     attached_characteristic = (
-        fixed_attached_stat_effect_template(text, source_attachment_relation=source_attachment_relation)
+        attached_stat_choice_template(text, source_attachment_relation=source_attachment_relation)
+        or fixed_attached_stat_effect_template(text, source_attachment_relation=source_attachment_relation)
         or fixed_attached_keyword_effect_template(text, source_attachment_relation=source_attachment_relation)
     )
     if attached_characteristic is not None:
         return attached_characteristic
+    if source_attachment_relation is AttachmentReferenceKind.EQUIPPED:
+        from _quorune_rules_native import native_equipped_creature_phase_out_text
+
+        if native_equipped_creature_phase_out_text(text):
+            from ..phasing_model import PHASE_OUT_MECHANIC, equipped_creature_phase_out_effect
+
+            return ("fixed-equipped-creature-phase-out-v1", (equipped_creature_phase_out_effect(),),
+                    None, (PHASE_OUT_MECHANIC,))
     created_attachment = created_token_attachment_effect_template(
         text, source_attachment_relation=source_attachment_relation,
     )
@@ -240,10 +251,14 @@ def _stack_target_change_mana_value_loss_template(text, *, source_is_permanent):
 
 def _optional_stack_target_change_template(text, *, source_is_permanent):
     from . import regex_working_set as re
-    from ..stack_target_change_model import OptionalStackTargetChangeSpec
+    from ..native_rules import native
+    from ..stack_target_change_model import OptionalStackTargetChangeSpec, optional_instant_sorcery_retarget_and_copy
 
     if source_is_permanent is not False:
         return None
+    if native.OutcomeTemplates.instant_sorcery_retarget_and_copy_text(text):
+        effects, target_schema, mechanics = optional_instant_sorcery_retarget_and_copy()
+        return "optional-instant-sorcery-retarget-and-copy-v1", effects, target_schema, mechanics
     match = re.fullmatch(
         r"You may choose new targets for target spell(?P<ability> or ability)?\.?",
         text.strip(), re.I,
@@ -399,6 +414,10 @@ def _source_context_resolution_template(
     collection = private_hand_collection_template(text)
     if collection is not None:
         return collection
+    from ..rules.cast_history_token_copy import template as cast_history_token_copy_template
+
+    if cast_history_copy := cast_history_token_copy_template(text):
+        return cast_history_copy
     from ..rules.squirrel_token_copy import template as squirrel_token_copy_template
 
     if squirrel_copy := squirrel_token_copy_template(text):
@@ -412,7 +431,7 @@ def _source_context_resolution_template(
     if next_cost is not None:return next_cost
     designation = fixed_day_night_designation_template(text)
     if designation is not None:return designation
-    discard = (optional_whole_hand_redraw_template(text) or discard_result_draw_template(text)
+    discard = (optional_whole_hand_redraw_template(text, source_name=card_name) or discard_result_draw_template(text)
                or random_discard_effect_template(text) or whole_hand_discard_effect_template(text)
                or whole_hand_discard_draw_sequence_template(text) or whole_hand_discard_public_draw_sequence(text, source_name=card_name))
     if discard is not None:
@@ -476,7 +495,9 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     if extra_combat := main_phase_combat_template(text):
         return extra_combat
     from .apnap_library_reveals import apnap_library_reveal_round_template
-    from .airbend_templates import airbend_and_cast_restriction_template
+    from .airbend_templates import (
+        airbend_and_cast_restriction_template, airbend_modal_controlled_creature_template, airbend_nonland_draw_template,
+    )
     from .library_search_templates import private_search_random_discard_effect_template
     from .player_life_exchange import player_life_exchange_template
     from .post_exchange_token import post_exchange_token_spell_template
@@ -485,11 +506,14 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     if closed := (private_search_random_discard_effect_template(text)
                   or apnap_library_reveal_round_template(text)
                   or airbend_and_cast_restriction_template(text)
+                  or airbend_nonland_draw_template(text)
+                  or airbend_modal_controlled_creature_template(text)
                   or creature_subtype_set_template(text)
                   or post_exchange_token_spell_template(text)
                   or created_token_fight_template(text)
                   or player_life_exchange_template(text)
                   or all_permanent_counters_then_token_exile_template(text)
+                  or all_opponent_counter_removal_template(text)
                   or fixed_combat_prevention_attackers_untap_template(text)
                   or restrict_controller_lands_after_fixed_effect_template(text)
                   or target_combat_prevention_two_untaps_template(text)):
@@ -839,6 +863,25 @@ def typed_resolution_effect_template(
     source_attachment_relation: AttachmentReferenceKind | None = None,
 ) -> CompiledEffectTemplate | None:
     """Lower closed typed resolution-effect families."""
+    if source_is_permanent is False and "hexproof" in text.casefold():
+        from _quorune_rules_native import TemporaryInteractionCompiler
+
+        if TemporaryInteractionCompiler.controller_color_damage_protection_text(text):
+            from ..rules.controller_color_damage_protection import MECHANICS, TEMPLATE, controller_color_damage_protection_effects
+
+            return TEMPLATE, controller_color_damage_protection_effects(), None, MECHANICS
+    if source_is_permanent is False and "revolt" in text.casefold():
+        from _quorune_rules_native import DestructionCompiler
+
+        if DestructionCompiler.revolt_mana_value_destruction_text(text):
+            from ..rules.revolt_destruction import TEMPLATE, revolt_destruction_effect, revolt_destruction_schema
+
+            return TEMPLATE, (revolt_destruction_effect(),), revolt_destruction_schema(), ("destroy", "cr-115-targets")
+    if source_is_permanent is False:
+        from .opponent_top_exile_templates import opponent_next_turn_top_exile_spell_template
+
+        if exiled := opponent_next_turn_top_exile_spell_template(text):
+            return exiled
     referenced = _referenced_resolution_template(
         text, card_name=card_name, source_is_permanent=source_is_permanent, source_card_types=source_card_types,
         source_attachment_relation=source_attachment_relation,
@@ -953,6 +996,10 @@ def typed_resolution_effect_template(
     )
     if temporary_declaration_restriction is not None:
         return temporary_declaration_restriction.compiled()
+    return _fixed_source_and_target_sequences(card_name, source_is_permanent, text)
+
+
+def _fixed_source_and_target_sequences(card_name, source_is_permanent, text):
     fixed_source_sequence = fixed_source_effect_sequence_template(
         text,
         card_name=card_name,

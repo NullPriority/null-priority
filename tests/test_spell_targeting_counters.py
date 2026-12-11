@@ -24,6 +24,7 @@ from quorune.stack_spell_targeting import (
     StackSpellTargetPredicate as Predicate,
 )
 from scripts.build_test_database import build_fixture_database
+from scripts.compact_ci_dependencies import read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -33,6 +34,7 @@ COUNTER = "stack.counter.effect"
 REVALIDATE = "target.revalidate_resolution"
 DRAW = "zone.draw.library_to_hand"
 SIREN = "Siren Stormtamer"
+NOT_OF_THIS_WORLD = "Not of This World"
 ORIGINALS = {
     "Avoid Fate": Predicate.INSTANT_OR_AURA_CONTROLLED_PERMANENT,
     "Cerulean Drake": Predicate.CONTROLLER,
@@ -68,13 +70,14 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
             "intrinsic-empty-spell-resolution-cards.json": {"Void Rend"},
             "mandatory-single-stack-target-change-cards.json": {"Shunt"},
             "recipient-control-cards.json": {"Arc Trail"},
+            "self-target-reduction-cards.json": {NOT_OF_THIS_WORLD},
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
             "spell-targeting-counter-cards.json": set(ORIGINALS),
             "siren-current-stack-target-cards.json": {SIREN},
         }
         pieces = []
         for filename, names in support.items():
-            data = json.loads((FIXTURES / filename).read_bytes())
+            data = read_card_fixture(FIXTURES / filename)
             data["cards"] = [row for row in data["cards"] if row["name"] in names]
             assert {row["name"] for row in data["cards"]} == names, (filename, names)
             ids = {row["oracle_id"] for row in data["cards"]}
@@ -195,6 +198,63 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         with patch.object(resolution_effect_templates, "_DIRECT_RESOLUTION_EFFECT_COMPILERS", compilers):
             ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertNotEqual("exact", ir.status)
+
+    def test_not_of_this_world_checks_the_announced_subject_and_current_power_in_its_price(self):
+        for as_ability in (False, True):
+            with self.subTest(as_ability=as_ability):
+                game = self.session(60127001 + int(as_ability))
+                counter = self.add(game.engine, NOT_OF_THIS_WORLD, zone="hand")
+                six_power = self.add(game.engine, "Walking Corpse", ref="counter-witness-power-six")
+                seven_power = self.add(game.engine, "Walking Corpse", ref="counter-witness-power-seven")
+                six_power.counters["+1/+1"] = 4
+                seven_power.counters["+1/+1"] = 4
+                veil = self.add(game.engine, "Snakeskin Veil", zone="hand")
+                effect_name = "Rod of Ruin" if as_ability else "Shock"
+                sources = [self.add(game.engine, effect_name, seat="B",
+                                    zone="battlefield" if as_ability else "hand", ref=f"nested-source-{index}")
+                           for index in range(2)]
+                self.assert_closed(game, counter)
+                for source in sources:
+                    self.assert_closed(game, source)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, active="B", actor="B", mana={"R": 2, "C": 6})
+                game.state.players["A"].mana_pool["G"] = 1
+                self.checkpoint(game)
+                inner_refs = []
+                for source, creature in zip(sources, (six_power, seven_power), strict=True):
+                    if as_ability:
+                        ability, = (row for row in self._actions(game, "B")
+                                    if row["id"].startswith(f"activate:{source.ref}:"))
+                        result = game.act("pilot:B", {"action_id": ability["id"], "targets": [creature.ref], "pay": "auto"})
+                        self.assertTrue(result.ok, result.summary)
+                    else:
+                        self.cast(game, "B", source, [creature.ref])
+                    inner_refs.append(game.state.stack[-1].ref)
+                self.assertFalse(any(row["id"] == "cast:" + counter.ref for row in self._actions(game, "A")))
+                self.cast(game, "A", veil, [seven_power.ref])
+                self.resolve_top(game)
+                self.assertEqual(7, game.engine._numeric_stat(seven_power.object_id, "power"))
+                self.assertIn("hexproof", game.engine._combat_keywords(game.state.cards[seven_power.object_id]))
+                offer, = (row for row in self._actions(game, "A") if row["id"] == "cast:" + counter.ref)
+                command = {"action_id": offer["id"], "targets": [inner_refs[1]], "pay": "auto"}
+                self._reject(game, "B", command)
+                self._reject(game, "A", {**command, "targets": [inner_refs[0]]})
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(0, self._spell(game, counter).context["mana_spent_total"])
+                game = self.replay(game, load=True)
+                counter_ref = self._spell(game, counter).ref
+                self.assertEqual([*inner_refs, counter_ref], [item.ref for item in game.state.stack])
+                self.resolve_top(game)
+                self.assertTrue(self._countered(game, inner_refs[1]))
+                self.assertFalse(self._countered(game, inner_refs[0]))
+                self.assertEqual(inner_refs[:1], [item.ref for item in game.state.stack])
+                self.assertEqual(0, game.state.cards[six_power.object_id].marked_damage)
+                self.resolve_top(game)
+                self.assertFalse(game.state.stack)
+                self.assertEqual(1 if as_ability else 2, game.state.cards[six_power.object_id].marked_damage)
+                self.assertEqual(0, game.state.cards[seven_power.object_id].marked_damage)
+                self.replay(game, load=True)
 
     def test_actual_siren_pays_for_the_ability_targeting_its_controller(self):
         game = self.session(77131030)

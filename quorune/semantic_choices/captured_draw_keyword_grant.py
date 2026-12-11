@@ -7,9 +7,10 @@ from ..object_query import query_objects
 from ..rules.captured_counter_keyword_grant import (
     CAPTURED_COUNTER_KEYWORD_CAPABILITY, CAPTURED_COUNTER_KEYWORD_GRANT_FIELD,
     CAPTURED_COUNTER_KEYWORD_OPERATION, CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION,
+    CAPTURED_COUNTER_UNTAP_VERSION,
     decode_captured_counter_keyword_instruction,
 )
-from ..semantic_runtime.intents import PlaceCountersIntent
+from ..semantic_runtime.intents import PlaceCountersIntent, SetPermanentsTappedIntent
 from ..replacement.immutable import FrozenMap
 from ..rules.captured_draw_keyword_grant import (
     CAPTURED_DRAW_KEYWORD_CAPABILITY, CAPTURED_DRAW_KEYWORD_OPERATION,
@@ -94,11 +95,22 @@ class CapturedCounterKeywordGrantHandler:
                         else "Grant Flying to the same captured creatures")
         if version == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:
             announcement = f"Grant {effect['keyword'].casefold()} to the same captured creatures"
+        elif version == CAPTURED_COUNTER_UNTAP_VERSION:
+            announcement = "Untap the same captured creatures after placing counters"
         if rows:
+            references = tuple(row.ref for row in rows)
             intents = (PlaceCountersIntent(
-                actor=actor, object_refs=tuple(row.ref for row in rows),
+                actor=actor, object_refs=references,
                 counter_name="+1/+1", amount=1, reason=context.stack_label, source_ref=context.source_ref,
             ),)
+            if version == CAPTURED_COUNTER_UNTAP_VERSION:
+                return SemanticChoicePreparation(
+                    request=None, continuation_effect=FrozenMap(effect),
+                    preparation_intents=(*intents, SetPermanentsTappedIntent(
+                        object_refs=references, actor=actor, tapped=False, reason=context.stack_label,
+                    )),
+                    auto_continue=AutoContinue(announcement),
+                )
             effects = (FrozenMap(retained_keyword_grant_effect(
                 player=actor, identities=identities, field=CAPTURED_COUNTER_KEYWORD_GRANT_FIELD, version=version,
             )),)

@@ -602,6 +602,21 @@ fn project_target<'py>(
     }
     let item = effects.get_item(0)?;
     let bound = bound(target, &make_int(py, 0)?, scope.activation())?;
+    let control_copy = "quorune.rules.announced_x_control_copy";
+    if scope == Scope::Cast && truth(&call(py, control_copy, "uses", (&item,), None)?)? {
+        if !truth(&call(
+            py,
+            control_copy,
+            "node_capabilities",
+            (effects, target, py.None()),
+            None,
+        )?)? {
+            return Err(invalid(
+                "Announced creature control requires its exact optional copy result",
+            ));
+        }
+        return Ok(bound);
+    }
     let node_shapes = "quorune.rules.node_capability_shapes";
     let reanimation = "quorune.rules.reanimation_capability_shapes";
     let reanimate = fields!(py,"op"=>"reanimate","card"=>"$target.0","controller"=>"$controller","tapped"=>false);
@@ -784,6 +799,26 @@ fn project_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
     }
     let effects = program.getattr("effects")?;
     let coverage = program.getattr("coverage")?;
+    let control_copy = "quorune.rules.announced_x_control_copy";
+    if scope == Scope::Cast
+        && effects.len()? == 1
+        && truth(&call(
+            py,
+            control_copy,
+            "uses",
+            (effects.get_item(0)?,),
+            None,
+        )?)?
+    {
+        let args = fields!(py,"require_declaration"=>true);
+        call(
+            py,
+            control_copy,
+            "runtime_dependencies",
+            (program,),
+            Some(&args),
+        )?;
+    }
     let overrides = if matches!(scope, Scope::Distinct | Scope::Animation) {
         let (body, target) = projected_pair(&effects, &schema, &coverage, scope)?;
         fields!(py,"effects"=>pyo3::types::PyList::new(py,[body])?,"target_schema"=>target)

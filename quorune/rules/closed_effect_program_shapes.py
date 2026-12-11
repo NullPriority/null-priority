@@ -243,6 +243,7 @@ def closed_effect_program_runtime_dependencies(program):
     """Keep the persisted ordered-program kind bound to its mutation owner."""
     from .graveyard_exchange_model import graveyard_exchange_program_dependencies
     from .death_counter_shuffle import death_counter_shuffle_dependencies
+    from .equipped_death_counters import equipped_death_counter_program_dependencies
     from .bound_effect_program_shapes import source_target_counter_batch_program_dependencies
     from .qualified_token_creators import qualified_token_creator_program_dependencies
     from .permanent_resolution_choices import token_then_vigilance_runtime_dependencies
@@ -256,6 +257,8 @@ def closed_effect_program_runtime_dependencies(program):
         return exchange
     if departure := death_counter_shuffle_dependencies(program):
         return departure
+    if equipped := equipped_death_counter_program_dependencies(program):
+        return equipped
     if linked_activation := linked_exile_activation_runtime_dependencies(program):
         return linked_activation
     if proliferate := fixed_proliferate_sequence_runtime_dependencies(program):

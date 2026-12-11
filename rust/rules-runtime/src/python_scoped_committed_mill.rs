@@ -13,8 +13,10 @@ const MARK: &str = "owned_land_after_mill_choice";
 const PLAY_ANNOTATION: &str = "milled_incarnation_turn_play";
 const PLAY: &str = "play_committed_public_milled_cards_this_turn";
 const LAND: &str = "optional_owned_land_after_mill";
+const REQUIRED_LAND: &str = "required_owned_land_after_mill";
 const PLAY_CAP: &str = "zone.mill.play_committed_public_cards_this_turn";
 const LAND_CAP: &str = "zone.mill.optional_land_from_current_owned_graveyard";
+const REQUIRED_LAND_CAP: &str = "zone.mill.required_land_from_current_owned_graveyard";
 const MECHANIC: &str = "scoped-committed-controller-mill";
 const RESULT: &str = "quorune.rules.committed_quantity_followups";
 const IMM: &str = "quorune.replacement.immutable";
@@ -24,16 +26,21 @@ const CHOICE: &str = "quorune.semantic_choices.model";
 enum Scope {
     Play,
     Land,
+    RequiredLand,
 }
 impl Scope {
     fn value(self) -> &'static str {
-        if self == Self::Play { PLAY } else { LAND }
+        match self {
+            Self::Play => PLAY,
+            Self::Land => LAND,
+            Self::RequiredLand => REQUIRED_LAND,
+        }
     }
     fn template(self) -> &'static str {
-        if self == Self::Play {
-            "entry-mill-committed-card-play-v1"
-        } else {
-            "attack-mill-optional-owned-tapped-land-v1"
+        match self {
+            Self::Play => "entry-mill-committed-card-play-v1",
+            Self::Land => "attack-mill-optional-owned-tapped-land-v1",
+            Self::RequiredLand => "entry-attack-mill-required-owned-tapped-land-v1",
         }
     }
 }
@@ -73,6 +80,8 @@ fn read_scope(value: &Value<'_>) -> PyResult<Scope> {
         Ok(Scope::Play)
     } else if value.eq(LAND)? {
         Ok(Scope::Land)
+    } else if value.eq(REQUIRED_LAND)? {
+        Ok(Scope::RequiredLand)
     } else {
         Err(invalid(
             "Committed controller Mill has an unknown result owner",
@@ -88,10 +97,13 @@ fn marks(effect: &Value<'_>) -> PyResult<bool> {
         return Ok(false);
     }
     let kind = get(&result, "kind")?;
-    Ok(kind.eq(PLAY)? || kind.eq(LAND)?)
+    Ok(kind.eq(PLAY)? || kind.eq(LAND)? || kind.eq(REQUIRED_LAND)?)
 }
 fn instruction(py: Python<'_>, scope: Scope, count: i64) -> PyResult<Value<'_>> {
-    if !(1..=10).contains(&count) || scope == Scope::Play && count != 1 {
+    if !(1..=10).contains(&count)
+        || scope == Scope::Play && count != 1
+        || scope == Scope::RequiredLand && count != 3
+    {
         return Err(invalid(
             "Committed controller Mill lost its fixed result price",
         ));
@@ -148,7 +160,7 @@ fn caps(py: Python<'_>, scope: Scope) -> PyResult<Value<'_>> {
                 "trigger.placement.apnap",
             ],
         )
-    } else {
+    } else if scope == Scope::Land {
         cap_tuple(
             py,
             &[
@@ -160,11 +172,37 @@ fn caps(py: Python<'_>, scope: Scope) -> PyResult<Value<'_>> {
                 "trigger.placement.apnap",
             ],
         )
+    } else {
+        cap_tuple(
+            py,
+            &[
+                REQUIRED_LAND_CAP,
+                "zone.mill.fixed",
+                "zone.reanimate.fixed_target",
+                "zone.change.destination_replacement",
+                "trigger.event.normalized_zone_change",
+                "trigger.event.normalized_public_action",
+                "trigger.subscription.fixed_multi_event",
+                "trigger.placement.apnap",
+            ],
+        )
     }
 }
 fn source_condition(event: &Value<'_>, condition: &Value<'_>, scope: Scope) -> PyResult<bool> {
     let py = event.py();
     let same = fields!(py,"field"=>"card","op"=>"eq","value"=>"$source.ref");
+    if scope == Scope::RequiredLand {
+        let subscriptions = PyList::new(
+            py,
+            [
+                fields!(py,"event"=>"permanent.enter","condition"=>&same),
+                fields!(py,"event"=>"creature.attacks","condition"=>&same),
+            ],
+        )?;
+        return Ok(event.eq("permanent.enter")?
+            && map(condition)?
+            && thaw(condition)?.eq(fields!(py,"event_subscriptions"=>subscriptions))?);
+    }
     let same_incarnation =
         fields!(py,"field"=>"card_object_identity","op"=>"eq","value"=>"$source.logical_object_id");
     let matches = map(condition)?
@@ -192,6 +230,10 @@ fn compiled<'py>(binding: &Value<'py>, line: &Value<'py>) -> PyResult<Value<'py>
         && !match_full(r"Mill (?:a|one) card[.] You may play that card this turn[.]?")?.is_none()
     {
         (Scope::Play, 1)
+    } else if source_condition(&event, &condition, Scope::RequiredLand)?
+        && !match_full(r"Mill three cards, then return a land card from your graveyard to the battlefield tapped[.]")?.is_none()
+    {
+        (Scope::RequiredLand, 3)
     } else if source_condition(&event, &condition, Scope::Land)? {
         let found = match_full(concat!(
             r"Mill (?P<count>one|two|three|four|five|six|seven|eight|nine|ten|[1-9]) cards?[.] ",
@@ -241,7 +283,11 @@ fn read_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
             count += 1;
         }
     }
-    if count == 0 && !capabilities.contains(PLAY_CAP)? && !capabilities.contains(LAND_CAP)? {
+    if count == 0
+        && !capabilities.contains(PLAY_CAP)?
+        && !capabilities.contains(LAND_CAP)?
+        && !capabilities.contains(REQUIRED_LAND_CAP)?
+    {
         return tuple(py, &[]);
     }
     if count != 1
@@ -296,7 +342,11 @@ fn read_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
         deps.push(string(py, "activation.tap_untap_cost.haste"));
         return tuple(py, &deps);
     }
-    if !cost.is_none() || truth(&handlers)? || !source_condition(&event, &condition, scope)? {
+    if !cost.is_none()
+        || truth(&handlers)?
+        || !source_condition(&event, &condition, scope)?
+        || scope == Scope::RequiredLand && !program.getattr("trigger_limit")?.is_none()
+    {
         return Err(invalid("The scoped Mill lost its original source event"));
     }
     caps(py, scope)
@@ -366,6 +416,12 @@ fn frame<'py>(
     if !followup.getattr("scope")?.eq(scope.value())? || !followup.getattr("count")?.eq(count)? {
         return Err(fail());
     }
+    if scope == Scope::RequiredLand {
+        let observed = get(&ctx, "event")?;
+        if !observed.eq("permanent.enter")? && !observed.eq("creature.attacks")? {
+            return Err(fail());
+        }
+    }
     Ok(item)
 }
 
@@ -422,10 +478,11 @@ fn committed_play<'py>(
     }
     continuation(py, &[])
 }
-fn optional_land<'py>(
+fn committed_land_choice<'py>(
     host: &Value<'py>,
     player: &Value<'py>,
     item: &Value<'py>,
+    required: bool,
 ) -> PyResult<Value<'py>> {
     let py = host.py();
     let state = host.getattr("state")?;
@@ -458,7 +515,8 @@ fn optional_land<'py>(
     if options.is_empty() {
         return continuation(py, &[]);
     }
-    let shape = fields!(py,"schema_version"=>1,"stack_ref"=>item.getattr("ref")?,"candidates"=>tuple(py,&options)?);
+    let version = if required { 2 } else { 1 };
+    let shape = fields!(py,"schema_version"=>version,"stack_ref"=>item.getattr("ref")?,"candidates"=>tuple(py,&options)?);
     let effect = fields!(py,"op"=>"choose_option","player"=>player);
     effect.set_item(MARK, shape)?;
     continuation(py, &[frozen(effect.as_any())?])
@@ -484,10 +542,11 @@ fn commit<'py>(
     }
     let player = result.getattr("player")?;
     let item = frame(host, followup, &player)?;
-    if read_scope(&followup.getattr("scope")?)? == Scope::Play {
+    let scope = read_scope(&followup.getattr("scope")?)?;
+    if scope == Scope::Play {
         committed_play(host, result, &item, &player)
     } else {
-        optional_land(host, &player, &item)
+        committed_land_choice(host, &player, &item, scope == Scope::RequiredLand)
     }
 }
 
@@ -551,7 +610,8 @@ fn source_choice<'py>(effect: &Value<'py>, actor: &Value<'py>) -> PyResult<Value
         || !proper_text(actor)?
         || !map(&data)?
         || !exact_fields(&data, &["schema_version", "stack_ref", "candidates"])?
-        || !exact_int(&get(&data, "schema_version")?, 1)?
+        || !(exact_int(&get(&data, "schema_version")?, 1)?
+            || exact_int(&get(&data, "schema_version")?, 2)?)
         || !proper_text(&get(&data, "stack_ref")?)?
     {
         return Err(err());
@@ -595,7 +655,7 @@ fn auth_choice<'py>(
     let original = host
         .getattr("semantics")?
         .call_method1("get", (item.getattr("semantic_key")?,))?;
-    let err = || invalid("Optional land return lost its original committed Mill trigger");
+    let err = || invalid("Land return lost its original committed Mill trigger");
     source_choice(effect, &who)?;
     let data = effect.get_item(MARK)?;
     if !get(&data, "stack_ref")?.eq(item.getattr("ref")?)?
@@ -610,7 +670,8 @@ fn auth_choice<'py>(
         return Err(err());
     }
     let (scope, _) = parse(&original.getattr("effects")?.get_item(0)?, &none(py))?;
-    if scope != Scope::Land {
+    let version = if scope == Scope::RequiredLand { 2 } else { 1 };
+    if scope == Scope::Play || !exact_int(&get(&data, "schema_version")?, version)? {
         return Err(err());
     }
     Ok(())
@@ -704,6 +765,8 @@ fn prep_choice<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value
         objects.append(fields!(py,"id"=>&ref_name,"name"=>row.getattr("printed_name")?))?;
         refs.push(ref_name);
     }
+    let required = exact_int(&get(&get(effect, MARK)?, "schema_version")?, 2)?;
+    let minimum = if required { 1 } else { 0 };
     let choice = call(
         py,
         CHOICE,
@@ -711,17 +774,22 @@ fn prep_choice<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value
         (),
         Some(
             &fields!(py,"field_name"=>"card","legal_refs"=>tuple(py,&refs)?,
-        "zones"=>("graveyard",),"minimum"=>0,"maximum"=>1,"optional"=>true,"owner_relation"=>"actor"),
+        "zones"=>("graveyard",),"minimum"=>minimum,"maximum"=>1,"optional"=>!required,"owner_relation"=>"actor"),
         ),
     )?;
     let public=frozen(fields!(py,"stack"=>stack,"operation"=>"choose_option","objects"=>tuple(py,&values(objects.as_any())?)?).as_any())?;
+    let prompt = if required {
+        "Choose a land card from your graveyard to put onto the battlefield tapped."
+    } else {
+        "Choose a land card from your graveyard to put onto the battlefield tapped, or decline."
+    };
     let request = call(
         py,
         CHOICE,
         "SemanticChoiceRequest",
         (),
         Some(&fields!(py,
-        "prompt"=>"Choose a land card from your graveyard to put onto the battlefield tapped, or decline.",
+        "prompt"=>prompt,
         "choice"=>choice,"public_context"=>public)),
     )?;
     call(
@@ -746,6 +814,9 @@ fn complete_choice<'py>(
     let rows = current_choices(&effect, &actor, query, &continuation.getattr("stack_ref")?)?;
     let selected = get(response, "card")?;
     if selected.is_none() {
+        if exact_int(&get(&get(&effect, MARK)?, "schema_version")?, 2)? {
+            return Err(semantic(py, "Choose one current owned land"));
+        }
         return call(py, CHOICE, "SemanticChoiceCompletion", (), None);
     }
     if !proper_text(&selected)?
@@ -779,6 +850,19 @@ fn complete_choice<'py>(
 pub struct ScopedCommittedMill;
 #[pymethods]
 impl ScopedCommittedMill {
+    #[staticmethod]
+    fn is_milled_land_tapped_return_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Put target land card in a graveyard that was milled this turn ",
+            "onto the battlefield tapped under your control."
+        ))
+    }
+
+    #[staticmethod]
+    fn is_optional_two_rad_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case("Get two rad counters.")
+    }
+
     #[staticmethod]
     fn compile_entry<'py>(text: &Value<'py>) -> PyResult<Value<'py>> {
         let py = text.py();

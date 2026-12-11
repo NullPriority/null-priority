@@ -36,6 +36,8 @@ from .entry_counters import (
     validate_battle_entry_protector,
 )
 from .entry_counter_model import EffectEntryCounter
+from .entry_keyword_grants import EntryKeywordGrantError, commit_entry_keyword_grants
+from .riot import RIOT_ENTRY_HANDLER_ID, RIOT_GRANTED_COMPONENT_PREFIX
 from .replacement_effects import (
     ReplacementChoiceRequired,
 )
@@ -876,9 +878,11 @@ def _prepare_token_entry_counters(
     if any(
         entry.destination != "battlefield"
         or (entry.entry_life_payment and entry.entry_chosen_basic_land_type is None)
-        or entry.keyword_grants
+        or any(grant.keyword != "haste" or not grant.effect_id.startswith(
+            f"{RIOT_ENTRY_HANDLER_ID}:{objects[object_id].ref}:{RIOT_GRANTED_COMPONENT_PREFIX}"
+        ) for grant in entry.keyword_grants)
         or entry.read_ahead_chapter is not None
-        for entry in prepared.values()
+        for object_id, entry in prepared.items()
     ):
         raise TokenCreationError(
             "Token entry replacement requires an unrepresented noncounter result"
@@ -974,14 +978,17 @@ def _commit_token_specs(
         for object_id in created:
             token = host.state.cards[object_id]
             if prepared_entries is not None:
+                entry = prepared_entries[object_id]
                 log_applied_zone_replacements(
-                    host, prepared_entries[object_id], token,
+                    host, entry, token,
                     requested_destination="battlefield", error_type=TokenCreationError,
                 )
                 from .preparation_model import PREPARE_ENTRY_FIELD,PrepareSpellSpec
-                if PREPARE_ENTRY_FIELD in prepared_entries[object_id].event.payload:
+                if PREPARE_ENTRY_FIELD in entry.event.payload:
                     from .preparation import become_prepared
-                    become_prepared(host,token,spell=PrepareSpellSpec.from_dict(prepared_entries[object_id].event.payload[PREPARE_ENTRY_FIELD]))
+                    become_prepared(host,token,spell=PrepareSpellSpec.from_dict(entry.event.payload[PREPARE_ENTRY_FIELD]))
+                if entry.keyword_grants:
+                    commit_entry_keyword_grants(host, token, entry.keyword_grants)
             data = host._effective_card_data(
                 token,
                 printed_entry_characteristics=True,
@@ -991,7 +998,7 @@ def _commit_token_specs(
                 destination="battlefield",
                 destination_type_line=str(data.get("type_line") or ""),
             )
-    except (CounterPlacementError, EntryCounterError) as exc:
+    except (CounterPlacementError, EntryCounterError, EntryKeywordGrantError) as exc:
         raise TokenCreationError(str(exc)) from exc
     return created, _committed_replacement_components(plans), counter_results
 

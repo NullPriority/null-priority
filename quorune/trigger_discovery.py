@@ -221,6 +221,12 @@ def semantic_event_value(
 
 
 def _entry_condition_actual(host, field, condition, *, source, context):
+    from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
+
+    if field == NONCAST_ENTRY_COPY:
+        from .rules.entry_cast_information import entry_condition_actual
+        return entry_condition_actual(host, field, condition, source=source, context=context)
+
     from .rules.unpaid_creature_entry import GRAVEYARD_COPY_CONDITION, graveyard_copy_condition_actual
     from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
 
@@ -947,6 +953,7 @@ def _semantic_trigger_context(
         host, source, program, event, active_zone, source_characteristics)
     from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
     from .rules.loyalty_permission_programs import LOYALTY_ABSENCE_FIELD
+    from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
 
     _matches, _self_event, selected_condition = _selected_event_subscription(
         program,
@@ -978,6 +985,7 @@ def _semantic_trigger_context(
             ) or counted_public_trigger_coverage(selected_condition)
             or _condition_mentions_field(selected_condition, ENTRY_HASTE_CONDITION)
             or _condition_mentions_field(selected_condition, LOYALTY_ABSENCE_FIELD)
+            or _condition_mentions_field(selected_condition, NONCAST_ENTRY_COPY)
             else {}
         ),
         **(
@@ -986,7 +994,10 @@ def _semantic_trigger_context(
             else {}
         ),
     }
-    from .rules.departure_counter_copy import DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS
+    from .rules.departure_counter_copy import (
+        DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS,
+        DEPARTURE_MUTAGEN_CAPABILITY, DEPARTURE_PLUS_COUNT,
+    )
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
     from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
     from .rules.amass_capability_shapes import CAST_AMASS_CAPABILITY
@@ -1003,6 +1014,8 @@ def _semantic_trigger_context(
     if DEPARTURE_COUNTER_COPY_MECHANIC not in program.coverage:
         stack_context.pop(DEPARTURE_COUNTERS, None)
         stack_context.pop(DEPARTURE_HAS_COUNTERS, None)
+    if DEPARTURE_MUTAGEN_CAPABILITY not in program.capability_dependencies:
+        stack_context.pop(DEPARTURE_PLUS_COUNT, None)
     if 'cipher_grant' in program.provenance:
         stack_context['cipher_grant'] = copy.deepcopy(program.provenance['cipher_grant'])
     from .rules.state_triggers import state_trigger_context
@@ -1063,6 +1076,10 @@ def _semantic_trigger_context(
             )
         except DeathReturnError as exc:
             raise GameRuleError(str(exc)) from exc
+    return _seal_trigger_history_context(context, host, program, active_zone, event, source, source_characteristics, stack_context)
+
+
+def _seal_trigger_history_context(context, host, program, active_zone, event, source, source_characteristics, stack_context):
     if any(
         effect.get("op") == "offer_modular_counter_transfer"
         for effect in program.effects
@@ -1088,6 +1105,9 @@ def _semantic_trigger_context(
     from .rules.trigger_source_information import trigger_result_source_information
     stack_context.update(trigger_result_source_information(host, source=source, program=program,
         event=event, stack_context=stack_context, occurrence_context=context, source_characteristics=source_characteristics, active_zone=active_zone))
+    from .rules.enchanted_player_graveyard_mill import capture_enchanted_player_mill_context
+
+    stack_context.update(capture_enchanted_player_mill_context(host.state, source, program))
     return stack_context
 
 
@@ -1228,7 +1248,10 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
         stack_context.update(bind_departure_artifact_return_target(program, context))
         from .rules.death_toughness_return import bind_death_toughness_target
 
+        from .rules.lesser_mana_value_death_return import bind_target as bind_lesser_mana_value_death_target
+
         stack_context.update(bind_death_toughness_target(program, context))
+        stack_context.update(bind_lesser_mana_value_death_target(program, context))
         from .rules.owned_subtype_turn_death import capture_death_power_context
 
         stack_context.update(capture_death_power_context(host, program, event, context))

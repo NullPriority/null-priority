@@ -528,9 +528,12 @@ DEATH_LAND_EXILE_CAPABILITY = "zone.move.fixed_death_source_exile_after_land_typ
 DEATH_LAND_EXILE_MECHANIC = "fixed-death-land-type-and-exile"
 DEATH_EXILE_THEN_RETURN_CAPABILITY = "zone.move.fixed_death_source_exile_before_graveyard_return"
 DEATH_EXILE_THEN_REANIMATE_CAPABILITY = "zone.reanimate.after_source_death_exile"
+OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY = "zone.move.opponent_death_exile_then_subtype_counters"
 DEATH_SOURCE_RETURN_TARGET_FIELD = "death_source_return_target_version"
+DEATH_OPTIONAL_EXILE_RETURN_CAPABILITY = "zone.move.optional_death_exile_then_owned_return"
 DEATH_EXILE_ARRIVAL_CAPABILITIES = frozenset({
     DEATH_LAND_EXILE_CAPABILITY, DEATH_EXILE_THEN_RETURN_CAPABILITY, DEATH_EXILE_THEN_REANIMATE_CAPABILITY,
+    DEATH_OPTIONAL_EXILE_RETURN_CAPABILITY, OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY,
 })
 DEATH_EXILE_ARRIVALS = "death_exile_arrivals"
 DEATH_EXILE_VERSION = "death_exile_version"
@@ -635,7 +638,14 @@ def death_exile_then_return_node_capabilities(effects, target_schema):
 def death_land_exile_runtime_dependencies(program):
     from .replacement.immutable import FrozenMap
     from .rules.effect_shape_walkers import nested_effects
+    from .rules.optional_death_exile_return import program_dependencies
 
+    if dependencies := program_dependencies(program):
+        return dependencies
+    from .rules.opponent_death_exile_counters import program_dependencies as opponent_death_exile_counters
+
+    if required := opponent_death_exile_counters(program):
+        return required
     if not any(has_death_source_exile(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
     if (program.event != "creature.dies" or program.active_zone != "battlefield"

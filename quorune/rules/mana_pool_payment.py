@@ -43,13 +43,20 @@ class PoolManaUnit:
         if self.treasure:
             traits.append("From Treasure")
         if self.restriction:
-            from ..mana_spend_rules import CommanderEntryCounterMana, CommanderScryMana, decode_source_bound_cast_mana
+            from ..mana_spend_rules import (
+                CREATURE_ENTRY_COUNTER_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana,
+                DragonLifeGainMana, decode_source_bound_cast_mana,
+            )
 
             rider = decode_source_bound_cast_mana(self.restriction)
             if isinstance(rider, CommanderScryMana):
                 traits.append("Scry 1 on matching creature cast")
             elif isinstance(rider, CommanderEntryCounterMana):
                 traits.append("Additional counters on your commander")
+            elif isinstance(rider, DragonLifeGainMana):
+                traits.append("Gain 2 life on Dragon creature cast")
+            elif self.restriction == CREATURE_ENTRY_COUNTER_MANA_RESTRICTION:
+                traits.append("Additional counter on a creature cast with this mana")
             else:
                 traits.append(self.restriction.replace("_", " "))
         if self.retention == "end_of_combat":

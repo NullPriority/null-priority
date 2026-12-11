@@ -98,7 +98,7 @@ from .entry_state import (
 from .external_entry_state import ExternalEntryStateHandler
 from .external_entry_counters import (
     ExternalChosenSubtypeEntryCounterHandler, ExternalDeathCountEntryCounterHandler,
-    ExternalEntryCounterHandler, ExternalNontokenEntryCounterHandler,
+    ExternalEntryCounterHandler, ExternalNontokenEntryCounterHandler, ExternalSubtypeCountEntryCounterHandler,
 )
 from .qualified_entry_state import QualifiedEntryStateHandler
 from .zone_replacement_model import (
@@ -457,6 +457,7 @@ def default_zone_change_replacement_registry(
             ExternalChosenSubtypeEntryCounterHandler(),
             ExternalNontokenEntryCounterHandler(),
             ExternalDeathCountEntryCounterHandler(),
+            ExternalSubtypeCountEntryCounterHandler(),
             FixedEntryConditionReplacementHandler(),
             EntryDesignationHandler(),
             EntryNumberDesignationHandler(),
@@ -1002,16 +1003,19 @@ def capture_zone_change_replacement_snapshot(
         )
     face_down = dict(face_down_entry_objects or {})
     if face_down:
-        from ..manifest import has_cloak_mask
+        from ..manifest import face_down_entry_source_zone, has_cloak_mask
 
     for key, card in face_down.items():
         current = host.state.cards.get(key)
+        cloaked = has_cloak_mask(card)
         if (key not in supplied_ids or current is None or key in prospective
                 or card.object_id != key or card.logical_object_id != current.logical_object_id
-                or current.zone != 'library' or card.zone != 'library' or card.face_down is not True
-                or (card.annotations.get('manifested_card') != {'schema_version': 1} and not has_cloak_mask(card))
+                or card.zone != current.zone or card.face_down is not True
+                or not face_down_entry_source_zone(current.zone, cloaked=cloaked)
+                or (card.annotations.get('manifested_card') != {'schema_version': 1} and not cloaked)
+                or current.zone == 'hand' and (current.object_kind != 'card' or current.owner != controllers.get(key))
                 or (key, 'battlefield') not in supplied):
-            raise error_type('Face-down entry views require the current bound library-card incarnation')
+            raise error_type('Face-down entry views require the current bound source-card incarnation')
     prospective.update(face_down)
     if any(
         object_id not in supplied_ids

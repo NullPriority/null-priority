@@ -168,6 +168,34 @@ impl TemurSultaiFaction {
     }
 }
 
+#[pyfunction]
+fn native_paired_faction_entry_kind(text: &str) -> Option<&'static str> {
+    match text {
+        "as this enchantment enters, choose khans or dragons." => Some("khans_dragons_faction"),
+        "as this enchantment enters, choose mirran or phyrexian." => {
+            Some("mirran_phyrexian_faction")
+        }
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn native_matches_khans_dragons_pair(lines: Vec<String>) -> bool {
+    lines.iter().map(String::as_str).eq([
+        "as this enchantment enters, choose khans or dragons.",
+        concat!(
+            "• khans — at the beginning of your upkeep, exile the top card of your library. ",
+            "until end of turn, you may play that card."
+        ),
+        concat!(
+            "• dragons — whenever a creature you control leaves the battlefield, ",
+            "this enchantment deals 1 damage to any target."
+        ),
+    ])
+}
+
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_paired_faction_entry_kind, module)?)?;
+    module.add_function(wrap_pyfunction!(native_matches_khans_dragons_pair, module)?)?;
     module.add_class::<TemurSultaiFaction>()
 }

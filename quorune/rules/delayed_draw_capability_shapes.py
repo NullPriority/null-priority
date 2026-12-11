@@ -78,7 +78,11 @@ def is_closed_turn_creature_cast_draw_program(program):
 
 
 def delayed_draw_node_capabilities(**values):
-    return fixed_next_turn_draw_node_capabilities(**values) or turn_creature_cast_draw_node_capabilities(**values)
+    from .same_turn_life_gain_loss import node_dependencies as life_gain_loss_dependencies
+
+    return (fixed_next_turn_draw_node_capabilities(**values)
+            or turn_creature_cast_draw_node_capabilities(**values)
+            or life_gain_loss_dependencies(**values))
 
 
 __all__ = [

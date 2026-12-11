@@ -443,6 +443,21 @@ fn runtime<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
     let condition = program.getattr("event_condition")?;
     let caps = program.getattr("capability_dependencies")?;
     let battlefield = program.getattr("active_zone")?.eq("battlefield")?;
+    if when.eq("damage.dealt.controlled_subtype_combat_player")?
+        || caps.contains("trigger.event.controlled_cat_combat_player_destroy")?
+        || coverage.contains("controlled-cat-combat-player-destroy")?
+    {
+        let grouped_destruction = call(
+            py,
+            "quorune.rules.controlled_subtype_damage_batch",
+            "damaged_player_destroy_program_dependencies",
+            (program,),
+            None,
+        )?;
+        if truth(&grouped_destruction)? {
+            return Ok(grouped_destruction);
+        }
+    }
     if (map(&snapshot)? && snapshot.contains(EXCLUDED)?) || caps.contains(CAPABILITY)? {
         let required = target_dependencies(&effect, &snapshot, &coverage)?;
         if !truth(&required)?
@@ -534,6 +549,16 @@ fn runtime<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
         }
     }
     if when.eq("step.begin")? && player.eq("$context.player")? {
+        let upkeep_loss = call(
+            py,
+            "quorune.rules.upkeep_player_loss_counter",
+            "upkeep_player_loss_program_dependencies",
+            (program,),
+            None,
+        )?;
+        if truth(&upkeep_loss)? {
+            return Ok(upkeep_loss);
+        }
         let expected = fields!(py,"zones"=>PyList::new(py,["battlefield"])?,"categories"=>PyList::new(py,["permanent"])?,"count"=>1,
             "types_any"=>PyList::new(py,["creature"])?,"controller_seat"=>"$context.player");
         let mut present = true;
@@ -853,9 +878,69 @@ pub struct EventPlayerTargets;
 #[pymethods]
 impl EventPlayerTargets {
     #[staticmethod]
+    fn first_main_charge_mana_text(body: &str) -> bool {
+        body.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case(concat!(
+                "Remove all charge counters from this artifact. ",
+                "Add one mana of any color for each charge counter removed this way.",
+            ))
+    }
+
+    #[staticmethod]
+    fn enchanted_player_graveyard_mill(body: &str) -> bool {
+        let text = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        text.eq_ignore_ascii_case(concat!(
+            "Enchanted player mills X cards, where X is the number of cards put into their ",
+            "graveyard from anywhere this turn.",
+        ))
+    }
+
+    #[staticmethod]
+    fn upkeep_dungeon_untap_text(body: &str) -> bool {
+        let text = body
+            .replace('’', "'")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        text.eq_ignore_ascii_case(concat!(
+            "Untap a creature you control. ",
+            "If you've completed a dungeon, untap all creatures you control instead.",
+        ))
+    }
+
+    #[staticmethod]
+    fn opponent_upkeep_life_loss_counter(body: &str) -> bool {
+        let text = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        text.eq_ignore_ascii_case(concat!(
+            "They lose 1 life and you put a -1/-1 counter on up to one target creature ",
+            "they control.",
+        ))
+    }
+
+    #[staticmethod]
+    fn grouped_cat_damage_destroy_text(material: &str) -> Option<&'static str> {
+        const PREFIX: &str =
+            "Whenever one or more Cats you control deal combat damage to a player, ";
+        const BODY: &str = "destroy up to one target artifact or enchantment that player controls.";
+        let head = material.get(..PREFIX.len())?;
+        let body = material.get(PREFIX.len()..)?;
+        (head.eq_ignore_ascii_case(PREFIX) && body.eq_ignore_ascii_case(BODY)).then_some(BODY)
+    }
+
+    #[staticmethod]
     fn schema(py: Python<'_>) -> PyResult<Value<'_>> {
         reference_schema(py)
     }
+    #[staticmethod]
+    fn private_top_two_spell_text(text: &str) -> bool {
+        text.replace('’', "'").eq_ignore_ascii_case(concat!(
+            "Exile the top two cards of target opponent's library face down. ",
+            "You may look at and play those cards for as long as they remain exiled.",
+        ))
+    }
+
     #[staticmethod]
     fn effect(py: Python<'_>) -> PyResult<Value<'_>> {
         emitted(py)

@@ -26,13 +26,14 @@ from .activation_condition_model import (
 from .rules.activation_counter_cost import SourceCounterRemovalCost
 from .mana_restrictions import legacy_mana_spend_restriction_for_tail
 from .mana_restriction_model import canonical_mana_spend_restriction, valid_mana_ability_spend_restriction
-from .mana_spend_rules import decode_mana_spend_rule
+from .mana_spend_rules import DRAGON_LIFE_GAIN_MANA_RESTRICTION, decode_mana_spend_rule
 from .fixed_mana_spend_templates import fixed_mana_spend_rule_template
+from .native_rules import native
 from .replacement.immutable import FrozenMap, thaw_value
 from .util import normalize_mana_bundle
 from .fixed_mana_results import (
     DISCARD_HAND_MANA_SOURCE, EXERT_MANA_SOURCE, FixedManaResultSpec, GAIN_CONTROLLER_LIFE,
-    NEST_COUNTER_MANA_RESULT_VERSION, PLACE_MANA_NEST_COUNTER, PLACE_MANA_POINT_COUNTER,
+    SOURCE_COUNTER_MANA_RESULTS,
 )
 from .next_cast_library_model import (
     NEXT_CAST_LIBRARY_ACCESS, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, printed_next_cast_library_mana,
@@ -250,10 +251,10 @@ class FixedActivatedManaAbilitySpec:
             raise FixedManaAbilityError("Forage mana requires its exact tap, resource selection and two-color bundle")
 
     def _validate_source_counter_result(self):
-        if self.result is None or self.result.schema_version not in {4, NEST_COUNTER_MANA_RESULT_VERSION}:
+        if self.result is None or self.result.schema_version not in SOURCE_COUNTER_MANA_RESULTS:
             return
         placed = self.result.counter_name
-        output = "Add {C}." if placed == "point" else "Add one mana of any color."
+        output = native.native_mana_counter_output(placed)
         if (not self.tap_source or self.cost_text.strip() != "{T}" or self.modes != fixed_mana_modes_from_effect(output)
                 or any((self.sacrifice_source, self.life_payment, self.choices, self.activation_limit,
                         self.activation_conditions, self.spend_restriction, self.source_counter_removal_cost,
@@ -396,6 +397,14 @@ class FixedActivatedManaAbilitySpec:
             raise FixedManaAbilityError(
                 "Fixed mana spending restriction is unsupported"
             )
+        if self.spend_restriction == DRAGON_LIFE_GAIN_MANA_RESTRICTION and (
+            self.cost_text != "{T}" or not self.tap_source or self.modes != (_symbol_bundle("{G}"),)
+            or any(mana.values()) or any((self.sacrifice_source, self.life_payment, self.choices,
+                                          self.activation_limit, self.activation_conditions, self.result,
+                                          self.source_counter_removal_cost, self.mana_cost_options))
+            or fixed_mana_spend_rule_template(" ".join(self.effect_text.split())) != ("Add {G}.", self.spend_restriction)
+        ):
+            raise FixedManaAbilityError("The Dragon life rider requires the exact tap and green output")
         spend_rule = decode_mana_spend_rule(self.spend_restriction)
         if spend_rule is not None and spend_rule.requires_choice and self.sacrifice_source:
             raise FixedManaAbilityError("Source-bound mana spending requires an available designation source")
@@ -849,18 +858,17 @@ def _fixed_mana_result_from_tail(ability, tail: str, source_name: str, *, output
         return FixedManaResultSpec(GAIN_CONTROLLER_LIFE, int(gain["amount"]), schema_version=3)
     named = "|" + SourceReferenceSpec(source_name).regex_pattern if source_name else ""
     subject = rf"(?:this (?:artifact|creature|land|permanent){named})"
-    counter = re.fullmatch(rf"\s*Put a (?P<name>point|nest) counter on {subject}\.\s*", tail, re.I)
+    counter = native.native_mana_counter_result_parts(tail)
     if counter is not None:
         from .rules.mana_point_result import is_unmodified_counter_mana
 
-        name = counter["name"].casefold()
-        if not is_unmodified_counter_mana(ability, restriction, output.strip(), name):
+        name, receiver = counter
+        if re.fullmatch(subject, receiver, re.I) is None or not is_unmodified_counter_mana(
+                ability, restriction, output.strip(), name):
             return None
-        if name == "point":
-            return FixedManaResultSpec(PLACE_MANA_POINT_COUNTER, 1, schema_version=4, counter_name=name)
-        return FixedManaResultSpec(
-            PLACE_MANA_NEST_COUNTER, 1, schema_version=NEST_COUNTER_MANA_RESULT_VERSION, counter_name=name,
-        )
+        version, operation = next((version, details[1]) for version, details in SOURCE_COUNTER_MANA_RESULTS.items()
+                                  if details[0] == name)
+        return FixedManaResultSpec(operation, 1, schema_version=version, counter_name=name)
     damage = re.fullmatch(rf"\s*{subject} deals (?P<amount>[1-9][0-9]*) damage to you\.\s*", tail, re.I)
     if damage is not None:
         return FixedManaResultSpec("damage_controller", int(damage["amount"]))

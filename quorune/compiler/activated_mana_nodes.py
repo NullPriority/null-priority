@@ -811,9 +811,21 @@ def _activated_effect_dependency_gate(
     active_zone: str,
     cost_schema: Mapping[str, Any],
 ) -> DependencyGate:
+    from ..rules.revealed_library_cast import ENERGY_LOOK_DEPENDENCIES, energy_library_look_instruction, uses_energy_library_look
+
+    if any(uses_energy_library_look(effect) for effect in effects):
+        if (active_zone != "battlefield" or target_schema is not None or effects != (energy_library_look_instruction(),)
+                or cost_schema.get("tap_source") is not True or cost_schema.get("energy_payment") != 6):
+            return DependencyGate(blockers=("Private library casting requires its original tap and six-energy cost",))
+        return explicit_capabilities_gate(ENERGY_LOOK_DEPENDENCIES, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
     if (graveyard := _graveyard_activation_gate(effects, target_schema, cost_schema, active_zone,
                                                 capability_registry, capability_profile)) is not None:
         return graveyard
+    return _shape_based_activation_gate(effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema, trusted_mechanics)
+
+
+def _shape_based_activation_gate(effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema, trusted_mechanics):
     from ..rules.crew_capability_shapes import (
         VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
     )

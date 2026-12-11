@@ -3,7 +3,10 @@ from __future__ import annotations
 """Read current public battlefield membership for an applied instruction."""
 
 from dataclasses import replace
-from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION
+from .live_battlefield_quantity_model import (
+    HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
+)
+from .native_rules import native
 from .object_query import object_matches_query, object_query_result
 
 
@@ -44,6 +47,8 @@ def current_live_battlefield_count(host, controller: str, spec: LiveBattlefieldQ
             row = object_query_result(card, data, type_parts=host._type_parts(str(data.get('type_line') or '')),
                 known_to_actor=True, attached_to_ref=None)
         count += object_matches_query(row, query)
+    if spec.schema_version == HALF_CONTROLLED_SUBTYPE_COUNT_VERSION:
+        return native.half_battlefield_count_rounded_down(count)
     return count
 
 

@@ -238,6 +238,14 @@ pub struct EventPlayerChoiceCompiler;
 #[pymethods]
 impl EventPlayerChoiceCompiler {
     #[staticmethod]
+    fn sacrifice_poison(body: &str) -> bool {
+        body.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case("that player gets two poison counters.")
+    }
+
+    #[staticmethod]
     fn land_return<'py>(requirements: &Value<'py>) -> PyResult<Value<'py>> {
         let py = requirements.py();
         let result = dict_copy(&requirements.getattr("effects")?.get_item(0)?)?;

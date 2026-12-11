@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .nonmana_activation_copy_model import (
     ACTIVATION_COPY_CONTEXT, ABILITY_ACTIVATION_COPY_CAPABILITY, ABILITY_ACTIVATION_COPY_EVENT,
     ActivationCopySource, COPY_SOURCE_VERSION, PAYMENT_VERSION, TRIGGER_COPY_SOURCE_VERSION,
@@ -18,6 +19,16 @@ ATTACHED_ACTIVATION_COPY_MECHANIC = "copy-equipped-creature-nonmana-activation"
 QUALIFIED_NONMANA_ACTIVATION_CAPABILITY = "trigger.event.artifact_or_creature_nonmana_activation"
 QUALIFIED_NONMANA_SOURCE_TYPES = ("artifact", "creature")
 QUALIFIED_NONMANA_TEMPLATE = "fixed-artifact-or-creature-nonmana-activation-pump-v1"
+OPPOSING_NONMANA_DRAW_CAPABILITY = "trigger.event.opponent_creature_or_land_nonmana_activation_draw"
+OPPOSING_NONMANA_DRAW_VARIANT = "opponent_activates_creature_or_land_nonmana_ability"
+OPPOSING_NONMANA_DAMAGE_CAPABILITY = "trigger.event.opponent_public_permanent_nonmana_activation_damage"
+OPPOSING_NONMANA_DAMAGE_VARIANT = "opponent_activates_artifact_creature_or_land_nonmana_ability"
+OPPOSING_NONMANA_DAMAGE_TEMPLATE = "fixed-opponent-battlefield-nonmana-activation-damage-v1"
+OPPOSING_NONMANA_DAMAGE_DEPENDENCIES = (
+    "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "damage.source.stack_current_or_lki", "damage.amount.positive", "damage.result.player_life",
+)
+OPPOSING_NONMANA_DRAW_TEMPLATE = "fixed-opponent-creature-or-land-nonmana-activation-optional-draw-v1"
 
 
 def qualified_nonmana_activation_condition():
@@ -31,12 +42,72 @@ def qualified_nonmana_activation_pump():
     return {"op": "modify_stats_until_end_of_turn", "card": "$source.zone_object", "power": 1, "toughness": 1}
 
 
+def opposing_nonmana_draw_condition():
+    return {"all": [
+        {"field": "player", "op": "ne", "value": "$source.controller"},
+        {"field": "source_types", "op": "contains_any", "value": ["creature", "land"]},
+    ]}
+
+
+def opposing_nonmana_draw_effect():
+    return {"op": "offer_optional_effect", "player": "$controller",
+            "effects": [{"op": "draw", "player": "$controller", "count": 1, "private": True}]}
+
+
+def opposing_nonmana_damage_condition():
+    return {"all": [
+        {"field": "player", "op": "ne", "value": "$source.controller"},
+        {"field": "source_types", "op": "contains_any", "value": ["artifact", "creature", "land"]},
+    ]}
+
+
+def opposing_nonmana_damage_effect():
+    return {"op": "damage", "source": "$source", "target": "$context.player", "amount": 2}
+
+
 def observes_qualified_nonmana_activation(host):
     from .event_subscriptions import event_has_capability_subscriber
 
     return event_has_capability_subscriber(
         host, ABILITY_ACTIVATION_COPY_EVENT, QUALIFIED_NONMANA_ACTIVATION_CAPABILITY,
     )
+
+
+def observes_opposing_nonmana_draw(host):
+    from .event_subscriptions import event_has_capability_subscriber
+
+    return event_has_capability_subscriber(host, ABILITY_ACTIVATION_COPY_EVENT, OPPOSING_NONMANA_DRAW_CAPABILITY)
+
+
+def observes_opposing_nonmana_damage(host):
+    from .event_subscriptions import event_has_capability_subscriber
+
+    return event_has_capability_subscriber(host, ABILITY_ACTIVATION_COPY_EVENT, OPPOSING_NONMANA_DAMAGE_CAPABILITY)
+
+
+def _opposing_nonmana_damage_dependencies(program, condition):
+    effects = thaw_value(program.effects)
+    if ((program.event, program.active_zone) != (ABILITY_ACTIVATION_COPY_EVENT, "battlefield")
+            or condition != opposing_nonmana_damage_condition()
+            or program.target_schema is not None or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or effects != [opposing_nonmana_damage_effect()] or type(effects[0]["amount"]) is not int):
+        raise ValueError("An opposing activation damage trigger needs its original event actor and fixed damage")
+    return (OPPOSING_NONMANA_DAMAGE_CAPABILITY, *OPPOSING_NONMANA_DAMAGE_DEPENDENCIES)
+
+
+def _opposing_nonmana_draw_dependencies(program, condition):
+    effects = thaw_value(program.effects)
+    if ((program.event, program.active_zone) != (ABILITY_ACTIVATION_COPY_EVENT, "battlefield")
+            or condition != opposing_nonmana_draw_condition()
+            or program.target_schema is not None or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or effects != [opposing_nonmana_draw_effect()]
+            or type(effects[0]["effects"][0]["count"]) is not int or effects[0]["effects"][0]["private"] is not True):
+        raise ValueError("An opposing activation observer requires its current ability and exact optional private draw")
+    return (OPPOSING_NONMANA_DRAW_CAPABILITY, "trigger.event.normalized_public_action",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "effect.choice.optional_fixed",
+            "zone.draw.library_to_hand")
 
 
 def _qualified_nonmana_activation_dependencies(program, condition):
@@ -138,6 +209,12 @@ def nonmana_activation_copy_runtime_dependencies(program, subscriptions):
     nested = subscriptions is not None and subscriptions.subscription_for(ABILITY_ACTIVATION_COPY_EVENT) is not None
     instructions = tuple(nested_effects((program.effects, program.handlers)))
     condition = thaw_value(program.event_condition)
+    if (condition == opposing_nonmana_damage_condition()
+            or OPPOSING_NONMANA_DAMAGE_CAPABILITY in program.capability_dependencies):
+        return _opposing_nonmana_damage_dependencies(program, condition)
+    if (condition == opposing_nonmana_draw_condition()
+            or OPPOSING_NONMANA_DRAW_CAPABILITY in program.capability_dependencies):
+        return _opposing_nonmana_draw_dependencies(program, condition)
     if (condition == qualified_nonmana_activation_condition()
             or QUALIFIED_NONMANA_ACTIVATION_CAPABILITY in program.capability_dependencies):
         return _qualified_nonmana_activation_dependencies(program, condition)

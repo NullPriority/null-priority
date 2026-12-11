@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "fixture_kind": "public_exact-list_card_data",
-  "source": "Synthetic exact grammar witnesses for Fight and creature-power damage",
+  "source": "Synthetic exact grammar and pinned original witnesses for Fight and creature-power damage",
   "cards": [
     {
       "oracle_id": "00000000-0000-4000-8000-000000000500",
@@ -140,6 +140,26 @@
       "produced_mana": [],
       "layout": "normal",
       "released_at": "2020-01-24",
+      "legalities": {"commander": "legal", "duel": "legal", "legacy": "legal", "vintage": "legal"},
+      "faces": []
+    },
+    {
+      "oracle_id": "9025b3ce-f6ae-431d-9eb5-02d713b8c9b8",
+      "name": "Gleeful Arsonist",
+      "mana_cost": "{2}{R}",
+      "cmc": 3.0,
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Whenever an opponent casts a noncreature spell, this creature deals damage equal to its power to that player.\nUndying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": ["R"],
+      "color_identity": ["R"],
+      "keywords": ["Undying"],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-09-27",
       "legalities": {"commander": "legal", "duel": "legal", "legacy": "legal", "vintage": "legal"},
       "faces": []
     }

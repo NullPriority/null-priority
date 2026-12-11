@@ -319,6 +319,7 @@ class ChooseCreatureTypeHandler:
         "excluded",
         "card",
         "predicate",
+        "target_player",
         "_choice_actor",
         "_recipient",
         "_source_ref",
@@ -337,6 +338,7 @@ class ChooseCreatureTypeHandler:
         "DestroyPermanentSetIntent",
         "MovePublicZoneSetIntent",
         "DrawCardsIntent",
+        "LifeChangeIntent",
         "create_resolution_continuous_effect",
     )
     replay_fixture: str = "semantic-choice-scalar-creature-type"
@@ -358,7 +360,9 @@ class ChooseCreatureTypeHandler:
             from .apnap_type_return import prepare_type_return
             return prepare_type_return(effect, context, _canonical_creature_type_request)
         if _CREATURE_TYPE_RESULT_FIELDS & effect.keys():
-            _creature_type_result_scope(effect)
+            scope = _creature_type_result_scope(effect)
+            if scope is ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
+                _require_creature_type_target(context.query, context.stack_ref, effect["target_player"])
             return SemanticChoicePreparation(
                 request=_canonical_creature_type_request(context.stack_ref),
                 continuation_effect=FrozenMap({**effect, "_choice_actor": context.actor}),
@@ -450,6 +454,12 @@ def _require_resolving_type_chooser(continuation, query, actor):
         raise SemanticChoiceError("The creature type chooser no longer controls the resolving item")
 
 
+def _require_creature_type_target(query, stack_ref, player):
+    item = query.stack_object(stack_ref)
+    if item is None or item.targets != (player,) or player not in query.active_seats:
+        raise SemanticChoiceError("The chosen-type result lost its resolving target player")
+
+
 def _canonical_creature_type_selection(continuation, response, actor, *, excluded=None):
     fields = {"action", "action_id", "reason", "choice_schema", "label", "creature_type", "choice"}
     choices = [response[key] for key in ("creature_type", "choice") if key in response]
@@ -474,6 +484,8 @@ def _creature_type_result_scope(effect):
     try:
         if CHOSEN_CREATURE_TYPE_MODIFIER_FIELD in effect:
             return ChosenCreatureTypeModifier.from_effect(effect, resolved=True)
+        if owner is ChosenCreatureTypeResult:
+            return owner.from_effect(effect, resolved=True)
         return owner.from_effect(effect)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
@@ -488,6 +500,16 @@ def _creature_type_result_effect(scope, subtype, *, actor, query, stack_ref):
     if scope is ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW:
         count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
         return {"op": "draw", "player": actor, "count": count, "private": True}
+    if scope is ChosenCreatureTypeResult.CONTROLLED_CREATURE_TREASURE:
+        from ..fixed_token_production import treasure_token_effect
+
+        count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+        return {**treasure_token_effect(count), "controller": actor} if count else None
+    if scope is ChosenCreatureTypeResult.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE:
+        return {
+            "op": "modify_all_matching_permanents_until_end_of_turn",
+            "predicate": predicate.to_dict(), "power": 1, "toughness": 0, "keywords": ["Indestructible"],
+        }
     if scope is ChosenCreatureTypeResult.NONMATCHING_CREATURE_RETURN:
         from ..public_zone_moves import PublicZoneDestination, PublicZoneMoveSetSpec, PublicZoneOrigin
 
@@ -507,6 +529,14 @@ def _complete_creature_type_result(continuation, response, query):
     _require_resolving_type_chooser(continuation, query, actor)
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
+    if scope is ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
+        from _quorune_rules_native import native_target_player_chosen_type_results
+
+        player = effect["target_player"]
+        _require_creature_type_target(query, continuation.stack_ref, player)
+        predicate = scope.battlefield_query(subtype, actor=player)
+        results = native_target_player_chosen_type_results(query, predicate, player)
+        return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=tuple(FrozenMap(row) for row in results))
     if scope is ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION:
         from .chosen_type_protection import complete_chosen_type_protection
 
@@ -530,7 +560,7 @@ def _complete_creature_type_result(continuation, response, query):
     result = _creature_type_result_effect(
         scope, subtype, actor=actor, query=query, stack_ref=continuation.stack_ref,
     )
-    return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=(FrozenMap(result),))
+    return SemanticChoiceCompletion(intents=(chosen,), prepend_effects=(FrozenMap(result),) if result is not None else ())
 
 
 def _temporary_type_selection(effect, actor):
@@ -601,6 +631,7 @@ class ChooseOptionHandler:
     continuation_fields: tuple[str, ...] = (
         "options",
         "then_by_choice",
+        "chosen_opponent_hand_surplus_version",
         "_legal_values",
         "_choice_actor",
         "cast_trigger_life_payment",
@@ -840,6 +871,10 @@ class ChooseOptionHandler:
             raise SemanticChoiceError(
                 "Choose one of the authoritative option values"
             )
+        from ..rules.chosen_opponent_hand_surplus import uses_instruction as uses_chosen_opponent_hand_surplus
+
+        if uses_chosen_opponent_hand_surplus(continuation.effect) and choice not in query.active_seats:
+            raise SemanticChoiceError("Choose an active opponent")
         by_choice = continuation.effect.get("then_by_choice", FrozenMap())
         selected_effects = by_choice.get(choice, ())
         if not isinstance(selected_effects, tuple) or any(
@@ -913,6 +948,10 @@ class ChooseOptionHandler:
                 raise SemanticChoiceError(str(exc)) from exc
             if choice == "draw" and not allowed:
                 raise SemanticChoiceError("The prospective drawer can no longer legally draw two cards")
+        return self._complete_collective_damage_option(actor, choice, continuation, query, selected_effects, tap_intents)
+
+
+    def _complete_collective_damage_option(self, actor, choice, continuation, query, selected_effects, tap_intents):
         from ..rules.collective_source_damage import COLLECTIVE_SOURCE_DAMAGE_FIELD, collective_damage_option_followup
         if COLLECTIVE_SOURCE_DAMAGE_FIELD in continuation.effect:
             selected_effects = collective_damage_option_followup(

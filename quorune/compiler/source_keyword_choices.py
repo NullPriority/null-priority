@@ -6,12 +6,40 @@ from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Mapping
 
+from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 from ..keyword_counters import keyword_counter_mechanic
 from ..rules.source_references import SourceReferenceSpec
 from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
 
 MECHANIC = "temporary-source-keyword-choice"
 CAPABILITY = "continuous.resolution.source_keyword_choice"
+ATTACHED_STAT_CHOICE_CAPABILITY = "continuous.resolution.attached_stat_choice"
+ATTACHED_STAT_CHOICE_MECHANIC = "temporary-attached-stat-choice"
+
+
+def attached_stat_choice_effect(deltas):
+    reference = AttachmentReferenceSpec(AttachmentReferenceKind.ENCHANTED, "permanent", schema_version=2)
+    branches = {
+        f"{power:+d}/{toughness:+d}": [{
+            "op": "modify_stats_until_end_of_turn", "card": reference.to_dict(),
+            "power": power, "toughness": toughness,
+        }]
+        for power, toughness in deltas
+    }
+    return {"op": "choose_option", "player": "$controller", "prompt": "Choose a temporary stat change.",
+            "target": reference.to_dict(), "options": [{"id": key, "label": key} for key in branches], "then_by_choice": branches}
+
+
+def attached_stat_choice_template(text, *, source_attachment_relation):
+    if source_attachment_relation is not AttachmentReferenceKind.ENCHANTED or " or " not in text.casefold():
+        return None
+    from _quorune_rules_native import TemporaryInteractionCompiler
+
+    deltas = TemporaryInteractionCompiler.attached_stat_choice(" ".join(text.casefold().split()))
+    if deltas is None:
+        return None
+    return ("temporary-attached-stat-choice-v1", (attached_stat_choice_effect(deltas),), None,
+            (ATTACHED_STAT_CHOICE_MECHANIC, "cr-611-continuous-effects"))
 
 
 @dataclass(frozen=True, slots=True)

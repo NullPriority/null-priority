@@ -5,8 +5,9 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, TypeAlias
 
 from .damage import damage_proposal, DamageError, resolve_damage_batch
 from .errors import GameRuleError
-from .fixed_mana_results import GAIN_CONTROLLER_LIFE, PLACE_MANA_NEST_COUNTER, PLACE_MANA_POINT_COUNTER
+from .fixed_mana_results import GAIN_CONTROLLER_LIFE, SOURCE_COUNTER_MANA_OPERATIONS
 from .life_state import LifeStateError, pay_life_cost
+from .native_rules import native
 from .rules.activation_counter_cost import SourceCounterRemovalCost
 from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
 
@@ -177,14 +178,12 @@ def _decode_counter_depletion(effect: Mapping[str, Any], index: int) -> ManaMode
     return SacrificeDepletedManaSource(index,result.counter_name)
 
 
-def _decode_point_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
-    _exact_fields(effect, {"op"}, message="Mana point placement requires only its operation")
-    return PlaceManaSourceCounter(index, "point")
-
-
-def _decode_nest_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
-    _exact_fields(effect, {"op"}, message="Mana nest placement requires only its operation")
-    return PlaceManaSourceCounter(index, "nest")
+def _decode_source_counter_placement(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Mana source counter placement requires only its operation")
+    counter_name = native.native_mana_counter_operation_name(effect["op"])
+    if counter_name is None:
+        raise GameRuleError("Mana source counter placement requires a represented counter")
+    return PlaceManaSourceCounter(index, counter_name)
 
 
 _MODE_EFFECT_DECODERS: Mapping[
@@ -192,8 +191,7 @@ _MODE_EFFECT_DECODERS: Mapping[
 ] = {
     "damage_self": _decode_damage,
     GAIN_CONTROLLER_LIFE: _decode_life_gain,
-    PLACE_MANA_POINT_COUNTER: _decode_point_counter,
-    PLACE_MANA_NEST_COUNTER: _decode_nest_counter,
+    **dict.fromkeys(SOURCE_COUNTER_MANA_OPERATIONS, _decode_source_counter_placement),
     "pay_life": _decode_life_payment,
     "sacrifice_source": _decode_sacrifice,
     "exile_hand_source": _decode_hand_exile,

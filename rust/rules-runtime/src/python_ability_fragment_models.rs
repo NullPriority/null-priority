@@ -361,6 +361,35 @@ pub(crate) struct AbilityFragmentModels;
 #[pymethods]
 impl AbilityFragmentModels {
     #[staticmethod]
+    fn is_exiled_artifact_angel_match_protection(text: &str) -> bool {
+        text.replace('’', "'").eq_ignore_ascii_case(concat!(
+            "{W}{W}{W}, {T}, Exile The Book of Exalted Deeds: Put an enlightened counter on target Angel. ",
+            "It gains \"You can't lose the game and your opponents can't win the game.\" Activate only as a sorcery."
+        ))
+    }
+
+    #[staticmethod]
+    fn is_controlled_creature_and_aura_dual_recipient_modifier(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "This creature and enchanted creature each get +1/+1 for each creature you control ",
+            "and +1/+1 for each Aura you control."
+        ))
+    }
+
+    #[staticmethod]
+    fn is_graveyard_creature_dual_recipient_modifier(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "This creature and enchanted creature each get +X/+X, ",
+            "where X is the number of creature cards in all graveyards."
+        ))
+    }
+
+    #[staticmethod]
+    fn is_controlled_creature_myriad_grant(text: &str) -> bool {
+        text.eq_ignore_ascii_case("Creatures you control have myriad.")
+    }
+
+    #[staticmethod]
     fn validate(value: &Value<'_>, family: &str) -> PyResult<()> {
         match family {
             "activation" => activation_validate(value),

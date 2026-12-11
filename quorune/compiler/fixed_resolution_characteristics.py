@@ -14,6 +14,7 @@ from ..next_turn_effect import NEXT_TURN_EFFECT_FIELD
 from ..resolution_characteristic_model import (
     CountedTargetLandAnimationSpec,
     ChosenCreatureTypeModifier, ChosenCreatureTypeResult,
+    AVATAR_GRANTED_KEYWORDS, AVATAR_KEYWORD_GRANT_VERSION,
     CHARACTERISTIC_OPERATION, CHOSEN_SUBTYPE_CHOICE_VERSION, PERMANENT_CHARACTERISTIC_MECHANIC,
     DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, RECIPIENT_MANA_VALUE,
     SUBTYPE_GRANT_INSTRUCTION_VERSION, DerivedResolutionCharacteristicsSpec,
@@ -22,6 +23,7 @@ from ..resolution_characteristic_model import (
     INDEFINITE_SOURCE_ANIMATION_VERSION, INDEFINITE_SOURCE_ANIMATION_MECHANIC,
     INDEFINITE_ENCHANTMENT_FORM_VERSION, INDEFINITE_ENCHANTMENT_FORM_MECHANIC,
     FixedResolutionCardTypeAdditionSpec, TARGET_CARD_TYPE_ADDITION_VERSION, TARGET_CARD_TYPE_ADDITION_MECHANIC,
+    TARGET_CARD_TYPE_COLOR_ADDITION_VERSION,
     TargetPlayerCreatureOverwriteSpec, TARGET_PLAYER_CREATURE_OVERWRITE_VERSION,
     target_player_creature_overwrite_query, target_player_creature_overwrite_schema,
     TargetCreatureAbilityLossSpec, TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
@@ -73,14 +75,21 @@ def _chosen_creature_type_result_template(text: str):
     result = ChosenCreatureTypeResult(scope)
     mechanics = {
         ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW: ("cr-121-drawing-a-card",),
+        ChosenCreatureTypeResult.CONTROLLED_CREATURE_TREASURE: ("cr-111-tokens",),
+        ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS: (
+            "cr-115-targets", "cr-121-drawing-a-card", "cr-119-life",
+        ),
         ChosenCreatureTypeResult.NONMATCHING_CREATURE_STATS: ("cr-611-continuous-effects",),
         ChosenCreatureTypeResult.NONMATCHING_CREATURE_RETURN: ("fixed-public-zone-move",),
+        ChosenCreatureTypeResult.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE: (
+            "cr-611-continuous-effects", "indestructible",
+        ),
         ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION: (
             "cr-611-continuous-effects", "hexproof", "indestructible",
         ),
     }.get(result, ())
     version = result.schema_version
-    return f"chosen-creature-type-{result.value}-v{version}", (result.choice_effect(),), None, mechanics
+    return f"chosen-creature-type-{result.value}-v{version}", (result.choice_effect(),), result.target_schema, mechanics
 
 
 def _chosen_subtype_template(text, *, source_is_permanent, source_attachment_relation):
@@ -223,7 +232,8 @@ def _derived_target_animation(body: str, *, cast_x_available: bool):
 
 _INDEFINITE_SOURCE_ANIMATION = re.compile(
     r"(?P<subject>.+?) becomes a (?P<p>[0-9]{1,2})/(?P<t>[0-9]{1,2}) "
-    r"(?P<description>[^.]+?) creature(?: with (?P<abilities>[^.]+))?", re.I,
+    r"(?P<description>[^.]+?) creature(?: with (?P<abilities>[^.]+?))?"
+    r"(?P<retain> in addition to its other types)?", re.I,
 )
 _ADDITIVE_CARD_TYPE = re.compile(
     r"(?P<subject>(?:another )?target .+?) "
@@ -255,7 +265,9 @@ def _indefinite_source_animation(text, *, source_name, source_is_permanent, sour
     keywords = _keyword_list(abilities, extended=True) if abilities else ()
     if keywords is None:
         return None
+    retain = match["retain"] is not None
     settings = FixedResolutionCharacteristicsSpec(card_types=("Creature",), creature_subtypes=parsed[1],
+        retain_types=retain, retain_creature_subtypes=retain,
         keywords=keywords, base_power=int(match["p"]), base_toughness=int(match["t"]))
     spec = IndefiniteSourceAnimationSpec(settings, color)
     effect = {"op": CHARACTERISTIC_OPERATION, "schema_version": INDEFINITE_SOURCE_ANIMATION_VERSION,
@@ -352,7 +364,35 @@ def fixed_resolution_characteristics_effect_template(
     cast_x_available: bool = False,
 ) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     """Consume one complete fixed end-of-turn instruction, never an open tail."""
+    from ..native_rules import native
+    from ..native_rules import native
+    from ..rules.attacking_target_ability_loss import MECHANICS, TEMPLATE, instruction, target_schema
+
+    if native.EntryCharacteristicPlans.attack_suppression_text(text):
+        return TEMPLATE, (instruction(),), target_schema(), MECHANICS
+
     from ..rules.creature_stat_counter_set import MECHANIC, other_creature_stat_counter_effect
+
+    if native.TemporaryInteractionCompiler.countered_creature_double_strike_text(text):
+        from ..object_predicate import PermanentStatePredicateSpec
+
+        query = ObjectQuerySpec(
+            zones=("battlefield",), controller="$controller", types_all=("creature",),
+            state_predicate=PermanentStatePredicateSpec(minimum_total_counter_count=1),
+        )
+        effect = {"op": "modify_all_matching_permanents_until_end_of_turn",
+                  "predicate": query.to_dict(), "power": 0, "toughness": 0, "keywords": ["Double Strike"]}
+        return "controlled-countered-creature-double-strike-v1", (effect,), None, (
+            "cr-611-continuous-effects", "double strike",
+        )
+
+    if source_is_permanent is True and " ".join(text.split()).casefold() == (
+        "until end of turn, creatures you control have base power and toughness x/x, "
+        "where x is the number of cards in your hand."
+    ):
+        from ..rules.controller_hand_base_stats import instruction
+
+        return ("fixed-controller-hand-base-stats-v1", (instruction(),), None, ("cr-611-continuous-effects",))
 
     if source_is_permanent is True and " ".join(text.split()).casefold() == (
         "other creatures you control get +2/+2 until end of turn. put an indestructible counter on each of them."
@@ -366,7 +406,21 @@ def fixed_resolution_characteristics_effect_template(
         return ("counted-controlled-land-animation-v1", (CountedTargetLandAnimationSpec().effect(),),
                 target.to_target_schema(), ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC,
                                             "cr-115-targets", "trample", "haste"))
+    from ..native_rules import native
     from ..rules.loyalty_land_animation import loyalty_land_animation_template
+
+    if native.TemporaryInteractionCompiler.controlled_blue_artifact_addition_text(text):
+        target = direct_permanent_target_spec("target creature you control")
+        spec = FixedResolutionCardTypeAdditionSpec(
+            "Artifact", ContinuousEffectDuration.UNTIL_END_OF_TURN, added_color="U",
+        )
+        effect = {
+            "op": CHARACTERISTIC_OPERATION, "schema_version": TARGET_CARD_TYPE_COLOR_ADDITION_VERSION,
+            "card": "$target.0", "characteristics": spec.to_dict(),
+        }
+        return "fixed-target-blue-artifact-addition-v1", (effect,), target.to_target_schema(), (
+            "cr-611-continuous-effects", "cr-115-targets", TARGET_CARD_TYPE_ADDITION_MECHANIC,
+        )
 
     if fixed_form := (_all_creature_ability_loss_template(text)
                       or _target_player_creature_overwrite_template(text) or _targeted_tap_then_ability_loss_template(text)
@@ -389,6 +443,18 @@ def fixed_resolution_characteristics_effect_template(
                   "predicate": query.to_dict(), "power": power, "toughness": toughness}
         return ("source-excluded-public-fixed-stats-eot-v1", (effect,), None,
                 ("cr-611-continuous-effects",))
+    from ..native_rules import native
+
+    if native.TemporaryInteractionCompiler.avatar_four_keyword_result_text(text):
+        target = direct_permanent_target_spec("target creature you control")
+        spec = FixedResolutionSubtypeGrantSpec(
+            "Avatar", AVATAR_GRANTED_KEYWORDS, schema_version=AVATAR_KEYWORD_GRANT_VERSION,
+        )
+        result = {"op": CHARACTERISTIC_OPERATION, "schema_version": SUBTYPE_GRANT_INSTRUCTION_VERSION,
+                  "card": "$target.0", "characteristics": spec.to_dict()}
+        mechanics = ("cr-611-continuous-effects", "cr-115-targets", PERMANENT_CHARACTERISTIC_MECHANIC,
+                     *(keyword.casefold() for keyword in AVATAR_GRANTED_KEYWORDS))
+        return "fixed-controlled-avatar-keyword-grant-v1", (result,), target.to_target_schema(), mechanics
     if result := _chosen_creature_type_result_template(text):
         return result
     chosen = _chosen_subtype_template(text, source_is_permanent=source_is_permanent,
@@ -446,6 +512,10 @@ def fixed_resolution_characteristics_effect_template(
     base=_BASE.fullmatch(body)
     animation=_ANIMATE.fullmatch(body) if base is None else None
     if base is None and animation is None:return None
+    return _compile_base_stats_and_animation(animation, base, removes, retains, source_card_types, source_is_permanent, source_name)
+
+
+def _compile_base_stats_and_animation(animation, base, removes, retains, source_card_types, source_is_permanent, source_name):
     match=base or animation
     assert match is not None
     selected=_subject(match['subject'],source_name=source_name,source_is_permanent=source_is_permanent,source_card_types=source_card_types)

@@ -44,7 +44,7 @@ def per_player_target_node_capabilities(*,effects,target_schema,mechanic_ids):
             or target_schema.get('controller_relation','any') not in {'any','opponent'}):return ()
     from .targeted_control_set import TARGETED_CONTROL_SET_VERSION, targeted_control_set_node_capabilities
 
-    if len(effects) == 1 and TARGETED_CONTROL_SET_VERSION in effects[0]:
+    if effects and TARGETED_CONTROL_SET_VERSION in effects[0]:
         return targeted_control_set_node_capabilities(effects=effects, target_schema=target_schema)
     from .linked_exile_return_shapes import announced_nonsaga_exile_target_schema, linked_exile_return_node_capabilities
     if (FrozenMap(target_schema) == FrozenMap(announced_nonsaga_exile_target_schema())

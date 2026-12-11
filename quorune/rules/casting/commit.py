@@ -1097,10 +1097,11 @@ def _dispatch_cast_events(
     )
     if program is not None and any(needs_own_main_phase_cast_fact(effect) for effect in program.effects):
         item.context[MAIN_PHASE_CAST_CONTEXT] = MainPhaseCastFact.from_event(cast_event).to_dict()
-    from .mana_spend_entry import bind_paid_commander_entry
+    from .mana_spend_entry import bind_paid_commander_entry, bind_paid_creature_entry
     from .mana_spend_triggers import spent_mana_cast_triggers
 
     bind_paid_commander_entry(host.state, item, card, mana_allocations)
+    bind_paid_creature_entry(item, card, cast_event, mana_allocations)
     trigger_batch.extend(spent_mana_cast_triggers(host, cast_event, mana_allocations))
     context = cast_event.to_context()
     event_sources = _ordered_event_sources(host,None)
@@ -1397,8 +1398,10 @@ def _finish_cast_event_dispatch(
     prior_controller_spell_count, payment_triggers, mana_allocations, graveyard_departure,
 ):
     from .spell_context import capture_cast_locked_amount
+    from ...rules.snow_mana_search_life import capture as capture_snow_search_life
 
     capture_cast_locked_amount(host, program, item, card)
+    capture_snow_search_life(host, program, item, card, mana_allocations)
     _dispatch_cast_events(
         host, proposal, card, item, program, costs,
         prior_spell_count=prior_spell_count,

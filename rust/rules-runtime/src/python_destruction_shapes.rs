@@ -704,6 +704,21 @@ pub(crate) struct DestructionShapes;
 #[pymethods]
 impl DestructionShapes {
     #[staticmethod]
+    fn dealt_permanent_death_exile_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(
+            "If a permanent dealt damage this way would die this turn, exile it instead.",
+        )
+    }
+
+    #[staticmethod]
+    fn gift_card_destruction_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Destroy target artifact or enchantment. ",
+            "If the gift was promised, instead destroy two target artifacts and/or enchantments."
+        ))
+    }
+
+    #[staticmethod]
     fn node<'py>(
         effects: &Value<'py>,
         schema: &Value<'py>,

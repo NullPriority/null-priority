@@ -9,11 +9,22 @@ from ..rules.fixed_stat_multipliers import is_fixed_stat_multiplier
 
 
 def apply_versioned_characteristic_effect(host,effect,*,actor,reason):
+    from ..rules.attacking_target_ability_loss import FIELD as ATTACK_SUPPRESSION, apply as apply_attack_suppression
+
+    if ATTACK_SUPPRESSION in effect:
+        return True, apply_attack_suppression(host, effect, actor=actor, reason=reason)
     from ..rules.captured_counter_keyword_grant import CAPTURED_COUNTER_KEYWORD_GRANT_FIELD
     from ..rules.captured_draw_keyword_grant import CAPTURED_DRAW_KEYWORD_GRANT_FIELD
     from ..rules.main_phase_creature_cohort import COHORT_GRANT_FIELD
     from ..rules.nonhand_cast_entry_haste import FIELD as ENTRY_HASTE_FIELD, apply_original_entry_haste
+    from ..rules.controller_hand_base_stats import FIELD as HAND_BASE_FIELD, apply_controller_hand_base_stats
 
+    if HAND_BASE_FIELD in effect:
+        return True, apply_controller_hand_base_stats(host, effect, actor=actor, reason=reason)
+    from ..rules.declared_attack_stats import FIELD as DECLARED_ATTACK_STATS_FIELD, apply_declared_attack_stats
+
+    if DECLARED_ATTACK_STATS_FIELD in effect:
+        return True, apply_declared_attack_stats(host, effect, actor=actor, reason=reason)
     if ENTRY_HASTE_FIELD in effect:
         return True, apply_original_entry_haste(host, effect, actor=actor, reason=reason)
     if COHORT_GRANT_FIELD in effect:

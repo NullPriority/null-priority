@@ -5,7 +5,8 @@ from enum import Enum
 from .characteristic_fragments import CharacteristicQuantitySpec,CharacteristicQuantityScope,CharacteristicQuantityReduction
 from .query_effect_amount_model import PublicQueryAmountSpec,PublicQueryAmountError
 from .creature_subtypes import canonical_creature_subtype
-from .object_predicate import ObjectQuerySpec
+from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
+from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from quorune.native_rules import translated_wire as _generated_decode
 
 
@@ -16,6 +17,18 @@ PER_PLAYER_QUERY_LIFE_MECHANIC='per-player-public-query-life-loss'
 OPPONENT_SUBTYPE_ABSENCE_LIFE_VERSION=2
 OPPONENT_POISON_THRESHOLD_LIFE_VERSION=3
 OPPONENT_ACTUAL_TURN_LOSS_VERSION = 4
+OPPONENT_DIRECT_ATTACKER_COUNT_VERSION = 5
+
+
+def direct_player_attack_quantity():
+    return LiveBattlefieldQuantitySpec(
+        "any",
+        ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",),
+            state_predicate=PermanentStatePredicateSpec(attacking=True),
+        ),
+        schema_version=3,
+    )
 
 
 class TurnLifeLossHistory(str, Enum):
@@ -70,14 +83,14 @@ class PoisonCounterThresholdLifeLoss:
 
 @dataclass(frozen=True,slots=True)
 class PerPlayerQueryLifeLossSpec:
-    amount: PublicQueryAmountSpec | PoisonCounterThresholdLifeLoss | TurnLifeLossHistory
+    amount: PublicQueryAmountSpec | PoisonCounterThresholdLifeLoss | TurnLifeLossHistory | LiveBattlefieldQuantitySpec
     relation: PlayerLifeLossRelation
     schema_version: int=1
 
     def __post_init__(self):
         if (type(self.schema_version) is not int or self.schema_version not in (
                 1, OPPONENT_SUBTYPE_ABSENCE_LIFE_VERSION, OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
-                OPPONENT_ACTUAL_TURN_LOSS_VERSION)
+                OPPONENT_ACTUAL_TURN_LOSS_VERSION, OPPONENT_DIRECT_ATTACKER_COUNT_VERSION)
                 or not isinstance(self.relation,PlayerLifeLossRelation)):
             raise PublicQueryAmountError('Per-player life loss requires an explicit version and relation')
         if self.schema_version == OPPONENT_POISON_THRESHOLD_LIFE_VERSION:
@@ -89,6 +102,11 @@ class PerPlayerQueryLifeLossSpec:
             if (self.relation is not PlayerLifeLossRelation.OPPONENTS
                     or self.amount is not TurnLifeLossHistory.ACTUAL_CURRENT_TURN_LOSS):
                 raise PublicQueryAmountError('Turn history loss requires each opponent’s individual current loss')
+            return
+        if self.schema_version == OPPONENT_DIRECT_ATTACKER_COUNT_VERSION:
+            if (self.relation is not PlayerLifeLossRelation.OPPONENTS
+                    or self.amount != direct_player_attack_quantity()):
+                raise PublicQueryAmountError("Attack life loss requires the live direct-player attacker query")
             return
         if not isinstance(self.amount, PublicQueryAmountSpec):
             raise PublicQueryAmountError('Per-player life loss requires a public object count')
@@ -133,6 +151,8 @@ class PerPlayerQueryLifeLossSpec:
         version = value['schema_version']
         if version == OPPONENT_ACTUAL_TURN_LOSS_VERSION:
             amount = TurnLifeLossHistory(value['amount'])
+        elif version == OPPONENT_DIRECT_ATTACKER_COUNT_VERSION:
+            amount = LiveBattlefieldQuantitySpec.from_dict(value['amount'])
         else:
             amount_type = (PoisonCounterThresholdLifeLoss if version == OPPONENT_POISON_THRESHOLD_LIFE_VERSION
                            else PublicQueryAmountSpec)

@@ -393,6 +393,31 @@ fn replace_query<'py>(
     replace.call((query,), Some(&props))
 }
 
+fn excluded_creature_subtype_query<'py>(
+    constructor: &Bound<'py, PyAny>,
+    subtypes: Vec<&str>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = constructor.py();
+    let canonical = py
+        .import("quorune.creature_subtypes")?
+        .getattr("canonical_creature_subtype")?;
+    let mut exclusions = BTreeSet::new();
+    for subtype in subtypes {
+        let canonical_subtype: Option<String> = canonical.call1((subtype,))?.extract()?;
+        let Some(canonical_subtype) = canonical_subtype else {
+            return Ok(None);
+        };
+        if !exclusions.insert(canonical_subtype) {
+            return Ok(None);
+        }
+    }
+    let props = PyDict::new(py);
+    props.set_item("zones", PyTuple::new(py, ["battlefield"])?)?;
+    props.set_item("types_all", PyTuple::new(py, ["creature"])?)?;
+    props.set_item("excluded_subtypes", PyTuple::new(py, exclusions)?)?;
+    constructor.call((), Some(&props)).map(Some)
+}
+
 #[pyfunction]
 pub fn characteristic_public_receiver<'py>(
     subject: &str,
@@ -409,6 +434,15 @@ pub fn characteristic_public_receiver<'py>(
         let types = PyTuple::new(py, ["creature"])?;
         let query = build_query(constructor, "$target.0", "types_all", types.as_any())?;
         return Ok(Some((query, schema(py)?.into_any())));
+    }
+    if let Some(subtypes) = grammar::excluded_creature_subtypes(normalized) {
+        let Some(query) = excluded_creature_subtype_query(constructor, subtypes)? else {
+            return Ok(None);
+        };
+        if !supported.call1((&query,))?.is_truthy()? {
+            return Ok(None);
+        }
+        return Ok(Some((query, py.None().into_bound(py))));
     }
     let substituted = grammar::unowned_creature_subject(normalized);
     let material = substituted.as_deref().unwrap_or(subject);
@@ -650,7 +684,42 @@ pub fn compile_fixed_public_stat_set<'py>(
     ))
 }
 
+#[pyfunction]
+fn native_captured_counter_untap_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(
+        "Put a +1/+1 counter on each creature you control. Untap those creatures.",
+    )
+}
+
+#[pyfunction]
+fn native_tapped_merfolk_group_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Whenever one or more nontoken Merfolk you control become tapped, ",
+        "create a 1/1 blue Merfolk creature token with hexproof."
+    ))
+}
+
+#[pyfunction]
+fn native_nontoken_merfolk_tap_controllers(rows: Vec<(String, bool, Vec<String>)>) -> Vec<String> {
+    rows.into_iter()
+        .filter_map(|(controller, is_token, subtypes)| {
+            (!is_token && subtypes.iter().any(|subtype| subtype == "merfolk")).then_some(controller)
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_tapped_merfolk_group_text, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_nontoken_merfolk_tap_controllers,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_captured_counter_untap_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(player_stat_untap_target_schema, module)?)?;
     module.add_function(wrap_pyfunction!(validate_player_stat_untap_deltas, module)?)?;
     module.add_function(wrap_pyfunction!(validate_stat_untap_subtypes, module)?)?;

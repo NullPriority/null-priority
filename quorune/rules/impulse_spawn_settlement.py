@@ -6,6 +6,7 @@ from ..impulse_access_model import (
     UPKEEP_EXILE_TYPE_TOKENS_VERSION,
     spawn_settlement_impulse_effect, upkeep_exile_type_tokens_effect,
 )
+from ..opponent_library_top_model import OPPONENT_NEXT_TURN_TOP_EXILE_VERSION
 from ..replacement.immutable import FrozenMap, thaw_value
 
 CAPABILITY = "trigger.delayed.linked_impulse_spawn_settlement"
@@ -183,7 +184,7 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
         actor=intent.actor, player=intent.player, count=intent.count, duration=intent.duration,
         reason=intent.reason, schema_version=intent.schema_version,
     ), replacement_selections=intent.replacement_selections)
-    if intent.schema_version == LOYALTY_REMOVAL_IMPULSE_VERSION:
+    if intent.schema_version in {LOYALTY_REMOVAL_IMPULSE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION}:
         from .committed_quantity_followups import CommittedQuantityFollowup
 
         return intent.player, CommittedQuantityFollowup(())

@@ -583,6 +583,11 @@ def _validate_direct_subtype_predicates(
                     f"Direct permanent target subtype {subtype!r} is unsupported"
                 )
     if spec.subtypes_none:
+        if spec.subtypes_none == ("saga",) and spec.to_target_schema() == {
+            "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+            "controller_relation": "you", "token": True, "subtypes_none": ["saga"],
+        }:
+            return
         if (
             "creature" not in _positive_direct_types(spec)
             or len(spec.subtypes_none) > 8
@@ -1155,6 +1160,10 @@ def _normalize_controlled_keyword_subject(phrase: str) -> str:
     match=re.fullmatch(r"(?P<body>.+?) (?P<control>you control|an opponent controls|you don't control) "
         r"(?P<quality>(?:with|without) (?:defender|flying|horsemanship|islandwalk|shadow))",phrase)
     return f"{match['body']} {match['quality']} {match['control']}" if match is not None else phrase
+
+
+def controlled_non_saga_token_target_spec() -> DirectPermanentTargetSpec:
+    return DirectPermanentTargetSpec(subtypes_none=("saga",), controller_relation="you", token=True)
 
 
 def direct_permanent_target_spec(

@@ -18,8 +18,7 @@ from .mana_undo import clear_mana_undo_stack
 from .object_query import ObjectQueryResult
 from .continuous_effect_model import ContinuousObjectIdentity
 from .source_untap_rule_model import PendingSourceUntapRestraint
-from .tap_state import dispatch_tap_state_occurrence, prohibit_next_player_untap, prohibit_next_untap, set_permanent_tapped
-from .trigger_processing import enqueue_trigger_batch
+from .tap_state import dispatch_tap_state_members, prohibit_next_player_untap, prohibit_next_untap, set_permanent_tapped
 
 
 class PublicTapStateSetError(ValueError):
@@ -162,15 +161,11 @@ def commit_public_tap_state_snapshot(
         )
         for value in snapshot
     )
-    pending: list[Any] = []
-    for value in snapshot:
-        card = host.state.cards[value.object_id]
-        if card.tapped != prior_states[value.object_id]:
-            dispatch_tap_state_occurrence(
-                host, card, tapped=tapped, reason=reason, trigger_batch=pending,
-            )
-    if pending:
-        enqueue_trigger_batch(host, pending)
+    changed_cards = (
+        host.state.cards[value.object_id] for value in snapshot
+        if host.state.cards[value.object_id].tapped != prior_states[value.object_id]
+    )
+    dispatch_tap_state_members(host, changed_cards, tapped=tapped, reason=reason)
     return results
 
 

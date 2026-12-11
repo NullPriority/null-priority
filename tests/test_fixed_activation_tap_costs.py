@@ -75,6 +75,7 @@ def focused_card_database(directory: str) -> CardDatabase:
             / "fixtures"
             / "fixed-counter-keyword-activations.json",
             FIXTURE_PATH,
+            ROOT / "tests" / "fixtures" / "tyvar-pummeler-cards.json",
         ],
         database,
     )
@@ -378,6 +379,40 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
                 for choice in ability.choices
             )
         )
+
+    def test_tyvar_pays_with_another_creature_then_grants_indestructible_and_taps_itself(self):
+        session = self.session(7082506, players=4)
+        engine = session.engine
+        tyvar = self.add_card(session, seat="A", name="Tyvar, the Pummeler", ref="tyvar-source", register=True)
+        donor = self.add_card(session, seat="A", name="Vedalken Aethermage", ref="tyvar-local-donor")
+        foreign = self.add_card(session, seat="B", name="Vedalken Aethermage", ref="tyvar-foreign-donor")
+        self.prepare_priority(session)
+        ability = self.tap_ability(engine, tyvar)
+        action_id = f"activate:{tyvar.ref}:{ability.ability_id}"
+        action = self.action(session, action_id)
+        self.assertEqual({donor.ref}, set(action["cost_summary"]["choose_cost"][0]["legal_refs"]))
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        before = authoritative_state_hash(engine.state)
+        for invalid in [tyvar.ref, foreign.ref]:
+            self.assertFalse(session.act("pilot:A", {"action_id": action_id, "cost_cards": [invalid]}).ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        result = session.act("pilot:A", {"action_id": action_id, "cost_cards": [donor.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(engine.state.cards[donor.object_id].tapped)
+        self.assertFalse(engine.state.cards[tyvar.object_id].tapped)
+        self.assertNotIn("indestructible", engine._combat_keywords(engine.state.cards[tyvar.object_id]))
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertTrue(engine.state.cards[tyvar.object_id].tapped)
+        self.assertIn("indestructible", engine._combat_keywords(engine.state.cards[tyvar.object_id]))
+        self.assertFalse(engine.state.cards[foreign.object_id].tapped)
+        expected = authoritative_state_hash(engine.state)
+        with tempfile.TemporaryDirectory() as temporary:
+            game_dir = Path(temporary) / "tyvar-tap-replay"
+            session.save(game_dir)
+            replay = replay_record(game_dir, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(expected, replay["final_state_hash"])
 
     def test_offer_commit_and_replay_share_current_untapped_wizard_query(self):
         session = self.session(7082501, players=4)

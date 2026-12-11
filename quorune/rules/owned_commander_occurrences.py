@@ -15,6 +15,11 @@ ENTRY_EVENT = "permanent.enter"
 ATTACK_EVENT = "creature.attacks"
 ENTRY_FIELD = "owned_commander_entered"
 ATTACK_FIELD = "owned_commander_declared_attack"
+CONTROLLED_ENTRY_FIELD = "controlled_commander_entered"
+CONTROLLED_ATTACK_FIELD = "controlled_commander_declared_attack"
+CONTROLLED_CAPABILITY = "trigger.event.controlled_commander_entry_or_attack"
+CONTROLLED_TEMPLATE = "fixed-controlled-commander-entry-attack-proliferate-v1"
+CONTROLLED_MECHANICS = ("cr-603-handling-triggered-abilities", "proliferate")
 TEMPLATE = "fixed-owned-commander-entry-attack-page-v1"
 MECHANICS = ("cr-603-handling-triggered-abilities", "cr-122-counters")
 COVERAGE = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription")
@@ -29,6 +34,31 @@ def owned_commander_event_condition():
         FixedEventSubscription(ENTRY_EVENT, _leaf(ENTRY_FIELD)),
         FixedEventSubscription(ATTACK_EVENT, _leaf(ATTACK_FIELD)),
     ))
+
+
+def controlled_commander_event_condition():
+    return fixed_event_subscription_condition((
+        FixedEventSubscription(ENTRY_EVENT, _leaf(CONTROLLED_ENTRY_FIELD)),
+        FixedEventSubscription(ATTACK_EVENT, _leaf(CONTROLLED_ATTACK_FIELD)),
+    ))
+
+
+def controlled_commander_proliferate_effects():
+    from ..compiler.proliferate_templates import ProliferateEffectTemplate
+
+    return ProliferateEffectTemplate().effects
+
+
+def controlled_commander_proliferate_capabilities(effects, target_schema):
+    from ..counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
+
+    if (target_schema is not None or len(effects) != 1
+            or type(effects[0].get(PROLIFERATE_ORDER_VERSION_FIELD)) is not int
+            or FrozenMap(effects[0]) != FrozenMap(controlled_commander_proliferate_effects()[0])):
+        return ()
+    return (CONTROLLED_CAPABILITY, "counter.producer.proliferate", "state_query.commander.designation",
+            "trigger.event.normalized_zone_change", "trigger.event.normalized_public_action",
+            "trigger.placement.apnap", "trigger.subscription.fixed_multi_event")
 
 
 def owned_commander_page_effect():
@@ -59,6 +89,16 @@ def _uses_owned_commander_field(value):
 
 
 def owned_commander_occurrence_dependencies(program, subscriptions):
+    if (CONTROLLED_CAPABILITY in program.capability_dependencies
+            or FrozenMap(program.event_condition or {}) == FrozenMap(controlled_commander_event_condition())):
+        required = controlled_commander_proliferate_capabilities(program.effects, program.target_schema)
+        if (not required or subscriptions is None or (program.event, program.active_zone) != (ENTRY_EVENT, "battlefield")
+                or thaw_value(program.event_condition) != controlled_commander_event_condition() or program.handlers
+                or program.cost_schema is not None or program.trigger_limit is not None or program.destination is not None
+                or not set(COVERAGE) <= set(program.coverage) or "one_or_more_event_batch" in program.coverage
+                or "intervening_condition" in program.coverage):
+            raise ValueError("Proliferation requires the complete per-commander controlled entry and attack subscriptions")
+        return required
     if CAPABILITY not in program.capability_dependencies and not _uses_owned_commander_field(program.event_condition):
         return ()
     required = owned_commander_page_capabilities(program.effects, program.target_schema)
@@ -84,12 +124,13 @@ def _original_declared_attacker(context):
 
 def owned_commander_occurrence_holds(host, source, condition, context):
     field = condition.get("field")
-    if (field not in (ENTRY_FIELD, ATTACK_FIELD) or thaw_value(condition) != _leaf(field)
+    if (field not in (ENTRY_FIELD, ATTACK_FIELD, CONTROLLED_ENTRY_FIELD, CONTROLLED_ATTACK_FIELD)
+            or thaw_value(condition) != _leaf(field)
             or condition["value"] is not True):
         raise ValueError("Commander occurrence matching requires its exact public fact")
     reference = context.get("card")
     controller = context.get("controller")
-    if field == ENTRY_FIELD:
+    if field in (ENTRY_FIELD, CONTROLLED_ENTRY_FIELD):
         if context.get("to") != "battlefield" or context.get("from") == "battlefield":
             raise ValueError("Commander entry matching requires a committed battlefield arrival")
         identity = context.get("card_object_identity")
@@ -99,8 +140,12 @@ def owned_commander_occurrence_holds(host, source, condition, context):
         identity, object_id = actor.logical_object_id, actor.object_id
     if any(type(value) is not str or not value for value in (reference, identity, controller)):
         raise ValueError("Commander occurrence lost its public incarnation or controller")
+    controlled = field in (CONTROLLED_ENTRY_FIELD, CONTROLLED_ATTACK_FIELD)
+    if controlled and controller != source.controller:
+        return False
+    owners = host.state.players if controlled else (source.controller,)
     return any(
         card.zone == "battlefield" and card.ref == reference and card.logical_object_id == identity
         and (object_id is None or card.object_id == object_id)
-        for card in current_commander_objects(host.state, source.controller)
+        for owner in owners for card in current_commander_objects(host.state, owner)
     )

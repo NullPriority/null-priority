@@ -69,12 +69,10 @@ _ENTRY_OR_CAST_SHARED_ORIGIN = re.compile(
 def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
                               capability_registry, capability_profile, residuals):
     from ..rules.owned_commander_occurrences import (
-        COVERAGE, ENTRY_EVENT, MECHANICS, TEMPLATE, owned_commander_event_condition,
+        MECHANICS, TEMPLATE, owned_commander_event_condition,
         owned_commander_page_capabilities, owned_commander_page_effect,
     )
     from ..rules.source_references import source_self_permanent_type
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
 
     match = re.fullmatch(
         r"Whenever your commander enters or attacks, put a page counter on (?P<source>.+)\.",
@@ -85,20 +83,53 @@ def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
     ):
         return None
     effects = (owned_commander_page_effect(),)
+    return _commander_entry_or_attack_node(
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        effects=effects, required=owned_commander_page_capabilities(effects, None),
+        condition=owned_commander_event_condition(), template=TEMPLATE, mechanics=MECHANICS,
+    )
+
+
+def controlled_commander_proliferate_node(*, node_id, line, material_line, span, card_name,
+                                          capability_registry, capability_profile, residuals):
+    from _quorune_rules_native import native_controlled_commander_proliferate_text
+    from ..rules.owned_commander_occurrences import (
+        CONTROLLED_MECHANICS, CONTROLLED_TEMPLATE, controlled_commander_event_condition,
+        controlled_commander_proliferate_capabilities, controlled_commander_proliferate_effects,
+    )
+
+    if not native_controlled_commander_proliferate_text(material_line):
+        return None
+    effects = controlled_commander_proliferate_effects()
+    return _commander_entry_or_attack_node(
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        effects=effects, required=controlled_commander_proliferate_capabilities(effects, None),
+        condition=controlled_commander_event_condition(), template=CONTROLLED_TEMPLATE, mechanics=CONTROLLED_MECHANICS,
+    )
+
+
+def _commander_entry_or_attack_node(*, node_id, line, span, capability_registry, capability_profile,
+                                    residuals, effects, required, condition, template, mechanics):
+    from ..rules.owned_commander_occurrences import COVERAGE, ENTRY_EVENT
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
     gate = explicit_capabilities_gate(
-        owned_commander_page_capabilities(effects, None),
+        required,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
     blockers = (append_residual(
         residuals, kind="dependency_contract", text=line, span=span,
-        reason="The page trigger requires a sealed commander entry or individual attack",
+        reason="The trigger requires a sealed commander entry or individual attack",
         blockers=gate.blockers,
     ),) if gate.blockers else ()
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=ENTRY_EVENT, event_condition=owned_commander_event_condition(), lowerable=True, exact=not blockers,
-        template_id=TEMPLATE, effects=effects, mechanics=MECHANICS, runtime_coverage=COVERAGE,
+        event=ENTRY_EVENT, event_condition=condition, lowerable=True, exact=not blockers,
+        template_id=template, effects=effects, mechanics=mechanics, runtime_coverage=COVERAGE,
         residual_ids=blockers, capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,

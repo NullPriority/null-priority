@@ -31,6 +31,14 @@ fn native_self_power_death_or_exile(text: &str) -> Option<String> {
     Some(source.to_owned())
 }
 
+#[pyfunction]
+fn native_coin_creature_departure_return(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Whenever a creature with a coin counter on it dies or is put into exile, ",
+        "return that card to the battlefield under your control.",
+    ))
+}
+
 fn condition(py: Python<'_>, other: bool) -> PyResult<Bound<'_, PyDict>> {
     let mut parts = vec![
         fields!(py, "field" => "from", "op" => "eq", "value" => "battlefield"),
@@ -214,5 +222,9 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_self_power_death_or_exile, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_coin_creature_departure_return,
+        module
+    )?)?;
     Ok(())
 }

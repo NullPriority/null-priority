@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyInt, PyModule, PyString};
+use pyo3::types::{PyBool, PyBytes, PyInt, PyModule, PyString};
 
 use crate::c8_turn_results::native_library_edge_choice;
 use crate::python_scalar_bridge::{Value, exact_fields, exact_int, get, map, sequence};
@@ -518,6 +519,81 @@ fn decode_counted_reveal_partition(state: &Value<'_>) -> PyResult<Option<(String
     Ok(Some((phase, decoded)))
 }
 
+#[pyfunction]
+fn native_repeatable_blink_pair_is_closed(
+    effects: &Value<'_>,
+    group: &Value<'_>,
+    expected_group: &Value<'_>,
+    expected_spec: &Value<'_>,
+) -> PyResult<bool> {
+    if !sequence(effects) || effects.len()? != 2 || !group.eq(expected_group)? {
+        return Ok(false);
+    }
+    let exile = effects.get_item(0)?;
+    let returning = effects.get_item(1)?;
+    if !map(&exile)?
+        || !map(&returning)?
+        || !exact_fields(&exile, &["op", "phase", "binding_id", "spec", "cards"])?
+        || !exact_fields(&returning, &["op", "phase", "binding_id", "spec"])?
+        || !get(&exile, "op")?.eq("linked_exile_return")?
+        || !get(&returning, "op")?.eq("linked_exile_return")?
+        || !get(&exile, "phase")?.eq("exile")?
+        || !get(&returning, "phase")?.eq("return")?
+        || !get(&exile, "cards")?.eq("$targets")?
+        || !get(&exile, "spec")?.eq(expected_spec)?
+        || !get(&returning, "spec")?.eq(expected_spec)?
+        || !exact_int(&get(&get(&exile, "spec")?, "schema_version")?, 1)?
+        || !exact_int(&get(&get(&returning, "spec")?, "schema_version")?, 1)?
+        || !get(&get(&exile, "spec")?, "tapped")?.is(&PyBool::new(exile.py(), true))
+        || !get(&get(&returning, "spec")?, "tapped")?.is(&PyBool::new(returning.py(), true))
+    {
+        return Ok(false);
+    }
+    let Some(binding) = text(&get(&exile, "binding_id")?)? else {
+        return Ok(false);
+    };
+    Ok(binding.starts_with("blink:") && get(&returning, "binding_id")?.eq(binding)?)
+}
+
+#[pyfunction]
+fn native_repeatable_blink_binding(py: Python<'_>, alias: &str, binding: &str) -> PyResult<String> {
+    let contents = format!("{alias}:{binding}");
+    let digest: String = py
+        .import("hashlib")?
+        .call_method1("sha256", (PyBytes::new(py, contents.as_bytes()),))?
+        .call_method0("hexdigest")?
+        .extract()?;
+    Ok(format!("blink:{}", &digest[..24]))
+}
+
+#[pyfunction]
+fn native_repeatable_blink_current_targets(
+    host: &Value<'_>,
+    snapshots: &Value<'_>,
+    targets: Vec<Option<String>>,
+    matches_identity: &Value<'_>,
+) -> PyResult<Vec<String>> {
+    let mut current = Vec::new();
+    for reference in targets.into_iter().flatten() {
+        let snapshot = get(snapshots, &reference)?;
+        if !map(&snapshot)?
+            || get(&snapshot, "object_id")?.is_none()
+            || get(&snapshot, "zone_change_counter")?.is_none()
+        {
+            return Err(PyValueError::new_err(
+                "Repeatable blink lost its announced target identity",
+            ));
+        }
+        if matches_identity
+            .call1((host, &reference, snapshot))?
+            .extract::<bool>()?
+        {
+            current.push(reference);
+        }
+    }
+    Ok(current)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_discard_copy_choice, module)?)?;
     module.add_function(wrap_pyfunction!(native_discard_copy_answer, module)?)?;
@@ -532,5 +608,14 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_loot_discard_stage, module)?)?;
     module.add_function(wrap_pyfunction!(native_loot_discard_answer, module)?)?;
     module.add_function(wrap_pyfunction!(native_counted_reveal_state, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_repeatable_blink_pair_is_closed,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_repeatable_blink_binding, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_repeatable_blink_current_targets,
+        module
+    )?)?;
     Ok(())
 }

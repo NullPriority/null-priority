@@ -10,6 +10,7 @@ from ..qualified_attack_model import QUALIFIED_ATTACK_VARIANT
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, PublicQueryAmountSpec, attack_shared_type_amount_spec
 from ..rules.attack_batches import OTHER_ATTACK_DRAW_DEPENDENCIES, OTHER_ATTACK_DRAW_VARIANT
 from ..rules.attacking_token_results import ATTACKER_CONTROLLER_TOKEN_VERSION
+from ..rules.blocking_requirements import ATTACK_BLOCK_REQUIREMENT_CONDITION, attack_block_requirement_result
 from ..rules.creature_subtype_set_results import CREATURE_SUBTYPE_SET_RESULT_MECHANIC, CreatureSubtypeSetResult
 from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT
 from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_MECHANIC, OPPONENT_ATTACKING_TOKEN_MECHANIC
@@ -46,6 +47,18 @@ def _attacking_opponent_token_effects():
     from ..rules.attack_batches import attacking_opponent_token_effects
 
     return attacking_opponent_token_effects()
+
+
+def _attacking_opponent_zombie_effects():
+    from ..rules.attack_batches import attacking_opponent_token_effects
+
+    return attacking_opponent_token_effects(2)
+
+
+def _attacking_opponent_draw_effects():
+    from ..rules.attack_batches import attacking_opponent_draw_effects
+
+    return attacking_opponent_draw_effects()
 
 
 def _fixed_attacking_token_template(body):
@@ -110,26 +123,77 @@ def other_attack_draw_result(binding):
 
 
 def attached_player_attack_token_body_is_closed(body):
-    return _native.native_attached_gold_body(body, globals())
+    return _native.native_attached_gold_body(body, globals()) or _native.native_attached_zombie_body(body)
+
+
+def attached_player_attack_draw_body_is_closed(body):
+    return _native.native_attached_player_attack_draw_body(body)
 
 
 def direct_player_attack_token_result(binding, body):
     return _native.native_direct_player_attack_token(binding, body, globals())
 
 
+def _equipped_first_combat_result(body):
+    from ..extra_combat_model import (
+        EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE, EQUIPPED_FIRST_COMBAT_TEMPLATE, ExtraCombatUntap,
+    )
+
+    if _native.native_equipped_combat_phase_text(body):
+        return EQUIPPED_FIRST_COMBAT_TEMPLATE, ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER
+    if _native.native_equipped_first_combat_all_attackers_text(body):
+        return EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE, ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS
+    return None
+
+
 def qualified_attack_characteristic_result(binding, body, *, effect_template, card_name):
-    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_TEMPLATE, EXTRA_COMBAT_MECHANIC, ExtraCombatUntap, extra_combat_effect
+    from ..extra_combat_model import (
+        EXTRA_COMBAT_MECHANIC, MODIFIED_ATTACK_EXTRA_COMBAT_TEMPLATE, ExtraCombatUntap,
+        extra_combat_effect, modified_attack_extra_combat_condition,
+    )
     from .occurrence_object_results import occurrence_power_damage_result
     from .saga_lore_reward import source_attack_lore_reward_result
 
+    if ((binding.event.value, binding.active_zone, binding.variant) ==
+            ("creature.attacks", "battlefield", QUALIFIED_ATTACK_BATCH_VARIANT)
+            and binding.event_condition == modified_attack_extra_combat_condition() and body == binding.body
+            and _native.native_modified_attack_extra_combat_text(body)):
+        return (MODIFIED_ATTACK_EXTRA_COMBAT_TEMPLATE,
+                (extra_combat_effect(ExtraCombatUntap.CONTROLLED_MODIFIED_CREATURES),),
+                None, (EXTRA_COMBAT_MECHANIC,)), True
     if lore_reward := source_attack_lore_reward_result(binding, body, card_name):
         return lore_reward, False
+    from ..qualified_attack_model import QUALIFIED_ATTACK_VARIANT
+    from ..rules import declared_attacks_damage
+
+    if ((binding.event.value, binding.active_zone, binding.variant) == ("creature.attacks", "battlefield", QUALIFIED_ATTACK_VARIANT)
+            and binding.event_condition == declared_attacks_damage.condition() and body == binding.body
+            and " ".join(body.casefold().split()) ==
+            "this enchantment deals 1 damage to the player or planeswalker that creature is attacking."):
+        return (declared_attacks_damage.TEMPLATE, (declared_attacks_damage.instruction(),), None,
+                ("cr-120-damage",)), True
+    from ..attack_batch_model import attack_batch_conditions
+    from ..rules.declared_attack_stats import TEMPLATE as DECLARED_STATS_TEMPLATE, condition_for, instruction
+
+    if (binding.variant == QUALIFIED_ATTACK_BATCH_VARIANT and binding.event.value == "creature.attacks"
+            and binding.active_zone == "battlefield" and body == binding.body):
+        specs = attack_batch_conditions(binding.event_condition)
+        result = re.fullmatch(r"Those creatures get \+([1-9][0-9]*)/\+([1-9][0-9]*) until end of turn\.", body, re.I)
+        if len(specs) == 1 and result is not None and binding.event_condition == condition_for(specs[0].minimum):
+            bonus = instruction(specs[0].minimum, *map(int, result.groups()))
+            return (DECLARED_STATS_TEMPLATE, (bonus,), None, ("cr-611-continuous-effects",)), True
     if ((binding.event.value, binding.active_zone, binding.variant) == ("creature.attacks", "battlefield", "equipped_creature_attacks")
             and binding.event_condition == {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
-            and body == binding.body and _native.native_equipped_combat_phase_text(body)):
-        return ((EQUIPPED_FIRST_COMBAT_TEMPLATE, (extra_combat_effect(ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER),),
-                 None, (EXTRA_COMBAT_MECHANIC,)), True)
+            and body == binding.body and (result := _equipped_first_combat_result(body))):
+        template, scope = result
+        return (template, (extra_combat_effect(scope),), None, (EXTRA_COMBAT_MECHANIC,)), True
     if binding.variant == "equipped_creature_attacks":
+        from ..rules.event_damage_sources import LEGENDARY_ATTACK_TOKEN_TEMPLATE, legendary_attack_token_effect
+        from ..rules.attacking_token_results import ATTACKING_TOKEN_MECHANIC
+
+        if body == binding.body and _native.native_equipped_legendary_spirit_results_text(" ".join(body.split())):
+            return (LEGENDARY_ATTACK_TOKEN_TEMPLATE, (legendary_attack_token_effect(),), None,
+                    (ATTACKING_TOKEN_MECHANIC, "cr-111-tokens", "flying")), True
         if damage := occurrence_power_damage_result(binding, body):
             return damage
     return _native.native_qualified_attack_characteristic(binding, body, effect_template, card_name, globals())
@@ -139,7 +203,7 @@ def equipped_first_combat_intervening_binding(match, *, card_name, compile_bindi
     if match["prefix"].casefold() not in {"when equipped creature attacks", "whenever equipped creature attacks"}:
         return None
     body = f"If {match['condition']}, {match['body']}"
-    if not _native.native_equipped_combat_phase_text(body):
+    if _equipped_first_combat_result(body) is None:
         return None
     binding = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
     if binding is None or binding.variant != "equipped_creature_attacks":
@@ -148,9 +212,11 @@ def equipped_first_combat_intervening_binding(match, *, card_name, compile_bindi
 
 
 def refine_equipped_first_combat_binding(binding, template):
-    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_TEMPLATE, equipped_first_combat_condition
+    from ..extra_combat_model import (
+        EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE, EQUIPPED_FIRST_COMBAT_TEMPLATE, equipped_first_combat_condition,
+    )
 
-    if template == EQUIPPED_FIRST_COMBAT_TEMPLATE:
+    if template in {EQUIPPED_FIRST_COMBAT_TEMPLATE, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE}:
         return replace(binding, public_condition=equipped_first_combat_condition())
     return binding
 

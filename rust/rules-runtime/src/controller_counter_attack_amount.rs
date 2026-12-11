@@ -887,6 +887,25 @@ fn native_attached_gold_body<'py>(
 }
 
 #[pyfunction]
+fn native_attached_zombie_body(body: &str) -> bool {
+    body.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "create a 2/2 black Zombie creature token. ",
+            "Each opponent attacking that player does the same."
+        ))
+}
+
+#[pyfunction]
+fn native_attached_player_attack_draw_body(body: &str) -> bool {
+    body.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("you draw a card. each opponent attacking that player does the same.")
+}
+
+#[pyfunction]
 fn native_direct_player_attack_token<'py>(
     binding: &Object<'py>,
     body: &Object<'py>,
@@ -907,6 +926,30 @@ fn native_direct_player_attack_token<'py>(
         )?));
     }
     let event = binding.getattr("event")?.getattr("value")?;
+    if event.eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
+        && variant.eq(host.get("ATTACHED_PLAYER_ATTACK_VARIANT")?)?
+        && native_attached_zombie_body(&body.extract::<String>()?)
+    {
+        return Ok(Some(compiler_output(
+            py,
+            "attached-player-attack-token-v1",
+            tuple(&host_schema(&host, "_attacking_opponent_zombie_effects")?)?,
+            py.None().into_bound(py),
+            symbolic_caps(py, &["cr-111-tokens"])?,
+        )?));
+    }
+    if event.eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
+        && variant.eq(host.get("ATTACHED_PLAYER_ATTACK_VARIANT")?)?
+        && native_attached_player_attack_draw_body(&body.extract::<String>()?)
+    {
+        return Ok(Some(compiler_output(
+            py,
+            "attached-player-attack-draw-v1",
+            tuple(&host_schema(&host, "_attacking_opponent_draw_effects")?)?,
+            py.None().into_bound(py),
+            symbolic_caps(py, &["cr-121-drawing-a-card"])?,
+        )?));
+    }
     if !event.eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
         || !variant.eq("controller_attacks_player")?
     {
@@ -1129,6 +1172,16 @@ fn native_qualified_attack_characteristic<'py>(
         return Ok(Some(result_tuple(value, true)?));
     }
     if variant.eq("public_attack_a_creature_you_control")?
+        && folded(&normalized(body)?)? == "up to one target creature blocks it this combat if able."
+        && binding.getattr("active_zone")?.eq("battlefield")?
+        && binding
+            .getattr("event_condition")?
+            .eq(host.get("ATTACK_BLOCK_REQUIREMENT_CONDITION")?)?
+    {
+        let compiled = host_schema(&host, "attack_block_requirement_result")?;
+        return Ok(Some(result_tuple(compiled, true)?));
+    }
+    if variant.eq("public_attack_a_creature_you_control")?
         && folded(&normalized(body)?)?
             == "it gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it."
     {
@@ -1259,7 +1312,19 @@ fn native_vehicle_attack_first_strike<'py>(
     )?))
 }
 
+#[pyfunction]
+fn native_create_goblin_attack_this_combat(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "At the beginning of combat on your turn, create a 1/1 red Goblin creature token. ",
+        "That token attacks this combat if able."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_create_goblin_attack_this_combat,
+        module
+    )?)?;
     module.add("CONTROLLER_PUBLIC_COUNTER_COUNT_KIND", COUNTER_KIND)?;
     module.add(
         "CONTROLLER_PUBLIC_COUNTER_COUNT_CAPABILITY",
@@ -1300,6 +1365,11 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_other_attack_draw_binding, module)?)?;
     module.add_function(wrap_pyfunction!(native_other_attack_draw_result, module)?)?;
     module.add_function(wrap_pyfunction!(native_attached_gold_body, module)?)?;
+    module.add_function(wrap_pyfunction!(native_attached_zombie_body, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_attached_player_attack_draw_body,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_direct_player_attack_token, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_qualified_attack_characteristic,

@@ -938,6 +938,17 @@ _SET_NONCREATURE_SUBTYPES = {
 }
 
 
+def _controlled_artifact_creature_or_vehicle_counter_set():
+    zones = ("battlefield",)
+    return AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(zones=zones, any_of=(
+            ObjectQuerySpec(zones=zones, types_all=("artifact", "creature")),
+            ObjectQuerySpec(zones=zones, types_all=("artifact",), subtypes_all=("vehicle",)),
+        )),
+        controller_relation=PermanentControllerRelation.ACTOR,
+    )
+
+
 def fixed_counter_set_spec_is_closed(
     spec: AffectedPermanentSetSpec,
 ) -> bool:
@@ -946,6 +957,8 @@ def fixed_counter_set_spec_is_closed(
     if not isinstance(spec, AffectedPermanentSetSpec):
         return False
     query = spec.query
+    if query.any_of and query == _controlled_artifact_creature_or_vehicle_counter_set().query:
+        return spec == _controlled_artifact_creature_or_vehicle_counter_set()
     type_shape = tuple(query.types_all)
     if type_shape not in _FIXED_COUNTER_SET_TYPE_SHAPES:
         return False
@@ -1139,6 +1152,11 @@ def _fixed_counter_set_query(
     if not phrase.startswith("each "):
         return None
     phrase = phrase[5:]
+    if "vehicle" in phrase:
+        from _quorune_rules_native import native_artifact_creature_or_vehicle_counter_receiver
+
+        if native_artifact_creature_or_vehicle_counter_receiver(phrase):
+            return _controlled_artifact_creature_or_vehicle_counter_set(), None
     if subtype_choice := _controlled_creature_subtype_choice(phrase):
         return subtype_choice, None
     combat=re.fullmatch(r'(?P<state>attacking|blocking) (?P<body>creature(?: .+)?)',phrase)
@@ -1270,6 +1288,10 @@ def _fixed_counter_set_query(
                 return None
             kwargs.update(subtype_predicates)
 
+    return _build_fixed_counter_query(exclude_source, keyword, kwargs, relation, target_controller, target_relation)
+
+
+def _build_fixed_counter_query(exclude_source, keyword, kwargs, relation, target_controller, target_relation):
     if keyword is not None:
         if keyword not in FIXED_COUNTER_SET_KEYWORDS or kwargs.get("types_all") != (
             "creature",

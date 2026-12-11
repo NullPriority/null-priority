@@ -109,6 +109,16 @@ _POSTCOMBAT_LIFE_LOSS_MANA = re.compile(
 
 
 def scheduled_player_binding_spec(text, *, card_name=None):
+    from ..native_rules import native
+    from ..rules import end_step_draw_then_damage
+
+    if native.is_end_step_draw_then_opponent_hand_damage_text(" ".join(text.split())):
+        result = end_step_draw_then_damage
+        return FixedPublicEventBindingSpec(
+            event="step.begin", variant=result.TEMPLATE, body=text.split(",", 1)[1].strip(),
+            template_id=result.TEMPLATE, mechanic="cr-603-handling-triggered-abilities",
+            condition=result.condition(), capabilities=result.DEPENDENCIES,
+        )
     if retention := _END_STEP_KEEP_UP_TO_TWO.fullmatch(text):
         from ..rules.keep_three_sacrifice import (
             KEEP_UP_TO_TWO_CAPABILITY, KEEP_UP_TO_TWO_TEMPLATE, KEEP_UP_TO_TWO_VARIANT,
@@ -205,6 +215,39 @@ def _scheduled_creature_return_result(binding, body):
 
 
 def scheduled_player_result(binding, body, *, effect_template, card_name):
+    from ..rules import end_step_draw_then_damage
+
+    result = end_step_draw_then_damage
+    if binding.variant == result.TEMPLATE and body == binding.body:
+        return (result.TEMPLATE, result.effects(), None, (SCHEDULED_PLAYER_MECHANIC,)), False
+    if binding.variant in {"your first main phase", "your precombat main phase"} and body == binding.body:
+        from _quorune_rules_native import EventPlayerTargets
+
+        if EventPlayerTargets.first_main_charge_mana_text(body):
+            from ..rules.first_main_charge_removal_mana import MECHANICS, TEMPLATE, first_main_charge_mana_effect
+
+            return (TEMPLATE, (first_main_charge_mana_effect(),), None, MECHANICS), True
+    if binding.variant in {"each end step", "the end step"} and body == binding.body:
+        from _quorune_rules_native import EventPlayerTargets
+
+        if EventPlayerTargets.enchanted_player_graveyard_mill(body):
+            from ..rules.enchanted_player_graveyard_mill import TEMPLATE, enchantment_end_step_mill_effect
+
+            return (TEMPLATE, (enchantment_end_step_mill_effect(),), None, ("mill",)), True
+    if binding.variant == "each_opponent_upkeep" and body == binding.body:
+        from _quorune_rules_native import EventPlayerTargets
+
+        if EventPlayerTargets.upkeep_dungeon_untap_text(body):
+            from ..rules.upkeep_dungeon_creature_untap import MECHANIC, TEMPLATE, upkeep_dungeon_untap_effect
+
+            return (TEMPLATE, (upkeep_dungeon_untap_effect(),), None, (SCHEDULED_PLAYER_MECHANIC, MECHANIC)), True
+        if EventPlayerTargets.opponent_upkeep_life_loss_counter(body):
+            from ..rules.upkeep_player_loss_counter import (
+                TEMPLATE, upkeep_player_loss_effects, upkeep_player_loss_targets,
+            )
+
+            return (TEMPLATE, upkeep_player_loss_effects(), upkeep_player_loss_targets(),
+                    (SCHEDULED_PLAYER_MECHANIC, "cr-119-life", "cr-122-counters", "cr-115-targets")), True
     from ..rules.keep_three_sacrifice import (
         KEEP_UP_TO_TWO_TEMPLATE, KEEP_UP_TO_TWO_VARIANT, keep_up_to_two_sacrifice_effect,
     )
@@ -316,6 +359,10 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
     clauses = _clauses(body) if len(effects) == 2 else (body,)
     if clauses is None or len(clauses) != len(effects):return None
     results=[]
+    return _compile_scheduled_player_clauses(effects, clauses, mechanics, result, results)
+
+
+def _compile_scheduled_player_clauses(effects, clauses, mechanics, result, results):
     result_mechanics=[]
     player = '$context.player'
     for clause, effect in zip(clauses, effects):

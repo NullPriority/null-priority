@@ -839,6 +839,49 @@ class CountedLibrarySearchTests(unittest.TestCase):
         self.assertEqual("library", large.zone)
         self.assert_replay(session)
 
+    def test_conduit_cast_search_enforces_color_type_and_mana_value_before_revealing(self):
+        # 105.2c, 202.3, 601.2i and 701.24b: the independent cast trigger
+        # searches privately, reveals an eligible card, shuffles and puts it on top.
+        original = self.db.lookup("Conduit of Ruin", fuzzy=False)
+        registry = load_default_capability_registry()
+        program = compile_best_available_card_program(
+            self.db, original, semantic_registry=SemanticRegistry(),
+            capability_registry=registry, capability_profile="commander_review",
+        )
+        binding = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+        self.assertTrue(binding["strict_capability_ready"], binding)
+
+        session, spell = self.setup_cast("Conduit of Ruin", 70124600)
+        found = self.card(session, "Myr Battlesphere", "library")
+        invalid = [self.card(session, name, "library") for name in (
+            "Duplicant", "Ghalta, Primal Hunger", "Spine of Ish Sah",
+        )]
+        self.offered_cast(session, spell)
+        decision = self.reach_search(session)
+        self.assertEqual(spell.object_id, session.state.stack[0].card_object_id)
+        schema = decision["legal_actions"][0]["choice_schema"]
+        self.assertEqual(0, schema["minimum"])
+        self.assertIn(found.ref, schema["legal_refs"])
+        for viewer in "BCD":
+            packet = json.dumps(session.packet("pilot:" + viewer, full=True))
+            self.assertNotIn(found.ref, packet)
+        before = authoritative_state_hash(session.state)
+        for card in invalid:
+            self.assertNotIn(card.ref, schema["legal_refs"])
+            rejected = session.act("pilot:A", {"action_id": "choose", "search_cards": [card.ref]})
+            self.assertFalse(rejected.ok, rejected.summary)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
+        result = session.act("pilot:A", {"action_id": "choose", "search_cards": [found.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(found.object_id, session.state.players["A"].zones["library"][-1])
+        self.assertEqual(shuffles + 1, session.state.players["A"].stats["shuffle_count"])
+        for viewer in "BCD":
+            packet = json.dumps(session.packet("pilot:" + viewer, full=True))
+            self.assertIn(found.ref, packet)
+            self.assertTrue(all(card.ref not in packet for card in invalid))
+        self.assert_replay(session)
+
     def test_printed_top_search_excludes_found_card_from_shuffle_and_preserves_identity(self):
         # CR 701.24b and Vampiric Tutor's ruling: shuffle-and-place is one action.
         session, spell = self.setup_cast("Vampiric Tutor", 70124001)

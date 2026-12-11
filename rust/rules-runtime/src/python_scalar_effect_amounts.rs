@@ -747,6 +747,26 @@ fn parse_amount<'py>(
         return Ok(optional(aggregate)
             .map(|producer| ParsedAmount::counted("Draw X cards.".into(), producer, 1)));
     }
+    if rules.is_full(
+        concat!(
+            "This creature deals damage equal to the number of Goblins that entered ",
+            "the battlefield under your control this turn to any target[.]"
+        ),
+        text,
+    )? {
+        let query = call(
+            py,
+            HISTORY_MODEL,
+            "controlled_subtype_entry_query",
+            ("goblin",),
+            None,
+        )?;
+        return Ok(Some(ParsedAmount::counted(
+            "This creature deals X damage to any target.".into(),
+            history_count_spec(py, query)?,
+            1,
+        )));
+    }
     if let Some(counted) = counted_history(rules, text)? {
         return Ok(Some(counted));
     }
@@ -2275,6 +2295,14 @@ pub(crate) struct ScalarEffectAmountCompiler;
 
 #[pymethods]
 impl ScalarEffectAmountCompiler {
+    #[staticmethod]
+    fn paid_creature_toughness_food_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Create a Food token. If the sacrificed creature's toughness was 4 or greater, ",
+            "create two Food tokens instead."
+        ))
+    }
+
     #[staticmethod]
     fn history_terms(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         let terms = PyDict::new(py);

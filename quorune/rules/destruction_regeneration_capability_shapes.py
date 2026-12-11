@@ -22,6 +22,16 @@ def kicked_entry_destruction_runtime_dependencies(program) -> tuple[str, ...]:
 
 
 def targeted_destruction_node_capabilities(*, effects, target_schema, mechanic_ids) -> tuple[str, ...]:
+    from .revolt_destruction import FIELD, revolt_destruction_node_capabilities
+
+    if any(FIELD in effect for effect in effects):
+        return revolt_destruction_node_capabilities(effects, target_schema, mechanic_ids)
+    from .damage_permanent_recipients import damaged_creature_destroy_node_capabilities
+
+    if occurrence := damaged_creature_destroy_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    ):
+        return occurrence
     return _shapes.node(effects, target_schema, mechanic_ids, "target")
 
 

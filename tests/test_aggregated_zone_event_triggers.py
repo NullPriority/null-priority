@@ -157,6 +157,22 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
         self.assertEqual('exact',ir.status,ir.material_residuals)
         self.assertIsNotNone(ir.faces[0].nodes[0].trigger_limit)
 
+    def test_opponents_control_plural_preserves_qualified_death_and_turn_limit(self):
+        text = ('Whenever one or more creatures your opponents control die, you create a Treasure token. '
+                'This ability triggers only once each turn.')
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(query_record(text), capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        singular_relation = text.replace('your opponents control', 'an opponent controls')
+        comparison = compile_oracle_card(query_record(singular_relation), capability_registry=registry,
+                                         capability_profile='commander_review')
+        self.assertEqual(comparison.faces[0].nodes[0].event_condition, node.event_condition)
+        self.assertEqual('creature.dies', node.event)
+        self.assertIn('one_or_more_event_batch', node.runtime_coverage)
+        self.assertEqual('event_incarnation', node.trigger_limit['source_scope'])
+        self.assertEqual((0, len(text)), (node.span.start, node.span.end))
+
     def test_open_plural_references_and_unsupported_limiting_departures_stay_residual(self):
         promoted='Whenever one or more other creatures die, draw a card. This ability triggers only once each turn.'
         ir=compile_oracle_card(query_record(promoted),capability_registry=load_default_capability_registry())
@@ -426,6 +442,40 @@ class AggregatedZoneTriggerRuntimeTests(unittest.TestCase):
         self.assertEqual(1,session.state.cards[source.object_id].counters['+1/+1'])
         self.assertEqual(2,sum(c.zone=='graveyard' and c.ref.startswith('victim-') for c in session.state.cards.values()))
         self.replay(session,load=True)
+
+    def test_original_spiteful_banditry_distinguishes_controller_and_limits_grouped_deaths(self):
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+
+        for opposing_group in ((), ('B', 'C')):
+            with self.subTest(opposing_group=opposing_group):
+                session = self.session(304034 + len(opposing_group))
+                engine = session.engine
+                source = self.add(engine, 'Spiteful Banditry')
+                for seat in ('A', *opposing_group):
+                    self.add(engine, 'Generic Aggregate Victim', seat=seat, ref=f'banditry-victim-{seat}')
+                sweepers = [self.add(engine, 'Generic Aggregate Small Sweeper', zone='hand',
+                                     ref=f'banditry-sweep-{index}') for index in range(2)]
+                alarm = self.add(engine, 'Raise the Alarm', seat='B', zone='hand')
+                self.ready(session, sweepers[0], {'G': 2})
+                session.state.players['B'].mana_pool.update({'C': 1, 'W': 1})
+                program = compile_best_available_card_program(self.db, self.db.lookup(source.printed_name),
+                    semantic_registry=engine.semantics, capability_registry=self.registry,
+                    capability_profile='commander_review')
+                self.assertTrue(bind_card_program_runtime(program, capability_registry=self.registry,
+                    profile='commander_review')['strict_capability_ready'])
+                self.checkpoint(session)
+
+                def treasure_count():
+                    return sum(card.is_token and card.zone == 'battlefield' and card.controller == 'A'
+                               and card.printed_name == 'Treasure Token' for card in session.state.cards.values())
+
+                self.cast(session, sweepers[0])
+                self.assertEqual(bool(opposing_group), treasure_count())
+                self.cast(session, alarm)
+                self.cast(session, sweepers[1])
+                self.assertEqual(1, treasure_count())
+                self.replay(session, load=True)
 
     def test_omitted_aggregation_mutant_is_killed_by_two_token_batch(self):
         import quorune.compiler.fixed_counter_trigger_nodes as nodes

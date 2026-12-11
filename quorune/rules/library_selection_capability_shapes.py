@@ -36,6 +36,8 @@ RESOLVED_TOP_RANDOM_BOTTOM_VERSION = 26
 TOP_RANDOM_BOTTOM_VERSIONS = (FIXED_TOP_RANDOM_BOTTOM_VERSION, RESOLVED_TOP_RANDOM_BOTTOM_VERSION)
 FIXED_UP_TO_TWO_HAND_SELECTION_VERSION = 12
 REVEALED_TOP_HAND_LIFE_VERSION = 13
+REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION = 44
+REVEALED_TOP_CREATURE_OR_GRAVEYARD_CAPABILITY = "library.reveal.top_creature_or_optional_graveyard"
 REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION = 31
 REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY = "library.reveal.top_mana_value_opponent_life"
 REVEALED_TOP_HAND_OPPONENT_LIFE_RESULTS = frozenset({"lose_life_each_opponent", "drain_each_opponent"})
@@ -106,6 +108,17 @@ def private_one_hand_ordered_bottom_shape(effect, *, player="$controller") -> bo
         and effect.get("remainder_destination") == "library_bottom"
         and effect.get("remainder_order") == "chosen"
     )
+
+
+def revealed_top_creature_or_graveyard_effect(*, player="$controller"):
+    return {"op": "fixed_library_selection", "schema_version": REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION,
+            "player": player}
+
+
+def validate_revealed_top_creature_or_graveyard_effect(effect, *, player="$controller"):
+    if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
+            or dict(effect) != revealed_top_creature_or_graveyard_effect(player=player)):
+        raise ValueError("Reveal the exact library top for its mandatory creature or optional noncreature destination")
 
 
 def revealed_top_hand_life_effect(*, player="$controller"):
@@ -431,6 +444,12 @@ def fixed_library_selection_node_capabilities(
     ):
         return ()
     effect = effects[0]
+    if effect.get("schema_version") == REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION:
+        try:
+            validate_revealed_top_creature_or_graveyard_effect(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY, REVEALED_TOP_CREATURE_OR_GRAVEYARD_CAPABILITY)
     from .library_play_partition import (
         PRIVATE_HAND_BOTTOM_EXILE_DEPENDENCIES, uses_private_hand_bottom_exile, validate_private_hand_bottom_exile,
     )
@@ -540,12 +559,14 @@ def fixed_library_selection_node_capabilities(
         PRIVATE_TOP_LAND_VERSIONS, library_battlefield_payload_dependencies,
         RANDOM_REVEALED_CREATURE_ENTRY_VERSION, PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
         REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
+        PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
     )
     if type(effect.get('schema_version')) is int and effect['schema_version'] in (
         3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, *PRIVATE_TOP_LAND_VERSIONS,
         RANDOM_REVEALED_CREATURE_ENTRY_VERSION, LAND_COUNT_CREATURE_ENTRY_VERSION,
         PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
         REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
+        PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
     ):
         try:required=library_battlefield_payload_dependencies(effect)
         except (TypeError,ValueError,KeyError):return ()

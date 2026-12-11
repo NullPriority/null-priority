@@ -364,7 +364,35 @@ def _battlefield_exile_template(text: str) -> PublicZoneMoveSetTemplate | None:
     )
 
 
-def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | None:
+class IslandToughnessReturnTemplate(EffectTemplate[None]):
+    @property
+    def template_id(self):
+        from ..rules.island_toughness_return import TEMPLATE
+
+        return TEMPLATE
+
+    @property
+    def effects(self):
+        from ..rules.island_toughness_return import instruction
+
+        return (instruction(),)
+
+    @property
+    def target_schema(self):
+        return None
+
+    @property
+    def mechanics(self):
+        from ..rules.island_toughness_return import MECHANICS
+
+        return MECHANICS
+
+
+def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | IslandToughnessReturnTemplate | None:
+    from ..native_rules import native
+
+    if native.ZoneTransitionModel.island_toughness_return_text(text):
+        return IslandToughnessReturnTemplate()
     if re.fullmatch(
         r"Return each nonland permanent that['’]s not historic to its owner['’]s hand\."
         r"(?: \(Artifacts, legendaries, and Sagas are historic\.\))?",
@@ -722,6 +750,7 @@ def public_zone_move_effect_template(
 ) -> (
     PublicGraveyardCardExileTemplate
     | PublicZoneMoveSetTemplate
+    | IslandToughnessReturnTemplate
     | FixedMixedZoneExileTemplate
     | OwnGraveyardTypeReturnTemplate
     | FixedPublicTapStateSetTemplate

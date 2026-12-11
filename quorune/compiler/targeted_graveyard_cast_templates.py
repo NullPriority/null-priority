@@ -14,7 +14,7 @@ from ..rules.target_graveyard_flashback import (
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_MECHANIC,
     GRAVEYARD_CAST_OPERATION,
-    any_type_paid_graveyard_cast_effect,
+    any_type_paid_graveyard_cast_effect, owned_entry_instant_cast_effect,
     surveil_graveyard_cast_effects,
 )
 
@@ -70,6 +70,13 @@ def source_entry_paid_graveyard_cast_template(text):
 
 
 def targeted_graveyard_cast_template(text):
+    if text.casefold().lstrip().startswith("you may cast target instant card from your graveyard"):
+        from _quorune_rules_native import native_owned_entry_instant_cast_text
+
+        if native_owned_entry_instant_cast_text(text):
+            return ("entry-owned-instant-graveyard-cast-v1", (owned_entry_instant_cast_effect(),),
+                    targeted_graveyard_cast_instruction_schema("you", owned_instant=True),
+                    (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
     match = _INSTRUCTION.fullmatch(" ".join(text.split()))
     if match is None:
         return None

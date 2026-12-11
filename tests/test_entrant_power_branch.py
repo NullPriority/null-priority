@@ -78,6 +78,62 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         return game
 
+    def test_railway_brawler_counts_current_power_for_the_original_entered_creature_only(self):
+        # 400.7, 603.2, 608.2h: the trigger reads effective current power,
+        # while a departed original incarnation cannot receive new counters.
+        for bounce in (False, True):
+            with self.subTest(bounce=bounce):
+                game = self.session(402_608_335 + bounce)
+                source = self.add(game.engine, "Railway Brawler")
+                entrant = self.add(game.engine, "Grizzly Bears", zone="hand", ref="brawler-entrant")
+                other = self.add(game.engine, "Grizzly Bears", seat="C", ref="brawler-bystander")
+                spell = self.add(game.engine, "Unsummon" if bounce else "Giant Growth",
+                                 seat="B" if bounce else "A", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                self.start(game, source, entrant, mana={"C": 1, "G": 2})
+                self.cast(game, "A", entrant)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertFalse(game.state.stack[-1].targets)
+                self.cast(game, "B" if bounce else "A", spell, [entrant.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[entrant.object_id]
+                self.assertEqual("hand" if bounce else "battlefield", current.zone)
+                self.assertEqual(0 if bounce else 5, current.counters.get("+1/+1", 0))
+                self.assertEqual(0, game.state.cards[other.object_id].counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
+    def test_railway_brawler_kills_dropped_current_power_runtime_mutation(self):
+        def witness(seed):
+            game = self.session(seed)
+            source = self.add(game.engine, "Railway Brawler")
+            entrant = self.add(game.engine, "Grizzly Bears", zone="hand")
+            self.start(game, source, entrant, mana={"C": 1, "G": 1})
+            self.cast(game, "A", entrant)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(2, game.state.cards[entrant.object_id].counters.get("+1/+1", 0))
+
+        witness(402_608_348)
+        # Simulate a binder dropping the current public power after the trigger binds.
+        with patch("_quorune_rules_native.native_entrant_current_power_counter_amount", return_value=0), self.assertRaises(AssertionError):
+            witness(402_608_349)
+
+    def test_railway_brawler_exact_power_result_rejects_a_toughness_substitution(self):
+        from quorune.rules.entrant_power_branch import ENTRANT_CURRENT_POWER_COUNTERS_CAPABILITY
+
+        record = self.db.lookup("Railway Brawler", fuzzy=False)
+        opts = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **opts)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        result, = (node for node in ir.faces[0].nodes if ENTRANT_CURRENT_POWER_COUNTERS_CAPABILITY in node.capability_dependencies)
+        self.assertIsNone(result.target_schema)
+        changed = replace(record, oracle_text=record.oracle_text.replace("its power", "its toughness"))
+        self.assertNotEqual("exact", compile_oracle_card(changed, **opts).status)
+        with patch("_quorune_rules_native.native_entrant_current_power_counters_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **opts).status)
+
     def test_actual_selvala_other_controller_tie_and_live_power_change(self):
         for index, (boost, larger_opponent) in enumerate(((False, False), (True, False), (True, True))):
             with self.subTest(boost=boost, larger_opponent=larger_opponent):

@@ -14,12 +14,14 @@ from ..rules.spell_self_exile import (
 
 def collect_additional_zone_runtime_requirements(program, required, blockers):
     from ..rules.casting.spell_context import cast_locked_program_dependencies
+    from ..rules.snow_mana_search_life import runtime_dependencies as snow_search_life_dependencies
     from ..rules.one_revealed_card_placement import scry_revealed_land_or_draw_runtime_dependencies
     from ..rules.qualified_destruction import same_name_anchored_destruction_runtime_dependencies
     from ..rules.ring_capability_shapes import ring_color_search_runtime_dependencies
 
     try:
         required.update(cast_locked_program_dependencies(program))
+        required.update(snow_search_life_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_cast_locked_amount:invalid:{exc}")
     try:
@@ -245,8 +247,10 @@ def _source_bound_zone_move_resolvers():
     from ..rules.discarded_card_exile import discarded_card_exile_runtime_dependencies
     from ..rules.controller_public_counter_amount import controller_public_counter_count_program_dependencies
     from ..rules.hand_or_top_reveal import reveal_program_dependencies
+    from ..rules.return_controlled_draw import return_controlled_draw_program_dependencies
 
     return (
+        (return_controlled_draw_program_dependencies, "return_controlled_draw"),
         (controller_public_counter_count_program_dependencies, "controller_public_counter_count"),
         (discarded_card_exile_runtime_dependencies, "discarded_card_exile"),
         (reveal_program_dependencies, "hand_or_library_top_creature_reveal"),
@@ -316,6 +320,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.public_zone_move_capability_shapes import (
         artifact_haste_return_program_dependencies, chosen_color_permanent_return_runtime_dependencies,
         chosen_type_tap_state_runtime_dependencies,
+        selected_graveyards_draw_runtime_dependencies,
         targeted_same_turn_graveyard_return_runtime_dependencies,
         triggered_source_exile_runtime_dependencies,
     )
@@ -325,6 +330,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
     )
 
     from ..rules.enchanted_departure_events import enchanted_departure_return_runtime_dependencies
+    from ..rules.targeted_exile_token_results import non_salamander_exile_token_runtime_dependencies
     from ..rules.attached_death_reattachment import attached_death_runtime_dependencies
 
 
@@ -353,6 +359,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
         (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
         (chosen_type_tap_state_runtime_dependencies, 'chosen_type_tap_state'),
+        (selected_graveyards_draw_runtime_dependencies, 'selected_graveyards_draw'),
         (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
         (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
         (opposing_graveyard_return_runtime_dependencies, 'opposing_graveyard_return'),
@@ -398,6 +405,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (owner_control_runtime_dependencies,'owner_control'),
         (event_battlefield_return_runtime_dependencies, 'attached_event_battlefield_return'),
         (enchanted_departure_return_runtime_dependencies, 'enchanted_departure_return'),
+        (non_salamander_exile_token_runtime_dependencies, 'non_salamander_exile_token'),
         (attached_death_runtime_dependencies, 'attached_death_reattachment'),
     ):
         try:

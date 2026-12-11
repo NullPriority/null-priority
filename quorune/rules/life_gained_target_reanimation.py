@@ -1,13 +1,14 @@
 """One original end-step creature target bounded by committed life gain."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_positive_life_gain_for_mana_value
+from _quorune_rules_native import native_life_gain_for_mana_value, native_positive_life_gain_for_mana_value
 
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
     FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
     FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact,
 )
+from ..controller_creature_keyword_absence import is_controller_end_step_schedule
 from ..replacement.immutable import FrozenMap
 from ..resolution_conditions import ResolutionConditionBinding
 
@@ -15,6 +16,7 @@ CAPABILITY = "zone.reanimate.own_creature_mana_value_at_most_turn_life_gained"
 PREDICATE = "mana_value_at_most_controller_life_gained_this_turn"
 MECHANIC = "life-gained-target-reanimation"
 TEMPLATE = "life-gained-end-step-target-reanimation-v1"
+MANDATORY_TEMPLATE = "life-gained-required-end-step-target-reanimation-v1"
 REANIMATION_CAPABILITY = "zone.reanimate.fixed_target"
 REANIMATION_MECHANIC = "fixed-target-reanimation"
 DEPENDENCIES = (
@@ -24,10 +26,11 @@ DEPENDENCIES = (
 )
 
 
-def life_gained_reanimation_schema():
+def life_gained_reanimation_schema(*, mandatory=False):
     return {
         "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
-        "types_any": ["creature"], "min": 0, "max": 1, "predicate": PREDICATE,
+        "types_any": ["creature"], "predicate": PREDICATE,
+        **({"count": 1} if mandatory else {"min": 0, "max": 1}),
     }
 
 
@@ -54,8 +57,9 @@ def end_step_life_gained_condition():
 
 
 def life_gained_reanimation_node_capabilities(effects, schema, mechanics):
+    mandatory = isinstance(schema, Mapping) and type(schema.get("count")) is int
     if (not {MECHANIC, REANIMATION_MECHANIC, "cr-115-targets"} <= set(mechanics) or len(effects) != 1
-            or FrozenMap(schema) != FrozenMap(life_gained_reanimation_schema())
+            or FrozenMap(schema) != FrozenMap(life_gained_reanimation_schema(mandatory=mandatory))
             or FrozenMap(effects[0]) != FrozenMap(life_gained_reanimation_effect())
             or effects[0]["tapped"] is not False):
         return ()
@@ -71,15 +75,20 @@ def life_gained_reanimation_runtime_dependencies(program):
     if schema.get("predicate") != PREDICATE and CAPABILITY not in program.capability_dependencies:
         return ()
     required = life_gained_reanimation_node_capabilities(program.effects, schema, program.coverage)
+    mandatory = type(schema.get("count")) is int
+    intervening = FIXED_PUBLIC_STATE_INTERVENING_COVERAGE in program.coverage
+    if mandatory:
+        schedule_ok = (not intervening and program.trigger_limit is None
+                       and is_controller_end_step_schedule(program.event_condition))
+    else:
+        schedule_ok = intervening and FrozenMap(program.event_condition or {}) == FrozenMap(end_step_life_gained_condition())
     if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(end_step_life_gained_condition())
-            or FIXED_PUBLIC_STATE_INTERVENING_COVERAGE not in program.coverage
-            or program.cost_schema is not None or program.handlers):
-        raise ValueError("Life-gain reanimation requires its original gated controller end step")
+            or not schedule_ok or program.cost_schema is not None or program.handlers):
+        raise ValueError("Life-gain reanimation requires its original controller end step and matching target requirement")
     return required
 
 
-def life_gained_reanimation_target_matches(host, row, *, actor):
+def life_gained_reanimation_target_matches(host, row, *, actor, mandatory=False):
     from ..card_programs.runtime import fixed_public_state_condition_matches
 
     card = row.get("card")
@@ -88,9 +97,12 @@ def life_gained_reanimation_target_matches(host, row, *, actor):
             or card is None or card.owner != actor or not card.is_card_object
             or type(value) not in {int, float}):
         return False
-    amount = native_positive_life_gain_for_mana_value(value)
+    amount = native_life_gain_for_mana_value(value) if mandatory else native_positive_life_gain_for_mana_value(value)
     if amount is None:
         return False
+    if amount == 0:
+        # Life gained cannot be negative. The target is legal even without a positive history threshold.
+        return mandatory
     try:
         return fixed_public_state_condition_matches(
             host.state, ResolutionConditionBinding(controller=actor), _life_gained_threshold(amount),

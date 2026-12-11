@@ -4,6 +4,47 @@
   "source": "Pinned original candidate Oracle identities from the independent destination/selector inventory.",
   "cards": [
     {
+      "oracle_id": "8d11aa49-d4cd-48b1-aa0f-8548fa733416",
+      "name": "Kinnan, Bonder Prodigy",
+      "mana_cost": "{G}{U}",
+      "cmc": 2.0,
+      "type_line": "Legendary Creature — Human Druid",
+      "oracle_text": "Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced.\n{5}{G}{U}: Look at the top five cards of your library. You may put a non-Human creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order.",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": ["G", "U"],
+      "color_identity": ["G", "U"],
+      "keywords": [],
+      "produced_mana": ["B", "G", "R", "U", "W"],
+      "layout": "normal",
+      "released_at": "2020-04-24",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "oracle_id": "b368121b-9984-4a01-8d35-d1e4a8a87539",
       "name": "Planar Genesis",
       "mana_cost": "{G}{U}",
@@ -945,6 +986,30 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "8d11aa49-d4cd-48b1-aa0f-8548fa733416",
+      "published_at": "2020-04-17",
+      "source": "wotc",
+      "comment": "You’re “tapping a permanent for mana” only if you’re activating a mana ability of that permanent that includes the {T} symbol in its cost. A mana ability produces mana as part of its effect."
+    },
+    {
+      "oracle_id": "8d11aa49-d4cd-48b1-aa0f-8548fa733416",
+      "published_at": "2020-04-17",
+      "source": "wotc",
+      "comment": "The types of mana are white, blue, black, red, green, and colorless."
+    },
+    {
+      "oracle_id": "8d11aa49-d4cd-48b1-aa0f-8548fa733416",
+      "published_at": "2020-04-17",
+      "source": "wotc",
+      "comment": "Kinnan doesn’t care about any restrictions or riders the nonland permanent put on the mana it produced. The additional mana Kinnan produces won’t have any restrictions or riders."
+    },
+    {
+      "oracle_id": "8d11aa49-d4cd-48b1-aa0f-8548fa733416",
+      "published_at": "2020-04-17",
+      "source": "wotc",
+      "comment": "The additional mana is produced by Kinnan, not by the nonland permanent that you tapped for mana."
+    },
     {
       "oracle_id": "07c82cde-f00d-4454-9df4-9286e344c9bb",
       "published_at": "2020-06-23",

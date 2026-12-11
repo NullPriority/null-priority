@@ -483,8 +483,18 @@ fn terminal_spell_program_closed<'py>(
     body_is_closed.call1((body,))
 }
 
+#[pyfunction]
+fn is_double_target_player_life_total(text: &str) -> bool {
+    text.eq_ignore_ascii_case("Double target player's life total.")
+        || text.eq_ignore_ascii_case("Double target player’s life total.")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<TerminalSpellCompiler>()?;
+    module.add_function(wrap_pyfunction!(
+        is_double_target_player_life_total,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(terminal_exile_body, module)?)?;
     module.add_function(wrap_pyfunction!(terminal_shuffle_body, module)?)?;
     module.add_function(wrap_pyfunction!(terminal_bottom_body, module)?)?;

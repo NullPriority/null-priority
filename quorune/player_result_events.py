@@ -374,6 +374,9 @@ def dispatch_life_gain_event(
         host._dispatch_semantic_event(FIRST_LIFE_GAIN_EVENT,
             FrozenMap({'player': event.player, 'active_player': host.state.active_player}),
             trigger_batch=pending)
+    from .rules.same_turn_life_gain_loss import collect_life_gain_loss
+
+    collect_life_gain_loss(host, event, pending)
     if owns_batch:
         enqueue_trigger_batch(host, pending)
 

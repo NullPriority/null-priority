@@ -210,7 +210,27 @@ fn native_same_turn_entry_draw_matches(context: &Object<'_>, controller: &str) -
     Ok(types.contains("creature")? || types.contains("enchantment")?)
 }
 
+#[pyfunction]
+fn native_same_turn_life_gain_loss_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(
+        "Whenever you gain life this turn, each opponent loses that much life.",
+    )
+}
+
+#[pyfunction]
+fn native_life_gain_loss_matches(context: &Object<'_>, controller: &str) -> PyResult<bool> {
+    let amount = value_field(context, "amount")?;
+    Ok(value_field(context, "player")?.eq(controller)?
+        && amount.is_exact_instance_of::<PyInt>()
+        && amount.gt(0)?)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_same_turn_life_gain_loss_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_life_gain_loss_matches, module)?)?;
     module.add_function(wrap_pyfunction!(native_same_turn_draw_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_same_turn_draw_effect, module)?)?;
     module.add_function(wrap_pyfunction!(native_same_turn_draw_mode, module)?)?;

@@ -8,6 +8,7 @@ from ..query_effect_amount_model import (
     public_query_amount_runtime_dependencies,
 )
 from ..characteristic_fragments import CharacteristicQuantityScope,CharacteristicQuantitySpec
+from .blocking_requirements import attack_block_requirement_node_capabilities
 from .node_capability_shapes import fixed_source_characteristics_node_capabilities
 from .fixed_stat_multipliers import fixed_stat_multiplier_node_capabilities, is_fixed_stat_multiplier
 
@@ -28,6 +29,12 @@ def is_exact_attack_shared_type_power(effect, field):
 
 
 def attack_event_characteristic_capabilities(*,effects,target_schema,mechanic_ids):
+    from .declared_attack_stats import node_capabilities as declared_attack_stats_capabilities
+
+    if declared := declared_attack_stats_capabilities(effects, target_schema):
+        return declared
+    if requirement := attack_block_requirement_node_capabilities(effects, target_schema):
+        return requirement
     if len(effects) == 2:
         return attached_block_growth_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,

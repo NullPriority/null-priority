@@ -77,6 +77,82 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
 
+    def test_pemmins_aura_resolves_each_stat_choice_against_the_current_or_last_attachment(self):
+        # 602.2b, 608.2d/h and 611.2a: pay before choice, use the single
+        # attached recipient at resolution, and apply only one temporary result.
+        for index, (option, stats, remove_aura) in enumerate((
+            ("+1/-1", (3, 5), False), ("-1/+1", (1, 7), True),
+        )):
+            with self.subTest(option=option):
+                game = self.session(737150 + index)
+                aura = self.add(game.engine, "Pemmin's Aura", zone="hand")
+                creature = self.add(game.engine, "Generic Bound Body", ref="pemmins-enchanted")
+                bystander = self.add(game.engine, "Generic Bound Body", seat="C", ref="pemmins-unenchanted")
+                removal = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+                self.prepare(game, mana={"C": 2, "U": 2})
+                game.state.players["B"].mana_pool.update(C=1, W=1)
+                self.checkpoint(game)
+                self.assertTrue(self.binding(game, aura)["strict_capability_ready"])
+                self.cast(game, "A", aura, [creature.ref])
+                self.assertIsNone(self.resolve(game))
+                aura = game.state.cards[aura.object_id]
+                ability, = (candidate for candidate in game.engine._activated_abilities(aura)
+                            if "+1/-1 or -1/+1" in candidate.effect_text)
+                result = game.act("pilot:A", {"action_id": f"activate:{aura.ref}:{ability.ability_id}", "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                if remove_aura:
+                    self.cast(game, "B", removal, [aura.ref])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                expected_zone = "graveyard" if remove_aura else "battlefield"
+                self.assertEqual(expected_zone, game.state.cards[aura.object_id].zone)
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": option}).ok)
+                self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choice": "+2/-2"}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                self.choose(game, option)
+                stats_for = lambda card: tuple(game.engine._numeric_stat(card.object_id, key)
+                                               for key in ("power", "toughness"))
+                self.assertEqual(stats, stats_for(creature))
+                self.assertEqual((2, 6), stats_for(bystander))
+                self.replay(game, load=True)
+
+    def test_pemmins_aura_uses_a_closed_resolution_time_choice_and_rejects_a_third_branch(self):
+        from quorune.compiler.source_keyword_choices import ATTACHED_STAT_CHOICE_CAPABILITY
+
+        original = self.db.lookup("Pemmin's Aura", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(original, **args)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        modifier, = (node for node in ir.faces[0].nodes if ATTACHED_STAT_CHOICE_CAPABILITY in node.capability_dependencies)
+        self.assertEqual(["+1/-1", "-1/+1"], [value["id"] for value in modifier.effects[0]["options"]])
+        self.assertIsNone(modifier.target_schema)
+        mutation = replace(original, oracle_text=original.oracle_text.replace("or -1/+1", "or -1/+1 or +2/-2"))
+        self.assertNotEqual("exact", compile_oracle_card(mutation, **args).status)
+        with patch("_quorune_rules_native.TemporaryInteractionCompiler.attached_stat_choice", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(original, **args).status)
+
+    def test_pemmins_aura_kills_native_toughness_delta_mutation(self):
+        from quorune.compiler.source_keyword_choices import ATTACHED_STAT_CHOICE_CAPABILITY
+
+        original = self.db.lookup("Pemmin's Aura", fuzzy=False)
+        opts = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+
+        def witness():
+            oracle = compile_oracle_card(original, **opts)
+            self.assertEqual("exact", oracle.status, oracle.material_residuals)
+            node, = (node for node in oracle.faces[0].nodes if ATTACHED_STAT_CHOICE_CAPABILITY in node.capability_dependencies)
+            choice, = node.effects
+            first, second = (choice["then_by_choice"][option["id"]][0] for option in choice["options"])
+            self.assertEqual(((1, -1), (-1, 1)),
+                             ((first["power"], first["toughness"]), (second["power"], second["toughness"])))
+
+        witness()
+        # Alter one compiled delta while retaining two valid choices and the same attachment.
+        with patch("_quorune_rules_native.TemporaryInteractionCompiler.attached_stat_choice",
+                   return_value=((1, -2), (-1, 1))), self.assertRaises(AssertionError):
+            witness()
+
     def test_six_originals_have_nonempty_admitted_choice_programs_and_complete_preflight(self):
         for index, name in enumerate(NAMES):
             session = self.session(737100 + index)

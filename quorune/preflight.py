@@ -597,6 +597,21 @@ def _has_bound_day_night_pair(record, bound_modes):
     })
 
 
+def _has_intrinsic_siege_creature_cast(record):
+    """Check the intrinsic Siege cast handled by the native battle owner."""
+    if record.layout != "transform" or len(record.faces) != 2:
+        return False
+    from .cast_timing import type_line_has_card_type
+
+    front, back = record.faces
+    return (
+        bool(front.get("name") and back.get("name") and front["name"] != back["name"])
+        and re.fullmatch(r"Battle\s+[—–-]\s+Siege", str(front.get("type_line") or ""), re.I) is not None
+        and type_line_has_card_type(str(back.get("type_line") or ""), "creature")
+        and not str(back.get("mana_cost") or "")
+    )
+
+
 def _trusted_generated_source_coverage(
     record, oracle_ir, programs, capability_registry, profile, *, verified_sources,
 ):
@@ -663,6 +678,11 @@ def _trusted_generated_source_coverage(
         if keyword.casefold() == "transform":
             material_matches = [(face.face_id, match) for face in oracle_ir.faces
                                 for match in pattern.finditer(material_text[face.face_id])]
+            if (verify_face_coverage and not material_matches
+                    and all(face_id == oracle_ir.faces[0].face_id for face_id, _ in matches)
+                    and _has_intrinsic_siege_creature_cast(record)):
+                keywords.add("transform")
+                continue
             # A bound Disturb instruction can describe its back-face cast in reminder text.
             matches = material_matches or matches
             if not matches and _has_bound_day_night_pair(record, bound_day_night):

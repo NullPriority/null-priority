@@ -198,6 +198,7 @@ class ResolutionDeclarationRuleEffect:
         if requirement and (
             (self.restriction.schema_version, self.restriction.kind) not in {
                 (1, "all_able_blockers"), (1, "attack_each_combat"), (3, "attack_specific_player"),
+                (1, "must_be_blocked"),
             }
         ):
             raise ContinuousEffectError('Resolved requirements need one locked attack or all-able-blocker subject')
@@ -227,6 +228,10 @@ class ResolutionDeclarationRuleEffect:
                 "Resolution-created declaration rule duration is unsupported"
             )
         validate_turn_expiry(duration, self.expires_on_next_turn_of)
+        if requirement and self.restriction.kind == "must_be_blocked" and (
+            duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN or live_requirement
+        ):
+            raise ContinuousEffectError("This block requirement applies only to its locked subject for the current turn")
         _validate_controlled_declaration_duration(self, duration)
         if type(self.forbid_activations) is not bool or self.forbid_activations and (
             self.restriction != ATTACK_BLOCK_PROHIBITION

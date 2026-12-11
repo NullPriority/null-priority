@@ -158,6 +158,14 @@ def public_event_target_counter_result(binding, body, *, effect_template, card_n
     return (compiled[0], compiled[1], compiled[2], (*compiled[3], PUBLIC_TARGET_COUNTER_MECHANIC)), True
 
 
+def is_discard_batch_source_damage_body(body):
+    if "deals that much damage" not in body.casefold():
+        return False
+    from _quorune_rules_native import native_discard_batch_damage_text
+
+    return native_discard_batch_damage_text(body)
+
+
 def is_discard_batch_source_counter_body(body):
     return " ".join(body.casefold().split()) == "put that many +1/+1 counters on this creature."
 
@@ -166,6 +174,12 @@ def public_event_source_counter_result(binding, body, *, effect_template, card_n
     """Bind one printed fixed source result independently from the event object."""
     from ..discard_effect_origin import DISCARD_BATCH_EVENT
 
+    if binding.event.value == DISCARD_BATCH_EVENT and is_discard_batch_source_damage_body(body):
+        from ..rules.discarded_card_exile import controller_discard_condition, discard_batch_damage_effect
+
+        if binding.event_condition == controller_discard_condition():
+            return ("controller-discard-batch-source-damage-v1", (discard_batch_damage_effect(),),
+                    None, ("cr-120-damage",)), True
     if binding.event.value == DISCARD_BATCH_EVENT and is_discard_batch_source_counter_body(body):
         from ..rules.discarded_card_exile import controller_discard_condition, discard_batch_counter_effect
 

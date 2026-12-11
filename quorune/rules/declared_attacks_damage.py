@@ -1,0 +1,133 @@
+"""Deal fixed source damage to the original attacker's actual recipient."""
+
+from collections.abc import Mapping
+
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..attack_transition_model import AttackRecipient, AttackRecipientKind, AttackTransitionEvent
+from ..qualified_attack_model import ATTACK_FACT_PREFIX, QUALIFIED_ATTACK_CAPABILITY
+from ..replacement.immutable import FrozenMap
+
+
+FIELD = "declared_attacker_recipient_damage"
+RECIPIENT_LKI = "declared_attacker_recipient_last_known"
+TEMPLATE = "controlled-small-attacker-recipient-damage-v1"
+
+
+def condition():
+    return {"all": [
+        {"field": ATTACK_FACT_PREFIX + "version", "op": "eq", "value": 1},
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": ATTACK_FACT_PREFIX + "types", "op": "contains_any", "value": ["creature"]},
+        {"field": ATTACK_FACT_PREFIX + "power", "op": "lte", "value": 2},
+    ]}
+
+
+def instruction():
+    return {"op": "damage", "source": "$source", "target": "$context.defender", "amount": 1, FIELD: 1}
+
+
+def node_capabilities(effects, target_schema, mechanics):
+    if (target_schema is not None or len(effects) != 1 or "cr-120-damage" not in mechanics
+            or effects[0] != instruction() or type(effects[0]["amount"]) is not int or type(effects[0][FIELD]) is not int):
+        return ()
+    from .damage_capability_shapes import fixed_damage_node_capabilities
+
+    ordinary = fixed_damage_node_capabilities(
+        effects=({"op": "damage", "source": "$source", "target": "$controller", "amount": 1},),
+        target_schema=None, mechanic_ids=("cr-120-damage",),
+    )
+    return (*ordinary, QUALIFIED_ATTACK_CAPABILITY, "damage.result.planeswalker_loyalty",
+            "damage.result.multitype_permanent", "trigger.event.normalized_public_action",
+            "trigger.effect.fixed_event", "trigger.placement.apnap") if ordinary else ()
+
+
+def program_dependencies(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    if not contains_nested_key((program.effects, program.handlers, program.target_schema), FIELD):
+        return ()
+    owned = node_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not owned or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage or "one_or_more_event_batch" in program.coverage
+            or FrozenMap(program.event_condition or {}) != FrozenMap(condition())):
+        raise ValueError("Attack-recipient damage requires its original controlled small attacker")
+    return owned
+
+
+def _original_attacker(context):
+    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    ref, controller = context.get("card"), context.get("controller")
+    participant = next((value for value in transition.participants if value.reference == ref), None)
+    assignment = next((value for value in transition.assignments
+                       if participant is not None and value.attacker_object_id == participant.object_id), None)
+    if (transition.transition_id != context.get("event_id") or participant is None or assignment is None
+            or participant.controller != controller or assignment.recipient.reference != context.get("defender")):
+        raise ValueError("Attack-recipient damage lost its sealed attack assignment")
+    return transition, participant
+
+
+def _current_attack_recipient(host, transition, attacker):
+    from _quorune_rules_native import native_live_equipped_attack_scope
+
+    if host.state.phase != "combat" or host.state.turn_sequence != transition.turn_sequence:
+        return None
+    combat = host.state.combat
+    scope = native_live_equipped_attack_scope(combat.attackers.get(attacker.object_id),
+                                               combat.attack_target_context.get(attacker.object_id, {}))
+    if scope is None:
+        return None
+    kind, reference, defender, logical = scope
+    return AttackRecipient(AttackRecipientKind(kind), reference, defender, logical)
+
+
+def departure_updates(host, frames, departing):
+    updates = {}
+    refs = {card.ref for card in departing.values()}
+    for frame in frames:
+        context = frame.get("context", {})
+        if context.get("event") != "creature.attacks" or context.get("card") not in refs:
+            continue
+        program = host.semantics.get(frame["semantic_key"]) if frame.get("semantic_key") else None
+        if program is None or not program_dependencies(program):
+            continue
+        transition, attacker = _original_attacker(context)
+        card = departing.get((attacker.object_id, attacker.logical_object_id))
+        if card is None:
+            continue
+        recipient = _current_attack_recipient(host, transition, card)
+        updates[frame["ref"]] = {"attacker": card.logical_object_id,
+                                  "recipient": recipient.to_dict() if recipient is not None else None}
+    return updates
+
+
+def bind_attack_recipient_damage(host, item, effect):
+    context = item.context
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or context.get("event") != "creature.attacks" or context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not program_dependencies(program) or effect != instruction()):
+        raise ValueError("Attack-recipient damage requires its original trusted resolving trigger")
+    transition, attacker = _original_attacker(context)
+    card = host.state.cards.get(attacker.object_id)
+    if card is not None and card.zone == "battlefield" and not card.phased_out and card.logical_object_id == attacker.logical_object_id:
+        recipient = _current_attack_recipient(host, transition, card)
+    else:
+        receipt = context.get(RECIPIENT_LKI)
+        if (not isinstance(receipt, Mapping) or set(receipt) != {"attacker", "recipient"}
+                or receipt["attacker"] != attacker.logical_object_id):
+            raise ValueError("The departed attacker lacks its last combat recipient")
+        recipient = AttackRecipient.from_dict(receipt["recipient"]) if receipt["recipient"] is not None else None
+    if recipient is None or recipient.kind is AttackRecipientKind.BATTLE:
+        return None
+    if recipient.kind is AttackRecipientKind.PLAYER:
+        if recipient.reference not in host.active_seats:
+            return None
+    else:
+        permanent = host.state.cards.get(recipient.logical_object_id.rpartition("@")[0])
+        if (permanent is None or permanent.zone != "battlefield" or permanent.phased_out
+                or permanent.logical_object_id != recipient.logical_object_id or permanent.ref != recipient.reference
+                or "planeswalker" not in host._effective_type_parts(permanent)[0]):
+            return None
+    return {"op": "damage", "source": "$source", "target": recipient.reference, "amount": 1}

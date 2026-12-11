@@ -142,7 +142,7 @@ def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
     from .targeted_graveyard_cast_templates import graveyard_flashback_set_template, targeted_graveyard_flashback_template
     from .opponents_graveyards_exile_cast import opponents_graveyards_exile_cast_template
     from .owned_graveyard_turn_play import owned_graveyard_turn_play_template
-    from .damage_templates import excess_damage_tapped_treasure_template
+    from .damage_templates import excess_damage_tapped_treasure_template, fixed_excess_permanent_treasure_template
 
     from .reveal_until_library_selection_templates import chosen_name_reveal_template
     from .scheduled_turn_skip_templates import target_player_untap_skip_tap_template
@@ -152,7 +152,8 @@ def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
             or targeted_graveyard_flashback_template(text)
             or graveyard_flashback_set_template(text)
             or opponents_graveyards_exile_cast_template(text)
-            or owned_graveyard_turn_play_template(text))
+            or owned_graveyard_turn_play_template(text)
+            or fixed_excess_permanent_treasure_template(text, source_name=card_name))
     if result is None and cast_x_available:
         return excess_damage_tapped_treasure_template(text, source_name=card_name)
     return result
@@ -403,9 +404,9 @@ def reviewed_effect_template_composition(
 
     if snapshot := counter_snapshot_proliferate_template(text):
         return snapshot
-    from .tempt_draw_token_templates import tempt_draw_token_template
+    from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
 
-    if tempting := tempt_draw_token_template(text):
+    if tempting := tempt_draw_token_template(text) or upkeep_treasure_offer_template(text):
         return tempting
     if chosen_permanent := permanent_resolution_choice_template(text):
         return chosen_permanent
@@ -424,6 +425,10 @@ def reviewed_effect_template_composition(
         or graveyard_exile_type_outcome_template(text))
     if owned_exile is not None:
         return owned_exile
+    from .cast_spell_suspend_templates import draw_then_self_suspend_template
+
+    if self_suspend := draw_then_self_suspend_template(text, source_name=source_name):
+        return self_suspend
     from .current_life_effect_amounts import current_life_effect_amount_template
     current_life=current_life_effect_amount_template(text,source_name=source_name,compile_fixed=compile_atomic)
     if current_life is not None:return current_life
@@ -433,6 +438,10 @@ def reviewed_effect_template_composition(
     from .per_player_query_life import per_player_query_life_template
     per_player_loss=per_player_query_life_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if per_player_loss is not None:return per_player_loss
+    from .hand_library_redraw_templates import metalcraft_redraw_damage_template
+
+    if redraw_damage := metalcraft_redraw_damage_template(text, source_name=source_name):
+        return redraw_damage
     from .per_player_query_damage import per_player_query_damage_template
     per_player_damage=per_player_query_damage_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if per_player_damage is not None:return per_player_damage
@@ -479,6 +488,7 @@ def _has_committed_followup(text):
         or "the controller of each of those artifacts gains life" in text
         or "if that land was nonbasic, untap this creature" in text
         or text.startswith("exile all attacking creatures target player controls.")
+        or text.startswith("exile up to one target non-salamander creature.")
     )
 
 
@@ -506,6 +516,16 @@ def _reviewed_effect_template_composition(
     if atomic[0] is not None:
         return atomic
     folded = text.casefold()
+    if folded.startswith("return target nonland permanent"):
+        from ..native_rules import native
+
+        if native.DestructionCompiler.return_controlled_permanent_draw_text(text):
+            from ..rules.return_controlled_draw import return_controlled_draw_effect, return_controlled_draw_schema
+
+            return (
+                "return-controlled-nonland-draw-v1", (return_controlled_draw_effect(),),
+                return_controlled_draw_schema(), ("return-to-owner-hand", "cr-115-targets", "cr-121-drawing-a-card"),
+            )
     if 'would die this turn, exile it instead.' in folded:
         from .damage_death_exile_templates import damage_death_exile_template
 
@@ -595,6 +615,10 @@ def _reviewed_effect_template_composition(
     )
     if query_amount is not None:
         return query_amount
+    return _compile_declared_and_fixed_effects(allow_declarations, atomic, cast_x_available, compile_atomic, compile_fixed, forbid_public_x, source_name, text)
+
+
+def _compile_declared_and_fixed_effects(allow_declarations, atomic, cast_x_available, compile_atomic, compile_fixed, forbid_public_x, source_name, text):
     def compile_fixed_amount(body):
         return reviewed_effect_template_composition(
             body, source_name=source_name, compile_atomic=compile_atomic,
@@ -618,8 +642,14 @@ def _reviewed_effect_template_composition(
     query_counters = ordered_quantity_sequence_template(text, source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed)
     if query_counters is not None:return query_counters
     from .announced_target_sets import announced_target_clause_compiler
+
+    def compile_shared_amount_clause(body):
+        return compile_amount(body) or compile_fixed_amount(body)
+
     sequence = fixed_effect_clause_sequence_template(
         normalized_blight_sequence(text),
+        source_name=source_name,
+        compile_amount_clause=compile_shared_amount_clause if allow_declarations else None,
         compile_clause=announced_target_clause_compiler(
             compile_atomic, compile_amount=compile_amount if allow_declarations else None,
         ) if cast_x_available else compile_atomic,

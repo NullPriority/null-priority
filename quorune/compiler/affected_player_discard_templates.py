@@ -256,6 +256,32 @@ def standalone_controller_discard_effect_template(text: str):
     return identity, effects, schema, (*mechanics, FIXED_CONTROLLER_DISCARD_MECHANIC)
 
 
+def casting_player_discard_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+
+    if not native.is_casting_player_mandatory_discard_text(" ".join(material_line.split())):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.affected_player_discard_capability_shapes import (
+        CASTING_PLAYER_DISCARD_TEMPLATE, casting_player_discard_dependencies, casting_player_discard_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(casting_player_discard_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Casting-player discard requires the committed spell and ordinary private discard authority",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast", effects=(casting_player_discard_effect(),), lowerable=True, exact=not blocked,
+        residual_ids=blocked, mechanics=("cr-402-hand", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
+        template_id=CASTING_PLAYER_DISCARD_TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+
+
 def damage_player_discard_result(binding, body: str):
     """Bind an untargeted discard to a normalized damaged-player occurrence."""
     if (

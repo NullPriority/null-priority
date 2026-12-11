@@ -840,6 +840,10 @@ class DelayedTrigger:
         if isinstance(self.condition, dict) and NEXT_CREATURE_CAST_ENTRY in self.condition:
             validate_next_creature_cast_entry_trigger(self)
 
+        from .life_gain_watcher_model import validate_optional_watcher
+
+        validate_optional_watcher(self)
+
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         if self.source_logical_object_id is None:

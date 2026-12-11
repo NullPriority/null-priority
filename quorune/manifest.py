@@ -24,6 +24,7 @@ MANIFEST_COUNTERS_FIELD = "manifest_result_counters"
 MANIFEST_COUNTERS_OPERATION = "place_manifest_result_counters"
 MANIFEST_COUNTERS_CAPABILITY = "keyword_action.manifest.result_counters"
 MANIFEST_TOP_TWO_CAPABILITY = "keyword_action.manifest.top_two"
+MANIFEST_HAND_CAPABILITY = "keyword_action.manifest.current_controller_hand"
 MANIFEST_MARKER = 'manifested_card'
 CLOAK_MARKER = 'cloaked_card'
 
@@ -44,6 +45,12 @@ def library_face_down_annotations(*, cloaked: bool) -> dict[str, Any]:
     marker = CLOAK_MARKER if cloaked else MANIFEST_MARKER
     characteristics = cloak_characteristics() if cloaked else manifest_characteristics()
     return {marker: {"schema_version": 1}, MORPH_FACE_DOWN_ANNOTATION: characteristics}
+
+
+def face_down_entry_source_zone(zone: str, *, cloaked: bool) -> bool:
+    from .native_rules import native
+
+    return native.EntryCharacteristicPlans.face_down_entry_source_zone(zone, cloaked)
 
 
 def prepare_manifest_entry_replacement(host, card, *, controller, characteristics, selections, cloaked=False):

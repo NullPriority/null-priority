@@ -545,6 +545,45 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(failed.ok, failed.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
+    def test_iron_spider_applies_one_counter_per_union_member_and_pays_only_with_artifacts(self):
+        # 122.1, 122.5, 602.2b, 702.122: a crewed Vehicle meets both
+        # recipient descriptions, and distributed payment can use noncreature artifacts.
+        game = self.session(734222)
+        source = self.add(game.engine, "Iron Spider, Stark Upgrade")
+        artifact = self.add(game.engine, "Generic Bound Mentor", ref="spider-artifact-creature")
+        crewed = self.add(game.engine, "Smuggler's Copter", ref="spider-crewed-vehicle")
+        uncrewed = self.add(game.engine, "Smuggler's Copter", ref="spider-uncrewed-vehicle")
+        ordinary = self.add(game.engine, "Generic Bound Body", ref="spider-ordinary-creature")
+        ordinary.counters["+1/+1"] = 2
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 2})
+        self.checkpoint(game)
+        crew, = self._hopeful_actions(game, crewed)
+        result = game.act("pilot:A", {"action_id": crew["id"], "cost_cards": [artifact.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("creature", game.engine._type_parts(game.engine._effective_card_data(crewed)["type_line"])[0])
+        self.assertNotIn("creature", game.engine._type_parts(game.engine._effective_card_data(uncrewed)["type_line"])[0])
+        distribute, = self._hopeful_actions(game, source)
+        result = game.act("pilot:A", {"action_id": distribute["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        for card in (source, artifact, crewed, uncrewed):
+            self.assertEqual(1, game.state.cards[card.object_id].counters["+1/+1"])
+        self.assertEqual(2, game.state.cards[ordinary.object_id].counters["+1/+1"])
+        draw, = self._hopeful_actions(game, source)
+        self.assertNotIn(ordinary.ref, draw["choice_schema"]["cost_cards"]["legal_refs"])
+        command = {"action_id": draw["id"], "pay": "auto"}
+        self._rejected(game, "A", {**command, "cost_cards": [ordinary.ref]})
+        result = game.act("pilot:A", {**command, "cost_cards": [artifact.ref, uncrewed.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.cards[artifact.object_id].counters.get("+1/+1", 0))
+        self.assertEqual(0, game.state.cards[uncrewed.object_id].counters.get("+1/+1", 0))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
     def test_hopeful_initiate_can_pay_two_from_one_or_one_each_and_replay(self):
         from quorune.choice_forms import build_action_form
 

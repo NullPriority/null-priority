@@ -56,6 +56,9 @@ if TYPE_CHECKING:
 
 
 ASSURANCE_SCHEMA_VERSION = 1
+from ..rules.retained_die_roll import CLASS_DICE_TARGET_TEMPLATE
+
+
 ASSURANCE_ALGORITHM_VERSION = "fixed-target-corpus-assurance-v17"
 STANDALONE_TEMPLATE_ID = (
     "fixed-target-characteristics-until-end-of-turn-v1"
@@ -75,7 +78,7 @@ COMPOSING_TEMPLATE_IDS = frozenset(
     FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS
     | FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS
     | TRANSFORM_COMPOSING_TEMPLATE_IDS
-    | {"fixed-source-exploit-result-v1", "fixed-expend-trigger-v1", "public-query-characteristic-amount-v1", "linked-attack-exert-result-v1"}
+    | {CLASS_DICE_TARGET_TEMPLATE, "fixed-source-exploit-result-v1", "fixed-expend-trigger-v1", "public-query-characteristic-amount-v1", "linked-attack-exert-result-v1"}
 )
 SUPPORTED_CONTEXTS = (
     "activated_ability",
@@ -992,6 +995,16 @@ def _composing_event_capabilities(node: OracleNode, *, record, face_id, face_ind
         return _transform_composition_capabilities(node, source_name=face_name or record.name)
     if node.template_id=='linked-attack-exert-result-v1':
         return _exert_composition_capabilities(node,record=record,face_id=face_id,face_index=face_index,face_name=face_name)
+    if node.template_id == CLASS_DICE_TARGET_TEMPLATE:
+        from ..native_rules import native
+        from ..rules.retained_die_roll import RETAINED_EVENT, class_dice_target_dependencies, source_counter_condition
+
+        if (not native.native_class_dice_target_menace_text(_without_parenthetical_reminder(node.text))
+                or node.kind != "triggered_ability" or node.active_zone != "battlefield"
+                or node.event != RETAINED_EVENT
+                or stable_json(node.event_condition) != stable_json(source_counter_condition())):
+            raise TargetEffectAssuranceError("Class target effect lost its printed retained dice trigger")
+        return (*class_dice_target_dependencies(), "permanent.class.fixed_lifecycle")
     if node.template_id != 'fixed-expend-trigger-v1':
         return ()
     from .fixed_public_action_event_bindings import fixed_public_action_event_binding_spec

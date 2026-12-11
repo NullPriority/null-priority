@@ -433,7 +433,14 @@ def _entry_faction_handler(text: str):
         "as this enchantment enters, choose mardu or jeskai.":
             (EntryDesignationKind.MARDU_JESKAI_FACTION, ENTRY_MARDU_JESKAI_CAPABILITY),
     }
-    selected = scopes.get(" ".join(text.casefold().split()))
+    selected = scopes.get(material)
+    if selected is None and material.startswith(("as this enchantment enters, choose khans ",
+                                                  "as this enchantment enters, choose mirran ")):
+        from _quorune_rules_native import native_paired_faction_entry_kind
+
+        kind = native_paired_faction_entry_kind(material)
+        if kind is not None:
+            selected = (EntryDesignationKind(kind), ENTRY_FACTION_CAPABILITY)
     if selected is None:
         return None
     kind, capability = selected

@@ -27,7 +27,7 @@ from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_MAXIMUM, GraveyardCastIntent, graveyard_cast_options_fingerprint,
     is_bounded_graveyard_cast, validate_graveyard_cast_effect,
     FIRST_PAID_GRAVEYARD_CAST_FIELD, first_paid_graveyard_cast,
-    ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, any_type_paid_graveyard_cast,
+    ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, OWNED_ENTRY_INSTANT_CAST_FIELD, any_type_paid_graveyard_cast,
 )
 from .model import (
     AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
@@ -63,6 +63,9 @@ def _live_target(host, *, item, actor, effect):
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not any(row == {**effect, "card": "$target.0", "player": "$controller"} for row in program.effects)):
         raise GameRuleError("The current program does not authorize this graveyard cast")
+    if OWNED_ENTRY_INSTANT_CAST_FIELD in effect and not type_line_has_card_type(
+            host._effective_card_data(card)["type_line"], "instant"):
+        raise GameRuleError("The original graveyard target must remain an owned instant card")
     if SUBTYPE_PLAY in effect:
         effective = host._effective_card_data(card)
         if (not subtype_play_program_dependencies(program)
@@ -91,7 +94,11 @@ def _option_pairs(host, *, actor, card, effect):
         options.extend((option, option) for option in resolving_land_play_options(host, actor, card, origin="graveyard"))
     for face in host._cast_faces(record, required_face=None):
         face_name = face.get("name") if face else None
-        if not first_paid and not subtype_play and not _instant_or_sorcery(face.get("type_line", "") if face else record.type_line):
+        type_line = face.get("type_line", "") if face else record.type_line
+        if OWNED_ENTRY_INSTANT_CAST_FIELD in effect:
+            if type_line_has_card_type(type_line, "land"):
+                continue
+        elif not first_paid and not subtype_play and not _instant_or_sorcery(type_line):
             continue
         with (resolving_assist_scope(host, actor, card) if any_type else nullcontext()), (
             resolving_graveyard_mana_permission(host, actor, card) if any_type else nullcontext()
@@ -312,7 +319,8 @@ class TargetedGraveyardCastChoiceHandler:
     capability_dependencies: tuple[str, ...] = (GRAVEYARD_CAST_CAPABILITY,)
     continuation_fields: tuple[str, ...] = ("player", "card", "owner_relation", "exile_on_graveyard",
                                             GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD,
-                                            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, SUBTYPE_PLAY, *_CONTINUATION_FIELDS)
+                                            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, OWNED_ENTRY_INSTANT_CAST_FIELD,
+                                            SUBTYPE_PLAY, *_CONTINUATION_FIELDS)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "card", "cast_options", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("GraveyardCastIntent", "commit_resolving_cast")
@@ -359,6 +367,8 @@ class TargetedGraveyardCastChoiceHandler:
             expected = expected | {ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD}
         if not bounded and SUBTYPE_PLAY in effect:
             expected = expected | {SUBTYPE_PLAY}
+        if not bounded and OWNED_ENTRY_INSTANT_CAST_FIELD in effect:
+            expected = expected | {OWNED_ENTRY_INSTANT_CAST_FIELD}
         if set(effect) != expected:
             raise SemanticChoiceError("The graveyard cast continuation fields changed")
         try:

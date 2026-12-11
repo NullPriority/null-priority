@@ -115,6 +115,10 @@ def _settle_committed_target_exile(host, intent, moved, exile_controllers):
 
         return committed_exile_land_search(host, intent.actor, creators)
     if isinstance(intent, TargetedExileTokensIntent):
+        from ..rules.targeted_exile_token_results import NON_SALAMANDER_FOLLOWUP_VERSION
+
+        if intent.followup.schema_version == NON_SALAMANDER_FOLLOWUP_VERSION:
+            creators = tuple(controller for _, controller in exile_controllers.values())
         return token_followup_from_committed_controllers(intent.followup.token, creators)
     from ..rules.opponent_exile_draw_results import opponent_exile_draw_followup
 

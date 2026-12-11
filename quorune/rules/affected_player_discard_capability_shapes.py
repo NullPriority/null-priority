@@ -22,6 +22,51 @@ from ..compiler.affected_player_discard_templates import (
     FIXED_CONTEXT_PLAYER_DISCARD_CAPABILITY,
     EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC,
 )
+from ..replacement.immutable import FrozenMap
+
+
+CASTING_PLAYER_DISCARD_CAPABILITY = "resolution.effect.casting_player_discard"
+CASTING_PLAYER_DISCARD_TEMPLATE = "casting-player-mandatory-discard-v1"
+
+
+def casting_player_discard_effect():
+    from ..compiler.affected_player_discard_templates import fixed_controller_discard_effect_template
+
+    template = fixed_controller_discard_effect_template("Discard a card.")
+    return {**template.effects[0], "players": ["$context.controller"]}
+
+
+def casting_player_discard_dependencies():
+    effect = {**casting_player_discard_effect(), "players": ["$controller"]}
+    required = fixed_affected_player_discard_node_capabilities(effects=(effect,), target_schema=None,
+        mechanic_ids=(FIXED_AFFECTED_PLAYER_DISCARD_MECHANIC, "cr-402-hand"), allow_controller=True)
+    if not required:
+        raise ValueError("Casting-player discard needs its ordinary mandatory private discard instruction")
+    return (CASTING_PLAYER_DISCARD_CAPABILITY, *required, "trigger.event.normalized_spell_cast",
+            "trigger.effect.fixed_event", "trigger.placement.apnap")
+
+
+def casting_player_discard_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .opponent_caster_discard_payment import uses_caster_discard_payment
+
+    effects = tuple(program.effects)
+    if (CASTING_PLAYER_DISCARD_CAPABILITY not in program.capability_dependencies
+            and not any(
+                effect.get("op") == "choose_cards_apnap"
+                and effect.get("players") in (["$context.controller"], ("$context.controller",))
+                and effect.get("then") == "discard"
+                and not uses_caster_discard_payment(effect)
+                for effect in effects
+            )):
+        return ()
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield") or program.event_condition is not None
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or len(effects) != 1 or type(effects[0].get("count")) is not int or effects[0].get("hidden") is not True
+            or FrozenMap(effects[0]) != FrozenMap(casting_player_discard_effect())):
+        raise ValueError("Casting-player discard needs the original unqualified private spell-cast result")
+    return casting_player_discard_dependencies()
 
 
 def _literal_hand_choice_count_is_closed(value, controller):
@@ -304,6 +349,13 @@ def is_closed_fixed_bound_discard_program(program):
     from .opponent_caster_discard_payment import (
         caster_discard_payment_program_dependencies, uses_caster_discard_payment,
     )
+
+    if CASTING_PLAYER_DISCARD_CAPABILITY in program.capability_dependencies:
+        try:
+            required = casting_player_discard_program_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required).issubset(program.capability_dependencies)
 
     if any(uses_caster_discard_payment(effect) for effect in program.effects):
         try:

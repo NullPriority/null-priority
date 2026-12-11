@@ -22,6 +22,37 @@ fn matches_token_definition_alternatives(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn native_shared_target_royal_role(text: &str) -> Option<(&'static str, &'static str)> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (grant, attachment) = text.split_once(". ")?;
+    const GRANT: &str = "Target creature you control gains hexproof until end of turn";
+    if !grant.eq_ignore_ascii_case(GRANT)
+        || !attachment.eq_ignore_ascii_case("Create a Royal Role token attached to that creature.")
+    {
+        return None;
+    }
+    Some((
+        "Target creature you control gains hexproof until end of turn.",
+        "Create a Royal Role token attached to target creature you control.",
+    ))
+}
+
+#[pyfunction]
+fn native_shared_target_monster_role(text: &str) -> Option<(&'static str, &'static str)> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (grant, attachment) = text.split_once(". ")?;
+    if !grant.eq_ignore_ascii_case("Target creature gets +2/+0 until end of turn")
+        || !attachment.eq_ignore_ascii_case("Create a Monster Role token attached to it.")
+    {
+        return None;
+    }
+    Some((
+        "Target creature gets +2/+0 until end of turn.",
+        "Create a Monster Role token attached to target creature.",
+    ))
+}
+
+#[pyfunction]
 fn selected_token_definition_outcome(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(value.is_exact_instance_of::<PyString>()
         && matches!(
@@ -76,15 +107,38 @@ fn native_substitute_all_token_definitions<'py>(
     }
 }
 
+#[pyfunction]
+fn native_created_token_haste_prefix(text: &str) -> Option<(String, bool)> {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (creation, grant) = normalized.rsplit_once(". ")?;
+    if !creation
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("create "))
+    {
+        return None;
+    }
+    let singular = match grant.to_ascii_lowercase().as_str() {
+        "it gains haste until end of turn." | "that token gains haste until end of turn." => true,
+        "they gain haste until end of turn." | "those tokens gain haste until end of turn." => {
+            false
+        }
+        _ => return None,
+    };
+    Some((format!("{creation}."), singular))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
         matches_token_definition_alternatives,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(selected_token_definition_outcome, module)?)?;
+    module.add_function(wrap_pyfunction!(native_created_token_haste_prefix, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_substitute_all_token_definitions,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(native_shared_target_royal_role, module)?)?;
+    module.add_function(wrap_pyfunction!(native_shared_target_monster_role, module)?)?;
     Ok(())
 }

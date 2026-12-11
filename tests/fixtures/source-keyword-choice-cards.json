@@ -1,16 +1,576 @@
-{"cards":[
-    {"cmc":6.0,"color_identity":[],"colors":[],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{6}","name":"Argivian Avenger","oracle_id":"d215cd4a-412c-4632-ab2d-de51103e6a7d","oracle_text":"{1}: Until end of turn, this creature gets -1/-1 and gains your choice of flying, vigilance, deathtouch, or haste.","power":"5","produced_mana":[],"released_at":"2022-11-18","toughness":"5","type_line":"Artifact Creature — Shapeshifter"},
-    {"cmc":1.0,"color_identity":["B"],"colors":["B"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{B}","name":"Assassin Initiate","oracle_id":"23be5c68-6530-474d-b677-551da4745b3c","oracle_text":"{1}: This creature gains your choice of flying, deathtouch, or lifelink until end of turn.","power":"1","produced_mana":[],"released_at":"2024-07-05","toughness":"1","type_line":"Creature — Human Assassin"},
-    {"cmc":4.0,"color_identity":["B","R","W"],"colors":["B","R","W"],"defense":null,"keywords":["Flying"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{R}{W}{B}","name":"Butcher of the Horde","oracle_id":"1ff93e62-6ae0-4438-a88e-ae6fd7d91e41","oracle_text":"Flying\nSacrifice another creature: This creature gains your choice of vigilance, lifelink, or haste until end of turn.","power":"5","produced_mana":[],"released_at":"2014-09-26","toughness":"4","type_line":"Creature — Demon"},
-    {"fixture_card": "Ephemerate"},
-    {"fixture_card": "Forest"},
-    {"fixture_card": "Grizzly Bears"},
-    {"cmc":1.0,"color_identity":["W"],"colors":["W"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{W}","name":"Hada Freeblade","oracle_id":"e9ad9df4-2fd6-4a22-b861-0a8d28f2fe10","oracle_text":"Whenever this creature or another Ally you control enters, you may put a +1/+1 counter on this creature.","power":"0","produced_mana":[],"released_at":"2010-02-05","toughness":"1","type_line":"Creature — Human Soldier Ally"},
-    {"cmc":6.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{5}{U}","name":"Jodah's Avenger","oracle_id":"c1b4a6cf-ac9c-410f-9982-31e371d49aed","oracle_text":"{0}: Until end of turn, this creature gets -1/-1 and gains your choice of double strike, protection from red, vigilance, or shadow. (A creature with shadow can block or be blocked by only creatures with shadow.)","power":"4","produced_mana":[],"released_at":"2021-03-19","toughness":"4","type_line":"Creature — Shapeshifter"},
-    {"cmc":7.0,"color_identity":[],"colors":[],"defense":null,"keywords":["Sunburst"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{7}","name":"Lunar Avenger","oracle_id":"ab42fb8b-c463-45db-b71d-ed847c9abf1f","oracle_text":"Sunburst (This creature enters with a +1/+1 counter on it for each color of mana spent to cast it.)\nRemove a +1/+1 counter from this creature: This creature gains your choice of flying, first strike, or haste until end of turn.","power":"2","produced_mana":[],"released_at":"2004-06-04","toughness":"2","type_line":"Artifact Creature — Golem"},
-    {"fixture_card": "Prey Upon"},
-    {"cmc":4.0,"color_identity":["G"],"colors":["G"],"defense":null,"keywords":["Protection"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{2}{G}{G}","name":"Shifting Ceratops","oracle_id":"6cac6f76-f3c6-4b00-a468-166b07853401","oracle_text":"This spell can't be countered.\nProtection from blue (This creature can't be blocked, targeted, dealt damage, enchanted, or equipped by anything blue.)\n{G}: This creature gains your choice of reach, trample, or haste until end of turn.","power":"5","produced_mana":[],"released_at":"2023-11-17","toughness":"4","type_line":"Creature — Dinosaur"},
-    {"fixture_card": "Unsummon"},
-    {"cmc":3.0,"color_identity":["G","W"],"colors":["G","W"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{G}{W}","name":"Veteran Warleader","oracle_id":"784bda96-5bc1-47bc-a69e-e38b047ed914","oracle_text":"Veteran Warleader's power and toughness are each equal to the number of creatures you control.\nTap another untapped Ally you control: This creature gains your choice of first strike, vigilance, or trample until end of turn.","power":"*","produced_mana":[],"released_at":"2015-10-02","toughness":"*","type_line":"Creature — Human Soldier Ally"},
-    {"fixture_card": "Word of Seizing"}
-  ],"fixture_kind":"public_exact-list_card_data","rulings":[{"comment":"Casting the card again due to rebound's delayed triggered ability is optional. If you choose not to cast the card, or if you can't (perhaps because there are no legal targets available), the card will stay exiled. You won't get another chance to cast it on a future turn. If you do cast the card, it's put into its owner's graveyard as normal once it resolves.","oracle_id":"0fd57894-b917-41c8-a394-360d1d31b236","published_at":"2019-06-14","source":"wotc"},{"comment":"If a spell with rebound that you cast from your hand is countered or doesn't resolve (most likely because its targets have become illegal), none of its effects will happen, including rebound. The spell will be put into its owner's graveyard and you won't get to cast it again on your next turn.","oracle_id":"0fd57894-b917-41c8-a394-360d1d31b236","published_at":"2019-06-14","source":"wotc"},{"comment":"If a token is exiled this way, it will cease to exist and won't return to the battlefield.","oracle_id":"0fd57894-b917-41c8-a394-360d1d31b236","published_at":"2019-06-14","source":"wotc"},{"comment":"Once the exiled creature returns, it's considered a new object with no relation to the object that it was. Auras attached to the exiled creature will be put into their owners' graveyards. Equipment attached to the exiled creature will become unattached and remain on the battlefield. Any counters on the exiled creature will cease to exist.","oracle_id":"0fd57894-b917-41c8-a394-360d1d31b236","published_at":"2019-06-14","source":"wotc"},{"comment":"You choose which ability Butcher of the Horde gains when the activated ability resolves.","oracle_id":"1ff93e62-6ae0-4438-a88e-ae6fd7d91e41","published_at":"2014-09-20","source":"wotc"},{"comment":"A spell or ability that counters spells can still target Shifting Ceratops. When that spell or ability resolves, Shifting Ceratops won't be countered, but any additional effects of that spell or ability will still happen.","oracle_id":"6cac6f76-f3c6-4b00-a468-166b07853401","published_at":"2019-07-12","source":"wotc"},{"comment":"Multiple instances of reach, trample, and/or haste on the same creature are redundant.","oracle_id":"6cac6f76-f3c6-4b00-a468-166b07853401","published_at":"2019-07-12","source":"wotc"},{"comment":"The ability that defines Veteran Warleader's power and toughness works in all zones, not just the battlefield. If Veteran Warleader is on the battlefield, it will count itself.","oracle_id":"784bda96-5bc1-47bc-a69e-e38b047ed914","published_at":"2015-08-25","source":"wotc"},{"comment":"To activate the last ability, you can tap any other untapped Ally you control, including one that hasn't been under your control since the beginning of your most recent turn. (Note that ability doesn't use the tap symbol.)","oracle_id":"784bda96-5bc1-47bc-a69e-e38b047ed914","published_at":"2015-08-25","source":"wotc"},{"comment":"Vigilance matters only as attackers are declared. Giving a creature vigilance after that point won't untap it, even if it's attacking.","oracle_id":"784bda96-5bc1-47bc-a69e-e38b047ed914","published_at":"2015-08-25","source":"wotc"},{"comment":"You choose which ability Veteran Warleader gains as the last ability resolves, not as you activate it.","oracle_id":"784bda96-5bc1-47bc-a69e-e38b047ed914","published_at":"2015-08-25","source":"wotc"},{"comment":"You choose whether Lunar Avenger gains flying, first strike, or haste when the activated ability resolves.","oracle_id":"ab42fb8b-c463-45db-b71d-ed847c9abf1f","published_at":"2004-12-01","source":"wotc"},{"comment":"If either target is an illegal target as Prey Upon resolves, no creature will deal or be dealt damage.","oracle_id":"b3c12848-528d-4005-878f-4f950a07240a","published_at":"2018-12-07","source":"wotc"},{"comment":"After a spell with split second resolves (or otherwise leaves the stack), players may again cast spells and activate abilities before the next object on the stack resolves.","oracle_id":"b80d2841-03b0-42d3-ac9b-51e793b1dc24","published_at":"2021-03-19","source":"wotc"},{"comment":"Casting a spell with split second won't affect spells and abilities that are already on the stack.","oracle_id":"b80d2841-03b0-42d3-ac9b-51e793b1dc24","published_at":"2021-03-19","source":"wotc"},{"comment":"If the resolution of a triggered ability involves casting a spell, that spell can't be cast if a spell with split second is on the stack.","oracle_id":"b80d2841-03b0-42d3-ac9b-51e793b1dc24","published_at":"2021-03-19","source":"wotc"},{"comment":"Players may turn face-down creatures face up while a spell with split second is on the stack.","oracle_id":"b80d2841-03b0-42d3-ac9b-51e793b1dc24","published_at":"2021-03-19","source":"wotc"},{"comment":"Players still get priority while a card with split second is on the stack; their options are just limited to mana abilities and certain special actions.","oracle_id":"b80d2841-03b0-42d3-ac9b-51e793b1dc24","published_at":"2021-03-19","source":"wotc"},{"comment":"Split second doesn't stop triggered abilities from triggering, such as that of Chalice of the Void. If one does, its controller puts it on the stack and chooses targets for it, if any. Those abilities will resolve as normal.","oracle_id":"b80d2841-03b0-42d3-ac9b-51e793b1dc24","published_at":"2021-03-19","source":"wotc"},{"comment":"Hada Freeblade is banned in Pauper (not just non-legal), due to a special case on MTGO: https://magic.wizards.com/en/articles/archive/news/january-21-2019-banned-and-restricted-announcement","oracle_id":"e9ad9df4-2fd6-4a22-b861-0a8d28f2fe10","published_at":"2021-02-01","source":"scryfall"}],"schema_version":1,"source":"Scryfall Oracle/rulings subset for offline tests"}
+{
+  "cards": [
+    {
+      "cmc": 6.0,
+      "color_identity": [],
+      "colors": [],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{6}",
+      "name": "Argivian Avenger",
+      "oracle_id": "d215cd4a-412c-4632-ab2d-de51103e6a7d",
+      "oracle_text": "{1}: Until end of turn, this creature gets -1/-1 and gains your choice of flying, vigilance, deathtouch, or haste.",
+      "power": "5",
+      "produced_mana": [],
+      "released_at": "2022-11-18",
+      "toughness": "5",
+      "type_line": "Artifact Creature — Shapeshifter"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "B"
+      ],
+      "colors": [
+        "B"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{B}",
+      "name": "Assassin Initiate",
+      "oracle_id": "23be5c68-6530-474d-b677-551da4745b3c",
+      "oracle_text": "{1}: This creature gains your choice of flying, deathtouch, or lifelink until end of turn.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2024-07-05",
+      "toughness": "1",
+      "type_line": "Creature — Human Assassin"
+    },
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "B",
+        "R",
+        "W"
+      ],
+      "colors": [
+        "B",
+        "R",
+        "W"
+      ],
+      "defense": null,
+      "keywords": [
+        "Flying"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{R}{W}{B}",
+      "name": "Butcher of the Horde",
+      "oracle_id": "1ff93e62-6ae0-4438-a88e-ae6fd7d91e41",
+      "oracle_text": "Flying\nSacrifice another creature: This creature gains your choice of vigilance, lifelink, or haste until end of turn.",
+      "power": "5",
+      "produced_mana": [],
+      "released_at": "2014-09-26",
+      "toughness": "4",
+      "type_line": "Creature — Demon"
+    },
+    {
+      "fixture_card": "Ephemerate"
+    },
+    {
+      "fixture_card": "Forest"
+    },
+    {
+      "fixture_card": "Grizzly Bears"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{W}",
+      "name": "Hada Freeblade",
+      "oracle_id": "e9ad9df4-2fd6-4a22-b861-0a8d28f2fe10",
+      "oracle_text": "Whenever this creature or another Ally you control enters, you may put a +1/+1 counter on this creature.",
+      "power": "0",
+      "produced_mana": [],
+      "released_at": "2010-02-05",
+      "toughness": "1",
+      "type_line": "Creature — Human Soldier Ally"
+    },
+    {
+      "cmc": 6.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{5}{U}",
+      "name": "Jodah's Avenger",
+      "oracle_id": "c1b4a6cf-ac9c-410f-9982-31e371d49aed",
+      "oracle_text": "{0}: Until end of turn, this creature gets -1/-1 and gains your choice of double strike, protection from red, vigilance, or shadow. (A creature with shadow can block or be blocked by only creatures with shadow.)",
+      "power": "4",
+      "produced_mana": [],
+      "released_at": "2021-03-19",
+      "toughness": "4",
+      "type_line": "Creature — Shapeshifter"
+    },
+    {
+      "cmc": 7.0,
+      "color_identity": [],
+      "colors": [],
+      "defense": null,
+      "keywords": [
+        "Sunburst"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{7}",
+      "name": "Lunar Avenger",
+      "oracle_id": "ab42fb8b-c463-45db-b71d-ed847c9abf1f",
+      "oracle_text": "Sunburst (This creature enters with a +1/+1 counter on it for each color of mana spent to cast it.)\nRemove a +1/+1 counter from this creature: This creature gains your choice of flying, first strike, or haste until end of turn.",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2004-06-04",
+      "toughness": "2",
+      "type_line": "Artifact Creature — Golem"
+    },
+    {
+      "fixture_card": "Prey Upon"
+    },
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [
+        "Protection"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{G}{G}",
+      "name": "Shifting Ceratops",
+      "oracle_id": "6cac6f76-f3c6-4b00-a468-166b07853401",
+      "oracle_text": "This spell can't be countered.\nProtection from blue (This creature can't be blocked, targeted, dealt damage, enchanted, or equipped by anything blue.)\n{G}: This creature gains your choice of reach, trample, or haste until end of turn.",
+      "power": "5",
+      "produced_mana": [],
+      "released_at": "2023-11-17",
+      "toughness": "4",
+      "type_line": "Creature — Dinosaur"
+    },
+    {
+      "fixture_card": "Unsummon"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "G",
+        "W"
+      ],
+      "colors": [
+        "G",
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{G}{W}",
+      "name": "Veteran Warleader",
+      "oracle_id": "784bda96-5bc1-47bc-a69e-e38b047ed914",
+      "oracle_text": "Veteran Warleader's power and toughness are each equal to the number of creatures you control.\nTap another untapped Ally you control: This creature gains your choice of first strike, vigilance, or trample until end of turn.",
+      "power": "*",
+      "produced_mana": [],
+      "released_at": "2015-10-02",
+      "toughness": "*",
+      "type_line": "Creature — Human Soldier Ally"
+    },
+    {
+      "fixture_card": "Word of Seizing"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{U}{U}",
+      "name": "Pemmin's Aura",
+      "oracle_id": "ada2f380-bca7-4d64-9587-bab11c776ba8",
+      "oracle_text": "Enchant creature\n{U}: Untap enchanted creature.\n{U}: Enchanted creature gains flying until end of turn.\n{U}: Enchanted creature gains shroud until end of turn. (It can't be the target of spells or abilities.)\n{1}: Enchanted creature gets +1/-1 or -1/+1 until end of turn.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2003-05-26",
+      "toughness": null,
+      "type_line": "Enchantment — Aura"
+    }
+  ],
+  "fixture_kind": "public_exact-list_card_data",
+  "rulings": [
+    {
+      "comment": "Casting the card again due to rebound's delayed triggered ability is optional. If you choose not to cast the card, or if you can't (perhaps because there are no legal targets available), the card will stay exiled. You won't get another chance to cast it on a future turn. If you do cast the card, it's put into its owner's graveyard as normal once it resolves.",
+      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
+      "published_at": "2019-06-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a spell with rebound that you cast from your hand is countered or doesn't resolve (most likely because its targets have become illegal), none of its effects will happen, including rebound. The spell will be put into its owner's graveyard and you won't get to cast it again on your next turn.",
+      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
+      "published_at": "2019-06-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a token is exiled this way, it will cease to exist and won't return to the battlefield.",
+      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
+      "published_at": "2019-06-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "Once the exiled creature returns, it's considered a new object with no relation to the object that it was. Auras attached to the exiled creature will be put into their owners' graveyards. Equipment attached to the exiled creature will become unattached and remain on the battlefield. Any counters on the exiled creature will cease to exist.",
+      "oracle_id": "0fd57894-b917-41c8-a394-360d1d31b236",
+      "published_at": "2019-06-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "You choose which ability Butcher of the Horde gains when the activated ability resolves.",
+      "oracle_id": "1ff93e62-6ae0-4438-a88e-ae6fd7d91e41",
+      "published_at": "2014-09-20",
+      "source": "wotc"
+    },
+    {
+      "comment": "A spell or ability that counters spells can still target Shifting Ceratops. When that spell or ability resolves, Shifting Ceratops won't be countered, but any additional effects of that spell or ability will still happen.",
+      "oracle_id": "6cac6f76-f3c6-4b00-a468-166b07853401",
+      "published_at": "2019-07-12",
+      "source": "wotc"
+    },
+    {
+      "comment": "Multiple instances of reach, trample, and/or haste on the same creature are redundant.",
+      "oracle_id": "6cac6f76-f3c6-4b00-a468-166b07853401",
+      "published_at": "2019-07-12",
+      "source": "wotc"
+    },
+    {
+      "comment": "The ability that defines Veteran Warleader's power and toughness works in all zones, not just the battlefield. If Veteran Warleader is on the battlefield, it will count itself.",
+      "oracle_id": "784bda96-5bc1-47bc-a69e-e38b047ed914",
+      "published_at": "2015-08-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "To activate the last ability, you can tap any other untapped Ally you control, including one that hasn't been under your control since the beginning of your most recent turn. (Note that ability doesn't use the tap symbol.)",
+      "oracle_id": "784bda96-5bc1-47bc-a69e-e38b047ed914",
+      "published_at": "2015-08-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "Vigilance matters only as attackers are declared. Giving a creature vigilance after that point won't untap it, even if it's attacking.",
+      "oracle_id": "784bda96-5bc1-47bc-a69e-e38b047ed914",
+      "published_at": "2015-08-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "You choose which ability Veteran Warleader gains as the last ability resolves, not as you activate it.",
+      "oracle_id": "784bda96-5bc1-47bc-a69e-e38b047ed914",
+      "published_at": "2015-08-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "You choose whether Lunar Avenger gains flying, first strike, or haste when the activated ability resolves.",
+      "oracle_id": "ab42fb8b-c463-45db-b71d-ed847c9abf1f",
+      "published_at": "2004-12-01",
+      "source": "wotc"
+    },
+    {
+      "comment": "If either target is an illegal target as Prey Upon resolves, no creature will deal or be dealt damage.",
+      "oracle_id": "b3c12848-528d-4005-878f-4f950a07240a",
+      "published_at": "2018-12-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "After a spell with split second resolves (or otherwise leaves the stack), players may again cast spells and activate abilities before the next object on the stack resolves.",
+      "oracle_id": "b80d2841-03b0-42d3-ac9b-51e793b1dc24",
+      "published_at": "2021-03-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Casting a spell with split second won't affect spells and abilities that are already on the stack.",
+      "oracle_id": "b80d2841-03b0-42d3-ac9b-51e793b1dc24",
+      "published_at": "2021-03-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the resolution of a triggered ability involves casting a spell, that spell can't be cast if a spell with split second is on the stack.",
+      "oracle_id": "b80d2841-03b0-42d3-ac9b-51e793b1dc24",
+      "published_at": "2021-03-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Players may turn face-down creatures face up while a spell with split second is on the stack.",
+      "oracle_id": "b80d2841-03b0-42d3-ac9b-51e793b1dc24",
+      "published_at": "2021-03-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Players still get priority while a card with split second is on the stack; their options are just limited to mana abilities and certain special actions.",
+      "oracle_id": "b80d2841-03b0-42d3-ac9b-51e793b1dc24",
+      "published_at": "2021-03-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Split second doesn't stop triggered abilities from triggering, such as that of Chalice of the Void. If one does, its controller puts it on the stack and chooses targets for it, if any. Those abilities will resolve as normal.",
+      "oracle_id": "b80d2841-03b0-42d3-ac9b-51e793b1dc24",
+      "published_at": "2021-03-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Hada Freeblade is banned in Pauper (not just non-legal), due to a special case on MTGO: https://magic.wizards.com/en/articles/archive/news/january-21-2019-banned-and-restricted-announcement",
+      "oracle_id": "e9ad9df4-2fd6-4a22-b861-0a8d28f2fe10",
+      "published_at": "2021-02-01",
+      "source": "scryfall"
+    }
+  ],
+  "schema_version": 1,
+  "source": "Scryfall Oracle/rulings subset for offline tests"
+}

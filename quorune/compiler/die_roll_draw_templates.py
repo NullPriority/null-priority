@@ -42,9 +42,18 @@ def combat_die_graveyard_reanimation_result(binding, body):
     if ((binding.event.value, binding.variant, binding.active_zone)
             != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
             or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_PLAYER_CONDITION
-            or body != binding.body or " ".join(body.split()).casefold() != printed):
+            or body != binding.body):
         return None
-    return TEMPLATE, (die_graveyard_reanimation_effect(),), None, (MECHANIC,)
+    normalized = " ".join(body.split()).casefold()
+    if normalized == printed:
+        return TEMPLATE, (die_graveyard_reanimation_effect(),), None, (MECHANIC,)
+    if normalized.startswith("roll a d20. when you do, put x +1/+1 counters "):
+        from _quorune_rules_native import native_rolled_combat_counter_text
+        from ..rules.rolled_combat_counters import MECHANIC as COUNTER_MECHANIC, die_counter_result_effect
+
+        if native_rolled_combat_counter_text(normalized):
+            return "combat-d20-reflexive-counter-set-v1", (die_counter_result_effect(),), None, (COUNTER_MECHANIC,)
+    return None
 
 
 _BODY = re.compile(

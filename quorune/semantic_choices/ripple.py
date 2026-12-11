@@ -6,7 +6,9 @@ from ..discover_model import discover_options_fingerprint
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.ripple import decode_revealed_library_cast,decode_ripple_instruction
-from ..rules.revealed_library_cast import ATTACK_POWER_LOOK_COUNT, AttackingPowerLibraryLook, HandCastRevealSnapshot
+from ..rules.revealed_library_cast import (
+    ATTACK_POWER_LOOK_COUNT, AttackingPowerLibraryLook, EnergyActivationLibraryLook, HandCastRevealSnapshot,
+)
 from ..rules.ripple_resolution_model import (
     RIPPLE_STATE_FIELD,RippleResolutionState,ResolveRippleCastIntent,RippleBottomIntent,
 )
@@ -41,7 +43,7 @@ def _revealed_prefix(query, actor, count):
 
 def _prepare_mandatory_reveal(effect, context, source):
     actor = context.actor
-    private = isinstance(source, AttackingPowerLibraryLook)
+    private = isinstance(source, (AttackingPowerLibraryLook, EnergyActivationLibraryLook))
     count = ATTACK_POWER_LOOK_COUNT if private else source.mana_value
     looked = _revealed_prefix(context.query, actor, count)
     if not looked:
@@ -67,7 +69,7 @@ def prepare_ripple(effect,context):
     try:
         if RIPPLE_STATE_FIELD not in effect:
             spec, source = decode_revealed_library_cast(effect, actor=actor, allow_symbolic=False)
-            if isinstance(source, (HandCastRevealSnapshot, AttackingPowerLibraryLook)):
+            if isinstance(source, (HandCastRevealSnapshot, AttackingPowerLibraryLook, EnergyActivationLibraryLook)):
                 return _prepare_mandatory_reveal(effect, context, source)
             refs=context.query.library_refs(actor,top_first=True)
             if spec.count==0 or not refs:

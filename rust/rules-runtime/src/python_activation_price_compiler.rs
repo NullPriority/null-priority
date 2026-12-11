@@ -387,6 +387,35 @@ pub(crate) struct ActivationPriceCompiler;
 #[pymethods]
 impl ActivationPriceCompiler {
     #[staticmethod]
+    fn selected_any_counter_payer(clause: &str) -> Option<&'static str> {
+        let normalized = clause
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        let clause = normalized.strip_prefix("{t}, ").unwrap_or(&normalized);
+        match clause {
+            "remove a counter from a permanent you control" => Some("permanent"),
+            "remove a counter from a nonland permanent you control" => Some("nonland permanent"),
+            "remove a counter from a creature you control" => Some("creature"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
+    fn distributed_plus_counter_payer(clause: &str) -> Option<&'static str> {
+        let normalized = clause.to_ascii_lowercase();
+        let payer = normalized
+            .strip_prefix("remove two +1/+1 counters from among ")
+            .or_else(|| normalized.strip_prefix("remove 2 +1/+1 counters from among "))?;
+        match payer {
+            "creatures you control" => Some("creature"),
+            "artifacts you control" => Some("artifact"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
     fn modifier_subject<'py>(py: Python<'py>, head: &str) -> Optional<'py> {
         modifier_subject(py, head)
     }

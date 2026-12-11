@@ -352,12 +352,15 @@ def effect_node_capabilities(
     from .linked_power_toughness_exile import node_capabilities as linked_characteristic_exile_capabilities
     from ..cast_event_amounts import cast_locked_node_dependencies
     from .relative_exile_protection import relative_exile_protection_node_capabilities
+    from .controller_color_damage_protection import controller_color_damage_protection_node_capabilities
+    from .first_main_charge_removal_mana import first_main_charge_mana_node_capabilities
 
     resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities, creature_draw_wipe_capabilities,
                  attack_token_damage_capabilities, upkeep_subtype_capabilities, artifact_animation_capabilities,
                  vehicle_dwarf_equipment_capabilities, paid_equipment_search_capabilities,
                  replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities, cast_locked_node_dependencies,
-                 relative_exile_protection_node_capabilities)
+                 relative_exile_protection_node_capabilities, controller_color_damage_protection_node_capabilities,
+                 first_main_charge_mana_node_capabilities)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

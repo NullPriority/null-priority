@@ -19,6 +19,15 @@ TEMPLATE = "second-cast-copy-and-suspend-v1"
 FIELD = "cast_spell_suspend_version"
 EXILE_MARKER = "cast_suspended_exile"
 TIME_COUNTERS = 4
+SELF_SUSPEND_CAPABILITY = "stack.exile.resolving_spell_suspend"
+SELF_SUSPEND_MECHANIC = "draw-then-self-suspend"
+SELF_SUSPEND_TEMPLATE = "draw-then-self-suspend-v1"
+SELF_SUSPEND_VERSION = 2
+SELF_SUSPEND_COUNTERS = 3
+SELF_SUSPEND_DEPENDENCIES = (
+    SELF_SUSPEND_CAPABILITY, "zone.draw.library_to_hand", "zone.change.destination_replacement",
+    "casting.lifecycle.fixed_zone_cast", "counter.placement.quantity_replacement",
+)
 REQUIRED = (
     CAPABILITY, EVENT_SPELL_COPY_CAPABILITY, "trigger.event.normalized_spell_cast",
     "trigger.effect.fixed_event", "trigger.placement.apnap", "zone.change.destination_replacement",
@@ -42,7 +51,21 @@ def cast_copy_then_suspend_effects():
     )
 
 
+def draw_then_self_suspend_effects():
+    return (
+        {"op": "draw", "player": "$controller", "count": 2},
+        {"op": "exile", FIELD: SELF_SUSPEND_VERSION, "card": "$card"},
+    )
+
+
 def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
+    if SELF_SUSPEND_MECHANIC in mechanics or any(
+            effect.get(FIELD) == SELF_SUSPEND_VERSION for effect in nested_effects(effects)):
+        if (target_schema is not None or SELF_SUSPEND_MECHANIC not in mechanics or len(effects) != 2
+                or type(effects[0].get("count")) is not int or type(effects[1].get(FIELD)) is not int
+                or thaw_value(tuple(effects)) != list(draw_then_self_suspend_effects())):
+            return ()
+        return SELF_SUSPEND_DEPENDENCIES
     if MECHANIC not in mechanics and not any(FIELD in effect for effect in nested_effects(effects)):
         return None
     if (not {MECHANIC, EVENT_SPELL_COPY_MECHANIC} <= set(mechanics) or target_schema is not None
@@ -60,6 +83,11 @@ def cast_spell_suspend_runtime_dependencies(program):
     if required is None:
         return None
     condition = thaw_value(program.event_condition)
+    if required and SELF_SUSPEND_CAPABILITY in required:
+        if ((program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
+                or condition is not None or program.cost_schema is not None or program.handlers):
+            raise ValueError("Self-suspension requires one original untargeted spell resolution")
+        return required
     if (not required or program.event != "spell.cast" or program.active_zone != "battlefield"
             or condition != second_controller_cast_condition() or type(condition["all"][1]["value"]) is not int
             or program.cost_schema is not None or program.handlers):

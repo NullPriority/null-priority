@@ -31,6 +31,8 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE
     from ..rules.landfall_plains_return import LANDFALL_DAMAGE_MANA_TEMPLATE
     from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE
+    from ..rules.attachment_actions import ENTRY_AURA_REATTACHMENT_TEMPLATE
+    from ..rules.event_damage_sources import LEGENDARY_ATTACK_TOKEN_TEMPLATE
     from ..rules.first_main_named_copy import TEMPLATE as FIRST_MAIN_NAMED_COPY
     from ..rules.owned_subtype_turn_death import CAPABILITY as OWNED_SUBTYPE_DEATH_DRAW
     from .bounded_hand_cast_templates import OWN_COMBAT_HAND_CAST_TEMPLATE
@@ -40,11 +42,24 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE,
                     FIRST_MAIN_NAMED_COPY, "end-step-poison-private-exile-v1",
                     "protected-target-counter-unless-pay-v2", LANDFALL_DAMAGE_MANA_TEMPLATE,
-                    OWN_COMBAT_HAND_CAST_TEMPLATE}:
+                    OWN_COMBAT_HAND_CAST_TEMPLATE, ENTRY_AURA_REATTACHMENT_TEMPLATE, LEGENDARY_ATTACK_TOKEN_TEMPLATE}:
         return True
     from .impulse_access_templates import UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE
 
-    if template == UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE:
+    from ..rules.tempt_draw_token import UPKEEP_TREASURE_OFFER_TEMPLATE
+    from ..extra_combat_model import SOURCE_AND_SAMURAI_EXTRA_COMBAT_TEMPLATE
+    from ..cast_event_amounts import COLORLESS_CAST_SOURCE_GROWTH_TEMPLATE
+    from ..rules.declared_attack_stats import TEMPLATE as DECLARED_ATTACK_STATS_TEMPLATE
+    from ..rules.entry_explore import TEMPLATE as ENTRY_EXPLORE_TEMPLATE
+    from ..rules.declared_attacks_damage import TEMPLATE as DECLARED_ATTACK_DAMAGE_TEMPLATE
+    from ..rules.opponent_death_exile_counters import TEMPLATE as OPPONENT_DEATH_EXILE_COUNTER_TEMPLATE
+
+    if template in {
+        UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE, "graveyard-exile-demon-copy-token-v3",
+        UPKEEP_TREASURE_OFFER_TEMPLATE, SOURCE_AND_SAMURAI_EXTRA_COMBAT_TEMPLATE,
+        COLORLESS_CAST_SOURCE_GROWTH_TEMPLATE, DECLARED_ATTACK_STATS_TEMPLATE, ENTRY_EXPLORE_TEMPLATE,
+        DECLARED_ATTACK_DAMAGE_TEMPLATE, OPPONENT_DEATH_EXILE_COUNTER_TEMPLATE,
+    }:
         return True
     from ..rules.reflexive_payment_shapes import BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
 
@@ -57,7 +72,8 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_TEMPLATE
     from ..rules.counter_recipient_control import COUNTER_RECIPIENT_CONTROL_TEMPLATE
     from ..rules.entrant_power_branch import (
-        ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE,
+        ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_CURRENT_POWER_COUNTERS_TEMPLATE,
+        ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE,
     )
     from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_TEMPLATE
     from ..rules.exile_origin_creature_counters import TEMPLATE as EXILE_ORIGIN_COUNTER_TEMPLATE
@@ -75,7 +91,8 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     from ..rules.target_creature_power_results import TARGET_POWER_HASTE_TEMPLATE
     from ..rules.temporary_occurrence_copy import NAMED_LEGENDARY_OCCURRENCE_COPY_TEMPLATE
 
-    return template in {ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_GREATEST_POWER_DRAW_TEMPLATE,
+    return template in {ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_CURRENT_POWER_COUNTERS_TEMPLATE,
+                        ENTRANT_GREATEST_POWER_DRAW_TEMPLATE,
                         ENTRANT_STAT_GAP_LIFE_TEMPLATE, TARGET_POWER_HASTE_TEMPLATE} or required and (
         template in FIXED_SOURCE_COMBAT_GROWTH_TEMPLATE_IDS
         or binding.variant == "source_dealt_damage" and template == "fixed-source-creature-fight-v1"
@@ -102,7 +119,9 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
 
 def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant, aggregated_zone_variant, ability_word_public_event_variants, public_event_variants, counter_event_variants, one_or_more_variants, multi_event_variants, effect_mechanics=(), result_template_id=None) -> tuple[str, ...]:
     values: list[str] = []
-    if result_template_id == "equipped-first-combat-phase-extra-combat-v1":
+    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE, EQUIPPED_FIRST_COMBAT_TEMPLATE
+
+    if result_template_id in {EQUIPPED_FIRST_COMBAT_TEMPLATE, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE}:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     from ..rules.entry_and_death_characteristics import NONHAND_ENTRY_PUMP_COVERAGE, NONHAND_ENTRY_PUMP_VARIANT
 
@@ -126,9 +145,13 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     from ..rules.die_roll_draw import MECHANIC as DIE_DRAW_HAND_SIZE_MECHANIC
     from ..rules.die_roll_token_count import MECHANIC as DIE_TOKEN_COUNT_MECHANIC
     from ..rules.trigger_source_information import UNTAPPED_DAMAGE_DRAW_COVERAGE, UNTAPPED_DAMAGE_DRAW_VARIANT
-    from ..rules.opposing_death_delayed_return import OPPOSING_DEATH_DELAYED_RETURN_MECHANIC
+    from ..rules.opposing_death_delayed_return import (
+        EQUIPPED_DEATH_DELAYED_RETURN_TEMPLATE, OPPOSING_DEATH_DELAYED_RETURN_MECHANIC,
+    )
     from ..triggered_mana_model import SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY
-    if result_template_id in {SOURCE_UPKEEP_HANDOFF_TEMPLATE, DELAYED_SOURCE_CONVERT_TEMPLATE}:
+    if result_template_id in {
+        SOURCE_UPKEEP_HANDOFF_TEMPLATE, DELAYED_SOURCE_CONVERT_TEMPLATE, EQUIPPED_DEATH_DELAYED_RETURN_TEMPLATE,
+    }:
         current_ability = True
     if result_template_id == SOURCE_UPKEEP_HANDOFF_TEMPLATE:
         values.append(SPELL_HISTORY_TRANSFORM_COVERAGE)
@@ -142,8 +165,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     if DRAW_STEP_SETTLEMENT_MECHANIC in effect_mechanics:
         current_ability = True
     from ..rules.rolled_graveyard_reanimation import MECHANIC as DIE_GRAVEYARD_REANIMATION_MECHANIC
+    from ..rules.rolled_combat_counters import MECHANIC as DIE_COMBAT_COUNTER_MECHANIC
 
-    if {DIE_DRAW_HAND_SIZE_MECHANIC, DIE_TOKEN_COUNT_MECHANIC, DIE_GRAVEYARD_REANIMATION_MECHANIC}.intersection(effect_mechanics):
+    if {DIE_DRAW_HAND_SIZE_MECHANIC, DIE_TOKEN_COUNT_MECHANIC, DIE_GRAVEYARD_REANIMATION_MECHANIC,
+            DIE_COMBAT_COUNTER_MECHANIC}.intersection(effect_mechanics):
         current_ability = True
     if SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY in binding.public_capabilities:
         current_ability = True
@@ -175,7 +200,8 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if {COMBAT_POINT_COUNTER_CAPABILITY, GIFT_GIVEN_CAPABILITY}.intersection(binding.public_capabilities):
         current_ability = True
-    if binding.variant in {ATTACHED_PLAYER_ATTACK_VARIANT, ATTACKED_PLAYER_OR_WALKER_VARIANT, DAY_TOGGLE_COUNTER_VARIANT}:
+    if binding.variant in {ATTACHED_PLAYER_ATTACK_VARIANT, ATTACKED_PLAYER_OR_WALKER_VARIANT, DAY_TOGGLE_COUNTER_VARIANT,
+                           "controlled_permanent_graveyard_energy"}:
         current_ability = True
     if current_ability or binding.variant in {qualified_zone_variant, aggregated_zone_variant, "damage_human_destroy", "opponent_sacrifice_or_permanent_discard"} or binding.variant in {'your first main phase', 'your precombat main phase', 'your second main phase', 'your postcombat main phase', *ability_word_public_event_variants, *public_event_variants - counter_event_variants, 'class_level_changed'}:
         values.append(CURRENT_ABILITY_FRAGMENT_COVERAGE)
@@ -254,6 +280,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
             if binding.public_state_condition == source_counter_upkeep_draw_condition():
                 values.append(SOURCE_COUNTER_UPKEEP_DRAW_COVERAGE)
+    return _public_trigger_condition_mechanics(binding, effect_mechanics, values)
+
+
+def _public_trigger_condition_mechanics(binding, effect_mechanics, values):
     if isinstance(binding.public_state_condition, ControllerCreatureKeywordAbsence):
         values.append(CONTROLLER_CREATURE_KEYWORD_ABSENCE_COVERAGE)
     if isinstance(binding.public_state_condition, DeathKeywordAbsence):

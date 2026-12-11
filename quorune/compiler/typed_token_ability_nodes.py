@@ -80,14 +80,32 @@ _VEHICLE_TOKEN = re.compile(
     r"crew (?P<crew>0|[1-9][0-9]*)\.$",
     re.IGNORECASE,
 )
+_NAMED_ARTIFACT_LEAVE_DAMAGE = re.compile(
+    r'Create a colorless artifact token named (?P<name>[A-Z][A-Za-z\' -]*?) with '
+    r'"(?P<ability>When this token leaves the battlefield, it deals [1-9][0-9]* damage to any target\.)"\.?$',
+    re.IGNORECASE,
+)
+
+
+def _token_definition_shell(outer, abilities, printed_definition, result, grant_effect_templates, compile_effect):
+    def with_token_definition(fallback):
+        def compile_definition(body, **fields):
+            if body.strip().casefold() == printed_definition.casefold():
+                return result
+            return fallback(body, **fields)
+        return compile_definition
+
+    def with_grants(*scope):
+        source, trigger = grant_effect_templates(*scope)
+        return with_token_definition(source), with_token_definition(trigger)
+
+    return (outer + printed_definition, abilities), with_grants, with_token_definition(compile_effect)
 
 
 def _vehicle_token_shell(match, text, grant_effect_templates, compile_effect):
     from ..fixed_token_production import fixed_ordinary_token_name
     from ..rules.token_creation_capability_shapes import FIXED_VEHICLE_TOKEN_MECHANIC
 
-    base = text[:match.start()] + "Create a colorless Vehicle artifact token."
-    printed_definition = "create a colorless vehicle artifact token."
     keywords = ["Flying"] if match["flying"] else []
     definition = {
         "op": "create_token", "controller": "$controller", "quantity": 1,
@@ -100,20 +118,22 @@ def _vehicle_token_shell(match, text, grant_effect_templates, compile_effect):
     }
     mechanics = ("cr-111-tokens", FIXED_VEHICLE_TOKEN_MECHANIC,
                  *(("fixed-named-token",) if match["name"] else ()), *(value.casefold() for value in keywords))
-    result = ("fixed-vehicle-token-v1", (definition,), None, mechanics)
+    return _token_definition_shell(
+        text[:match.start()], ("Crew " + match["crew"],), "Create a colorless Vehicle artifact token.",
+        ("fixed-vehicle-token-v1", (definition,), None, mechanics), grant_effect_templates, compile_effect,
+    )
 
-    def with_vehicle(fallback):
-        def compile_definition(body, **fields):
-            if body.strip().casefold() == printed_definition:
-                return result
-            return fallback(body, **fields)
-        return compile_definition
 
-    def with_grants(*scope):
-        source, trigger = grant_effect_templates(*scope)
-        return with_vehicle(source), with_vehicle(trigger)
-
-    return (base, ("Crew " + match["crew"],)), with_grants, with_vehicle(compile_effect)
+def _named_artifact_token_shell(match, text, grant_effect_templates, compile_effect):
+    definition = {
+        "op": "create_token", "controller": "$controller", "quantity": 1, "name": match["name"],
+        "characteristics": {"type_line": "Token Artifact", "colors": [], "keywords": [], "literal_token_name_version": 1},
+    }
+    return _token_definition_shell(
+        text[:match.start()], (match["ability"],), f"Create a colorless artifact token named {match['name']}.",
+        ("fixed-named-departure-artifact-token-v1", (definition,), None, ("cr-111-tokens", "fixed-named-token")),
+        grant_effect_templates, compile_effect,
+    )
 
 
 def _token_ability_shell(text: str) -> tuple[str, tuple[str, ...]] | None:
@@ -809,11 +829,16 @@ def typed_token_ability_nodes(
     equipment_shell = named_equipment_ability_shell(material_line)
     post_entry = _COPY_DEATH_DRAW_GRANT.fullmatch(material_line)
     vehicle = _VEHICLE_TOKEN.search(material_line)
+    named_artifact = _NAMED_ARTIFACT_LEAVE_DAMAGE.search(material_line)
     if post_entry is not None:
         parsed = (post_entry["creation"] + " It gains haste. " + post_entry["cleanup"], (post_entry["ability"],))
     elif vehicle is not None:
         parsed, grant_effect_templates, effect_template = _vehicle_token_shell(
             vehicle, material_line, grant_effect_templates, effect_template,
+        )
+    elif named_artifact is not None:
+        parsed, grant_effect_templates, effect_template = _named_artifact_token_shell(
+            named_artifact, material_line, grant_effect_templates, effect_template,
         )
     else:
         parsed = equipment_shell[:2] if equipment_shell is not None else _token_ability_shell(material_line)
@@ -901,6 +926,10 @@ def typed_token_ability_nodes(
     )
     if compiled is None:
         return None
+    return _finalize_quoted_token_nodes(capability_profile, capability_registry, compiled, created, missing_stats, outer_nodes, post_entry)
+
+
+def _finalize_quoted_token_nodes(capability_profile, capability_registry, compiled, created, missing_stats, outer_nodes, post_entry):
     fragments, children, direct_mechanics = compiled
     if missing_stats:
         from ..rules.token_creation_capability_shapes import query_defined_token_stat_dependencies

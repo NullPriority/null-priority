@@ -4,6 +4,7 @@ import copy
 from dataclasses import replace
 from typing import Any, Mapping, Protocol, Sequence
 
+from ..qualified_library_search_model import announces_revealed_top_search
 from ..characteristic_read_frames import characteristic_read_method
 from ..errors import GameRuleError
 from ..public_library_piles_model import is_public_search_split
@@ -28,7 +29,6 @@ from ..library_search_model import (
     CAST_X_ZONE_SEARCH_VERSION, COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, COMMITTED_LAND_SEARCH_VERSION,
     LINKED_ARTIFACT_SEARCH_VERSION,
     CREATURE_SUBSET_MANA_VALUE_FIELD, CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
-    RECRUITING_LIBRARY_SEARCH_VERSION,
     SEARCHED_LAND_UNTAP_VERSION,
     SIMULTANEOUS_CREATURE_SEARCH_VERSIONS,
     is_up_to_two_forest_search,
@@ -36,7 +36,7 @@ from ..library_search_model import (
     TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION,
     semantic_search_maximum as _semantic_search_maximum,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
-    decode_fixed_tapped_battlefield_search,
+    counted_search_colorless_qualifier, decode_fixed_tapped_battlefield_search,
     SEARCH_ALTERNATIVES, SEARCH_SUBTYPES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD, is_counted_library_search, is_subtype_graveyard_search,
     is_ordered_creature_graveyard_search,
 )
@@ -157,13 +157,6 @@ class HiddenSearchHost(Protocol):
     ) -> tuple[set[str], set[str], set[str]]: ...
     def move_card(self, object_id: str, destination: str, **kwargs: Any) -> Any: ...
     def shuffle_library(self, seat: str, *, reason: str) -> None: ...
-
-
-def _announces_revealed_top_search(effect: Mapping[str, Any]) -> bool:
-    from ..qualified_library_search_model import QUALIFIED_LIBRARY_SEARCH_VERSION
-
-    return (effect.get("schema_version") in {RECRUITING_LIBRARY_SEARCH_VERSION, QUALIFIED_LIBRARY_SEARCH_VERSION}
-            and effect.get("shuffle_before_placement") is True)
 
 
 class HiddenSearchOwnerMixin:
@@ -527,8 +520,9 @@ class HiddenSearchOwnerMixin:
                 supertypes_all=tuple(selector.get("supertypes") or ()),
                 colors_all=tuple(selector.get("colors") or ()),
                 colors_any=tuple(selector.get("colors_any") or ()),
+                colorless=counted_search_colorless_qualifier(selector),
             )
-        except (ObjectQueryError, TypeError) as exc:
+        except (ObjectQueryError, TypeError, ValueError) as exc:
             raise GameRuleError("Malformed semantic search selector") from exc
 
     @staticmethod
@@ -774,7 +768,7 @@ class HiddenSearchOwnerMixin:
                             effect.get("shuffle_after", True)
                         ),
                         "rules_may_fail_to_find": rules_may_fail,
-                        **({"shuffle_before_placement": True} if _announces_revealed_top_search(effect) else {}),
+                        **({"shuffle_before_placement": True} if announces_revealed_top_search(effect) else {}),
                     },
                     "legal_actions": [
                         {
@@ -1046,7 +1040,7 @@ class HiddenSearchOwnerMixin:
         if effect.get('schema_version') == 5:
             from ..search_allocation import move_allocated_search_results
             return move_allocated_search_results(self, context, selected_cards, replacement_selections)
-        announces_top = _announces_revealed_top_search(effect)
+        announces_top = announces_revealed_top_search(effect)
         if announces_top or is_counted_library_search(effect):
             self._validate_counted_search_effect(effect)
             if announces_top:

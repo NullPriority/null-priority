@@ -8,11 +8,37 @@ from .fractional_quantity_model import HalfQuantitySpec
 
 OPPONENT_TOP_EXILE_VERSION = 3
 OPPONENT_HALF_TOP_EXILE_VERSION = 5
+OPPONENT_NEXT_TURN_TOP_EXILE_VERSION = 17
+OPPONENT_NEXT_TURN_TOP_EXILE_CAPABILITY = "zone.exile.target_opponent_top_three_next_turn"
 OPPONENT_HALF_TOP_EXILE_CAPABILITY = "zone.exile.target_opponent_top_half"
 OPPONENT_TOP_EXILE_CAPABILITY = "zone.exile.fixed_target_opponent_top"
 OPPONENT_TOP_EXILE_FIELDS = {"op", "schema_version", "player", "count", "duration"}
 _END_OF_TURN = "until_end_of_turn"
+_END_OF_NEXT_TURN = "until_end_of_next_turn"
 _ROUNDED_UP = HalfQuantitySpec("up")
+
+
+def is_opponent_next_turn_top_exile(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "fixed_impulse_access"
+            and type(effect.get("schema_version")) is int and effect["schema_version"] == OPPONENT_NEXT_TURN_TOP_EXILE_VERSION)
+
+
+def opponent_next_turn_top_exile_effect(player="$target.0"):
+    return {"op": "fixed_impulse_access", "schema_version": OPPONENT_NEXT_TURN_TOP_EXILE_VERSION,
+            "player": player, "count": 3, "duration": _END_OF_NEXT_TURN}
+
+
+def validate_opponent_next_turn_top_exile(effect, *, actor=None):
+    if (not is_opponent_next_turn_top_exile(effect) or set(effect) != OPPONENT_TOP_EXILE_FIELDS
+            or type(effect["count"]) is not int or effect["count"] != 3 or effect["duration"] != _END_OF_NEXT_TURN):
+        raise ValueError("Opponent top exile requires the exact three-card next-turn access instruction")
+    player = effect["player"]
+    if actor is None:
+        if player != "$target.0":
+            raise ValueError("The public exile must retain its original opponent target")
+    elif (type(actor) is not str or not actor or actor.startswith("$")
+            or type(player) is not str or not player or player.startswith("$") or player == actor):
+        raise ValueError("Opponent top exile requires distinct player and resolving controller")
 
 
 def is_opponent_top_exile(effect):

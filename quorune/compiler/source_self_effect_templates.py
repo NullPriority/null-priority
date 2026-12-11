@@ -159,7 +159,7 @@ def commander_battlefield_entry_result(body):
             (COMMANDER_BATTLEFIELD_ENTRY_MECHANIC,), None)
 
 
-def _source_death_result(body):
+def _source_death_result(body, *, card_name, effect_template):
     from .library_search_templates import creature_subset_mana_value_search_template
     from ..rules.revival_return import revival_death_result
 
@@ -167,6 +167,22 @@ def _source_death_result(body):
         return source_return
     if revival := revival_death_result(body):
         return revival
+    if " ".join(body.casefold().split()) == "you gain life and draw cards equal to its power.":
+        from .fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
+        from .scalar_effect_amounts import source_scalar_effect_amount_template
+
+        def compile_clause(text):
+            return source_scalar_effect_amount_template(
+                text, source_name=card_name, event="creature.dies",
+                compile_fixed=lambda clause: effect_template(clause, card_name=card_name),
+            ) or (None, (), None, ())
+
+        sequence = fixed_effect_clause_sequence_template(
+            "You gain life equal to its power. Draw cards equal to its power.",
+            compile_clause=compile_clause,
+        )
+        if sequence is not None:
+            return (*sequence.compiled(), None)
     if search := creature_subset_mana_value_search_template(body):
         return (*search, None)
     random_damage = _RANDOM_OPPONENT_CREATURE_DAMAGE.fullmatch(body.strip())
@@ -279,7 +295,8 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         if pair := (searched_pair_entry_template(body, card_name=card_name)
                     or each_nonland_exile_cast_entry_template(body)):
             return (*pair, None)
-    if event_phrase == "dies" and (death := _source_death_result(body)) is not None:
+    if event_phrase == "dies" and (death := _source_death_result(
+            body, card_name=card_name, effect_template=effect_template)) is not None:
         return death
     from .scalar_effect_amounts import source_scalar_effect_amount_template
     from ..source_entry_cast_information import (source_entry_cast_condition,SOURCE_ENTRY_CAST_MECHANIC,
@@ -363,8 +380,12 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
             if condition is not None else None
         )
         if event_phrase == "dies":
-            from .reanimation_templates import relative_target_reanimation_template
-            relative = relative_target_reanimation_template(body, card_name=card_name, event="dies")
+            from .reanimation_templates import (
+                bounded_other_creature_death_return_template, relative_target_reanimation_template,
+            )
+
+            relative = (bounded_other_creature_death_return_template(body)
+                        or relative_target_reanimation_template(body, card_name=card_name, event="dies"))
         compiled = relative or effect_template(body, card_name=card_name)
         if compiled[0] is None:
             compiled = _source_self_reflexive_payment(body, card_name=card_name,

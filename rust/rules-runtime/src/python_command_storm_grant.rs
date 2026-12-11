@@ -12,6 +12,15 @@ fn parse_command_storm_grant(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn fixed_riot_grant_scope(normalized: &str) -> Option<&'static str> {
+    match normalized {
+        "nontoken creatures you control have riot" => Some("nontoken"),
+        "other spiders you control have riot" => Some("other-spider"),
+        _ => None,
+    }
+}
+
+#[pyfunction]
 fn qualifies_for_command_storm(types: Vec<String>) -> bool {
     rules::supported_spell_type(&types)
 }
@@ -80,6 +89,7 @@ fn closed_draw_then_emblem_activation(program: &Bound<'_, PyAny>) -> PyResult<bo
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(parse_command_storm_grant, module)?)?;
+    module.add_function(wrap_pyfunction!(fixed_riot_grant_scope, module)?)?;
     module.add_function(wrap_pyfunction!(qualifies_for_command_storm, module)?)?;
     module.add_function(wrap_pyfunction!(valid_command_storm_handler, module)?)?;
     module.add_function(wrap_pyfunction!(valid_command_storm_program, module)?)?;

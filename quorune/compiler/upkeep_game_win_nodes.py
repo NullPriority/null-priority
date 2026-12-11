@@ -5,6 +5,7 @@ from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE, Fix
 from ..rules.upkeep_game_win import (
     SOURCE_COUNTER_UPKEEP_WIN_COVERAGES,
     UPKEEP_GAME_WIN_TEMPLATE, artifact_count_win_condition, creature_count_win_condition,
+    distinct_demon_upkeep_win_condition,
     exact_controller_quantity_win_condition, treasure_count_win_condition, upkeep_game_win_capabilities,
     upkeep_game_win_condition, upkeep_game_win_effect,
 )
@@ -27,6 +28,8 @@ _EXACT_QUANTITY = re.compile(
 
 
 def _current_win_condition(text, card_name):
+    if distinct_demons := distinct_demon_upkeep_win_condition(" ".join(text.split())):
+        return distinct_demons
     if text.casefold() in {"you control ten or more treasures", "you control 10 or more treasures"}:
         return treasure_count_win_condition()
     if match := _CREATURE_COUNT.fullmatch(text):

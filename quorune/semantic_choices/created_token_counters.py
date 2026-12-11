@@ -14,6 +14,7 @@ from ..rules.attachment_actions import (
     ATTACH_CREATED_TOKEN,
     CREATE_AND_ATTACH,
     CREATED_TOKEN_ATTACHMENT_DEPENDENCIES,
+    is_optional_created_token_attachment,
     validate_created_token_attachment,
 )
 from ..rules.death_battlefield_return import ATTACH_RETURNED_WITH_EQUIPMENT, DEATH_EQUIPMENT_RETURN_DEPENDENCIES
@@ -113,7 +114,7 @@ class CreatedTokenAttachmentHandler:
     capability_dependencies: tuple[str, ...] = CREATED_TOKEN_ATTACHMENT_DEPENDENCIES
     continuation_fields: tuple[str, ...] = (
         "schema_version", "controller", "source", "token", "token_mechanics",
-        "player", "source_identity", "cards", "_offered",
+        "player", "source_identity", "cards", "_offered", "optional",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "legal_actions.choice_schema.legal_refs")
@@ -138,9 +139,11 @@ class CreatedTokenAttachmentHandler:
             source.ref if source is not None else None
         ):
             raise SemanticChoiceError("Attached-token creation controller or source changed")
+        optional = is_optional_created_token_attachment(effect)
         follow = FrozenMap({
-            "op": ATTACH_CREATED_TOKEN, "player": "$source.controller",
+            "op": ATTACH_CREATED_TOKEN, "player": actor if optional else "$source.controller",
             "source": source.ref, "source_identity": _object_identity(source), "cards": [],
+            **({"optional": True} if optional else {}),
         }) if source is not None else None
         return SemanticChoicePreparation(
             request=None, continuation_effect=FrozenMap(effect),
@@ -159,8 +162,10 @@ class CreatedTokenAttachmentHandler:
             "ref": context.source_ref, "object_id": context.source_object_id,
             "incarnation": context.source_logical_object_id,
         }
+        optional = self.operation == ATTACH_CREATED_TOKEN and effect.get("optional") is True
+        fields = _ATTACH_FIELDS | ({"optional"} if optional else set())
         if (
-            set(effect) != _ATTACH_FIELDS or effect["op"] != self.operation
+            set(effect) != fields or effect["op"] != self.operation
             or type(effect["player"]) is not str or effect["player"] != context.actor
             or effect["source"] != context.source_ref or effect["source_identity"] != parent_identity
         ):
@@ -171,10 +176,11 @@ class CreatedTokenAttachmentHandler:
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason="The Equipment is unavailable."),
             )
-        if source.controller != context.actor or context.actor not in context.query.active_seats:
-            raise SemanticChoiceError("Equipment controller changed before the attachment choice")
+        if ((not optional and source.controller != context.actor) or context.actor not in context.query.active_seats
+                or optional and context.actor != context.stack_controller):
+            raise SemanticChoiceError("Equipment choice requires its original authorized controller")
         offered = _attachment_offer(effect, context.query, token_result=self.token_result)
-        if len(offered) < 2:
+        if not offered or not optional and len(offered) < 2:
             return SemanticChoicePreparation(
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(
@@ -184,10 +190,12 @@ class CreatedTokenAttachmentHandler:
             )
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt="Choose a created creature to equip." if self.token_result else "Choose a returned creature to equip.",
+                prompt=("You may attach the Equipment to a created creature." if optional
+                        else "Choose a created creature to equip." if self.token_result
+                        else "Choose a returned creature to equip."),
                 choice=ObjectChoice(
                     field_name="objects", legal_refs=tuple(row["ref"] for row in offered),
-                    zones=("battlefield",),
+                    zones=("battlefield",), minimum=0 if optional else 1, maximum=1, optional=optional,
                 ),
             ),
             continuation_effect=FrozenMap({**dict(effect), "_offered": offered}),
@@ -195,8 +203,10 @@ class CreatedTokenAttachmentHandler:
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
+        optional = self.operation == ATTACH_CREATED_TOKEN and effect.get("optional") is True
+        fields = _ATTACH_FIELDS | ({"_offered", "optional"} if optional else {"_offered"})
         if (self.operation not in {ATTACH_CREATED_TOKEN, ATTACH_RETURNED_WITH_EQUIPMENT}
-                or effect.get("op") != self.operation or set(effect) != _ATTACH_FIELDS | {"_offered"}):
+                or effect.get("op") != self.operation or set(effect) != fields):
             raise SemanticChoiceError("Created attachment choice has a closed continuation")
         source = _battlefield_object(query, effect["source"])
         parent = query.resolution_source
@@ -204,13 +214,17 @@ class CreatedTokenAttachmentHandler:
             source is None or parent is None
             or source.object_id != parent.object_id or source.logical_object_id != parent.logical_object_id
             or _object_identity(source) != effect["source_identity"]
-            or source.controller != effect["player"] or source.controller not in query.active_seats
+            or effect["player"] not in query.active_seats
+            or (not optional and source.controller != effect["player"])
+            or (optional and continuation.semantic_frame.controller != effect["player"])
         ):
             raise SemanticChoiceError("Equipment identity or controller changed")
         offered = _attachment_offer(effect, query, token_result=self.token_result)
-        if offered != effect["_offered"] or len(offered) < 2:
+        if offered != effect["_offered"] or len(offered) < (1 if optional else 2):
             raise SemanticChoiceError("Created attachment choices changed")
         selected = response.get("objects", response.get("cards"))
+        if optional and isinstance(selected, (list, tuple)) and not selected:
+            return SemanticChoiceCompletion()
         if (
             not isinstance(selected, (list, tuple)) or len(selected) != 1
             or type(selected[0]) is not str or selected[0] not in {row["ref"] for row in offered}

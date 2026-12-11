@@ -27,7 +27,11 @@ class EquippedDeathPowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase)
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "equipped-death-power-life-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/equipped-death-power-life-draw-cards.json"], path)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "equipped-death-power-life-draw-cards.json",
+            fixtures / "lifeblood-hydra-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Quote the last equipped power", [
@@ -130,6 +134,40 @@ class EquippedDeathPowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(life - 5, game.state.players["A"].life)
         self.assertEqual(hand + draws, game.state.players["A"].zones["hand"])
         self.assertNotIn("mask-private-draw", json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_lifeblood_hydra_gains_and_draws_its_last_battlefield_power_after_a_real_death(self):
+        game = self.session(60310605)
+        hydra = self.add(game.engine, "Lifeblood Hydra", zone="hand")
+        growth = self.add(game.engine, "Giant Growth", zone="hand")
+        murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+        private_top = self.add(game.engine, "Forest", zone="library", ref="hydra-private-top")
+        for card in (hydra, growth, murder):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "G": 4})
+        game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+        self.checkpoint(game)
+        offered = self.action(game, "A", hydra)
+        cast = game.act("pilot:A", {"action_id": offered["id"], "x": 2,
+                                    "pay": "auto", "reserve": {"G": 1}})
+        self.assertTrue(cast.ok, cast.summary)
+        self.resolve_top(game)
+        entry = game.state.cards[hydra.object_id]
+        self.assertEqual({"+1/+1": 2}, entry.counters)
+        self.cast_for(game, "A", growth, [entry.ref])
+        self.resolve_top(game)
+        self.assertEqual(5, game.engine._numeric_stat(hydra.object_id, "power"))
+        self.cast_for(game, "B", murder, [entry.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[hydra.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, hydra))
+        before = len(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(45, game.state.players["A"].life)
+        self.assertEqual(before + 5, len(game.state.players["A"].zones["hand"]))
+        self.assertIn(private_top.object_id, game.state.players["A"].zones["hand"])
+        self.assertNotIn(private_top.ref, json.dumps(game.packet("pilot:B", full=True)))
         self.replay(game, load=True)
 
     def test_actual_unaffordable_payment_can_only_be_declined(self):

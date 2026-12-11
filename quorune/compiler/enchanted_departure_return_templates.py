@@ -8,7 +8,7 @@ from ..ability_fragments import ability_fragment_to_dict
 from ..aura import parse_enchant_line
 from ..replacement.immutable import FrozenMap
 from ..rules.enchanted_departure_events import (
-    ENCHANTED_DEPARTURE_EVENT, ENCHANTED_DEPARTURE_VARIANT, enchanted_departure_condition,
+    ENCHANTED_DEPARTURE_EVENT, ENCHANTED_DEPARTURE_VARIANT, enchanted_departure_condition, coin_departure_condition,
 )
 from . import regex_working_set as re
 from .ir_model import append_residual
@@ -20,6 +20,8 @@ _TRIGGER = re.compile(
     re.IGNORECASE,
 )
 _TEMPLATE = "fixed-counter-enchanted-departure-linked-return-v1"
+_COIN_TEMPLATE = "fixed-counter-coin-departure-linked-return-v1"
+_COIN_BODY = "return that card to the battlefield under your control."
 _ENCHANT_HANDLER = "ability.static.enchant.typed.v2"
 _ENCHANT = "Enchant creature or planeswalker you control"
 
@@ -27,6 +29,16 @@ _ENCHANT = "Enchant creature or planeswalker you control"
 def enchanted_departure_return_binding(material_line):
     from .fixed_public_event_trigger_bindings import _spec
 
+    if material_line.casefold().startswith("whenever a creature with a coin counter"):
+        from _quorune_rules_native import native_coin_creature_departure_return
+        from .qualified_zone_event_bindings import QUALIFIED_ZONE_VARIANT
+
+        if native_coin_creature_departure_return(" ".join(material_line.split())):
+            return _spec(
+                ENCHANTED_DEPARTURE_EVENT, QUALIFIED_ZONE_VARIANT, _COIN_BODY,
+                _COIN_TEMPLATE, "trigger-event-normalized-zone-change", condition=coin_departure_condition(),
+                capabilities=("trigger.event.qualified_zone_change", "trigger.event.counter_qualified_zone_change"),
+            )
     match = _TRIGGER.fullmatch(material_line)
     if match is None:
         return None
@@ -41,8 +53,13 @@ def enchanted_departure_return_binding(material_line):
 def enchanted_departure_return_template(binding, body):
     from ..rules.enchanted_departure_return import (
         ENCHANTED_DEPARTURE_RETURN_MECHANIC, enchanted_departure_return_effect,
+        COIN_DEPARTURE_RETURN_MECHANIC, coin_departure_return_effect,
     )
 
+    if (binding.template_id == _COIN_TEMPLATE and binding.event.value == ENCHANTED_DEPARTURE_EVENT
+            and binding.active_zone == "battlefield" and body == binding.body == _COIN_BODY
+            and FrozenMap(binding.event_condition or {}) == FrozenMap(coin_departure_condition())):
+        return (_COIN_TEMPLATE, (coin_departure_return_effect(),), None, (COIN_DEPARTURE_RETURN_MECHANIC,))
     if (
         binding.event.value != ENCHANTED_DEPARTURE_EVENT or binding.variant != ENCHANTED_DEPARTURE_VARIANT
         or binding.active_zone != "battlefield" or binding.template_id != _TEMPLATE or body != binding.body

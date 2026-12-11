@@ -3,6 +3,7 @@ from __future__ import annotations
 """A closed leaf for one explicitly retargetable instant/sorcery spell copy."""
 
 from . import regex_working_set as re
+from ..native_rules import native
 from ..stack_spell_copy_model import FixedStackSpellCopySpec, PermanentSpellCopySpec
 
 
@@ -87,8 +88,15 @@ def cast_event_spell_copy_template(binding,text):
     from .cast_spell_suspend_templates import cast_spell_suspend_template
     if suspended_copy := cast_spell_suspend_template(binding, text):
         return suspended_copy
+    from ..rules.cast_spell_suspend import second_controller_cast_condition
     from ..stack_spell_copy_model import beast_or_bird_creature_cast_condition
 
+    if binding.event_condition == second_controller_cast_condition():
+        from _quorune_rules_native import OutcomeTemplates
+
+        if OutcomeTemplates.second_cast_nonlegendary_spell_copy_text(" ".join(text.split())):
+            spec = PermanentSpellCopySpec("second_cast_nonlegendary", schema_version=3)
+            return ("copy-second-cast-nonlegendary-v1", spec.effects, None, (EVENT_SPELL_COPY_MECHANIC,)), False
     if binding.event_condition == beast_or_bird_creature_cast_condition() and re.fullmatch(
         r"Copy it, except the copy is an artifact in addition to its other types\."
         r"(?: \(The copy becomes a token\.\))?", text.strip(), re.I,
@@ -126,6 +134,9 @@ def next_cast_copy_template(text):
         return ("next-cast-commander-count-copy-v1", (next_cast_copy_effect(spec),), None,
                 (NEXT_CAST_COPY_MECHANIC, "cr-603-handling-triggered-abilities"))
     normalized = re.sub(r"^[A-Za-z][A-Za-z'’ -]* [—–] ", "", normalized, count=1)
+    if native.native_next_instant_or_sorcery_copy_text(normalized):
+        return ("fixed-next-cast-spell-copy-v1", (next_cast_copy_effect(NextCastCopySpec("instant_or_sorcery")),),
+                None, (NEXT_CAST_COPY_MECHANIC, "cr-603-handling-triggered-abilities"))
     match = _NEXT_CAST_COPY.fullmatch(normalized) or _NEXT_CAST_COPY_DIRECT.fullmatch(normalized)
     if match is None:
         return None

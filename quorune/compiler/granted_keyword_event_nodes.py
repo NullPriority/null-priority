@@ -6,6 +6,7 @@ from . import regex_working_set as re
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..death_return import DeathReturnSpec
+from ..native_rules import native
 from .conditional_granted_ability_templates import (
     conditional_quoted_ability_handler, conditional_quoted_ability_text,
 )
@@ -69,6 +70,14 @@ def _grant_shell(material_line, source_name):
 
     if re.fullmatch(r"Nonlegendary artifact creatures you control have myriad\.?", material_line.strip(), re.I):
         return "Myriad", "myriad", _nonlegendary_artifact_myriad
+
+    if native.AbilityFragmentModels.is_controlled_creature_myriad_grant(material_line):
+        def compile_controlled_creature_myriad(fragment, capabilities):
+            return fixed_query_quoted_ability_handler(
+                'Creatures you control have "Myriad".', fragment=fragment, fragment_capabilities=capabilities,
+            )
+
+        return "Myriad", "myriad", compile_controlled_creature_myriad
 
     evolve = _evolve_grant_shell(material_line)
     if evolve is not None:

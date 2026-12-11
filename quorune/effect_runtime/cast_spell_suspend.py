@@ -9,7 +9,10 @@ from ..counter_placement import (
 from ..errors import GameRuleError
 from ..event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
 from ..replacement.immutable import FrozenMap
-from ..rules.cast_spell_suspend import FIELD, TIME_COUNTERS, is_closed_cast_spell_suspend_program
+from ..rules.cast_spell_suspend import (
+    FIELD, SELF_SUSPEND_CAPABILITY, SELF_SUSPEND_COUNTERS, SELF_SUSPEND_VERSION, TIME_COUNTERS,
+    is_closed_cast_spell_suspend_program,
+)
 from ..rules.counter_spell_suspend import counter_suspend_runtime_dependencies
 from ..rules.event_spell_copy import decode_event_spell_copy_source
 from ..suspend import record_cast_suspension
@@ -60,6 +63,8 @@ def _separate_replacement_selections(selections, counter_event_id):
 
 
 def apply_cast_spell_suspend(host, effect, *, actor, reason):
+    if effect.get(FIELD) == SELF_SUSPEND_VERSION:
+        return _apply_self_suspend(host, effect, actor=actor, reason=reason)
     try:
         source, card = _resolved_cast_spell(host, effect, actor)
     except (TypeError, ValueError, KeyError) as exc:
@@ -87,7 +92,53 @@ def apply_cast_spell_suspend(host, effect, *, actor, reason):
     return moved
 
 
+def _apply_self_suspend(host, effect, *, actor, reason):
+    from ..native_rules import native
+
+    public = set(effect) - {"reason", "_runtime_source", "_replacement_selections"}
+    if (public != {"op", FIELD, "card"} or effect["op"] != "exile"
+            or type(effect[FIELD]) is not int or effect[FIELD] != SELF_SUSPEND_VERSION):
+        raise GameRuleError("Self-suspension requires its original resolving spell instruction")
+    resolving = tuple(item for item in host.state.stack if item.context.get("currently_resolving") is True)
+    if len(resolving) != 1 or resolving[0].controller != actor:
+        raise GameRuleError("Self-suspension requires one resolving spell and controller")
+    item, = resolving
+    program = host.semantics.get(item.semantic_key)
+    if (item.kind not in {"spell", "spell_copy"} or program is None
+            or not host.semantic_program_is_current_trusted(program)
+            or SELF_SUSPEND_CAPABILITY not in program.capability_dependencies
+            or not is_closed_cast_spell_suspend_program(program)):
+        raise GameRuleError("Self-suspension has no trusted original draw-and-exile spell")
+    if item.kind == "spell_copy":
+        return None
+    card = host.state.cards.get(item.card_object_id)
+    if (card is None or card.ref != effect["card"]
+            or not native.ZoneTransitionModel.self_suspend_physical_source(item.kind, card.object_kind, card.zone)):
+        raise GameRuleError("Self-suspension requires its physical resolving spell in the stack zone")
+    counter_event_id = f"counter.place:{item.ref}:{card.ref}:self-suspend"
+    move_selections, counter_selections = _separate_replacement_selections(
+        effect.get("_replacement_selections", ()), counter_event_id,
+    )
+    with host.transaction():
+        moved = commit_resolved_zone_movement(
+            host, card, {"_replacement_selections": move_selections}, destination="exile",
+            reason=reason, transition_kind=ZoneTransitionKind.ORDINARY,
+        )
+        if card.zone == "exile":
+            _place_exile_time_counters(host, card, actor=actor, amount=SELF_SUSPEND_COUNTERS,
+                                      selections=counter_selections, event_id=counter_event_id, reason=reason)
+        elif counter_selections:
+            raise GameRuleError("Counter replacement has no original card in exile")
+    return moved
+
+
 def _settle_exile_suspension(host, card, *, actor, amount, selections, event_id, reason):
+    _place_exile_time_counters(host, card, actor=actor, amount=amount, selections=selections,
+                              event_id=event_id, reason=reason)
+    record_cast_suspension(host, card)
+
+
+def _place_exile_time_counters(host, card, *, actor, amount, selections, event_id, reason):
     try:
         counters = prepare_counter_placements(
             host, (CounterPlacementRequest(
@@ -98,7 +149,6 @@ def _settle_exile_suspension(host, card, *, actor, amount, selections, event_id,
         commit_prepared_counter_placements(host, counters, reason=reason)
     except CounterPlacementError as exc:
         raise GameRuleError(str(exc)) from exc
-    record_cast_suspension(host, card)
 
 
 def _counter_suspend_source(host, actor, target):

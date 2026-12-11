@@ -58,3 +58,12 @@ def versioned_rad_player_counter_effect(effect: Mapping) -> bool:
     if type(version) is not int or version != RAD_TRIGGER_VERSION or not rad_player_counter_effect(effect):
         raise ValueError("A rad producer needs its exact player-counter descriptor")
     return True
+
+
+def fixed_each_player_rad_batch(effect: Mapping) -> bool:
+    return (
+        set(effect) == {"op", "subjects", "counter", "amount", "source", RAD_PRODUCER_FIELD}
+        and effect["op"] == "place_player_counters" and effect["counter"] == RAD_COUNTER
+        and effect["subjects"] == "each-player" and effect["source"] == "$source"
+        and type(effect[RAD_PRODUCER_FIELD]) is int and effect[RAD_PRODUCER_FIELD] == RAD_TRIGGER_VERSION
+    )

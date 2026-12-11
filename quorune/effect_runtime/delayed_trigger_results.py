@@ -43,6 +43,13 @@ def _apply_delayed_trigger(
             validate_bound_watched_combat_draw(host, effect, actor)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    from ..rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD, validate_bound_controlled_combat_monarch
+
+    if isinstance(condition, Mapping) and CONTROLLED_COMBAT_MONARCH_FIELD in condition:
+        try:
+            validate_bound_controlled_combat_monarch(host, effect, actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     from ..rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD, validate_bound_controlled_combat_token
 
     condition = effect.get("condition")
@@ -91,6 +98,13 @@ def _apply_delayed_trigger(
 
         try:
             return schedule_turn_creature_cast_draw(host, effect, actor=actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+    from ..rules.same_turn_life_gain_loss import FIELD as LIFE_GAIN_LOSS_FIELD, schedule_life_gain_loss
+
+    if LIFE_GAIN_LOSS_FIELD in effect:
+        try:
+            return schedule_life_gain_loss(host, effect, actor=actor)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
     source = effect.get("source")

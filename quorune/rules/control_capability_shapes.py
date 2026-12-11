@@ -191,6 +191,19 @@ def fixed_control_node_capabilities(
         return tuple(sorted(dependencies))
     if "cr-115-targets" not in mechanics or not direct_permanent_target_schema_is_closed(target_schema):
         return ()
+    if len(effects) == 2 and effects[1].get("op") == "add_subtype":
+        from ..compiler.direct_target import direct_permanent_target_spec
+        from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_CAPABILITY, targeted_creature_subtype_from_effect
+
+        if (effects[0].get("duration") != ContinuousEffectDuration.ZONE_OBJECT.value
+                or target_schema != direct_permanent_target_spec("target creature").to_target_schema()):
+            return ()
+        try:
+            targeted_creature_subtype_from_effect(effects[1])
+        except (TypeError, ValueError):
+            return ()
+        gain = fixed_control_node_capabilities(effects=effects[:1], target_schema=target_schema, mechanic_ids=mechanics)
+        return (*gain, LOCKED_CREATURE_SUBTYPE_CAPABILITY) if gain else ()
     if len(effects) == 2:
         if dict(effects[0]) != {"op": "untap", "card": "$target.0"} or "tap-and-untap" not in mechanics:
             return ()

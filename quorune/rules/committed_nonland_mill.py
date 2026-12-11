@@ -13,6 +13,18 @@ MILL_COUNT = "committed_nonland_mill_count"
 MILL_CAPABILITY = "trigger.event.committed_public_nonland_mill"
 MILL_MECHANIC = "trigger-event-committed-public-nonland-mill"
 MILL_VARIANT = "committed_public_nonland_mill_counter_targets"
+MILL_DRAW_COUNTER_VARIANT = "committed_public_nonland_mill_draw_source_counter"
+MILL_DRAW_COUNTER_REQUIREMENTS = (
+    MILL_CAPABILITY, "zone.mill.fixed", "zone.mill.committed_public_cards",
+    "zone.draw.library_to_hand", "counter.producer.fixed_effect",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+MILL_OPTIONAL_TOKEN_TEMPLATE = "committed-nonland-mill-optional-token-v1"
+MILL_OPTIONAL_TOKEN_REQUIREMENTS = (
+    MILL_CAPABILITY, "zone.mill.fixed", "zone.mill.committed_public_cards",
+    "token.creation.fixed_definition", "effect.choice.optional_fixed",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
 MILL_REQUIREMENTS = (
     MILL_CAPABILITY, "zone.mill.fixed", "zone.mill.committed_public_cards",
     "counter.producer.fixed_event_trigger", "counter.producer.quantified_target_set",
@@ -23,6 +35,36 @@ MILL_REQUIREMENTS = (
 
 def committed_mill_trigger_condition():
     return {"field": MILL_COUNT, "op": "truthy", "value": True}
+
+
+def committed_mill_draw_counter_effects():
+    return (
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        {"op": "place_counters", "card": "$source.zone_object", "source": "$source",
+         "counter": "+1/+1", "amount": 1},
+    )
+
+
+def committed_mill_optional_token_effect():
+    from ..compiler.token_templates import fixed_token_creation_effect_template
+
+    token = fixed_token_creation_effect_template("Create a 2/2 black Zombie Mutant creature token.")
+    return {"op": "offer_optional_effect", "player": "$controller",
+            "effects": [{**token.effect, "quantity": "$context." + MILL_COUNT}]}
+
+
+def optional_mill_token_node_capabilities(effects, target_schema, mechanics):
+    if (target_schema is None and MILL_MECHANIC in mechanics and len(effects) == 1
+            and FrozenMap(effects[0]) == FrozenMap(committed_mill_optional_token_effect())):
+        return MILL_OPTIONAL_TOKEN_REQUIREMENTS
+    return ()
+
+
+def is_optional_mill_token_program(program):
+    return ((program.event, program.active_zone) == (MILL_EVENT, "battlefield")
+            and not program.handlers and program.cost_schema is None
+            and FrozenMap(program.event_condition or {}) == FrozenMap(committed_mill_trigger_condition())
+            and bool(optional_mill_token_node_capabilities(program.effects, program.target_schema, program.coverage)))
 
 
 def committed_mill_counter_target_schema(*, maximum=1):
@@ -52,10 +94,28 @@ def committed_mill_counter_program_dependencies(program):
     if program.event != MILL_EVENT and MILL_CAPABILITY not in program.capability_dependencies:
         return ()
     if (program.event != MILL_EVENT or program.active_zone != "battlefield"
-            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or program.handlers or program.cost_schema is not None
             or FrozenMap(program.event_condition or {}) != FrozenMap(committed_mill_trigger_condition())
             or MILL_MECHANIC not in program.coverage):
         raise ValueError("Committed nonland Mill counters require their complete normalized battlefield trigger")
+    if program.trigger_limit is not None:
+        from .trigger_limits import (
+            MILL_OPTIONAL_TOKEN_LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_CAPABILITY, OPTIONAL_RESULT_LIMIT_KIND,
+            TRIGGER_ONCE_PER_TURN_CAPABILITY, TriggerLimitSpec,
+        )
+
+        limit = TriggerLimitSpec.from_dict(program.trigger_limit)
+        if limit == TriggerLimitSpec(MILL_OPTIONAL_TOKEN_LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND):
+            if not is_optional_mill_token_program(program):
+                raise ValueError("Optional Mill tokens require their original positive batch and fixed definition")
+            return (*MILL_OPTIONAL_TOKEN_REQUIREMENTS, OPTIONAL_RESULT_LIMIT_CAPABILITY)
+        if (limit != TriggerLimitSpec()
+                or program.target_schema is not None
+                or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, committed_mill_draw_counter_effects()))
+                or type(program.effects[0]["count"]) is not int or program.effects[0]["private"] is not True
+                or type(program.effects[1]["amount"]) is not int):
+            raise ValueError("The limited Mill draw requires its complete draw and counter scope")
+        return (*MILL_DRAW_COUNTER_REQUIREMENTS, TRIGGER_ONCE_PER_TURN_CAPABILITY)
     required = committed_mill_counter_dependencies(program.effects, program.target_schema)
     if not required:
         raise ValueError("Committed nonland Mill counters lost their original optional target group")
@@ -70,7 +130,10 @@ def committed_mill_target_context(program, event, occurrence):
     if (event != MILL_EVENT or type(count) is not int or count <= 0
             or not set(required) <= set(program.capability_dependencies)):
         raise ValueError("Committed nonland Mill targets require their positive authorized occurrence count")
-    return {"target_schema_override": committed_mill_counter_target_schema(maximum=count)}
+    if is_optional_mill_token_program(program):
+        return {MILL_COUNT: count}
+    return ({"target_schema_override": committed_mill_counter_target_schema(maximum=count)}
+            if program.target_schema is not None else {})
 
 
 def publish_committed_nonland_mill(host, results):

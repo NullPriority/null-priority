@@ -2496,8 +2496,10 @@ class CommanderEngine(
         self,
         seat: str,
         card: CardInstance,
+        *,
+        land_face: Mapping[str, Any] | None = None,
     ) -> bool:
-        return compiled_land_play_permission(self, seat, card)
+        return compiled_land_play_permission(self, seat, card, land_face=land_face)
 
     @staticmethod
     def _land_play_faces(record: CardRecord) -> list[dict[str, Any] | None]:
@@ -2576,7 +2578,7 @@ class CommanderEngine(
             raise GameRuleError(f"{card.printed_name} is not a land")
         if resolving is None and not land_play_timing_matches(timing, card, record, face):
             self._sorcery_timing(seat)
-        if resolving is None and not self._compiled_land_play_permission(seat, card):
+        if resolving is None and not self._compiled_land_play_permission(seat, card, land_face=face):
             raise GameRuleError(
                 f"Playing {card.printed_name} from {card.zone} is not "
                 "authorized by a compiled zone permission."

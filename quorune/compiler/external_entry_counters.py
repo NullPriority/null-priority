@@ -10,6 +10,8 @@ from ..external_entry_counter_model import (
     EXTERNAL_ENTRY_COUNTER_CAPABILITY, EXTERNAL_ENTRY_COUNTER_HANDLER, ExternalEntryCounterSpec,
     EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER,
     EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .creature_subtypes import canonical_creature_subtype
@@ -24,6 +26,8 @@ _SHAPES = {
         (*_BASE, EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY)),
     4: ("external-nontoken-death-count-entry-counter-v4", EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
         (*_BASE, EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY)),
+    5: ("external-subtype-count-entry-counter-v5", EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
+        (*_BASE, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, "state_query.permanent.public_state_predicate")),
 }
 
 
@@ -33,6 +37,12 @@ def external_entry_counter_handler(text, *, source_name):
     if parsed is None:
         return None
     version, amount, required, excluded, mutant = parsed
+    if version == 6:
+        spec = ExternalEntryCounterSpec(amount, required, excluded, mutant,
+                                        schema_version=EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION)
+        return ("external-subtype-only-entry-counter-v1",
+                {"handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1, "event": "zone.change",
+                 "entry_counter": spec.to_dict()}, _BASE)
     template, handler, capabilities = _SHAPES[version]
     spec = ExternalEntryCounterSpec(amount, required, excluded, mutant)
     return template, {"handler_id": handler, "schema_version": version, "event": "zone.change",

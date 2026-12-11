@@ -95,9 +95,11 @@ def _extended_action_condition_actual(host,condition,*,source,context):
 
         if field == TREASURE_CAST_FIELD:
             return True, cast_condition_holds(condition, context)
-        from .owned_commander_occurrences import ATTACK_FIELD, ENTRY_FIELD, owned_commander_occurrence_holds
+        from .owned_commander_occurrences import (
+            ATTACK_FIELD, CONTROLLED_ATTACK_FIELD, CONTROLLED_ENTRY_FIELD, ENTRY_FIELD, owned_commander_occurrence_holds,
+        )
 
-        if field in (ATTACK_FIELD, ENTRY_FIELD):
+        if field in (ATTACK_FIELD, ENTRY_FIELD, CONTROLLED_ATTACK_FIELD, CONTROLLED_ENTRY_FIELD):
             return True, owned_commander_occurrence_holds(host, source, condition, context)
         from .upkeep_other_subtype import FIELD as UPKEEP_SUBTYPE_FIELD, condition_value as upkeep_subtype_value
 

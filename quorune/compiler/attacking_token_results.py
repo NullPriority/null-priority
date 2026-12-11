@@ -80,3 +80,23 @@ def source_counter_attacking_tokens_template(text, *, card_name):
     result = {**token.effect, "quantity": source_counter_attacking_token_amount(), "token_entry_version": VERSION}
     return ("source-counter-attacking-tokens-v1", (original_source_counter_effect(), result), None,
             ("cr-122-counters", "scalar-effect-amount", *token.mechanics))
+
+
+def experience_attacking_tokens_template(text):
+    from ..rules.experience_results import EXPERIENCE_AMOUNT, experience_amount
+    from ..rules.source_counter_attacking_tokens import original_experience_counter_effect
+    from .token_templates import fixed_token_creation_effect_template
+
+    match = re.fullmatch(
+        r"You get an experience counter\. Then create a (?P<definition>.+?) token that['’]s tapped and attacking "
+        r"for each experience counter you have\.",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    token = fixed_token_creation_effect_template(f"Create a {match['definition']} token that's tapped and attacking.")
+    if token is None or token.effect.get("op") != ATTACKING_TOKEN_OPERATION:
+        return None
+    result = {**token.effect, "quantity": experience_amount(EXPERIENCE_AMOUNT)}
+    return ("source-attack-experience-attacking-tokens-v1", (original_experience_counter_effect(), result), None,
+            ("cr-122-counters", *token.mechanics))

@@ -16,7 +16,8 @@ from .land_mana_potential import LandManaPotential, land_mana_potential_output
 from .land_play_mana_model import land_play_mana_output
 from .mana import ManaMode, ManaModePrice
 from .mana_spend_rules import (
-    CommanderEntryCounterMana, CommanderScryMana, bind_mana_spend_rule, is_source_bound_cast_mana,
+    DRAGON_LIFE_GAIN_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana, DragonLifeGainMana,
+    bind_mana_spend_rule, is_source_bound_cast_mana,
 )
 from .object_query import object_query_result, query_objects
 from .turn_history import land_played_this_turn
@@ -167,6 +168,8 @@ def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, control
         return CommanderScryMana(controller, source.object_id, source.logical_object_id).encode()
     if spec is not None and spec.commander_entry_counters:
         return CommanderEntryCounterMana(controller, source.object_id, source.logical_object_id).encode()
+    if ability.mana_spend_restriction == DRAGON_LIFE_GAIN_MANA_RESTRICTION:
+        return DragonLifeGainMana(controller, source.object_id, source.logical_object_id).encode()
     return bind_mana_spend_rule(ability.mana_spend_restriction, source)
 
 

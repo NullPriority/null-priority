@@ -214,8 +214,17 @@ def token_then_vigilance_runtime_dependencies(program):
 def permanent_resolution_choice_capabilities(*, effects, target_schema, mechanics, cost_schema=None):
     from ..counter_placement_targets import (
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
+        CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION, controlled_creature_counter_choice_dependencies,
         CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
     )
+    if any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION
+           for effect in effects):
+        if len(effects) != 1 or target_schema is not None or cost_schema is not None or "cr-122-counters" not in mechanics:
+            return ()
+        try:
+            return controlled_creature_counter_choice_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
     if any(SPARE_PERMANENT_FIELD in effect for effect in effects):
         return _spare_permanent_capabilities(effects, target_schema, mechanics, cost_schema)
 

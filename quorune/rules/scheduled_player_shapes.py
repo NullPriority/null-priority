@@ -80,7 +80,20 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
 
 
 def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],target_schema:Mapping[str,Any]|None,mechanic_ids:Iterable[str]):
+    from .upkeep_player_loss_counter import upkeep_player_loss_node_capabilities
+
+    if loss := upkeep_player_loss_node_capabilities(effects, target_schema, mechanic_ids):
+        return loss
+    from .upkeep_dungeon_creature_untap import upkeep_dungeon_untap_node_capabilities
+
+    if untap := upkeep_dungeon_untap_node_capabilities(effects, target_schema, mechanic_ids):
+        return untap
     if SCHEDULED_PLAYER_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
+
+    from . import end_step_draw_then_damage
+
+    if any(end_step_draw_then_damage.FIELD in effect for effect in effects):
+        return end_step_draw_then_damage.node_dependencies(effects, target_schema)
     from .keep_three_sacrifice import KEEP_UP_TO_TWO_SACRIFICE_FIELD, keep_up_to_two_sacrifice_node_capabilities
 
     if any(KEEP_UP_TO_TWO_SACRIFICE_FIELD in effect for effect in effects):
@@ -188,6 +201,10 @@ def scheduled_player_result_step(program) -> str | None:
     if program.event != 'step.begin':
         return None
     if steps == {'end_step'}:
+        from .end_step_draw_then_damage import runtime_dependencies as end_step_draw_then_damage_dependencies
+
+        if end_step_draw_then_damage_dependencies(program):
+            return "end_step"
         from .end_step_nonattacker_damage import end_step_nonattacker_runtime_dependencies
 
         if KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies or end_step_nonattacker_runtime_dependencies(program):
@@ -224,11 +241,31 @@ def _scheduled_land_untap_runtime_dependencies(program):
 
 
 def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
+    from .end_step_draw_then_damage import runtime_dependencies as end_step_draw_then_damage_dependencies
+
+    if end_step_draw := end_step_draw_then_damage_dependencies(program):
+        return end_step_draw
     from .effect_shape_walkers import nested_effects
     from .keep_three_sacrifice import keep_up_to_two_sacrifice_runtime_dependencies
     from .upkeep_source_counter_sacrifice import upkeep_source_counter_sacrifice_program_dependencies
     from .upkeep_power_counter_balance import upkeep_power_counter_runtime_dependencies
 
+    from .first_main_charge_removal_mana import first_main_charge_mana_program_dependencies
+
+    if charge_mana := first_main_charge_mana_program_dependencies(program):
+        return charge_mana
+    from .upkeep_dungeon_creature_untap import upkeep_dungeon_untap_program_dependencies
+
+    if dungeon_untap := upkeep_dungeon_untap_program_dependencies(program):
+        return dungeon_untap
+    from .enchanted_player_graveyard_mill import enchantment_end_step_mill_program_dependencies
+
+    if aura_mill := enchantment_end_step_mill_program_dependencies(program):
+        return aura_mill
+    from .upkeep_player_loss_counter import upkeep_player_loss_program_dependencies
+
+    if loss := upkeep_player_loss_program_dependencies(program):
+        return loss
     if retention := keep_up_to_two_sacrifice_runtime_dependencies(program):
         return retention
     if power_counter_balance := upkeep_power_counter_runtime_dependencies(program):

@@ -116,6 +116,10 @@ def temporary_declaration_restriction(
         )
     if kind == "cant_attack_or_block":
         return ATTACK_BLOCK_PROHIBITION
+    from .source_blocked_combat import MUST_BLOCK_SOURCE_RULE
+
+    if kind == MUST_BLOCK_SOURCE_RULE:
+        return DeclarationRequirementTemplate("intrinsic-must-be-blocked-if-able-v1", "block", "must_be_blocked")
     if kind == "unblockable":
         return DeclarationRestrictionTemplate(
             template_id="intrinsic-unblockable-v1",

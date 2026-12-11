@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Mapping
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
+from ..replacement.immutable import FrozenMap
 from ..public_zone_moves import (PublicZoneMoveSetSpec,PublicZoneOrigin,PublicZoneDestination,
     PublicZoneRelationAxis,PublicZoneSeatRelation,snapshot_public_zone_move_set)
 from .random_selection import sample_identity_rows
@@ -13,6 +14,12 @@ from .random_selection import sample_identity_rows
 OPERATION='return_random_graveyard_cards'
 MECHANIC='random-own-graveyard-return'
 CAPABILITY='zone.return.random_own_graveyard'
+CREATURE_BRANCH_CAPABILITY = "zone.return.random_own_graveyard_creature_branch"
+CREATURE_BRANCH_VERSION = 3
+_CONTROLLER_UPKEEP = FrozenMap({"all": [
+    {"field": "player", "op": "eq", "value": "$source.controller"},
+    {"field": "step", "op": "eq", "value": "upkeep"},
+]})
 EXILE_CAST_OPERATION = "exile_random_graveyard_card_for_cast"
 EXILE_CAST_SCOPE = "random_own_graveyard_exile_cast"
 EXILE_CAST_MECHANIC = "random-own-graveyard-exile-cast"
@@ -34,9 +41,11 @@ class RandomGraveyardReturnSpec:
     maximum_mana_value: int | None = None
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version not in {1, 2}
+        if (type(self.schema_version) is not int or self.schema_version not in {1, 2, CREATURE_BRANCH_VERSION}
                 or type(self.subject) is not str or self.subject not in _KINDS):
             raise ValueError('Random graveyard return subject/version is unsupported')
+        if self.creature_branch and (self.subject != "card" or self.subtype is not None):
+            raise ValueError("The random creature branch samples the whole graveyard before checking type")
         if self.exile_for_cast:
             if (self.subject != "instant or sorcery card" or self.subtype is not None
                     or type(self.maximum_mana_value) is not int or self.maximum_mana_value < 0):
@@ -50,6 +59,10 @@ class RandomGraveyardReturnSpec:
     @property
     def exile_for_cast(self):
         return self.schema_version == 2
+
+    @property
+    def creature_branch(self):
+        return self.schema_version == CREATURE_BRANCH_VERSION
 
     def to_dict(self):
         row = {'schema_version':self.schema_version,'subject':self.subject,'subtype':self.subtype}
@@ -71,7 +84,8 @@ class RandomGraveyardReturnSpec:
     def public_set(self):
         query=ObjectQuerySpec(zones=('graveyard',),types_any=_KINDS[self.subject],
             subtypes_all=(self.subtype,) if self.subtype else (),
-            **({"mana_value_max": self.maximum_mana_value, "token": False} if self.exile_for_cast else {}))
+            **({"mana_value_max": self.maximum_mana_value, "token": False} if self.exile_for_cast
+               else {"token": False} if self.creature_branch else {}))
         destination = PublicZoneDestination.EXILE if self.exile_for_cast else PublicZoneDestination.OWNER_HAND
         return PublicZoneMoveSetSpec(query,PublicZoneOrigin.GRAVEYARD,destination,
             relation_axis=PublicZoneRelationAxis.OWNER,seat_relation=PublicZoneSeatRelation.ACTOR,schema_version=2)
@@ -90,6 +104,8 @@ class RandomGraveyardReturnIntent:
         if (any(type(v) is not str or not v for v in (self.actor,self.instruction_key,self.reason))
                 or type(self.count) is not int or self.count<0 or not isinstance(self.selection,RandomGraveyardReturnSpec)):
             raise ValueError('Random graveyard return intent requires typed count, subject and instruction identity')
+        if self.selection.creature_branch and self.count != 1:
+            raise ValueError("The random creature branch samples exactly one card")
         from ..semantic_runtime.zone_move_intent import _freeze_replacement_selections
         object.__setattr__(self,'replacement_selections',_freeze_replacement_selections(self.replacement_selections,family='Random graveyard return'))
 
@@ -97,6 +113,11 @@ class RandomGraveyardReturnIntent:
 def random_exile_cast_instruction(player, selection):
     return {"op": EXILE_CAST_OPERATION, "scope": EXILE_CAST_SCOPE, "player": player,
             "count": 1, "selection": selection.to_dict()}
+
+
+def random_creature_branch_instruction():
+    selection = RandomGraveyardReturnSpec("card", schema_version=CREATURE_BRANCH_VERSION)
+    return {"op": OPERATION, "actor": "$controller", "count": 1, "selection": selection.to_dict()}
 
 
 def validate_random_exile_cast_instruction(effect, *, resolved=False):
@@ -124,8 +145,14 @@ def random_graveyard_return_node_capabilities(*,effects,target_schema,mechanic_i
     effect=effects[0]
     if set(effect)!={'op','actor','count','selection'} or effect['op']!=OPERATION or effect['actor']!='$controller':return ()
     try:
-        if RandomGraveyardReturnSpec.from_dict(effect['selection']).exile_for_cast: return ()
+        spec = RandomGraveyardReturnSpec.from_dict(effect['selection'])
+        if spec.exile_for_cast: return ()
     except (TypeError,ValueError):return ()
+    if spec.creature_branch:
+        if type(effect["count"]) is not int or effect["count"] != 1:
+            return ()
+        return (CAPABILITY, CREATURE_BRANCH_CAPABILITY, "zone.reanimate.fixed_target",
+                "zone.change.destination_replacement", "trigger.placement.apnap")
     if type(effect['count']) is int:return (CAPABILITY,) if effect['count']>=0 else ()
     from ..query_effect_amount_model import CastXAmountSpec,DECLARED_AMOUNT_CAPABILITY
     try:spec=CastXAmountSpec.from_dict(effect['count'])
@@ -161,6 +188,10 @@ def is_closed_random_exile_cast_program(program):
 
 
 def random_graveyard_return_runtime_dependencies(program):
+    if (CREATURE_BRANCH_CAPABILITY in getattr(program, "capability_dependencies", ())
+            and tuple(program.effects) != (random_creature_branch_instruction(),)):
+        raise ValueError("Random creature branch lost its exact single-card instruction")
+
     def walk(value):
         if isinstance(value,Mapping):
             if value.get("op") == EXILE_CAST_OPERATION:
@@ -168,6 +199,14 @@ def random_graveyard_return_runtime_dependencies(program):
             if value.get('op')==OPERATION:
                 required=random_graveyard_return_node_capabilities(effects=(value,),target_schema=None,mechanic_ids=program.coverage)
                 if not required:raise ValueError('Random graveyard descriptor lacks a complete owned subject/count')
+                if CREATURE_BRANCH_CAPABILITY in required and (
+                    (program.event, program.active_zone) != ("step.begin", "battlefield")
+                    or FrozenMap(program.event_condition or {}) != _CONTROLLER_UPKEEP
+                    or program.target_schema is not None or program.cost_schema is not None
+                    or program.handlers or program.trigger_limit is not None
+                    or tuple(program.effects) != (value,)
+                ):
+                    raise ValueError("Random creature branch requires the exact untargeted controller upkeep")
                 return set(required)
             return {cap for child in value.values() for cap in walk(child)}
         if isinstance(value,(tuple,list)):return {cap for child in value for cap in walk(child)}

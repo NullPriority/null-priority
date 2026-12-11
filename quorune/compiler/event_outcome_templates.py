@@ -28,12 +28,13 @@ def _combat_dealer_toughness_life_template(binding, body):
 
 def refine_combat_damage_outcome_binding(binding, template):
     from ..replacement.immutable import thaw_value
+    from ..rules.blocked_damage_cast import EQUIPPED_WINDOW_TEMPLATE
     from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
     from ..rules.event_damage_sources import (
         COMBAT_DEALER_TOUGHNESS_BINDING, COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_condition,
     )
 
-    if template == EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE:
+    if template in {EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_WINDOW_TEMPLATE}:
         return replace(binding, public_condition=thaw_value(EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE)), False
     if template == COMBAT_DEALER_TOUGHNESS_RESULT:
         return replace(binding, public_condition=combat_dealer_toughness_condition(),
@@ -41,9 +42,29 @@ def refine_combat_damage_outcome_binding(binding, template):
     return binding, False
 
 
+def _equipped_damage_window(binding, body):
+    from ..native_rules import native
+    from ..replacement.immutable import FrozenMap
+    from ..rules.blocked_damage_cast import EQUIPPED_WINDOW_TEMPLATE, damage_window
+    from ..rules.bounded_hand_cast import EQUIPPED_PLAYER_COMBAT_DAMAGE
+
+    if (binding.variant == "equipped_creature_combat_damage_a_player" and body == binding.body
+            and native.native_damage_window_route(binding.event.value, binding.active_zone, False) == "equipped"
+            and native.native_equipped_damage_window_text(body)
+            and FrozenMap(binding.event_condition or {}) == EQUIPPED_PLAYER_COMBAT_DAMAGE):
+        return (EQUIPPED_WINDOW_TEMPLATE, (damage_window(),), None, ("fixed-library-selection",)), True
+    return None
+
+
 def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
+    from ..rules.equipped_death_counters import BODY, TEMPLATE, VARIANT, equipped_death_counter_effect
+
+    if binding.variant == VARIANT and body == BODY:
+        return (TEMPLATE, (equipped_death_counter_effect(),), None, ("cr-122-counters",)), True
     if combat_dealer := _combat_dealer_toughness_life_template(binding, body):
         return combat_dealer
+    if damage_window := _equipped_damage_window(binding, body):
+        return damage_window
 
     from ..saga_lifecycle import (
         FINAL_SAGA_CHAPTER_RESOLVED_EVENT, FINAL_SAGA_LIFE_AMOUNT_MECHANIC, final_saga_life_drain_effect,
@@ -183,6 +204,10 @@ def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
                 (CAST_MANA_VALUE_MECHANIC, SCALAR_AMOUNT_MECHANIC, "cr-111-tokens", "flying"),
             ), False
     source = re.fullmatch(r'Counter it unless you sacrifice (?:a|an) (?P<type>artifact|battle|creature|enchantment|land|planeswalker)\.',body.strip(),re.I)
+    return _spell_event_fallback(binding, body, source)
+
+
+def _spell_event_fallback(binding, body, source):
     if (source is not None and binding.event.value == 'spell.cast'
             and getattr(getattr(binding,'spell_subject',None),'source_spell',False)):
         from ..cast_source_sacrifice_payment import CastSourceSacrificePaymentSpec

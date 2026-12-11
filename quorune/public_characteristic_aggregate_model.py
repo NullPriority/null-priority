@@ -47,6 +47,12 @@ class PublicCharacteristicAggregateSpec:
             return
         if self.minimum_value is not None:
             raise ValueError("This public stat aggregate does not support a minimum value")
+        if type(self.schema_version) is int and self.schema_version == 5:
+            if (self.characteristic, self.reduction, self.controller_relation, self.query) != (
+                "toughness", "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY,
+            ):
+                raise ValueError("Other creature toughness requires the exact controlled battlefield maximum")
+            return
         if type(self.schema_version) is int and self.schema_version == 3:
             if (self.characteristic, self.reduction, self.controller_relation, self.query) != (
                 "mana_value", "sum", "source_controller", ObjectQuerySpec(zones=("battlefield",)),
@@ -71,6 +77,10 @@ class PublicCharacteristicAggregateSpec:
                     query.state_predicate.entered_this_turn or query.state_predicate.enchanted is not None
                     or query.state_predicate.equipped is not None or query.state_predicate.modified is not None))):
             raise ValueError('Public stat aggregates require a fixed public battlefield query')
+
+    @property
+    def excludes_source(self) -> bool:
+        return self.schema_version in (3, 5)
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:

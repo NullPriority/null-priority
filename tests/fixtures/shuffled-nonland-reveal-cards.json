@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "name": "Creative Technique",
+      "oracle_id": "c336b735-3e6b-471e-be7a-84d7402ae2f5",
+      "mana_cost": "{4}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Demonstrate (When you cast this spell, you may copy it. If you do, choose an opponent to also copy it.)\nShuffle your library, then reveal cards from the top of it until you reveal a nonland card. Exile that card and put the rest on the bottom of your library in a random order. You may cast the exiled card without paying its mana cost.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2026-04-24",
+      "cmc": 5.0,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Demonstrate"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "c336b735-3e6b-471e-be7a-84d7402ae2f5",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "If the spell requires targets, you choose the target of the original spell as you cast it. If you create a copy of the spell, you may choose new targets for the copy as you create that copy. Similarly, the opponent you chose to create a copy may choose new targets for that copy as it's created. In other words, your opponent will know the targets of your original spell and your copy when choosing the new targets, if any, for their copy."
+    },
+    {
+      "oracle_id": "c336b735-3e6b-471e-be7a-84d7402ae2f5",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "If you cast the spell and choose not to copy it, no opponent will get to copy it either."
+    },
+    {
+      "oracle_id": "c336b735-3e6b-471e-be7a-84d7402ae2f5",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "If you copy a spell with demonstrate, you then immediately choose an opponent. If they copy the spell, it goes on top of the stack."
+    },
+    {
+      "oracle_id": "c336b735-3e6b-471e-be7a-84d7402ae2f5",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "This means that if you cast a spell with demonstrate and both you and an opponent copy it, the opponent's copy will resolve first, then your copy will resolve, and finally the original spell will resolve."
+    },
+    {
+      "oracle_id": "c336b735-3e6b-471e-be7a-84d7402ae2f5",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "You choose whether to make a copy as the demonstrate ability resolves. This happens before the original spell resolves. Your copy goes on the stack above the original spell."
+    }
+  ]
+}

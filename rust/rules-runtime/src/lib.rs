@@ -58,6 +58,8 @@ mod entry_opponents_destroy_reflexive;
 #[cfg(feature = "python")]
 mod equipped_attacker_power_damage;
 #[cfg(feature = "python")]
+mod equipped_damage_window;
+#[cfg(feature = "python")]
 mod ertai_entry_modes;
 #[cfg(feature = "python")]
 mod exile_distributed_copy;
@@ -67,6 +69,8 @@ mod first_cast_reveal;
 mod first_equipped_combat_phase;
 #[cfg(feature = "python")]
 mod first_main_named_copy;
+#[cfg(feature = "python")]
+mod fixed_effect_clause_sequences;
 #[cfg(feature = "python")]
 mod florian_top_selection;
 #[cfg(feature = "python")]
@@ -95,6 +99,10 @@ mod library_search_permission;
 mod life_gained_reanimation;
 #[cfg(feature = "python")]
 mod live_battlefield_count_grammar;
+#[cfg(feature = "python")]
+mod mana_source_counter_result;
+#[cfg(feature = "python")]
+mod mirran_phyrexian_faction;
 #[cfg(feature = "python")]
 mod monarch_combat_creatures;
 #[cfg(feature = "python")]
@@ -512,6 +520,24 @@ use pyo3::types::PyTuple;
 #[pymodule]
 fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
+        python_impulse_access_templates::native_opponent_top_three_next_turn_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        mirran_phyrexian_faction::native_mirran_phyrexian_family,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        mirran_phyrexian_faction::native_mirran_phyrexian_branch,
+        module
+    )?)?;
+    mana_source_counter_result::register(module)?;
+    module.add_function(wrap_pyfunction!(
+        fixed_effect_clause_sequences::split_fixed_effect_sentences,
+        module
+    )?)?;
+    equipped_damage_window::register(module)?;
+    module.add_function(wrap_pyfunction!(
         python_canonical_wire::clone_plain_json,
         module
     )?)?;
@@ -701,6 +727,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("TRIGGERED_MANA_CHOICE_ABI", 1)?;
     module.add_function(wrap_pyfunction!(
         triggered_mana_variants::triggered_mana_choices,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        triggered_mana_variants::matches_controller_nonland_tap_mana,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        triggered_mana_variants::is_nonland_mana_permanent,
         module
     )?)?;
     module.add("TARGET_ASSIGNMENT_ABI", 1)?;

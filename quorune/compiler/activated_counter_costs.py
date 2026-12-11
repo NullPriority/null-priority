@@ -37,18 +37,22 @@ def fixed_selected_counter_activation(ability):
             or ability.source_counter_removal_cost is not None or ability.choices
             or len(ability.uncompiled_costs) != 1):
         return ability
+    from _quorune_rules_native import ActivationPriceCompiler
+
     clause = ' '.join(ability.uncompiled_costs[0].strip(' .').split())
+    card_type = "creature"
     if re.fullmatch(r'Remove (?:a|one|1) \+1/\+1 counter from a creature you control', clause, re.I):
         kind = SELECTED_PLUS_COUNTER_COST_KIND
-    elif re.fullmatch(r'Remove (?:two|2) \+1/\+1 counters from among creatures you control', clause, re.I):
+    elif distributed := ActivationPriceCompiler.distributed_plus_counter_payer(clause):
         kind = DISTRIBUTED_PLUS_COUNTER_COST_KIND
+        card_type = distributed
     elif (ability.tap_source and not any(ability.mana.values())
-          and re.fullmatch(r'Remove a counter from a permanent you control', clause, re.I)):
+          and (permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))):
         kind = SELECTED_PERMANENT_COUNTER_COST_KIND
+        card_type = permanent
     else:
         return ability
-    choice = CostChoice(kind=kind, count=1, zone='battlefield',
-        card_type='permanent' if kind == SELECTED_PERMANENT_COUNTER_COST_KIND else 'creature')
+    choice = CostChoice(kind=kind, count=1, zone='battlefield', card_type=card_type)
     return replace(ability, choices=(choice,), uncompiled_costs=())
 
 

@@ -41,7 +41,8 @@ from test_zone_trigger_events import occurrence
 COUNTER_CAPABILITY = 'trigger.event.counter_qualified_zone_change'
 FIXTURES = [bound_witnesses.FIXTURE, ROOT/'tests/fixtures/counter-qualified-zone-cards.json',
             ROOT/'tests/fixtures/event-card-return.json', ROOT/'tests/fixtures/copied-self-entry-counter-cards.json',
-            ROOT/'tests/fixtures/qualified-zone-event-cards.json', ROOT/'tests/fixtures/linked-exile-return-cards.json']
+            ROOT/'tests/fixtures/qualified-zone-event-cards.json', ROOT/'tests/fixtures/linked-exile-return-cards.json',
+            ROOT/'tests/fixtures/blowfly-infestation-cards.json']
 
 
 class CounterQualifiedZoneCompilerTests(unittest.TestCase):
@@ -212,6 +213,42 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         for seat in 'BCD':
             self.assertNotIn(private_card.ref, json.dumps(session.packet('pilot:'+seat, full=True)))
         self.replay(session, load=True)
+
+    def test_blowfly_infestation_uses_the_departed_negative_counter_and_the_announced_creature(self):
+        for index, counter in enumerate(("-1/-1", "+1/+1")):
+            with self.subTest(counter=counter):
+                session = self.session(281010 + index)
+                engine = session.engine
+                observer = self.add(engine, "Blowfly Infestation")
+                feeder = self.add(engine, "Carrion Feeder")
+                victim = self.add(engine, "Generic Bound Body", ref="infestation-departing-creature")
+                target = self.add(engine, "Generic Bound Body", seat="B", ref="infestation-target")
+                victim.counters[counter] = 2
+                action = self.ready(session, feeder, {})
+                trigger, = engine.semantics.programs_for_oracle(observer.oracle_id)
+                self.assertTrue(engine.semantic_program_is_current_trusted(trigger))
+                self.checkpoint(session)
+
+                result = session.act("pilot:A", {"action_id": action["id"], "cost_cards": [victim.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", session.state.cards[victim.object_id].zone)
+                self.assertEqual({}, session.state.cards[victim.object_id].counters)
+                pending = self.resolve(session)
+                if counter == "-1/-1":
+                    self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+                    command = {"action_id": "choose", "targets": [target.ref]}
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act("pilot:B", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    session = self.replay(session, load=True)
+                    result = session.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(session))
+                    self.assertEqual({"-1/-1": 1}, session.state.cards[target.object_id].counters)
+                else:
+                    self.assertIsNone(pending)
+                    self.assertEqual({}, session.state.cards[target.object_id].counters)
+                self.replay(session, load=True)
 
     def test_zero_wrong_counter_and_previous_controller_do_not_qualify(self):
         session = self.session(281002)

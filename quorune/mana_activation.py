@@ -6,7 +6,7 @@ from .zone_trigger_processing import ordered_trigger_source_method
 from .abilities import ActivatedAbility
 from .characteristic_read_frames import characteristic_read_frame
 from .errors import GameRuleError
-from .fixed_mana_results import EXERT_MANA_SOURCE, GAIN_CONTROLLER_LIFE, PLACE_MANA_NEST_COUNTER, PLACE_MANA_POINT_COUNTER
+from .fixed_mana_results import EXERT_MANA_SOURCE, GAIN_CONTROLLER_LIFE, SOURCE_COUNTER_MANA_OPERATIONS
 from .haste import summoning_sickness_prohibits_tap_or_untap_cost
 from .mana import ManaMode, ManaStepInput
 from .mana_ability_runtime import (
@@ -243,7 +243,7 @@ def _commit_mana_activation_results(host, seat, source, ability, response, base_
             selected_mode.side_effects if selected_mode is not None else ()
         )
         if effect.get("op") in {"damage_self", "skip_actor_untap", "sacrifice_if_no_counters",
-                                    GAIN_CONTROLLER_LIFE, PLACE_MANA_POINT_COUNTER, PLACE_MANA_NEST_COUNTER, NEXT_CAST_LIBRARY_ACCESS}
+                                    GAIN_CONTROLLER_LIFE, NEXT_CAST_LIBRARY_ACCESS, *SOURCE_COUNTER_MANA_OPERATIONS}
     )
     if result_effects:
         apply_mana_mode_effects(

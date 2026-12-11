@@ -65,6 +65,9 @@ MULLIGAN_REDRAW_HANDLER_ID = "permission.action.mulligan-redraw.v1"
 MULLIGAN_REDRAW_CAPABILITY = "game.opening_hand.exile_and_redraw"
 
 
+FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID = "permission.action.forest-play-from-own-graveyard.v1"
+
+
 class ActionPermissionKind(StrEnum):
     MANA_WHITE_AS_RED = 'mana_white_as_red'
     MANA_ANY_COLOR = 'mana_any_color'
@@ -79,6 +82,7 @@ class ActionPermissionKind(StrEnum):
     OPENING_HAND_REVEAL = "opening_hand_reveal"
     MULLIGAN_REDRAW = "mulligan_redraw"
     LAND_PLAY_FROM_OWN_GRAVEYARD = "land_play_from_own_graveyard"
+    FOREST_PLAY_FROM_OWN_GRAVEYARD = "forest_play_from_own_graveyard"
     ACTIVATE_CONTROLLED_CREATURE_AS_HASTE = (
         "activate_controlled_creature_as_haste"
     )
@@ -692,6 +696,12 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
                 capability_dependencies=(
                     "land.play.from_own_graveyard",
                 ),
+            ),
+            StaticActionPermissionHandler(
+                handler_id=FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
+                permission=ActionPermissionKind.FOREST_PLAY_FROM_OWN_GRAVEYARD,
+                rule_references=("116.2a", "305.2", "305.2a", "305.6"),
+                capability_dependencies=("land.play.from_own_graveyard",),
             ),
             StaticActionPermissionHandler(
                 handler_id=(

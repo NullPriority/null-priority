@@ -158,8 +158,13 @@ def _unsupported_dynamic_child(
     )
 
 
+from ..rules.retained_die_roll import CLASS_DICE_TARGET_TEMPLATE
+
 _SCOPED_CLASS_TEMPLATES = {
+    CLASS_DICE_TARGET_TEMPLATE: 0,
+    "class-controlled-creature-haste-v1": 1,
     "class-controlled-countered-permanent-ward-v1": 0,
+    "class-turn-equipped-creature-keywords-v1": 1,
     "class-controller-counter-doubling-v1": 1,
     CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE: 1,
     TREASURE_PAID_CAST_TEMPLATE: 1,

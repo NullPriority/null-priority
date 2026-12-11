@@ -391,9 +391,16 @@ class TargetSelectionOwnerMixin:
                     }
                 )
         if "stack" in group.zones:
+            from ..stack_counter import PRINTED_X_SPELL_TARGET
+
             for item in self.state.stack:
                 card = self.state.cards.get(item.card_object_id or "")
                 data = self._effective_card_data(card) if card else {}
+                if (group.predicate == PRINTED_X_SPELL_TARGET
+                        and not _quorune_rules_native.native_printed_x_spell_target(
+                            item.kind, str(data.get("mana_cost") or ""),
+                        )):
+                    continue
                 ability_source = self.state.cards.get(
                     item.source_object_id or ""
                 )

@@ -38,6 +38,14 @@ def _capture_item(
         source_object_id = item.source_object_id
         semantic_key = item.semantic_key
         context = item.context
+    if (source_object_id != card.object_id
+            and context.get("card_object_identity") != card.logical_object_id):
+        return False
+    from ..rules.entry_explore import capture_entry_explorer_departure
+
+    program = host.semantics.get(semantic_key)
+    if capture_entry_explorer_departure(host, program, context, card):
+        return True
     if source_object_id != card.object_id:
         return False
     source_logical_object_id = str(
@@ -48,8 +56,7 @@ def _capture_item(
         and source_logical_object_id != card.logical_object_id
     ):
         return False
-    if not _program_explores_source(host.semantics.get(semantic_key),
-            complete=getattr(host.state, 'explore_action_version', None) == 1):
+    if not _program_explores_source(program, complete=getattr(host.state, 'explore_action_version', None) == 1):
         return False
     context.setdefault(_LKI_CONTROLLER_KEY, card.controller)
     return True

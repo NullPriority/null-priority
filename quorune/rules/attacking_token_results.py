@@ -10,9 +10,22 @@ ATTACKER_CONTROLLER_TOKEN_VERSION = 6
 def attacking_token_result_closure(effect):
     from .token_creation_capability_shapes import _fixed_token_effect_closure
     from ..replacement.immutable import FrozenMap, thaw_value
-    version = effect.get('token_entry_version') if isinstance(effect, Mapping) else None
-    from .source_counter_attacking_tokens import source_counter_attacking_token_closure, uses_source_counter_attacking_tokens
+    from .event_damage_sources import LEGENDARY_ATTACK_TOKEN_FIELD, legendary_attack_token_payload_dependencies
 
+    if isinstance(effect, Mapping) and LEGENDARY_ATTACK_TOKEN_FIELD in effect:
+        return legendary_attack_token_payload_dependencies(effect)
+    version = effect.get('token_entry_version') if isinstance(effect, Mapping) else None
+    from .source_counter_attacking_tokens import (
+        experience_attacking_token_closure, source_counter_attacking_token_closure,
+        uses_experience_attacking_tokens, uses_source_counter_attacking_tokens,
+    )
+
+    from .graveyard_mobilize import closure as graveyard_mobilize_closure, uses_graveyard_mobilize
+
+    if uses_graveyard_mobilize(effect):
+        return graveyard_mobilize_closure(effect)
+    if uses_experience_attacking_tokens(effect):
+        return experience_attacking_token_closure(effect)
     if uses_source_counter_attacking_tokens(effect):
         return source_counter_attacking_token_closure(effect)
     from .attacking_entry_copy import DEPENDENCIES, uses_copy, validate_compiled

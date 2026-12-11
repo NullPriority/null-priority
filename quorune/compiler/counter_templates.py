@@ -143,19 +143,6 @@ def other_controller_ability_counter_effect_template(text):
     return _native.native_other_ability_counter(text, globals())
 
 
-_SPELL_TARGET_SUBJECTS = {
-    "a player": StackSpellTargetPredicate.PLAYER,
-    "you": StackSpellTargetPredicate.CONTROLLER,
-    "a creature": StackSpellTargetPredicate.CREATURE,
-    "an enchantment": StackSpellTargetPredicate.ENCHANTMENT,
-    "a permanent you control": StackSpellTargetPredicate.CONTROLLED_PERMANENT,
-    "you or a permanent you control": StackSpellTargetPredicate.CONTROLLER_OR_CONTROLLED_PERMANENT,
-    "a creature you control": StackSpellTargetPredicate.CONTROLLED_CREATURE,
-    "an artifact or creature you control": StackSpellTargetPredicate.CONTROLLED_ARTIFACT_OR_CREATURE,
-    "this creature": StackSpellTargetPredicate.SOURCE,
-}
-
-
 @dataclass(frozen=True, slots=True)
 class SpellTargetingCounterTemplate:
     predicate: StackSpellTargetPredicate
@@ -170,22 +157,8 @@ class SpellTargetingCounterTemplate:
 
 
 def spell_targeting_counter_effect_template(text: str) -> SpellTargetingCounterTemplate | None:
-    match = re.fullmatch(
-        r"Counter target (?P<kind>spell|spell or ability|instant or Aura spell) that targets (?P<subject>[^.\n]+)\.?",
-        text.strip(), re.I,
-    )
-    if match is None:
-        return None
-    if match["kind"].casefold() == "spell or ability":
-        if match["subject"].casefold() == "you or a creature you control":
-            return SpellTargetingCounterTemplate(StackSpellTargetPredicate.STACK_CONTROLLER_OR_CONTROLLED_CREATURE)
-        return None
-    subject = _SPELL_TARGET_SUBJECTS.get(match["subject"].casefold())
-    if match["kind"].casefold() == "instant or aura spell":
-        if subject is not StackSpellTargetPredicate.CONTROLLED_PERMANENT:
-            return None
-        subject = StackSpellTargetPredicate.INSTANT_OR_AURA_CONTROLLED_PERMANENT
-    return SpellTargetingCounterTemplate(subject) if subject is not None else None
+    predicate = _native.native_stack_subject_counter_predicate(text)
+    return SpellTargetingCounterTemplate(StackSpellTargetPredicate(predicate)) if predicate is not None else None
 
 
 def is_intrinsically_uncounterable_spell(text: str) -> bool:
@@ -204,23 +177,31 @@ def is_intrinsically_uncounterable_spell(text: str) -> bool:
 class TargetedControllerPaymentTemplate:
     counter: TargetedCounterEffectTemplate
     payment: StackControllerPaymentCost
+    printed_x_only: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.counter, TargetedCounterEffectTemplate) or not isinstance(self.payment, StackControllerPaymentCost):
             raise ValueError("Controller payment requires closed target and cost values")
+        if (type(self.printed_x_only) is not bool
+                or self.printed_x_only and (self.counter.target is not CounterTarget.SPELL
+                                            or self.counter.counter_destination is not None)):
+            raise ValueError("Printed X payment requires its original stack spell")
         if self.counter.counter_destination is not None and self.payment.schema_version != 2:
             raise ValueError("Counter destination payment requires a fixed or announced-X vector")
 
     def compiled(self):
+        from ..stack_counter import printed_x_spell_schema
+
         destination = self.counter.counter_destination
         version = STACK_CONTROLLER_DESTINATION_PAYMENT_VERSION if destination is not None else self.payment.schema_version
+        subject = "printed-x-spell" if self.printed_x_only else self.counter.template_id.removeprefix("counter-target-").removesuffix("-v2")
         return (
-            f"counter-controller-payment-{self.counter.template_id.removeprefix('counter-target-').removesuffix('-v2')}-v{version}",
+            f"counter-controller-payment-{subject}-v{version}",
             ({"op": "counter_unless_pay", "schema_version": version,
               "stack": "$target.0", "player": "$target.current_controller.0",
               "cost": self.payment.to_dict(),
               **({COUNTER_DESTINATION_FIELD: destination} if destination is not None else {})},),
-            self.counter.target_schema,
+            printed_x_spell_schema() if self.printed_x_only else self.counter.target_schema,
             (*self.counter.mechanics, STACK_CONTROLLER_PAYMENT_MECHANIC),
         )
 
@@ -299,7 +280,9 @@ def targeted_controller_payment_template(
     )
     if match is None:
         return _quantity_controller_payment_template(text, source_name=source_name) if destination is None else None
-    counter = targeted_counter_effect_template(match["body"] + ".")
+    printed_x_only = destination is None and _native.native_printed_x_counter_payment_text(match["body"], match["cost"])
+    counter = (TargetedCounterEffectTemplate(CounterTarget.SPELL) if printed_x_only
+               else targeted_counter_effect_template(match["body"] + "."))
     if counter is None or destination is not None and counter.target_schema.get("categories") != ["spell"]:
         return None
     if destination is not None:
@@ -309,7 +292,9 @@ def targeted_controller_payment_template(
         if not cast_x_available or tuple(symbols) != ("X",) or requirements["GENERIC"]:
             return None
         requirements["GENERIC"] = CastXAmountSpec().to_dict()
-    return TargetedControllerPaymentTemplate(counter, StackControllerPaymentCost(FrozenMap(requirements)))
+    return TargetedControllerPaymentTemplate(
+        counter, StackControllerPaymentCost(FrozenMap(requirements)), printed_x_only=printed_x_only,
+    )
 
 
 def targeted_controller_payment_followup_template(

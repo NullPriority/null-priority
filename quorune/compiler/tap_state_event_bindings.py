@@ -220,6 +220,18 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
         return entry
     if points := _point_combat_spec(material_line):
         return points
+    from .occurrence_object_results import entry_aura_reattachment_binding
+
+    if aura_reattachment := entry_aura_reattachment_binding(material_line):
+        return aura_reattachment
+    from ..native_rules import native
+
+    if native.native_controlled_permanent_graveyard_energy_text(" ".join(material_line.split())):
+        return FixedPublicEventBindingSpec(
+            event="permanent.graveyard", variant="controlled_permanent_graveyard_energy", body="You get {E}.",
+            template_id="controlled-permanent-graveyard-energy-v1", mechanic="trigger-event-normalized-zone-change",
+            condition={"field": "controller", "op": "eq", "value": "$source.controller"},
+        )
     if tapped_entry := tapped_entry_untap_binding(material_line, card_name=card_name):
         return tapped_entry
     if untapped_entry := untapped_opponent_entry_binding(material_line):
@@ -260,6 +272,10 @@ def tap_state_bound_result(binding, body: str, *, effect_template, card_name: st
     if binding.variant not in TAP_STATE_EVENT_VARIANTS:
         return None
     if binding.variant == "source_" + TAP_STATE_EVENT_VARIANT:
+        from ..rules.well_rested_untap import compile_result as granted_untap_result
+
+        if granted_result := granted_untap_result(binding, body):
+            return granted_result, False
         from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
         from .closed_effect_programs import closed_effect_program_template
         from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation

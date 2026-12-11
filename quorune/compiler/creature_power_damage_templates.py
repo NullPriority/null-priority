@@ -655,6 +655,19 @@ def fixed_creature_power_damage_effect_template(
     if reciprocal is not None:
         return reciprocal
     normalized = " ".join(_REMINDER.sub("", text).split())
+    from _quorune_rules_native import native_bite_excess_elf_warrior_text
+
+    if native_bite_excess_elf_warrior_text(normalized):
+        from ..excess_damage import BITE_EXCESS_ELF_FIELD, BITE_EXCESS_ELF_TEMPLATE
+
+        first, _, _ = normalized.partition(". ")
+        match = _DIRECT_BITE.fullmatch(first.replace("’", "'"))
+        if match is None or (bite := _direct_bite(match)) is None:
+            return None
+        return FixedCreaturePowerDamageTemplate(
+            BITE_EXCESS_ELF_TEMPLATE, ({**bite.effects[0], BITE_EXCESS_ELF_FIELD: 1},),
+            bite.target_schema, (*bite.mechanics, "cr-111-tokens"),
+        )
     if normalized.casefold().replace("’", "'") == (
         "target creature you control deals damage equal to its power to target creature you don't control. "
         "if the creature you control has trample, excess damage is dealt to that creature's controller instead."

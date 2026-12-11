@@ -280,7 +280,16 @@ fn amass_source_identity_valid(
     Ok(())
 }
 
+#[pyfunction]
+fn is_controller_and_permanents_turn_hexproof(text: &str) -> bool {
+    text.eq_ignore_ascii_case("You and permanents you control gain hexproof until end of turn.")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        is_controller_and_permanents_turn_hexproof,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(parse_fixed_amass, module)?)?;
     module.add_function(wrap_pyfunction!(parse_cast_amass, module)?)?;
     module.add_function(wrap_pyfunction!(amass_subtype_surfaces, module)?)?;

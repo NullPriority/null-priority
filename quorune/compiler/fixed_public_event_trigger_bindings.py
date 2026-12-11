@@ -727,6 +727,16 @@ def _named_source_graveyard_spec(
 def _attachment_attack_or_damage_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    from ..native_rules import native
+
+    blocked = native.native_equipped_block_pair_optional_draw_body(material_line)
+    if blocked is not None:
+        return _spec(
+            "creature.becomes_blocked_by", "equipped_creature_blocked_pair", blocked,
+            "fixed-equipped-creature-block-pair-trigger-v1", "trigger-event-normalized-public-action",
+            condition={"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
     attack = _ATTACHMENT_ATTACK_TRIGGER.fullmatch(material_line)
     if attack is not None:
         return _spec(
@@ -795,7 +805,12 @@ def _attachment_death_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
     from .enchanted_departure_return_templates import enchanted_departure_return_binding
+    from ..native_rules import native
+    from ..rules.equipped_death_counters import BODY, DEPENDENCIES, TEMPLATE, VARIANT, equipped_death_condition
 
+    if native.native_equipped_death_counter_text(material_line):
+        return _spec("creature.dies", VARIANT, BODY, TEMPLATE, "trigger-event-normalized-zone-change",
+                     condition=equipped_death_condition(), capabilities=DEPENDENCIES)
     if linked := enchanted_departure_return_binding(material_line):
         return linked
     graveyard=re.fullmatch(r'(?:When|Whenever) enchanted (?P<type>artifact|creature|enchantment|land|permanent) is put into a graveyard(?: from the battlefield)?, (?P<body>.+)',material_line,re.I)
@@ -880,6 +895,25 @@ def _controlled_zone_departure_spec(
 def _controlled_entry_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    artifact_or_vehicle = re.fullmatch(
+        r"Whenever another nontoken artifact creature or Vehicle you control enters, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if artifact_or_vehicle is not None:
+        from ..rules.paid_entrant_artifact_copy import entry_condition
+
+        return _spec(
+            "permanent.enter", "other_controlled_nontoken_artifact_creature_or_vehicle_enters",
+            artifact_or_vehicle["body"], "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition={"all": [*entry_condition()["all"], {"any": [
+                {"all": [
+                    {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                ]},
+                {"field": "subtypes", "op": "contains_any", "value": ["vehicle"]},
+            ]}]},
+        )
     small = _SMALL_CREATURE_ENTRY_TRIGGER.fullmatch(material_line)
     if small is not None:
         return _spec(
@@ -1054,7 +1088,14 @@ def _public_damage_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
-    from ..rules.combat_recipient_goad import combat_recipient_condition
+    from ..rules.combat_recipient_goad import combat_recipient_condition, equipment_combat_recipient_condition
+
+    if equipment_condition := equipment_combat_recipient_condition(material_line):
+        return _spec(
+            "damage.dealt", "self_or_equipped_creature_combat_recipient_goad",
+            "goad each creature that player controls.", "fixed-counter-public-damage-trigger-v1",
+            "trigger-event-normalized-damage", condition=equipment_condition,
+        )
 
     recipient_goad = re.fullmatch(
         r"Whenever a creature you control deals combat damage to a player, (?P<body>goad each creature that player controls[.])",
@@ -1078,6 +1119,17 @@ def _public_damage_spec(
             "damage.dealt", COMMANDER_COMBAT_DAMAGE_RESULT, commander["body"],
             COMMANDER_COMBAT_DAMAGE_BINDING, "trigger-event-normalized-damage",
             condition=commander_combat_damage_condition(),
+        )
+    from ..native_rules import native
+
+    if native.DamageEventBindings.is_source_combat_damage_other_opponents_text(" ".join(material_line.split())):
+        from ..rules.event_damage_sources import (
+            SELF_COMBAT_DAMAGE_BINDING, SELF_COMBAT_DAMAGE_RESULT, self_combat_damage_condition,
+        )
+
+        return _spec(
+            "damage.dealt", SELF_COMBAT_DAMAGE_RESULT, material_line.split(",", 1)[1].strip(),
+            SELF_COMBAT_DAMAGE_BINDING, "trigger-event-normalized-damage", condition=self_combat_damage_condition(),
         )
     if grouped := controlled_subtype_damage_binding_parts(material_line):
         event, variant, body, template, mechanic, condition = grouped

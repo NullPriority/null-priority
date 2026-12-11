@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for enchanted creature damage redirection",
+  "cards": [
+    {
+      "oracle_id": "2c5c8250-1860-42a1-a335-071f54830d37",
+      "name": "Pariah",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nAll damage that would be dealt to you is dealt to enchanted creature instead.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2016-08-26",
+      "cmc": 3.0,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "2c5c8250-1860-42a1-a335-071f54830d37",
+      "source": "wotc",
+      "published_at": "2024-04-12",
+      "comment": "If you control multiple Pariahs enchanting different creatures, you choose which redirection effect to apply. You can't divide damage dealt by one source or combat damage dealt by multiple creatures simultaneously. For example, if a spell would deal 6 damage to you and you control multiple Pariahs, you may have that 6 damage dealt to either of the enchanted creatures instead, but you can't choose to have 3 damage dealt to each one."
+    },
+    {
+      "oracle_id": "2c5c8250-1860-42a1-a335-071f54830d37",
+      "source": "wotc",
+      "published_at": "2024-04-12",
+      "comment": "If you would be dealt combat damage, the damage dealt to the enchanted creature instead is still combat damage."
+    }
+  ]
+}

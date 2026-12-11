@@ -297,6 +297,10 @@ SOURCE_ATTACK_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
 
 
 def untap_runtime_dependencies(program):
+    from .well_rested_untap import program_dependencies as granted_untap_dependencies
+
+    if granted := granted_untap_dependencies(program):
+        return granted
     source_restraint = {"op": "prohibit_next_untap", "card": SOURCE_ZONE_OBJECT}
     if any(
         effect.get("op") == source_restraint["op"] and effect.get("card") == SOURCE_ZONE_OBJECT

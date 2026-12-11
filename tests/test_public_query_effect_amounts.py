@@ -1869,7 +1869,8 @@ class PrefixedCountTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = ROOT / "tests" / "fixtures"
         files = [source / "public-collection-quantity-cards.json"]
         support = {
-            "bound-effect-program-cards.json": {"Generic Bound Plains", "Generic Bound Growth"},
+            "bound-effect-program-cards.json": {"Generic Bound Plains", "Generic Bound Growth", "Putrid Goblin", "Unsummon"},
+            "fixed-created-token-haste-cards.json": {"Island"},
             "attacking-token-result-cards.json": {"Parallel Lives"},
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
         }
@@ -1901,6 +1902,60 @@ class PrefixedCountTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         self.cast_for(game, "A", source)
         self.assertEqual([], game.state.stack[-1].targets)
+
+    def test_endless_ranks_rounds_the_live_controlled_zombie_count_down(self):
+        # 603.2, 608.2c and 608.2h: the upkeep trigger reads the set on resolution.
+        # The printed rounding clause yields one from three, regardless of ownership.
+        game = self.session(7010710)
+        source = self.add(game.engine, "Endless Ranks of the Dead")
+        response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        zombies = [self.add(game.engine, "Putrid Goblin", ref=f"ranks-zombie-{index}") for index in range(3)]
+        borrowed = self.add(game.engine, "Putrid Goblin", seat="D", ref="ranks-borrowed-zombie")
+        game.engine.change_control(borrowed.object_id, "A")
+        self.add(game.engine, "Putrid Goblin", seat="C", ref="ranks-opponent-zombie")
+        self.add(game.engine, "Generic Bound Plains")
+        self.assert_closed(game, source)
+        self.assert_closed(game, response)
+        # Start one turn boundary before A's upkeep with the enchantment already admitted.
+        for player in game.state.players.values():
+            for object_id in tuple(player.zones["hand"]):
+                if object_id != response.object_id:
+                    game.engine.move_card(object_id, "outside", log=False, semantic_events=False)
+        game.state.config.auto_pass_empty_priority = False
+        self.prepare(game, actor="D", active="D")
+        game.state.last_normal_turn_player = "D"
+        self.checkpoint(game)
+        self.until(game, lambda current: current.state.active_player == "A"
+                   and current.state.step == "upkeep" and current.state.priority_player == "A"
+                   and any(item.source_object_id == source.object_id for item in current.state.stack))
+        trigger, = game.state.stack
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        passed = game.act("pilot:A", {"action_id": "pass"})
+        self.assertTrue(passed.ok, passed.summary)
+        self.assertEqual(["pilot:B"], game.pending_principals())
+        self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
+        self.cast_for(game, "B", response, [zombies[0].ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[zombies[0].object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        token, = (card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token)
+        self.assertEqual(("Zombie Token", "A"), (token.printed_name, token.controller))
+        self.assertEqual((2, 2), (game.engine._numeric_stat(token.object_id, "power"),
+                                  game.engine._numeric_stat(token.object_id, "toughness")))
+        self.replay(game, load=True)
+
+    def test_rounded_public_subtype_query_rejects_another_rounding_rule(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        record = self.db.lookup("Endless Ranks of the Dead", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        for phrase in ("rounded up", "rounded down by two"):
+            mutant = replace(record, oracle_text=record.oracle_text.replace("rounded down", phrase))
+            self.assertNotEqual("exact", compile_oracle_card(mutant, **options).status)
 
     def test_actual_land_count_changes_before_one_replacement_aware_creation_batch(self):
         game = self.session(7010701)

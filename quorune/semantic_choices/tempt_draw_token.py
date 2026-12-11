@@ -2,7 +2,8 @@
 
 from ..replacement.immutable import FrozenMap
 from ..rules.tempt_draw_token import (
-    ANSWERS, ORDER, STAGE_FIELDS, draw_result, opponent_result_token_effect, token_result, validate_offer,
+    ANSWERS, FIELD, ORDER, STAGE_FIELDS, UPKEEP_TREASURE_OFFER_VERSION, draw_result, offer_includes_draw,
+    opponent_result_token_effect, token_result, validate_offer,
 )
 from .model import (
     AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
@@ -40,14 +41,19 @@ def _advance(effect, order, answers, query):
         return ()
     actor, token = effect["beneficiary"], effect["token"]
     active_acceptances = tuple(seat for seat in accepted if seat in query.active_seats)
+    if effect[FIELD] == UPKEEP_TREASURE_OFFER_VERSION:
+        if not active_acceptances:
+            return ()
+        return (FrozenMap(opponent_result_token_effect(actor, token, active_acceptances, reward_creators=True)),)
     results = []
     if active_acceptances:
-        results += [
-            {"op": "draw_each_player", "players": active_acceptances, "count": 1, "private": True},
-            opponent_result_token_effect(actor, token, active_acceptances),
-        ]
+        if offer_includes_draw(effect):
+            results.append({"op": "draw_each_player", "players": active_acceptances, "count": 1, "private": True})
+        results.append(opponent_result_token_effect(actor, token, active_acceptances))
     for _seat in accepted:
-        results.extend((draw_result(actor), token_result(token, actor)))
+        if offer_includes_draw(effect):
+            results.append(draw_result(actor))
+        results.append(token_result(token, actor))
     return tuple(FrozenMap(value) for value in results)
 
 
@@ -59,13 +65,18 @@ def prepare_tempt_draw_token(effect, context):
             auto_continue=AutoContinue("Order the opponents' offers", _advance(effect, order, answers, context.query)))
     if effect["player"] != context.actor:
         raise SemanticChoiceError("Tempting offer was issued to the wrong opponent")
-    if context.actor not in context.query.active_seats or not context.query.draw_permission(context.actor).allows_complete_draw(1):
+    if (context.actor not in context.query.active_seats
+            or offer_includes_draw(effect) and not context.query.draw_permission(context.actor).allows_complete_draw(1)):
         return SemanticChoicePreparation(request=None, continuation_effect=continuation,
             auto_continue=AutoContinue("This opponent cannot accept", _advance(effect, order, (*answers, "unavailable"), context.query)))
     previous = tuple({"player": seat, "choice": answer} for seat, answer in zip(order, answers) if answer != "unavailable")
+    token = effect["token"]
+    quantity = token["quantity"]
+    prompt = (f"Draw a card and create a {token['name']}?" if offer_includes_draw(effect)
+              else f"Create {quantity} {token['name']}{'' if quantity == 1 else 's'}?")
     return SemanticChoicePreparation(
         request=SemanticChoiceRequest(
-            prompt=f"Draw a card and create a {effect['token']['name']}?",
+            prompt=prompt,
             choice=ScalarChoice("choice", ("accept", "decline")),
             public_context=FrozenMap({"stack": context.stack_ref, "operation": "offer_draw", "previous_choices": previous}),
         ), continuation_effect=continuation,
@@ -82,6 +93,7 @@ def complete_tempt_draw_token(continuation, response, query):
         raise SemanticChoiceError("Tempting offer cannot change fields: " + ", ".join(sorted(unexpected)))
     if (choice not in ("accept", "decline") or not set(STAGE_FIELDS) <= effect.keys()
             or effect["player"] not in query.active_seats
-            or (choice == "accept" and not query.draw_permission(effect["player"]).allows_complete_draw(1))):
+            or (choice == "accept" and offer_includes_draw(effect)
+                and not query.draw_permission(effect["player"]).allows_complete_draw(1))):
         raise SemanticChoiceError("Tempting offer requires one legal answer from the current opponent")
     return SemanticChoiceCompletion(prepend_effects=_advance(effect, order, (*answers, choice), query))

@@ -193,8 +193,23 @@ fn native_collect_cost_references(groups: Vec<Vec<String>>) -> Vec<String> {
         .collect()
 }
 
+#[pyfunction]
+fn native_owned_entry_instant_cast_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "You may cast target instant card from your graveyard without paying its mana cost. ",
+            "If that spell would be put into your graveyard, exile it instead.",
+        ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<GraveyardEntryCounters>()?;
+    module.add_function(wrap_pyfunction!(
+        native_owned_entry_instant_cast_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_graveyard_creature_entry_counter,
         module

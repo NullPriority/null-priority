@@ -9,6 +9,7 @@ TEMPORARY_ATTACK_REQUIREMENT_CAPABILITY = 'combat.requirement.resolved_attack_th
 CREATED_TOKEN_COMBAT_ATTACK_FIELD = "created_token_attack_this_combat"
 CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY = "token.creation.fixed_attack_this_combat"
 CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE = "created-token-haste-and-attack-this-combat-v1"
+CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION = 2
 
 
 def normalize_combat_attack_requirements(values):

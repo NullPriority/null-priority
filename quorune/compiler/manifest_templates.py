@@ -8,6 +8,12 @@ from ..query_effect_amount_model import CastXAmountSpec
 
 
 def manifest_effect_template(text: str):
+    from ..native_rules import native
+
+    if native.EntryCharacteristicPlans.manifest_hand_clause(text.strip()):
+        return ("manifest-controller-hand-v1",
+                ({'op': 'manifest_card', 'player': '$controller', 'mode': 'hand'},),
+                None, ('manifest', 'cr-701-manifest'))
     match = re.fullmatch(
         r'Manifest (?P<mode>the top card of your library|the top two cards of your library|dread)'
         r'(?P<twice> twice)?\.', text.strip(), re.I,

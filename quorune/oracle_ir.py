@@ -177,7 +177,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1253"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1254"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -1169,6 +1169,9 @@ def _compile_face(
     )
     if closed_face is not None:
         return closed_face
+    if attack_table := _attack_treasure_table(permanent, card_types, face_id, face_name or record.name,
+                                              oracle_text, material_rows, capability_registry, capability_profile):
+        return attack_table
     if spell and not record.faces:
         from .compiler.announced_mana_value_target import prepare_announced_target_spell_rows
         from .compiler.paid_alternative_cast_results import prepare_paid_opponent_draw_exile_rows
@@ -1370,6 +1373,19 @@ def _compile_face(
         leveler_context, record.oracle_id, face_id, face_name, oracle_text, material_rows,
         keywords, resolved_nodes, residuals, capability_registry, capability_profile,
     )
+
+
+def _attack_treasure_table(permanent, card_types, face_id, face_name, oracle_text,
+                          material_rows, capability_registry, capability_profile):
+    if permanent and "creature" in card_types and len(material_rows) == 4:
+        from .compiler.die_damage_table import compile_attack_treasure_table_face
+
+        return compile_attack_treasure_table_face(
+            face_id=face_id, face_name=face_name, oracle_text=oracle_text,
+            material_rows=material_rows, capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+    return None
 
 
 def compile_oracle_card(

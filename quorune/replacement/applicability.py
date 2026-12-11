@@ -68,6 +68,8 @@ def event_field(event: ReplaceableEvent, field_name: str) -> Any:
         return tuple(value for value in types if value != "player")
     if field_name == "kind":
         return event.kind
+    if field_name == "target_object_id" and event.kind == "counter.place":
+        return event.affected_object.object_id if event.affected_object is not None else None
     if field_name == "affected_player":
         return event.affected_player
     if field_name == "chooser":

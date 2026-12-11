@@ -40,8 +40,10 @@ _MANA_ALLOCATION_SCOPE = AffectedPermanentSetSpec(
     mana_value_filter=ManaValueFilter(ManaValueComparison.AT_MOST, 2),
 )
 OWNED_RETURN_VERSION = 7
+CONTROLLER_LIFE_LOSS_VERSION = 8
 _OWNED_RETURN = FrozenMap({"kind": "return_owned_committed_creature"})
-_OWNED_RETURN_SCOPE = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)))
+_CONTROLLER_LIFE_LOSS = FrozenMap({"kind": "destroyed_creatures_controller_life_loss"})
+_ALL_CREATURES_SCOPE = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)))
 _MANA_ALLOCATION_INTENT = FrozenMap({"kind": "destroyed_permanent_black_green_allocation"})
 
 _CONTROLLER_TOKEN_DESTRUCTION_SCOPES = (
@@ -60,7 +62,8 @@ class DestructionFollowup:
         if not isinstance(self.scope, AffectedPermanentSetSpec):
             raise ValueError("Destruction result requires a typed battlefield scope")
         if type(self.schema_version) is not int or self.schema_version not in (
-            1, 2, 3, TARGET_PLAYER_DEATH_TOKEN_VERSION, DESTRUCTION_SIZED_TOKEN_VERSION, ARTIFACT_DESTRUCTION_LIFE_VERSION, OWNED_RETURN_VERSION,
+            1, 2, 3, TARGET_PLAYER_DEATH_TOKEN_VERSION, DESTRUCTION_SIZED_TOKEN_VERSION,
+            ARTIFACT_DESTRUCTION_LIFE_VERSION, OWNED_RETURN_VERSION, CONTROLLER_LIFE_LOSS_VERSION,
         ):
             raise ValueError("Destruction follow-up version is unsupported")
         if self.uses_artifact_life:
@@ -68,8 +71,13 @@ class DestructionFollowup:
                 raise ValueError("Artifact life gain requires the original complete artifact set")
             object.__setattr__(self, "effect", ARTIFACT_LIFE_RESULT)
             return
+        if self.uses_controller_life_loss:
+            if self.scope != _ALL_CREATURES_SCOPE or FrozenMap(self.effect) != _CONTROLLER_LIFE_LOSS:
+                raise ValueError("Destruction life loss requires its complete all-creature controller counting result")
+            object.__setattr__(self, "effect", _CONTROLLER_LIFE_LOSS)
+            return
         if self.uses_owned_return:
-            if self.scope != _OWNED_RETURN_SCOPE or FrozenMap(self.effect) != _OWNED_RETURN:
+            if self.scope != _ALL_CREATURES_SCOPE or FrozenMap(self.effect) != _OWNED_RETURN:
                 raise ValueError("A committed return requires its exact destruction and owned creature selection")
             object.__setattr__(self, "effect", _OWNED_RETURN)
             return
@@ -110,7 +118,11 @@ class DestructionFollowup:
 
     @property
     def uses_destroyed_controllers(self) -> bool:
-        return self.schema_version == 2
+        return self.schema_version in (2, CONTROLLER_LIFE_LOSS_VERSION)
+
+    @property
+    def uses_controller_life_loss(self) -> bool:
+        return self.schema_version == CONTROLLER_LIFE_LOSS_VERSION
 
     @property
     def uses_mana_allocation(self) -> bool:
@@ -134,7 +146,11 @@ class DestructionFollowup:
 
     @classmethod
     def owned_creature_return(cls):
-        return cls(_OWNED_RETURN_SCOPE, _OWNED_RETURN, schema_version=OWNED_RETURN_VERSION)
+        return cls(_ALL_CREATURES_SCOPE, _OWNED_RETURN, schema_version=OWNED_RETURN_VERSION)
+
+    @classmethod
+    def controller_life_loss(cls):
+        return cls(_ALL_CREATURES_SCOPE, _CONTROLLER_LIFE_LOSS, schema_version=CONTROLLER_LIFE_LOSS_VERSION)
 
     def validate_destruction_set(self, spec: AffectedPermanentSetSpec) -> None:
         if self.uses_artifact_life and spec != self.scope:
@@ -146,12 +162,14 @@ class DestructionFollowup:
         if self.uses_target_player_death_tokens:
             validate_target_player_death_scope(spec)
         if self.uses_destroyed_controllers and spec != self.scope:
-            raise ValueError("Controller tokens require the same complete set as their destruction")
+            raise ValueError("Controller results require the original complete destruction set")
         if self.uses_mana_allocation and spec != self.scope:
             raise ValueError("Destruction mana requires its original complete nonland set")
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.uses_controller_life_loss:
+            return (DESTRUCTION_RESULT_CAPABILITY, "life.change.effect")
         if self.uses_artifact_life:
             return (DESTRUCTION_RESULT_CAPABILITY, ARTIFACT_DESTRUCTION_LIFE_CAPABILITY,
                     "life.change.effect")
@@ -187,6 +205,8 @@ class DestructionFollowup:
             raise ValueError("Affected artifact life gain requires its original regeneration prohibition")
         if followup.uses_owned_return:
             raise ValueError("An owned return requires the original ordered sweep continuation")
+        if followup.uses_controller_life_loss and "regeneration_prohibited" in effect:
+            raise ValueError("Creature destruction life loss uses ordinary destruction and regeneration")
         if followup.uses_sized_token and "regeneration_prohibited" in effect:
             raise ValueError("Destruction size requires ordinary regeneration")
         if followup.uses_target_player_death_tokens and "regeneration_prohibited" in effect:
@@ -223,6 +243,25 @@ class DestructionFollowup:
 
     def from_committed_controllers(self, controllers: Iterable[str]) -> CommittedQuantityFollowup:
         return token_followup_from_committed_controllers(self.effect, controllers)
+
+    def life_loss_from_committed_controllers(
+        self, controllers: Iterable[str], *, actor: str, source_ref: str | None,
+    ) -> CommittedQuantityFollowup:
+        from collections import Counter
+
+        from ..life_state import LifeChange
+        from ..per_player_query_life_model import BoundPerPlayerLifeLoss, PlayerLifeLossRelation
+
+        if not self.uses_controller_life_loss:
+            raise ValueError("Only the creature destruction lifecycle may commit these life losses")
+        counts = Counter(controllers)
+        if not counts:
+            return CommittedQuantityFollowup(())
+        losses = tuple(LifeChange(player, -count) for player, count in counts.items())
+        amount = BoundPerPlayerLifeLoss(actor, PlayerLifeLossRelation.ALL, losses).to_dict()
+        return CommittedQuantityFollowup((FrozenMap({
+            "op": "lose_life", "scope": "all_active_players", "amount": amount, "source": source_ref,
+        }),))
 
 
 NEXT_END_STEP_DESTRUCTION_FIELD = "next_end_step_destruction_version"

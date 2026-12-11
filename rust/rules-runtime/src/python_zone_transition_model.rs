@@ -106,6 +106,46 @@ pub struct ZoneTransitionModel;
 #[pymethods]
 impl ZoneTransitionModel {
     #[staticmethod]
+    fn draw_then_suspend_source(text: &str) -> Option<String> {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lower = text.to_ascii_lowercase();
+        let prefix = "draw two cards. exile ";
+        let suffix = " with three time counters on it.";
+        let source = lower.strip_prefix(prefix)?.strip_suffix(suffix)?;
+        if source.is_empty() {
+            return None;
+        }
+        text.get(prefix.len()..prefix.len() + source.len())
+            .map(str::to_owned)
+    }
+
+    #[staticmethod]
+    fn self_suspend_physical_source(kind: &str, object_kind: &str, zone: &str) -> bool {
+        kind == "spell" && object_kind == "card" && zone == "stack"
+    }
+
+    #[staticmethod]
+    fn island_toughness_return_text(text: &str) -> bool {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace('’', "'")
+            .eq_ignore_ascii_case(concat!(
+                "return each creature your opponents control with toughness x or less to its ",
+                "owner's hand, where x is the number of islands you control."
+            ))
+    }
+
+    #[staticmethod]
+    fn modal_controlled_airbend_text(material: &str) -> bool {
+        material
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case("airbend target creature you control.")
+    }
+
+    #[staticmethod]
     fn sacrifice_is_prohibited(
         state: &Value<'_>,
         card: &Value<'_>,

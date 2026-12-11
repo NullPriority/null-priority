@@ -17,6 +17,8 @@ ATTACKING_OPPONENT_TOP_EXILE_VERSION = 4
 DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY = "library.exile.equipped_damage_player_top_private_play"
 DAMAGED_PLAYER_PRIVATE_TOP_VERSION = 5
 POISON_PRIVATE_TOP_EXILE_VERSION = 6
+TARGET_OPPONENT_PRIVATE_TOP_VERSION = 7
+TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY = "library.exile.target_opponent_top_two_private_play"
 DAMAGED_PLAYER_PRIVATE_TOP_EVENT = "damage.dealt"
 DAMAGED_PLAYER_PRIVATE_TOP_VARIANT = "equipped_creature_combat_damage_a_player"
 EXILE_INCARNATION_PLAY_CAPABILITY = "permission.exile.opponent_library_incarnation"
@@ -125,9 +127,28 @@ def poison_private_top_exile_effect(controller='$controller'):
             "controller": controller}
 
 
+def target_opponent_private_top_schema():
+    return {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"}
+
+
+def target_opponent_private_top_effect():
+    return {**each_opponent_top_exile_effect(), "schema_version": TARGET_OPPONENT_PRIVATE_TOP_VERSION,
+            "library_owner": "$target.0"}
+
+
 def validate_each_opponent_top_exile(effect: Mapping, *, actor: str | None = None) -> bool:
     if not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int:
         raise ValueError("Top exile requires its original controller and each opposing library")
+    if effect["schema_version"] == TARGET_OPPONENT_PRIVATE_TOP_VERSION:
+        shape = target_opponent_private_top_effect()
+        if actor is not None:
+            owner = effect.get("library_owner")
+            if type(owner) is not str or not owner or owner.startswith("$") or owner == actor:
+                raise ValueError("Private targeted top exile requires its original opponent")
+            shape.update(controller=actor, library_owner=owner)
+        if effect != shape:
+            raise ValueError("Private targeted top exile requires its exact resolving actor and library owner")
+        return True
     if effect['schema_version'] == POISON_PRIVATE_TOP_EXILE_VERSION:
         expected = poison_private_top_exile_effect(actor if actor is not None else '$controller')
         if dict(effect) != expected:

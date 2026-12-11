@@ -364,8 +364,11 @@ class ReturnPermanentToOwnerHandIntent:
     object_ref: str
     reason: str
     replacement_selections: tuple[str | FrozenMap, ...] = ()
+    draw_if_previously_controlled: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.draw_if_previously_controlled) is not bool:
+            raise ValueError("The controlled return draw flag must be boolean")
         if not all((self.actor, self.object_ref, self.reason)):
             raise ValueError(
                 "Return intents require actor, object, and reason"
@@ -876,6 +879,7 @@ class RemoveCountersIntent:
     reason: str
     source_ref: str | None = None
     gain_life_from_removed: bool = False
+    mana_from_removed_charge: bool = False
 
     def __post_init__(self) -> None:
         normalized = (
@@ -903,6 +907,9 @@ class RemoveCountersIntent:
         if (type(self.gain_life_from_removed) is not bool or self.gain_life_from_removed
                 and (self.source_ref != self.object_ref or normalized != "+1/+1")):
             raise ValueError("Life from counter removal requires the original source's +1/+1 counters")
+        if (type(self.mana_from_removed_charge) is not bool or self.mana_from_removed_charge
+                and (self.gain_life_from_removed or self.source_ref != self.object_ref or normalized != "charge")):
+            raise ValueError("Mana from counter removal requires only the original source's charge counters")
         object.__setattr__(self, "counter_name", normalized)
 
 
@@ -935,6 +942,7 @@ class PlaceCounterBatchIntent:
     paired_source_ref: str | None = None
     recipient_identity: str | None = None
     source_departure: bool = False
+    graveyard_cost: bool = False
 
     def __post_init__(self) -> None:
         if any(
@@ -964,11 +972,23 @@ class PlaceCounterBatchIntent:
             or self.paired_source_ref is not None
         ):
             raise ValueError("A departure counter batch pins one original controlled recipient")
-        if self.recipient_identity is not None or self.source_departure:
+        if type(self.graveyard_cost) is not bool:
+            raise ValueError("Graveyard-cost counter batch requires a typed scope")
+        if any(not isinstance(value, CounterPlacementAmount) for value in placements):
+            raise ValueError("Counter batch placements require typed amounts")
+        if self.graveyard_cost:
+            from ..rules.graveyard_counter_batch import PLACEMENTS
+
+            allowed_count = (
+                self.source_ref is not None and self.recipient_identity is None and self.paired_source_ref is None
+                and not self.source_departure
+                and tuple((value.counter_name, value.amount) for value in placements) == PLACEMENTS
+            )
+        elif self.recipient_identity is not None or self.source_departure:
             allowed_count = bool(placements)
         else:
             allowed_count = 2 <= len(placements) <= 3
-        if not allowed_count or any(not isinstance(value, CounterPlacementAmount) for value in placements):
+        if not allowed_count:
             raise ValueError("Counter batch placements do not match their exact source shape")
         names = [value.counter_name for value in placements]
         if len(names) != len(set(names)):

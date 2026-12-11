@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Search for Azcanta front and reverse faces",
+  "cards": [
+    {
+      "oracle_id": "f74c4d96-bc4a-4d32-9519-a753d192144e",
+      "name": "Search for Azcanta // Azcanta, the Sunken Ruin",
+      "mana_cost": "{1}{U} // ",
+      "cmc": 2.0,
+      "type_line": "Legendary Enchantment // Legendary Land",
+      "oracle_text": "Search for Azcanta: At the beginning of your upkeep, surveil 1. Then if you have seven or more cards in your graveyard, you may transform Search for Azcanta. (Look at the top card of your library. You may put that card into your graveyard.)\n//\nAzcanta, the Sunken Ruin: (Transforms from Search for Azcanta.)\n{T}: Add {U}.\n{2}{U}, {T}: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in any order.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Surveil",
+        "Transform"
+      ],
+      "produced_mana": [
+        "U"
+      ],
+      "layout": "transform",
+      "released_at": "2017-09-29",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "card_faces": [
+        {
+          "colors": [
+            "U"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{1}{U}",
+          "name": "Search for Azcanta",
+          "oracle_text": "At the beginning of your upkeep, surveil 1. Then if you have seven or more cards in your graveyard, you may transform Search for Azcanta. (Look at the top card of your library. You may put that card into your graveyard.)",
+          "power": null,
+          "toughness": null,
+          "type_line": "Legendary Enchantment"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Azcanta, the Sunken Ruin",
+          "oracle_text": "(Transforms from Search for Azcanta.)\n{T}: Add {U}.\n{2}{U}, {T}: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in any order.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Legendary Land"
+        }
+      ]
+    }
+  ]
+}

@@ -26,8 +26,14 @@ MOST_LIFE_ATTACK_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_first_most_l
 CONTROLLED_CREATURES_MAIN_PAIR_VERSION = 5
 INSERTED_MAIN_COUNT_FIELD = "inserted_main_phase_count"
 EQUIPPED_FIRST_COMBAT_VERSION = 8
+EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_VERSION = 12
 FIRST_ATTACK_EXTRA_COMBAT_VERSION = 9
 POWER_DAMAGE_EXTRA_COMBAT_VERSION = 10
+SOURCE_AND_SAMURAI_EXTRA_COMBAT_VERSION = 11
+MODIFIED_ATTACK_EXTRA_COMBAT_VERSION = 13
+MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_limited_modified_attack"
+MODIFIED_ATTACK_EXTRA_COMBAT_TEMPLATE = "qualified-modified-attack-extra-combat-v1"
+SOURCE_AND_SAMURAI_EXTRA_COMBAT_TEMPLATE = "first-source-attack-samurai-extra-combat-v1"
 FIRST_ATTACK_EXTRA_COMBAT_CAPABILITY = "turn.phase.first_attack_untap_first_strike_extra_combat"
 POWER_DAMAGE_EXTRA_COMBAT_CAPABILITY = "turn.phase.first_own_combat_power_damage_untap"
 _FIRST_COMBAT_COMMON = (EXTRA_COMBAT_CAPABILITY, "permanent.tap_state.fixed_set",
@@ -43,6 +49,11 @@ EQUIPPED_FIRST_COMBAT_FIELD = "first_combat_equipped_attacker"
 FIRST_COMBAT_PHASE_FIELD = "first_combat_phase_this_turn"
 EQUIPPED_FIRST_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_first_equipped_attack"
 EQUIPPED_FIRST_COMBAT_TEMPLATE = "equipped-first-combat-phase-extra-combat-v1"
+EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE = "equipped-first-combat-phase-all-attackers-v1"
+EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY = "turn.phase.first_equipped_attack_untap_all_attackers"
+EQUIPPED_FIRST_COMBAT_CAPABILITIES = frozenset({
+    EQUIPPED_FIRST_COMBAT_CAPABILITY, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY,
+})
 LATER_MAIN_PHASE_FIELD = "later_than_second_main_phase"
 
 
@@ -61,9 +72,12 @@ def uses_targeted_main_combat(effect):
 
 class ExtraCombatUntap(StrEnum):
     SOURCE = "source"
+    SOURCE_AND_CONTROLLED_SAMURAI = "source_and_controlled_samurai"
     FIRST_COMBAT_EQUIPPED_ATTACKER = "first_combat_equipped_attacker"
+    FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS = "first_combat_equipped_all_attackers"
     TARGET_CREATURE = "target_creature"
     CONTROLLED_CREATURES = "controlled_creatures"
+    CONTROLLED_MODIFIED_CREATURES = "controlled_modified_creatures"
     GRANTED_COMBAT_CREATURES = "granted_combat_creatures"
     OTHER_CONTROLLED_CREATURES = "other_controlled_creatures"
     CONTROLLED_CREATURES_IF_OWN_COMBAT = "controlled_creatures_if_own_combat"
@@ -80,12 +94,38 @@ def extra_combat_effect(untap: ExtraCombatUntap) -> dict[str, Any]:
         from _quorune_rules_native import native_first_equipped_combat_effect
 
         return native_first_equipped_combat_effect()
+    if untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS:
+        return {
+            "op": "set_public_tap_state",
+            "tapped": False,
+            EXTRA_COMBAT_FOLLOWUP_FIELD: {
+                "schema_version": EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_VERSION,
+                untap.value: True,
+            },
+        }
     if untap is ExtraCombatUntap.TARGET_CREATURE:
         return {"op": "untap", EXTRA_COMBAT_FOLLOWUP_FIELD: {"schema_version": 2, "target_card": "$target.0"}}
     if untap is ExtraCombatUntap.SOURCE:
         return {
             "op": "untap",
             EXTRA_COMBAT_FOLLOWUP_FIELD: {"schema_version": 1, "source_card": "$source.zone_object"},
+        }
+    if untap is ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI:
+        return {
+            "op": "set_public_tap_state",
+            "tapped": False,
+            EXTRA_COMBAT_FOLLOWUP_FIELD: {
+                "schema_version": SOURCE_AND_SAMURAI_EXTRA_COMBAT_VERSION,
+                "source_card": "$source.zone_object",
+                "controlled_samurai": True,
+            },
+        }
+    if untap is ExtraCombatUntap.CONTROLLED_MODIFIED_CREATURES:
+        return {
+            "op": "set_public_tap_state", "tapped": False,
+            EXTRA_COMBAT_FOLLOWUP_FIELD: {
+                "schema_version": MODIFIED_ATTACK_EXTRA_COMBAT_VERSION, untap.value: True,
+            },
         }
     if untap is ExtraCombatUntap.CONTROLLED_CREATURES:
         return {
@@ -139,6 +179,19 @@ def extra_combat_effect(untap: ExtraCombatUntap) -> dict[str, Any]:
     raise ValueError("Extra combat requires a typed untap scope")
 
 
+def modified_attack_extra_combat_condition():
+    from .attack_batch_model import ATTACK_BATCH_CONDITION, QualifiedAttackBatchSpec
+    from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+
+    spec = QualifiedAttackBatchSpec(ObjectQuerySpec(
+        zones=("battlefield",), types_all=("creature",), state_predicate=PermanentStatePredicateSpec(modified=True),
+    ))
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": ATTACK_BATCH_CONDITION, "op": "gte", "value": spec.minimum, "attack_batch": spec.to_dict()},
+    ]}
+
+
 def equipped_first_combat_condition():
     from _quorune_rules_native import native_first_equipped_combat_condition
 
@@ -146,7 +199,13 @@ def equipped_first_combat_condition():
 
 
 def uses_equipped_first_combat(effect):
-    return _uses_combat_untap_result(effect, EQUIPPED_FIRST_COMBAT_VERSION, EQUIPPED_FIRST_COMBAT_FIELD)
+    return (
+        _uses_combat_untap_result(effect, EQUIPPED_FIRST_COMBAT_VERSION, EQUIPPED_FIRST_COMBAT_FIELD)
+        or _uses_combat_untap_result(
+            effect, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_VERSION,
+            ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS.value,
+        )
+    )
 
 
 def first_combat_phase_holds(state):
@@ -160,7 +219,7 @@ def first_combat_phase_holds(state):
 
 
 def equipped_first_combat_program_dependencies(program):
-    if (EQUIPPED_FIRST_COMBAT_CAPABILITY not in program.capability_dependencies
+    if (not EQUIPPED_FIRST_COMBAT_CAPABILITIES.intersection(program.capability_dependencies)
             and not any(uses_equipped_first_combat(effect) for effect in program.effects)):
         return ()
     from _quorune_rules_native import native_first_equipped_combat_condition_closed
@@ -172,7 +231,7 @@ def equipped_first_combat_program_dependencies(program):
             or program.trigger_limit is not None or len(program.effects) != 1
             or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
             or not native_first_equipped_combat_condition_closed(thaw_value(program.event_condition), False)
-            or decode_extra_combat_effect(program.effects[0]) is not ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER):
+            or not uses_equipped_first_combat(program.effects[0])):
         raise ValueError("First-combat Equipment requires the complete original intervening attack and phase result")
     return (*extra_combat_effect_capabilities(program.effects[0]),
             "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap")
@@ -202,6 +261,9 @@ def decode_extra_combat_effect(
     value: Mapping[str, Any], *, resolved: bool = False,
 ) -> ExtraCombatUntap:
     followup = value.get(EXTRA_COMBAT_FOLLOWUP_FIELD) if isinstance(value, Mapping) else None
+    all_attackers = ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS
+    if _uses_combat_untap_result(value, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_VERSION, all_attackers.value):
+        return _decode_immediate_combat_untap(value, followup, all_attackers, all_attackers.value)
     if uses_equipped_first_combat(value):
         from _quorune_rules_native import native_first_equipped_combat_effect_closed
         from .replacement.immutable import freeze_value, thaw_value
@@ -218,7 +280,22 @@ def decode_extra_combat_effect(
                 or (resolved and ref.startswith("$")) or (not resolved and ref != "$target.0")):
             raise ValueError("The additional combat and main require one exact target creature")
         return ExtraCombatUntap.TARGET_CREATURE
+    if isinstance(followup, Mapping) and followup.get("schema_version") == SOURCE_AND_SAMURAI_EXTRA_COMBAT_VERSION:
+        from .replacement.immutable import FrozenMap
+
+        scope = ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI
+        expected = extra_combat_effect(scope)
+        ref = followup.get("source_card")
+        if resolved:
+            if ref is not None and (type(ref) is not str or not ref or ref.startswith("$")):
+                raise ValueError("Samurai extra combat requires the resolved original attacking source")
+            expected[EXTRA_COMBAT_FOLLOWUP_FIELD]["source_card"] = ref
+        if (type(followup["schema_version"]) is not int or followup.get("controlled_samurai") is not True
+                or value.get("tapped") is not False or FrozenMap(value) != FrozenMap(expected)):
+            raise ValueError("Samurai extra combat requires its exact source and controlled Samurai untap")
+        return scope
     for scope, version in (
+        (ExtraCombatUntap.CONTROLLED_MODIFIED_CREATURES, MODIFIED_ATTACK_EXTRA_COMBAT_VERSION),
         (ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE, FIRST_ATTACK_EXTRA_COMBAT_VERSION),
         (ExtraCombatUntap.POWER_DAMAGE_FIRST_OWN_COMBAT, POWER_DAMAGE_EXTRA_COMBAT_VERSION),
     ):
@@ -288,12 +365,21 @@ def extra_combat_effect_capabilities(value: Mapping[str, Any]) -> tuple[str, ...
     if untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER:
         return (EQUIPPED_FIRST_COMBAT_CAPABILITY, EXTRA_COMBAT_CAPABILITY, "permanent.untap.effect",
                 "attachment.reference.current_or_lki", "condition.history.fixed_public_query")
+    if untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS:
+        return (EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY, EXTRA_COMBAT_CAPABILITY,
+                "permanent.tap_state.fixed_set", "attachment.reference.current_or_lki",
+                "condition.history.fixed_public_query", "state_query.permanent.public_state_predicate")
     if untap is ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE:
         return FIRST_ATTACK_EXTRA_COMBAT_DEPENDENCIES
+    if untap is ExtraCombatUntap.CONTROLLED_MODIFIED_CREATURES:
+        return (MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY, EXTRA_COMBAT_CAPABILITY,
+                "permanent.tap_state.fixed_set", "state_query.permanent.public_state_predicate")
     if untap is ExtraCombatUntap.POWER_DAMAGE_FIRST_OWN_COMBAT:
         return POWER_DAMAGE_EXTRA_COMBAT_DEPENDENCIES
     if untap is ExtraCombatUntap.TARGET_CREATURE:
         return EXTRA_COMBAT_MAIN_CAPABILITY, "permanent.untap.effect", "target.revalidate_resolution"
+    if untap is ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI:
+        return EXTRA_COMBAT_CAPABILITY, "permanent.untap.effect", "permanent.tap_state.fixed_set"
     tap_capability = (
         "permanent.untap.effect" if untap is ExtraCombatUntap.SOURCE else "permanent.tap_state.fixed_set"
     )
@@ -387,12 +473,16 @@ class ScheduleExtraCombatIntent:
         ):
             raise ValueError("Extra combat requires paired source-incarnation identities")
         if (self.permanent_ref is not None and not targeted
-                and self.untap not in {ExtraCombatUntap.SOURCE, ExtraCombatUntap.OTHER_CONTROLLED_CREATURES}):
+                and self.untap not in {ExtraCombatUntap.SOURCE, ExtraCombatUntap.OTHER_CONTROLLED_CREATURES,
+                                       ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI}):
             raise ValueError("Only an extra combat's source untap uses a specific permanent")
         grant_source = (self.grant_source_object_id, self.grant_source_logical_id)
         if targeted or self.untap in {ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR,
                                      ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS,
+                                     ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI,
                                      ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER,
+                                     ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS,
+                                     ExtraCombatUntap.CONTROLLED_MODIFIED_CREATURES,
                                      ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE,
                                      ExtraCombatUntap.POWER_DAMAGE_FIRST_OWN_COMBAT}:
             if (type(self.grant_stack_ref) is not str or not self.grant_stack_ref
