@@ -128,6 +128,10 @@ export function RoomView({
     }
 
     async function loadSavedDecks() {
+      // Submit the exact revision selected in the workspace before refreshing
+      // the library. A slow list request must not race the room's first PUT.
+      if (automaticSubmission.current) await automaticSubmission.current;
+      if (stopped) return;
       const [owned, followed] = await Promise.allSettled([api.savedDecks(), api.followedDecks()]);
       if (stopped) return;
       const decks = owned.status === "fulfilled" ? owned.value.decks : [];
