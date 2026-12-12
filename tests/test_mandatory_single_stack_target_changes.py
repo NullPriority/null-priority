@@ -18,7 +18,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.stack_target_change_model import (
     MANDATORY_STACK_TARGET_CHANGE_FIELD, SingleStackTargetChangeSpec,
 )
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -55,7 +55,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         }
         pieces = []
         for filename, names in support.items():
-            data = json.loads((FIXTURES / filename).read_bytes())
+            data = read_card_fixture(FIXTURES / filename)
             data["cards"] = [row for row in data["cards"] if row["name"] in names]
             assert {row["name"] for row in data["cards"]} == names
             ids = {row["oracle_id"] for row in data["cards"]}

@@ -21,7 +21,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.carddb import CardDatabase
         from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
-        from scripts.build_test_database import build_fixture_database
+        from scripts.build_test_database import build_fixture_database, read_card_fixture
 
         cls.temporary = TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -39,7 +39,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         }
         paths = []
         for filename, names in selections.items():
-            payload = json.loads((fixtures / filename).read_bytes())
+            payload = read_card_fixture(fixtures / filename)
             payload["cards"] = [card for card in payload["cards"] if card["name"] in names]
             assert {card["name"] for card in payload["cards"]} == names
             ids = {card["oracle_id"] for card in payload["cards"]}

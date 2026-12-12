@@ -11,7 +11,7 @@ import test_public_library_piles as sealed
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 
 
 REPLACEMENT = "Anafenza, the Foremost"
@@ -32,7 +32,7 @@ class PublicLibraryPileReplacementTests(InheritedNativeFixture, unittest.TestCas
         cls.temporary = TemporaryDirectory()
         cls.addClassCleanup(cls.temporary.cleanup)
         work = Path(cls.temporary.name)
-        reference = json.loads((FIXTURES / "graveyard-exile-replacement-cards.json").read_bytes())
+        reference = read_card_fixture(FIXTURES / "graveyard-exile-replacement-cards.json")
         row, = [card for card in reference["cards"] if card["name"] == REPLACEMENT]
         extra = work / "creature-graveyard-exile.json"
         extra.write_text(json.dumps({

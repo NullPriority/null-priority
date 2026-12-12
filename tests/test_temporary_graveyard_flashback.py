@@ -20,7 +20,7 @@ from quorune.rules.target_graveyard_flashback import (
     DEPENDENCIES, GRAVEYARD_FLASHBACK_CAPABILITY, GRAVEYARD_FLASHBACK_STATS_FIELD, INSTRUCTION, TARGET_SCHEMA,
     target_graveyard_flashback_runtime_dependencies, validate_target_graveyard_flashback_effect,
 )
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_bound_effect_programs import record
 from test_controller_creature_keyword_absence import register_card
 
@@ -51,7 +51,7 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
         }
         parts = []
         for filename, names in support.items():
-            document = json.loads((fixtures / filename).read_bytes())
+            document = read_card_fixture(fixtures / filename)
             document["cards"] = [card for card in document["cards"] if card["name"] in names]
             assert {card["name"] for card in document["cards"]} == names, filename
             oracle_ids = {card["oracle_id"] for card in document["cards"]}

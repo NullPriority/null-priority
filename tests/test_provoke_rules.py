@@ -254,7 +254,8 @@ class ProvokeTests(unittest.TestCase):
         b=SimpleNamespace(object_id='b',logical_object_id='b@0',ref='B1',zone='battlefield',phased_out=False)
         requirement=ResolvedBlockingRequirement('r1',ContinuousObjectIdentity('a','a@0'),ContinuousObjectIdentity('b','b@0'))
         combat=CombatState(attackers={'a':'B'},blocking_requirements=(requirement,))
-        host=SimpleNamespace(state=SimpleNamespace(combat=combat,cards={'a':a,'b':b}),_effective_ability_fragments=lambda *args,**kwargs:())
+        host=SimpleNamespace(state=SimpleNamespace(combat=combat,cards={'a':a,'b':b},continuous_effects=[]),
+            _effective_ability_fragments=lambda *args,**kwargs:())
         project=lambda:typed_blocker_requirements(host,{'B1':b},error_type=ValueError)
         self.assertEqual(('B1','A1'),(project()[0].variable,project()[0].option))
         self.assertEqual(combat.to_dict(),CombatState.from_dict(combat.to_dict()).to_dict())

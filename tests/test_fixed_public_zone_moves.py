@@ -753,9 +753,18 @@ class FixedPublicZoneMoveCompilerTests(unittest.TestCase):
                     self.assertEqual(value, schema[field])
 
     def test_fixed_owner_zone_move_shapes_and_boundaries(self):
+        from quorune.rules.opponent_spell_or_permanent_return import spell_or_creature_schema
+
+        mixed = "Return target spell or creature to its owner's hand."
+        self.assertIsNone(fixed_owner_zone_move_effect_template(
+            mixed, card_name="Boundary Fixture", source_is_permanent=True, source_attachment_relation=None,
+        ))
+        compiled = self.compile(mixed)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        self.assertEqual(spell_or_creature_schema(), compiled.faces[0].nodes[0].target_schema)
         for text in (
             "Put target creature into its owner's library fifth from the top.",
-            "Return target spell or creature to its owner's hand.",
+            "Return target spell or artifact to its owner's hand.",
             "Put target historic permanent on top of its owner's library.",
             "Return an untapped land you control to its owner's hand.",
             "Each player returns a permanent they control to its owner's hand.",

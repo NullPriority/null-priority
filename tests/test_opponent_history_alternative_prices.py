@@ -24,7 +24,7 @@ from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.util import mana_cost_to_vector
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -54,7 +54,7 @@ class OpponentHistoryAlternativePriceTests(InheritedNativeFixture, unittest.Test
         }
         pieces = []
         for filename, names in support.items():
-            data = json.loads((FIXTURES / filename).read_bytes())
+            data = read_card_fixture(FIXTURES / filename)
             data["cards"] = [row for row in data["cards"] if row["name"] in names]
             assert {row["name"] for row in data["cards"]} == names
             ids = {row["oracle_id"] for row in data["cards"]}

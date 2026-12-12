@@ -18,7 +18,7 @@ from quorune.power_sacrifice_model import GREATEST_POWER_SACRIFICE_FIELD, Greate
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -52,7 +52,7 @@ class TargetedGreatestPowerSacrificeLifeTests(InheritedNativeFixture, unittest.T
         }
         subsets = []
         for filename, names in support.items():
-            document = json.loads((FIXTURES / filename).read_bytes())
+            document = read_card_fixture(FIXTURES / filename)
             document["cards"] = [row for row in document["cards"] if row["name"] in names]
             assert {row["name"] for row in document["cards"]} == names, (filename, names)
             ids = {row["oracle_id"] for row in document["cards"]}

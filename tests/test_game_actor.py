@@ -229,12 +229,22 @@ class GamePerformanceSamplerTests(unittest.TestCase):
         sampler = GameStackSampler()
         self.addCleanup(sampler.close)
         trace = GameWorkTrace(sampler, "command", perf_counter())
-        with patch("quorune.game_performance._label", side_effect=label):
+        # Keep the real sampler handshake. Windows can charge a whole CPU tick
+        # to a wait shorter than that tick, so exercise the two clocks independently.
+        with (
+            patch("quorune.game_performance._label", side_effect=label),
+            patch("quorune.game_performance.perf_counter_ns",
+                  side_effect=lambda: 17_250_000 if observed.is_set() else 12_000_000),
+            patch("quorune.game_performance.thread_time_ns",
+                  side_effect=lambda: 3_125_000 if observed.is_set() else 3_000_000),
+        ):
             self.assertTrue(trace.run("Rules execution", measure_game_work, "Fetch rule data", wait_for_work))
         phase = trace.payload()["phases"][0]
         self.assertEqual("Rules execution", phase["name"])
         self.assertEqual("Fetch rule data", phase["spans"][0]["name"])
-        self.assertGreater(phase["spans"][0]["wall_ms"], phase["spans"][0]["cpu_ms"])
+        span = phase["spans"][0]
+        self.assertEqual((5.25, 0.125), (span["wall_ms"], span["cpu_ms"]))
+        self.assertGreater(span["wall_ms"], span["cpu_ms"])
         self.assertIn("quorune.fixture:wait_for_work:1", phase["stacks"][0]["frames"])
 
 
