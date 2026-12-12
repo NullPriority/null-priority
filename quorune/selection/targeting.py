@@ -116,6 +116,7 @@ def _target_group_public_state_matches(
             ),
             tapped=card.tapped,
             attacking=card.attacking is not None,
+            face_down=card.face_down,
             **dict(attachment_state or {}),
         )
     except ObjectQueryError as exc:

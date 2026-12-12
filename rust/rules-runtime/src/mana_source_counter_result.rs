@@ -145,8 +145,19 @@ fn native_mana_power_count(text: &str) -> Option<String> {
     ))
 }
 
+#[pyfunction]
+fn native_mana_history_count(text: &str) -> Option<&'static str> {
+    match text.to_ascii_lowercase().as_str() {
+        "card you've drawn this turn"
+        | "card you’ve drawn this turn"
+        | "card you drew this turn" => Some("the number of cards you drew this turn"),
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_controlled_power_mana, module)?)?;
+    module.add_function(wrap_pyfunction!(native_mana_history_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_power_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_counter_result_parts, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_counter_output, module)?)?;

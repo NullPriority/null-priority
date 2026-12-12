@@ -201,6 +201,10 @@ def _validate_public_state_predicate(
         return
     if not isinstance(state, PermanentStatePredicateSpec):
         raise ValueError("Direct permanent public-state predicate must be typed")
+    if state.face_down is True:
+        if replace(spec, state_predicate=None) != DirectPermanentTargetSpec(types_any=("creature",)):
+            raise ValueError("Face-down status requires the unqualified creature target")
+        return
     if state == PermanentStatePredicateSpec(attacking=True, equipped=True):
         if replace(spec, state_predicate=None) != DirectPermanentTargetSpec(types_any=("creature",)):
             raise ValueError("An attacking equipped target requires the original creature role")
@@ -903,7 +907,9 @@ class DirectPermanentTargetSpec:
             predicate += "-another"
         if self.state_predicate is not None:
             state = self.state_predicate
-            if state.entered_this_turn:
+            if state.face_down is True:
+                predicate += "-face-down"
+            elif state.entered_this_turn:
                 predicate += "-entered-this-turn"
             elif state.tapped is not None:
                 predicate += "-tapped" if state.tapped else "-untapped"
@@ -1215,7 +1221,14 @@ def controlled_non_saga_token_target_spec() -> DirectPermanentTargetSpec:
 
 def _qualified_single_permanent(phrase: str) -> DirectPermanentTargetSpec | None:
     """Bind complete single-subject forms before splitting alternatives and shared qualifiers."""
-    if phrase == "target attacking equipped creature":
+    from ..native_rules import native
+
+    creature_state = native.direct_creature_state(phrase)
+    if creature_state == "face_down":
+        return DirectPermanentTargetSpec(
+            types_any=("creature",), state_predicate=PermanentStatePredicateSpec(face_down=True),
+        )
+    if creature_state == "attacking_equipped":
         return DirectPermanentTargetSpec(
             types_any=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True, equipped=True),
         )

@@ -140,7 +140,17 @@ fn activation_history_material(text: &str) -> String {
     }
 }
 
+#[pyfunction]
+fn direct_creature_state(phrase: &str) -> Option<&'static str> {
+    match phrase {
+        "target attacking equipped creature" => Some("attacking_equipped"),
+        "target face-down creature" => Some("face_down"),
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(direct_creature_state, module)?)?;
     module.add_function(wrap_pyfunction!(activation_history_material, module)?)?;
     module.add_function(wrap_pyfunction!(activation_upkeep_permitted, module)?)?;
     module.add_function(wrap_pyfunction!(activation_discard_supertype, module)?)?;
