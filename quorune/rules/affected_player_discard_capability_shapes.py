@@ -391,7 +391,8 @@ def is_closed_fixed_bound_discard_program(program):
         from .event_player_result_shapes import _event_player_reference_is_closed
         return _event_player_reference_is_closed(program,'$context.defending_player')
     if players == ["$context.target"]:
-        return program.event in {"damage.dealt", "damage.dealt.self"} and guarantees(program.event_condition, "target_kind", "player")
+        from ..native_rules import native
+        return native.DamageEventBindings.player_recipient(program.event, program.event_condition) == players[0]
     return program.event == "step.begin" and guarantees(program.event_condition, "step", "upkeep")
 
 

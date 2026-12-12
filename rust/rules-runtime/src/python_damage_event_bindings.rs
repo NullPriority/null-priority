@@ -1,7 +1,9 @@
 //! Closed damage trigger binding over the existing committed event vocabulary.
 
+use crate::python_scalar_bridge::{get, map, sequence};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
+use std::collections::HashSet;
 
 type Value<'py> = Bound<'py, PyAny>;
 type Binding<'py> = PyResult<Option<Value<'py>>>;
@@ -417,6 +419,36 @@ pub(crate) struct DamageEventBindings;
 
 #[pymethods]
 impl DamageEventBindings {
+    #[staticmethod]
+    #[pyo3(signature = (event, condition))]
+    fn player_recipient(
+        event: Option<&str>,
+        condition: &Value<'_>,
+    ) -> PyResult<Option<&'static str>> {
+        if !matches!(event, Some("damage.dealt" | "damage.dealt.self")) {
+            return Ok(None);
+        }
+        let expected = string_condition(condition.py(), "target_kind", "eq", "player")?;
+        let mut pending = vec![condition.clone()];
+        let mut expanded = HashSet::new();
+        while let Some(condition) = pending.pop() {
+            if !map(&condition)? {
+                continue;
+            }
+            if condition.eq(&expected)? {
+                return Ok(Some("$context.target"));
+            }
+            // A conjunct proves the recipient. A disjunct alone cannot.
+            let children = get(&condition, "all")?;
+            if sequence(&children) && expanded.insert(condition.as_ptr()) {
+                for child in children.try_iter()? {
+                    pending.push(child?);
+                }
+            }
+        }
+        Ok(None)
+    }
+
     #[staticmethod]
     fn is_source_combat_damage_other_opponents_text(text: &str) -> bool {
         text.eq_ignore_ascii_case(concat!(

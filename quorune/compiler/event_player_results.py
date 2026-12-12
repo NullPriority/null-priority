@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from collections.abc import Mapping
+from ..native_rules import native
 from ..rules.event_subscriptions import FixedEventSubscriptionSet, LAND_PLAY_EVENT
 from ..rules.received_damage_events import is_creature_receiving_event
 from ..event_player_result_values import event_result_value_capabilities
@@ -17,11 +18,6 @@ EVENT_PLAYER_RESULT_CAPABILITY='resolution.event_player.fixed_result'
 EVENT_PLAYER_RESULT_MECHANIC='fixed-event-player-result'
 EVENT_PLAYER_DAMAGE_CAPABILITY='resolution.event_player.fixed_damage'
 EVENT_PLAYER_DAMAGE_MECHANIC='fixed-event-player-damage'
-
-
-def _damage_guarantees_player(condition):
-    return isinstance(condition,Mapping) and (condition=={'field':'target_kind','op':'eq','value':'player'}
-        or any(_damage_guarantees_player(child) for child in condition.get('all',())))
 
 
 def _event_player(binding,subject):
@@ -80,9 +76,8 @@ def _occurrence_player(event,condition,variant,subject):
     elif event=='creature.dies':player='$context.previous_controller'
     elif event in {LAND_PLAY_EVENT,'spell.cast','card.drawn','player.scried','player.surveilled'}:
         player='$context.player'
-    elif event in {'damage.dealt','damage.dealt.self'} and _damage_guarantees_player(condition):
-        player='$context.target'
-    else:return None
+    else:
+        player = native.DamageEventBindings.player_recipient(event, condition)
     return player
 
 

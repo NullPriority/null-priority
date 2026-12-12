@@ -299,9 +299,25 @@ class FixedAffectedPlayerDiscardCompilerTests(unittest.TestCase):
                      "Whenever this creature deals combat damage to a player, that player discards a creature card at random."):
             self.assertNotEqual("exact", self.compile(text, type_line="Creature — Test").status, text)
         text="Whenever this creature deals combat damage to a player, that player discards a card at random."
-        ir=self.compile(text,type_line="Creature — Test")
+        from quorune.native_rules import native
+        from quorune.replacement.immutable import FrozenMap
+
+        with patch.object(native, "DamageEventBindings", wraps=native.DamageEventBindings) as bindings:
+            ir = self.compile(text, type_line="Creature — Test")
+            self.assertTrue(bindings.player_recipient.called)
+            bindings.player_recipient.return_value = None
+            self.assertNotEqual("exact", self.compile(text, type_line="Creature — Test").status)
         self.assertEqual("exact",ir.status,ir.material_residuals)
         self.assertEqual("discard_random_cards",ir.faces[0].nodes[0].effects[0]["op"])
+        player = {"field": "target_kind", "op": "eq", "value": "player"}
+        permanent = {**player, "value": "permanent"}
+        recipient = native.DamageEventBindings.player_recipient
+        self.assertEqual("$context.target", recipient("damage.dealt.self", FrozenMap({"all": [
+            {"all": [player]}, {"field": "combat", "op": "truthy", "value": True},
+        ]})))
+        self.assertIsNone(recipient("damage.dealt", {"any": [player, permanent]}))
+        self.assertIsNone(recipient("damage.dealt", {"all": True}))
+        self.assertIsNone(recipient("damage.received", player))
         text = "Whenever this creature deals combat damage to a player, that player discards two cards."
         with patch("quorune.compiler.affected_player_discard_templates.damage_player_discard_result", return_value=None):
             self.assertNotEqual("exact", self.compile(text, type_line="Creature — Test").status)

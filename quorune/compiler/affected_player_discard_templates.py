@@ -9,7 +9,9 @@ from . import regex_working_set as re
 from typing import Any, Mapping
 
 from ..library_order_model import AFFECTED_HAND_TOP_MECHANIC, HAND_TOP_APNAP_RESULT
+from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
+from ..random_discard import random_discard_effect_template
 from ..util import stable_json
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .effect_template_result import EffectTemplate
@@ -303,31 +305,26 @@ def damage_player_discard_result(binding, body: str):
             ({**effect, EQUIPPED_DAMAGE_DISCARD_PLAYER_FIELD: 1}, *untap.effects), None,
             (*mechanics, *untap.mechanics, EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC),
         ), False
-    if binding.event.value not in {"damage.dealt", "damage.dealt.self"}:
-        return None
-
-    def guarantees_player(condition):
-        if not isinstance(condition, Mapping):
-            return False
-        if condition == {"field": "target_kind", "op": "eq", "value": "player"}:
-            return True
-        children = condition.get("all", ())
-        return isinstance(children, (list, tuple)) and any(guarantees_player(child) for child in children)
-
-    if not guarantees_player(binding.event_condition):
-        return None
     match = re.fullmatch(r"(?:that player|they) discards? (?P<body>.+)", body, re.I)
     if match is None:
         return None
-    template = fixed_controller_discard_effect_template("Discard " + match["body"])
-    if template is None or template.count > 3:
+    player = native.DamageEventBindings.player_recipient(binding.event.value, binding.event_condition)
+    if player is None:
         return None
-    effect = deepcopy(dict(template.effects[0]))
-    effect["players"] = ["$context.target"]
-    return (
-        "fixed-damage-player-discard-result-v1", (effect,), None,
-        (*template.mechanics, FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC),
-    ), False
+    instruction = "Discard " + match["body"]
+    template = fixed_controller_discard_effect_template(instruction)
+    if template is not None and template.count <= 3:
+        effect = deepcopy(dict(template.effects[0]))
+        effect["players"] = [player]
+        return (
+            "fixed-damage-player-discard-result-v1", (effect,), None,
+            (*template.mechanics, FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC),
+        ), False
+    random_discard = random_discard_effect_template(instruction)
+    if random_discard is None:
+        return None
+    _, (effect,), _, mechanics = random_discard
+    return ("fixed-damage-player-random-discard-v1", ({**effect, "players": [player]},), None, mechanics), False
 
 
 def defending_player_discard_result(binding,body):

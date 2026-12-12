@@ -984,8 +984,9 @@ def _occurrence_player_reference_is_closed(event,condition,coverage,player):
         'card.discarded', 'creature.dies.self', 'permanent.sacrificed',
     }
     if player=='$context.controller':return event in {'land.enter','creature.enter','permanent.enter','artifact.enter','enchantment.enter'}
-    from ..compiler.event_player_results import _damage_guarantees_player
-    if player=='$context.target':return event in {'damage.dealt','damage.dealt.self'} and _damage_guarantees_player(condition)
+    if player == '$context.target':
+        from ..native_rules import native
+        return native.DamageEventBindings.player_recipient(event, condition) == player
     if player=='$context.defending_player' and event in {'creature.becomes_blocked','creature.unblocked'}:
         return _source_combat_player_scope(condition) and 'one_or_more_event_batch'not in coverage
     return (player=='$context.defending_player' and event=='creature.attacks'
