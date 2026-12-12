@@ -568,7 +568,14 @@ def _fixed_shape_effects(
     """Project query-derived scalars to positive fixed values for shape checks."""
 
     wrapper = None
-    if len(effects) == 1 and effects[0].get("op") == OPTIONAL_EFFECT_OPERATION:
+    if len(effects) == 1 and effects[0].get("op") == "offer_optional_mana_payment":
+        from ..native_rules import native
+
+        if not native.FixedPaymentShapes.controlled_token_quantity(effects[0]):
+            return None
+        wrapper = effects[0]
+        effects = wrapper["effects"]
+    elif len(effects) == 1 and effects[0].get("op") == OPTIONAL_EFFECT_OPERATION:
         wrapper = effects[0]
         children = wrapper.get("effects")
         if (

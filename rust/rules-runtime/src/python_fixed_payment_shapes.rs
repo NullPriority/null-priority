@@ -1014,6 +1014,47 @@ pub struct FixedPaymentShapes;
 #[pymethods]
 impl FixedPaymentShapes {
     #[staticmethod]
+    fn controlled_token_quantity(wrapper: &Value<'_>) -> PyResult<bool> {
+        if !exact_fields(wrapper, &["op", "player", "cost", "effects"])?
+            || !get(wrapper, "op")?.eq(WRAPPER)?
+            || !get(wrapper, "player")?.eq(CONTROLLER)?
+        {
+            return Ok(false);
+        }
+        let children = get(wrapper, "effects")?;
+        if !sequence(&children) || children.len()? != 1 {
+            return Ok(false);
+        }
+        let token = children.get_item(0)?;
+        if !exact_fields(
+            &token,
+            &["op", "name", "controller", "quantity", "characteristics"],
+        )? || !get(&token, "op")?.eq("create_token")?
+            || !get(&token, "controller")?.eq(CONTROLLER)?
+        {
+            return Ok(false);
+        }
+        let amount = get(&token, "quantity")?;
+        if !map(&amount)?
+            || !get(&amount, "kind")?.eq("public_query_effect_amount")?
+            || !exact_int(&get(&amount, "schema_version")?, 1)?
+            || !exact_int(&get(&amount, "coefficient")?, 1)?
+        {
+            return Ok(false);
+        }
+        let quantity = get(&amount, "quantity")?;
+        if !map(&quantity)?
+            || !get(&quantity, "scope")?.eq("controller_zone")?
+            || !exact_int(&get(&quantity, "schema_version")?, 1)?
+        {
+            return Ok(false);
+        }
+        let query = get(&quantity, "query")?;
+        Ok(map(&query)?
+            && thaw(&get(&query, "zones")?)?.eq(PyList::new(wrapper.py(), ["battlefield"])?)?)
+    }
+
+    #[staticmethod]
     fn source_damage_unless_paid(event: &str, variant: &str, body: &str) -> Option<String> {
         let prefix = match (event, variant) {
             ("step.begin", "your upkeep") => "this creature deals ",
