@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "d0db5996-f749-48d2-8fb3-a69104113828",
+      "name": "Death's Presence",
+      "mana_cost": "{5}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control dies, put X +1/+1 counters on target creature you control, where X is the power of the creature that died.",
+      "layout": "normal",
+      "cmc": 6.0,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Rumbling Baloth"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "d0db5996-f749-48d2-8fb3-a69104113828",
+      "published_at": "2012-10-01",
+      "source": "wotc",
+      "comment": "X is the power of that creature as it last existed on the battlefield."
+    }
+  ]
+}

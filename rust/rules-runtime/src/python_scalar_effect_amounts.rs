@@ -243,6 +243,17 @@ fn characteristic<'py>(
     source_event: bool,
 ) -> Optional<'py> {
     let py = rules.py;
+    if event == Some("creature.dies")
+        && value.eq_ignore_ascii_case("the power of the creature that died")
+        && body.eq_ignore_ascii_case("put X +1/+1 counters on target creature you control")
+    {
+        // The new target receives counters. Its own power is irrelevant to X.
+        return Ok(Some(scalar_spec(
+            py,
+            "EVENT_OBJECT",
+            Some(&fields!(py, "characteristic" => "power")),
+        )?));
+    }
     let source_value = string(py, value);
     let hand = call(
         py,
@@ -1755,6 +1766,17 @@ fn compile_trigger_scalar<'py>(
         )?
     {
         text = rules.sub(r"\bits mana value\b", "that spell's mana value", &text, 0)?;
+    }
+    if trimmed
+        .to_ascii_lowercase()
+        .contains("the power of the creature that died")
+        && !context.is(
+            "creature.dies",
+            "creature:source_controller:including_source:any_object",
+            "battlefield",
+        )
+    {
+        return Ok(None);
     }
     let mut event = Some(context.event.as_str());
     if attr(
