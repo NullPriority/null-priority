@@ -1669,8 +1669,14 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
     const raisedSpell = fan.locator('[data-offer-lift="raised"]');
     await expect(raisedSpell).toHaveAttribute("data-fan-face", (await flashback.getAttribute("data-card-ref"))!);
     await expect.poll(async () => (await raisedSpell.boundingBox())?.height ?? 0).toBeGreaterThan(265);
-    const [raisedPrice, raisedFace] = await Promise.all([raisedSpell.locator(".mana-text").boundingBox(), raisedSpell.boundingBox()]);
-    expect(raisedPrice!.y + raisedPrice!.height).toBeLessThan(raisedFace!.y);
+    // The outer lift reaches full size immediately. Its print and price
+    // animate together, so compare their final positions in the same frame.
+    await expect(raisedSpell.locator(".mana-text")).toBeVisible();
+    await expect.poll(() => raisedSpell.evaluate(face => {
+      const price = face.querySelector(".mana-text");
+      if (!price || face.getAnimations({ subtree: true }).some(a => a instanceof CSSAnimation && a.animationName.includes("lift-offer") && a.playState === "running")) return false;
+      return price.getBoundingClientRect().bottom < face.getBoundingClientRect().top;
+    })).toBe(true);
     await captureConnected(host, info, "meridian-flashback-raised");
 
     const posts = counts.get(host)!.posts;
