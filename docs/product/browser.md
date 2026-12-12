@@ -1260,15 +1260,18 @@ link a matching public deck, and can remove their link at any time. The host
 can unpublish the recap.
 
 Every game member can inspect safe lifecycle metadata. If you hold a seat or
-own the table, choose **Rejoin game** from **Games** to open your saved view.
+own the table, choose **Resume game** from **Tables** in Meridian or
+**Rejoin game** from **Games** in Classic to open your saved view.
 The host controls **Stop match**. A seated player or the host can open
 **Game menu** and choose **Resume match** when a stopped game is resumable.
 That restores the saved decision. If you see **Codex seat paused**, choose
 **Resume with fresh Codex chats**. The new chats get the current seat view as
 their decisions arrive. During reconnect, actions become
-available after the browser validates a fresh projection. A seat shows
-**Reconnecting** briefly when its last connected tab drops. Rejoining
-clears the badge. A retry after uncertain delivery uses the original command.
+available after the browser validates a fresh projection. On Meridian and
+Classic, a remote seat still in the game shows **Reconnecting** briefly when
+its last connected tab drops. Rejoining clears the badge. Your own connection
+status appears in the match toolbar. A retry after uncertain delivery uses the
+original command.
 
 The host can enable **Turn clock** in **Game menu**. It starts on the next
 turn. Use **Pause clock**, **Resume clock**, or **Extend 30 seconds** to

@@ -1173,6 +1173,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       {!tabletop && <TableMotion key={gameId} view={view} ownSeat={ownSeat} />}
       {tabletop ? <Suspense fallback={<div role="status">Preparing the Meridian board…</div>}>
         <MeridianFrame seats={sceneSeats} ownSeat={ownSeat} out={outSeats(view)} watching={isSpectator} arrivalStyle={arrivalAppearance.style}
+          reconnectingSeats={lifecycle?.reconnecting_seats}
           sceneEnabled={deviceOptions.scene} motionEnabled={deviceOptions.motion} inspect={inspectBoard} groupMana={groupMana.forPlacement}
           seatObservation={{ scope: JSON.stringify([gameId, view.principal, view.timeline, acceptedStream]), revision: view.viewRevision,
             full: Boolean(view.fullSnapshot), turn: turnPresentation.turnSequence, online: connection === "LIVE" && !rewindPaused && !recoveringRewind,

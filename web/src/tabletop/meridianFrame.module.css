@@ -162,6 +162,23 @@
   white-space: nowrap;
 }
 
+.seatConnection {
+  flex: none;
+  padding: 2px 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: #0a1824;
+  color: #edc88b;
+  font: 650 11px system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.seatConnection:empty {
+  position: absolute;
+  padding: 0;
+  border: 0;
+}
+
 .seatLetter {
   flex: none;
   display: grid;
@@ -1176,6 +1193,12 @@
 .frame[data-compact-table] .boardControls :global(.meridian-board-controls) {
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+.frame[data-compact-table] .seatConnection:not(:empty) {
+  position: absolute;
+  inset-block-start: calc(50% + 12px);
+  inset-inline-start: 38px;
 }
 
 :global(.game-shell[data-tabletop]:has([data-compact-table])) {

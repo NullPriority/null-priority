@@ -33,6 +33,7 @@ type Props = Readonly<{
   seats: readonly SceneSeat[];
   ownSeat: string;
   out?: readonly OutSeat[];
+  reconnectingSeats?: readonly string[];
   watching?: boolean;
   hand?: ReactNode;
   hasHandEntries?: boolean;
@@ -74,7 +75,7 @@ function position(rect: Rect, origin: { x: number; y: number } = { x: 0, y: 0 })
   return { left: rect.x - origin.x, top: rect.y - origin.y, width: rect.width, height: rect.height };
 }
 
-export default function MeridianFrame({ seats, ownSeat, out, watching = false, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, stackFocus, choiceFocus, selectingOnBoard, combatSelection, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
+export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, watching = false, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, stackFocus, choiceFocus, selectingOnBoard, combatSelection, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
   sceneEnabled = true, motionEnabled = true, inspect, activate, groupMana, targetSeat }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const display = useMeridianDisplay(field);
@@ -437,6 +438,8 @@ export default function MeridianFrame({ seats, ownSeat, out, watching = false, h
               {seat.priority && <small>◆ Priority</small>}
               {!seat.priority && seat.active && <small>Active turn</small>}
             </button>
+            {seat.id !== ownSeat && !preview && <small className={styles.seatConnection} role="status"
+              aria-label={"Seat " + seat.id + " connection"}>{reconnectingSeats?.includes(seat.id) ? "Reconnecting" : null}</small>}
             <CommanderDamage seat={seat.id} value={(seat.damage ?? []).map(entry =>
               ({ cid: entry.ref, owner: entry.seat, n: entry.name, amount: entry.amount }))} />
           </div>
