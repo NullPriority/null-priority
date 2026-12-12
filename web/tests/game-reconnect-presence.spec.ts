@@ -86,7 +86,8 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
     if (meridian) {
       await expect(badge).toHaveAccessibleName("Seat B connection");
       await host.setViewportSize({ width: 390, height: 844 });
-      await expect(board.locator("..")).toHaveAttribute("data-compact-table", "true");
+      const frame = host.locator('[data-meridian-frame="live"]');
+      await expect(frame).toHaveAttribute("data-compact-table", "true");
       await expect(seat.getByRole("button", { name: /^Seat B,.*Priority$/ })).toBeVisible();
       await expect(badge).toBeInViewport({ ratio: 1 });
       for (const name of ["Show stack", "Collapse hand"]) {

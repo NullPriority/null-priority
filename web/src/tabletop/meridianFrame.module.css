@@ -571,6 +571,25 @@
   max-width: calc(100% - 20px);
 }
 
+.fieldArea { display: contents; }
+
+.fieldArea[data-watching] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.frame[data-compact-table] .fieldArea[data-watching] { grid-area: 2 / 1; }
+
+.fieldArea[data-watching] > .field { grid-area: 2 / 1; }
+
+.fieldArea[data-watching] > .boardControls {
+  position: static;
+  max-width: none;
+  padding: 4px 10px;
+}
+
 .rail {
   display: flex;
   flex-direction: column;
@@ -1225,6 +1244,7 @@
 @media (max-width: 600px) {
   .frame[data-compact-table] .rail { inline-size: 100%; border-inline-start: 0; }
   .frame[data-compact-table] .boardControls :global(.meridian-board-controls) > button { min-height: 32px; }
+  .fieldArea[data-watching] .boardControls :global(.spectator-board-view) select { min-height: 32px; }
 }
 
 @media (forced-colors: active) {

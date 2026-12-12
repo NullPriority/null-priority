@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { clickMove, driveTo, pressMove, projectedState, startPlaytestPod } from "./support/playtest";
+import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest";
 import { viewRevision } from "./support/progress";
 
 const showcase = "/tabletop-showcase?showcase=1";
@@ -978,6 +978,80 @@ for (const globalShortcuts of [true, false]) test(
 
     await play(attacker, "B", "Raging Goblin");
     await finishCombatOnKeyboard(pages, counts);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
+test("@browser-lifecycle keeps Meridian spectator controls clear of public seat headings", async ({ browser }, info) => {
+  const desktop = { width: 1440, height: 900 };
+  const portrait = { width: 390, height: 844 };
+  const deck = { commander: "Yargle and Multani", cards: "99 Swamp" };
+  const { contexts, pages: [host] } = await startPlaytestPod(browser, [deck, deck], 323, desktop,
+    undefined, undefined, undefined, ["/tabletop", "/tabletop"]);
+  try {
+    const game = await host.locator(".game-shell").getAttribute("data-game-id");
+    await host.setViewportSize(portrait);
+    const playerField = host.getByTestId("meridian-field");
+    await expect(playerField.getByTestId("player-A").getByText("Seat A", { exact: true })).toBeInViewport();
+    await expect(playerField.getByRole("button", { name: "Collapse hand", exact: true })).toBeInViewport();
+    await expect(host.getByTestId("tabletop-hand")).toBeVisible();
+    await expect(host.getByRole("combobox", { name: "Board view" })).toHaveCount(0);
+    await capture(host, info, "spectator-neighbor-player");
+
+    for (const viewport of [desktop, portrait]) {
+      const mobile = viewport === portrait;
+      const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
+      contexts.push(context);
+      const watcher = await context.newPage();
+      const commands: string[] = [];
+      watcher.on("request", request => {
+        if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/commands")) commands.push(request.method());
+      });
+      await watcher.goto("/tabletop#/public");
+      await watcher.getByTestId("display-name").fill("Table observer");
+      await watcher.getByTestId("create-guest").click();
+      await watcher.locator(`li[data-game-id="${game}"]`).getByRole("button", { name: "Watch game", exact: true }).click();
+      await expect(watcher.getByTestId("watch-mode")).toBeVisible();
+      const view = watcher.getByRole("combobox", { name: "Board view", exact: true });
+      const stack = watcher.getByRole("button", { name: /^Show stack$|^Hide stack$/ });
+      await expect(view).toHaveValue("");
+      const seat = watcher.getByTestId("meridian-field").getByTestId("player-A");
+      await expect(seat.getByText("Seat A", { exact: true })).toBeInViewport();
+      await expect(seat.getByLabel("40 life", { exact: true })).toBeInViewport();
+      await expect(view).toBeInViewport();
+      await expect(stack).toBeInViewport();
+      await capture(watcher, info, "spectator-full-table");
+
+      const controls = watcher.locator(".meridian-board-controls");
+      const bounds = (await controls.boundingBox())!;
+      const seatLabels = seat.locator("[data-seat-target] > :is(strong, small, span:not([data-meridian-avatar])), [data-meridian-plinth] > strong");
+      const overlaps = await seatLabels.evaluateAll((nodes, { x, y, width, height }) => nodes.flatMap(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.left < x + width && rect.right > x && rect.top < y + height && rect.bottom > y ? [node.textContent] : [];
+      }), bounds);
+      expect(overlaps, `Board view or stack toggle overlaps Seat A at ${viewport.width}px`).toEqual([]);
+
+      await view.selectOption("B");
+      await expect(watcher.getByTestId("meridian-field").getByTestId("player-B")).toBeVisible();
+      await expect(seat).toHaveCount(0);
+      await view.selectOption("");
+      await expect(seat).toBeVisible();
+      await view.focus();
+      await watcher.keyboard.press("Tab");
+      await expect(stack).toBeFocused();
+      const stackLabel = await stack.textContent();
+      await watcher.keyboard.press("Enter");
+      await expect(stack).not.toHaveText(stackLabel!);
+      await watcher.keyboard.press("Shift+Tab");
+      await expect(view).toBeFocused();
+      await expect(watcher.getByTestId("tabletop-hand")).toHaveCount(0);
+      await expect(watcher.locator('[data-testid^="action-"]')).toHaveCount(0);
+      const packet = await projectedPacket(watcher);
+      expect(packet.principal).toBe("spectator");
+      expect(packet.decision).toBeNull();
+      expect(commands).toEqual([]);
+    }
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

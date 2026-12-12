@@ -79,6 +79,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
   sceneEnabled = true, motionEnabled = true, inspect, activate, groupMana, targetSeat }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const display = useMeridianDisplay(field);
+  const watchArea = useRef<HTMLDivElement>(null);
   const contactDriver = useRef<CombatContactDriver | null>(null);
   const anchors = useRef(new Map<string, HTMLButtonElement>());
   const gallery = useRef<HTMLDivElement>(null);
@@ -103,7 +104,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
   const canRetryScene = sceneEnabled && failed && !display.forcedColors;
   const renderer = flat ? "flat" : "scene";
   const animatedMotion = motionEnabled ? boardMotion : undefined;
-  const present = useSeatDepartures(field, boardMotion, seats, ownSeat, renderer, motionEnabled);
+  const present = useSeatDepartures(watching ? watchArea : field, boardMotion, seats, ownSeat, renderer, motionEnabled);
   useLayoutEffect(() => { if (flatOnly) setSceneReady(false); }, [flatOnly]);
   const wasWatching = useRef(false);
   useLayoutEffect(() => {
@@ -111,7 +112,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
     wasWatching.current = watching;
     const root = field.current;
     if (!root || root.ownerDocument.activeElement !== root.ownerDocument.body) return;
-    const target = watching && root.querySelector<HTMLSelectElement>(".spectator-board-view select");
+    const target = watching && watchArea.current?.querySelector<HTMLSelectElement>(".spectator-board-view select");
     (target || root).focus({ preventScroll: true });
   }, [watching]);
   const overview = present.seats.filter(seat => !seat.retiring);
@@ -334,27 +335,20 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
       }} />;
   }
 
-  return <div className={styles.frame} data-meridian-frame={preview ? "preview" : "live"}
-    data-compact-table={compact || undefined} data-compact-hand={handClearance || undefined}
-    data-wide-table={ultrawide || undefined}
-    onKeyDown={display.closeOnEscape} onFocusCapture={display.closeOnBoardFocus}
-    onGotPointerCapture={event => {
-      if (!captured && boardMotion && event.target instanceof Element && event.target.closest("[data-fan-entry]")) {
-        setCapture({ pointerId: event.pointerId, motion: boardMotion, size, compact, ultrawide,
-          opponent: opponent?.id, handClearance, pages });
-      }
-    }}
-    onLostPointerCapture={event => { if (event.pointerId === captured?.pointerId) setCapture(undefined); }}>
-    {compact && <CompactTableControls seats={overview} out={out} local={present.local}
-      opponent={opponent?.id} panel={display.panel} onPanel={rail ? display.togglePanel : undefined}
-      onHand={hasHandEntries ? () => {
-        display.closePanel();
-        field.current?.querySelector<HTMLButtonElement>("[data-fan-entry]")?.focus();
-      } : undefined}
-      onSeat={seat => {
-        if (seat === present.local) field.current?.focus();
-        else display.setOpponent(seat);
-      }} />}
+  const boardControls = (controls || flatOnly || Boolean(out?.length)) && <div className={styles.boardControls} data-fan-occluder
+    onFocusCapture={watching && compact && display.panel ? display.closePanel : undefined}>
+    {Boolean(out?.length) && <ul className={styles.outSeats} aria-label="Players out of the game">
+      {out?.map(seat => <li key={seat.id} tabIndex={-1} data-out-seat={seat.id} title={seat.name}
+        aria-label={seat.name === "Seat " + seat.id ? seat.name + ", out" : "Seat " + seat.id + ", " + seat.name + ", out"}>
+        <b>{seat.id}</b><span>Out</span>
+      </li>)}
+    </ul>}
+    {controls}
+    {flatOnly && <span className={styles.boardMode} role="status">2D board</span>}
+    {canRetryScene && <button className={styles.restore} type="button" onClick={() => setFailed(false)}>Retry 3D board</button>}
+  </div>;
+
+  const battlefield = (
     <div ref={field} id="meridian-battlefield" tabIndex={-1} role="region" aria-label="Meridian battlefield"
       className={styles.field} data-testid="meridian-field" data-field-renderer={flat ? "dom" : "webgl"} data-field-camera={perspective ? "perspective" : "orthographic"}
       data-board-captured={Boolean(captured) || undefined}
@@ -376,17 +370,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
           </Suspense>
         </SceneBoundary>}
       </div>
-      {(controls || flatOnly || Boolean(out?.length)) && <div className={styles.boardControls} data-fan-occluder>
-        {Boolean(out?.length) && <ul className={styles.outSeats} aria-label="Players out of the game">
-          {out?.map(seat => <li key={seat.id} tabIndex={-1} data-out-seat={seat.id} title={seat.name}
-            aria-label={seat.name === "Seat " + seat.id ? seat.name + ", out" : "Seat " + seat.id + ", " + seat.name + ", out"}>
-            <b>{seat.id}</b><span>Out</span>
-          </li>)}
-        </ul>}
-        {controls}
-        {flatOnly && <span className={styles.boardMode} role="status">2D board</span>}
-        {canRetryScene && <button className={styles.restore} type="button" onClick={() => setFailed(false)}>Retry 3D board</button>}
-      </div>}
+      {!watching && boardControls}
       {flat && <svg className={styles.guides} aria-hidden="true" viewBox={`0 0 ${size.width} ${size.height}`}>
         {layout.guides.map((guide, index) => {
           const from = perspective ? perspectivePoint(guide.from, size, guideHeight) : guide.from;
@@ -511,6 +495,34 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
           </button>)}
         </div>}
       </div>}
+    </div>
+  );
+
+  return <div className={styles.frame} data-meridian-frame={preview ? "preview" : "live"}
+    data-compact-table={compact || undefined} data-compact-hand={handClearance || undefined}
+    data-wide-table={ultrawide || undefined}
+    onKeyDown={display.closeOnEscape} onFocusCapture={display.closeOnBoardFocus}
+    onGotPointerCapture={event => {
+      if (!captured && boardMotion && event.target instanceof Element && event.target.closest("[data-fan-entry]")) {
+        setCapture({ pointerId: event.pointerId, motion: boardMotion, size, compact, ultrawide,
+          opponent: opponent?.id, handClearance, pages });
+      }
+    }}
+    onLostPointerCapture={event => { if (event.pointerId === captured?.pointerId) setCapture(undefined); }}>
+    {compact && <CompactTableControls seats={overview} out={out} local={present.local}
+      opponent={opponent?.id} panel={display.panel} onPanel={rail ? display.togglePanel : undefined}
+      onHand={hasHandEntries ? () => {
+        display.closePanel();
+        field.current?.querySelector<HTMLButtonElement>("[data-fan-entry]")?.focus();
+      } : undefined}
+      onSeat={seat => {
+        if (seat === present.local) field.current?.focus();
+        else display.setOpponent(seat);
+      }} />}
+    <div ref={watchArea} className={styles.fieldArea} data-watching={watching || undefined}
+      tabIndex={watching ? -1 : undefined} role={watching ? "group" : undefined} aria-label={watching ? "Spectator board" : undefined}>
+      {watching && boardControls}
+      {battlefield}
     </div>
     {rail && <aside ref={display.panelRef} id="meridian-table-panel" tabIndex={-1} className={styles.rail}
       data-meridian-rail data-meridian-sheet={compact ? display.panel : undefined}
