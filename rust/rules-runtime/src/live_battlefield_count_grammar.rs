@@ -36,6 +36,10 @@ fn native_live_battlefield_quantity_alias(
     let normalized = text.to_lowercase();
     let mode = match normalized.as_str() {
         "permanents you own that your opponents control" => "owned-opponent",
+        "nontoken permanent you control that entered this turn"
+        | "nontoken permanents you control that entered this turn" => {
+            "controlled-nontoken-entrants"
+        }
         "unlocked doors among rooms you control" => "unlocked-doors",
         "modified creatures you control other than this creature" => "other-modified",
         "tapped artifacts and/or creatures you control" => "tapped-artifact-or-creature",

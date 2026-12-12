@@ -50,6 +50,11 @@ def resolution_quantity(value: str, *, source_name: str, complete_value: bool = 
             return None
     text = native_live_battlefield_quantity_text(value, complete_value, re)
     mode = native_live_battlefield_quantity_alias(text, re) if text is not None else None
+    if mode == "controlled-nontoken-entrants":
+        from ..live_battlefield_quantity_model import CONTROLLED_NONTOKEN_ENTRANTS_QUERY, CONTROLLED_NONTOKEN_ENTRANTS_VERSION
+
+        return LiveBattlefieldQuantitySpec("source_controller", CONTROLLED_NONTOKEN_ENTRANTS_QUERY,
+                                           schema_version=CONTROLLED_NONTOKEN_ENTRANTS_VERSION)
     if mode == "tapped-artifact-or-creature":
         return LiveBattlefieldQuantitySpec('source_controller', ObjectQuerySpec(
             zones=('battlefield',), types_any=('artifact', 'creature'), tapped=True,

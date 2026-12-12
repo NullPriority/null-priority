@@ -71,7 +71,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
     player = host.state.players[seat]
-    if any(lot.restriction and (lot.restriction in (MULTICOLORED_RESTRICTION, "colorless_spell_or_ability")
+    if any(lot.restriction and (lot.restriction in (MULTICOLORED_RESTRICTION, "colorless_spell_or_ability", "face_down_or_turn_creature_up")
                                 or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))
            for lot in mana_provenance_lots(player)):
         return True
@@ -82,7 +82,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     def board_has_restricted_offer():
         return any(
             ability.mana_spend_restriction in (CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION,
-                                                "colorless_spell_or_ability")
+                                                "colorless_spell_or_ability", "face_down_or_turn_creature_up")
             for oid in player.zones["battlefield"]
             for card in (host.state.cards[oid],)
             if not card.phased_out and card.controller == seat
@@ -101,8 +101,9 @@ def spell_payment_colors(host, seat, card, spend_context, *, face_down=False):
     from ...mana_restrictions import with_spell_spend_colors
 
     view = card if card.zone == "stack" else replace(card, zone="stack", controller=seat)
+    face_down = face_down or (card.zone == "stack" and card.face_down)
     colors = () if face_down else tuple(host._effective_card_data(view).get("colors") or ())
-    return with_spell_spend_colors(spend_context, colors)
+    return with_spell_spend_colors(spend_context, colors, face_down=face_down)
 
 
 def cast_cost_option_mana_spend_context(host, seat, card, selected_type_line, *,

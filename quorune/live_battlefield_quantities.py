@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from .live_battlefield_quantity_model import (
-    HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
+    CONTROLLED_NONTOKEN_ENTRANTS_VERSION, HALF_CONTROLLED_SUBTYPE_COUNT_VERSION,
+    LiveBattlefieldQuantitySpec, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
 )
 from .native_rules import native
 from .object_query import object_matches_query, object_query_result
@@ -34,7 +35,7 @@ def current_live_battlefield_count(host, controller: str, spec: LiveBattlefieldQ
             continue
         if spec.schema_version == 3 and card.attacking != controller:
             continue
-        if spec.schema_version == 2:
+        if spec.schema_version in (2, CONTROLLED_NONTOKEN_ENTRANTS_VERSION):
             if card.controller != controller:
                 continue
             row = host._public_object_query_result(card, _maximum_layer=None)
