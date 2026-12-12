@@ -537,6 +537,10 @@ def search_query_is_representable(query: ObjectQuerySpec) -> bool:
     """Keep the existing selector codec lossless within its closed vocabulary."""
     if not isinstance(query, ObjectQuerySpec):
         return False
+    if query.subtypes_all:
+        return (len(query.subtypes_all) == 2 and len(set(query.subtypes_all)) == 2
+                and set(query.subtypes_all) <= CREATURE_SUBTYPES
+                and query == ObjectQuerySpec(subtypes_all=query.subtypes_all))
     if query in (NONCREATURE_ARTIFACT_SEARCH_QUERY, COLORLESS_CREATURE_SEARCH_QUERY):
         return True
     if (
@@ -560,6 +564,7 @@ def search_selector(query: ObjectQuerySpec) -> dict[str, list[str] | bool]:
         "types": query.types_all,
         "types_any": query.types_any,
         "excluded_types": query.excluded_types,
+        "subtypes": query.subtypes_all,
         "subtypes_any": query.subtypes_any,
         "supertypes": query.supertypes_all,
         "colors_any": query.colors_any,
@@ -1146,6 +1151,11 @@ def _counted_search_leaf_is_closed(
         return destination == "battlefield" and native.empty_source_power_search_selector(selector, EMPTY_SOURCE_POWER_SEARCH_FIELD)
     if isinstance(selector, Mapping) and EMPTY_SHARED_COLOR_SEARCH_FIELD in selector:
         return destination == "hand" and native.exact_empty_color_search_selector(selector, EMPTY_SHARED_COLOR_SEARCH_FIELD)
+    if isinstance(selector, Mapping) and "subtypes" in selector:
+        values = selector["subtypes"]
+        return (destination == "hand" and set(selector) == {"subtypes"}
+                and isinstance(values, (tuple, list)) and len(values) == 2 and values[0] != values[1]
+                and all(type(value) is str and value in CREATURE_SUBTYPES for value in values))
     if not isinstance(selector, Mapping) or set(selector) - {
         "types", "types_any", "subtypes_any", "supertypes", "colors_any", "colorless", "names", "mana_value",
     }:

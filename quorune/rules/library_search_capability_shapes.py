@@ -42,7 +42,7 @@ from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 
 
 _SELECTOR_FIELDS = frozenset(
-    {"types", "types_any", "subtypes_any", "supertypes", "colors_any"}
+    {"types", "types_any", "subtypes", "subtypes_any", "supertypes", "colors_any"}
 )
 _PERMANENT_TYPES = frozenset(
     {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
@@ -224,6 +224,7 @@ def _query(
             zones=("library",),
             types_all=tuple(selector.get("types") or ()),
             types_any=tuple(selector.get("types_any") or ()),
+            subtypes_all=tuple(selector.get("subtypes") or ()),
             subtypes_any=tuple(selector.get("subtypes_any") or ()),
             supertypes_all=tuple(selector.get("supertypes") or ()),
             colors_any=tuple(selector.get("colors_any") or ()),
@@ -233,6 +234,7 @@ def _query(
     if not (
         query.types_all
         or query.types_any
+        or query.subtypes_all
         or query.subtypes_any
         or query.supertypes_all
         or query.colors_any

@@ -240,7 +240,19 @@ fn paid_sacrifice_search_clause(text: &str, card_type: &str, pronoun: &str, shar
     )
 }
 
+/// Conjunction of two adjacent, distinct canonical creature subtypes.
+#[pyfunction]
+fn required_search_subtypes(quality: &str) -> Option<(&str, &str)> {
+    let (first, second) = quality.split_once(' ')?;
+    (first != second
+        && [first, second]
+            .iter()
+            .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase())))
+    .then_some((first, second))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(required_search_subtypes, module)?)?;
     module.add_function(wrap_pyfunction!(paid_sacrifice_search_clause, module)?)?;
     module.add_function(wrap_pyfunction!(retaining_colored_land_form, module)?)?;
     module.add_function(wrap_pyfunction!(single_base_power_subject, module)?)?;

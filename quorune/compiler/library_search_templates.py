@@ -260,6 +260,10 @@ def _search_query(
             )
         if normalized in CREATURE_SUBTYPES | _NONCREATURE_SUBTYPES:
             return ObjectQuerySpec(subtypes_any=(normalized,))
+        from ..native_rules import native
+
+        if (pair := native.required_search_subtypes(normalized)) and set(pair) <= CREATURE_SUBTYPES:
+            return ObjectQuerySpec(subtypes_all=pair)
 
     type_terms = tuple(
         part.strip()
