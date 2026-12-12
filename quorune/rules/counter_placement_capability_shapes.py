@@ -146,6 +146,10 @@ def _base_fixed_counter_placement_node_capabilities(
         or effect.get("source") != "$source"
     ):
         return ()
+    from .damage_permanent_recipients import damaged_creature_counter_dependencies
+
+    if damaged := damaged_creature_counter_dependencies(effects, target_schema, mechanics):
+        return damaged
     counter_mechanic = keyword_counter_mechanic(effect.get("counter"))
     if counter_mechanic is not None and counter_mechanic not in mechanics:
         return ()

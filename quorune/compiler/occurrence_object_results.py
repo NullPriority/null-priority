@@ -259,6 +259,13 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
             damaged_creature_destroy_effect, damaged_creature_exile_effect, is_source_combat_damage_to_creature,
         )
 
+        from ..native_rules import native
+        from ..rules.damage_permanent_recipients import damaged_creature_counter_effect
+
+        if (body == binding.body and is_source_combat_damage_to_creature(binding.event_condition)
+                and (counter := native.DamageEventBindings.damaged_creature_counter(body))):
+            return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),
+                    None, ("cr-122-counters",)), True
         action = DestructionCompiler.combat_damaged_creature_immediate_action(body)
         if action and is_source_combat_damage_to_creature(binding.event_condition):
             if action == "destroy":

@@ -420,6 +420,15 @@ pub(crate) struct DamageEventBindings;
 #[pymethods]
 impl DamageEventBindings {
     #[staticmethod]
+    fn damaged_creature_counter(text: &str) -> Option<&'static str> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "put a -1/-1 counter on that creature." => Some("-1/-1"),
+            "put a +1/+1 counter on that creature." => Some("+1/+1"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
     fn extended_combat_recipient(text: &str) -> Option<(&'static str, &str)> {
         let normalized = text.to_ascii_lowercase();
         let rest = normalized.strip_prefix("whenever this ")?;

@@ -1128,6 +1128,16 @@ def accepts_counter_bearing_event_result(
             from ..rules.counter_target_set_shapes import quantified_counter_target_capabilities
 
             return bool(quantified_counter_target_capabilities(**scope))
+    if template == "combat-damaged-creature-counter-v1":
+        from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT
+        from ..rules.damage_permanent_recipients import (
+            damaged_creature_counter_dependencies, is_source_combat_damage_to_creature,
+        )
+
+        return (binding.active_zone == "battlefield" and binding.event.value == "damage.dealt"
+                and binding.variant == DAMAGE_PERMANENT_VARIANT
+                and is_source_combat_damage_to_creature(binding.event_condition)
+                and bool(damaged_creature_counter_dependencies(effects, target_schema, mechanics)))
     if (binding.variant == "source_enters_or_attacks" and binding.active_zone == "battlefield"
             and len(effects) == 1 and effects[0].get("op") == "offer_optional_mana_payment"
             and (effects[0].get("payment") or {}).get("kind") == "sacrifice"):
