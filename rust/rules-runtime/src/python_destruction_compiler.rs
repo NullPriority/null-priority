@@ -884,6 +884,24 @@ pub(crate) struct DestructionCompiler;
 #[pymethods]
 impl DestructionCompiler {
     #[staticmethod]
+    fn optional_second_same_domain(text: &str) -> Option<String> {
+        let folded = text.to_ascii_lowercase();
+        let (verb, rest) = folded.strip_suffix('.')?.split_once(" target ")?;
+        let (first, second) = rest.split_once(" and up to one other target ")?;
+        if !matches!(verb, "destroy" | "exile") || first != second {
+            return None;
+        }
+        let plural = match first {
+            "artifact" => "artifacts",
+            "creature" => "creatures",
+            "enchantment" => "enchantments",
+            "artifact or enchantment" => "artifacts or enchantments",
+            _ => return None,
+        };
+        Some(format!("{verb} one or two target {plural}."))
+    }
+
+    #[staticmethod]
     fn is_destroy_then_target_controller_manifest_dread(text: &str) -> bool {
         text.eq_ignore_ascii_case("Destroy target creature. Its controller manifests dread.")
     }

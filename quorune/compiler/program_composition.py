@@ -106,10 +106,11 @@ def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
     if not _fixed_public_single_target_schema(first):
         return False
     if first.get("types_any") == ["creature"] and first.get("zones") == ["battlefield"] and "up_to" in second:
-        return type(second["up_to"]) is int and second == {
-            "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
-            "types_any": ["creature"], "up_to": 1,
-        }
+        graveyard = {"zones": ["graveyard"], "categories": ["card"], "up_to": 1}
+        return type(second["up_to"]) is int and second in (
+            {**graveyard, "owner_relation": "you", "types_any": ["creature"]},
+            {**graveyard, "owner_relation": "any", "types_any": ["instant", "sorcery"]},
+        )
     if type(second.get("count")) is not int:
         return False
     if first.get("zones") == ["player"]:

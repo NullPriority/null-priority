@@ -135,6 +135,11 @@ pub(crate) fn draw_loss_counter(line: &str) -> Option<[(usize, usize); 2]> {
 pub(crate) fn mixed_public_pair(line: &str, source: &str) -> Option<[(usize, usize); 2]> {
     let (first, second) = line.split_once(". ")?;
     match first {
+        "Exile target creature" | "Exile target nonartifact creature" => {
+            if second != "Exile up to one target instant or sorcery card from a graveyard." {
+                return None;
+            }
+        }
         "Destroy target creature" | "Destroy target nonartifact creature" => {
             if second != "Return up to one target creature card from your graveyard to your hand." {
                 return None;
