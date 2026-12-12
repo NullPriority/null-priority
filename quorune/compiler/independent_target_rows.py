@@ -166,7 +166,7 @@ def independent_target_source_rows(rows, *, source_name, compile_effect):
     expanded = []
     distinct_spans = set()
     for line, material, span in rows:
-        if line.startswith("Target player gains ") and ", then " in line:
+        if source_name and line.startswith(("Target player gains ", "Target player draws ")) and " target " in line:
             from .target_player_sequences import fixed_target_player_sequence_template
 
             spans = fixed_target_player_sequence_template(line, partition_source=source_name)

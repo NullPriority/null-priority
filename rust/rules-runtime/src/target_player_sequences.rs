@@ -109,6 +109,26 @@ pub(crate) fn life_damage_draw(line: &str, source: &str) -> Option<[(usize, usiz
     ])
 }
 
+/// The second target is optional. The first player's draw and loss are
+/// inseparable and must still share a single target on resolution.
+pub(crate) fn draw_loss_counter(line: &str) -> Option<[(usize, usize); 2]> {
+    let (first, second) = line.split_once(". ")?;
+    if second != "Put a +1/+1 counter on up to one target creature." {
+        return None;
+    }
+    let (draw, loss) = first
+        .strip_prefix("Target player draws ")?
+        .strip_suffix(" life")?
+        .split_once(" cards and loses ")?;
+    if !matches!(draw, "two" | "three" | "four" | "five")
+        || !matches!(loss.as_bytes(), [b'1'..=b'9'])
+    {
+        return None;
+    }
+    // Both clauses are entirely ASCII.
+    Some([(0, first.len() + 1), (first.len() + 2, line.len())])
+}
+
 pub(crate) fn parse(normalized: &str) -> Option<Sequence> {
     let lower = normalized.to_ascii_lowercase();
     if lower == "two target players each draw a card." {
@@ -174,6 +194,24 @@ pub(crate) fn ordinary_shared_operation(operation: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_draw_and_loss_only_precede_an_independent_optional_counter() {
+        let text = "Target player draws three cards and loses 1 life. Put a +1/+1 counter on up to one target creature.";
+        let [first, second] = draw_loss_counter(text).unwrap();
+        assert_eq!(
+            &text[first.0..first.1],
+            "Target player draws three cards and loses 1 life."
+        );
+        assert_eq!(
+            &text[second.0..second.1],
+            "Put a +1/+1 counter on up to one target creature."
+        );
+        for near in ["you lose", "may lose", "gains"] {
+            assert!(draw_loss_counter(&text.replace("loses", near)).is_none());
+        }
+        assert!(draw_loss_counter(&text.replace("up to one", "another")).is_none());
+    }
 
     #[test]
     fn independent_results_bind_exact_source_and_connectives() {

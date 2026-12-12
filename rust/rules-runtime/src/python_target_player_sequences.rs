@@ -70,6 +70,9 @@ pub fn compile_fixed_player_sequence<'py>(
 ) -> PyResult<Option<Bound<'py, PyTuple>>> {
     let py = leaf_compilers.py();
     if let Some(source) = partition_source {
+        if let Some(spans) = crate::target_player_sequences::draw_loss_counter(normalized) {
+            return Ok(Some(PyTuple::new(py, spans)?));
+        }
         return crate::target_player_sequences::life_damage_draw(normalized, source)
             .map(|spans| PyTuple::new(py, spans))
             .transpose();
