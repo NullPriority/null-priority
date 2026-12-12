@@ -2546,6 +2546,13 @@ completed state-based scan. If that scan still has deathtouch markers to
 consume, triggers to place, or trigger targets to process, the follow-up
 check runs before priority is granted.
 
+The priority pump credits passes from a completed round against its default
+transition limit when resolving the top item reduces the stack depth. Empty
+rounds and rounds that replenish the stack spend the default allowance.
+Each seat still receives its normal priority window, and decisions and holds
+still interrupt automatic play. An explicit transition limit counts every
+pump iteration.
+
 Controller-relative win and loss restrictions read trusted abilities from the
 current battlefield after layer-six grants and removals. An attached grant
 follows the equipped creature's controller. The state-based loss check and

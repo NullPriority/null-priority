@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+from operator import index
 from typing import Any, Mapping, Sequence
 
 from .unattachment_triggers import pending_unattachment_snapshots
@@ -41,6 +42,7 @@ _YIELD_MODES = (
     "until_my_turn",
     "auto_if_no_response",
 )
+_DEFAULT_TRANSITION_LIMIT = 1000
 
 
 def _activation_offer_digest(offer: Mapping[str, Any]) -> str:
@@ -729,8 +731,20 @@ class TurnPriorityDecisionOwner:
         )
         return True
 
-    def pump(self, *, max_transitions: int = 1000) -> None:
-        for _ in range(max_transitions):
+    def pump(self, *, max_transitions: int | None = None) -> None:
+        remaining = _DEFAULT_TRANSITION_LIMIT if max_transitions is None else index(max_transitions)
+        pass_depth = round_transitions = 0
+        while True:
+            # A completed pass round buys back only its own passes, and only
+            # when it drains the stack. New stack work still costs a transition.
+            if (max_transitions is None and not self.state.priority_passes
+                    and len(self.state.stack) < pass_depth):
+                remaining += round_transitions
+            if remaining <= 0:
+                raise StateInvariantError("Automatic transition limit exceeded")
+            remaining -= 1
+            pass_depth = 0
+            round_transitions = min(round_transitions, len(self.state.priority_passes))
             resume_from = getattr(self.state, "priority_concession_resume_from", None)
             if self.state.game_over:
                 if resume_from is not None:
@@ -758,7 +772,11 @@ class TurnPriorityDecisionOwner:
                     self.state.priority_player = self.host._next_active_after(resume_from)
                     self.state.priority_concession_resume_from = None
                 seat = self.state.priority_player
+                stack_depth = len(self.state.stack)
                 if self._shortcut_priority_window(seat):
+                    if self.state.pending_decision is None:
+                        pass_depth = stack_depth
+                        round_transitions += 1
                     continue
                 controller = current_turn_controller(self.state, seat) or seat
                 holds = self.window_holds.get(controller)
@@ -785,6 +803,9 @@ class TurnPriorityDecisionOwner:
                     action_signature=action_signature,
                     meaningful=meaningful,
                 )
+                covered_activations = (meaningful and not held and controller == seat and holds is not None
+                                       and not self.manual_active_main_phase_window(seat)
+                                       and pass_turn_covered_activations(holds, self.state, hints))
                 if (
                     self.state.config.auto_pass_empty_priority
                     and not meaningful
@@ -804,12 +825,7 @@ class TurnPriorityDecisionOwner:
                         outcome="pass_only_auto_pass",
                         yield_invalidation=invalidation,
                     )
-                    self.pass_priority(seat, automatic=True)
-                    continue
-                covered_activations = (meaningful and not held and controller == seat and holds is not None
-                                       and not self.manual_active_main_phase_window(seat)
-                                       and pass_turn_covered_activations(holds, self.state, hints))
-                if (can_yield or covered_activations) and not held:
+                elif (can_yield or covered_activations) and not held:
                     self.increment_optimization(seat, "yield_covered_windows")
                     self.record_action_opportunity(
                         seat,
@@ -817,20 +833,22 @@ class TurnPriorityDecisionOwner:
                         action_signature=action_signature,
                         outcome="safe_yield",
                     )
-                    self.pass_priority(seat, automatic=True)
-                    continue
-                decision = self.issue_priority(seat, hints)
-                self.record_action_opportunity(
-                    seat,
-                    hints=hints,
-                    action_signature=action_signature,
-                    outcome="pilot_task_issued",
-                    yield_invalidation=invalidation,
-                    decision_id=decision.decision_id,
-                )
-                return
+                else:
+                    decision = self.issue_priority(seat, hints)
+                    self.record_action_opportunity(
+                        seat,
+                        hints=hints,
+                        action_signature=action_signature,
+                        outcome="pilot_task_issued",
+                        yield_invalidation=invalidation,
+                        decision_id=decision.decision_id,
+                    )
+                    return
+                pass_depth = stack_depth
+                round_transitions += 1
+                self.pass_priority(seat, automatic=True)
+                continue
             self.host._enter_step()
-        raise StateInvariantError("Automatic transition limit exceeded")
 
 
 def commit_confirmed_concession(host, seat, response):

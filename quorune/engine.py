@@ -2298,7 +2298,7 @@ class CommanderEngine(
     def _pass_priority(self, seat: str, *, automatic: bool = False) -> None:
         self.turn_priority.pass_priority(seat, automatic=automatic)
 
-    def pump(self, *, max_transitions: int = 1000) -> None:
+    def pump(self, *, max_transitions: int | None = None) -> None:
         """Run deterministic system transitions until an external decision is needed."""
         self.turn_priority.pump(max_transitions=max_transitions)
 

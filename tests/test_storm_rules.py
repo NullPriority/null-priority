@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from quorune import CommanderSession
 from quorune.carddb import CardDatabase
 from quorune.compiler.ability_keyword_fragment_model import (
     AbilityKeywordFragmentLowering,
@@ -580,6 +581,54 @@ class StormRuntimeTests(unittest.TestCase):
             session.save(record_dir)
             replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
+        self.assertEqual(expected_hash, replay["final_state_hash"])
+
+    def test_automatic_priority_drains_storm_burst_past_default_budget(self):
+        session = self.session(7024013)
+        engine = session.engine
+        self.register(engine, "Weather the Storm")
+        source = self.add_card(engine, seat="A", name="Weather the Storm", ref="storm-burst", zone="hand")
+        state = engine.state
+        state.phase, state.step = "precombat_main", "main"
+        state.config.auto_pass_empty_priority = state.config.manual_active_main_phase = True
+        state.players["A"].mana_pool.update(C=1, G=1)
+        for ordinal, seat in enumerate("BCDA", start=1):
+            self.record_prior_spell(engine, seat, ordinal)
+        engine._grant_priority("A")
+        engine.pump()
+        session.initial_checkpoint = checkpoint_envelope(state)
+        session.commands.clear()
+        session.decisions.clear()
+        before_events = len(state.events)
+        before_windows = len(state.action_opportunities)
+
+        # The storm round grows the stack. Each of the next five rounds
+        # requires a fresh pass from each seat, starting with A.
+        with patch("quorune.turn_priority_owner._DEFAULT_TRANSITION_LIMIT", 9):
+            result = session.act("pilot:A", {"action_id": f"cast:{source.ref}", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(55, state.players["A"].life)
+        self.assertEqual([], state.stack)
+        self.assertEqual([], state.priority_passes)
+        self.assertEqual(("priority", ["A"]), (state.pending_decision.kind, state.pending_decision.actors))
+        codes = [event.code for event in state.events[before_events:]]
+        self.assertEqual(1, codes.count("stack.storm.copy"))
+        self.assertEqual(5, codes.count("stack.resolve"))
+        self.assertEqual(5, codes.count("effect.life"))
+        self.assertEqual(1, len(session.commands))
+        windows = state.action_opportunities[before_windows:]
+        self.assertEqual(list("ABCD") * 6 + ["A"], [row["seat"] for row in windows])
+        self.assertTrue(all(row["pass_only_auto_pass"] for row in windows[:-1]))
+
+        expected_hash = authoritative_state_hash(state)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "storm-burst-record"
+            session.save(path)
+            resumed = CommanderSession.load(self.db, path)
+            self.assertEqual(expected_hash, authoritative_state_hash(resumed.state))
+            replay = replay_record(path, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(1, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_departure_does_not_erase_locked_storm_trigger(self):
