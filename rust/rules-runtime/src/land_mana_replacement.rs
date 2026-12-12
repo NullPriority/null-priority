@@ -72,6 +72,9 @@ fn land_mana_potential_scope(text: &str) -> Option<&'static str> {
         "add one mana of any color that a land an opponent controls could produce." => {
             Some("opponent_colors")
         }
+        "add one mana of any color that a land you control could produce." => {
+            Some("controlled_colors")
+        }
         "add one mana of any type that a land you control could produce." => {
             Some("controlled_types")
         }
@@ -147,6 +150,12 @@ fn land_mana_potential_by_controller(
                     .filter(|color| color.as_str() != "C")
                     .cloned()
                     .collect(),
+                "controlled_colors" => current
+                    .0
+                    .iter()
+                    .filter(|color| color.as_str() != "C")
+                    .cloned()
+                    .collect(),
                 "controlled_basic_colors" => current
                     .1
                     .iter()
@@ -181,7 +190,21 @@ fn land_mana_potential_by_controller(
         .collect())
 }
 
+/// Return the complete printed generic price and sacrifice flag for a pair of colors.
+#[pyfunction]
+fn distinct_color_source_price(cost: &str, effect: &str) -> Option<(u8, bool)> {
+    if !effect.eq_ignore_ascii_case("Add two mana of different colors.") {
+        return None;
+    }
+    match cost {
+        "{T}" => Some((0, false)),
+        "{2}, {T}, Sacrifice this artifact" => Some((2, true)),
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(distinct_color_source_price, module)?)?;
     module.add_function(wrap_pyfunction!(land_mana_potential_scope, module)?)?;
     module.add_function(wrap_pyfunction!(land_mana_potential_by_controller, module)?)?;
     module.add_function(wrap_pyfunction!(is_land_mana_replacement, module)?)?;

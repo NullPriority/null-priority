@@ -528,7 +528,7 @@ class LandManaPotentialTests(unittest.TestCase):
         for changed in (
             "{1}, " + card.oracle_text, card.oracle_text + " Draw a card.",
             card.oracle_text.replace("you control", "any player controls"),
-            card.oracle_text.replace("any type", "any color"),
+            card.oracle_text.replace("any type", "any color").replace("a land", "a tapped land"),
         ):
             with self.subTest(oracle=changed):
                 self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)

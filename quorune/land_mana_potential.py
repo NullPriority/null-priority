@@ -20,6 +20,7 @@ LAND_MANA_POTENTIAL_RULES = (
 class LandManaPotential(str, Enum):
     OPPONENT_COLORS = "opponent_colors"
     CONTROLLED_TYPES = "controlled_types"
+    CONTROLLED_COLORS = "controlled_colors"
     CONTROLLED_BASIC_COLORS = "controlled_basic_colors"
     CONTROLLED_TYPES_WITH_PLUS_ONE_COUNTER = "controlled_types_with_plus_one_counter"
 
@@ -36,7 +37,7 @@ class LandManaPotential(str, Enum):
 
     @property
     def types(self) -> str:
-        return "WUBRG" if self in {self.OPPONENT_COLORS, self.CONTROLLED_BASIC_COLORS} else "WUBRGC"
+        return "WUBRG" if self in {self.OPPONENT_COLORS, self.CONTROLLED_BASIC_COLORS, self.CONTROLLED_COLORS} else "WUBRGC"
 
     def to_dict(self) -> dict[str, Any]:
         return {"kind": LAND_MANA_POTENTIAL_KIND, "schema_version": 1, "scope": self.value}
@@ -55,6 +56,8 @@ _EFFECT_TEXT = {
         "Add one mana of any color that a land an opponent controls could produce.",
     LandManaPotential.CONTROLLED_BASIC_COLORS:
         "Add one mana of any color that a basic land you control could produce.",
+    LandManaPotential.CONTROLLED_COLORS:
+        "Add one mana of any color that a land you control could produce.",
     LandManaPotential.CONTROLLED_TYPES:
         "Add one mana of any type that a land you control could produce.",
     LandManaPotential.CONTROLLED_TYPES_WITH_PLUS_ONE_COUNTER:

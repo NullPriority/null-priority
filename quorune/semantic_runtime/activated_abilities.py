@@ -254,6 +254,7 @@ def paid_distinct_planeswalker_mana_runtime_dependencies(program):
     from ..fixed_mana_abilities import (
         FIXED_MANA_HANDLER_ID, PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY, FixedActivatedManaAbilitySpec,
         distinct_color_pair_modes, supports_paid_distinct_planeswalker_mana, supports_tap_only_distinct_color_mana,
+        supports_sacrifice_distinct_color_mana,
     )
 
     modes = distinct_color_pair_modes()
@@ -282,9 +283,10 @@ def paid_distinct_planeswalker_mana_runtime_dependencies(program):
         raise ValueError("Distinct-color mana lost its matching catalog or activation price")
     if supports_paid_distinct_planeswalker_mana(ability):
         return (PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,)
-    if not declared_paid and supports_tap_only_distinct_color_mana(ability):
+    if not declared_paid and (supports_tap_only_distinct_color_mana(ability)
+                              or supports_sacrifice_distinct_color_mana(ability)):
         return ("mana.activated.fixed_output",)
-    raise ValueError("Distinct-color mana has no matching tap-only or paid planeswalker authority")
+    raise ValueError("Distinct-color mana has no matching tap, sacrifice or paid planeswalker authority")
 
 
 def selected_creature_untap_runtime_dependencies(program):

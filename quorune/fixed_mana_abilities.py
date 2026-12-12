@@ -711,24 +711,36 @@ def supports_paid_distinct_planeswalker_mana(ability: Any) -> bool:
     )
 
 
-def supports_tap_only_distinct_color_mana(ability: Any) -> bool:
+def _distinct_source(ability: Any, *, sacrifice: bool) -> bool:
     from .abilities import ActivatedAbility
 
-    if " ".join(ability.effect_text.split()).casefold() != _DISTINCT_COLOR_PAIR_TEXT:
+    if ability.sacrifice_source != sacrifice or ability.fixed_mana_outputs != distinct_color_pair_modes():
+        return False
+    price = native.distinct_color_source_price(ability.cost_text, " ".join(ability.effect_text.split()))
+    if price is None or price[1] != sacrifice:
         return False
     return ability == ActivatedAbility(
         ability_id=ability.ability_id,
         line_index=ability.line_index,
         oracle_line=ability.oracle_line,
-        cost_text="{T}",
+        cost_text=ability.cost_text,
         effect_text=ability.effect_text,
         zones=("battlefield",),
-        mana=dict.fromkeys(MANA_COST_KEYS, 0),
+        mana={**dict.fromkeys(MANA_COST_KEYS, 0), "GENERIC": price[0]},
+        sacrifice_source=sacrifice,
         tap_source=True,
         mana_ability=True,
         fixed_mana_outputs=distinct_color_pair_modes(),
         builtin_semantic_key=ability.builtin_semantic_key,
     )
+
+
+def supports_tap_only_distinct_color_mana(ability: Any) -> bool:
+    return _distinct_source(ability, sacrifice=False)
+
+
+def supports_sacrifice_distinct_color_mana(ability: Any) -> bool:
+    return _distinct_source(ability, sacrifice=True)
 
 
 def _specified_color_combination(text: str) -> tuple[FixedManaMode, ...] | None:
@@ -1057,7 +1069,8 @@ def compile_fixed_activated_mana_ability(
             ability, fixed_mana_outputs=modes, mana_spend_restriction=restriction, fixed_mana_result=result,
         )
         if not (supports_paid_distinct_planeswalker_mana(pair_ability)
-                or supports_tap_only_distinct_color_mana(pair_ability)):
+                or supports_tap_only_distinct_color_mana(pair_ability)
+                or supports_sacrifice_distinct_color_mana(pair_ability)):
             return None
     hand_exile = (
         ability.zones == ("hand",) and ability.exile_source
