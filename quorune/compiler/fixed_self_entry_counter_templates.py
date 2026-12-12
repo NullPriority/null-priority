@@ -143,7 +143,7 @@ def fixed_self_entry_counter_handler(
 ) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
     """Lower one source-relative mandatory fixed entry-counter sentence."""
 
-    compound=re.fullmatch(r'(?P<subject>.+?) enters tapped with (?P<body>.+)',text.strip(),re.I)
+    compound=re.fullmatch(r'(?P<subject>.+?) enters tapped (?:and )?with (?P<body>.+)',text.strip(),re.I)
     if compound is not None:
         compiled=fixed_self_entry_counter_handler(compound['subject']+' enters with '+compound['body'],source_name=source_name)
         if compiled is None:return None

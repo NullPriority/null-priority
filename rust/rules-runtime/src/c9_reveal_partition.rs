@@ -122,9 +122,17 @@ fn native_contract_attacks_opponent(controller: &str, target: &str, active: Vec<
 }
 
 #[pyfunction]
-fn native_player_graveyard_shuffle_text(text: &str) -> bool {
-    text.to_lowercase()
-        == "target player shuffles up to three target cards from their graveyard into their library."
+fn native_player_graveyard_shuffle_text(text: &str) -> Option<usize> {
+    match text
+        .to_ascii_lowercase()
+        .strip_prefix("target player shuffles up to ")?
+        .strip_suffix(" target cards from their graveyard into their library.")?
+    {
+        "two" => Some(2),
+        "three" => Some(3),
+        "four" => Some(4),
+        _ => None,
+    }
 }
 
 #[pyfunction]

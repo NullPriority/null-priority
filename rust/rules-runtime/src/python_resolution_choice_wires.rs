@@ -343,9 +343,11 @@ fn native_ordered_result_roles(
 }
 
 #[pyfunction]
+#[pyo3(signature = (groups, prefix, limit=3))]
 fn native_bind_selected_graveyard_shuffle(
     groups: &Value<'_>,
     prefix: &str,
+    limit: usize,
 ) -> PyResult<Option<(String, Vec<String>)>> {
     if !map(groups)? {
         return Err(PyValueError::new_err(
@@ -354,7 +356,12 @@ fn native_bind_selected_graveyard_shuffle(
     }
     let players = get(groups, &format!("{prefix}player"))?;
     let cards = get(groups, &format!("{prefix}cards"))?;
-    if !sequence(&players) || players.len()? != 1 || !sequence(&cards) || cards.len()? > 3 {
+    if !(2..=4).contains(&limit)
+        || !sequence(&players)
+        || players.len()? != 1
+        || !sequence(&cards)
+        || cards.len()? > limit
+    {
         return Err(PyValueError::new_err(
             "Target player or card cardinality changed",
         ));
@@ -388,17 +395,44 @@ fn native_selected_graveyard_shuffle(
     actor: &str,
     controller: &str,
 ) -> PyResult<Option<(String, Vec<String>)>> {
-    let fields = &["op", "schema_version", "actor", "player", "cards"];
-    if !wire(effect, "shuffle_target_player_selected_graveyard", fields)?
-        || !get(effect, "actor")?.eq(controller)?
-    {
+    let op = "shuffle_target_player_selected_graveyard";
+    let limit = if wire(
+        effect,
+        op,
+        &["op", "schema_version", "actor", "player", "cards"],
+    )? {
+        3
+    } else if wire(
+        effect,
+        op,
+        &[
+            "op",
+            "schema_version",
+            "actor",
+            "player",
+            "cards",
+            "card_limit",
+        ],
+    )? {
+        let value = get(effect, "card_limit")?;
+        if exact_int(&value, 2)? {
+            2
+        } else if exact_int(&value, 4)? {
+            4
+        } else {
+            return Ok(None);
+        }
+    } else {
+        return Ok(None);
+    };
+    if !get(effect, "actor")?.eq(controller)? {
         return Ok(None);
     }
     let Some(player) = text(&get(effect, "player")?)? else {
         return Ok(None);
     };
     let cards = get(effect, "cards")?;
-    if (actor != controller && actor != player) || !sequence(&cards) || cards.len()? > 3 {
+    if (actor != controller && actor != player) || !sequence(&cards) || cards.len()? > limit {
         return Ok(None);
     }
     let mut decoded = Vec::new();

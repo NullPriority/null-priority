@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import AbstractSet, Any, Mapping
 
+from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+
 EVENT_PLAYER_TARGET_REFERENCES = frozenset({
     '$context.defending_player', '$context.target', '$context.player', '$context.defender',
 })
@@ -35,6 +37,7 @@ class TargetCharacteristicForm:
     supertypes_none: tuple[str, ...] = ()
     keywords_all: tuple[str, ...] = ()
     subtypes_none: tuple[str, ...] = ()
+    numeric_characteristic: TargetNumericCharacteristicSpec | None = None
 
     def __post_init__(self) -> None:
         for field_name in ("types_all", "subtypes_any", "supertypes_any", "supertypes_none", "keywords_all", "subtypes_none"):
@@ -43,6 +46,15 @@ class TargetCharacteristicForm:
                 field_name,
                 _values(getattr(self, field_name), field_name=field_name),
             )
+        numeric = self.numeric_characteristic
+        if numeric is not None and (
+            not isinstance(numeric, TargetNumericCharacteristicSpec)
+            or numeric.characteristic is not TargetNumericCharacteristic.POWER
+            or numeric.comparison is not TargetNumericComparison.AT_LEAST
+            or self.types_all != ("creature",)
+            or self.subtypes_any or self.subtypes_none or self.supertypes_any or self.supertypes_none or self.keywords_all
+        ):
+            raise ValueError("A numeric alternative requires a minimum power on a creature")
         if self.supertypes_none and (
             self.supertypes_none != ("basic",) or self.types_all != ("land",)
             or self.subtypes_any or self.supertypes_any
@@ -70,6 +82,7 @@ class TargetCharacteristicForm:
         subtypes: set[str],
         supertypes: set[str],
         keywords: AbstractSet[str] = frozenset(),
+        power: int | None = None,
     ) -> bool:
         return bool(
             set(self.types_all).issubset(types)
@@ -84,6 +97,8 @@ class TargetCharacteristicForm:
             and not set(self.supertypes_none).intersection(supertypes)
             and not set(self.subtypes_none).intersection(subtypes)
             and all(keyword in keywords for keyword in self.keywords_all)
+            and (self.numeric_characteristic is None
+                 or self.numeric_characteristic.permits(power=power, toughness=None))
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -94,6 +109,7 @@ class TargetCharacteristicForm:
             **({"supertypes_none": list(self.supertypes_none)} if self.supertypes_none else {}),
             **({"keywords_all": list(self.keywords_all)} if self.keywords_all else {}),
             **({"subtypes_none": list(self.subtypes_none)} if self.subtypes_none else {}),
+            **({"numeric_characteristic": self.numeric_characteristic.to_dict()} if self.numeric_characteristic else {}),
         }
 
     @classmethod
@@ -103,7 +119,7 @@ class TargetCharacteristicForm:
     ) -> "TargetCharacteristicForm":
         expected = {"types_all", "subtypes_any", "supertypes_any"}
         if not isinstance(value, Mapping) or not expected <= value.keys() or (
-            value.keys() - expected - {"supertypes_none", "keywords_all", "subtypes_none"}
+            value.keys() - expected - {"supertypes_none", "keywords_all", "subtypes_none", "numeric_characteristic"}
         ):
             raise ValueError(
                 "Target characteristic forms require exact typed fields"
@@ -128,6 +144,8 @@ class TargetCharacteristicForm:
             supertypes_none=excluded,
             keywords_all=keywords,
             subtypes_none=excluded_subtypes,
+            numeric_characteristic=(TargetNumericCharacteristicSpec.from_mapping(value["numeric_characteristic"])
+                                    if "numeric_characteristic" in value else None),
         )
 
 

@@ -251,14 +251,17 @@ fn stat_dependencies<'py>(
         Err(error) => return Err(error),
     };
     let target = scope == Scope::TargetPlayer;
-    let mechanics_required = if target {
-        TARGET_MECHANICS
+    let spell = scope == Scope::ControllerCreatures && !mechanics.contains(CONTROLLER_MECHANICS[2]);
+    let mechanics_required = if spell {
+        &CONTROLLER_MECHANICS[..2]
+    } else if target {
+        &TARGET_MECHANICS[..]
     } else {
-        CONTROLLER_MECHANICS
+        &CONTROLLER_MECHANICS[..]
     };
     if !mechanics_required
-        .into_iter()
-        .all(|label| mechanics.contains(label))
+        .iter()
+        .all(|label| mechanics.contains(*label))
     {
         return Ok(None);
     }
@@ -275,19 +278,13 @@ fn stat_dependencies<'py>(
     } else if !target_schema.is_none() {
         return Ok(None);
     }
-    Ok(Some((
-        scope,
-        vec![
-            scope.capability(),
-            FIXED_STATS,
-            FIXED_TAP_SET,
-            if target {
-                "target.revalidate_resolution"
-            } else {
-                "trigger.event.normalized_spell_cast"
-            },
-        ],
-    )))
+    let mut required = vec![scope.capability(), FIXED_STATS, FIXED_TAP_SET];
+    if target {
+        required.push("target.revalidate_resolution");
+    } else if !spell {
+        required.push("trigger.event.normalized_spell_cast");
+    }
+    Ok(Some((scope, required)))
 }
 
 #[pyfunction]
@@ -318,9 +315,14 @@ pub fn player_stat_untap_program_dependencies<'py>(
     thaw: &Bound<'py, PyAny>,
     freeze: &Bound<'py, PyAny>,
 ) -> PyResult<Vec<&'static str>> {
+    let spell = program.getattr("event")?.eq("resolve")?;
     let mechanics = TARGET_MECHANICS
         .into_iter()
-        .chain(CONTROLLER_MECHANICS)
+        .chain(
+            CONTROLLER_MECHANICS
+                .into_iter()
+                .take(if spell { 2 } else { 3 }),
+        )
         .map(str::to_owned)
         .collect();
     let supplied = stat_dependencies(
@@ -347,7 +349,20 @@ pub fn player_stat_untap_program_dependencies<'py>(
     let event = program.getattr("event")?;
     let zone = program.getattr("active_zone")?;
     let condition = program.getattr("event_condition")?;
-    if scope == Scope::TargetPlayer {
+    if spell {
+        if scope != Scope::ControllerCreatures
+            || !zone.eq("stack")?
+            || !condition.is_none()
+            || !program
+                .getattr("ability_id")?
+                .extract::<String>()?
+                .starts_with("spell:")
+        {
+            return Err(PyValueError::new_err(
+                "Stats and untap require the original controller spell",
+            ));
+        }
+    } else if scope == Scope::TargetPlayer {
         if !event.eq("permanent.enter.self")? || !zone.eq("battlefield")? || !condition.is_none() {
             return Err(PyValueError::new_err(
                 "Player creature stats and untap require the complete original self-entry trigger",
@@ -505,30 +520,35 @@ fn compiled_untap_result<'py>(
     template: &str,
     spec: Bound<'py, PyAny>,
     target: Bound<'py, PyAny>,
-    mechanics: [&str; 3],
+    mechanics: &[&str],
 ) -> PyResult<Bound<'py, PyTuple>> {
     let effect = spec.call_method0("to_effect")?;
     Ok((
         template,
         PyTuple::new(py, [effect])?,
         target,
-        PyTuple::new(py, mechanics)?,
+        PyTuple::new(py, mechanics.iter().copied())?,
     )
         .into_pyobject(py)?)
 }
 
 #[pyfunction]
+#[pyo3(signature = (normalized, public_query, constructor, controller_spec, int_value, spell=false))]
 pub fn compile_controller_stat_untap<'py>(
     normalized: &str,
     public_query: &Bound<'py, PyAny>,
     constructor: &Bound<'py, PyAny>,
     controller_spec: &Bound<'py, PyAny>,
     int_value: &Bound<'py, PyAny>,
+    spell: bool,
 ) -> PyResult<Option<Bound<'py, PyTuple>>> {
     let Some(plan) = grammar::stat_untap(normalized) else {
         return Ok(None);
     };
     let py = constructor.py();
+    if spell && plan.scope != Scope::ControllerCreatures {
+        return Ok(None);
+    }
     let (subtypes, label) = match plan.scope {
         Scope::ControllerCreatures => (
             py.None().into_bound(py),
@@ -565,7 +585,11 @@ pub fn compile_controller_stat_untap<'py>(
         label,
         spec,
         py.None().into_bound(py),
-        CONTROLLER_MECHANICS,
+        if spell {
+            &CONTROLLER_MECHANICS[..2]
+        } else {
+            &CONTROLLER_MECHANICS
+        },
     )
     .map(Some)
 }
@@ -596,7 +620,7 @@ pub fn compile_fixed_public_stat_set<'py>(
             FIXED_PUBLIC_SET,
             target_spec.call1((power, toughness))?,
             schema(py)?.into_any(),
-            TARGET_MECHANICS,
+            &TARGET_MECHANICS,
         )
         .map(|result| Some(result.into_any()));
     }

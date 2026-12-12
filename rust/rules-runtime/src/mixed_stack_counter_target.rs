@@ -48,6 +48,8 @@ enum Filter {
     Any,
     Types(&'static [&'static str]),
     Subtypes(&'static [&'static str]),
+    TypeOrSubtype(&'static str, &'static str),
+    ColoredTypes(&'static str, &'static [&'static str]),
     NotCreature,
     NotFaerie,
     Colors(&'static [&'static str]),
@@ -91,6 +93,16 @@ const DOMAINS: &[Domain] = &[
         filter: Types(&["creature"]),
     },
     Domain {
+        text: "creature or aura spell",
+        categories: Spell,
+        filter: Filter::TypeOrSubtype("creature", "aura"),
+    },
+    Domain {
+        text: "red instant or sorcery spell",
+        categories: Spell,
+        filter: Filter::ColoredTypes("R", &["instant", "sorcery"]),
+    },
+    Domain {
         text: "creature or planeswalker spell",
         categories: Spell,
         filter: Types(&["creature", "planeswalker"]),
@@ -131,6 +143,11 @@ const DOMAINS: &[Domain] = &[
         filter: Types(&["artifact"]),
     },
     Domain {
+        text: "enchantment spell",
+        categories: Spell,
+        filter: Types(&["enchantment"]),
+    },
+    Domain {
         text: "creature or enchantment spell",
         categories: Spell,
         filter: Types(&["creature", "enchantment"]),
@@ -154,6 +171,16 @@ const DOMAINS: &[Domain] = &[
         text: "blue spell",
         categories: Spell,
         filter: Colors(&["U"]),
+    },
+    Domain {
+        text: "white spell",
+        categories: Spell,
+        filter: Colors(&["W"]),
+    },
+    Domain {
+        text: "black spell",
+        categories: Spell,
+        filter: Colors(&["B"]),
     },
     Domain {
         text: "red spell",
@@ -429,6 +456,18 @@ fn domain_schema<'py>(py: Python<'py>, domain: Domain) -> PyResult<Namespace<'py
         Types(types) => schema.set_item("types_any", PyList::new(py, types)?)?,
         Filter::Subtypes(subtypes) => {
             schema.set_item("subtypes_any", PyList::new(py, subtypes)?)?
+        }
+        Filter::TypeOrSubtype(kind, subtype) => {
+            let primary = wire!(py, "types_all"=>PyList::new(py,[kind])?, "subtypes_any"=>PyList::empty(py), "supertypes_any"=>PyList::empty(py));
+            let alternate = wire!(py, "types_all"=>PyList::empty(py), "subtypes_any"=>PyList::new(py,[subtype])?, "supertypes_any"=>PyList::empty(py));
+            schema.set_item(
+                "characteristic_forms_any",
+                PyList::new(py, [primary, alternate])?,
+            )?;
+        }
+        Filter::ColoredTypes(color, types) => {
+            schema.set_item("colors_any", PyList::new(py, [color])?)?;
+            schema.set_item("types_any", PyList::new(py, types)?)?;
         }
         NotCreature => schema.set_item("types_none", PyList::new(py, ["creature"])?)?,
         NotFaerie => schema.set_item("subtypes_none", PyList::new(py, ["faerie"])?)?,

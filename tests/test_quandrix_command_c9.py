@@ -21,6 +21,7 @@ class QuandrixCommandC9Tests(InheritedNativeFixture,unittest.TestCase):
             'colors':[],'color_identity':[],'keywords':['Flash']}
         extra=folder/'flash-witness.json';extra.write_text(json.dumps({**base,'cards':[witness],'rulings':[]},ensure_ascii=False),encoding='utf8')
         db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
+            ROOT/'tests/fixtures/targeted-graveyard-shuffle.json',
             ROOT/'tests/fixtures/edhrec-c9-originals.json',extra],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Modal graveyard',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
@@ -29,6 +30,42 @@ class QuandrixCommandC9Tests(InheritedNativeFixture,unittest.TestCase):
         ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
         with patch('quorune.rules.player_graveyard_selected_shuffle.native_player_graveyard_shuffle_text',return_value=False):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+
+    def test_bounded_targeted_shuffle_uses_only_the_chosen_players_graveyard(self):
+        # CR 115.3, 608.2b and 701.24. The player is a target even with no selected cards.
+        for seed, (name, limit, payment) in enumerate((
+            ("Krosan Reclamation", 2, {"C": 1, "G": 1}),
+            ("Dwell on the Past", 4, {"G": 1}),
+            ("Stream of Consciousness", 4, {"C": 1, "U": 1}),
+        ), 929280):
+            for count in (0, limit):
+                with self.subTest(name=name, count=count):
+                    s = self.session(seed + count)
+                    spell = self.add(s.engine, name, zone="hand")
+                    own = [self.add(s.engine, "Generic Bound Body", seat="B", zone="graveyard",
+                                    ref=f"grave-{i}") for i in range(limit + 1)]
+                    foreign = self.add(s.engine, "Generic Bound Body", seat="C", zone="graveyard", ref="other-grave")
+                    self.assert_closed(s, spell)
+                    self.prepare(s, mana=payment)
+                    self.checkpoint(s)
+                    command = {"action_id": self.action(s, "A", spell)["id"], "pay": "auto"}
+                    actor = "pilot:A"
+                    before = authoritative_state_hash(s.state)
+                    for invalid in ([foreign.ref], [own[0].ref] * 2, [card.ref for card in own]):
+                        result = s.act(actor, {**command, "targets": {"player": ["B"], "cards": invalid}})
+                        self.assertFalse(result.ok)
+                        self.assertEqual(before, authoritative_state_hash(s.state))
+                    selected = [card.ref for card in own[:count]]
+                    result = s.act(actor, {**command, "targets": {"player": ["B"], "cards": selected}})
+                    self.assertTrue(result.ok, result.summary)
+                    s = self.replay(s, load=True)
+                    start = s.state.event_sequence
+                    self.assertIsNone(self.resolve(s))
+                    self.assertTrue(any(e.event_id > start and e.code == "library.shuffle" for e in s.state.events))
+                    for i, card in enumerate(own):
+                        self.assertEqual("library" if i < count else "graveyard", s.state.cards[card.object_id].zone)
+                    self.assertEqual("graveyard", s.state.cards[foreign.object_id].zone)
+                    self.replay(s, load=True)
 
     def test_c266_target_player_shuffles_only_own_cards_and_counters_other_target(self):
         game=self.session(929266);spell=self.add(game.engine,'Quandrix Command',zone='hand');body=self.add(game.engine,'Generic Bound Body')

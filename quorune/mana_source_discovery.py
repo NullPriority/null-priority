@@ -81,8 +81,8 @@ def _mana_plan_cost_is_supported(host, seat, card, ability: ActivatedAbility) ->
     """Admit an existing closed priced mode or a currently free source."""
     from .rules.forage import has_forage_cost
 
-    # A mana plan cannot reserve energy across sources. Require explicit activation.
-    if ability.energy_payment or has_forage_cost(ability):
+    # Automatic payment cannot reserve energy or choose a card to discard.
+    if ability.energy_payment or has_forage_cost(ability) or any(c.kind == "discard_one" for c in ability.choices):
         return False
     if has_ordinary_mana_mode_price(ability):
         return True

@@ -625,6 +625,7 @@ class TargetGroup:
         subtypes: Iterable[str],
         supertypes: Iterable[str],
         keywords: Iterable[str] = (),
+        power: int | None = None,
     ) -> bool:
         """Evaluate shared type filters and the typed alternatives."""
 
@@ -642,6 +643,7 @@ class TargetGroup:
                     subtypes=actual_subtypes,
                     supertypes=actual_supertypes,
                     keywords=actual_keywords,
+                    power=power,
                 )
                 for form in self.characteristic_forms_any
             ):

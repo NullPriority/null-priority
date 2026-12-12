@@ -98,7 +98,7 @@ pub(crate) fn stat_untap(normalized: &str) -> Option<StatUntap<'_>> {
     let (subject, amount) = rest.split_once(" get ")?;
     let deltas = deltas(amount)?;
     let (scope, matching) = match (scope, subject) {
-        (Scope::ControllerCreatures, "creatures you control") => (scope, "creatures"),
+        (_, "creatures you control") => (Scope::ControllerCreatures, "creatures"),
         (Scope::ControllerCreatures, _) => return None,
         (_, "creatures target player controls") => (Scope::TargetPlayer, "creatures"),
         (_, value) => (

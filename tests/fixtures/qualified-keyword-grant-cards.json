@@ -198,6 +198,103 @@
       },
       "produced_mana": [],
       "cmc": 5.0
+    },
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{G}{G}",
+      "name": "Dr. Joseph M'Benga",
+      "oracle_id": "046c4052-4c3c-4207-b44e-e9a98a8c017f",
+      "oracle_text": "Other creatures you control with counters on them have hexproof.\nIf you would put one or more counters on a creature you control, put twice that many of each of those kinds of counters on that creature instead.",
+      "power": "3",
+      "produced_mana": [],
+      "released_at": "2026-11-13",
+      "toughness": "3",
+      "type_line": "Legendary Creature — Human Doctor"
+    },
+    {
+      "cmc": 5.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Flying",
+        "Connive"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{U}{U}",
+      "name": "Namor, Scourge of the Seas",
+      "oracle_id": "5278728e-9203-4d18-97a5-1c4f751a5acf",
+      "oracle_text": "Flying\nEach other Merfolk you control with a +1/+1 counter on it has flying.\nAt the beginning of combat on your turn, target creature you control connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on that creature.)",
+      "power": "4",
+      "produced_mana": [],
+      "released_at": "2026-06-26",
+      "toughness": "4",
+      "type_line": "Legendary Creature — Mutant Merfolk Villain"
     }
   ],
   "rulings": [
@@ -236,6 +333,18 @@
       "published_at": "2026-06-29",
       "source": "wotc",
       "comment": "To amass Goblins N, if you don't control an Army creature, create a 0/0 black Goblin Army creature token. Then you choose an Army creature you control and put N +1/+1 counters on it. If that Army isn't already a Goblin, it becomes a Goblin in addition to its other types."
+    },
+    {
+      "comment": "If a permanent enters with counters on it, the effect causing the permanent to be given counters may specify which player puts those counters on it. If the effect doesn't specify a player, the object's controller puts those counters on it.",
+      "oracle_id": "046c4052-4c3c-4207-b44e-e9a98a8c017f",
+      "published_at": "2026-10-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If two or more effects attempt to modify how many counters would be put onto a permanent you control, you choose the order to apply those effects, no matter who controls the sources of those effects.",
+      "oracle_id": "046c4052-4c3c-4207-b44e-e9a98a8c017f",
+      "published_at": "2026-10-07",
+      "source": "wotc"
     }
   ]
 }

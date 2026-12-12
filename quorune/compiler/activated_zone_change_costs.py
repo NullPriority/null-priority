@@ -135,10 +135,13 @@ def fixed_activated_zone_change_cost(
     vehicle = recompile_cost(ability)
     if vehicle is not ability:
         return vehicle
+    mana_discard = (ability.mana_ability and len(ability.choices) == 1
+                    and ability.choices[0].kind == "discard"
+                    and "discard a card" in (clause.strip().casefold() for clause in ability.cost_text.split(",")))
     if (
         len(ability.choices) > 1
         or ability.discard_source
-        or ability.sacrifice_source
+        or (ability.sacrifice_source and not mana_discard)
         or ability.exile_source
     ):
         return ability
@@ -192,7 +195,8 @@ def fixed_activated_zone_change_cost(
         return ability
     operation = str(descriptor["operation"])
     if ability.mana_ability and (
-        operation != SACRIFICE_ONE_COST or descriptor.get("schema_version") == LAND_SUBTYPE_PAIR_VERSION
+        (operation != SACRIFICE_ONE_COST and not (mana_discard and operation == DISCARD_ONE_COST))
+        or descriptor.get("schema_version") == LAND_SUBTYPE_PAIR_VERSION
     ):
         return ability
     another = descriptor.get("another") is True

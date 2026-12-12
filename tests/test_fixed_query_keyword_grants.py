@@ -2761,6 +2761,7 @@ class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
             fixtures / "qualified-keyword-grant-cards.json",
+            fixtures / "announced-x-activation-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -2768,6 +2769,30 @@ class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 18),
         ], ["Generic Bound Commander"])
+
+    def test_other_countered_creatures_receive_only_the_printed_keyword(self):
+        for index, (name, mana, keyword) in enumerate((
+            ("Dr. Joseph M'Benga", {"C": 2, "G": 2}, "hexproof"),
+            ("Namor, Scourge of the Seas", {"C": 3, "U": 2}, "flying"),
+        )):
+            with self.subTest(name=name):
+                game = self.session(731221 + index)
+                source = self.add(game.engine, name, zone="hand")
+                creatures = [self.add(game.engine, "Merfolk of the Pearl Trident", ref=f"merfolk-{i}",
+                                      seat="B" if i == 3 else "A") for i in range(4)]
+                other = self.add(game.engine, "Grizzly Bears")
+                for card in (creatures[0], creatures[3], other):
+                    card.counters["+1/+1"] = 1
+                creatures[1].counters["charge"] = 1
+                self.assert_closed(game, source)
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                self.cast(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                for card, expected in zip((*creatures, other),
+                                          (True, index == 0, False, False, index == 0), strict=True):
+                    self.assertEqual(expected, keyword in game.engine._combat_keywords(game.state.cards[card.object_id]))
+                self.replay(game, load=True)
 
     def test_original_grants_filter_live_permanents_after_cast_and_replay(self):
         from quorune.record import authoritative_state_hash

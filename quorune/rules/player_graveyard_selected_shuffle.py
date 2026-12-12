@@ -1,4 +1,4 @@
-"""One target player and up to three cards owned in that player's graveyard."""
+"""One target player and a bounded set of cards from that player's graveyard."""
 from collections.abc import Mapping
 from _quorune_rules_native import native_bind_selected_graveyard_shuffle, native_player_graveyard_shuffle_text
 from ..replacement.immutable import FrozenMap
@@ -12,23 +12,30 @@ DRAW = {'op': 'draw', 'player': '$controller', 'count': 1, 'private': True}
 DRAW_CAPABILITY = 'zone.draw.library_to_hand'
 
 
-def target_schema():return {'groups':[
+def target_schema(limit=3):return {'groups':[
     {'id':'player','zones':['player'],'categories':['player'],'count':1},
-    {'id':'cards','zones':['graveyard'],'categories':['card'],'min':0,'max':3,
+    {'id':'cards','zones':['graveyard'],'categories':['card'],'min':0,'max':limit,
      'predicate':PREDICATE,'same_owner':True}], 'same_player_groups':[['player','cards']]}
 
 
-def effect():return {'op':OPERATION,'schema_version':1,'player':'$target_group.player.0','cards':'$target_group.cards'}
+def effect(limit=3):
+    return {'op':OPERATION,'schema_version':1,'player':'$target_group.player.0','cards':'$target_group.cards',
+            **({"card_limit": limit} if limit != 3 else {})}
 
 
 def template(text):
-    if not native_player_graveyard_shuffle_text(' '.join(text.split())):return None
-    return 'target-player-selected-graveyard-shuffle-v1',(effect(),),target_schema(),(MECHANIC,'cr-115-targets')
+    limit = native_player_graveyard_shuffle_text(' '.join(text.split()))
+    if not limit:return None
+    return 'target-player-selected-graveyard-shuffle-v1',(effect(limit),),target_schema(limit),(MECHANIC,'cr-115-targets')
 
 
 def node_capabilities(*,effects,target_schema,mechanic_ids):
-    if (MECHANIC in mechanic_ids and len(effects)==1 and FrozenMap(effects[0])==FrozenMap(effect())
-            and FrozenMap(target_schema or {})==FrozenMap(globals()['target_schema']())):return DEPENDENCIES
+    if MECHANIC not in mechanic_ids or len(effects) != 1 or not isinstance(effects[0], Mapping):
+        return ()
+    limit = effects[0].get("card_limit", 3)
+    if (type(limit) is int and limit in (2, 3, 4) and FrozenMap(effects[0]) == FrozenMap(effect(limit))
+            and FrozenMap(target_schema or {}) == FrozenMap(globals()['target_schema'](limit))):
+        return DEPENDENCIES
     return ()
 
 
@@ -46,8 +53,14 @@ def runtime_dependencies(program):
             or program.handlers or program.event_condition is not None):
         raise ValueError('Targeted graveyard shuffle requires its original spell')
     if modes is None:
-        if (program.cost_schema is not None or len(program.effects) != 2
-                or not node_capabilities(effects=program.effects[:1], target_schema=schema, mechanic_ids=program.coverage)
+        if (program.cost_schema is not None
+                or not node_capabilities(effects=program.effects[:1], target_schema=schema, mechanic_ids=program.coverage)):
+            raise ValueError("The targeted shuffle must retain the announced player and card limit")
+        if "card_limit" in program.effects[0]:
+            if len(program.effects) != 1:
+                raise ValueError("A standalone bounded shuffle has no followup")
+            return DEPENDENCIES
+        if (len(program.effects) != 2
                 or FrozenMap(program.effects[1]) != FrozenMap(DRAW)
                 or type(program.effects[1].get('count')) is not int
                 or program.effects[1].get('private') is not True):
@@ -67,8 +80,8 @@ def runtime_dependencies(program):
     return DEPENDENCIES
 
 
-def is_closed_shuffle_draw_program(program):
-    if len(program.effects) != 2 or program.effects[0].get('op') != OPERATION:
+def is_closed_selected_shuffle_program(program):
+    if len(program.effects) not in (1, 2) or program.effects[0].get('op') != OPERATION:
         return False
     try:
         required = runtime_dependencies(program)
@@ -97,8 +110,11 @@ def bind(host, item, raw):
         if len(selected) != 1:
             raise ValueError('The shuffle mode was not selected exactly once')
         prefix = selected[0] + ':'
-    bound = native_bind_selected_graveyard_shuffle(item.context.get('target_groups_current'), prefix)
+    limit = 3 if prefix else program.effects[0].get("card_limit", 3)
+    if raw.get("card_limit", 3) != limit:
+        raise ValueError("The targeted shuffle lost its original maximum")
+    bound = native_bind_selected_graveyard_shuffle(item.context.get('target_groups_current'), prefix, limit)
     if bound is None:
         return None
     player, cards = bound
-    return {'op': OPERATION, 'schema_version': 1, 'actor': item.controller, 'player': player, 'cards': cards}
+    return {**effect(limit), 'actor': item.controller, 'player': player, 'cards': cards}

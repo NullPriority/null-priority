@@ -863,6 +863,11 @@ def typed_resolution_effect_template(
     source_attachment_relation: AttachmentReferenceKind | None = None,
 ) -> CompiledEffectTemplate | None:
     """Lower closed typed resolution-effect families."""
+    if source_is_permanent is False and text.casefold().endswith("untap them."):
+        from .fixed_public_characteristic_sets import controller_subtype_stat_untap_template
+
+        if untap := controller_subtype_stat_untap_template(text, spell=True):
+            return untap
     if source_is_permanent is False and "hexproof" in text.casefold():
         from _quorune_rules_native import TemporaryInteractionCompiler
 

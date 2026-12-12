@@ -1,4 +1,4 @@
-"""CR 605.1a, 605.3b and 107.14. Spend the player's energy, then add one color."""
+"""Explicit resource costs and fixed mana outputs under CR 605.1a and 605.3b."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -23,6 +23,7 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
         database = Path(cls.temporary.name) / "energy-mana.sqlite3"
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "selected-discard-mana.json",
                                 fixtures / "energy-paid-mana-cards.json"], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -54,6 +55,65 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:" + actor, command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_selected_discard_requires_own_card_and_the_full_price_before_mana(self):
+        # CR 602.2b, 605.3b. No automatic payment may spend a hidden hand card.
+        for seed, (name, initial, produced, tapped, zone) in enumerate((
+            ("Skirge Familiar", 0, 1, False, "battlefield"),
+            ("Bog Witch", 1, 3, True, "battlefield"),
+            ("Overeager Apprentice", 0, 3, False, "graveyard"),
+        ), 894140):
+            with self.subTest(name=name):
+                game = self.session(seed)
+                source = self.add(game.engine, name)
+                source.acquired_control_turn_count = -1
+                own = self.add(game.engine, "Grizzly Bears", zone="hand")
+                foreign = self.add(game.engine, "Frost Lynx", zone="hand", seat="B")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"B": initial})
+                self.checkpoint(game)
+                self.assertFalse(any(row.ref == source.ref for row in game.engine.available_mana_sources("A")))
+                offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offer, = [row for row in offers if row["id"].startswith("activate:" + source.ref + ":")]
+                command = {"action_id": offer["id"], "pay": "auto", "cost_cards": [own.ref]}
+                self.reject(game, "B", command)
+                for invalid in ([], [foreign.ref], [source.ref], [own.ref, own.ref]):
+                    self.reject(game, "A", {**command, "cost_cards": invalid})
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual([], game.state.stack)
+                self.assertEqual(produced, game.state.players["A"].mana_pool["B"])
+                self.assertEqual("graveyard", game.state.cards[own.object_id].zone)
+                self.assertEqual("hand", game.state.cards[foreign.object_id].zone)
+                current = game.state.cards[source.object_id]
+                self.assertEqual((zone, tapped), (current.zone, current.tapped))
+                self.replay(game, load=True)
+
+    def test_three_energy_produces_exactly_three_mana_in_any_color_combination(self):
+        game = self.session(894130)
+        source = self.add(game.engine, "Conversion Apparatus")
+        game.state.players["A"].energy = 3
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row.get("source") == source.ref
+                  and "mana_output" in row.get("choice_schema", {}))
+        options = offer["choice_schema"]["mana_output"]["options"]
+        self.assertEqual(35, len(options))
+        self.assertTrue(all(set(row["value"]) <= set("WUBRG") and sum(row["value"].values()) == 3
+                            for row in options))
+        command = {"action_id": offer["id"], "mana_output": {"R": 2, "U": 1}}
+        self.reject(game, "B", command)
+        self.reject(game, "A", {**command, "mana_output": {"G": 1}})
+        self.reject(game, "A", {**command, "mana_output": {"C": 3}})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.players["A"].energy)
+        self.assertEqual(command["mana_output"], {k: v for k, v in game.state.players["A"].mana_pool.items() if v})
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual([], game.state.stack)
+        self.replay(game, load=True)
 
     def test_pinned_energy_sources_require_explicit_payment_and_resolve_immediately(self):
         for i, name in enumerate(("Solar Transformer", "Servant of the Conduit", "Aether Hub")):

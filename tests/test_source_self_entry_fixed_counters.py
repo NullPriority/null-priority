@@ -183,6 +183,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name)/'source-entry-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
+            ROOT/'tests/fixtures/tapped-entry-variants.json',
             ROOT/'tests/fixtures/source-self-entry-fixed-counter-cards.json', ROOT/'tests/fixtures/honored-dreyleader-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -193,6 +194,41 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
     def tearDownClass(cls):
         cls.db.close()
         cls.temp.cleanup()
+
+    def test_tapped_and_with_counters_is_one_entry(self):
+        for index, (name, counter) in enumerate((("Noble's Purse", "coin"), ("Sphere of the Suns", "charge"))):
+            with self.subTest(name=name):
+                game = self.session(614510 + index)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 2})
+                self.checkpoint(game)
+                self.cast(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual(("battlefield", True, {counter: 3}), (current.zone, current.tapped, current.counters))
+                self.replay(game, load=True)
+
+    def test_flash_entry_checks_the_turn_of_the_entering_controller(self):
+        # CR 614.12. Use the prospective controller's turn at entry, not the caster's priority window.
+        for index, name in enumerate(("Eddymurk Crab", "Horned Loch-Whale // Lagoon Breach")):
+            for active in ("A", "B"):
+                with self.subTest(name=name, active=active):
+                    game = self.session(614520 + index)
+                    source = self.add(game.engine, name, zone="hand")
+                    self.assert_closed(game, source)
+                    self.prepare(game, active=active, mana={"C": 5, "U": 2})
+                    self.checkpoint(game)
+                    self.cast(game, "A", source)
+                    choice = self.resolve(game)
+                    if choice is not None:
+                        self.assertEqual("semantic.target", choice.kind)
+                        response = game.act("pilot:A", {"action_id": "choose", "targets": []})
+                        self.assertTrue(response.ok, response.summary)
+                        self.assertIsNone(self.resolve(game))
+                    current = game.state.cards[source.object_id]
+                    self.assertEqual(("battlefield", active != "A"), (current.zone, current.tapped))
+                    self.replay(game, load=True)
 
     def activate(self, session, source):
         self.priority(session, 'A')

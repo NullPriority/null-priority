@@ -214,6 +214,7 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'attack-window.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+            ROOT / 'tests/fixtures/combat-color-removal.json',
             ROOT / 'tests/fixtures/declare-attack-cast-window-cards.json'], path)
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Declared-attack cast windows',
@@ -250,6 +251,101 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         current = s.state.cards[source.object_id]
         rows = s.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
         return any(row['id'] == 'cast:' + current.ref for row in rows)
+
+    def test_current_legal_combat_targets_are_scoped_to_the_printed_subject(self):
+        # CR 508, 509.1h, 608.2b. Being an attacker and being blocked are distinct.
+        for seed, name in enumerate(("Assassin's Blade", "Surge of Righteousness", "Smite"), 508501):
+            with self.subTest(name=name):
+                s = self.session(seed)
+                spell = self.add(s.engine, name, seat="B", zone="hand")
+                green = self.add(s.engine, "Grizzly Bears")
+                black = self.add(s.engine, "Walking Corpse")
+                blocker = self.add(s.engine, "Grizzly Bears", seat="B", ref="defender")
+                for land in ("Plains", "Swamp"):
+                    self.add(s.engine, land, seat="B")
+                self.assert_closed(s, spell)
+                green.acquired_control_turn_count = black.acquired_control_turn_count = -1
+                self.prepare(s)
+                self.checkpoint(s)
+                self.reject_cast(s, spell, [green.ref])
+                self.attack(s, [(green, "B"), (black, "B")])
+                if name == "Smite":
+                    self.reject_cast(s, spell, [green.ref])
+                    self.until(s, lambda g: g.state.pending_decision.kind == "combat.blockers")
+                    chosen = s.act("pilot:B", {"action_id": "block", "blocks": {blocker.ref: [green.ref]}})
+                    self.assertTrue(chosen.ok, chosen.summary)
+                victim, other = (black, green) if name == "Surge of Righteousness" else (green, black)
+                self.assertTrue(self.offered(s, spell))
+                self.reject(s, "B", {"action_id": "cast:" + spell.ref, "targets": [other.ref], "pay": "auto"})
+                life = s.state.players["B"].life
+                self.cast(s, "B", spell, [victim.ref])
+                self.assertIsNone(self.resolve(s))
+                self.assertEqual("graveyard", s.state.cards[victim.object_id].zone)
+                self.assertEqual("battlefield", s.state.cards[other.object_id].zone)
+                self.assertEqual(life + (2 if name == "Surge of Righteousness" else 0), s.state.players["B"].life)
+                self.replay(s, load=True)
+
+    def test_activation_only_reaches_the_creature_blocking_its_own_source(self):
+        # CR 506.4b. Tapping a blocker leaves it in combat.
+        for seed, name in enumerate(("Master of Arms", "Knight of Dusk"), 508510):
+            with self.subTest(name=name):
+                s = self.session(seed)
+                attacker = self.add(s.engine, name)
+                other = self.add(s.engine, "Grizzly Bears")
+                first, second = [self.add(s.engine, "Grizzly Bears", seat="B", ref=ref)
+                                 for ref in ("first", "second")]
+                for index, land in enumerate(("Plains", "Swamp", "Swamp")):
+                    self.add(s.engine, land, ref=f"land{index}")
+                self.assert_closed(s, attacker)
+                attacker.acquired_control_turn_count = other.acquired_control_turn_count = -1
+                self.prepare(s)
+                self.checkpoint(s)
+                self.attack(s, [(attacker, "B"), (other, "B")])
+                self.until(s, lambda g: g.state.pending_decision.kind == "combat.blockers")
+                result = s.act("pilot:B", {"action_id": "block", "blocks": {
+                    first.ref: [attacker.ref], second.ref: [other.ref],
+                }})
+                self.assertTrue(result.ok, result.summary)
+                self.priority(s, "A")
+                actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                row, = [r for r in actions if r["id"].startswith("activate:" + attacker.ref + ":")]
+                command = {"action_id": row["id"], "pay": "auto"}
+                self.reject(s, "A", {**command, "targets": [second.ref]})
+                result = s.act("pilot:A", {**command, "targets": [first.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(s))
+                if name == "Master of Arms":
+                    self.assertTrue(s.state.cards[first.object_id].tapped)
+                    self.assertIn(first.object_id, s.state.combat.blockers[attacker.object_id])
+                else:
+                    self.assertEqual("graveyard", s.state.cards[first.object_id].zone)
+                self.assertEqual("battlefield", s.state.cards[second.object_id].zone)
+                self.replay(s, load=True)
+
+    def test_activated_enchanted_creature_does_not_accept_an_unattached_creature(self):
+        from quorune.attachments import attach_objects
+
+        s = self.session(508515)
+        source = self.add(s.engine, "Ramses Overdark")
+        source.acquired_control_turn_count = -1
+        target = self.add(s.engine, "Grizzly Bears", seat="B")
+        other = self.add(s.engine, "Walking Corpse", seat="C")
+        aura = self.add(s.engine, "Pacifism")
+        attach_objects(s.state.cards, aura, target, source_timestamp=s.engine._next_zone_timestamp())
+        self.assert_closed(s, source)
+        self.prepare(s)
+        self.checkpoint(s)
+        actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        row, = [r for r in actions if r["id"].startswith("activate:" + source.ref + ":")]
+        command = {"action_id": row["id"], "pay": "auto"}
+        self.reject(s, "A", {**command, "targets": [other.ref]})
+        result = s.act("pilot:A", {**command, "targets": [target.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(s))
+        self.assertTrue(s.state.cards[source.object_id].tapped)
+        self.assertEqual("graveyard", s.state.cards[target.object_id].zone)
+        self.assertEqual("graveyard", s.state.cards[aura.object_id].zone)
+        self.replay(s, load=True)
 
     def reject_cast(self, s, source, targets=()):
         self.priority(s, 'B')

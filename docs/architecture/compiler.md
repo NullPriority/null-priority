@@ -2094,7 +2094,7 @@ looked-at card on top and emits no Scry occurrence. The
 owns privacy, continuation and historical-operation compatibility.
 
 `compiler/entry_state_templates.py` also owns one closed family of fixed public
-conditions that determine whether a land enters tapped. `FixedEntryCondition`
+conditions that determine whether a land or creature enters tapped. `FixedEntryCondition`
 uses a typed metric, integral bound, and tap polarity for controller land and
 basic-land counts, individual basic land subtypes, aggregate opponent lands,
 minimum active-player life, the controller’s first three active turns, and
@@ -2103,7 +2103,10 @@ zone replacement snapshot evaluates only already-present phased-in battlefield
 permanents through the canonical effective-characteristic boundary, so neither
 the entering land nor another member of the same simultaneous entry batch can
 feed its condition. The turn condition reads the current active player and the
-prospective controller’s persisted turns begun. Other turn-relative, variable,
+prospective controller’s persisted turns begun. A creature that enters tapped
+outside its controller’s turn checks the active seat directly. Fixed tapped
+entries with counters use one replacement for both changes, including when
+the printed text joins them with “and”. Other turn-relative, variable,
 chosen, hidden, counter-qualified,
 history-sensitive, and unsupported same-layer characteristic predicates remain
 source-spanned residuals.
@@ -5001,6 +5004,33 @@ finds zero cards. An optional entry trigger reaches the stack before its
 controller chooses whether to search. Removal spells and abilities use the
 target's current or departure controller for that choice. In a mixed permanent target, a nonbasic
 land branch excludes the basic supertype from that branch alone.
+For artifact and enchantment removal with a creature alternative, the creature
+alone must meet its flying or minimum-power condition. The flying form can
+also include battles. The color pair in a creature-or-planeswalker target
+applies to either type. Offers and resolution check current characteristics.
+Combat targets can require a blocked attacker or the blocker of the source's
+current incarnation. Counter abilities use the same spell color and type
+filters as counterspells.
+
+An optional set of damage recipients uses one fixed share per surviving
+target. A single bounded group can start at zero targets. A spell that
+loses every announced target still follows ordinary target revalidation.
+The existing multi-role descriptors keep their mandatory first recipient.
+
+The selected graveyard shuffle checks the printed limit before moving cards.
+The caster chooses a player and up to two or four of that player's cards.
+With zero cards selected, the legal player still shuffles. The modal and
+draw variants retain their original three-card limit.
+
+Explicit mana activations can spend one selected hand card or use energy
+for a fixed colored output. Automatic payment never chooses a discard or
+spends energy on the player's behalf. A three-energy output offers the
+35 distinct combinations of three colored mana.
+
+Controller-wide stat and untap spells and their triggered relatives lock
+the same set of creatures at resolution. Continuous keyword grants instead
+reevaluate qualifying subtypes, source exclusion and counters on the live
+battlefield.
 Dynamic or chosen quantities, different-name relations, additional search zones
 or player relations, attachments, linked results and unrepresented compound
 tails remain residual. Search restrictions, replacements and search- or

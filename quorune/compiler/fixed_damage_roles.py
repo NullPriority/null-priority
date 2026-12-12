@@ -19,12 +19,24 @@ def fixed_damage_role_template(text,*,card_name,source_is_permanent):
     if pair:
         recipient = "any target" if pair["kind"].casefold() == "targets" else "target creature"
         parts = [f"{pair['amount']} damage to {recipient}"] * 2
-    if not 2<=len(parts)<=4:return None
+    bounded = re.fullmatch(
+        r"(?P<amount>[1-9][0-9]*) damage to each of up to (?P<count>two|three|four|five|six) "
+        r"(?P<kind>targets|target creatures(?: and/or planeswalkers)?)", match["body"], re.I,
+    )
+    if bounded:
+        from .fixed_numbers import fixed_number
+
+        recipient = {"targets": "any target", "target creatures": "target creature",
+                     "target creatures and/or planeswalkers": "target creature or planeswalker"}
+        parts = [f"{bounded['amount']} damage to {recipient[bounded['kind'].casefold()]}"]
+    elif not 2<=len(parts)<=4:return None
     groups=[];amounts=[];minimums=[];maximums=[];mechanics={FIXED_DAMAGE_ROLE_MECHANIC,'cr-120-damage','cr-115-targets'}
     for index,part in enumerate(parts):
         clause=re.fullmatch(r'(?P<amount>[1-9][0-9]*) damage to (?P<recipient>.+)',part,re.I)
         if clause is None:return None
         recipient=clause['recipient'];distinct=False;minimum=maximum=1
+        if bounded:
+            minimum, maximum = 0, fixed_number(bounded["count"].casefold())
         if pair and index:
             distinct = True
             minimum = 0 if pair["optional"] else 1

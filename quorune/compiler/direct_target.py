@@ -22,7 +22,7 @@ from ..target_numeric import (
 from .creature_subtypes import canonical_creature_subtype
 from ..target_forms import TargetCharacteristicForm, EVENT_PLAYER_TARGET_REFERENCES
 from .mixed_target_forms import (
-    ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET, canonicalize_mixed_direct_forms,
+    FLYING_CREATURE_ALTERNATIVES, canonicalize_mixed_direct_forms,
     mixed_permanent_target_fields, mixed_target_form_slug,
 )
 from .effect_template_result import EffectTemplate
@@ -77,6 +77,7 @@ _DIRECT_COMBAT_STATES = frozenset(
         "blocking",
         "attacking_or_blocking",
         "attacking_actor",
+        "blocked_attacking",
         "blocking_source",
         "blocked_by_source",
     }
@@ -190,7 +191,7 @@ def _validate_public_state_predicate(
     if not isinstance(state, PermanentStatePredicateSpec):
         raise ValueError("Direct permanent public-state predicate must be typed")
     if state.enchanted is not None:
-        expected = DirectPermanentTargetSpec(types_any=() if state.enchanted else ("creature",))
+        expected = DirectPermanentTargetSpec(types_any=("creature",) if spec.types_any or not state.enchanted else ())
         if (state != PermanentStatePredicateSpec(enchanted=state.enchanted)
                 or replace(spec, state_predicate=None) != expected):
             raise ValueError("Enchanted status requires its original unqualified permanent or creature")
@@ -291,6 +292,8 @@ def _strip_relative_combat_state(
 ) -> tuple[str, str | None]:
     for suffix, combat_state in (
         (" that's attacking you", "attacking_actor"),
+        (" that's attacking or blocking", "attacking_or_blocking"),
+        (" blocking this creature", "blocking_source"),
         (" blocking it", "blocking_source"),
         (" it's blocking", "blocked_by_source"),
     ):
@@ -347,7 +350,7 @@ def _closed_direct_characteristic_fields(
     phrase: str,
 ) -> dict[str, Any] | None:
     """Parse the bounded reusable public-characteristic target grammar."""
-    if phrase == ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET:
+    if phrase in FLYING_CREATURE_ALTERNATIVES:
         return _simple_direct_type_fields(phrase)
 
     body = _nontoken_subject_body(phrase)
@@ -366,11 +369,14 @@ def _closed_direct_characteristic_fields(
             "types_any": ("artifact", "enchantment"),
             "types_none": ("creature",),
         }
-    if phrase == "creature or planeswalker that's white or blue":
-        return {
-            "types_any": ("creature", "planeswalker"),
-            "colors_any": ("W", "U"),
-        }
+    color_pair = phrase.removeprefix("creature or planeswalker that's ")
+    if color_pair != phrase:
+        words = color_pair.split(" or ")
+        if len(words) != 2 or words[0] == words[1] or not all(word in _DIRECT_COLOR_WORDS for word in words):
+            return None
+        # The color restriction applies to both types, including multicolored objects.
+        return {"types_any": ("creature", "planeswalker"),
+                "colors_any": tuple(_DIRECT_COLOR_WORDS[word] for word in words)}
     if phrase == "multicolored creature or multicolored enchantment":
         return {
             "types_any": ("creature", "enchantment"),
@@ -1189,6 +1195,8 @@ def direct_permanent_target_spec(
     phrase = " ".join(subject.casefold().split())
     if phrase == "target enchanted permanent":
         return DirectPermanentTargetSpec(state_predicate=PermanentStatePredicateSpec(enchanted=True))
+    if phrase == "target enchanted creature":
+        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=True))
     if phrase in {"target creature that isn't enchanted", "target creature that isn’t enchanted"}:
         return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=False))
     if phrase == "target creature whose controller controls an island":
@@ -1208,6 +1216,17 @@ def direct_permanent_target_spec(
     phrase, numeric_characteristic = _strip_numeric_characteristic_predicate(
         phrase
     )
+    if (numeric_characteristic and phrase == "artifact, enchantment, or creature"
+            and numeric_characteristic.characteristic is TargetNumericCharacteristic.POWER
+            and numeric_characteristic.comparison is TargetNumericComparison.AT_LEAST):
+        return DirectPermanentTargetSpec(
+            source_exclusion=exclude_source,
+            characteristic_forms_any=(
+                TargetCharacteristicForm(types_all=("artifact",)),
+                TargetCharacteristicForm(types_all=("creature",), numeric_characteristic=numeric_characteristic),
+                TargetCharacteristicForm(types_all=("enchantment",)),
+            ),
+        )
     phrase, damage_history = _strip_damage_history_predicate(phrase)
     phrase, suffix_combat_state = _strip_relative_combat_state(phrase)
     phrase, mana_value_fields = _strip_mana_value_predicate(phrase)
@@ -1238,7 +1257,11 @@ def direct_permanent_target_spec(
     }
     if suffix_combat_state is not None:
         kwargs["combat_state"] = suffix_combat_state
+    color, _, body = phrase.partition(" ")
+    if color.startswith("non") and color[3:] in _DIRECT_COLOR_WORDS and body == "attacking creature":
+        phrase = f"attacking {color} creature"
     for prefix, combat_state in (
+        ("blocked ", "blocked_attacking"),
         ("attacking or blocking ", "attacking_or_blocking"),
         ("attacking ", "attacking"),
         ("blocking ", "blocking"),

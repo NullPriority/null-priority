@@ -249,13 +249,40 @@ class ControllerCreatureStatUntapNativeTests(InheritedNativeFixture, unittest.Te
             for number, (name, type_line, text) in enumerate(names, 34250)
         ]}), encoding="utf-8")
         database = directory / "controlled-stat-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/rally-creature-stat-untap.json", fixture], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
         commander = "Generic Bound Commander"
         cls.deck = DeckDefinition("Original locked stat set", [
             DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [commander])
+
+    def test_controller_stat_spells_include_untapped_creatures_and_exclude_later_entrants(self):
+        # CR 611.2c. Resolution fixes one set for both instructions.
+        for index, (name, cost, toughness) in enumerate((
+            ("Rallying Roar", 2, 3), ("Rally to Battle", 3, 5),
+        )):
+            with self.subTest(name=name):
+                game = self.session(342504 + index)
+                spell = self.add(game.engine, name, zone="hand")
+                early = self.add(game.engine, self.BODY, ref="early")
+                ready = self.add(game.engine, self.BODY, ref="ready")
+                foreign = self.add(game.engine, self.BODY, ref="foreign", seat="B")
+                late = self.add(game.engine, self.BODY, ref="late", zone="hand")
+                foreign.tapped = early.tapped = True
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": cost, "W": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                self.assertIsNone(self.resolve(game))
+                self.cast(game, "A", late)
+                self.assertIsNone(self.resolve(game))
+                for card in (early, ready, foreign, late):
+                    self.assertEqual(card is foreign, game.state.cards[card.object_id].tapped)
+                    stats = tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
+                    self.assertEqual((3, toughness) if card is early or card is ready else (2, 2), stats)
+                self.replay(game, load=True)
 
     def test_controller_cast_updates_and_untaps_only_the_same_creature_incarnations(self):
         game = self.session(342501)
