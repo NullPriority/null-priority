@@ -728,8 +728,10 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
     if _allow_payment and _allow_optional and body == binding.body:
         from .occurrence_object_results import entry_aura_attachment_result, entry_equipment_attachment_result, entry_permanent_result
         from .qualified_entry_effects import qualified_entry_result
+        from .fixed_resolution_characteristics import entry_group_characteristics
 
         entry = (
+            entry_group_characteristics(binding, body) or
             qualified_entry_result(binding, body, card_name=card_name) or entry_permanent_result(binding, body)
             or entry_aura_attachment_result(binding, body)
             or entry_equipment_attachment_result(binding, body, card_name=card_name, effect_template=effect_template)

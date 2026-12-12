@@ -222,9 +222,12 @@ def _unconditional_entry_mill_or_discard(body):
 
 
 def _source_entry_opening_results(body):
+    from .fixed_resolution_characteristics import other_creature_stats
     from ..rules.relative_exile_protection import relative_exile_protection_entry_template
     from .main_phase_combats import own_main_combat_after_entry_untap_template
 
+    if stats := other_creature_stats(body, entry=True):
+        return (*stats, None)
     if combat := own_main_combat_after_entry_untap_template(body):
         return (*combat, None)
     if protection := relative_exile_protection_entry_template(body):

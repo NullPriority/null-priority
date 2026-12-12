@@ -140,6 +140,20 @@ class MixedStackCounterTargetTests(unittest.TestCase):
                 effects=template.effects, target_schema=forged, mechanic_ids=template.mechanics,
             ))
 
+    def test_spell_unions_keep_qualifiers_on_one_axis(self):
+        for label, field, values in (
+            ("creature or sorcery", "types_any", ["creature", "sorcery"]),
+            ("white or black", "colors_any", ["W", "B"]),
+            ("Spirit or Arcane", "subtypes_any", ["spirit", "arcane"]),
+        ):
+            template = targeted_counter_effect_template(f"Counter target {label} spell.")
+            self.assertEqual({"zones": ["stack"], "categories": ["spell"], "count": 1,
+                              "source_exclusion": True, field: values}, template.target_schema)
+            forged = {**template.target_schema, field: values + ["unknown"]}
+            self.assertFalse(targeted_counter_node_capabilities(
+                effects=template.effects, target_schema=forged, mechanic_ids=template.mechanics))
+        self.assertIsNone(targeted_counter_effect_template("Counter target white and black spell."))
+
     def test_accepting_every_mixed_stack_predicate_is_detected(self):
         method='test_mixed_counter_predicates_keep_each_restriction_on_its_own_branch'
         with patch.object(predicates,'target_predicate_matches',return_value=True):
@@ -169,7 +183,8 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'mixed-stack-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/mixed-stack-counter-cards.json'],path)
+            ROOT/'tests/fixtures/mixed-stack-counter-cards.json',
+            ROOT/'tests/fixtures/spell-union-counters.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mixed stack counter targets',[
             DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
@@ -389,6 +404,41 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.settle(s))
         self.assertEqual(39, s.state.players['C'].life)
         self.private_replay(s, private)
+
+    def test_actual_spell_unions_accept_either_branch_and_reject_unrelated_spells(self):
+        # CR 601.2c and 608.2b. Compare the spell on the stack, never its controller.
+        for i, (name, cost, first, second) in enumerate((
+            ("Mystic Denial", {"C": 1, "U": 2}, ("Grizzly Bears", {"C": 1, "G": 1}),
+             ("Divination", {"C": 2, "U": 1})),
+            ("Precise Redaction", {"C": 1, "U": 1}, ("Isamaru, Hound of Konda", {"W": 1}),
+             ("Generic Bound Draw Loss", {"B": 1})),
+            ("Hisoka's Defiance", {"C": 1, "U": 1}, ("Lantern Kami", {"W": 1}),
+             ("Reach Through Mists", {"U": 1})),
+        )):
+            for j, (target_name, payment) in enumerate((first, second, ("Shock", {"R": 1}))):
+                with self.subTest(counter=name, target=target_name):
+                    s, counter, private = self.fixture(115102100 + 3*i + j, name)
+                    s.state.players["B"].mana_pool.update({"W": 1, "B": 1})
+                    target = self.add(s.engine, target_name, seat="B", zone="hand")
+                    self.assertTrue(self.binding(s, target)["strict_capability_ready"])
+                    self.prepare(s, mana=dict(cost))
+                    self.checkpoint(s)
+                    targets = ["A"] if target_name in {"Generic Bound Draw Loss", "Shock"} else []
+                    self.cast(s, target, targets, seat="B", payment=payment)
+                    original = s.state.stack[-1].ref
+                    if target_name == "Shock":
+                        self.priority(s, "A")
+                        self.reject(s, {"action_id": "cast:" + counter.ref, "targets": [original],
+                                        "pay": "manual", "payment": cost})
+                    else:
+                        self.counter(s, counter, original, payment=cost)
+                    s = self.resume(s)
+                    self.assertIsNone(self.settle(s))
+                    self.assertEqual("graveyard", s.state.cards[target.object_id].zone)
+                    self.assertEqual("hand" if target_name == "Shock" else "graveyard",
+                                     s.state.cards[counter.object_id].zone)
+                    self.assertEqual(38 if target_name == "Shock" else 40, s.state.players["A"].life)
+                    self.private_replay(s, private)
 
     def test_actual_guttural_requires_blue_instant_and_pays_either_hybrid_color(self):
         for i,(target_name,allowed,color) in enumerate((('Opt',True,'R'),('Opt',True,'G'),

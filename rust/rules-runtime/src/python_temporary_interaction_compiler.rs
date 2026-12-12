@@ -710,6 +710,63 @@ pub(crate) struct TemporaryInteractionCompiler;
 #[pymethods]
 impl TemporaryInteractionCompiler {
     #[staticmethod]
+    fn optional_entry_group(py: Python<'_>, text: &str) -> PyResult<Option<String>> {
+        let Some(matched) = full(
+            py,
+            r"You may have (([A-Za-z]+) creatures you control (?:gain [A-Za-z]+(?: [A-Za-z]+)?|get [+-][0-9]+/[+-][0-9]+) until end of turn\.)",
+            text,
+        )?
+        else {
+            return Ok(None);
+        };
+        let subtype = call(
+            py,
+            "quorune.creature_subtypes",
+            "canonical_creature_subtype",
+            (matched.get_item(2)?,),
+            None,
+        )?;
+        if subtype.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(matched.get_item(1)?.extract()?))
+    }
+
+    #[staticmethod]
+    fn other_creature_stats<'py>(py: Python<'py>, text: &str, entry: bool) -> Optional<'py> {
+        let pattern = if entry {
+            r"other (?:([A-Za-z]+) )?creatures get ([+-][0-9]+)/([+-][0-9]+) until end of turn\.?"
+        } else {
+            r"All other creatures get ([+-][0-9]+)/([+-][0-9]+) until end of turn\.?"
+        };
+        let Some(matched) = full(py, pattern, text.trim())? else {
+            return Ok(None);
+        };
+        let mut subtype = py.None().into_bound(py);
+        if entry && !matched.get_item(1)?.is_none() {
+            subtype = call(
+                py,
+                "quorune.creature_subtypes",
+                "canonical_creature_subtype",
+                (matched.get_item(1)?,),
+                None,
+            )?;
+            if subtype.is_none() {
+                return Ok(None);
+            }
+        }
+        let index = 1 + usize::from(entry);
+        let power = call(py, "builtins", "int", (matched.get_item(index)?,), None)?;
+        let toughness = call(py, "builtins", "int", (matched.get_item(index + 1)?,), None)?;
+        if !power.is_truthy()? && !toughness.is_truthy()? {
+            return Ok(None);
+        }
+        Ok(Some(
+            (subtype, power, toughness).into_pyobject(py)?.into_any(),
+        ))
+    }
+
+    #[staticmethod]
     fn countered_creature_double_strike_text(text: &str) -> bool {
         text.split_whitespace()
             .collect::<Vec<_>>()

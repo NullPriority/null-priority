@@ -374,6 +374,39 @@ def _controlled_creature_cast_x_base_template(text, *, source_is_permanent, cast
             ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC))
 
 
+def other_creature_stats(text, *, entry):
+    from ..native_rules import native
+
+    parts = native.TemporaryInteractionCompiler.other_creature_stats(text, entry)
+    if parts is None:
+        return None
+    subtype, power, toughness = parts
+    query = ObjectQuerySpec(
+        zones=("battlefield",), types_all=("creature",), exclude_ref="$source.zone_object",
+        subtypes_all=(subtype,) if subtype else (),
+    )
+    effect = {"op": "modify_all_matching_permanents_until_end_of_turn",
+              "predicate": query.to_dict(), "power": power, "toughness": toughness}
+    return ("source-excluded-public-fixed-stats-eot-v1", (effect,), None, ("cr-611-continuous-effects",))
+
+
+def entry_group_characteristics(binding, body):
+    from ..native_rules import native
+    from .continuous_templates import controlled_characteristic_until_end_of_turn_effect
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+
+    if binding.active_zone != "battlefield" or binding.event.value not in {
+        "creature.enter", "permanent.enter", "permanent.enter.self",
+    }:
+        return None
+    child = native.TemporaryInteractionCompiler.optional_entry_group(body)
+    if not child or not (compiled := controlled_characteristic_until_end_of_turn_effect(child)):
+        return None
+    template, effects, mechanics = compiled
+    optional = FixedOptionalEffectTemplate(template, effects, None, (FIXED_OPTIONAL_EFFECT_MECHANIC, *mechanics))
+    return optional.compiled(), False
+
+
 def fixed_resolution_characteristics_effect_template(
     text: str, *, source_name: str, source_is_permanent: bool | None,
     source_card_types: tuple[str, ...],
@@ -448,22 +481,8 @@ def fixed_resolution_characteristics_effect_template(
                       or loyalty_land_animation_template(text)
                       or _untap_then_animate_land_template(text) or _optional_artifact_animation_template(text)):
         return fixed_form
-    other = re.fullmatch(
-        r"All other creatures get (?P<p>[+-][0-9]+)/(?P<t>[+-][0-9]+) until end of turn\.?",
-        text.strip(), re.I,
-    )
-    if other is not None:
-        if source_is_permanent is not True:
-            return None
-        power, toughness = int(other["p"]), int(other["t"])
-        if not (power or toughness):
-            return None
-        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
-                                exclude_ref="$source.zone_object")
-        effect = {"op": "modify_all_matching_permanents_until_end_of_turn",
-                  "predicate": query.to_dict(), "power": power, "toughness": toughness}
-        return ("source-excluded-public-fixed-stats-eot-v1", (effect,), None,
-                ("cr-611-continuous-effects",))
+    if source_is_permanent is True and (other := other_creature_stats(text, entry=False)):
+        return other
     from ..native_rules import native
 
     if native.TemporaryInteractionCompiler.avatar_four_keyword_result_text(text):

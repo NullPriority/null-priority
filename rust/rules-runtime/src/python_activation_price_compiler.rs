@@ -386,6 +386,34 @@ pub(crate) struct ActivationPriceCompiler;
 
 #[pymethods]
 impl ActivationPriceCompiler {
+    /// CR 119.4 and 702.29a. A fixed life price never offers a mana alternative.
+    #[staticmethod]
+    fn fixed_life_cycling_price(line: &str) -> Option<u8> {
+        match line {
+            "Cycling—Pay 2 life."
+            | "Cycling—Pay 2 life. (Pay 2 life, Discard this card: Draw a card.)" => Some(2),
+            _ => None,
+        }
+    }
+
+    /// CR 107.4e and 702.29a. One colored hybrid symbol, with optional
+    /// matching reminder. The ordinary activation owner expands its two arms.
+    #[staticmethod]
+    fn hybrid_cycling_price(line: &str) -> Option<String> {
+        let body = line.strip_prefix("Cycling ")?;
+        let price = body.split_once(' ').map_or(body, |(price, _)| price);
+        let [b'{', first, b'/', second, b'}'] = price.as_bytes() else {
+            return None;
+        };
+        if first == second || !b"WUBRG".contains(first) || !b"WUBRG".contains(second) {
+            return None;
+        }
+        if body != price && body != format!("{price} ({price}, Discard this card: Draw a card.)") {
+            return None;
+        }
+        Some(price.to_owned())
+    }
+
     #[staticmethod]
     fn selected_any_counter_payer(clause: &str) -> Option<&'static str> {
         let normalized = clause

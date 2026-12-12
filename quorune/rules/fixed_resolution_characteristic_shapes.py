@@ -212,6 +212,10 @@ def fixed_resolution_characteristic_set_node_capabilities(
     return _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_schema)
 
 
+def _source_excluded_subtype_group(query):
+    return query.exclude_ref == "$source.zone_object" and query.controller is None and bool(query.subtypes_all)
+
+
 def _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_schema):
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (
@@ -254,6 +258,16 @@ def _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_sche
         if target_schema is not None or has_keywords or next_turn or not (effect["power"] or effect["toughness"]):
             return ()
         return (CONTROLLED_FLYING_STATS_CAPABILITY, FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY)
+    if _source_excluded_subtype_group(query):
+        from ..creature_subtypes import canonical_creature_subtype
+
+        if (target_schema is not None or has_keywords or next_turn or each_color_protection
+                or not (effect["power"] or effect["toughness"]) or len(query.subtypes_all) != 1
+                or canonical_creature_subtype(query.subtypes_all[0]) != query.subtypes_all[0]
+                or query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                            subtypes_all=query.subtypes_all, exclude_ref="$source.zone_object")):
+            return ()
+        return tuple(sorted({FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY, *object_query_capabilities(query)}))
     if not fixed_resolution_characteristic_query_is_closed(query, target_schema=target_schema):
         return ()
     if has_keywords:
@@ -576,6 +590,12 @@ def _fixed_characteristic_effect_dependencies(program):
             projected[stat], amount_owners = _runtime_stat_amount(effect.get(stat))
             required.update(amount_owners)
         query=ObjectQuerySpec.from_dict(projected['predicate'])
+        if _source_excluded_subtype_group(query) and (
+            (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or len(program.effects) != 1 or program.target_schema is not None or program.handlers
+            or any(type(effect.get(stat)) is not int for stat in ("power", "toughness"))
+        ):
+            raise ValueError("Other subtype groups require a single fixed, untargeted source entry effect")
         if query == CONTROLLED_FLYING_CREATURES_QUERY and any(
             type(effect.get(stat)) is not int for stat in ("power", "toughness")
         ):
