@@ -20,6 +20,7 @@ LAND_MANA_POTENTIAL_RULES = (
 class LandManaPotential(str, Enum):
     OPPONENT_COLORS = "opponent_colors"
     CONTROLLED_TYPES = "controlled_types"
+    CONTROLLED_TYPES_PAY_LIFE = "controlled_types_pay_life"
     CONTROLLED_COLORS = "controlled_colors"
     CONTROLLED_BASIC_COLORS = "controlled_basic_colors"
     CONTROLLED_TYPES_WITH_PLUS_ONE_COUNTER = "controlled_types_with_plus_one_counter"
@@ -58,6 +59,8 @@ _EFFECT_TEXT = {
         "Add one mana of any color that a basic land you control could produce.",
     LandManaPotential.CONTROLLED_COLORS:
         "Add one mana of any color that a land you control could produce.",
+    LandManaPotential.CONTROLLED_TYPES_PAY_LIFE:
+        "Add one mana of any type that a land you control could produce.",
     LandManaPotential.CONTROLLED_TYPES:
         "Add one mana of any type that a land you control could produce.",
     LandManaPotential.CONTROLLED_TYPES_WITH_PLUS_ONE_COUNTER:
@@ -88,9 +91,11 @@ class LandPotentialActivatedManaSpec:
         from .abilities import ActivatedAbility
 
         effect = _EFFECT_TEXT[self.output]
+        pay_life = self.output is LandManaPotential.CONTROLLED_TYPES_PAY_LIFE
+        cost = "{T}, Pay 1 life" if pay_life else "{T}"
         return ActivatedAbility(
             ability_id=f"ab{self.line_index + 1}", line_index=self.line_index,
-            oracle_line="{T}: " + effect, cost_text="{T}", effect_text=effect,
+            oracle_line=cost + ": " + effect, cost_text=cost, effect_text=effect, life_payment=int(pay_life),
             zones=("battlefield",), mana={}, tap_source=True, mana_ability=True,
             dynamic_mana_output=dynamic_output,
         )
@@ -112,13 +117,13 @@ def land_mana_potential_output(ability) -> LandManaPotential | None:
 
 def validate_land_potential_ability(ability, output: LandManaPotential) -> None:
     if not LandPotentialActivatedManaSpec(ability.line_index, output).matches_tap_ability(ability):
-        raise ValueError("Land mana potential requires its exact battlefield tap only ability")
+        raise ValueError("Land mana potential requires its exact battlefield price and output")
 
 
 def compile_land_potential_mana(ability) -> LandPotentialActivatedManaSpec | None:
     from .native_rules import native
 
-    scope = native.land_mana_potential_scope(ability.effect_text)
+    scope = native.land_mana_potential_scope(ability.effect_text, ability.cost_text)
     if scope is None:
         return None
     spec = LandPotentialActivatedManaSpec(ability.line_index, LandManaPotential(scope))

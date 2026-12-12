@@ -62,12 +62,18 @@ fn land_mana_replacement_outputs(
 }
 
 #[pyfunction]
-fn land_mana_potential_scope(text: &str) -> Option<&'static str> {
+#[pyo3(signature = (text, cost="{T}"))]
+fn land_mana_potential_scope(text: &str, cost: &str) -> Option<&'static str> {
     let normalized = text
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_ascii_lowercase();
+    if cost != "{T}" {
+        return (cost == "{T}, Pay 1 life"
+            && normalized == "add one mana of any type that a land you control could produce.")
+            .then_some("controlled_types_pay_life");
+    }
     match normalized.as_str() {
         "add one mana of any color that a land an opponent controls could produce." => {
             Some("opponent_colors")
@@ -162,7 +168,9 @@ fn land_mana_potential_by_controller(
                     .filter(|color| color.as_str() != "C")
                     .cloned()
                     .collect(),
-                "controlled_types" | "controlled_types_with_plus_one_counter" => current.0.clone(),
+                "controlled_types"
+                | "controlled_types_pay_life"
+                | "controlled_types_with_plus_one_counter" => current.0.clone(),
                 _ => return Err(PyValueError::new_err("Unknown land mana potential scope")),
             };
             let produced =
