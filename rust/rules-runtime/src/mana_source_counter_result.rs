@@ -22,6 +22,12 @@ const COUNTER_RESULTS: &[CounterResult] = &[
         output: "Add one mana of any color.",
     },
     CounterResult {
+        name: "pressure",
+        event_prefix: "counter.place.mana.pressure",
+        operation: "place_mana_pressure_counter",
+        output: "Add one mana of any color.",
+    },
+    CounterResult {
         name: "stash",
         event_prefix: "counter.place.mana.stash",
         operation: "place_mana_stash_counter",
@@ -120,8 +126,28 @@ fn native_controlled_power_mana(text: &str) -> Option<(u8, Option<String>)> {
     Some((threshold, Some(mana[1..2].to_ascii_uppercase())))
 }
 
+/// Preserve the numeric bound when the controller qualifier follows the power clause.
+#[pyfunction]
+fn native_mana_power_count(text: &str) -> Option<String> {
+    let normalized = text.to_ascii_lowercase();
+    let threshold = normalized
+        .strip_prefix("creature with power ")?
+        .strip_suffix(" or greater you control")?;
+    if threshold.is_empty()
+        || threshold.len() > 2
+        || threshold.starts_with('0')
+        || !threshold.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(format!(
+        "creature you control with power {threshold} or greater"
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_controlled_power_mana, module)?)?;
+    module.add_function(wrap_pyfunction!(native_mana_power_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_counter_result_parts, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_counter_output, module)?)?;
     module.add_function(wrap_pyfunction!(
