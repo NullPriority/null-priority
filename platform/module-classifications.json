@@ -27488,6 +27488,20 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/rules/attached_player_draw.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/rules/attached_role_batch.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
@@ -37301,6 +37315,20 @@
     },
     {
       "file": "quorune/rules/noncombat_damage_impulse.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "authoritative"
+    },
+    {
+      "file": "quorune/rules/noncreature_cast_damage.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
@@ -57177,5 +57205,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "0878d8965603693fa4e0cf294bd234d82673c844782fe57842f799ba4946f26c"
+  "fingerprint": "37ee13796688c833c806af1eb753fd8e4fbebe27e17a3e4df6955279bb9cbbce"
 }

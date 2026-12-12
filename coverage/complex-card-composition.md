@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "1e11d95638f0213ad2ff4e42952166c7377d915025b51165980880b5757f26eb"
+verified: "7da5c8187dae878af68487f98d7a85c5baa96debd130b604147858da83b93881"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -21,6 +21,7 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Sorin of House Markov // Sorin, Ravenous Neonate | 217 | 34 | 4 | 7 | 7 | 19 | `blocked` |
 | Jugan Defends the Temple // Remnant of the Rising Star | 214 | 43 | 6 | 7 | 0 | 9 | `exact` |
 | Emet-Selch, Unsundered // Hades, Sorcerer of Eld | 213 | 32 | 6 | 6 | 6 | 13 | `blocked` |
+| Mila, Crafty Companion // Lukka, Wayward Bonder | 213 | 41 | 5 | 6 | 10 | 3 | `blocked` |
 | Sheoldred // The True Scriptures | 213 | 49 | 5 | 6 | 0 | 4 | `exact` |
 | Urabrask // The Great Work | 213 | 37 | 6 | 6 | 8 | 4 | `blocked` |
 | Sorcerer Class | 208 | 41 | 4 | 9 | 0 | 10 | `exact` |
@@ -48,7 +49,6 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Extus, Oriq Overlord // Awaken the Blood Avatar | 190 | 43 | 5 | 4 | 0 | 10 | `exact` |
 | Jace, Vryn's Prodigy // Jace, Telepath Unbound | 187 | 36 | 4 | 5 | 0 | 15 | `exact` |
 | Kaito, Dancing Shadow | 187 | 36 | 6 | 5 | 4 | 2 | `blocked` |
-| Mila, Crafty Companion // Lukka, Wayward Bonder | 187 | 34 | 4 | 6 | 10 | 3 | `blocked` |
 | Rowan, Scholar of Sparks // Will, Scholar of Frost | 187 | 33 | 4 | 8 | 10 | 4 | `blocked` |
 | Will Kenrith | 187 | 24 | 4 | 6 | 5 | 23 | `blocked` |
 | Dorothea, Vengeful Victim // Dorothea's Retribution | 186 | 37 | 5 | 7 | 0 | 2 | `exact` |
