@@ -878,6 +878,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
     """Recognize an exact program of two independently closed printed clauses."""
     from ..compiler.fixed_effect_clause_sequences import (
         DAMAGE_ATTACK_REQUIREMENT_TEMPLATE, FIXED_PROLIFERATE_SEQUENCE_TEMPLATE, SOURCE_CHARACTERISTIC_TAP_TEMPLATE,
+        TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
     )
 
     from .temporary_ability_grant import LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE
@@ -892,7 +893,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
             required = validate(program)
         except (TypeError, ValueError):
             return False
-    elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE,
+    elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
                        LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE}:
         required = fixed_effect_clause_sequence_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
@@ -904,18 +905,23 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
 
 def source_characteristic_tap_runtime_dependencies(program):
     """Version only the new source/tap producer; retain historical source v1 binding."""
-    from ..compiler.fixed_effect_clause_sequences import SOURCE_CHARACTERISTIC_TAP_TEMPLATE
-    if program.provenance.get('template_id')!=SOURCE_CHARACTERISTIC_TAP_TEMPLATE:return ()
+    from ..compiler.fixed_effect_clause_sequences import SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE
+    template = program.provenance.get("template_id")
+    if template not in (SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE):
+        return ()
+    reverse = template == TAP_SOURCE_CHARACTERISTIC_TEMPLATE
+    effects = program.effects[::-1] if reverse else program.effects
     if (program.target_schema is not None or len(program.effects)!=2
-            or program.effects[0].get('op')!='apply_source_characteristics_until_end_of_turn'
-            or program.effects[1].get('op') not in {'tap','untap'}
+            or effects[0].get('op')!='apply_source_characteristics_until_end_of_turn'
+            or effects[1].get('op') not in {'tap','untap'}
+            or reverse and (effects[1]["op"] != "tap" or tuple(effects[0].get("keywords", ())) != ("Indestructible",))
             or any(effect.get('card')!='$source.zone_object' for effect in program.effects)):
         raise ValueError('Source characteristic/tap production lost its source and ordered result scope')
     required = fixed_effect_clause_sequence_node_capabilities(effects=program.effects,
         target_schema=None,mechanic_ids=program.coverage)
     if not required:raise ValueError('Source characteristic/tap production lacks complete leaf closure')
     from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
-    return tuple(sorted({*required,*(cap for keyword in program.effects[0].get('keywords',())
+    return tuple(sorted({*required,*(cap for keyword in effects[0].get('keywords',())
         for cap in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword])}))
 
 

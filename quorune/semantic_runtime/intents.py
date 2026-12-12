@@ -528,6 +528,7 @@ class AddManaIntent:
     actor: str
     reason: str
     source_ref: str | None = None
+    spend_restriction: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

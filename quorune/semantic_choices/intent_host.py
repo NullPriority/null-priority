@@ -302,6 +302,7 @@ class SemanticChoiceIntentHostMixin:
                     "color": intent.color,
                     "amount": intent.amount,
                     "source": intent.source_ref,
+                    **({"spend_restriction": intent.spend_restriction} if intent.spend_restriction is not None else {}),
                 },
                 actor=intent.actor,
                 operation="mana",

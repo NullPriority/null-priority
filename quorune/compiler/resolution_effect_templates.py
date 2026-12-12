@@ -118,7 +118,7 @@ from .temporary_declaration_templates import (
     temporary_declaration_restriction_effect_template,
 )
 from .temporary_target_interactions import temporary_target_interaction_effect_template
-from .source_keyword_choices import source_keyword_choice_template
+from .source_keyword_choices import source_keyword_choice_template, target_keyword_choice_template
 from .source_protection_choices import source_protection_choice_template
 from .source_fixed_protection import each_color_protection_template, source_fixed_protection_template
 from .fixed_target_color import fixed_target_color_template
@@ -685,6 +685,8 @@ def _temporary_characteristic_resolution_template(
         source_card_types=tuple(source_card_types), source_name=card_name)
     if fixed_protection is not None:
         return fixed_protection
+    if "gains your choice of" in text.casefold() and (target_choice := target_keyword_choice_template(text)):
+        return target_choice
     source_choice = source_keyword_choice_template(text, source_is_permanent=source_is_permanent,
         source_card_types=tuple(source_card_types), source_name=card_name)
     if source_choice is not None:

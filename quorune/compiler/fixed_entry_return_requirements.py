@@ -218,6 +218,9 @@ def _controlled_quality_query(
         fields["types_all"] = ("artifact",)
     elif normalized in {"enchantment", "enchantments"}:
         fields["types_all"] = ("enchantment",)
+    elif normalized in _UNTAPPED_BASIC_LAND_SUBTYPES:
+        fields["types_all"] = ("land",)
+        fields["subtypes_all"] = (_UNTAPPED_BASIC_LAND_SUBTYPES[normalized],)
     elif normalized.startswith("untapped "):
         subtype = _UNTAPPED_BASIC_LAND_SUBTYPES.get(
             normalized.removeprefix("untapped ")

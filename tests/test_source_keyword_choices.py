@@ -77,6 +77,85 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
 
+    def test_source_color_choices_match_the_five_options_and_replace_existing_colors(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.source_keyword_choice_shapes import source_keyword_choice_runtime_dependencies
+
+        for i, (name, color) in enumerate(zip(
+            ("Spiritmonger", "Rainbow Crow", "Caldera Kavu", "Kavu Chameleon", "Wild Mongrel"), "WRGUB",
+        )):
+            with self.subTest(name=name):
+                game = self.session(737190+i)
+                source = self.add(game.engine, name)
+                card = self.add(game.engine, "Generic Bound Growth", zone="hand")
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if p.provenance.get("template_id") == "temporary-source-color-choice-v1")
+                effect, = deepcopy(thaw_value(program.effects))
+                effect["then_by_choice"]["R"][0]["set_colors"] = ["W"]
+                self.assertEqual(["R"], program.effects[0]["then_by_choice"]["R"][0]["set_colors"])
+                with self.assertRaises(ValueError):
+                    source_keyword_choice_runtime_dependencies(replace(program, effects=(effect,)))
+                self.prepare(game, mana={"C": 1} if i == 1 else {} if i == 4 else {"G": 1})
+                self.checkpoint(game)
+                power = game.engine._numeric_stat(source.object_id, "power")
+                ability, = (a for a in game.engine._activated_abilities(source) if a.builtin_semantic_key == program.key)
+                command = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "pay": "auto"}
+                if i == 4:
+                    command["cost_cards"] = [card.ref]
+                paid = game.act("pilot:A", command)
+                self.assertTrue(paid.ok, paid.summary)
+                if i == 4:
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                decision = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                before = authoritative_state_hash(game.state)
+                for seat, option in (("B", color), ("A", "C")):
+                    self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "choice": option}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                self.choose(game, color)
+                current = game.state.cards[source.object_id]
+                self.assertEqual([color], game.engine._effective_card_data(current)["colors"])
+                self.assertEqual(power + int(i == 4), game.engine._numeric_stat(source.object_id, "power"))
+                self.replay(game, load=True)
+
+    def test_selected_target_receives_only_the_resolving_keyword_choice(self):
+        for index, (name, keyword) in enumerate((("Steel Seraph", "Flying"),
+                ("Manifold Mouse", "Double Strike"), ("Golem Artisan", "Trample"))):
+            with self.subTest(name=name):
+                game = self.session(737205+index)
+                source = self.add(game.engine, name)
+                body = self.add(game.engine, "Generic Bound Body")
+                enemy = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign-body")
+                subject = body if not index else source
+                self.assertNotIn(keyword.casefold(), game.engine._combat_keywords(subject))
+                self.assertNotIn(keyword.casefold(), game.engine._combat_keywords(enemy))
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                self.prepare(game, mana={"C": 2})
+                self.checkpoint(game)
+                if index == 2:
+                    ability, = (a for a in game.engine._activated_abilities(source)
+                                if "gains your choice" in a.effect_text)
+                    command = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "pay": "auto"}
+                else:
+                    self.advance(game, lambda current: current.state.pending_decision is not None
+                                 and current.state.pending_decision.kind == "semantic.target")
+                    command = {"action_id": "choose"}
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:A", {**command, "targets": [enemy.ref]})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", {**command, "targets": [subject.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                choice = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+                game = self.replay(game, load=True)
+                self.choose(game, keyword)
+                self.assertIn(keyword.casefold(), game.engine._combat_keywords(game.state.cards[subject.object_id]))
+                self.assertNotIn(keyword.casefold(), game.engine._combat_keywords(game.state.cards[enemy.object_id]))
+                self.replay(game, load=True)
+
     def test_pemmins_aura_resolves_each_stat_choice_against_the_current_or_last_attachment(self):
         # 602.2b, 608.2d/h and 611.2a: pay before choice, use the single
         # attached recipient at resolution, and apply only one temporary result.

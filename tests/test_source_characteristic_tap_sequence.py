@@ -160,6 +160,45 @@ class SourceCharacteristicTapNativeTests(InheritedNativeFixture,unittest.TestCas
                 self.assertIn(repeated_cost.object_id,session.state.players['B'].zones['graveyard'])
                 self.assertIn('indestructible',session.engine._combat_keywords(session.state.cards[source.object_id]));self.finish(session,private)
 
+    def test_tap_then_protect_keeps_printed_order_and_costs_outside_resolution(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        for i, name in enumerate(("Drudge Sentinel", "Seasoned Hallowblade")):
+            for tapped in (False, True):
+                with self.subTest(name=name, tapped=tapped):
+                    game = self.session(995150 + 2*i + tapped)
+                    source = self.add(game.engine, name)
+                    source.tapped = tapped
+                    self.assert_closed(game, source)
+                    discard = self.add(game.engine, "Grizzly Bears", zone="hand")
+                    self.prepare(game, mana={"C": 3} if not i else {})
+                    self.checkpoint(game)
+                    program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                                if p.event == "activate")
+                    self.assertEqual(["tap", "apply_source_characteristics_until_end_of_turn"],
+                                     [e["op"] for e in program.effects])
+                    reversed_order = replace(program, effects=tuple(reversed(program.effects)))
+                    self.assertFalse(bind_semantic_program_runtime(
+                        reversed_order, capability_registry=self.registry, profile="commander_review",
+                    )["strict"])
+                    if i:
+                        self.activate(game, source, discard)
+                    else:
+                        action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                                      if row["id"].startswith("activate:" + source.ref + ":"))
+                        paid = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+                        self.assertTrue(paid.ok, paid.summary)
+                        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                    current = game.state.cards[source.object_id]
+                    self.assertEqual(tapped, current.tapped)
+                    self.assertNotIn("indestructible", game.engine._combat_keywords(current))
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    current = game.state.cards[source.object_id]
+                    self.assertTrue(current.tapped)
+                    self.assertIn("indestructible", game.engine._combat_keywords(current))
+                    self.replay(game, load=True)
+
     def test_normal_binding_cannot_omit_source_characteristic_or_tap_authority(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         session = self.session(995130);source = self.add(session.engine,'Iron-Shield Elf');self.assert_closed(session,source)

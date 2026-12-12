@@ -69,6 +69,71 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
         require_real_block("C", blocker_c)
         self.replay(game, load=True)
 
+    def test_exert_in_a_tap_price_is_paid_before_the_independent_effect(self):
+        from quorune.exert_model import EXERT_PLAYER_ANNOTATION
+        from quorune.record import authoritative_state_hash
+
+        for index, (name, price, output) in enumerate((
+            ("Pride Sovereign", {"W": 1}, "two cats"),
+            ("Basri, Tomorrow's Champion", {"W": 1}, "one cat"),
+            ("Steward of Solidarity", {}, "warrior"),
+            ("Fervent Paincaster", {}, "damage"),
+            ("Hope Tender", {"C": 1}, "lands"),
+            ("Angel of Condemnation", {"C": 2, "W": 1}, "exile"),
+        )):
+            with self.subTest(name=name):
+                game = self.session(4462110+index)
+                source = self.add(game.engine, name)
+                source.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                victim = self.add(game.engine, "Grizzly Bears", seat="B")
+                lands = [self.add(game.engine, "Generic Bound Plains", ref=f"tapped-land-{n}") for n in range(2)]
+                for land in lands:
+                    land.tapped = True
+                self.prepare(game, mana=price)
+                self.checkpoint(game)
+                ability, = (a for a in game.engine._activated_abilities(source) if a.exert_source)
+                with self.assertRaises(ValueError):
+                    replace(ability, tap_source=False)
+                with self.assertRaises(ValueError):
+                    replace(ability, sacrifice_source=True)
+                action_id = "activate:" + source.ref + ":" + ability.ability_id
+                offer = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                             if row["id"] == action_id)
+                self.assertIs(offer["cost_summary"]["exert_source"], True)
+                command = {"action_id": action_id, "pay": "auto"}
+                if output in ("damage", "exile"):
+                    command["targets"] = [victim.ref]
+                if output == "lands":
+                    command["targets"] = [land.ref for land in lands]
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:C", command).ok)
+                if command.get("targets"):
+                    self.assertFalse(game.act("pilot:A", {**command, "targets": ["B"]}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                paid = game.act("pilot:A", command)
+                self.assertTrue(paid.ok, paid.summary)
+                current = game.state.cards[source.object_id]
+                self.assertTrue(current.tapped)
+                self.assertEqual(["A"], current.annotations[EXERT_PLAYER_ANNOTATION])
+                self.assertTrue(incarnation_exerted_this_turn(game.state, current.logical_object_id))
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                self.assertEqual(1, sum(e.code == "permanent.exerted" for e in game.state.events))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                if output == "damage":
+                    self.assertEqual(1, game.state.cards[victim.object_id].marked_damage)
+                elif output == "lands":
+                    self.assertTrue(all(not game.state.cards[land.object_id].tapped for land in lands))
+                elif output == "exile":
+                    self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+                else:
+                    tokens = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+                    self.assertEqual(2 if output == "two cats" else 1, len(tokens))
+                    keyword = "vigilance" if output == "warrior" else "lifelink"
+                    self.assertTrue(all(keyword in game.engine._combat_keywords(c) for c in tokens))
+                self.replay(game, load=True)
+
     def test_anzrag_compiles_distinct_source_block_and_paid_turn_requirement(self):
         from unittest.mock import patch
         from quorune.compiler import source_blocked_combat

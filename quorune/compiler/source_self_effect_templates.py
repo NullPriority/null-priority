@@ -255,16 +255,12 @@ def _source_entry_opening_results(body):
     return None
 
 
-def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+def _departure_mana_or_damage_result(body, event_phrase):
     if event_phrase == "dies":
         from .fixed_resolution_mana import retained_event_mana_result
 
         if mana := retained_event_mana_result(body, "creature.dies.self", None):
             return (*mana, None)
-    if event_phrase == "enters":
-        body = re.sub(r"^(?:he|she) (?=deals damage equal to )", "it ", body, flags=re.I)
-    if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):
-        return entry
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),
@@ -281,6 +277,53 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         return "departure-x-reflexive-player-damage-v1", (instruction(),), None, (MECHANIC,), None
     if owner_tokens := _owner_departure_counter_token_result(body, event_phrase):
         return owner_tokens
+    return None
+
+
+def _entry_cast_guard(body):
+    from ..source_entry_cast_information import source_entry_cast_condition, SOURCE_ENTRY_CAST_MECHANIC
+    condition = None
+    paid = re.fullmatch(r"if \{([WUBRGC])\} was spent to cast it, (.+)", body.strip(), re.I)
+    if paid:
+        return paid[2], source_entry_cast_condition(any_caster=True, spent_color=paid[1].upper()), None
+    guard=re.fullmatch(r'if you cast it(?P<origin> from your hand)?, (?P<body>.+)',body.strip(),re.I)
+    if guard is not None:
+        body = guard['body']
+        condition = source_entry_cast_condition(origin='hand' if guard['origin'] else None)
+        if body.casefold() == "create two tokens that are copies of it.":
+            body = "Create two tokens that are copies of this creature."
+        if not guard['origin'] and body.casefold() == 'you gain protection from everything until your next turn.':
+            from ..rules.next_personal_turn_protection import (
+                CAST_ENTRY_PROTECTION_MECHANIC, CAST_ENTRY_PROTECTION_TEMPLATE, cast_entry_protection_effect,
+            )
+
+            return body, condition, (CAST_ENTRY_PROTECTION_TEMPLATE, (cast_entry_protection_effect(),), None,
+                    (SOURCE_ENTRY_CAST_MECHANIC, CAST_ENTRY_PROTECTION_MECHANIC), condition)
+    return body, condition, None
+
+
+def _entry_condition_mechanics(mechanics, condition):
+    from ..source_entry_cast_information import (
+        PAID_COLOR_CONDITION_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC, SOURCE_ENTRY_CAST_HAND_MECHANIC,
+    )
+
+    if condition is None:
+        return mechanics
+    mechanics = tuple(dict.fromkeys((*mechanics, SOURCE_ENTRY_CAST_MECHANIC)))
+    if "spent_color" in condition:
+        mechanics = (*mechanics, PAID_COLOR_CONDITION_MECHANIC)
+    if condition.get("origin") == "hand":
+        mechanics = (*mechanics, SOURCE_ENTRY_CAST_HAND_MECHANIC)
+    return mechanics
+
+
+def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters":
+        body = re.sub(r"^(?:he|she) (?=deals damage equal to )", "it ", body, flags=re.I)
+    if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):
+        return entry
+    if event_phrase != "enters" and (departure := _departure_mana_or_damage_result(body, event_phrase)):
+        return departure
     if event_phrase == "enters":
         from ..rules.name_stickers import MECHANIC, instruction
 
@@ -312,20 +355,11 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
             body, card_name=card_name, effect_template=effect_template)) is not None:
         return death
     from .scalar_effect_amounts import source_scalar_effect_amount_template
-    from ..source_entry_cast_information import (source_entry_cast_condition,SOURCE_ENTRY_CAST_MECHANIC,
-        SOURCE_ENTRY_CAST_HAND_MECHANIC)
-    condition=None
-    guard=re.fullmatch(r'if you cast it(?P<origin> from your hand)?, (?P<body>.+)',body.strip(),re.I) if event_phrase=='enters' else None
-    if guard is not None:
-        body = guard['body']
-        condition = source_entry_cast_condition(origin='hand' if guard['origin'] else None)
-        if not guard['origin'] and body.casefold() == 'you gain protection from everything until your next turn.':
-            from ..rules.next_personal_turn_protection import (
-                CAST_ENTRY_PROTECTION_MECHANIC, CAST_ENTRY_PROTECTION_TEMPLATE, cast_entry_protection_effect,
-            )
-
-            return (CAST_ENTRY_PROTECTION_TEMPLATE, (cast_entry_protection_effect(),), None,
-                    (SOURCE_ENTRY_CAST_MECHANIC, CAST_ENTRY_PROTECTION_MECHANIC), condition)
+    condition = None
+    if event_phrase == "enters":
+        body, condition, result = _entry_cast_guard(body)
+        if result is not None:
+            return result
     if event_phrase == 'enters':
         if condition is None:
             entry_mill_or_discard = _unconditional_entry_mill_or_discard(body)
@@ -409,8 +443,7 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
 
         if source_death_legendary_counter_projection(effects[0]) is not None:
             mechanics = (*mechanics, MECHANIC)
-    if condition is not None:mechanics=tuple(dict.fromkeys((*mechanics,SOURCE_ENTRY_CAST_MECHANIC)))
-    if condition is not None and condition.get('origin')=='hand':mechanics=(*mechanics,SOURCE_ENTRY_CAST_HAND_MECHANIC)
+    mechanics = _entry_condition_mechanics(mechanics, condition)
     return template,effects,schema,mechanics,condition
 
 
@@ -514,6 +547,13 @@ def source_self_contextual_effect_template(
         from ..rules.event_outcome_shapes import _SOURCE_DEPARTURE_LOSS
 
         return ("departing-source-controller-game-loss-v1", (dict(_SOURCE_DEPARTURE_LOSS),), None, ())
+    if event_phrase == "enters" and (paid := re.fullmatch(
+            r"Sacrifice it unless \{([WUBRGC])\} was spent to cast it\.", text.strip(), re.I)):
+        from ..source_entry_cast_information import PAID_COLOR_SACRIFICE_MECHANIC
+        from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC, sacrifice_unless_paid_effect
+
+        return ("source-entry-sacrifice-unless-paid-v1", (sacrifice_unless_paid_effect(paid[1].upper()),),
+                None, (SOURCE_SACRIFICE_MECHANIC, PAID_COLOR_SACRIFICE_MECHANIC, "sacrifice"))
     if event_phrase == "enters" and re.fullmatch(r"Sacrifice it unless it escaped\.", text.strip(), re.I):
         from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC, sacrifice_unless_escaped_effect
 

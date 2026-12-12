@@ -31,6 +31,19 @@ def retained_event_mana(event, condition):
     return None
 
 
+def artifact_upkeep_mana():
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+
+    count = CharacteristicQuantitySpec(
+        scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",)),
+    )
+    return {**effect(), "color": "C", "amount": PublicQueryAmountSpec(count).to_dict(),
+            "spend_restriction": "nonartifact_spell_prohibited"}
+
+
 def attack_effects():
     return tuple({**effect(), "color": color, "amount": 3} for color in ("R", "G"))
 
@@ -47,6 +60,17 @@ def program_dependencies(program):
         raise ValueError("Turn-retained mana requires its complete untargeted battlefield trigger")
     scope = (program.event, thaw_value(program.event_condition), thaw_value(program.effects))
     expected = retained_event_mana(program.event, program.event_condition)
+    if (program.event == "step.begin" and expected == {**effect(), "color": "G"}
+            and program.trigger_limit is None and scope[2] == [artifact_upkeep_mana()]):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from .public_quantity_mana_shapes import public_quantity_mana_node_capabilities
+
+        required = public_quantity_mana_node_capabilities(
+            effects=program.effects, target_schema=None, mechanic_ids=program.coverage,
+        )
+        if not required or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
+            raise ValueError("The retained artifact amount needs its typed public count")
+        return required
     if (expected and scope[2] == [expected] and type(program.effects[0]["amount"]) is int
             and program.trigger_limit is None):
         return (CAPABILITY, "mana.production.fixed_resolution")
@@ -88,7 +112,13 @@ def validate_resolution(host, instruction, *, actor):
         if not matches or not host.semantic_program_is_current_trusted(program):
             raise ValueError("Retained mana lost its original upkeep or death trigger")
         recipient = actor if event_mana["player"] == "$controller" else item.context.get("player")
-        allowed = ((event_mana["color"], event_mana["amount"], recipient, None),)
+        if program.effects[0].get("spend_restriction") == "nonartifact_spell_prohibited":
+            amount = instruction.get("amount")
+            if type(amount) is not int or amount < 0:
+                raise ValueError("The retained artifact count must be a nonnegative integer")
+            allowed = (("C", amount, actor, "nonartifact_spell_prohibited"),)
+        else:
+            allowed = ((event_mana["color"], event_mana["amount"], recipient, None),)
     elif program.event == "creature.attacks":
         source_id = item.source_object_id
         source_present = source_id in host.state.cards

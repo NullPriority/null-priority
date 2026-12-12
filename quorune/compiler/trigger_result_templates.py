@@ -1701,4 +1701,12 @@ def _bound_target_announcement_result(binding, body, card_name, effect_template)
         entry_return = fixed_entry_return_effect_template(body)
         if entry_return[0] is not None:
             return entry_return, True
+    if ((binding.event.value, binding.variant, binding.active_zone) == ("step.begin", "your upkeep", "battlefield")
+            and body == binding.body and body.casefold() in {
+                "sacrifice this creature unless you return a land you control to its owner's hand.",
+                "sacrifice this creature unless you return an untapped island you control to its owner's hand.",
+            }):
+        payment = fixed_entry_return_effect_template("Sacrifice it " + body[len("sacrifice this creature "):])
+        if payment[0] is not None:
+            return payment, False
     return effect_template(body, card_name=card_name), False

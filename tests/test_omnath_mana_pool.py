@@ -100,6 +100,43 @@ class OmnathManaPoolTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(mana_provenance_lots(game.state.players["C"]))
                 self.replay(game, load=True)
 
+    def test_artifact_count_is_observed_on_resolution_and_cannot_fund_a_nonartifact_spell(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(389610660)
+        source = self.add(game.engine, "Karn, Legacy Reforged", seat="B")
+        self.assert_closed(game, source)
+        self.add(game.engine, "Ornithopter", seat="B")
+        self.add(game.engine, "Sol Ring", seat="C")
+        swamp = self.add(game.engine, "Swamp", seat="B")
+        equipment = self.add(game.engine, "Bonesplitter", seat="B", zone="hand")
+        creature = self.add(game.engine, "Walking Corpse", seat="B", zone="hand")
+        self.prepare(game)
+        self.checkpoint(game)
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.until(game, lambda s: self.trigger_count(s, source) == 1)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        pool = game.state.players["B"]
+        self.assertEqual(2, pool.mana_pool["C"])
+        lot, = mana_provenance_lots(pool)
+        self.assertEqual(("end_of_turn", "nonartifact_spell_prohibited"), (lot.retention, lot.restriction))
+        self.until(game, lambda s: s.state.phase == "precombat_main")
+        self.priority(game, "B")
+        self.produce(game, swamp, "B", seat="B")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": f"cast:{creature.ref}", "pay": "auto"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        paid = game.act("pilot:B", {"action_id": f"cast:{equipment.ref}", "pay": "manual", "payment": {"C": 1}})
+        self.assertTrue(paid.ok, paid.summary)
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.players["B"].mana_pool["C"])
+        self.until(game, lambda s: s.state.phase == "combat")
+        self.assertEqual(1, game.state.players["B"].mana_pool["C"])
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertFalse(mana_provenance_lots(game.state.players["B"]))
+        self.replay(game, load=True)
+
     def test_upkeep_mana_follows_the_trigger_recipient_and_only_lasts_the_turn(self):
         for index, (name, controller, amount) in enumerate((
             ("Sakura-Tribe Springcaller", "B", 1), ("Shizuko, Caller of Autumn", "A", 3),

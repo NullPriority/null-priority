@@ -51,7 +51,7 @@ def source_keyword_choice_capabilities(*, effects, target_schema, mechanic_ids):
     mechanics = set(mechanic_ids)
     if ATTACHED_STAT_CHOICE_MECHANIC in mechanics:
         return _attached_stat_choice_dependencies(effects, target_schema, mechanics)
-    if target_schema is not None or MECHANIC not in mechanics or not 1 <= len(effects) <= 2:
+    if MECHANIC not in mechanics or not 1 <= len(effects) <= 2:
         return ()
     choice = effects[-1]
     if not isinstance(choice, Mapping) or set(choice) != {"op", "player", "prompt", "options", "then_by_choice"}:
@@ -72,6 +72,35 @@ def source_keyword_choice_capabilities(*, effects, target_schema, mechanic_ids):
     if len(set(words)) != len(words) or set(words) != set(branches):
         return ()
     dependencies = {CAPABILITY}
+    if target_schema is not None:
+        from ..creature_subtypes import canonical_creature_subtype
+        from .node_capability_shapes import fixed_target_characteristics_node_capabilities
+
+        if not isinstance(target_schema, Mapping) or len(effects) != 1 or len(words) not in (2, 3):
+            return ()
+        base = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
+        controlled = {**base, "controller_relation": "you"}
+        subtypes = target_schema.get("subtypes_any")
+        if (type(target_schema.get("count")) is not int or not (
+            target_schema == {**base, "types_all": ["artifact", "creature"]}
+            or target_schema == {**controlled, "types_any": ["creature"]}
+            or isinstance(subtypes, list) and len(subtypes) == 1 and type(subtypes[0]) is str
+            and canonical_creature_subtype(subtypes[0]) is not None
+            and target_schema == {**controlled, "subtypes_any": subtypes}
+        )):
+            return ()
+        for word, branch in branches.items():
+            if (thaw_value(branch) != [{"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": word}]
+                    or (keyword_counter_mechanic(word) or word.casefold()) not in mechanics):
+                return ()
+            owned = fixed_target_characteristics_node_capabilities(
+                effects=branch, target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            if not owned:
+                return ()
+            dependencies.update(owned)
+            dependencies.update(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[word])
+        return tuple(sorted(dependencies))
     for word, branch in branches.items():
         if (not isinstance(branch, (list, tuple)) or len(branch) != 1
                 or not isinstance(branch[0], Mapping) or branch[0].get("keywords") not in ([word], (word,))
@@ -97,13 +126,28 @@ def source_keyword_choice_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def source_keyword_choice_runtime_dependencies(program):
+    if (getattr(program, "provenance", {}).get("template_id") == "temporary-source-color-choice-v1"
+            or any(effect.get("op") == "choose_option" and effect.get("prompt") == "Choose a color."
+                   and isinstance(effect.get("then_by_choice"), Mapping)
+                   and any(leaf.get("set_colors") for branch in effect["then_by_choice"].values() if isinstance(branch, (list, tuple))
+                           for leaf in branch if isinstance(leaf, Mapping)) for effect in program.effects)):
+        required = fixed_source_characteristics_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if (not required or len(program.effects) != 1 or program.effects[0].get("op") != "choose_option"
+                or program.effects[0].get("prompt") != "Choose a color."
+                or (program.event, program.active_zone) != ("activate", "battlefield")
+                or program.event_condition is not None or program.trigger_limit is not None
+                or program.cost_schema is None or len(program.handlers) != 1):
+            raise ValueError("A source color activation needs all five exact choices for the original permanent")
+        return required
     if (ATTACHED_STAT_CHOICE_CAPABILITY in program.capability_dependencies
             or ATTACHED_STAT_CHOICE_MECHANIC in program.coverage):
         dependencies = _attached_stat_choice_dependencies(program.effects, program.target_schema, set(program.coverage))
         if not dependencies or (program.event, program.active_zone) != ("activate", "battlefield"):
             raise ValueError("Attached stat choice requires the complete original battlefield activation")
         return dependencies
-    marked = MECHANIC in program.coverage
+    marked = MECHANIC in program.coverage or getattr(program, "provenance", {}).get("template_id") == "temporary-target-keyword-choice-v1"
     for effect in program.effects:
         branches = effect.get("then_by_choice")
         if effect.get("op") != "choose_option" or not isinstance(branches, Mapping):

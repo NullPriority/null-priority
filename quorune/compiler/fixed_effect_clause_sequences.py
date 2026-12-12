@@ -12,6 +12,7 @@ from .effect_template_result import CompiledEffectTemplate
 FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC = "fixed-effect-clause-sequence"
 FIXED_PROLIFERATE_SEQUENCE_TEMPLATE = "fixed-proliferate-sequence-v1"
 SOURCE_CHARACTERISTIC_TAP_TEMPLATE = 'fixed-source-characteristic-tap-sequence-v1'
+TAP_SOURCE_CHARACTERISTIC_TEMPLATE = 'fixed-tap-source-characteristic-sequence-v1'
 DAMAGE_ATTACK_REQUIREMENT_TEMPLATE = "fixed-source-damage-then-attack-requirement-v1"
 _DAMAGE_ATTACK_REQUIREMENT = re.compile(
     r"(?P<damage>This artifact deals [1-9][0-9]* damage to target creature\.) "
@@ -103,6 +104,10 @@ def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple
             return ordered
     existing = _period_sentence_clauses(text)
     if existing is not None:
+        if tuple(part.casefold() for part in existing) == (
+            "tap this creature.", "it gains indestructible until end of turn.",
+        ):
+            return existing[0], "This creature gains indestructible until end of turn."
         source = re.fullmatch(r'(?P<subject>.+?) (?:gets|gains) [^.]+\.', existing[0], re.I)
         action = re.fullmatch(r'(?P<action>Tap|Untap) it\.',existing[1],re.I)
         if source is not None and action is not None:
@@ -185,6 +190,10 @@ class FixedEffectClauseSequenceTemplate:
         if self.shares_damage_target:
             return DAMAGE_ATTACK_REQUIREMENT_TEMPLATE
         first,second = self._effects
+        if (self._target_schema is None and first.get("op") == "tap"
+                and second.get("op") == "apply_source_characteristics_until_end_of_turn"
+                and first.get("card") == second.get("card") == "$source.zone_object"):
+            return TAP_SOURCE_CHARACTERISTIC_TEMPLATE
         if (self._target_schema is None and first.get('op')=='apply_source_characteristics_until_end_of_turn'
                 and first.get('card')=='$source.zone_object' and second.get('card')=='$source.zone_object'
                 and second.get('op') in {'tap','untap'}):

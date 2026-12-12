@@ -55,7 +55,7 @@ def _exert_players(card: Any) -> list[str]:
 
 
 def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str | None,
-                    trigger_batch: list[Any] | None) -> None:
+                    trigger_batch: list[Any] | None, activation_price: bool = False) -> None:
     """Pay one CR 701.43 cost and publish its linked result before later costs."""
     if (card.zone != 'battlefield' or card.phased_out or actor not in host.active_seats
             or (linked_program is not None and (type(linked_program) is not str or not linked_program))):
@@ -68,6 +68,7 @@ def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str | N
                'object_id': card.object_id, 'logical_object_id': card.logical_object_id,
                **({'linked_exert_program': linked_program} if linked_program is not None else {})}
     summary = ("Permanent was exerted as an attack cost." if linked_program is not None
+               else "Permanent was exerted as an activation cost." if activation_price
                else "Permanent was exerted as a mana ability cost.")
     host._log(actor, 'permanent.exerted', summary,
               context, changed_objects=[card.object_id], changed_players=[actor])

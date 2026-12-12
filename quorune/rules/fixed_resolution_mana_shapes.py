@@ -17,11 +17,11 @@ def fixed_resolution_mana_capabilities(*,effects,target_schema,mechanic_ids):
     if len(effects) == 1 and effect_is_closed(effects[0]):
         return REQUIREMENTS
     if len(effects)==1 and effects[0].get('op')=='choose_mana':
-        from ..resolution_mana_model import ResolutionManaChoiceSpec,RESOLUTION_MANA_CHOICE_CAPABILITY
+        from ..resolution_mana_model import ResolutionManaChoiceSpec, resolution_mana_choice_dependencies
         try:ResolutionManaChoiceSpec.from_effect(effects[0])
         except (TypeError,ValueError,KeyError):return ()
         if effects[0]['player']!='$controller' or effects[0]['source']!='$source':return ()
-        return (FIXED_RESOLUTION_MANA_CAPABILITY,RESOLUTION_MANA_CHOICE_CAPABILITY)
+        return (FIXED_RESOLUTION_MANA_CAPABILITY, *resolution_mana_choice_dependencies(effects[0]))
     from .turn_retained_resolution_mana import (
         ATTACK_CAPABILITY, ATTACK_LIFE_CAPABILITY, ATTACK_LIFE_MECHANIC, CAPABILITY,
         attack_effects, attack_life_effects, effect as retained_red_effect,
@@ -93,7 +93,7 @@ def fixed_resolution_mana_runtime_dependencies(program):
     def visit(value):
         if isinstance(value,Mapping):
             if (value.get("op") == "mana" and value.get("retain_until") == "end_of_turn"
-                    and value.get("player") != "$controller"):
+                    and (value.get("player") != "$controller" or isinstance(value.get("amount"), Mapping))):
                 required.update(program_dependencies(program))
             if (value.get('op')=='mana' and value.get('player')=='$controller'
                     and value.get('source')=='$source' and not isinstance(value.get('amount'),Mapping)):

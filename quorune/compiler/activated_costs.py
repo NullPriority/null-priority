@@ -90,6 +90,15 @@ def _compile_fixed_activation_costs(ability, card_name):
     ability = _compile_source_equipment_unattach_cost(ability)
     ability = fixed_source_library_bottom_cost(ability)
     ability = fixed_source_hand_return_cost(ability, card_name)
+    if len(ability.uncompiled_costs) == 1 and ability.uncompiled_costs[0].casefold().startswith("exert "):
+        from ..rules.source_references import SourceReferenceSpec
+
+        subject = ability.uncompiled_costs[0][6:]
+        if subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject):
+            try:
+                return replace(ability, exert_source=True, uncompiled_costs=())
+            except ValueError:
+                return ability
     return fixed_untap_creature_cost(fixed_library_top_exile_cost(ability))
 
 
@@ -340,6 +349,8 @@ def activated_ability_cost_capabilities(
         additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
     if ability.source_hand_return:
         additional.append(SOURCE_HAND_RETURN_CAPABILITY)
+    if ability.exert_source:
+        additional.append("untap.step.exert_player")
     if ability.exile_library_top:
         from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_COUNTER_CAPABILITY
         additional.append(PAID_TOP_EXILE_COUNTER_CAPABILITY)
@@ -408,6 +419,8 @@ def activated_ability_cost(
         result[SOURCE_LIBRARY_BOTTOM_FIELD] = True
     if ability.source_hand_return:
         result[SOURCE_HAND_RETURN_FIELD] = True
+    if ability.exert_source:
+        result["exert_source"] = True
     if ability.exile_library_top:
         result[TOP_LIBRARY_EXILE_FIELD] = True
     if ability.mill_library_cost:

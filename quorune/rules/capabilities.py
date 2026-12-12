@@ -462,6 +462,8 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     BUDGETED_CAST_MECHANIC: (BUDGETED_CAST_CAPABILITY,),
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC: (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,),
     'source-entry-cast-condition':('trigger.condition.source_entry_cast',),
+    'source-entry-paid-color':('casting.payment.mana_unit_counts',),
+    'source-entry-sacrifice-unless-paid':('casting.payment.mana_unit_counts', 'trigger.condition.source_entry_cast'),
     'source-entry-cast-hand-condition':('trigger.condition.source_entry_cast_hand',),
     'fixed-target-reanimation-set':('zone.reanimate.fixed_target_set',),
     REANIMATION_FOLLOWUP_MECHANIC: (REANIMATION_FOLLOWUP_CAPABILITY,),

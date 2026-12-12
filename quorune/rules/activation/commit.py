@@ -287,6 +287,11 @@ def _commit_symbol_costs(
             reason=f"{ability.ability_id} activation cost",
             log=False,
         )
+    if ability.exert_source:
+        from ...tap_state import exert_permanent
+
+        exert_permanent(host, source, actor=proposal.seat, linked_program=None, trigger_batch=None,
+                        activation_price=True)
     if ability.untap_source:
         set_permanent_tapped(
             host,

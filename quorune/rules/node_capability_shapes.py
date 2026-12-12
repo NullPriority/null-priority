@@ -922,6 +922,27 @@ def fixed_target_characteristics_node_capabilities(
     )
 
 
+def _source_color_choice_dependencies(effects, target_schema, mechanic_ids):
+    from ..compiler.source_protection_choices import source_color_choice
+    from ..replacement.immutable import thaw_value
+
+    choice = thaw_value(effects[0])
+    if target_schema is not None or choice not in (source_color_choice(0), source_color_choice(1)):
+        return ()
+    mechanics = tuple(mechanic_ids)
+    dependencies = set()
+    for branch in choice["then_by_choice"].values():
+        if any(type(branch[0][key]) is not int for key in ("power", "toughness")):
+            return ()
+        required = fixed_source_characteristics_node_capabilities(
+            effects=branch, target_schema=None, mechanic_ids=mechanics,
+        )
+        if not required:
+            return ()
+        dependencies.update(required)
+    return tuple(sorted(dependencies))
+
+
 def fixed_source_characteristics_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -930,6 +951,8 @@ def fixed_source_characteristics_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership for one closed source-bound characteristic effect."""
 
+    if len(effects) == 1 and effects[0].get("op") == "choose_option" and effects[0].get("prompt") == "Choose a color.":
+        return _source_color_choice_dependencies(effects, target_schema, mechanic_ids)
     if len(effects) == 1 and isinstance(effects[0].get("card"), Mapping):
         from .fixed_resolution_characteristic_shapes import (
             fixed_attached_characteristic_node_capabilities, is_attached_characteristic_effect,

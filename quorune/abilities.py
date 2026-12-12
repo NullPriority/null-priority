@@ -188,6 +188,7 @@ class ActivatedAbility:
     variable_colored_reveal_price: VariableColoredRevealPrice | None = None
     mill_library_cost: int = 0
     exile_library_top: bool = False
+    exert_source: bool = False
     source_library_bottom: bool = False
     source_hand_return: bool = False
     source_counter_placement_cost: CounterPlacementCostSpec | None = None
@@ -250,6 +251,11 @@ class ActivatedAbility:
                             self.energy_payment, self.mana_cost_options, self.random_discard_payment, self.waterbend))
                 )):
             raise ValueError("A library Mill price requires one card and its ordinary battlefield tap activation")
+        if type(self.exert_source) is not bool:
+            raise ValueError("The exert price must be boolean")
+        if self.exert_source:
+            from .rules.exert import check_tap_exert_price
+            check_tap_exert_price(self)
         if type(self.exile_library_top) is not bool:
             raise ValueError("The library-top exile price must be boolean")
         if self.exile_library_top:
@@ -352,6 +358,8 @@ class ActivatedAbility:
             result[SOURCE_LIBRARY_BOTTOM_FIELD] = True
         if self.source_hand_return:
             result[SOURCE_HAND_RETURN_FIELD] = True
+        if self.exert_source:
+            result["exert_source"] = True
         if self.exile_library_top:
             result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:
@@ -425,6 +433,7 @@ class ActivatedAbility:
             waterbend=FixedWaterbendCost.from_dict(value['waterbend']) if 'waterbend' in value else None,
             mill_library_cost=value.get('mill_library_cost', 0),
             exile_library_top=value.get(TOP_LIBRARY_EXILE_FIELD, False),
+            exert_source=value.get("exert_source", False),
             source_library_bottom=value.get(SOURCE_LIBRARY_BOTTOM_FIELD, False),
             source_hand_return=value.get(SOURCE_HAND_RETURN_FIELD, False),
             source_counter_placement_cost=(
@@ -530,6 +539,8 @@ class ActivatedAbility:
             result[SOURCE_LIBRARY_BOTTOM_OFFER] = 1
         if self.source_hand_return:
             result[SOURCE_HAND_RETURN_OFFER] = 1
+        if self.exert_source:
+            result["exert_source"] = True
         if self.exile_library_top:
             result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:

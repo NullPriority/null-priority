@@ -65,6 +65,35 @@ class SourceKeywordChoiceTemplate:
         return "temporary-source-keyword-choice-v1", effects, None, mechanics
 
 
+def target_keyword_choice_template(text):
+    from .direct_target import direct_permanent_target_spec
+    from .fixed_target_effect_sequences import FixedTargetCharacteristicsTemplate
+
+    match = re.fullmatch(
+        r"(target (?:artifact creature|creature you control|[a-z]+ you control)) gains your choice of "
+        r"([a-z ]+(?:, [a-z ]+,)? or [a-z ]+) until end of turn\.", " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    target = direct_permanent_target_spec(match[1])
+    if target is None:
+        return None
+    words = re.split(r", or |, | or ", match[2].title(), flags=re.I)
+    if len(words) not in (2, 3) or len(set(words)) != len(words):
+        return None
+    try:
+        grants = [FixedTargetCharacteristicsTemplate(None, None, (word,), target.controller_relation, target)
+                  for word in words]
+    except ValueError:
+        return None
+    effect = {"op": "choose_option", "player": "$controller", "prompt": "Choose a temporary keyword.",
+              "options": [{"id": word, "label": word} for word in words],
+              "then_by_choice": {word: list(grant.effects) for word, grant in zip(words, grants)}}
+    return ("temporary-target-keyword-choice-v1", (effect,), target.to_target_schema(),
+            (MECHANIC, "cr-115-targets", "cr-611-continuous-effects",
+             *(keyword_counter_mechanic(word) or word.casefold() for word in words)))
+
+
 def source_keyword_choice_template(
     text: str, *, source_is_permanent: bool | None,
     source_card_types: tuple[str, ...], source_name: str | None,

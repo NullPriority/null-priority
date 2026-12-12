@@ -104,7 +104,7 @@ ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
         "mana_spend_restriction",
     }
 )
-_OPTIONAL_DESCRIPTOR_FIELDS = frozenset(
+_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source"}) | frozenset(
     {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_HAND_RETURN_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
 )
 
@@ -169,6 +169,8 @@ def validate_activated_ability_descriptor(value: Any) -> Mapping[str, Any]:
         raise ValueError('Optional random-discard cost must be an exact positive supported count')
     if TOP_LIBRARY_EXILE_FIELD in value and value[TOP_LIBRARY_EXILE_FIELD] is not True:
         raise ValueError("The optional library-top exile price must be true")
+    if "exert_source" in value and value["exert_source"] is not True:
+        raise ValueError("The optional exert price must be true")
     if "mill_library_cost" in value and (type(value["mill_library_cost"]) is not int or value["mill_library_cost"] != 1):
         raise ValueError("The optional library Mill cost must be exactly one")
     if any(not isinstance(value[field], list) for field in _SEQUENCE_FIELDS):

@@ -1327,6 +1327,7 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             validate_source_entry_cast_condition(program.event_condition)
             return source_entry_cast_value(host, context, controller=controller,
                 source=ContinuousObjectIdentity(source_object_id, context.get('source_logical_object_id')),
+                spent_color=program.event_condition.get("spent_color"),
                 origin=program.event_condition.get('origin'), any_caster=program.event_condition.get('caster')=='any')
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc

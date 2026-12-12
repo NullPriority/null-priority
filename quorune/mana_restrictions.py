@@ -396,6 +396,10 @@ def mana_restriction_allows(
             continue
         if axis == "any":
             return True
+        if axis in {"creature_subtypes_any", "planeswalker_subtypes_any"}:
+            if axis.removesuffix("_subtypes_any") in types and subtypes.intersection(values):
+                return True
+            continue
         observed = {
             "types_any": types,
             "types_none": types,

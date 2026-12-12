@@ -43,13 +43,14 @@ def lower_fixed_source_sacrifice(effect, context, *, handler_id):
         intent = FixedSourceSacrificeIntent(context.actor, source.stack_ref, *identity,
             context.default_reason, tuple(effect.get('_replacement_selections', ())), cast_participant=participant,
             reflexive_child=FrozenMap(effect[FIELD]) if FIELD in effect else None,
-            escape_entry_guard=effect[SOURCE_SACRIFICE_FIELD] == ESCAPE_ENTRY_SACRIFICE_VERSION)
+            escape_entry_guard=effect[SOURCE_SACRIFICE_FIELD] == ESCAPE_ENTRY_SACRIFICE_VERSION,
+            unless_paid=effect.get("unless_paid"))
     except (TypeError, ValueError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return IntentPlan(operation='self_zone_move', handler_id=handler_id, intents=(intent,))
 
 
-def _original_entry_escaped(host, intent):
+def _original_entry_exception(host, intent):
     from ..continuous_effect_model import ContinuousObjectIdentity
     from ..source_entry_cast_information import EntryCastInformation, SOURCE_ENTRY_CAST_INFORMATION_FIELD
 
@@ -61,6 +62,8 @@ def _original_entry_escaped(host, intent):
     info = EntryCastInformation.from_dict(item.context.get(SOURCE_ENTRY_CAST_INFORMATION_FIELD))
     if info.source != ContinuousObjectIdentity(intent.object_id, intent.logical_object_id):
         raise SemanticNodeError("Escape sacrifice did not retain its original entering incarnation")
+    if intent.unless_paid is not None:
+        return info.was_paid_with(intent.unless_paid, source=ContinuousObjectIdentity(intent.object_id, intent.logical_object_id))
     return bool(info.cast and info.cast.escaped)
 
 
@@ -73,7 +76,7 @@ def apply_fixed_source_sacrifice(host, intent):
             or card.logical_object_id != intent.logical_object_id
             or card.zone != 'battlefield' or card.phased_out or card.controller != intent.actor):
         return None if intent.cast_participant is None else CommittedQuantityFollowup(())
-    if intent.escape_entry_guard and _original_entry_escaped(host, intent):
+    if (intent.escape_entry_guard or intent.unless_paid is not None) and _original_entry_exception(host, intent):
         return None
     from .triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
 

@@ -20,6 +20,16 @@ def source_color_protection_effect(word):
         "exclude_source": False, "printed_only": False}
 
 
+def source_color_choice(bonus):
+    from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
+
+    return {"op": "choose_option", "player": "$controller", "prompt": "Choose a color.",
+            "options": [{"id": symbol, "label": word} for symbol, word in COLORS],
+            "then_by_choice": {symbol: list(FixedSourceCharacteristicsTemplate(
+                source_kind="creature", set_colors=(symbol,), power=bonus, toughness=bonus,
+            ).effects) for symbol, _ in COLORS}}
+
+
 def source_protection_choice_template(text, *, source_is_permanent, source_card_types, source_name):
     material = " ".join(text.strip().split())
     if source_is_permanent is False and material.casefold().startswith("choose a color. white creatures"):
@@ -32,6 +42,14 @@ def source_protection_choice_template(text, *, source_is_permanent, source_card_
     if source_is_permanent is not True or "creature" not in {str(value).casefold() for value in source_card_types}:
         return None
     subject = rf"(?:this creature|{SourceReferenceSpec(source_name).regex_pattern})" if source_name else r"this creature"
+    color = re.fullmatch(rf"{subject} (?P<bonus>gets \+1/\+1 and )?becomes the color of your choice until end of turn\.",
+                         material, re.I)
+    if color:
+        from .fixed_target_effect_sequences import FIXED_SOURCE_CHARACTERISTIC_MECHANIC
+
+        choice = source_color_choice(1 if color["bonus"] else 0)
+        return ("temporary-source-color-choice-v1", (choice,), None,
+                (FIXED_SOURCE_CHARACTERISTIC_MECHANIC, "cr-611-continuous-effects"))
     if re.fullmatch(rf"{subject} gains protection from the color of your choice until end of turn\.?",
                     material, re.I) is None:
         return None

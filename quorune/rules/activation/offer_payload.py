@@ -103,6 +103,7 @@ def activation_offer_payload(source,selected,hint):
                 "random_discard",
                 "mill_library",
                 TOP_LIBRARY_EXILE_FIELD,
+                "exert_source",
                 "loyalty",
                 "loyalty_x",
                 "remove_source_counter",

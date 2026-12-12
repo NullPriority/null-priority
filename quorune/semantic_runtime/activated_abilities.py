@@ -137,6 +137,7 @@ def fixed_source_destination_runtime_dependencies(program):
     catalogs = [handler["ability"] for handler in program.handlers
                 if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
     destinations = {
+        "exert_source": "untap.step.exert_player",
         SOURCE_LIBRARY_BOTTOM_FIELD: SOURCE_LIBRARY_BOTTOM_CAPABILITY,
         SOURCE_HAND_RETURN_FIELD: SOURCE_HAND_RETURN_CAPABILITY,
     }
@@ -397,7 +398,7 @@ class ActivatedAbilityCatalogHandler:
 
             if selected_untap_choice(compiled) is not None and not required:
                 raise ValueError("Selected creature untaps require complete-card admission")
-            if (compiled.source_library_bottom or compiled.source_hand_return) and not required:
+            if (compiled.source_library_bottom or compiled.source_hand_return or compiled.exert_source) and not required:
                 raise ValueError("Fixed source destination costs require complete-card admission")
             if compiled.reconfigure and not required:
                 raise ValueError('Reconfigure requires complete-card admission')
@@ -449,7 +450,7 @@ def activated_ability_catalog_descriptor(
         or has_vehicle_component_cost(ability)
         or has_bounded_sacrifice(ability) or ability.ability_local_mana_reduction is not None
         or selected_untap_choice(ability) is not None
-        or ability.source_library_bottom or ability.source_hand_return or ability.reconfigure
+        or ability.source_library_bottom or ability.source_hand_return or ability.exert_source or ability.reconfigure
         or ability.saddle_threshold is not None or has_source_equipment_unattach(ability))
     return {
         "handler_id": ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
