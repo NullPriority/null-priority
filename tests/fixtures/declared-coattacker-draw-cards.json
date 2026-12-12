@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "427f8ef9-12b3-4fa0-b303-28153566b6dc",
+      "name": "Sokka, Lateral Strategist",
+      "mana_cost": "{1}{W/U}{W/U}",
+      "type_line": "Legendary Creature — Human Warrior Ally",
+      "oracle_text": "Vigilance\nWhenever Sokka and at least one other creature attack, draw a card.",
+      "layout": "normal",
+      "cmc": 3.0,
+      "power": "2",
+      "toughness": "4",
+      "colors": [
+        "U",
+        "W"
+      ],
+      "color_identity": [
+        "U",
+        "W"
+      ],
+      "keywords": [
+        "Vigilance"
+      ],
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": []
+}

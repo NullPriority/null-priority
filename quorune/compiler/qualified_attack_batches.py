@@ -87,8 +87,10 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     from ..native_rules import native
     from ..rules.source_references import SourceReferenceSpec
 
-    equipped = native.native_equipped_coattacker_draw_text(material_line)
-    subject = None if equipped else native.legendary_coattacker_draw_subject(" ".join(material_line.split()))
+    normalized = " ".join(material_line.split())
+    ordinary = native.native_coattacker_draw_subject(normalized)
+    equipped = ordinary is not None and ordinary.casefold() == "equipped creature"
+    subject = ordinary or native.legendary_coattacker_draw_subject(normalized)
     if equipped or subject and (subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject)):
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
         from ..rules import source_attack_legendary_coattacker
@@ -96,9 +98,12 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
         from .ir_model import OracleNode, append_residual
 
         result = source_attack_legendary_coattacker
-        dependencies = result.EQUIPPED_DEPENDENCIES if equipped else result.DEPENDENCIES
-        condition = result.equipped_condition() if equipped else result.condition()
-        template = result.EQUIPPED_TEMPLATE if equipped else result.TEMPLATE
+        if equipped:
+            dependencies, condition, template = result.EQUIPPED_DEPENDENCIES, result.equipped_condition(), result.EQUIPPED_TEMPLATE
+        elif ordinary:
+            dependencies, condition, template = result.SOURCE_DEPENDENCIES, result.condition(result.SOURCE_FIELD), result.SOURCE_TEMPLATE
+        else:
+            dependencies, condition, template = result.DEPENDENCIES, result.condition(), result.TEMPLATE
         gate = explicit_capabilities_gate(dependencies,
             capability_registry=capability_registry, capability_profile=capability_profile)
         blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,

@@ -87,17 +87,19 @@ fn source_attack_power_stat_is_closed(effects: &Bound<'_, PyAny>) -> PyResult<bo
 }
 
 #[pyfunction]
-fn native_equipped_coattacker_draw_text(text: &str) -> bool {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .eq_ignore_ascii_case(
-            "Whenever equipped creature and at least one other creature attack, draw a card.",
-        )
+fn native_coattacker_draw_subject(text: &str) -> Option<&str> {
+    const PREFIX: &str = "whenever ";
+    const SUFFIX: &str = " and at least one other creature attack, draw a card.";
+    let normalized = text.to_ascii_lowercase();
+    if !normalized.starts_with(PREFIX) || !normalized.ends_with(SUFFIX) {
+        return None;
+    }
+    let subject = text.get(PREFIX.len()..text.len() - SUFFIX.len())?;
+    (!subject.is_empty() && subject.trim() == subject).then_some(subject)
 }
 
 #[pyfunction]
-fn native_has_equipped_coattacker(
+fn native_has_declared_coattacker(
     rows: Vec<(String, String, String)>,
     reference: &str,
     incarnation: &str,
@@ -140,11 +142,8 @@ fn has_sealed_legendary_coattacker(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(
-        native_equipped_coattacker_draw_text,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(native_has_equipped_coattacker, module)?)?;
+    module.add_function(wrap_pyfunction!(native_coattacker_draw_subject, module)?)?;
+    module.add_function(wrap_pyfunction!(native_has_declared_coattacker, module)?)?;
     module.add_function(wrap_pyfunction!(legendary_coattacker_draw_subject, module)?)?;
     module.add_function(wrap_pyfunction!(has_sealed_legendary_coattacker, module)?)?;
     module.add_function(wrap_pyfunction!(parse_source_attack_power_stats, module)?)?;
