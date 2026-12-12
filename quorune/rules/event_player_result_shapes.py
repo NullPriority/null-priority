@@ -784,8 +784,11 @@ def event_player_damage_runtime_dependencies(program):
         return _sacrificed_noncreature_token_poison_dependencies(program)
     if required := deathtouch_combat_poison_program_dependencies(program):
         return required
+    # Amounts derived from combat damage have their own event and amount
+    # validator in combat_damage_energy_runtime_dependencies.
     if any(e.get("op") == "place_player_counters" and e.get("target") == "$context.target"
-           and e.get("counter") == "poison" for e in nested_effects((program.effects, program.handlers))):
+           and e.get("counter") == "poison" and not uses_combat_damage_poison(e)
+           for e in nested_effects((program.effects, program.handlers))):
         required = _damaged_player_poison_dependencies(program)
         if not required:
             raise ValueError("Poison on a damaged player requires the original sealed damage trigger")
