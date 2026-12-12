@@ -11,6 +11,7 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..public_zone_moves import (
     FixedMixedZoneExileSpec, MixedZoneExileScope,
     PUBLIC_AURA_ENTRY_VERSION,
+    TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
     public_graveyard_power_return_spec,
     own_graveyard_type_return_choice_effect,
     PublicBattlefieldController,
@@ -268,6 +269,21 @@ def _same_turn_graveyard_return_template(text: str) -> PublicZoneMoveSetTemplate
 
 
 def _graveyard_set_template(text: str) -> PublicZoneMoveSetTemplate | None:
+    if text.casefold().startswith("target player exiles all "):
+        from ..native_rules import native
+
+        kind = native.GraveyardReturnRules.player_exile_type(" ".join(text.casefold().split()))
+        if kind is not None:
+            return PublicZoneMoveSetTemplate(
+                PublicZoneMoveSetSpec(
+                    schema_version=TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
+                    query=native.GraveyardReturnRules.player_exile_query(kind),
+                    origin=PublicZoneOrigin.GRAVEYARD, destination=PublicZoneDestination.EXILE,
+                    relation_axis=PublicZoneRelationAxis.OWNER, seat_relation=PublicZoneSeatRelation.TARGET_PLAYER,
+                    target_seat="$target.0",
+                ),
+                target_schema=_player_target_schema(),
+            )
     normalized = " ".join(text.strip().split()).casefold().rstrip(".")
     relation = None
     target_schema = None

@@ -141,8 +141,15 @@ class MovePublicZoneSetHandler:
                     else PublicZoneMoveSetSpec.from_dict(raw))
         except (PublicZoneMoveError, KeyError, TypeError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+        from ..public_zone_moves import TARGET_PLAYER_GRAVEYARD_EXILE_VERSION
+
+        actor = context.actor
         if isinstance(spec, PublicZoneMoveSetSpec) and spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER:
             context.query.require_active_seat(str(spec.target_seat or ""))
+            if spec.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION:
+                if "followup" in effect or "_aura_target_refs" in effect:
+                    raise SemanticNodeError("Target-player exile requires one unlinked graveyard set")
+                actor = spec.target_seat
         if isinstance(spec, PublicZoneMoveSetSpec) and spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYERS:
             if not isinstance(spec.target_seats, tuple):
                 raise SemanticNodeError("Selected graveyard exile requires its revalidated player targets")
@@ -173,7 +180,7 @@ class MovePublicZoneSetHandler:
             raise SemanticNodeError("Public Aura entry selections must be an object")
         try:
             intent = MovePublicZoneSetIntent(
-                actor=context.actor,
+                actor=actor,
                 spec=spec,
                 reason=reason,
                 source_ref=source_ref,

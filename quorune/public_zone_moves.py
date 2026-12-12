@@ -281,6 +281,7 @@ from .rules.cast_name_graveyard_returns import (
 
 PUBLIC_AURA_ENTRY_VERSION = 3
 PUBLIC_ARTIFACT_HASTE_RETURN_VERSION = 14
+TARGET_PLAYER_GRAVEYARD_EXILE_VERSION = 15
 ARTIFACT_HASTE_RETURN_CAPABILITY = "zone.return.own_artifact_batch_haste"
 ARTIFACT_HASTE_RETURN_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("artifact",), token=False)
 ANNOUNCED_GRAVEYARD_RETURN_VERSION = 5
@@ -475,6 +476,7 @@ class PublicZoneMoveSetSpec:
         if type(self.schema_version) is not int or self.schema_version not in {
             1, 2, *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_SAME_NAME_MOVE_VERSION,
             PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_LOYALTY_COLORED_EXILE_VERSION,
+            TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
         }:
             raise PublicZoneMoveError(
                 "Unsupported public zone-move set schema version"
@@ -590,6 +592,18 @@ class PublicZoneMoveSetSpec:
         elif self.target_seats is not None:
             raise PublicZoneMoveError("Only selected-player sets accept multiple target seats")
 
+        if self.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION:
+            from .native_rules import native
+
+            try:
+                kind, = self.query.types_all
+                expected = native.GraveyardReturnRules.player_exile_query(kind)
+            except (ValueError, TypeError) as exc:
+                raise PublicZoneMoveError("Targeted graveyard exile requires one public card type") from exc
+            if (self.query != expected or self.origin is not PublicZoneOrigin.GRAVEYARD
+                    or self.destination is not PublicZoneDestination.EXILE
+                    or self.seat_relation is not PublicZoneSeatRelation.TARGET_PLAYER):
+                raise PublicZoneMoveError("The targeted player exiles one typed set from their own graveyard")
         if self.schema_version == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION:
             if (self.query != NONHISTORIC_NONLAND_QUERY or self.origin is not PublicZoneOrigin.BATTLEFIELD
                     or self.destination is not PublicZoneDestination.OWNER_HAND
@@ -828,7 +842,7 @@ class PublicZoneMoveSetSpec:
             (frozenset(value) == _SET_FIELDS_CHOSEN_RETURN)
             != (value["schema_version"] in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS)
         ) or (
-            value["schema_version"] == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION
+            value["schema_version"] in (PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, TARGET_PLAYER_GRAVEYARD_EXILE_VERSION)
             and frozenset(value) != _SET_FIELDS_V1
         ) or (
             value["schema_version"] == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and frozenset(value) != _SET_FIELDS_V2

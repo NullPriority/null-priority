@@ -961,6 +961,13 @@ def fixed_public_zone_move_set_node_capabilities(
         return ()
     from ..public_zone_moves import PUBLIC_ARTIFACT_HASTE_RETURN_VERSION
 
+    from ..public_zone_moves import TARGET_PLAYER_GRAVEYARD_EXILE_VERSION
+
+    if spec.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION and (
+        has_followup or dict(target_schema or {}) != _PLAYER_TARGETS[0]
+        or type(target_schema.get("count")) is not int or "exile" not in mechanics
+    ):
+        return ()
     if spec.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and (target_schema is not None or has_followup):
         return ()
     dependencies = (*public_zone_move_set_payload_dependencies(effect), *result_caps)

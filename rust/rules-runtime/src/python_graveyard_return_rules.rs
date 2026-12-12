@@ -1105,6 +1105,32 @@ pub(crate) struct GraveyardReturnRules;
 #[pymethods]
 impl GraveyardReturnRules {
     #[staticmethod]
+    fn player_exile_type(text: &str) -> Option<&'static str> {
+        let kind = text
+            .strip_prefix("target player exiles all ")?
+            .strip_suffix(" cards from their graveyard.")?;
+        ["land", "creature", "artifact", "enchantment"]
+            .into_iter()
+            .find(|entry| *entry == kind)
+    }
+
+    #[staticmethod]
+    fn player_exile_query<'py>(py: Python<'py>, kind: &str) -> PyResult<Value<'py>> {
+        if !matches!(kind, "land" | "creature" | "artifact" | "enchantment") {
+            return Err(error("Unknown public graveyard card type"));
+        }
+        call(
+            py,
+            "quorune.object_predicate",
+            "ObjectQuerySpec",
+            (),
+            Some(&fields!(py,
+                "zones" => ("graveyard",), "types_all" => (kind,), "token" => false
+            )),
+        )
+    }
+
+    #[staticmethod]
     fn same_turn_graveyard_target_policy(profile: &str) -> Option<(bool, usize)> {
         match profile {
             "permanent_tapped" => Some((true, 2)),
