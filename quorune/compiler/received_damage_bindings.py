@@ -175,14 +175,19 @@ def received_permanent_binding_spec(material_line: str, *, card_name: str | None
     player = native_controller_received_damage(material_line)
     if player is not None:
         combat_only, body = player
+        from ..rules.optional_counter_capability_shapes import damage_to_controller_condition
+
+        if not combat_only and body.casefold().startswith("you may put "):
+            from .damage_permanent_event_bindings import damage_permanent_binding_spec
+
+            counters = damage_permanent_binding_spec(material_line, card_name=card_name)
+            if counters is not None:
+                return counters
         return FixedPublicEventBindingSpec(
             event=RECEIVED_COMBAT_DAMAGE_EVENT if combat_only else RECEIVED_DAMAGE_EVENT,
             variant="received_controller", body=body,
             template_id="fixed-counter-public-damage-trigger-v1", mechanic=RECEIVED_DAMAGE_MECHANIC,
-            condition={"all": [
-                {"field": "target_kind", "op": "eq", "value": "player"},
-                {"field": "target", "op": "eq", "value": "$source.controller"},
-            ]},
+            condition=damage_to_controller_condition(),
         )
     opposing = re.fullmatch(
         r"Whenever a creature an opponent controls is dealt damage, (?P<body>put a \+1/\+1 counter on .+\.)",

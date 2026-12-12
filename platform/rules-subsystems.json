@@ -11022,8 +11022,8 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1262-edhrec-commander-cards",
-      "compiler_version": "oracle-ir-v1262",
+      "transition_id": "oracle-ir-v1263-edhrec-commander-cards",
+      "compiler_version": "oracle-ir-v1263",
       "bundle_id": "bundle:edhrec-commander-20261210",
       "candidate_ids": [
         "bundle:edhrec-commander-20261210"
@@ -11249,8 +11249,10 @@
         "counter.producer.external_controlled_subtype_count_entry",
         "counter.producer.fixed_attached_effect",
         "counter.producer.fixed_effect",
+        "counter.producer.fixed_public_source_event",
         "counter.producer.graveyard_exile_cost_five_kind_batch",
         "counter.producer.opponent_noncreature_token_sacrifice_poison",
+        "counter.producer.optional_fixed_event_trigger",
         "counter.producer.own_entry_other_subtype_union",
         "counter.producer.source_death_power_rad",
         "counter.removal.opponents_all_kinds",
@@ -11381,6 +11383,7 @@
         "trigger.event.grouped_nontoken_merfolk_tap",
         "trigger.event.normalized_damage",
         "trigger.event.normalized_public_action",
+        "trigger.event.normalized_received_damage",
         "trigger.event.normalized_target_announcement",
         "trigger.event.normalized_zone_change",
         "trigger.event.opponent_creature_or_land_nonmana_activation_draw",

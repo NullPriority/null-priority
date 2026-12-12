@@ -219,14 +219,22 @@ impl<'py> Grammar<'py> {
         let owner = self
             .py
             .import("quorune.rules.optional_counter_capability_shapes")?;
-        damage_binding(
-            self.py,
-            owner.getattr("RECIPIENT_DAMAGE_COUNTER_VARIANT")?,
-            matched.get_item("body")?,
-            owner.getattr("RECIPIENT_DAMAGE_COUNTER_BINDING_TEMPLATE")?,
-            owner.call_method0("damage_to_controller_condition")?,
-            None,
-        )
+        // The recipient sees a single total even when several dealers hit at once.
+        let received = self.py.import("quorune.received_damage_model")?;
+        let binding = self
+            .py
+            .import("quorune.compiler.public_event_binding_spec")?;
+        Ok(Some(binding.call_method1(
+            "FixedPublicEventBindingSpec",
+            (
+                received.getattr("RECEIVED_DAMAGE_EVENT")?,
+                owner.getattr("RECIPIENT_DAMAGE_COUNTER_VARIANT")?,
+                matched.get_item("body")?,
+                owner.getattr("RECIPIENT_DAMAGE_COUNTER_BINDING_TEMPLATE")?,
+                received.getattr("RECEIVED_DAMAGE_MECHANIC")?,
+                owner.call_method0("damage_to_controller_condition")?,
+            ),
+        )?))
     }
 
     fn counted_sacrifice(&self, text: &str, card_name: Option<&str>) -> Binding<'py> {

@@ -9049,3 +9049,13 @@ creature counts, initiative and completed dungeons. A power threshold may
 change the amount of a single printed color. The color remains fixed unless
 the instruction offers a choice. Spell origin and the selected payment
 option are captured before a card moves to the stack.
+
+### Optional counters from damage
+
+When a player is dealt damage, a recipient trigger observes the total
+damage that player actually received in the simultaneous event. It offers
+one choice for that amount on the original source. A trigger that names
+an opposing source instead observes each qualifying dealer separately.
+Previously recorded source-based programs retain their event for replay.
+The controller dealing damage to themselves introduces no other player
+for a subsequent instruction to refer to as “that player.”

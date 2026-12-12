@@ -40,6 +40,9 @@ def _qualified_attack_defender(event,condition,variant):
 
 def _occurrence_player(event,condition,variant,subject):
     if subject=='you':return '$controller'
+    # Both roles name the controller. No third-person player was introduced.
+    if variant == "controlled_source_damages_controller":
+        return None
     if event == "spell.cast_or_copy" and variant == "opponent_instant_or_sorcery_action" and subject == "they":
         from ..rules.event_player_result_shapes import opponent_spell_action_condition
 
