@@ -169,7 +169,7 @@ class StateProjector(ProjectionPacketOwner):
         self._snapshot_epoch: object | None = None
         self._snapshot_identity: tuple[int, int, int] | None = None
         self._principal_snapshots: dict[str, tuple[dict[str, Any], str]] = {}
-        self._oracle_prefix_index: dict[int, dict[str, str]] = {}
+        self._oracle_prefix_index: dict[str, str | None] | None = None
         self._definition_snapshot: dict[str, dict[str, Any]] = {}
         self._display_characteristics: dict[str, dict[str, Any]] = {}
         self._sharing_observation_inputs = False
@@ -1196,39 +1196,35 @@ class StateProjector(ProjectionPacketOwner):
                 )
         return snapshot
 
-    def _visible_oracles(self, *views: Any) -> set[str]:
-        prefixes = projected_oracle_prefixes(*views)
+    def _visible_oracles(self, *views: Any) -> tuple[set[str], set[str]]:
+        prefixes = {prefix for prefix in projected_oracle_prefixes(*views) if len(prefix) <= 8}
         if not prefixes:
-            return set()
-        found: set[str] = set()
-        lengths = {len(prefix) for prefix in prefixes}
-        for card in self.state.cards.values():
-            for length in lengths:
-                prefix = card.oracle_id[:length]
-                if len(prefix) == length and prefix in prefixes:
-                    found.add(card.oracle_id)
-                    prefixes.remove(prefix)
-            if not prefixes:
-                break
-        return found
-
-    def _observation_oracles(self, *views: Any) -> set[str]:
-        # Only prefixes present in the principal's projected views are queried.
-        # Build a common lookup for the current immutable observation boundary.
+            return set(), set()
+        # A registered collision is independent of which identities occur in
+        # this game or which of them this principal can see.
+        catalog_collisions = getattr(self.card_db, "ambiguous_projection_prefixes", None)
+        ambiguous = catalog_collisions(prefixes) if catalog_collisions is not None else set()
+        available = prefixes - ambiguous
+        index = self._oracle_prefix_index if self._sharing_observation_inputs else None
+        if available and index is None:
+            index = {}
+            for card in self.state.cards.values():
+                oracle_id = card.oracle_id
+                key = oracle_id[:8]
+                if self._sharing_observation_inputs or key in available:
+                    if index.setdefault(key, oracle_id) != oracle_id:
+                        index[key] = None
+            if self._sharing_observation_inputs:
+                self._oracle_prefix_index = index
         found = set()
-        for prefix in projected_oracle_prefixes(*views):
-            length = len(prefix)
-            index = self._oracle_prefix_index.get(length)
-            if index is None:
-                index = self._oracle_prefix_index[length] = {}
-                for card in self.state.cards.values():
-                    key = card.oracle_id[:length]
-                    if len(key) == length:
-                        index.setdefault(key, card.oracle_id)
-            oracle_id = index.get(prefix)
-            if oracle_id is not None:
-                found.add(oracle_id)
-        return found
+        if index is not None:
+            for prefix in available & index.keys():
+                oracle_id = index[prefix]
+                if oracle_id is None:
+                    ambiguous.add(prefix)
+                else:
+                    found.add(oracle_id)
+        return found, ambiguous
 
     def _observation_definition(self, oracle_id: str) -> dict[str, Any]:
         if oracle_id not in self._definition_snapshot:
@@ -1262,7 +1258,7 @@ class StateProjector(ProjectionPacketOwner):
                 ]
             return definition
         except KeyError:
-            return {"cid": oracle_id[:8], "n": "Custom token"}
+            return {"cid": oracle_id[:8]}
 
     def _cast_target_label(self, ref: str) -> str:
         return public_activity_target_label(self.state, ref, self._event_public_source)

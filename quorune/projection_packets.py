@@ -55,7 +55,7 @@ class ProjectionPacketOwner:
         identity = (id(self.state), self.state.revision, self.state.event_sequence)
         if epoch is not self._snapshot_epoch or identity != self._snapshot_identity:
             self._principal_snapshots.clear()
-            self._oracle_prefix_index.clear()
+            self._oracle_prefix_index = None
             self._definition_snapshot.clear()
             self._display_characteristics.clear()
             self._land_play_snapshot.clear()
@@ -142,13 +142,26 @@ class ProjectionPacketOwner:
                 attach_stack_arrivals(self.state, events, cursor.public_spell_positions, positions)
                 attach_permanent_entries(self.state, events, cursor.entry_history, cursor.public_zone_positions, positions)
         activity_cards = [card for row in events for card in row.get("cards", ())]
-        read_oracles = self._observation_oracles if observation_epoch is not None else self._visible_oracles
-        visible = read_oracles(previews, activity_cards) if cached else read_oracles(snapshot, previews, activity_cards)
+        views = (previews, activity_cards) if cached and not full else (snapshot, previews, activity_cards)
+        visible, ambiguous = self._visible_oracles(*views)
         seen_oracles = set() if principal_changed else cursor.seen_oracles
-        new_oracles = sorted(visible - seen_oracles)
-        if new_oracles:
+        # Existing clients merge definition rows, including across a full
+        # reconnect. An identity-only row replaces any stale fallback text.
+        newly_visible = visible - seen_oracles
+        definitions = [{"cid": prefix} for prefix in ambiguous]
+        if newly_visible:
+            previous_keys = {oracle_id[:8] for oracle_id in seen_oracles}
             read_definition = self._observation_definition if observation_epoch is not None else self._definition
-            payload["defs"] = [read_definition(oracle_id) for oracle_id in new_oracles]
+            for oracle_id in sorted(newly_visible):
+                prefix = oracle_id[:8]
+                if prefix in ambiguous:
+                    continue
+                if prefix in previous_keys:
+                    definitions.append({"cid": prefix})
+                else:
+                    definitions.append(read_definition(oracle_id))
+        if definitions:
+            payload["defs"] = sorted(definitions, key=lambda definition: definition["cid"])
         if events:
             payload["events"] = events
 

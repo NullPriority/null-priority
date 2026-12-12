@@ -656,6 +656,7 @@ class CardDatabase:
         self._connections: list[sqlite3.Connection] = []
         self._connections_lock = threading.Lock()
         self._thread_local = threading.local()
+        self._projection_prefix_ambiguity: dict[str, bool] = {}
 
     @property
     def connection(self) -> sqlite3.Connection:
@@ -850,6 +851,24 @@ class CardDatabase:
                 hashlib.sha256(oracle_text.encode("utf-8")).hexdigest(),
             )
         return row.program_source
+
+    def ambiguous_projection_prefixes(self, prefixes: set[str]) -> set[str]:
+        """Find short definition collisions with bounded seeks on the catalog key."""
+        cached = self._projection_prefix_ambiguity
+        ambiguous = set()
+        for prefix in prefixes:
+            collision = cached.get(prefix)
+            if collision is None:
+                row = self.connection.execute(
+                    "SELECT oracle_id FROM cards WHERE oracle_id >= ? ORDER BY oracle_id LIMIT 1 OFFSET 1",
+                    (prefix,),
+                ).fetchone()
+                collision = row is not None and row[0][:8] == prefix
+                if len(cached) < 1024:
+                    cached[prefix] = collision
+            if collision:
+                ambiguous.add(prefix)
+        return ambiguous
 
     def image_uris(self, oracle_id_or_prefix: str) -> tuple[dict[str, Any], ...]:
         """Return Scryfall CDN image references captured by the bulk import.

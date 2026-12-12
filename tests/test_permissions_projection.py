@@ -142,7 +142,7 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertIsNone(public["decision"])
         self.assertNotIn("defs", public)
 
-    def test_visible_definition_scan_resolves_each_prefix_once_in_registry_order(self):
+    def test_visible_definition_scan_rejects_collisions_and_reuses_observation_index(self):
         class CardRegistry(dict):
             scans = 0
 
@@ -150,17 +150,56 @@ class ProjectionCollectionTests(unittest.TestCase):
                 self.scans += 1
                 return super().values()
 
-        oracles = ("00000000-hidden", "aaaaaaaa-first", "aaaaaaaa-later", "bbbbbbbb-selected")
-        cards = CardRegistry({oid: SimpleNamespace(oracle_id=oid) for oid in oracles})
-        projector = StateProjector(None, SimpleNamespace(cards=cards))
+        oracles = ("00000000-hidden", "aaaaaaaa-first", "aaaaaaaa-later", "bbbbbbbb-selected",
+                   "bbbbbbbb-selected", "cccccccc-only-instance")
+        cards = CardRegistry({index: SimpleNamespace(oracle_id=oid) for index, oid in enumerate(oracles)})
+        catalog = SimpleNamespace(ambiguous_projection_prefixes=lambda keys: keys & {"cccccccc"})
+        projector = StateProjector(catalog, SimpleNamespace(cards=cards))
         snapshot = {"rows": [{"cid": "aaaaaaaa"}] * 800}
-        previews = [{"cid": "bbbbbbbb-selected"}, {"n": "?"}]
-        self.assertEqual(
-            {"aaaaaaaa-first", "bbbbbbbb-selected"},
-            projector._visible_oracles(snapshot, previews),
-        )
+        previews = [{"cid": "bbbbbbbb"}, {"cid": "cccccccc"}, {"n": "?"}]
+        expected = ({"bbbbbbbb-selected"}, {"aaaaaaaa", "cccccccc"})
+        self.assertEqual(expected, projector._visible_oracles(snapshot, previews))
         self.assertEqual(1, cards.scans)
+        projector._sharing_observation_inputs = True
+        self.assertEqual(expected, projector._visible_oracles(snapshot, previews))
+        self.assertEqual(expected, projector._visible_oracles(snapshot, previews))
+        self.assertEqual(2, cards.scans)
 
+    def test_ambiguous_definition_clears_cached_metadata_in_delta_and_reconnect(self):
+        visible = SimpleNamespace(oracle_id="aaaaaaaa-public")
+        other = SimpleNamespace(oracle_id="aaaaaaaa-other")
+        state = SimpleNamespace(
+            revision=1, event_sequence=0, cards={"public": visible}, players={}, stack=[], turn_history=None,
+        )
+        projector = StateProjector(None, state)
+        projector._snapshot = lambda _: {
+            "rev": state.revision, "event": state.event_sequence,
+            "rows": [{"id": key, "cid": "aaaaaaaa"} for key in sorted(state.cards)],
+        }
+        projector._decision = lambda _: None
+        projector._events = lambda *_: []
+        projector._definition = lambda oracle_id: {"cid": oracle_id[:8], "o": oracle_id}
+        client = ProjectedClientView("spectator")
+        cursor = ProjectionCursor()
+        first = projector.packet("spectator", cursor, observation_epoch=object())
+        client.ingest(first)
+        self.assertEqual("aaaaaaaa-public", client.definitions["aaaaaaaa"]["o"])
+
+        state.cards["other"] = other
+        state.revision += 1
+        epoch = object()
+        delta = projector.packet("spectator", cursor, observation_epoch=epoch)
+        self.assertEqual("delta", delta["mode"])
+        self.assertEqual([{"cid": "aaaaaaaa"}], delta["defs"])
+        client.ingest(delta)
+        self.assertEqual({"cid": "aaaaaaaa"}, client.definitions["aaaaaaaa"])
+        self.assertNotIn("defs", projector.packet("spectator", cursor, observation_epoch=epoch))
+        reconnected = projector.packet("spectator", ProjectionCursor())
+        self.assertEqual(delta["defs"], reconnected["defs"])
+        self.assertEqual(delta["view"], reconnected["view"])
+        client.ingest(first)
+        client.ingest(reconnected)
+        self.assertEqual({"cid": "aaaaaaaa"}, client.definitions["aaaaaaaa"])
 
     def test_live_combat_motion_projects_only_authorized_committed_endpoints(self):
         attacker = CardInstance("source-object", "A10", "source-oracle", "Visible attacker", "A", "A", "battlefield")
