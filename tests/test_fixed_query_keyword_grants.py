@@ -189,6 +189,28 @@ def _permanent(
 
 
 class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
+    def test_qualified_receivers_require_the_complete_live_set(self):
+        from quorune.object_predicate import ANY_COUNTER_QUERY_CAPABILITY
+
+        for keyword in ("trample", "lifelink"):
+            text = f"Creatures you control with counters on them have {keyword}."
+            _, handler, capabilities = fixed_query_keyword_grant_handler(text)
+            self.assertIn(ANY_COUNTER_QUERY_CAPABILITY, capabilities)
+            predicate = ObjectQuerySpec.from_dict(handler["condition"]["predicate"])
+            self.assertEqual(("creature",), predicate.types_all)
+            self.assertEqual(1, predicate.state_predicate.minimum_total_counter_count)
+            self.assertIsNone(predicate.state_predicate.counter_name)
+        _, handler, _ = fixed_query_keyword_grant_handler(
+            "Other legendary permanents you control have indestructible."
+        )
+        self.assertTrue(handler["condition"]["exclude_source"])
+        for text in (
+            "Other legendary permanents you control have indestructible during combat.",
+            "Armies you control with no counters on them have trample.",
+            "Creatures you control with exactly two counters on them have lifelink.",
+        ):
+            self.assertIsNone(fixed_query_keyword_grant_handler(text), text)
+
     def test_singular_each_query_modifiers_keep_subtype_union_and_source_exclusion(self):
         import re
         from quorune.oracle_ir import compile_oracle_card
@@ -2720,6 +2742,85 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         self.assertEqual(base,engine._numeric_stat(body.object_id,'power'))
         self.assertEqual(2,engine._numeric_stat(later.object_id,'power'))
         self.replay(session)
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "qualified-grants.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "qualified-keyword-grant-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Qualified grants", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 18),
+        ], ["Generic Bound Commander"])
+
+    def test_original_grants_filter_live_permanents_after_cast_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        cases = (
+            ("Avacyn's Memorial", {"W": 3, "C": 5}, "indestructible"),
+            ("Great Goblin, Foul-Hearted", {"B": 1, "R": 1, "C": 3}, "trample"),
+            ("McCoy, Not a Bricklayer", {"G": 1, "W": 1, "C": 3}, "lifelink"),
+            ("Dominion Supervisor", {"G": 1, "C": 2}, "trample"),
+        )
+        for index, (name, mana, keyword) in enumerate(cases):
+            with self.subTest(name=name):
+                game = self.session(731201 + index)
+                engine = game.engine
+                source = self.add(engine, name, zone="hand", ref="grant-source")
+                ally = self.add(engine, "Generic Bound Commander", ref="legendary-ally")
+                enemy = self.add(engine, "Generic Bound Commander", seat="B", ref="legendary-enemy")
+                body = self.add(engine, "Generic Bound Body")
+                enemy.counters["charge"] = 1
+                ally.counters["charge"] = 1
+                self.assert_closed(game, source)
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action = next(row for row in actions if row.get("card") == source.ref)
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast(game, "A", source)
+                self.resolve_top(game)
+                if name == "Dominion Supervisor":
+                    self.target(game, "A", [body.ref])
+                self.assertIsNone(self.resolve(game))
+                cards = game.state.cards
+                self.assertEqual("battlefield", cards[source.object_id].zone)
+                self.assertNotIn(keyword, engine._combat_keywords(cards[enemy.object_id]))
+                if name == "Great Goblin, Foul-Hearted":
+                    army, = (card for card in cards.values() if card.is_token and card.zone == "battlefield")
+                    self.assertEqual("Goblin Army", army.printed_name)
+                    self.assertEqual(3, army.counters["+1/+1"])
+                    self.assertIn("trample", engine._combat_keywords(army))
+                    self.assertNotIn("trample", engine._combat_keywords(cards[ally.object_id]))
+                else:
+                    self.assertIn(keyword, engine._combat_keywords(cards[ally.object_id]))
+                if name in {"McCoy, Not a Bricklayer", "Dominion Supervisor"}:
+                    self.assertEqual(1, cards[body.object_id].counters["+1/+1"])
+                    self.assertIn(keyword, engine._combat_keywords(cards[body.object_id]))
+                    self.assertEqual(name == "McCoy, Not a Bricklayer",
+                                     keyword in engine._combat_keywords(cards[source.object_id]))
+                else:
+                    self.assertNotIn(keyword, engine._combat_keywords(cards[body.object_id]))
+                self.replay(game, load=True)
 
 
 if __name__ == "__main__":

@@ -21,7 +21,8 @@ from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
 
 NAMES=('Arc Trail','Boulder Dash','Lunge','Hungry Flames','Punish the Enemy','Shower of Sparks','Cone of Flame',
-    'Cunning Strike','Explosive Welcome','Trick Shot','Conduct Electricity','Drakuseth, Maw of Flames')
+    'Cunning Strike','Explosive Welcome','Trick Shot','Conduct Electricity','Drakuseth, Maw of Flames',
+    'Furious Reprisal', 'Pinnacle of Rage', 'Jagged Lightning', 'Storm of Steel', 'Swelter')
 
 
 class FixedDamageRoleCompilerTests(unittest.TestCase):
@@ -44,6 +45,18 @@ class FixedDamageRoleCompilerTests(unittest.TestCase):
         bad={'groups':[dict(g) for g in optional[2]['groups']]};bad['groups'][1]['max']=3
         self.assertFalse(fixed_damage_role_node_capabilities(effects=optional[1],target_schema=bad,mechanic_ids=optional[3]))
 
+    def test_equal_damage_pairs_require_distinct_recipients_and_preserve_the_printed_minimum(self):
+        for count, low in (("two", 1), ("one or two", 0)):
+            result = self.compile(f"Witness deals 2 damage to each of {count} targets.")
+            spec = fixed_damage_role_spec(result[1][0])
+            self.assertEqual(((2, 2), (1, low), (1, 1)), (spec.amounts, spec.minimums, spec.maximums))
+            self.assertEqual(["damage_role_0"], result[2]["groups"][1]["different_from_groups"])
+        for text in ("Witness deals 2 damage to each of up to two targets.",
+                     "Witness deals 2 damage divided as you choose among two targets.",
+                     "Witness deals 2 damage to each of two target creatures. Draw a card.",
+                     "Another Source deals 2 damage to each of two targets."):
+            self.assertIsNone(self.compile(text), text)
+
     def test_unrepresented_amounts_choosers_recipients_ordinals_and_tails_stay_residual(self):
         for text in ('Witness deals X damage to any target and 1 damage to any other target.',
                 "Witness deals 1 damage to any target and 1 damage to any target of an opponent's choice.",
@@ -63,7 +76,8 @@ class FixedDamageRoleNativeTests(InheritedNativeFixture,unittest.TestCase):
         names={*NAMES,'Sliver Hivelord','Generic Bound Plains','Counterspell','Darksteel Myr','Grizzly Bears',
             'Unsummon','Island','Fervor','Zulaport Cutthroat','Llanowar Elves','Cackling Counterpart',
             'Furnace of Rath','Dictate of the Twin Gods','Reverberate'}
-        docs=[read_card_fixture(p) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')]
+        docs=[read_card_fixture(p) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json',
+            ROOT/'tests/fixtures/spell-paired-damage.json')]
         cards={r['name']:r for d in docs for r in d['cards'] if r['name'] in names};assert set(cards)==names,names-set(cards)
         ids={r['oracle_id'] for r in cards.values()};rulings={tuple(sorted(r.items())):r for d in docs for r in d.get('rulings',[]) if r['oracle_id'] in ids}
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
@@ -102,6 +116,41 @@ class FixedDamageRoleNativeTests(InheritedNativeFixture,unittest.TestCase):
         p=replace(p,capability_dependencies=deps,capability_closure=self.registry.closure(deps,profile='commander_review').to_dict())
         b=bind_semantic_program_runtime(p,capability_registry=self.registry,profile='commander_review')
         self.assertFalse(b['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+CAPABILITY,b['blockers'])
+
+    def test_actual_equal_damage_pairs_use_distinct_legal_recipients(self):
+        # CR 115.3 and the pinned Furious Reprisal, Swelter and Pinnacle rulings.
+        def before(s, source):
+            return {"first": self.add(s.engine, "Darksteel Myr", seat="B"),
+                    "second": self.add(s.engine, "Darksteel Myr", seat="C", ref="second-durable-myr")}
+
+        for name, amount, creatures in (("Furious Reprisal", 2, False), ("Pinnacle of Rage", 3, False),
+                                        ("Jagged Lightning", 3, True), ("Swelter", 2, True),
+                                        ("Storm of Steel", 2, False)):
+            with self.subTest(name=name):
+                s, source, private, extra = self.scene(name, before)
+                first, second = extra["first"], extra["second"]
+                command = {"action_id": self.action(s, "A", source)["id"], "pay": "auto"}
+                self.reject(s, "A", {**command, "targets": [first.ref, first.ref]})
+                if name != "Storm of Steel":
+                    self.reject(s, "A", {**command, "targets": [first.ref]})
+                if creatures:
+                    self.reject(s, "A", {**command, "targets": [first.ref, "D"]})
+                self.cast_roles(s, source, {"damage_role_0": [first.ref],
+                                            "damage_role_1": [second.ref if creatures else "D"]})
+                s = self.replay(s, load=True)
+                self.assertIsNone(self.resolve(s))
+                self.assertEqual(amount, s.state.cards[first.object_id].marked_damage)
+                self.assertEqual(amount if creatures else 0, s.state.cards[second.object_id].marked_damage)
+                self.assertEqual(40 if creatures else 40 - amount, s.state.players["D"].life)
+                self.finish(s, private)
+
+    def test_actual_one_or_two_targets_allows_only_one_share(self):
+        s, source, private, _ = self.scene("Storm of Steel")
+        self.cast_roles(s, source, {"damage_role_0": ["B"], "damage_role_1": []})
+        s = self.replay(s, load=True)
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual(38, s.state.players["B"].life)
+        self.finish(s, private)
 
     def test_actual_cone_requires_three_distinct_targets_and_keeps_each_printed_amount(self):
         def before(s,source):return {'one':self.add(s.engine,'Darksteel Myr',seat='B'),
