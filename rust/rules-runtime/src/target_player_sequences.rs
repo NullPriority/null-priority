@@ -8,6 +8,7 @@ pub(crate) enum Sequence {
     DrawTwo,
     HalfLibrary,
     TappedLoss(&'static str),
+    RevealThenGain,
     Shared {
         relation: &'static str,
         clauses: Vec<Clause>,
@@ -135,6 +136,7 @@ pub(crate) fn draw_loss_counter(line: &str) -> Option<[(usize, usize); 2]> {
 pub(crate) fn mixed_public_pair(line: &str, source: &str) -> Option<[(usize, usize); 2]> {
     let (first, second) = line.split_once(". ")?;
     match first {
+        "Destroy target land" if second == "Up to two target creatures can't block this turn." => {}
         "Exile target creature" | "Exile target nonartifact creature" => {
             if second != "Exile up to one target instant or sorcery card from a graveyard." {
                 return None;
@@ -193,6 +195,13 @@ pub(crate) fn optional_other_boost(line: &str) -> Option<([(usize, usize); 2], S
 
 pub(crate) fn parse(normalized: &str) -> Option<Sequence> {
     let lower = normalized.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "target player reveals their hand. you gain life equal to the number of cards in that player's hand."
+            | "target player reveals their hand. you gain life equal to the number of cards in their hand."
+    ) {
+        return Some(Sequence::RevealThenGain);
+    }
     if let Some(kind) = lower
         .strip_prefix("target player loses 1 life for each tapped ")
         .and_then(|body| body.strip_suffix(" they control."))

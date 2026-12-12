@@ -105,6 +105,11 @@ def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
     first, second = schemas
     if not _fixed_public_single_target_schema(first):
         return False
+    if first.get("types_any") == ["land"] and first.get("zones") == ["battlefield"] and "up_to" in second:
+        return type(second.get("count")) is int and type(second["up_to"]) is int and second == {
+            "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+            "count": 2, "up_to": 2,
+        }
     if first.get("types_any") == ["creature"] and first.get("zones") == ["battlefield"] and "up_to" in second:
         graveyard = {"zones": ["graveyard"], "categories": ["card"], "up_to": 1}
         return type(second["up_to"]) is int and second in (

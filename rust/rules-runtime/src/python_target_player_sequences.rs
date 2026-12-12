@@ -11,6 +11,16 @@ const SEQUENCE_CAPABILITY: &str = "resolution.effect.fixed_target_player_sequenc
 const SEQUENCE_MECHANIC: &str = "fixed-target-player-effect-sequence";
 const ORDERED_CAPABILITY: &str = "resolution.effect.opponent_sacrifice_discard_life_draw_gain";
 const INSPECTION: &str = "fixed_hand_inspection";
+const HAND_COUNT: &str = "target-player-hand-count-amount";
+
+fn hand_size_gain(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    crate::python_scalar_bridge::attr(
+        py,
+        "quorune.rules.target_hand_count_shapes",
+        "upkeep_target_hand_life_effect",
+    )?
+    .call0()
+}
 const REVALIDATE: &str = "target.revalidate_resolution";
 
 #[pyfunction]
@@ -93,6 +103,35 @@ pub fn compile_fixed_player_sequence<'py>(
         return Ok(None);
     };
     match plan {
+        Sequence::RevealThenGain => {
+            let inspection = observe.call0()?;
+            if inspection.is_none() {
+                return Ok(None);
+            }
+            let mut mechanics = inspection.get_item(3)?.extract::<Vec<String>>()?;
+            mechanics.extend(
+                [
+                    SEQUENCE_MECHANIC,
+                    "cr-119-life",
+                    "scalar-effect-amount",
+                    "declared-effect-amount",
+                    HAND_COUNT,
+                ]
+                .map(str::to_owned),
+            );
+            let effects = PyTuple::new(
+                py,
+                [inspection.get_item(1)?.get_item(0)?, hand_size_gain(py)?],
+            )?;
+            let result = (
+                "fixed-target-player-effect-sequence-v1",
+                effects,
+                inspection.get_item(2)?,
+                PyTuple::new(py, mechanics)?,
+            )
+                .into_pyobject(py)?;
+            Ok(Some(result))
+        }
         Sequence::TappedLoss(kind) => {
             let descriptor = crate::python_scalar_bridge::attr(
                 py,
@@ -473,11 +512,20 @@ pub fn target_player_node_dependencies<'py>(
             .iter()
             .any(|value| value.as_deref() == Some(INSPECTION))
     {
-        if relation != "any"
-            || operations[0].as_deref() != Some("lose_life")
-            || operations[1].as_deref() != Some(INSPECTION)
-            || !is_public_whole_hand_pair(&items[0], &items[1])?
-        {
+        let loss_reveal = operations[0].as_deref() == Some("lose_life")
+            && operations[1].as_deref() == Some(INSPECTION)
+            && is_public_whole_hand_pair(&items[0], &items[1])?;
+        // The scalar amount owner projects a single hand-count unit to 2
+        // for the fixed-value shape pass. Runtime checks the full producer.
+        let reveal_gain = operations[0].as_deref() == Some(INSPECTION)
+            && operations[1].as_deref() == Some("life")
+            && mapping_reference(&items[0], "inspection")?.as_deref() == Some("reveal")
+            && mapping_reference(&items[0], "action")?.as_deref() == Some("observe")
+            && mapping_reference(&items[1], "player")?.as_deref() == Some("$controller")
+            && mapping(&items[1])?
+                .get_item("delta")?
+                .is_some_and(|value| exact_int(&value, 2));
+        if relation != "any" || !(loss_reveal || reveal_gain) {
             return Ok(Vec::new());
         }
     } else if operations
@@ -720,7 +768,24 @@ pub fn target_player_runtime_dependencies<'py>(
         .into_iter()
         .filter(|value| !matches!(value.as_str(), "generated_oracle_ir" | "spell_resolution"))
         .collect();
-    let required = if hand_inspections.is_empty() {
+    let reveal_gain = !hand_inspections.is_empty()
+        && effects.len()? == 2
+        && mapping_reference(&effects.get_item(0)?, "op")?.as_deref() == Some(INSPECTION);
+    if reveal_gain
+        && (!mechanics.contains(HAND_COUNT)
+            || !mechanics.contains("scalar-effect-amount")
+            || !matches_reference(&program.getattr("event")?, "resolve")?
+            || !matches_reference(&program.getattr("active_zone")?, "stack")?
+            || !optional_attribute(program, "cost_schema")?.is_none()
+            || !freeze
+                .call1((effects.get_item(1)?,))?
+                .eq(freeze.call1((hand_size_gain(program.py())?,))?)?)
+    {
+        return Err(PyValueError::new_err(
+            "Hand reveal requires the exact controller gain from this player's hand",
+        ));
+    }
+    let required = if hand_inspections.is_empty() || reveal_gain {
         let labels = PyTuple::new(program.py(), mechanics)?;
         resolve_program
             .call1((
