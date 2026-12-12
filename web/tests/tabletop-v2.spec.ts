@@ -5,6 +5,23 @@ import { viewRevision } from "./support/progress";
 
 const showcase = "/tabletop-showcase?showcase=1";
 
+const printCardIds = {
+  "Mountain": "a3fb7228",
+  "Faithless Looting": "3d6fa57a",
+  "Sol Ring": "6ad8011d",
+};
+// Synthetic 488 × 680 WebP for print layout checks with the compact CI database.
+const offlinePrint = Buffer.from(
+  "UklGRkIAAABXRUJQVlA4TDYAAAAv58GpAA9wl6ej5HwmbP6jBYoiSY04/HvCGQJ4Jx3R/wmId/LszeY//uM//uO/fzz+53/+d24=", "base64",
+);
+
+async function serveOfflinePrints(page: Page, ...cards: (keyof typeof printCardIds)[]) {
+  for (const card of cards) {
+    await page.route(`**/api/v1/cards/${printCardIds[card]}/image?**`, route =>
+      route.fulfill({ contentType: "image/webp", body: offlinePrint }));
+  }
+}
+
 async function capture(page: Page, info: TestInfo, name: string) {
   const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
   if (!evidence) return;
@@ -1181,6 +1198,7 @@ test("@browser-rules @T06 @T19 keeps the printed board playable while the 3D mod
   const counts = new Map<Page, { streams: number; posts: number }>();
   const { contexts, pages } = await startPlaytestPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
     undefined, page => observeMoves(page, counts), async host => {
+      await serveOfflinePrints(host, "Mountain");
       await host.route(/\/(?:assets\/BoardCanvas-[^/?]+\.js|src\/tabletop\/scene\/BoardCanvas\.tsx)(?:\?|$)/, async route => {
         await pendingScene;
         await route.continue();
@@ -1303,7 +1321,8 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: "Mishra, Eminent One", cards: `1 Faithless Looting\n1 ${deskName}\n1 Sol Ring\n10 Mountain\n86 Swamp` },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
-  ], 6710, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts), undefined, ["/tabletop", "/"]);
+  ], 6710, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts),
+  host => serveOfflinePrints(host, "Faithless Looting", "Sol Ring"), ["/tabletop", "/"]);
   const [host, peer] = pages;
   try {
     await requireManualPriority(pages);
@@ -1792,7 +1811,7 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
       page.on("request", request => {
         if (/BoardCanvas|react-three_fiber/.test(new URL(request.url()).pathname)) engine.get(page)?.push(request.url());
       });
-    }, undefined, ["/tabletop", "/"]);
+    }, host => serveOfflinePrints(host, "Mountain"), ["/tabletop", "/"]);
   const [host, classic] = pages;
   try {
     await requireManualPriority(pages);
