@@ -17,6 +17,29 @@ _INSTRUCTION = re.compile(
 
 
 def fixed_target_color_template(text):
+    if "the color of your choice" in text.casefold():
+        selected = re.fullmatch(
+            r"Target (creature|permanent|spell or permanent|permanent you control) becomes the color of your choice"
+            r"( until end of turn)?\.", " ".join(text.split()), re.I,
+        )
+        if selected is None:
+            return None
+        from ..resolution_color_model import TARGET_COLOR_SCOPE_MECHANIC, targeted_color_choice
+        from .direct_target import direct_permanent_target_spec
+
+        subject = selected[1].casefold()
+        if bool(selected[2]) == (subject == "permanent you control"):
+            return None
+        if subject == "spell or permanent":
+            schema = fixed_target_color_schema()
+        else:
+            spec = direct_permanent_target_spec("target " + subject)
+            if spec is None:
+                return None
+            schema = spec.to_target_schema()
+        choice = targeted_color_choice("until_end_of_turn" if selected[2] else "zone_object")
+        return ("target-color-choice-v1", (choice,), schema,
+                (TARGET_COLOR_SCOPE_MECHANIC, "cr-611-continuous-effects", "cr-115-targets"))
     match = _INSTRUCTION.fullmatch(" ".join(text.split()))
     if match is None:
         return None

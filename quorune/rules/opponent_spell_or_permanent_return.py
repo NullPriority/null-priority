@@ -16,6 +16,15 @@ ENTRY_SUBJECT = "entry-spell-or-permanent"
 SPELL_CAPABILITY = "zone.move.stack_spell_owner_hand"
 SPELL_FIELD = "stack_spell_owner_hand_return"
 SPELL_SUBJECT = "stack-spell"
+SPELL_OR_CREATURE = "spell_or_battlefield_creature"
+
+
+def spell_or_creature_schema():
+    return {**entry_target_schema(), "predicate": SPELL_OR_CREATURE, "source_exclusion": True}
+
+
+def spell_or_creature_effect():
+    return {**spell_return_effect(), SPELL_FIELD: 2}
 COPY_RETURN_FIELD = "copied_stack_spell_return"
 OPPOSING_SPELL_CAPABILITY = "zone.move.other_controller_spell_owner_hand"
 OPPOSING_SPELL_FIELD = "other_controller_spell_return"
@@ -121,6 +130,10 @@ def spell_effect():
 
 
 def opponent_spell_or_permanent_return_capabilities(instruction, schema):
+    if (type(instruction.get(SPELL_FIELD)) is int and thaw_value(instruction) == spell_or_creature_effect()
+            and isinstance(schema, Mapping) and thaw_value(schema) == spell_or_creature_schema()
+            and type(schema["count"]) is int and schema.get("source_exclusion") is True):
+        return (SPELL_CAPABILITY, *REQUIREMENTS[1:])
     if (type(instruction.get(SPELL_FIELD)) is int and thaw_value(instruction) == spell_return_effect()
             and thaw_value(schema) == spell_return_target_schema()):
         return (SPELL_CAPABILITY, *REQUIREMENTS[1:])
@@ -185,6 +198,8 @@ def opponent_spell_or_permanent_return_runtime_dependencies(program):
     effects = tuple(program.effects)
     trailing_draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
     if len(marked) == 1 and SPELL_FIELD in marked[0] and len(effects) == 2:
+        if marked[0][SPELL_FIELD] != 1:
+            raise ValueError("Mixed creature or spell movement has no trailing draw")
         if (thaw_value(effects[1]) != trailing_draw or type(effects[1].get("count")) is not int
                 or effects[1].get("private") is not True):
             raise ValueError("Stack spell return supports only its independent ordinary draw follower")

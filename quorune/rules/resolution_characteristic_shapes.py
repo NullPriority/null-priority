@@ -78,6 +78,11 @@ def continuous_resolution_covered_mechanics(supplied: set[str]) -> set[str]:
 
 
 def fixed_target_color_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (len(effects) == 1 and effects[0].get("op") == "choose_option"
+            and effects[0].get("prompt") == "Choose a color for the target."):
+        from .resolution_colors import target_color_choice_capabilities
+
+        return target_color_choice_capabilities(effects[0], target_schema, mechanic_ids)
     from ..resolution_color_model import TARGET_COLOR_VERSIONS
     if any(e.get('schema_version') in TARGET_COLOR_VERSIONS for e in effects):
         from .resolution_colors import resolution_color_node_capabilities

@@ -79,9 +79,11 @@ def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):
     from_entry = field == ENTRY_FIELD
     from_cast = field == OPPOSING_SPELL_FIELD
     after_copy = field == COPY_RETURN_FIELD
+    creature_or_spell = field == SPELL_FIELD and effect[field] == 2
     fields = {"op", "card", "destination", field}
     if (set(effect) - {"reason", "_runtime_source", "_replacement_selections"} != fields
-            or type(effect[field]) is not int or effect[field] != 1 or effect["destination"] != "hand"):
+            or type(effect[field]) is not int or (effect[field] != 1 and not creature_or_spell)
+            or effect["destination"] != "hand"):
         raise GameRuleError("Opponent spell-or-permanent return has closed move fields")
     try:
         source = ResolutionEffectSource.from_effect(effect)
@@ -101,6 +103,8 @@ def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):
         program = host.semantics.get(item.semantic_key)
         if program is None or not opponent_spell_or_permanent_return_runtime_dependencies(program):
             raise ValueError("Owner-hand return lost its original program")
+        if field == SPELL_FIELD and program.effects[0].get(SPELL_FIELD) != effect[field]:
+            raise ValueError("Owner-hand return changed its original target scope")
         if from_cast:
             modes = program.target_schema["modes"]
             if len(item.modes) != 1 or OPPOSING_SPELL_FIELD not in modes[item.modes[0]]["effects"][0]:
@@ -108,6 +112,10 @@ def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):
     except (ValueError, TypeError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     card = _target_card(host, ref, actor, opponent_only=field in {FIELD, OPPOSING_SPELL_FIELD},
-                        spell_only=field in {SPELL_FIELD, OPPOSING_SPELL_FIELD}, stack_only=after_copy)
+                        spell_only=field in {SPELL_FIELD, OPPOSING_SPELL_FIELD} and not creature_or_spell, stack_only=after_copy)
+    if creature_or_spell and card.zone == "battlefield":
+        types, _, _ = host._type_parts(host._effective_card_data(card).get("type_line", ""))
+        if "creature" not in types:
+            raise GameRuleError("The revalidated battlefield target must be a creature")
     return commit_resolved_zone_movement(host, card, effect, destination="hand", reason=reason,
                                         transition_kind=ZoneTransitionKind.ORDINARY)

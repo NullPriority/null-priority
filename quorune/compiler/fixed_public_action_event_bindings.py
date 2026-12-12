@@ -784,6 +784,24 @@ def _qualified_damage_match_spec(match, *, singular: bool):
 
 
 def _qualified_damage_batch_spec(text: str):
+    singular_draw = re.fullmatch(
+        r"Whenever a creature you control with (?P<quality>a counter on it|power greater than its base power) "
+        r"deals combat damage to a player, (?P<body>draw a card[.]?)", text, re.I,
+    )
+    if singular_draw:
+        from ..permanent_event_state_model import (
+            ABOVE_BASE_POWER_CAPABILITY, COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY,
+            above_base_power_combat_damage_condition, any_counter_combat_damage_condition,
+        )
+
+        counter = singular_draw["quality"].casefold() == "a counter on it"
+        return _spec(
+            "damage.dealt", QUALIFIED_DAMAGE_SINGULAR_VARIANT, singular_draw["body"],
+            "fixed-counter-public-damage-trigger-v1", "trigger-event-normalized-damage",
+            condition=any_counter_combat_damage_condition() if counter else above_base_power_combat_damage_condition(),
+            capabilities=(QUALIFIED_DAMAGE_SINGULAR_CAPABILITY,
+                          COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY if counter else ABOVE_BASE_POWER_CAPABILITY),
+        )
     above_base = re.fullmatch(
         r"Whenever one or more creatures you control each with power greater than its base power "
         r"deals combat damage to a player, (?P<body>draw a card[.]?)", text, re.I,

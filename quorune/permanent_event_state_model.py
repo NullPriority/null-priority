@@ -206,27 +206,38 @@ def _above_base_power_runtime_dependencies(program):
     return (ABOVE_BASE_POWER_CAPABILITY, "trigger.event.qualified_damage_batch", "zone.draw.library_to_hand")
 
 
+def _singular_combat_draw_dependencies(program, condition, capability, *, once=False):
+    from .replacement.immutable import immutable_fingerprint
+
+    draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
+    limit = {"schema_version": 1, "kind": "once_per_turn"} if once else None
+    if ((program.event, program.active_zone) != ("damage.dealt", "battlefield")
+            or immutable_fingerprint(program.event_condition) != immutable_fingerprint(condition)
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or immutable_fingerprint(program.trigger_limit) != immutable_fingerprint(limit)
+            or len(program.effects) != 1 or immutable_fingerprint(program.effects[0]) != immutable_fingerprint(draw)
+            or "one_or_more_event_batch" in program.coverage or "intervening_condition" in program.coverage):
+        raise ValueError("A single combat draw must retain its source predicate and exact trigger limit")
+    return capability, "trigger.event.qualified_damage_singular", "zone.draw.library_to_hand"
+
+
 def state_qualified_damage_runtime_dependencies(program):
     declared = getattr(program, "capability_dependencies", ())
     if (CREATURE_TOKEN_DAMAGE_CAPABILITY in declared
             or _uses_damage_source_fact(program.event_condition, field=CREATURE_TOKEN_DAMAGE_FIELD)):
-        from .replacement.immutable import immutable_fingerprint
-
-        draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
-        if ((program.event, program.active_zone) != ("damage.dealt", "battlefield")
-                or immutable_fingerprint(program.event_condition) != immutable_fingerprint(creature_token_combat_damage_condition())
-                or program.target_schema is not None or program.cost_schema is not None
-                or program.handlers or program.trigger_limit is not None or len(program.effects) != 1
-                or immutable_fingerprint(program.effects[0]) != immutable_fingerprint(draw)
-                or "one_or_more_event_batch" in program.coverage or "intervening_condition" in program.coverage):
-            raise ValueError("Creature token combat damage requires its exact singular draw trigger")
-        return (CREATURE_TOKEN_DAMAGE_CAPABILITY, "trigger.event.qualified_damage_singular",
-                "zone.draw.library_to_hand")
+        return _singular_combat_draw_dependencies(program, creature_token_combat_damage_condition(),
+                                                   CREATURE_TOKEN_DAMAGE_CAPABILITY)
     if (ABOVE_BASE_POWER_CAPABILITY in declared
             or _uses_damage_source_fact(program.event_condition, field=ABOVE_BASE_POWER_FIELD)):
+        if "one_or_more_event_batch" not in program.coverage:
+            return _singular_combat_draw_dependencies(program, above_base_power_combat_damage_condition(),
+                                                       ABOVE_BASE_POWER_CAPABILITY, once=True)
         return _above_base_power_runtime_dependencies(program)
     if (COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY in declared
             or _uses_damage_source_fact(program.event_condition, field=SOURCE_ANY_COUNTER_FIELD)):
+        if "one_or_more_event_batch" not in program.coverage:
+            return _singular_combat_draw_dependencies(program, any_counter_combat_damage_condition(),
+                                                       COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY)
         if (not supported_countered_combat_optional_result(program)
                 or program.handlers or program.cost_schema is not None
                 or "one_or_more_event_batch" not in program.coverage

@@ -34,7 +34,7 @@ def permanent_spell_copy_node_dependencies(effect, target_schema):
 def _qualified_copy_matches(spec, effects, schema):
     return (
         tuple(effects) == spec.effects and schema == spec.target_schema
-        and (spec.schema_version != 3 or type(schema.get("count")) is int)
+        and type(schema.get("count")) is int and schema.get("source_exclusion") is True
     )
 
 

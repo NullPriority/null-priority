@@ -514,7 +514,7 @@ def _catalog_provenance(
     if (selected_untap_choice(ability) is None and not has_forage_cost(ability) and not has_bounded_sacrifice(ability)
             and not has_vehicle_component_cost(ability)
             and not ability.chooses_activation_x and ability.ability_local_mana_reduction is None
-            and not ability.source_library_bottom and not ability.source_hand_return and not ability.exert_source
+            and not any((ability.source_library_bottom, ability.source_hand_return, ability.exert_source, ability.discard_hand))
             and not has_source_equipment_unattach(ability)):
         return program.provenance
     reference = next((value for value in references if value.key == program.key), None)
@@ -570,7 +570,7 @@ def _append_catalog_carriers(
                     or has_vehicle_component_cost(ability) or ability.loyalty_x or ability.ability_local_mana_reduction is not None
                     or ability.variable_colored_reveal_price is not None
                     or ability.source_counter_placement_cost is not None
-                    or ability.source_library_bottom or ability.source_hand_return or ability.exert_source):
+                    or ability.source_library_bottom or ability.source_hand_return or ability.exert_source or ability.discard_hand):
                 continue  # The price requires its exact resolving program.
             if (
                 _ability_source_slot(

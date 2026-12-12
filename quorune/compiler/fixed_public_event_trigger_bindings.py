@@ -49,6 +49,7 @@ def validate_public_trigger_metadata(binding):
 
 _PUBLIC_DAMAGE_TRIGGER = re.compile(
     r"^Whenever (?P<subject>"
+    r"a creature you control with (?:deathtouch|shadow)|a historic creature you control|"
     r"a creature you control|an artifact creature you control|"
     r"a [A-Z][A-Za-z'-]* you control|"
     r"[A-Z][A-Za-z', -]+) "
@@ -1058,6 +1059,17 @@ def _damage_subject_condition(
     card_name: str | None,
 ) -> Mapping[str, Any] | None:
     controller = {"field": "source_controller", "op": "eq", "value": "$source.controller"}
+    if subject in {"a creature you control with shadow", "a creature you control with deathtouch",
+                   "a historic creature you control"}:
+        if subject == "a historic creature you control":
+            quality = {"any": [
+                {"field": "source_supertypes", "op": "contains_any", "value": ["legendary"]},
+                {"field": "source_types", "op": "contains_any", "value": ["artifact"]},
+                {"field": "source_subtypes", "op": "contains_any", "value": ["saga"]},
+            ]}
+        else:
+            quality = {"field": "source_keywords", "op": "contains_any", "value": [subject.split()[-1]]}
+        return _all_conditions(controller, {"field": "source_types", "op": "contains_any", "value": ["creature"]}, quality)
     if subject in {"a creature you control", "an artifact creature you control"}:
         return _all_conditions(
             controller,

@@ -992,8 +992,10 @@ def fixed_source_characteristics_node_capabilities(
     if any(is_temporary_defender_permission(effect) for effect in effects):
         from .defender_permission_effect import temporary_defender_permission_capabilities
         return temporary_defender_permission_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
-    if any(effect.get('op') == CHARACTERISTIC_OPERATION
-           and effect.get('schema_version') in {FIXED_TARGET_COLOR_VERSION,22,23} for effect in effects):
+    if any((effect.get('op') == CHARACTERISTIC_OPERATION
+            and effect.get('schema_version') in {FIXED_TARGET_COLOR_VERSION,22,23})
+           or (effect.get("op") == "choose_option" and effect.get("prompt") == "Choose a color for the target.")
+           for effect in effects):
         from .resolution_characteristic_shapes import fixed_target_color_node_capabilities
         return fixed_target_color_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     from .creature_subtype_set_results import is_creature_subtype_set_result

@@ -562,6 +562,36 @@ class QualifiedStackCopyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.choose_targets(s, ['D']); self.assertIsNone(self.resolve(s))
         self.assertEqual([40, 38, 40, 39], [s.state.players[x].life for x in 'ABCD']); self.finish(s, private)
 
+    def test_artifact_spell_copy_uses_a_controlled_stack_spell_then_resolves_as_a_token(self):
+        for i, name in enumerate(("Sol Ring", "Grizzly Bears")):
+            with self.subTest(spell=name):
+                game = self.session(871300+i)
+                source = self.add(game.engine, "Drafna, Founder of Lat-Nam")
+                source.acquired_control_turn_count = -1
+                spell = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 4, "G": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                original = game.state.stack[-1]
+                if i:
+                    self.priority(game, "A")
+                    copy = next(a for a in game.engine._activated_abilities(source) if a.tap_source)
+                    self.reject(game, "A", {"action_id": f"activate:{source.ref}:{copy.ability_id}",
+                                            "targets": [original.ref], "pay": "auto"})
+                    self.assertFalse(game.state.cards[source.object_id].tapped)
+                else:
+                    self.activate_target(game, source, original.ref)
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                    game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                copies = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(1-i, len(copies))
+                if copies:
+                    self.assertEqual(spell.oracle_id, copies[0].oracle_id)
+                self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
     def test_actual_permanent_spell_copy_becomes_token_and_instant_copy_sibling_retains_targets(self):
         s = self.session(871040); copier = self.add(s.engine, 'Lithoform Engine'); creature = self.add(s.engine, 'Krakilin', zone='hand')
         private = self.add(s.engine, 'Counterspell', seat='C', zone='hand', ref='qualified-permanent-private')

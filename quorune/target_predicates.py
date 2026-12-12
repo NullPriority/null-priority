@@ -284,6 +284,10 @@ def _qualified_zone_target_matches(
         return pirate_damage_target_matches(host, row)
     if predicate == PLAYER_GRAVEYARD_CARDS:
         return row.get("zone") == "graveyard" and row.get("category") == "card"
+    from .rules.opponent_spell_or_permanent_return import SPELL_OR_CREATURE
+    if predicate == SPELL_OR_CREATURE:
+        return ((row.get("zone"), row.get("category")) == ("stack", "spell")
+                or (row.get("zone"), row.get("category")) == ("battlefield", "permanent") and "creature" in types)
     if predicate == MIXED_OWNER_LIBRARY_TARGET:
         return native_owner_library_mixed_target(str(row.get("zone") or ""), str(row.get("category") or ""), "land" in types)
     if predicate == CREWED_SOURCE_TARGET_PREDICATE:

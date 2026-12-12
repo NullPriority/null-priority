@@ -189,6 +189,7 @@ class ActivatedAbility:
     mill_library_cost: int = 0
     exile_library_top: bool = False
     exert_source: bool = False
+    discard_hand: bool = False
     source_library_bottom: bool = False
     source_hand_return: bool = False
     source_counter_placement_cost: CounterPlacementCostSpec | None = None
@@ -253,6 +254,11 @@ class ActivatedAbility:
             raise ValueError("A library Mill price requires one card and its ordinary battlefield tap activation")
         if type(self.exert_source) is not bool:
             raise ValueError("The exert price must be boolean")
+        if type(self.discard_hand) is not bool:
+            raise ValueError("The whole-hand discard price must be boolean")
+        if self.discard_hand:
+            from .rules.whole_hand_mana import check_discard_hand_activation
+            check_discard_hand_activation(self)
         if self.exert_source:
             from .rules.exert import check_tap_exert_price
             check_tap_exert_price(self)
@@ -360,6 +366,8 @@ class ActivatedAbility:
             result[SOURCE_HAND_RETURN_FIELD] = True
         if self.exert_source:
             result["exert_source"] = True
+        if self.discard_hand:
+            result["discard_hand"] = True
         if self.exile_library_top:
             result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:
@@ -434,6 +442,7 @@ class ActivatedAbility:
             mill_library_cost=value.get('mill_library_cost', 0),
             exile_library_top=value.get(TOP_LIBRARY_EXILE_FIELD, False),
             exert_source=value.get("exert_source", False),
+            discard_hand=value.get("discard_hand", False),
             source_library_bottom=value.get(SOURCE_LIBRARY_BOTTOM_FIELD, False),
             source_hand_return=value.get(SOURCE_HAND_RETURN_FIELD, False),
             source_counter_placement_cost=(
@@ -541,6 +550,8 @@ class ActivatedAbility:
             result[SOURCE_HAND_RETURN_OFFER] = 1
         if self.exert_source:
             result["exert_source"] = True
+        if self.discard_hand:
+            result["discard_hand"] = 1
         if self.exile_library_top:
             result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:

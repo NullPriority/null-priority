@@ -474,6 +474,45 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 self.assertEqual("hand" if pay is None else "graveyard", s.state.cards[counter.object_id].zone)
                 self.private_replay(s, private)
 
+    def test_channel_payment_targets_a_spell_activation_or_trigger_and_binds_its_controller(self):
+        for index, (kind, name) in enumerate((("spell", "Fugitive Wizard"), ("activation", "Rod of Ruin"),
+                                              ("trigger", "Elvish Visionary"))):
+            for pay in (False, True):
+                with self.subTest(kind=kind, pay=pay):
+                    game, crab, private = self.fixture(115102130+index*2+pay, "Mirrorshell Crab")
+                    target = self.add(game.engine, name, seat="B", zone="battlefield" if index == 1 else "hand")
+                    self.assertTrue(self.binding(game, crab)["strict_capability_ready"])
+                    self.prepare(game, mana={"C": 2, "U": 1})
+                    self.checkpoint(game)
+                    if kind == "activation":
+                        self.activate(game, target, seat="B", targets=["A"])
+                    else:
+                        self.cast(game, target, seat="B", payment={"U": 1} if not index else {"C": 1, "G": 1})
+                        if kind == "trigger":
+                            while game.state.cards[target.object_id].zone != "battlefield":
+                                result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+                                self.assertTrue(result.ok, result.summary)
+                    original = game.state.stack[-1]
+                    self.priority(game, "A")
+                    action = next(a for a in self.actions(game) if a["id"].startswith("activate:" + crab.ref + ":"))
+                    accepted = game.act("pilot:A", {"action_id": action["id"], "targets": [original.ref], "pay": "auto"})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertEqual("graveyard", game.state.cards[crab.object_id].zone)
+                    self.assertEqual("semantic.choice", self.settle(game).kind)
+                    self.assertEqual(["pilot:B"], game.pending_principals())
+                    game = self.resume(game)
+                    before = sum(game.state.players["B"].mana_pool.values())
+                    hand = len(game.state.players["B"].zones["hand"])
+                    choice = game.act("pilot:B", {"action_id": "choose", "pay": pay})
+                    self.assertTrue(choice.ok, choice.summary)
+                    self.assertIsNone(self.settle(game))
+                    self.assertEqual(before-3*pay, sum(game.state.players["B"].mana_pool.values()))
+                    self.assertEqual("graveyard" if not index and not pay else "battlefield",
+                                     game.state.cards[target.object_id].zone)
+                    self.assertEqual(40-int(kind == "activation" and pay), game.state.players["A"].life)
+                    self.assertEqual(hand+int(kind == "trigger" and pay), len(game.state.players["B"].zones["hand"]))
+                    self.private_replay(game, private)
+
     def test_actual_spell_unions_accept_either_branch_and_reject_unrelated_spells(self):
         # CR 601.2c and 608.2b. Compare the spell on the stack, never its controller.
         for i, (name, cost, first, second) in enumerate((

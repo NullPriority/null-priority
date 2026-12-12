@@ -104,6 +104,7 @@ def activation_offer_payload(source,selected,hint):
                 "mill_library",
                 TOP_LIBRARY_EXILE_FIELD,
                 "exert_source",
+                "discard_hand",
                 "loyalty",
                 "loyalty_x",
                 "remove_source_counter",

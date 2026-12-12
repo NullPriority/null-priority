@@ -199,6 +199,25 @@ def damage_dealer_draw_condition():
     ]}
 
 
+def damage_dealer_draw_condition_matches(condition, *, life):
+    from ..creature_subtypes import canonical_creature_subtype
+    from ..replacement.immutable import FrozenMap
+    from .subtype_damage_controller import subtype_damage_condition
+
+    if not isinstance(condition, Mapping):
+        return False
+    if FrozenMap(condition) == FrozenMap(damage_dealer_draw_condition()):
+        return True
+    parts = condition.get("all")
+    if life or not isinstance(parts, (tuple, list)) or len(parts) != 3 or not isinstance(parts[0], Mapping):
+        return False
+    names = parts[0].get("value")
+    if not isinstance(names, (tuple, list)) or len(names) != 1 or type(names[0]) is not str:
+        return False
+    subtype = canonical_creature_subtype(names[0])
+    return bool(subtype and FrozenMap(condition) == FrozenMap(subtype_damage_condition(subtype, combat_token=True)))
+
+
 def _damage_dealer_draw_payload_dependencies(effect, *, materialized):
     from ..target_controller_information import is_damage_dealer_controller_reference
 
@@ -223,9 +242,9 @@ def _damage_dealer_draw_program_dependencies(program):
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
     if (not native.optional_draw_program_scope(program, "damage.dealt", "battlefield", 1, True, True)
-            or not isinstance(program.event_condition, Mapping)
-            or FrozenMap(program.event_condition) != FrozenMap(damage_dealer_draw_condition())):
-        raise ValueError("Damage dealer draw requires the exact creature combat damage to a source opponent occurrence")
+            or not damage_dealer_draw_condition_matches(program.event_condition,
+                    life=program.effects[0].get(EVENT_OPTIONAL_DRAW_FIELD) == DAMAGE_DEALER_LIFE_DRAW_VERSION)):
+        raise ValueError("Damage dealer draw requires its exact player damage and source qualification")
     required = _damage_dealer_draw_payload_dependencies(program.effects[0], materialized=False)
     return (*required, "trigger.effect.fixed_event", "trigger.event.normalized_damage",
             "trigger.placement.apnap")

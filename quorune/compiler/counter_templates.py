@@ -292,6 +292,9 @@ def targeted_controller_payment_template(
     printed_x_only = destination is None and _native.native_printed_x_counter_payment_text(match["body"], match["cost"])
     counter = (TargetedCounterEffectTemplate(CounterTarget.SPELL) if printed_x_only
                else targeted_counter_effect_template(match["body"] + "."))
+    if (counter is None and destination is None and match["body"].casefold() == "counter target spell or ability"
+            and "X" not in match["cost"].upper()):
+        counter = TargetedCounterEffectTemplate(CounterTarget.SPELL_OR_ABILITY)
     if counter is None or destination is not None and counter.target_schema.get("categories") != ["spell"]:
         return None
     if destination is not None:

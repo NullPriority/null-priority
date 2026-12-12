@@ -313,7 +313,7 @@ def reviewed_contextual_effect_template(
             return followup
         from .stack_counter_followup import stack_counter_followup_template
         counter_followup = stack_counter_followup_template(
-            body, compile_component=lambda clause: reviewed_effect_template_composition(
+            body, source_name=card_name, compile_component=lambda clause: reviewed_effect_template_composition(
                 clause, source_name=card_name,
                 compile_atomic=lambda value: compile_atomic(value, card_name=card_name, **source_context),
                 compile_fixed=lambda value: compile_fixed(value, card_name=card_name, **source_context),

@@ -138,6 +138,7 @@ def fixed_source_destination_runtime_dependencies(program):
                 if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
     destinations = {
         "exert_source": "untap.step.exert_player",
+        "discard_hand": "zone.discard.whole_hand",
         SOURCE_LIBRARY_BOTTOM_FIELD: SOURCE_LIBRARY_BOTTOM_CAPABILITY,
         SOURCE_HAND_RETURN_FIELD: SOURCE_HAND_RETURN_CAPABILITY,
     }
@@ -153,7 +154,7 @@ def fixed_source_destination_runtime_dependencies(program):
     if (not getattr(ability, field) or price.get(field) is not True
             or thaw_value(price) != activated_ability_cost(ability)):
         raise ValueError("A fixed source destination requires the exact compiled source price")
-    return (destinations[field],)
+    return (destinations[field], *(("zone.change.destination_replacement",) if field == "discard_hand" else ()))
 
 
 def source_counter_placement_runtime_dependencies(program):
@@ -398,7 +399,7 @@ class ActivatedAbilityCatalogHandler:
 
             if selected_untap_choice(compiled) is not None and not required:
                 raise ValueError("Selected creature untaps require complete-card admission")
-            if (compiled.source_library_bottom or compiled.source_hand_return or compiled.exert_source) and not required:
+            if any((compiled.source_library_bottom, compiled.source_hand_return, compiled.exert_source, compiled.discard_hand)) and not required:
                 raise ValueError("Fixed source destination costs require complete-card admission")
             if compiled.reconfigure and not required:
                 raise ValueError('Reconfigure requires complete-card admission')
@@ -450,7 +451,7 @@ def activated_ability_catalog_descriptor(
         or has_vehicle_component_cost(ability)
         or has_bounded_sacrifice(ability) or ability.ability_local_mana_reduction is not None
         or selected_untap_choice(ability) is not None
-        or ability.source_library_bottom or ability.source_hand_return or ability.exert_source or ability.reconfigure
+        or ability.source_library_bottom or ability.source_hand_return or ability.exert_source or ability.discard_hand or ability.reconfigure
         or ability.saddle_threshold is not None or has_source_equipment_unattach(ability))
     return {
         "handler_id": ACTIVATED_ABILITY_CATALOG_HANDLER_ID,

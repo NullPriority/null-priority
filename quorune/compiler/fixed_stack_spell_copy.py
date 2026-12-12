@@ -53,6 +53,8 @@ def fixed_qualified_stack_copy_template(text):
         spec = FixedQualifiedStackCopySpec('permanent_spell', schema_version=2, copy_count=3)
     elif re.fullmatch(r'Copy target permanent spell you control\.', text.strip(), re.I):
         spec = FixedQualifiedStackCopySpec('permanent_spell')
+    elif re.fullmatch(r"Copy target artifact spell you control\.(?: \(The copy becomes a token\.\))?", text.strip(), re.I):
+        spec = FixedQualifiedStackCopySpec("permanent_spell", schema_version=4, spell_type="artifact")
     elif re.fullmatch(
         r"Copy target activated or triggered ability you control from another legendary source that's not a commander\. "
         r"You may choose new targets for the copy\.(?: \(Mana abilities can't be targeted\.\))?",

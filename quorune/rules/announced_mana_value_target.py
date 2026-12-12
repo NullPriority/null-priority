@@ -33,6 +33,7 @@ _CAST_X_RETURN_EQUAL = {"schema_version": 5, "parameter": "x", "comparison": "eq
 _CAST_X_CREATURE_RETURN_EQUAL = {
     "schema_version": 7, "parameter": "x", "comparison": "equal", "scope": "battlefield_creature",
 }
+_CAST_X_SPELL_EQUAL = {"schema_version": 8, "parameter": "x", "comparison": "equal", "scope": "stack_spell"}
 _OWN_GRAVEYARD_X_LIMIT = {"schema_version": 2, "parameter": "x", "comparison": "at_most",
                           "scope": "own_graveyard_creature"}
 _ACTIVATION_X_EQUAL = {"schema_version": 3, "parameter": "x", "comparison": "equal",
@@ -108,6 +109,7 @@ def has_activation_mana_value_equality(schema) -> bool:
 
 def has_cast_x_equality(schema) -> bool:
     return (AnnouncedManaValueTargets.is_scope(schema, "_CAST_X_RETURN_EQUAL")
+            or AnnouncedManaValueTargets.is_scope(schema, "_CAST_X_SPELL_EQUAL")
             or AnnouncedManaValueTargets.is_scope(schema, "_CAST_X_CREATURE_RETURN_EQUAL"))
 
 
@@ -117,6 +119,10 @@ def declare_cast_x_equality(fixed_schema):
 
 def declare_cast_x_creature_equality(fixed_schema):
     return AnnouncedManaValueTargets.declare(fixed_schema, "_CAST_X_CREATURE_RETURN_EQUAL")
+
+
+def declare_cast_x_spell_equality(fixed_schema):
+    return AnnouncedManaValueTargets.declare(fixed_schema, "_CAST_X_SPELL_EQUAL")
 
 
 def distinct_own_graveyard_mana_value_schema() -> dict[str, Any]:

@@ -11,6 +11,20 @@ TARGET_COLOR_SCOPE_MECHANIC='fixed-target-color-scope'
 TARGET_COLOR_SCOPE_CAPABILITY='zone.object.fixed_resolution_color_scope'
 
 
+def targeted_color_choice(duration):
+    if duration not in ("zone_object", "until_end_of_turn"):
+        raise ValueError("A target color choice requires its exact duration")
+    colors = (("W", "White"), ("U", "Blue"), ("B", "Black"), ("R", "Red"), ("G", "Green"))
+    return {
+        "op": "choose_option", "player": "$controller", "prompt": "Choose a color for the target.",
+        "options": [{"id": key, "label": label} for key, label in colors],
+        "then_by_choice": {key: [{
+            "op": CHARACTERISTIC_OPERATION, "schema_version": SCOPED_TARGET_COLOR_VERSION,
+            "card": "$target.0", "colors": [key], "color_mode": "set", "duration": duration,
+        }] for key, _ in colors},
+    }
+
+
 def decode_resolution_color(effect,*,materialized=False):
     if not isinstance(effect,Mapping):raise ValueError('Color instruction requires a mapping')
     version=effect.get('schema_version');grouped=version==TARGET_COLOR_SET_VERSION

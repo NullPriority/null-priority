@@ -1,5 +1,6 @@
 {
   "cards": [
+    {"cmc":2.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{U}","name":"Unsubstantiate","oracle_id":"c387f46f-ad91-4964-8dc6-acefe537fe3c","oracle_text":"Return target spell or creature to its owner's hand.","power":null,"produced_mana":[],"released_at":"2020-07-03","toughness":null,"type_line":"Instant"},
     {
       "oracle_id": "bcc6eece-75ea-494c-b33a-d4477d504e0b",
       "name": "Sink into Stupor // Soporific Springs",
@@ -81,6 +82,7 @@
     {"fixture_card": "Twincast"}
   ],
   "rulings": [
+    {"comment":"If a spell is returned to its owner's hand, it's removed from the stack and thus will not resolve. The spell isn't countered; it just no longer exists. This works against a spell that can't be countered.","oracle_id":"c387f46f-ad91-4964-8dc6-acefe537fe3c","published_at":"2020-06-23","source":"wotc"},
     {
       "oracle_id": "bcc6eece-75ea-494c-b33a-d4477d504e0b",
       "published_at": "2024-06-07",

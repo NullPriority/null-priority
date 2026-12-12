@@ -292,6 +292,125 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.replay(game, load=True)
 
+    def test_energy_and_ooze_use_the_spell_value_even_when_the_counter_is_prohibited(self):
+        for i, (name, mana) in enumerate((
+            ("Electrosiphon", {"U": 2, "R": 1}), ("Mystic Genesis", {"G": 1, "U": 2, "C": 2}),
+        )):
+            for protected in (False, True):
+                with self.subTest(spell=name, protected=protected):
+                    game = self.playing(61127600+2*i+protected)
+                    source = self.add(game.engine, name, zone="hand")
+                    victim = self.add(game.engine, "Volcanic Fallout" if protected else "Blue Sun's Zenith",
+                                      seat="B", zone="hand")
+                    self.assert_closed(game, source)
+                    self.prepare(game, actor="A", active="A", mana=mana)
+                    game.state.players["B"].mana_pool.update({"R": 3} if protected else {"U": 5})
+                    self.checkpoint(game)
+                    if protected:
+                        self.cast_for(game, "B", victim)
+                    else:
+                        self.cast_x(game, "B", victim, "B", 2)
+                    original = game.state.stack[-1]
+                    self.cast_for(game, "A", source, [original.ref])
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    value = 3 if protected else 5
+                    self.assertEqual(38 if protected else 40, game.state.players["A"].life)
+                    self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                    self.assertEqual(0 if i else value, game.state.players["A"].energy)
+                    self.assertFalse(any(game.state.players[s].energy for s in "BCD"))
+                    tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                    self.assertEqual(i, len(tokens))
+                    if tokens:
+                        ooze, = tokens
+                        self.assertEqual("A", ooze.controller)
+                        self.assertEqual([value, value], [game.engine._numeric_stat(ooze.object_id, stat)
+                                                         for stat in ("power", "toughness")])
+                        self.assertEqual(["G"], game.engine._effective_card_data(ooze)["colors"])
+                    self.replay(game, load=True)
+
+    def test_followup_uses_the_original_stack_controller_for_damage_or_a_private_draw(self):
+        for i, decision in enumerate((None, "draw", "decline")):
+            with self.subTest(decision=decision):
+                game = self.playing(61127640+i)
+                source = self.add(game.engine, "Vex" if i else "Ionize", zone="hand")
+                victim = self.add(game.engine, "Blue Sun's Zenith", seat="B", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, actor="A", active="A", mana={"U": 1, "R": 1, "C": 1})
+                game.state.players["B"].mana_pool["U"] = 4
+                self.checkpoint(game)
+                original = self.cast_x(game, "B", victim, "C", 1)
+                self.cast_for(game, "A", source, [original.ref])
+                before = {s: len(game.state.players[s].zones["hand"]) for s in "ABCD"}
+                pending = self.resolve(game)
+                if decision:
+                    self.assertEqual(["B"], pending.actors)
+                    game = self.replay(game, load=True)
+                    choice = {"action_id": "choose", "choice": decision}
+                    self.assertFalse(game.act("pilot:C", choice).ok)
+                    accepted = game.act("pilot:B", choice)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertIsNone(pending)
+                self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                for seat in "ABCD":
+                    self.assertEqual(38 if not decision and seat == "B" else 40, game.state.players[seat].life)
+                    self.assertEqual(before[seat]+int(decision == "draw" and seat == "B"),
+                                     len(game.state.players[seat].zones["hand"]))
+                self.replay(game, load=True)
+
+    def test_exact_x_counters_and_destruction_share_the_revalidated_target_quote(self):
+        from quorune.rules.announced_mana_value_target import (
+            CAST_X_EQUALITY_CAPABILITY, bind_announced_mana_value_limit,
+        )
+
+        for i, (name, target_name, amount) in enumerate((
+            ("Disembowel", "Grizzly Bears", 2), ("Disembowel", "Ornithopter", 0),
+            ("Spell Blast", "Blue Sun's Zenith", 5), ("Spell Burst", "Blue Sun's Zenith", 5),
+        )):
+            with self.subTest(counter=name, target=target_name):
+                game = self.playing(61127700+i)
+                spell = self.add(game.engine, name, zone="hand")
+                victim = self.add(game.engine, target_name, zone="hand" if i >= 2 else "battlefield", seat="B")
+                self.assert_closed(game, spell)
+                program, = (p for p in game.engine.semantics.programs_for_oracle(spell.oracle_id)
+                            if p.event == "resolve" and p.target_schema)
+                self.assertIn(CAST_X_EQUALITY_CAPABILITY, program.capability_dependencies)
+                self.assertEqual(amount, bind_announced_mana_value_limit(program.target_schema, amount)["mana_value"])
+                for invalid in (True, -1):
+                    with self.assertRaises(ValueError):
+                        bind_announced_mana_value_limit(program.target_schema, invalid)
+                self.prepare(game, actor="A", active="A", mana={"B": 1, "U": 1, "C": 12})
+                game.state.players["B"].mana_pool["U"] = 5
+                self.checkpoint(game)
+                if i >= 2:
+                    victim_ref = self.cast_x(game, "B", victim, "B", 2).ref
+                    self.priority(game, "A")
+                else:
+                    victim_ref = victim.ref
+                action = self.action(game, "A", spell)
+                quote = action
+                if name == "Spell Burst":
+                    quote = next(o for o in action["cost_options"] if o["id"] == "buyback")
+                bounds = quote["target_schema"]["x_bounds_by_ref"]
+                self.assertEqual({"minimum": amount, "maximum": amount}, bounds[victim_ref])
+                command = {"action_id": action["id"], "pay": "auto", "x": amount, "targets": [victim_ref]}
+                if name == "Spell Burst":
+                    command["cost_option"] = "buyback"
+                before = authoritative_state_hash(game.state)
+                for wrong in ({amount+1, max(0, amount-1)} - {amount}):
+                    rejected = game.act("pilot:A", {**command, "x": wrong})
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                self.assertEqual("hand" if name == "Spell Burst" else "graveyard", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
     def test_actual_swindle_counts_the_copied_announced_value_and_keeps_the_original_spell(self):
         game = self.playing(61127204)
         spell = self.add(game.engine, "Spell Swindle", zone="hand")

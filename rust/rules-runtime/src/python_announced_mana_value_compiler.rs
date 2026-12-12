@@ -299,6 +299,35 @@ fn cast<'py>(text: &Value<'py>, has_x: bool) -> PyResult<Value<'py>> {
         return Ok(none(py));
     }
     let normalized = normalize(text)?;
+    let exact = normalized.extract::<String>()?;
+    let ordinary = match exact
+        .strip_suffix('.')
+        .unwrap_or(&exact)
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "counter target spell with mana value x" => Some((
+            "quorune.compiler.counter_templates",
+            "targeted_counter_effect_template",
+            "Counter target spell.",
+            "declare_cast_x_spell_equality",
+        )),
+        "destroy target creature with mana value x" => Some((
+            "quorune.compiler.destruction_templates",
+            "targeted_destruction_effect_template",
+            "Destroy target creature.",
+            "declare_cast_x_creature_equality",
+        )),
+        _ => None,
+    };
+    if let Some((owner, parser, body, scope)) = ordinary {
+        let instance = call(py, owner, parser, (body,), None)?;
+        return if instance.is_none() {
+            Ok(instance)
+        } else {
+            with_template_scope(&instance, scope)
+        };
+    }
     for result in [
         exact_bounce(&normalized)?,
         distinct(&normalized)?,

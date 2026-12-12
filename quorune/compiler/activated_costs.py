@@ -90,6 +90,11 @@ def _compile_fixed_activation_costs(ability, card_name):
     ability = _compile_source_equipment_unattach_cost(ability)
     ability = fixed_source_library_bottom_cost(ability)
     ability = fixed_source_hand_return_cost(ability, card_name)
+    if tuple(part.casefold() for part in ability.uncompiled_costs) == ("discard your hand",):
+        try:
+            return replace(ability, discard_hand=True, uncompiled_costs=())
+        except ValueError:
+            return ability
     if len(ability.uncompiled_costs) == 1 and ability.uncompiled_costs[0].casefold().startswith("exert "):
         from ..rules.source_references import SourceReferenceSpec
 
@@ -351,6 +356,8 @@ def activated_ability_cost_capabilities(
         additional.append(SOURCE_HAND_RETURN_CAPABILITY)
     if ability.exert_source:
         additional.append("untap.step.exert_player")
+    if ability.discard_hand:
+        additional.extend(("zone.discard.whole_hand", "zone.change.destination_replacement"))
     if ability.exile_library_top:
         from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_COUNTER_CAPABILITY
         additional.append(PAID_TOP_EXILE_COUNTER_CAPABILITY)
@@ -421,6 +428,8 @@ def activated_ability_cost(
         result[SOURCE_HAND_RETURN_FIELD] = True
     if ability.exert_source:
         result["exert_source"] = True
+    if ability.discard_hand:
+        result["discard_hand"] = True
     if ability.exile_library_top:
         result[TOP_LIBRARY_EXILE_FIELD] = True
     if ability.mill_library_cost:

@@ -40,6 +40,8 @@ _SPELL_TARGET = {"zones": ["stack"], "categories": ["spell"], "source_exclusion"
 class StackManaValueResult(str, Enum):
     TREASURE = "treasure"
     THOPTER = "thopter"
+    ENERGY = "energy"
+    OOZE = "ooze"
     DRAW = "draw"
     HAND_CAST = "hand_cast"
     NEXT_MAIN_COLORLESS = "next_main_colorless"
@@ -98,7 +100,11 @@ def _stack_mana_value_node_capabilities(effects, target_schema, mechanic_ids):
         from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY
 
         output = ("stack.counter.mana_value_hand_cast", BOUNDED_HAND_CAST_CAPABILITY)
-    elif result in {StackManaValueResult.TREASURE, StackManaValueResult.THOPTER}:
+    elif result is StackManaValueResult.ENERGY:
+        if "cr-122-counters" not in mechanics:
+            return ()
+        output = ("counter.producer.fixed_player_effect",)
+    elif result in {StackManaValueResult.TREASURE, StackManaValueResult.THOPTER, StackManaValueResult.OOZE}:
         output = ("token.creation.fixed_definition",)
     elif result is StackManaValueResult.NEXT_MAIN_COLORLESS:
         output = ("mana.production.fixed_resolution", "trigger.placement.apnap")
@@ -145,11 +151,15 @@ class StackCounterSubject(str, Enum):
         return "planeswalker" in types and "jace" in subtypes
 
 
-_RECIPIENT_EFFECTS = frozenset({"draw", "lose_life", "mill", "choose_cards_apnap", "create_token", _CAST_PROHIBITION})
+_RECIPIENT_EFFECTS = frozenset({"draw", "offer_draw", "damage", "lose_life", "mill", "choose_cards_apnap", "create_token", _CAST_PROHIBITION})
 _SECOND_EFFECT = {"draw": "draw", "lose_life": "life"}
 
 
 def _recipient_binding(op, recipient):
+    if op == "damage":
+        return {"target": recipient}
+    if op == "offer_draw":
+        return {"player": recipient, "drawer": recipient}
     if op == "choose_cards_apnap":
         return {"players": [recipient]}
     return {"controller" if op == "create_token" else "player": recipient}
@@ -188,7 +198,18 @@ def _leaf_dependencies(effect, *, recipient):
             effects=({**effect, "player": "$target.0"},), target_schema=STACK_FOLLOWUP_PLAYER_SCHEMA,
             mechanic_ids=("temporary-cast-prohibition", "cr-115-targets"),
         )
-    if op == "draw":
+    if op == "damage":
+        from .damage_capability_shapes import fixed_damage_node_capabilities
+
+        if (set(effect) != {"op", "source", "target", "amount"} or effect["source"] != "$source"
+                or type(effect["amount"]) is not int or effect["amount"] < 1):
+            return ()
+        return fixed_damage_node_capabilities(
+            effects=({**effect, "target": "$target.0"},),
+            target_schema={"zones": ["player"], "categories": ["player"], "count": 1},
+            mechanic_ids=("cr-120-damage", "cr-115-targets"),
+        )
+    if op in ("draw", "offer_draw"):
         return fixed_draw_node_capabilities(effects=(projected,), target_schema=None,
                                             mechanic_ids=("cr-121-drawing-a-card",))
     if op == "mill":
@@ -421,6 +442,8 @@ def stack_counter_followup_node_capabilities(*, effects, target_schema, mechanic
             followups = ()
         else:
             followups, owned = _compiled_followups(effects[0])
+            if followups[0]["op"] in ("damage", "offer_draw") and target_schema != _SPELL_TARGET:
+                return ()
         if len(effects) == 2:
             # A separate printed draw line remains ordered after the bound result.
             extra = thaw_value(effects[1])
@@ -650,6 +673,23 @@ def _stack_mana_value_result(effect):
         from ..mana_value_limit import ManaValueLimitSpec
 
         return counter, BoundedHandCastSpec(ManaValueLimitSpec(amount)).effect()
+    if result is StackManaValueResult.ENERGY:
+        energy = {"op": "place_player_counters", "subjects": "controller", "counter": "energy",
+                  "amount": amount, "source": "$source"}
+        return (counter, energy) if amount else (counter,)
+    if result is StackManaValueResult.OOZE:
+        from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD, fixed_ordinary_token_name
+
+        # One token is still created when the countered spell's mana value is zero.
+        return counter, {
+            "op": "create_token", "controller": "$controller",
+            "name": fixed_ordinary_token_name("Ooze"), "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature — Ooze", "colors": ["G"],
+                "power": str(amount), "toughness": str(amount), "keywords": [],
+                TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+            },
+        }
     if result is StackManaValueResult.TREASURE:
         if amount == 0:
             return (counter,)

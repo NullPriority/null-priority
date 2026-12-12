@@ -65,9 +65,13 @@ class FixedQualifiedStackCopySpec:
     source_filter: str | None = None
     schema_version: int = 1
     copy_count: int = 1
+    spell_type: str | None = None
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version not in (1, 2, 3)
+        artifact = self.target_kind == "permanent_spell" and self.spell_type == "artifact"
+        if (type(self.schema_version) is not int or self.schema_version not in (1, 2, 3, 4)
+                or (self.schema_version == 4) != artifact
+                or self.spell_type is not None and not artifact
                 or type(self.target_kind) is not str
                 or self.target_kind not in {
                     'permanent_spell', 'activated_or_triggered_ability', 'triggered_ability', _MIXED_STACK_COPY,
@@ -78,13 +82,14 @@ class FixedQualifiedStackCopySpec:
                 or self.source_filter is not None and self.target_kind != 'activated_or_triggered_ability'):
             raise ValueError("Qualified stack copies require one represented target kind and version")
         if (type(self.copy_count) is not int
-                or self.schema_version in (1, 3) and self.copy_count != 1
+                or self.schema_version in (1, 3, 4) and self.copy_count != 1
                 or self.schema_version == 2 and (self.target_kind != 'permanent_spell' or self.copy_count != 3)):
             raise ValueError('Only the controlled permanent spell recipe has a distinct three-copy count')
 
     def to_dict(self):
         return {'kind': 'fixed_qualified_stack_copy', 'schema_version': self.schema_version,
             'target_kind': self.target_kind, 'source_filter': self.source_filter,
+            **({'spell_type': self.spell_type} if self.schema_version == 4 else {}),
             **({'copy_count': self.copy_count} if self.schema_version == 2 else {})}
 
     @classmethod
@@ -92,9 +97,12 @@ class FixedQualifiedStackCopySpec:
         fields = {'kind', 'schema_version', 'target_kind', 'source_filter'}
         if isinstance(value, Mapping) and value.get('schema_version') == 2:
             fields.add('copy_count')
+        if isinstance(value, Mapping) and value.get("schema_version") == 4:
+            fields.add("spell_type")
         if not isinstance(value, Mapping) or set(value) != fields or value.get('kind') != 'fixed_qualified_stack_copy':
             raise ValueError('Qualified stack copy fields are closed')
-        return cls(value['target_kind'], value['source_filter'], value['schema_version'], value.get('copy_count', 1))
+        return cls(value['target_kind'], value['source_filter'], value['schema_version'],
+                   value.get('copy_count', 1), value.get('spell_type'))
 
     @property
     def effects(self):
@@ -112,7 +120,8 @@ class FixedQualifiedStackCopySpec:
         schema = {'zones': ['stack'], 'categories': ['spell' if self.target_kind == 'permanent_spell' else 'ability'],
             'source_exclusion': True, 'count': 1, 'controller_relation': 'you'}
         if self.target_kind == 'permanent_spell':
-            schema['types_any'] = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker']
+            schema['types_any'] = (['artifact'] if self.schema_version == 4 else
+                                   ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'])
         elif self.target_kind == 'triggered_ability':
             schema['predicate'] = 'triggered_ability'
         else:
@@ -140,6 +149,7 @@ def mixed_stack_copy_spec() -> FixedQualifiedStackCopySpec:
 
 def qualified_stack_copy_specs():
     return (FixedQualifiedStackCopySpec('permanent_spell'), FixedQualifiedStackCopySpec('triggered_ability'),
+        FixedQualifiedStackCopySpec('permanent_spell', schema_version=4, spell_type="artifact"),
         mixed_stack_copy_spec(),
         *(FixedQualifiedStackCopySpec('activated_or_triggered_ability', source) for source in (None, 'artifact', 'colorless', 'enchantment', 'legendary_noncommander')))
 

@@ -18,6 +18,7 @@ enum Scope {
     Cast,
     CastEqual,
     CastCreatureEqual,
+    CastSpellEqual,
     OwnCreature,
     Distinct,
     ActivationArtifact,
@@ -33,6 +34,7 @@ impl Scope {
             Self::Cast => "_CAST_X_LIMIT",
             Self::CastEqual => "_CAST_X_RETURN_EQUAL",
             Self::CastCreatureEqual => "_CAST_X_CREATURE_RETURN_EQUAL",
+            Self::CastSpellEqual => "_CAST_X_SPELL_EQUAL",
             Self::OwnCreature => "_OWN_GRAVEYARD_X_LIMIT",
             Self::Distinct => "_DISTINCT_OWN_GRAVEYARD_X_LIMIT",
             Self::ActivationArtifact => "_ACTIVATION_X_EQUAL",
@@ -44,7 +46,10 @@ impl Scope {
         }
     }
     fn cast_equality(self) -> bool {
-        matches!(self, Self::CastEqual | Self::CastCreatureEqual)
+        matches!(
+            self,
+            Self::CastEqual | Self::CastCreatureEqual | Self::CastSpellEqual
+        )
     }
 
     fn activation(self) -> bool {
@@ -67,10 +72,11 @@ impl Scope {
         }
     }
 }
-const SCOPES: [Scope; 11] = [
+const SCOPES: [Scope; 12] = [
     Scope::Cast,
     Scope::CastEqual,
     Scope::CastCreatureEqual,
+    Scope::CastSpellEqual,
     Scope::OwnCreature,
     Scope::Distinct,
     Scope::ActivationArtifact,
@@ -289,6 +295,20 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
             }
             return saga_schema(py, x);
         }
+        Scope::CastSpellEqual => {
+            let expected = fields!(py, "zones"=>vec!["stack"],"categories"=>vec!["spell"],
+                                   "source_exclusion"=>true, "count"=>1);
+            if !equal(result.as_any(), expected.as_any())?
+                || !has_single()?
+                || !get(result.as_any(), "source_exclusion")?.is(&PyBool::new(py, true))
+            {
+                return Err(invalid(
+                    "Announced spell equality requires one other stack spell",
+                ));
+            }
+            result.set_item("mana_value", x)?;
+            return Ok(result.into_any());
+        }
         Scope::CastEqual | Scope::CastCreatureEqual | Scope::ActivationArtifact => {
             let direct = "quorune.compiler.direct_target";
             let expected = if scope == Scope::CastEqual {
@@ -452,7 +472,9 @@ fn derived_caps<'py>(schema: &Value<'py>) -> PyResult<Value<'py>> {
                 "ANNOUNCED_NAMED_COUNTER_CAPABILITY",
             );
         }
-        Some(Scope::CastEqual | Scope::CastCreatureEqual) => "CAST_X_EQUALITY_CAPABILITY",
+        Some(Scope::CastEqual | Scope::CastCreatureEqual | Scope::CastSpellEqual) => {
+            "CAST_X_EQUALITY_CAPABILITY"
+        }
         Some(Scope::Distinct) => "DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY",
         Some(Scope::ActivationGraveyard | Scope::Saga) => {
             "ACTIVATION_GRAVEYARD_MANA_VALUE_CAPABILITY"
@@ -583,6 +605,29 @@ fn project_target<'py>(
     let scope = intent_scope(target)?.ok_or_else(|| {
         invalid("The announced mana-value target requires one represented result")
     })?;
+    if scope == Scope::CastSpellEqual || (scope == Scope::CastCreatureEqual && effects.len()? == 1)
+    {
+        let projected = bound(target, &make_int(py, 0)?, false)?;
+        projected.del_item("mana_value")?;
+        let (leaf, mechanic) = if scope == Scope::CastSpellEqual {
+            (
+                fields!(py,"op"=>"counter_stack_target","stack"=>"$target.0"),
+                "counter",
+            )
+        } else {
+            (fields!(py,"op"=>"destroy","card"=>"$target.0"), "destroy")
+        };
+        if effects.len()? != 1
+            || !equal(&effects.get_item(0)?, leaf.as_any())?
+            || !mechanics.contains(mechanic)?
+            || !mechanics.contains("cr-115-targets")?
+        {
+            return Err(invalid(
+                "Announced equality requires its original direct target and result",
+            ));
+        }
+        return Ok(projected);
+    }
     if scope == Scope::CastCreatureEqual {
         let projected = bound(target, &make_int(py, 0)?, false)?;
         projected.del_item("mana_value")?;
@@ -850,10 +895,12 @@ fn project_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
             "Announced mana-value targets require a resolving spell",
         ));
     }
-    if matches!(scope, Scope::Animation | Scope::CastCreatureEqual)
-        && (!program.getattr("event_condition")?.is_none()
-            || truth(&program.getattr("handlers")?)?
-            || !program.getattr("cost_schema")?.is_none())
+    if matches!(
+        scope,
+        Scope::Animation | Scope::CastCreatureEqual | Scope::CastSpellEqual
+    ) && (!program.getattr("event_condition")?.is_none()
+        || truth(&program.getattr("handlers")?)?
+        || !program.getattr("cost_schema")?.is_none())
     {
         return Err(invalid(if scope == Scope::Animation {
             "Animated reanimation requires its original ordinary resolving spell body"
