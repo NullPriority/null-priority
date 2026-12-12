@@ -9,7 +9,7 @@ import hashlib
 from . import regex_working_set as re
 from typing import Any, Mapping
 
-from ..object_predicate import ObjectQuerySpec
+from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..apnap_object_payment import (
     ORDER_GRAVEYARD_ARRIVALS, OTHER_PLAYER_SACRIFICE_SCOPE, OTHER_PLAYER_SACRIFICE_TYPES,
 )
@@ -97,6 +97,11 @@ _SUBJECTS = {
 }
 
 
+_ATTACKING_CREATURE = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True),
+)
+
+
 def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
     normalized = " ".join(phrase.casefold().split())
     if normalized.endswith(" of their choice with flying"):
@@ -162,6 +167,9 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
         )
     from _quorune_rules_native import EventPlayerChoiceCompiler
 
+    if (count == 1 and normalized == "attacking creature"
+            and EventPlayerChoiceCompiler.attacking_sacrifice_qualifier(" ".join(phrase.casefold().split()))):
+        return _ATTACKING_CREATURE
     if count == 1 and "mana value" in normalized:
         limit = EventPlayerChoiceCompiler.fixed_creature_sacrifice_limit(normalized)
         if limit is not None:
@@ -243,6 +251,8 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
     except (TypeError, ValueError):
         return False
     if predicate == _FOOD_TOKEN_PREDICATE or stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
+        return True
+    if predicate == _ATTACKING_CREATURE:
         return True
     if predicate.permanent_mana_value_max is not None:
         from _quorune_rules_native import EventPlayerChoiceCompiler
@@ -712,7 +722,9 @@ def fixed_affected_player_sacrifice_effect_template(
     predicate = _predicate(phrase, count=count)
     if predicate is None:
         return None
-    if predicate.permanent_mana_value_max is not None and (subject != "target player" or exclude_source):
+    if (predicate.permanent_mana_value_max is not None or predicate == _ATTACKING_CREATURE) and (
+        subject != "target player" or exclude_source
+    ):
         return None
     try:
         return FixedAffectedPlayerSacrificeTemplate(

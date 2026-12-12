@@ -489,6 +489,16 @@ def fixed_creature_power_damage_node_capabilities(
         if lki != expected_lki:
             return ()
     target_group = groups[-1]
+    if isinstance(target_group, Mapping) and "keywords_all" in target_group:
+        from _quorune_rules_native import native_turn_result_fields
+        from ..compiler.creature_power_damage_templates import flying_bite_template
+        from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+        _, expected, roles, _ = flying_bite_template().compiled()
+        if not native_turn_result_fields(effects, schema, expected, roles):
+            return ()
+        recipient = {key: value for key, value in roles["groups"][1].items() if key != "id"}
+        return tuple(sorted({*_FIXED_POWER_DAMAGE_DEPENDENCIES, *direct_target_predicate_capabilities(recipient)}))
     if kind == "fight":
         if "fight" not in mechanics or not _creature_group(
             target_group,

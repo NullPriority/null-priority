@@ -336,6 +336,11 @@ impl EventPlayerChoiceCompiler {
     }
 
     #[staticmethod]
+    fn attacking_sacrifice_qualifier(text: &str) -> bool {
+        text == "attacking creature of their choice"
+    }
+
+    #[staticmethod]
     fn fixed_creature_sacrifice_limit(text: &str) -> Option<u8> {
         let amount = text
             .strip_prefix("creature of their choice with mana value ")?

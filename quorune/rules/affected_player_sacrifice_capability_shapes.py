@@ -453,12 +453,16 @@ def _ordinary_sacrifice_node_capabilities(effect, target_schema, mechanics):
         *payment_dependencies,
         *((SOURCE_EXCLUDED_SACRIFICE_CAPABILITY,) if excluded else ()),
     }
-    if "permanent_mana_value_max" in effect["predicate"]:
+    if "permanent_mana_value_max" in effect["predicate"] or effect["predicate"].get("state_predicate") is not None:
         if (not targeted or excluded or payment_dependencies or effect["count"] != 1
                 or not isinstance(target_schema, Mapping) or target_schema.get("player_relation") != "any"
                 or type(target_schema.get("count")) is not int):
             return ()
         dependencies.update(object_query_capabilities(effect["predicate"]))
+        if effect["predicate"].get("state_predicate") is not None:
+            from .permanent_predicate_capability_shapes import PUBLIC_PERMANENT_STATE_CAPABILITY
+
+            dependencies.add(PUBLIC_PERMANENT_STATE_CAPABILITY)
     if targeted:
         if (
             effect.get("target") != "$target.0"

@@ -204,7 +204,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
             "Each player sacrifices X lands of their choice.",
             "Each player sacrifices all permanents they control that are colored.",
             "Each opponent sacrifices a creature with the greatest power.",
-            "Target player sacrifices an attacking creature of their choice.",
+            "Target player sacrifices an attacking creature of their choice with flying.",
             "Target player sacrifices half the permanents they control.",
             "You may have target player sacrifice a creature.",
         )

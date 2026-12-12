@@ -193,7 +193,7 @@ fn init_targets<'py>(
 }
 
 pub(super) fn named_type(value: &str) -> Option<&'static str> {
-    ["artifact", "enchantment"]
+    ["artifact", "enchantment", "land"]
         .into_iter()
         .find(|kind| *kind == value)
 }

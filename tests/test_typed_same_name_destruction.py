@@ -43,7 +43,7 @@ class TypedSameNameDestructionTests(InheritedNativeFixture, unittest.TestCase):
         typed = {**raw, "schema_version": 2, "permanent_type": "artifact"}
         self.assertEqual(typed, SameNameAnchoredDestructionSetSpec.from_dict(typed).to_dict())
         for invalid in ({**raw, "schema_version": 2}, {**typed, "schema_version": 1},
-                        {**typed, "permanent_type": "land"}, {**typed, "permanent_type": None}):
+                        {**typed, "permanent_type": "planeswalker"}, {**typed, "permanent_type": None}):
             with self.assertRaises(ValueError):
                 SameNameAnchoredDestructionSetSpec.from_dict(invalid)
         card = self.db.lookup("Echoing Ruin")

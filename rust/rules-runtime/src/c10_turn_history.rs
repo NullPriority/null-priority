@@ -351,6 +351,13 @@ fn is_prior_spell_cast_surcharge(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn native_flying_bite_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(
+        "Target creature you control deals damage equal to its power to target creature with flying.",
+    )
+}
+
+#[pyfunction]
 fn native_bite_excess_elf_warrior_text(text: &str) -> bool {
     text.replace('’', "'").eq_ignore_ascii_case(concat!(
         "Target creature you control deals damage equal to its power to target creature you don't control. ",
@@ -452,6 +459,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         native_metalcraft_redraw_damage_source,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(native_flying_bite_text, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_bite_excess_elf_warrior_text,
         module

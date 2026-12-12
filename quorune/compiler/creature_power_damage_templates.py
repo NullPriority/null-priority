@@ -636,6 +636,20 @@ def _creature_self_damage_set_template(text: str) -> FixedCreaturePowerDamageTem
     )
 
 
+def flying_bite_template():
+    from .direct_target import DirectPermanentTargetSpec
+
+    fighter = _creature_group(group_id="fighter", quality="creature", relation="you")
+    recipient = DirectPermanentTargetSpec(types_all=("creature",), keywords_all=("flying",))
+    return FixedCreaturePowerDamageTemplate(
+        "fixed-target-flying-creature-power-damage-v1",
+        ({"op": CREATURE_POWER_DAMAGE_OPERATION, "kind": "bite", "source": "$target.0",
+          "target": "$target.1", "target_must_be_creature": True, "source_lki": None},),
+        {"groups": [fighter, {"id": "recipient", **recipient.to_target_schema()}]},
+        (CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"),
+    )
+
+
 def fixed_creature_power_damage_effect_template(
     text: str,
     *,
@@ -658,6 +672,12 @@ def fixed_creature_power_damage_effect_template(
         return reciprocal
     normalized = " ".join(_REMINDER.sub("", text).split())
     from _quorune_rules_native import native_bite_excess_elf_warrior_text
+
+    if normalized.casefold().endswith("to target creature with flying."):
+        from _quorune_rules_native import native_flying_bite_text
+
+        if native_flying_bite_text(normalized):
+            return flying_bite_template()
 
     if native_bite_excess_elf_warrior_text(normalized):
         from ..excess_damage import BITE_EXCESS_ELF_FIELD, BITE_EXCESS_ELF_TEMPLATE

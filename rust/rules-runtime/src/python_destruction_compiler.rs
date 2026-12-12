@@ -867,10 +867,14 @@ mod typed_name_tests {
         let text =
             "destroy target artifact and all other artifacts with the same name as that artifact.";
         assert_eq!(typed_name_clause(text), Some("artifact"));
+        assert_eq!(
+            typed_name_clause(&text.replace("artifact", "land")),
+            Some("land")
+        );
         for near in [
             text.replace("artifacts", "permanents"),
             text.replace("that artifact", "that enchantment"),
-            text.replace("artifact", "land"),
+            text.replace("artifact", "planeswalker"),
             text.replace("all other", "up to two other"),
         ] {
             assert!(typed_name_clause(&near).is_none());
