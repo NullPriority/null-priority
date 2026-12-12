@@ -1516,6 +1516,84 @@ test("@browser-rules @T05 keeps a parked payment unavailable after its live spel
   }
 });
 
+for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  test(`@browser-rules @T05 keeps a live counterspell target list in view at ${viewport.width}×${viewport.height}`, async ({ browser }, info) => {
+    test.setTimeout(150_000);
+    const { contexts, pages } = await startPlaytestPod(browser, [
+      { commander: "Yargle and Multani", cards: "1 Sol Ring\n98 Swamp" },
+      { commander: "Mishra, Eminent One", cards: "1 An Offer You Can't Refuse\n98 Island" },
+    ], 323, { width: 1440, height: 900 }, undefined, undefined, undefined, ["/tabletop", "/tabletop"]);
+    const [caster, responder] = pages;
+    try {
+      await requireManualPriority(pages);
+      for (const [page, name, seat] of [[caster, "Swamp", "A"], [responder, "Island", "B"], [caster, "Sol Ring", "A"]] as const) {
+        const offer = fanOffer(page, name, seat);
+        await driveTo(pages, offer, info, `Reach the ${name} offer`);
+        await clickMove(page, offer);
+      }
+
+      const counter = fanOffer(responder, "An Offer You Can't Refuse", "B");
+      await driveTo(pages, counter, info, "Reach the counterspell offer");
+      await responder.setViewportSize(viewport);
+      await counter.press("Enter");
+      const draft = responder.getByTestId("public-action-draft");
+      const panel = responder.getByTestId("decision-panel");
+      const list = panel.getByRole("region", { name: "Eligible targets" });
+      const listSwitch = draft.getByRole("button", { name: "Choose from list" });
+      const boardSwitch = draft.getByRole("button", { name: "Choose on battlefield" });
+      const cancel = draft.getByRole("button", { name: "Cancel", exact: true });
+      const submit = draft.getByTestId("submit-choice");
+      await listSwitch.press("Enter");
+      const target = list.getByRole("checkbox", { name: "Sol Ring", exact: true });
+      await expect(submit).toBeDisabled();
+      await cancel.focus();
+      await responder.keyboard.press("Tab");
+      await expect(target).toBeFocused();
+      await responder.keyboard.press("Space");
+      await expect(target).toBeChecked();
+      const summary = draft.getByTestId("optional-target-status");
+      await expect(summary).toContainText("1 selected");
+      await captureConnected(responder, info, "counterspell-list-selected");
+
+      for (const control of [
+        draft.getByRole("heading", { name: "Cast An Offer You Can't Refuse" }),
+        summary.getByText("Choose 1 target", { exact: true }),
+        summary.getByText("1 selected", { exact: true }),
+        list.getByText("Sol Ring", { exact: true }),
+        target, boardSwitch, cancel, submit,
+      ]) {
+        await expect(control).toBeInViewport({ ratio: 0.99 });
+        const bounds = await control.evaluate(element => {
+          const rect = element.getBoundingClientRect();
+          const panel = element.closest('[data-testid="decision-panel"]')!.getBoundingClientRect();
+          return { left: rect.left - panel.left, right: panel.right - rect.right };
+        });
+        expect(bounds.left).toBeGreaterThanOrEqual(0);
+        expect(bounds.right).toBeGreaterThanOrEqual(0);
+      }
+      expect(await responder.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+
+      await boardSwitch.press("Enter");
+      await expect(list).toBeHidden();
+      await listSwitch.press("Enter");
+      await expect(target).toBeChecked();
+      await expect(submit).toHaveText("Cast spell");
+      await pressMove(responder, submit);
+      const stack = caster.getByTestId("stack-panel");
+      const rows = stack.locator(".stack-row");
+      await expect(rows).toHaveCount(2);
+      await expect(rows.first()).toContainText("An Offer You Can't Refuse");
+      await expect(rows.last()).toContainText("Sol Ring");
+      await rows.first().getByRole("button", { name: "Trace An Offer You Can't Refuse" }).press("Enter");
+      const trace = stack.getByTestId("stack-trace");
+      await expect(trace.getByRole("button", { name: "Sol Ring · Stack #2", exact: true })).toBeVisible();
+      await captureConnected(caster, info, `counterspell-trace-from-${viewport.width}`);
+    } finally {
+      await Promise.all(contexts.map(context => context.close()));
+    }
+  });
+}
+
 test("@browser-rules @T13 @T19 retries an accepted command once after context loss during an uncertain response", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const { contexts, pages } = await startPlaytestPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },

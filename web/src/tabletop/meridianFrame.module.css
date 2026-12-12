@@ -1149,6 +1149,25 @@
   overflow: auto;
 }
 
+:global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
+  :global(.decision-panel):has(> :global(.meridian-target-list)) {
+  display: grid;
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+@container meridian-choice (max-width: 470px) {
+  :global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
+    :global(.decision-panel):has(> :global(.meridian-target-list)) {
+    grid-template: fit-content(55%) minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  :global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
+    :global(.decision-panel):has(> :global(.meridian-target-list)) > :global(.public-action-draft) {
+    height: auto;
+  }
+}
+
 :global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-fit="table"][data-decision-presentation="inline"])
   :global(.decision-panel):has(> :global(.x-target-draft)) {
   min-height: 0;
