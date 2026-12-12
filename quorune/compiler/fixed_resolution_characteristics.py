@@ -529,6 +529,16 @@ def fixed_resolution_characteristics_effect_template(
                     source_card_types=source_card_types)
         body=suffix['body']+(suffix['rider'] or '')
     body=body.rstrip('.')
+    if subject := native.single_base_power_subject(body):
+        from ..resolution_characteristic_model import ZeroBasePowerSpec
+
+        target = direct_permanent_target_spec(subject)
+        if target is None:
+            return None
+        effect = {"op": CHARACTERISTIC_OPERATION, "schema_version": 2, "card": "$target.0",
+                  "characteristics": ZeroBasePowerSpec().to_dict()}
+        return ("fixed-resolution-characteristics-v2", (effect,), target.to_target_schema(),
+                ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "cr-115-targets"))
     derived = _derived_target_animation(body, cast_x_available=cast_x_available)
     if derived is not None:
         return derived
@@ -558,7 +568,14 @@ def fixed_resolution_characteristics_effect_template(
 def _compile_base_stats_and_animation(animation, base, removes, retains, source_card_types, source_is_permanent, source_name):
     match=base or animation
     assert match is not None
-    selected=_subject(match['subject'],source_name=source_name,source_is_permanent=source_is_permanent,source_card_types=source_card_types)
+    from ..native_rules import native
+
+    subject = match["subject"]
+    if base is not None and native.source_excluded_base_subject(subject):
+        if source_is_permanent is not True or "creature" not in source_card_types:
+            return None
+        subject = "another target creature"
+    selected=_subject(subject,source_name=source_name,source_is_permanent=source_is_permanent,source_card_types=source_card_types)
     if selected is None:return None
     selection,schema=selected
     keywords=()

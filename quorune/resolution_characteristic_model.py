@@ -133,6 +133,17 @@ def decode_fixed_target_color(effect: Mapping[str, Any], *, materialized: bool =
 
 
 @dataclass(frozen=True, slots=True)
+class ZeroBasePowerSpec:
+    """One targeted creature has base power zero. Its toughness remains independent."""
+
+    def to_dict(self):
+        return {"schema_version": 3, "base_power": 0}
+
+    def layer_operations(self):
+        return ((Layer.POWER_TOUGHNESS, "7b", (ContinuousOperation("set_power", 0),)),)
+
+
+@dataclass(frozen=True, slots=True)
 class FixedResolutionCharacteristicsSpec:
     card_types: tuple[str, ...] | None = None
     creature_subtypes: tuple[str, ...] | None = None
@@ -948,7 +959,7 @@ def _decode_loyalty_land_animation_instruction(value, *, resolved):
 
 def fixed_resolution_characteristic_instruction(
     value: Mapping[str, Any], *, resolved: bool = False,
-) -> tuple[FixedResolutionCharacteristicsSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetArtifactAnimationSpec | IndefiniteTargetLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
+) -> tuple[FixedResolutionCharacteristicsSpec | ZeroBasePowerSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetArtifactAnimationSpec | IndefiniteTargetLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
     expected = {"op","schema_version","characteristics"}
     if not isinstance(value, Mapping):
         raise ValueError("Fixed characteristic instruction fields are malformed")
@@ -1090,6 +1101,13 @@ def fixed_resolution_characteristic_instruction(
         return _decode_derived_characteristic_instruction(
             value, resolved=resolved, source_tapped=source_tapped, has_next_turn=has_next_turn,
         )
+    elif version == 2 and isinstance(value["characteristics"], Mapping) and value["characteristics"].get("schema_version") == 3:
+        spec = ZeroBasePowerSpec()
+        raw = value["characteristics"]
+        if (type(raw["schema_version"]) is not int or type(raw.get("base_power")) is not int
+                or dict(raw) != spec.to_dict() or source_tapped or has_next_turn
+                or "card" not in value or (not resolved and value["card"] != "$target.0")):
+            raise ValueError("Base power zero requires one exact targeted result until end of turn")
     else:
         spec = FixedResolutionCharacteristicsSpec.from_dict(value["characteristics"])
     if "card" in value:

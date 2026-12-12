@@ -178,7 +178,24 @@ fn activation_graveyard_subtype(clause: &str) -> Option<String> {
     (article == if vowel { "an" } else { "a" }).then(|| subtype.to_owned())
 }
 
+/// A single setting never overwrites the opposite characteristic in layer 7b.
+#[pyfunction]
+fn single_base_power_subject(body: &str) -> Option<&'static str> {
+    match body.to_ascii_lowercase().as_str() {
+        "target attacking creature has base power 0" => Some("target attacking creature"),
+        "target creature with flying has base power 0" => Some("target creature with flying"),
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn source_excluded_base_subject(subject: &str) -> bool {
+    subject.eq_ignore_ascii_case("target creature other than this creature")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(single_base_power_subject, module)?)?;
+    module.add_function(wrap_pyfunction!(source_excluded_base_subject, module)?)?;
     module.add_function(wrap_pyfunction!(activation_graveyard_subtype, module)?)?;
     module.add_function(wrap_pyfunction!(controller_top_exile_price, module)?)?;
     module.add_function(wrap_pyfunction!(direct_creature_state, module)?)?;
