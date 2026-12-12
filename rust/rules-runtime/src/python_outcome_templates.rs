@@ -192,6 +192,31 @@ impl OutcomeTemplates {
     }
 
     #[staticmethod]
+    fn creature_mill_token_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Whenever a player mills one or more creature cards, ",
+            "you create a 1/1 black Horror creature token."
+        ))
+    }
+
+    #[staticmethod]
+    fn public_mill_groups(rows: Vec<(String, Vec<Vec<String>>)>) -> (usize, Vec<String>) {
+        let mut nonlands = 0;
+        let mut creature_players = Vec::new();
+        for (player, cards) in rows {
+            let mut creature = false;
+            for types in cards {
+                nonlands += usize::from(!types.iter().any(|kind| kind == "land"));
+                creature |= types.iter().any(|kind| kind == "creature");
+            }
+            if creature {
+                creature_players.push(player);
+            }
+        }
+        (nonlands, creature_players)
+    }
+
+    #[staticmethod]
     fn committed_nonland_mill_optional_token_text(text: &str) -> bool {
         text.eq_ignore_ascii_case(concat!(
             "Whenever one or more nonland cards are milled, you may create that many ",

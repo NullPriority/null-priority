@@ -9,6 +9,22 @@ from ..replacement.immutable import FrozenMap
 from ..target_cardinality import selected_target_count_descriptor
 
 
+CREATURE_MILL_EVENT = "mill.player_committed_creatures"
+CREATURE_MILL_TEMPLATE = "player-mill-creature-token-v1"
+CREATURE_MILL_REQUIREMENTS = (
+    "zone.mill.fixed", "zone.mill.committed_public_cards", "token.creation.fixed_definition",
+    "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def creature_mill_token_effect():
+    return {
+        "op": "create_token", "controller": "$controller", "name": fixed_ordinary_token_name("Horror"),
+        "quantity": 1,
+        "characteristics": fixed_creature_token_characteristics(("Creature",), "Horror", ["B"], "1", "1"),
+    }
+
+
 MILL_EVENT = "mill.committed_public_nonland"
 MILL_COUNT = "committed_nonland_mill_count"
 MILL_CAPABILITY = "trigger.event.committed_public_nonland_mill"
@@ -93,6 +109,17 @@ def committed_mill_counter_dependencies(effects, target_schema):
 
 
 def committed_mill_counter_program_dependencies(program):
+    if (program.event == CREATURE_MILL_EVENT
+            or getattr(program, "provenance", {}).get("template_id") == CREATURE_MILL_TEMPLATE):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from ..native_rules import native
+
+        if not native.native_closed_turn_result(
+            program, ("trigger:", CREATURE_MILL_EVENT, "battlefield"), ((creature_mill_token_effect(),), None, None),
+            (CURRENT_ABILITY_FRAGMENT_COVERAGE,), CREATURE_MILL_TEMPLATE,
+        ):
+            raise ValueError("Creature mill requires one fixed token for each qualifying player")
+        return CREATURE_MILL_REQUIREMENTS
     if program.event != MILL_EVENT and MILL_CAPABILITY not in program.capability_dependencies:
         return ()
     if (program.event != MILL_EVENT or program.active_zone != "battlefield"
@@ -144,17 +171,34 @@ def publish_committed_nonland_mill(host, results):
     from ..trigger_processing import enqueue_trigger_batch
     from .event_subscriptions import event_has_capability_subscriber
 
-    if not event_has_capability_subscriber(host, MILL_EVENT, MILL_CAPABILITY):
+    from ..native_rules import native
+
+    nonlands = event_has_capability_subscriber(host, MILL_EVENT, MILL_CAPABILITY)
+    creatures = event_has_capability_subscriber(host, CREATURE_MILL_EVENT, "zone.mill.committed_public_cards")
+    if not (nonlands or creatures):
         return
-    count = sum(
-        "land" not in host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]
-        for result in results for card in current_public_milled_cards(host, result)
-    )
-    if count == 0:
+    # Mill batches contain one committed result per distinct player. Keep that
+    # boundary even if players mill several qualifying cards simultaneously.
+    count, players = native.OutcomeTemplates.public_mill_groups([
+        (result.player, [
+            sorted(host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0])
+            for card in current_public_milled_cards(host, result)
+        ]) for result in results
+    ])
+    if not ((nonlands and count) or (creatures and players)):
         return
     triggers = []
-    host._dispatch_semantic_event(
-        MILL_EVENT, {MILL_COUNT: count, "event_id": f"mill:{host.state.turn_sequence}:{host.state.event_sequence}"},
-        sources=host._semantic_event_sources(zones={"battlefield"}), trigger_batch=triggers,
-    )
+    sources = host._semantic_event_sources(zones={"battlefield"})
+    event_id = f"mill:{host.state.turn_sequence}:{host.state.event_sequence}"
+    if nonlands and count:
+        host._dispatch_semantic_event(
+            MILL_EVENT, {MILL_COUNT: count, "event_id": event_id},
+            sources=sources, trigger_batch=triggers,
+        )
+    if creatures:
+        for player in players:
+            host._dispatch_semantic_event(
+                CREATURE_MILL_EVENT, {"player": player, "event_id": f"{event_id}:creature:{player}"},
+                sources=sources, trigger_batch=triggers,
+            )
     enqueue_trigger_batch(host, triggers)

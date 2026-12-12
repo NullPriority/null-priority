@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "name": "Zellix, Sanity Flayer",
+      "mana_cost": "{2}{U}",
+      "type_line": "Legendary Creature — Horror",
+      "oracle_text": "Hive Mind — Whenever a player mills one or more creature cards, you create a 1/1 black Horror creature token.\n{1}, {T}: Target player mills three cards.\nChoose a Background (You can have a Background as a second commander.)",
+      "layout": "normal",
+      "cmc": 3.0,
+      "power": "2",
+      "toughness": "3",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Choose a background",
+        "Hive Mind",
+        "Mill"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Choose a Background is a variant of the partner ability. You may have two commanders if one of them is a legendary creature with the choose a background ability and the other is a legendary Background enchantment. Backgrounds and cards with choose a Background do not interact with cards which have any other partner ability."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "You can choose two commanders that are the same color or colors."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "If your commander loses the choose a Background ability or stops being a Background during the game, as appropriate, it is still your commander."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "If your Commander deck has two commanders, you can include only cards whose own color identities are also found in your commanders’ combined color identities."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "If you control a Background that grants an ability to commander creatures you own, and you own more than one commander creature, each of them will have that ability."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "If a card refers to a commander creature you own, a Background won't usually be counted or included for that effect. If another spell or ability causes your Background to become a creature, however, it will be included. Any effect that refers to your commander or a commander you own or control without specifying creature will apply to a Background that is your commander, as appropriate."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Once the game begins, your two commanders are tracked separately. If you cast one, you won’t have to pay an additional {2} the first time you cast the other. A player loses the game after having been dealt 21 combat damage from any one of them, not from both of them combined (although your Background won’t usually be a creature anyway)."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "If something refers to your commander while you have two commanders, it refers to one of them of your choice. If you are instructed to perform an action on your commander (e.g. put it from the command zone into your hand due to Command Beacon), you choose one of your commanders at the time the effect happens."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "Both commanders start in the command zone, and the remaining 98 cards (or 58 cards in a Commander Draft game) of your deck are shuffled to become your library."
+    },
+    {
+      "oracle_id": "4dde484a-8d5b-4eb6-ab4a-e30cc370431c",
+      "published_at": "2022-06-10",
+      "source": "wotc",
+      "comment": "An effect that checks whether you control your commander is satisfied if you control one or both of your two commanders."
+    }
+  ]
+}
