@@ -11,9 +11,12 @@ from ..replacement.immutable import FrozenMap
 FIELD = "declared_attacker_recipient_damage"
 RECIPIENT_LKI = "declared_attacker_recipient_last_known"
 TEMPLATE = "controlled-small-attacker-recipient-damage-v1"
+UNBOUNDED_TEMPLATE = "controlled-attacker-recipient-damage-v2"
 
 
-def condition():
+def condition(version=1):
+    if version == 2:
+        return {"field": "controller", "op": "eq", "value": "$source.controller"}
     return {"all": [
         {"field": ATTACK_FACT_PREFIX + "version", "op": "eq", "value": 1},
         {"field": "controller", "op": "eq", "value": "$source.controller"},
@@ -22,13 +25,14 @@ def condition():
     ]}
 
 
-def instruction():
-    return {"op": "damage", "source": "$source", "target": "$context.defender", "amount": 1, FIELD: 1}
+def instruction(version=1):
+    return {"op": "damage", "source": "$source", "target": "$context.defender", "amount": 1, FIELD: version}
 
 
 def node_capabilities(effects, target_schema, mechanics):
     if (target_schema is not None or len(effects) != 1 or "cr-120-damage" not in mechanics
-            or effects[0] != instruction() or type(effects[0]["amount"]) is not int or type(effects[0][FIELD]) is not int):
+            or effects[0] not in (instruction(), instruction(2))
+            or type(effects[0]["amount"]) is not int or type(effects[0][FIELD]) is not int):
         return ()
     from .damage_capability_shapes import fixed_damage_node_capabilities
 
@@ -50,8 +54,8 @@ def program_dependencies(program):
     if (not owned or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
             or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage or "one_or_more_event_batch" in program.coverage
-            or FrozenMap(program.event_condition or {}) != FrozenMap(condition())):
-        raise ValueError("Attack-recipient damage requires its original controlled small attacker")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(condition(program.effects[0][FIELD]))):
+        raise ValueError("Attack-recipient damage requires its original controlled attacker scope")
     return owned
 
 
@@ -107,7 +111,7 @@ def bind_attack_recipient_damage(host, item, effect):
     if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
             or context.get("event") != "creature.attacks" or context.get("currently_resolving") is not True
             or program is None or not host.semantic_program_is_current_trusted(program)
-            or not program_dependencies(program) or effect != instruction()):
+            or not program_dependencies(program) or effect != program.effects[0]):
         raise ValueError("Attack-recipient damage requires its original trusted resolving trigger")
     transition, attacker = _original_attacker(context)
     card = host.state.cards.get(attacker.object_id)

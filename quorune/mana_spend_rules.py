@@ -104,6 +104,7 @@ class ManaSpendRuleKind(StrEnum):
     NONCAST_PAYMENT = "noncast_payment"
     CAST_FROM_EXILE = "cast_from_exile"
     CHOSEN_MONOCOLORED_SPELL = "chosen_monocolored_spell"
+    MULTICOLORED_SPELL = "multicolored_spell"
     CHOSEN_CREATURE = "chosen_creature"
     CHOSEN_CREATURE_OR_ABILITY = "chosen_creature_or_ability"
     CHOSEN_OR_LEGENDARY_CREATURE = "chosen_or_legendary_creature"
@@ -159,6 +160,7 @@ class ManaSpendRule:
     def requires_choice(self) -> bool:
         return self.kind not in {
             ManaSpendRuleKind.NONCAST_PAYMENT,
+            ManaSpendRuleKind.MULTICOLORED_SPELL,
             ManaSpendRuleKind.CAST_FROM_EXILE,
             ManaSpendRuleKind.INSTANT_OR_SORCERY_UNCOUNTERABLE,
             ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY,
@@ -200,6 +202,8 @@ class ManaSpendRule:
                colors=(), spell_from_exile=False) -> bool:
         if self.kind is ManaSpendRuleKind.CAST_FROM_EXILE:
             return action == "spell" and spell_from_exile is True
+        if self.kind is ManaSpendRuleKind.MULTICOLORED_SPELL:
+            return action == "spell" and len(set(colors).intersection("WUBRG")) >= 2
         if self.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL:
             return (action == "spell" and self.bound and self.chosen_type is not None
                     and set(colors) == {self.chosen_type})
@@ -245,6 +249,7 @@ EXILE_CAST_MANA_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.CAST_FROM_EXILE).e
 CREATURE_ENTRY_COUNTER_MANA_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.CREATURE_ENTRY_COUNTER).encode()
 DRAGON_LIFE_GAIN_MANA_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.DRAGON_CAST_LIFE_GAIN).encode()
 CHOSEN_MONOCOLORED_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL).encode()
+MULTICOLORED_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.MULTICOLORED_SPELL).encode()
 CHOSEN_MONOCOLORED_MANA_CAPABILITY = "mana.spend.chosen_monocolored_spell"
 
 

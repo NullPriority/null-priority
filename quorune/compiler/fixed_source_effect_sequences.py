@@ -61,6 +61,11 @@ def fixed_source_effect_sequence_template(
 
     if source_is_permanent is not True:
         return None
+    linked = re.fullmatch(
+        r"(Put a \+1/\+1 counter on .+?) and (?:it|he|she) gains flying until end of turn\.", text, re.I,
+    )
+    if linked:
+        text = f"{linked[1]}. It gains flying until end of turn."
     clauses = _sentences(text)
     if clauses is None:
         return None

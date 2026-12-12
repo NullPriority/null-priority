@@ -74,6 +74,12 @@ def target_player_sequence_runtime_dependencies(program):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .fractional_player_result_shapes import validate_half_library_draw_program_scope
 
+    if not program.effects and TARGET_PLAYER_SEQUENCE_MECHANIC in program.coverage:
+        from .modal_node_capabilities import entry_mode_result_dependencies
+
+        if branch := entry_mode_result_dependencies(program, TARGET_PLAYER_SEQUENCE_CAPABILITY):
+            return branch
+
     return tuple(native.target_player_runtime_dependencies(
         program, tuple(nested_effects((program.effects, getattr(program, "handlers", ())))),
         opponent_sacrifice_discard_sequence, _ordered_subscription, CURRENT_ABILITY_FRAGMENT_COVERAGE,

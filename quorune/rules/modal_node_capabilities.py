@@ -53,6 +53,21 @@ def modal_schema_runtime_dependencies(schema, *, allow_pawprint_draw=False):
     return required
 
 
+def entry_mode_result_dependencies(program, capability):
+    """Resolve a branch's authority from its local targets inside a mandatory entry choice."""
+    schema = program.target_schema
+    if (program.effects or not isinstance(schema, Mapping)
+            or set(schema) != {"mode_count", "min_modes", "max_modes", "modes"}
+            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.handlers or program.cost_schema is not None or program.event_condition is not None
+            or program.trigger_limit is not None or not program.ability_id.startswith("trigger:")):
+        return ()
+    required = modal_schema_runtime_dependencies(schema)
+    if FIXED_NONREPEATING_MODAL_CAPABILITY not in required or capability not in required:
+        return ()
+    return required
+
+
 def _temporary_land_mana_mode_dependencies(program, schema):
     from .temporary_ability_grant import OPERATION, TEMPORARY_LAND_MANA_GRANT_CAPABILITY
 

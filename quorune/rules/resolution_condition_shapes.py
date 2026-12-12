@@ -614,7 +614,11 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
         from ..resolution_conditions import SAME_TARGET_SELF_REPLACEMENT_CAPABILITY,PUBLIC_SAME_TARGET_SELF_REPLACEMENT_CAPABILITY
         dependencies.add(PUBLIC_SAME_TARGET_SELF_REPLACEMENT_CAPABILITY if wrapper.get('schema_version')==8 else SAME_TARGET_SELF_REPLACEMENT_CAPABILITY)
     from ..characteristic_fragments import characteristic_quantity_capabilities
-    dependencies.update(characteristic_quantity_capabilities(_condition.to_dict()))
+    from ..object_predicate import object_query_capabilities
+
+    condition_data = _condition.to_dict()
+    dependencies.update(characteristic_quantity_capabilities(condition_data))
+    dependencies.update(object_query_capabilities(condition_data))
     if wrapper.get('schema_version') in {3,4,5,7,8,9,CONDITIONAL_COPY_REFERENCE_SCHEMA_VERSION}:
         from ..resolution_conditions import PUBLIC_SELF_REPLACEMENT_CAPABILITY
         dependencies.add(PUBLIC_SELF_REPLACEMENT_CAPABILITY)

@@ -531,20 +531,30 @@ fn fixed_pair_runtime_dependencies(
         return Ok(None);
     }
     let handlers = program.getattr("handlers")?;
+    let activation = matches_reference(&program.getattr("event")?, "activate")?
+        && matches_reference(&program.getattr("active_zone")?, "battlefield")?
+        && !program.getattr("cost_schema")?.is_none()
+        && handlers.len()? == 1
+        && mapping_reference(&handlers.get_item(0)?, "handler_id")?.as_deref()
+            == Some("activation.catalog.pinned.v1");
+    let spell = declared_pair
+        && matches_reference(&program.getattr("event")?, "resolve")?
+        && matches_reference(&program.getattr("active_zone")?, "stack")?
+        && program
+            .getattr("ability_id")?
+            .extract::<String>()?
+            .starts_with("spell:")
+        && program.getattr("cost_schema")?.is_none()
+        && handlers.is_empty()?;
     if !matches_pair
-        || !matches_reference(&program.getattr("event")?, "activate")?
-        || !matches_reference(&program.getattr("active_zone")?, "battlefield")?
-        || program.getattr("cost_schema")?.is_none()
+        || !(activation || spell)
         || !program.getattr("event_condition")?.is_none()
         || !program.getattr("trigger_limit")?.is_none()
-        || handlers.len()? != 1
-        || mapping_reference(&handlers.get_item(0)?, "handler_id")?.as_deref()
-            != Some("activation.catalog.pinned.v1")
         || !coverage.contains("cr-121-drawing-a-card")
         || !coverage.contains("cr-115-targets")
     {
         return Err(PyValueError::new_err(
-            "Fixed pair draw requires its original activation and two player targets",
+            "Fixed pair draw requires an original activation or spell and two player targets",
         ));
     }
     Ok(Some(vec![

@@ -374,6 +374,25 @@ def _cast_locked_draw_life_compiler(fallback):
     return compile_effect
 
 
+def _printed_inset_x(record, face_name, oracle_text):
+    """Read X only from the selected alternative spell, never its other face."""
+    if record.layout not in {"split", "adventure", "prepare"} or len(record.faces) != 2:
+        return False
+    face = record.faces[1]
+    if (not face_name or face.get("name") != face_name or face.get("oracle_text") != oracle_text
+            or not re.match(r"(?:Instant|Sorcery)\b", str(face.get("type_line", "")))):
+        return False
+    if not re.fullmatch(r"\{X\}(?:\{(?:[0-9]+|[WUBRGC])\})+", str(face.get("mana_cost", ""))):
+        return False
+    from .oracle_source_text import without_parenthetical_reminder
+
+    text = without_parenthetical_reminder(oracle_text).strip()
+    return bool(re.fullmatch(
+        r"(?:Aftermath\s+)?(?:Each opponent loses X life|Target player gains X life|"
+        r"Create X \d+/\d+ (?:white|blue|black|red|green) [A-Za-z-]+ creature tokens)\.", text, re.I,
+    ))
+
+
 def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
                                    compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
     """Compile the effect with the declarations available during casting."""
@@ -420,6 +439,8 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         return compile_piles
 
     _, symbols = mana_cost_to_vector(record.mana_cost)
+    if is_spell and record.faces and _printed_inset_x(record, face_name, oracle_text):
+        return _announced_x_spell_compiler(partial(compile_effect, cast_x_available=True, forbid_public_x=True))
     available = bool(is_spell and not record.faces and 'X' in symbols
         and all(symbol=='X' or re.fullmatch(r'[WUBRG]/[WUBRG]',symbol) for symbol in symbols))
     if not available and 'X' not in symbols and is_spell and not record.faces and re.search(r'\bX\b',oracle_text,re.I):

@@ -5046,6 +5046,17 @@ one targeted card. A card that changes zones loses the grant. The three-card
 graveyard shuffle distinguishes an independent spell from the modal and
 draw sequences, including when the independent spell is cast via Flashback.
 
+An Adventure, Aftermath half or prepared spell with an ordinary printed X
+price binds that amount on its selected face. The sibling's mana cost does
+not supply X. The supported results are fixed-characteristic creature token
+creation, life gain for one player and life loss for each opponent.
+
+Modal entry triggers retain the target groups and sequence requirements of
+each mode. A cast with cascade uses the spell's committed keywords. A mana
+lot restricted to multicolored spells checks at least two distinct spell
+colors for both automatic funding and direct payment. A permanent's color
+identity alone cannot qualify the spell.
+
 An optional set of damage recipients uses one fixed share per surviving
 target. A single bounded group can start at zero targets. A spell that
 loses every announced target still follows ordinary target revalidation.

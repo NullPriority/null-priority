@@ -166,6 +166,13 @@ def qualified_attack_characteristic_result(binding, body, *, effect_template, ca
     from ..qualified_attack_model import QUALIFIED_ATTACK_VARIANT
     from ..rules import declared_attacks_damage
 
+    if ((binding.event.value, binding.active_zone, binding.variant)
+            == ("creature.attacks", "battlefield", "public_attack_a_creature_you_control")
+            and binding.event_condition == declared_attacks_damage.condition(2) and body == binding.body
+            and " ".join(body.casefold().replace("’", "'").split()) ==
+            "this creature deals 1 damage to the player or planeswalker it's attacking."):
+        return (declared_attacks_damage.UNBOUNDED_TEMPLATE, (declared_attacks_damage.instruction(2),), None,
+                ("cr-120-damage",)), True
     if ((binding.event.value, binding.active_zone, binding.variant) == ("creature.attacks", "battlefield", QUALIFIED_ATTACK_VARIANT)
             and binding.event_condition == declared_attacks_damage.condition() and body == binding.body
             and " ".join(body.casefold().split()) ==

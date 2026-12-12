@@ -18,6 +18,250 @@ MODAL='choice.modal.fixed_nonrepeating'
 TEXT='Whenever this creature attacks or blocks, choose one —\n• Create a 3/3 green Beast creature token.\n• You gain 3 life.\n• Draw a card.'
 
 
+class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "nested-cards.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/nested-rule-activation-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Nested rules", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def entry(self, game, name, mana, modes, targets):
+        source = self.add(game.engine, name, zone="hand", ref="modal-creature")
+        self.assert_closed(game, source)
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        command = {"action_id": "choose", "modes": modes, "targets": targets}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_counter_check_draws_only_if_a_controlled_permanent_has_a_counter(self):
+        for index, seat in enumerate(("A", "B")):
+            with self.subTest(seat=seat):
+                game = self.session(603648010 + index)
+                permanent = self.add(game.engine, "Forest", seat=seat)
+                permanent.counters["charge"] = 1
+                self.entry(game, "Federation Field Medic", {"C": 3, "W": 1}, ["mode_2"], [])
+                hand = len(game.state.players["A"].zones["hand"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(hand + int(seat == "A"), len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
+
+    def test_inset_x_cannot_be_borrowed_from_the_other_spell(self):
+        from quorune.compiler.declared_effect_amounts import _printed_inset_x
+
+        original = self.db.lookup("Horn of Valhalla")
+        first, inset = original.faces
+        self.assertTrue(_printed_inset_x(original, inset["name"], inset["oracle_text"]))
+        self.assertFalse(_printed_inset_x(original, first["name"], inset["oracle_text"]))
+        wrong = replace(original, faces=({**first, "mana_cost": "{X}{W}"}, {**inset, "mana_cost": "{W}"}))
+        self.assertFalse(_printed_inset_x(wrong, inset["name"], inset["oracle_text"]))
+        self.assertFalse(_printed_inset_x(original, inset["name"], inset["oracle_text"] + " Draw a card."))
+
+    def test_modal_tap_and_stun_share_the_chosen_artifact(self):
+        game = self.session(603648012)
+        creature = self.add(game.engine, "Ornithopter", seat="B")
+        self.entry(game, "Subcommander T'Pol", {"C": 2, "U": 1}, ["mode_2"], [creature.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[creature.object_id]
+        self.assertTrue(current.tapped)
+        self.assertEqual(1, current.counters["stun"])
+        self.replay(game)
+
+    def test_player_draw_discard_mode_keeps_its_own_recipient_after_a_creature_bounces(self):
+        game = self.session(603648013)
+        creature = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.entry(game, "Wesley Crusher, Starfleet Cadet", {"C": 2, "U": 2},
+                   ["mode_2", "mode_4"], {"mode_2_target_1": [creature.ref], "mode_4_target_1": ["C"]})
+        before = set(game.state.players["C"].zones["hand"])
+        self.assertIsNotNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[creature.object_id].zone)
+        self.assertEqual(["pilot:C"], game.pending_principals())
+        drawn = set(game.state.players["C"].zones["hand"]) - before
+        self.assertEqual(2, len(drawn))
+        refs = [game.state.cards[oid].ref for oid in sorted(drawn)]
+        for ref in refs:
+            self.assertNotIn(ref, json.dumps(game.packet("pilot:B", full=True)))
+        accepted = game.act("pilot:C", {"action_id": "choose", "cards": refs})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, set(game.state.players["C"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_aura_destruction_mode_keeps_the_attachment_type(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(603648014)
+        source = self.add(game.engine, "Piety Charm", zone="hand")
+        self.assert_closed(game, source)
+        auras = []
+        for aura, recipient in (("Pacifism", "Grizzly Bears"), ("Wild Growth", "Forest")):
+            attached = self.add(game.engine, aura, seat="B")
+            host = self.add(game.engine, recipient, seat="B")
+            attach_objects(game.state.cards, attached, host, source_timestamp=game.engine._next_zone_timestamp())
+            auras.append(attached)
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        command = {"action_id": "cast:" + source.ref, "modes": ["mode_1"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": [auras[1].ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "targets": [auras[0].ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["graveyard", "battlefield"], [game.state.cards[c.object_id].zone for c in auras])
+        self.replay(game, load=True)
+
+    def test_wolf_recounts_all_graveyards_after_the_creating_spell_resolves(self):
+        game = self.session(603648015)
+        spell = self.add(game.engine, "Sound the Call", zone="hand")
+        self.add(game.engine, spell.printed_name, seat="B", zone="graveyard", ref="other-copy")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"G": 1, "C": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        wolf, = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+        self.assertEqual((3, 3), tuple(game.engine._numeric_stat(wolf.object_id, key)
+                                       for key in ("power", "toughness")))
+        self.replay(game, load=True)
+
+    def cast_variable_face(self, game, card, name, x):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row.get("card") == card.ref and row.get("face") == name]
+        command = {"action_id": offer["id"], "pay": "auto", "x": x, "face": name}
+        if offer.get("cost_options"):
+            command["cost_option"] = offer["cost_options"][0]["id"]
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "x": x + 1}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(name, game.state.stack[-1].chosen_face)
+        self.assertIsNone(self.resolve(game))
+
+    def test_adventure_and_aftermath_use_the_selected_spell_price_for_x(self):
+        for index, (name, face, mana, expected) in enumerate((
+            ("An Unexpected Party", "At the Door", {"C": 4, "W": 1}, (2, "Dwarf")),
+            ("Horn of Valhalla", "Ysgard's Call", {"C": 2, "W": 2}, (1, "Soldier")),
+            ("Cut", "Ribbons", {"C": 2, "B": 2}, None),
+        )):
+            with self.subTest(face=face):
+                game = self.session(603648020 + index)
+                card = self.add(game.engine, name, zone="hand" if expected else "graveyard")
+                self.assert_closed(game, card)
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                self.cast_variable_face(game, card, face, 2)
+                self.assertEqual("exile", game.state.cards[card.object_id].zone)
+                if expected:
+                    tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                    self.assertEqual(2, len(tokens))
+                    for token in tokens:
+                        self.assertIn(expected[1], game.engine._effective_card_data(token)["type_line"])
+                        self.assertEqual(expected[0], game.engine._numeric_stat(token.object_id, "power"))
+                else:
+                    self.assertEqual([40, 38, 38, 38], [game.state.players[s].life for s in "ABCD"])
+                self.replay(game, load=True)
+
+    def test_prepared_copy_pays_its_own_x_cost_before_life_gain(self):
+        from quorune.preparation_model import PREPARED_FIELD, PreparedDesignation
+
+        game = self.session(603648025)
+        card = self.add(game.engine, "Infirmary Healer", zone="hand")
+        self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3, "G": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", card)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[card.object_id]
+        copy = game.state.cards[PreparedDesignation.from_dict(current.annotations[PREPARED_FIELD]).copy_id]
+        self.priority(game, "A")
+        row = next(r for r in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if r.get("card") == copy.ref)
+        result = game.act("pilot:A", {"action_id": row["id"], "x": 2, "targets": ["B"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(42, game.state.players["B"].life)
+        self.assertNotIn(PREPARED_FIELD, game.state.cards[card.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_fixed_pair_draw_spell_requires_two_distinct_players_and_private_draws(self):
+        game = self.session(603648017)
+        spell = self.add(game.engine, "Huddle Up", zone="hand")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 2, "U": 1})
+        self.checkpoint(game)
+        before = {s: set(game.state.players[s].zones["hand"]) for s in "BCD"}
+        action = self.action(game, "A", spell)
+        command = {"action_id": action["id"], "pay": "auto"}
+        state = authoritative_state_hash(game.state)
+        for group in (["B", "B"], ["C"]):
+            result = game.act("pilot:A", {**command, "targets": {"target_0": group}})
+            self.assertFalse(result.ok)
+            self.assertEqual(state, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "targets": {"target_0": ["D", "B"]}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        for seat in "BD":
+            drawn, = set(game.state.players[seat].zones["hand"]) - before[seat]
+            self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet("pilot:C", full=True)))
+        self.assertEqual(before["C"], set(game.state.players["C"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_multicolored_mana_requires_two_spell_colors_in_manual_and_planned_payment(self):
+        for index, name in enumerate(("Pillar of the Paruns", "Obsidian Obelisk")):
+            for direct in (False, True):
+                with self.subTest(name=name, direct=direct):
+                    game = self.session(603648030 + 2 * index + direct)
+                    producer = self.add(game.engine, name)
+                    self.assert_closed(game, producer)
+                    multi = self.add(game.engine, "Watchwolf", zone="hand")
+                    mono = self.add(game.engine, "Llanowar Elves", zone="hand")
+                    self.prepare(game, mana={"W": 1})
+                    self.checkpoint(game)
+                    if direct:
+                        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                        choice = next(r for r in rows if r["id"].startswith("activate:" + producer.ref + ":")
+                                      and "mana_output" in r.get("choice_schema", {}))
+                        result = game.act("pilot:A", {"action_id": choice["id"], "mana_output": {"G": 1}})
+                        self.assertTrue(result.ok, result.summary)
+                        game = self.replay(game, load=True)
+                    before = authoritative_state_hash(game.state)
+                    denied = game.act("pilot:A", {"action_id": "cast:" + mono.ref, "pay": "auto"})
+                    self.assertFalse(denied.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.cast_for(game, "A", multi)
+                    self.assertTrue(game.state.cards[producer.object_id].tapped)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("battlefield", game.state.cards[multi.object_id].zone)
+                    self.replay(game, load=True)
+
+    def test_damage_to_the_source_gains_the_committed_amount_for_each_opponent(self):
+        game = self.session(603648016)
+        source = self.add(game.engine, "Grollub")
+        spell = self.add(game.engine, "Shock", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 42, 42, 42], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
 class ModalEventCompilerTests(unittest.TestCase):
     def test_untargeted_shield_counter_is_a_closed_two_mode_entry_result(self):
         from quorune.counter_placement_targets import controlled_creature_shield_counter_choice_effect

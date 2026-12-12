@@ -37,6 +37,19 @@ def public_life_gain_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def public_life_gain_runtime_dependencies(program):
+    if (getattr(program, "event", None) == "damage.received" and program.active_zone == "battlefield"
+            and program.event_condition == {"field": "target", "op": "eq", "value": "$source.ref"}
+            and program.target_schema is None and program.cost_schema is None and not program.handlers
+            and len(program.effects) == 1 and program.effects[0].get("op") == "life"
+            and program.effects[0].get("scope") == "controller_opponents"
+            and isinstance(program.effects[0].get("delta"), Mapping)):
+        from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec
+
+        instruction = program.effects[0]
+        amount = ScalarEffectAmountSpec.from_dict(instruction["delta"])
+        if amount == ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT):
+            fixed = validate_public_life_gain({**instruction, "delta": 1})
+            return (*fixed, SCALAR_AMOUNT_CAPABILITY, "trigger.event.normalized_received_damage")
     required=set()
     def visit(value):
         if isinstance(value,Mapping):

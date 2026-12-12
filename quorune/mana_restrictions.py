@@ -365,7 +365,9 @@ def mana_restriction_allows(
     if rule is not None:
         from .mana_spend_rules import ManaSpendRuleKind
 
-        colors = _spell_context_colors(spend_context) if rule.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL else ()
+        colors = _spell_context_colors(spend_context) if rule.kind in {
+            ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL, ManaSpendRuleKind.MULTICOLORED_SPELL,
+        } else ()
         return rule.allows(kind, types, subtypes, supertypes,
                            battlefield_creature_ability=battlefield_creature_ability, colors=colors,
                            spell_from_exile=spell_from_exile)

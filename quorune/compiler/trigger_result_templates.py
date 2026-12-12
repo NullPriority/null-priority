@@ -1124,6 +1124,14 @@ def accepts_counter_bearing_event_result(
         ))
     if template == UPKEEP_LOSS and binding.variant == "each_opponent_upkeep":
         return bool(upkeep_player_loss_node_capabilities(effects, target_schema, mechanics))
+    if (binding.event.value == "spell.cast" and binding.active_zone == "battlefield"
+            and binding.variant in {"noncreature", "source_controller:any_spell:and:spell_number_2"}
+            and template == "fixed-source-counter-characteristics-sequence-v1"):
+        from ..rules.node_capability_shapes import fixed_source_effect_sequence_node_capabilities
+
+        return bool(fixed_source_effect_sequence_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        ))
 
     return (
         fixed_public_event_allows_counter_placement(

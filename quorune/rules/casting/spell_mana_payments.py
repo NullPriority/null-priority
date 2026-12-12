@@ -68,10 +68,11 @@ def cast_mana_spend_context(host, seat, card, type_line):
 
 def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_provenance import mana_provenance_lots
-    from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION
+    from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
     player = host.state.players[seat]
-    if any(lot.restriction and lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|")
+    if any(lot.restriction and (lot.restriction == MULTICOLORED_RESTRICTION
+                                or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))
            for lot in mana_provenance_lots(player)):
         return True
     # The affordability adapter delegates activation reads to its underlying host.
@@ -80,7 +81,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     read_host = host.original if isinstance(host, _CastAffordabilityHost) else host
     def board_has_restricted_offer():
         return any(
-            ability.mana_spend_restriction == CHOSEN_MONOCOLORED_RESTRICTION
+            ability.mana_spend_restriction in (CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION)
             for oid in player.zones["battlefield"]
             for card in (host.state.cards[oid],)
             if not card.phased_out and card.controller == seat

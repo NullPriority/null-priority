@@ -9,6 +9,7 @@ from .native_rules import native
 
 
 _TAILS = {
+    "spend this mana only to cast a multicolored spell": ManaSpendRuleKind.MULTICOLORED_SPELL,
     "spend this mana only to cast spells from exile": ManaSpendRuleKind.CAST_FROM_EXILE,
     "spend this mana only to cast creature spells or activate abilities of creatures": ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY,
     "spend this mana only to cast a creature spell of the chosen type": ManaSpendRuleKind.CHOSEN_CREATURE,

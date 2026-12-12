@@ -196,6 +196,10 @@ def _validate_public_state_predicate(
         return
     if not isinstance(state, PermanentStatePredicateSpec):
         raise ValueError("Direct permanent public-state predicate must be typed")
+    if state == PermanentStatePredicateSpec(attacking=True, equipped=True):
+        if replace(spec, state_predicate=None) != DirectPermanentTargetSpec(types_any=("creature",)):
+            raise ValueError("An attacking equipped target requires the original creature role")
+        return
     if state.enchanted is not None:
         expected = DirectPermanentTargetSpec(types_any=("creature",) if spec.types_any or not state.enchanted else ())
         if (state != PermanentStatePredicateSpec(enchanted=state.enchanted)
@@ -900,6 +904,8 @@ class DirectPermanentTargetSpec:
                 predicate += "-tapped" if state.tapped else "-untapped"
             elif state.enchanted is not None:
                 predicate += "-enchanted" if state.enchanted else "-not-enchanted"
+            elif state.attacking and state.equipped:
+                predicate += "-attacking-equipped"
             elif state.minimum_total_counter_count is not None:
                 predicate += '-with-any-counter'
             else:
@@ -1200,6 +1206,10 @@ def controlled_non_saga_token_target_spec() -> DirectPermanentTargetSpec:
 
 def _qualified_single_permanent(phrase: str) -> DirectPermanentTargetSpec | None:
     """Bind complete single-subject forms before splitting alternatives and shared qualifiers."""
+    if phrase == "target attacking equipped creature":
+        return DirectPermanentTargetSpec(
+            types_any=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True, equipped=True),
+        )
     if phrase == "target enchanted permanent":
         return DirectPermanentTargetSpec(state_predicate=PermanentStatePredicateSpec(enchanted=True))
     if phrase.startswith("target ") and phrase.endswith(" planeswalker"):

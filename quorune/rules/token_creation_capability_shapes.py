@@ -683,8 +683,11 @@ def _fixed_creature_effect_closure(
             mechanics.update(fragment.mechanics)
             typed_ability_fragment = True
         elif isinstance(fragment, QueryCharacteristicModifierSpec):
+            from ..characteristic_fragments import characteristic_quantity_capabilities
+
             typed_ability_definition = True
             capabilities.add("continuous.characteristics.query_count_modifier")
+            capabilities.update(characteristic_quantity_capabilities(fragment.to_dict()))
             typed_ability_fragment = True
         elif isinstance(fragment, CrewPowerBonusSpec):
             typed_ability_definition = True

@@ -1920,7 +1920,8 @@ fn native_first_creature_timing_cost_text(text: &str) -> bool {
 #[pyfunction]
 fn native_controller_noncreature_or_dragon_cast_body(text: &str) -> Option<String> {
     let (head, body) = text.split_once(", ")?;
-    (head.eq_ignore_ascii_case("Whenever you cast a noncreature or Dragon spell")
+    ((head.eq_ignore_ascii_case("Whenever you cast a noncreature or Dragon spell")
+        || head.eq_ignore_ascii_case("Whenever you cast a noncreature spell or a Dragon spell"))
         && !body.is_empty())
     .then(|| body.to_owned())
 }
