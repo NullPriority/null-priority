@@ -136,6 +136,16 @@ pub(crate) fn draw_loss_counter(line: &str) -> Option<[(usize, usize); 2]> {
 pub(crate) fn mixed_public_pair(line: &str, source: &str) -> Option<[(usize, usize); 2]> {
     let (first, second) = line.split_once(". ")?;
     match first {
+        "Target player takes an extra turn after this one" => {
+            if source.is_empty()
+                || second
+                    != format!(
+                        "Return up to one target nonland permanent to its owner's hand. Exile {source}."
+                    )
+            {
+                return None;
+            }
+        }
         "Destroy target land" if second == "Up to two target creatures can't block this turn." => {}
         "Exile target creature" | "Exile target nonartifact creature" => {
             if second != "Exile up to one target instant or sorcery card from a graveyard." {

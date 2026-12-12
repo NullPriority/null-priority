@@ -105,6 +105,8 @@ def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
     first, second = schemas
     if not _fixed_public_single_target_schema(first):
         return False
+    if _player_and_optional_bounce(first, second):
+        return True
     if first.get("types_any") == ["land"] and first.get("zones") == ["battlefield"] and "up_to" in second:
         return type(second.get("count")) is int and type(second["up_to"]) is int and second == {
             "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
@@ -125,6 +127,15 @@ def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
     if second == _FIXED_DAMAGE_TARGET_SCHEMAS["opponent_or_planeswalker"]:
         return first.get("types_any") == ["land"]
     return second == OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.PERMANENT_CARD).to_target_schema()
+
+
+def _player_and_optional_bounce(first, second):
+    return (
+        first.get("zones") == ["player"] and first.get("player_relation") == "any"
+        and type(second.get("up_to")) is int and second == {
+            "zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"], "up_to": 1,
+        }
+    )
 
 
 def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: bool=False) -> dict[str, Any] | None:
@@ -496,6 +507,16 @@ def _node_group_provenance(
         if composed_spell
         else nodes[0].template_id
     )
+    if (composed_spell and len(nodes) == 2
+            and _player_and_optional_bounce(nodes[0].target_schema or {}, nodes[1].target_schema or {})):
+        from ..rules.spell_self_exile import SELF_EXILE
+
+        # The terminal move belongs to the complete spell even when only
+        # the final source span contains the printed self-exile instruction.
+        if (terminal_spell_move(nodes[0].mechanics) is None
+                and terminal_spell_move(nodes[1].mechanics) is SELF_EXILE
+                and nodes[1].template_id.startswith(SELF_EXILE.template + "+")):
+            template_id = SELF_EXILE.template + "+" + template_id
     components = [
         {
             "capability_dependencies": sorted(

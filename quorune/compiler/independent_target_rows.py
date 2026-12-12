@@ -168,7 +168,7 @@ def independent_target_source_rows(rows, *, source_name, compile_effect):
     for line, material, span in rows:
         if source_name and line.startswith((
             "Target player gains ", "Target player draws ", "Return target ", "Destroy target ",
-            "Exile target ", "Target creature gets ",
+            "Exile target ", "Target creature gets ", "Target player takes ",
         )) and len(_TARGET_WORD.findall(line)) >= 2:
             from .target_player_sequences import fixed_target_player_sequence_template
 

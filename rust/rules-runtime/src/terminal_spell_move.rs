@@ -469,6 +469,43 @@ fn terminal_spell_program_closed<'py>(
         args.set_item("recognizers", PyTuple::new(py, [body_is_closed])?)?;
         return price_is_closed.call((program,), Some(&args));
     };
+    if body_template == "composed-spell-effect-sequence-v1" {
+        let components = provenance.call_method1("get", ("components",))?;
+        if !movement.is(&host.get("SELF_EXILE")?)
+            || !components.is_instance_of::<PyList>()
+            || components.len()? != 2
+            || !program.getattr("cost_schema")?.is_none()
+        {
+            return Ok(PyBool::new(py, false).to_owned().into_any());
+        }
+        for index in 0..2 {
+            let child = components.get_item(index)?;
+            let terminal = index == 1;
+            if !child.is_instance_of::<PyDict>()
+                || !child
+                    .call_method1("get", ("coverage",))?
+                    .is_instance_of::<PyList>()
+                || !child
+                    .call_method1("get", ("capability_dependencies",))?
+                    .is_instance_of::<PyList>()
+                || child
+                    .call_method1("get", ("template_id",))?
+                    .extract::<String>()
+                    .is_ok_and(|id| id.starts_with(&prefix))
+                    != terminal
+                || child
+                    .get_item("coverage")?
+                    .contains(movement.getattr("mechanic")?)?
+                    != terminal
+                || child
+                    .get_item("capability_dependencies")?
+                    .contains(movement.getattr("capability")?)?
+                    != terminal
+            {
+                return Ok(PyBool::new(py, false).to_owned().into_any());
+            }
+        }
+    }
     if !program.getattr("cost_schema")?.is_none() {
         return host
             .get("fixed_overload_program_is_closed")?
