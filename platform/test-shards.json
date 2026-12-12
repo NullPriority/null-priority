@@ -1740,6 +1740,7 @@
       "test_private_targeted_library_play",
       "test_profile_metrics",
       "test_profile_social",
+      "test_projection_text",
       "test_proliferate_compiler",
       "test_public_graveyard_entry",
       "test_public_state_optional_result_actions",
