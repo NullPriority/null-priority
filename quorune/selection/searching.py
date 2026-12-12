@@ -527,6 +527,8 @@ class HiddenSearchOwnerMixin:
 
     @staticmethod
     def _search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[str, Any]) -> bool:
+        if selector.get("share_paid_creature_type") is True and not selector.get("subtypes_any"):
+            return False
         if EMPTY_SHARED_COLOR_SEARCH_FIELD in selector or EMPTY_SOURCE_POWER_SEARCH_FIELD in selector:
             return False
         return search_leaf_matches(row, record, query, selector)

@@ -217,7 +217,31 @@ fn retaining_colored_land_form(text: &str) -> Option<&'static str> {
     }
 }
 
+#[pyfunction]
+fn paid_sacrifice_search_clause(text: &str, card_type: &str, pronoun: &str, shared: bool) -> bool {
+    let text = text.to_ascii_lowercase().replace('’', "'");
+    if shared {
+        return card_type == "creature"
+            && pronoun == "that card"
+            && text
+                == concat!(
+                    "search your library for a creature card that shares a creature type with the sacrificed ",
+                    "creature and has mana value equal to 1 plus that creature's mana value. ",
+                    "put that card onto the battlefield, then shuffle."
+                );
+    }
+    let article = match (card_type, pronoun) {
+        ("artifact", "it" | "that card") => "an",
+        ("creature", "that card") => "a",
+        _ => return false,
+    };
+    text == format!(
+        "search your library for {article} {card_type} card with mana value equal to 1 plus the sacrificed {card_type}'s mana value, put {pronoun} onto the battlefield, then shuffle."
+    )
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(paid_sacrifice_search_clause, module)?)?;
     module.add_function(wrap_pyfunction!(retaining_colored_land_form, module)?)?;
     module.add_function(wrap_pyfunction!(single_base_power_subject, module)?)?;
     module.add_function(wrap_pyfunction!(source_excluded_base_subject, module)?)?;
