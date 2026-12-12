@@ -34,7 +34,7 @@ from server.spectator_delay import SpectatorDelayBuffer
 
 class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_slow_game_does_not_block_another_game_or_duplicate_its_own_actor(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, Mock, call
 
         from server.app import ServerRuntime
 
@@ -45,6 +45,7 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime.resident_commands = ()
         runtime._acquire_game_writer = lambda _: BytesIO()
         runtime.rewinds = SimpleNamespace(public_state=lambda _: None)
+        runtime.priority_policies = SimpleNamespace(restore=Mock(return_value={}))
         runtime._prepared_loop_source = None
         runtime.persistence = None
         runtime.hub = SimpleNamespace(notify=lambda _: None)
@@ -95,6 +96,7 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 first_result, duplicate_result = await asyncio.gather(first, duplicate)
         self.assertIs(first_result, duplicate_result)
+        self.assertCountEqual(runtime.priority_policies.restore.call_args_list, [call("fast", None), call("slow", None)])
         self.assertEqual({}, runtime._game_loads)
 
 
