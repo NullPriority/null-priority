@@ -291,7 +291,17 @@ fn entry_next_attack_trigger_matches_turn(
         && condition.call_method1("get", ("player",))?.eq(actor)?)
 }
 
+#[pyfunction]
+fn native_untap_controlled_state(text: &str) -> Option<&'static str> {
+    match text.to_ascii_lowercase().as_str() {
+        "untap each enchanted permanent you control." => Some("enchanted"),
+        "untap each creature you control with a counter on it." => Some("countered_creature"),
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_untap_controlled_state, module)?)?;
     module.add_function(wrap_pyfunction!(
         main_phase_combat_material_version,
         module

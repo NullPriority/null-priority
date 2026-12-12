@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "name": "The Thirteenth Doctor",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Legendary Creature — Time Lord Doctor",
+      "oracle_text": "Paradox — Whenever you cast a spell from anywhere other than your hand, put a +1/+1 counter on target creature.\nTeam TARDIS — At the beginning of your end step, untap each creature you control with a counter on it.",
+      "layout": "normal",
+      "cmc": 3.0,
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "G",
+        "U"
+      ],
+      "color_identity": [
+        "G",
+        "U"
+      ],
+      "keywords": [
+        "Paradox",
+        "Team TARDIS"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "Neither \"Time\" nor \"Lord\" are creature types. Some older cards were printed with the subtype \"Lord,\" but all of those cards have updated Oracle card text that removed that type."
+    },
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "Unlike other creature types in Magic that are each only one word, the two words \"Time Lord\" represent a single creature subtype. Time Lord is the only two-word creature type."
+    },
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "If a spell or ability allows you to copy a spell on the stack but doesn't specify that the spell is cast, that spell wasn't cast and won't be counted by paradox abilities. However, if a spell or ability allows you to cast a copy of a spell, that spell will be counted for paradox abilities."
+    },
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "An instant or sorcery that counts how many spells you've cast from anywhere other than your hand, such as Surge of Brilliance, counts itself if it was cast from a zone other than your hand."
+    },
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "A triggered ability that triggers when a spell is cast from anywhere other than your hand, such as that of The Thirteenth Doctor, functions only on the battlefield, so it doesn't trigger when you cast that spell from a zone other than your hand."
+    },
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "Paradox abilities count any spells cast from zones other than your hand. These are usually spells cast from exile, the graveyard, or the command zone. They also count spells cast from outside the game, such as spells cast with Wish or Garth One-Eye's ability."
+    },
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "If an effect instructs you to choose a creature type, you may choose Time Lord."
+    },
+    {
+      "oracle_id": "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+      "published_at": "2023-10-13",
+      "source": "wotc",
+      "comment": "The Thirteenth Doctor's last ability untaps creatures you control with any kind of counter on them, not just creatures you control with +1/+1 counters on them."
+    }
+  ]
+}

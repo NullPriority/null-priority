@@ -155,10 +155,19 @@ def fixed_public_tap_state_set_effect_template(
             target_unspent_mana_tap_spec("$target.0"), True, target_unspent_mana_target_schema(),
             lose_unspent_mana=True,
         )
-    if normalized.casefold() == "untap each enchanted permanent you control.":
+    from ..native_rules import native
+
+    if scope := native.native_untap_controlled_state(normalized):
+        if scope == "enchanted":
+            query = ObjectQuerySpec(zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(enchanted=True))
+        elif scope == "countered_creature":
+            query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                    state_predicate=PermanentStatePredicateSpec(minimum_total_counter_count=1))
+        else:
+            return None
         return FixedPublicTapStateSetTemplate(
             AffectedPermanentSetSpec(
-                query=ObjectQuerySpec(zones=("battlefield",), state_predicate=PermanentStatePredicateSpec(enchanted=True)),
+                query=query,
                 controller_relation=PermanentControllerRelation.ACTOR,
             ),
             False,
