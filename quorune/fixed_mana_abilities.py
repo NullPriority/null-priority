@@ -397,13 +397,14 @@ class FixedActivatedManaAbilitySpec:
         self._validate_whole_hand_mana_price()
         self._validate_mana_doubling()
         self._validate_next_cast_library_mana()
-        if self.result is not None and self.result.schema_version == 3 and (
-            self.cost_text != "{T}" or not self.tap_source or any(mana.values()) or len(self.modes) != 1
+        if self.result is not None and self.result.kind == GAIN_CONTROLLER_LIFE and (
+            self.cost_text != "{T}" or not self.tap_source or any(mana.values())
+            or not _life_modes_match(self.result, self.modes)
             or any((self.sacrifice_source, self.life_payment, self.spend_restriction, self.choices,
                     self.activation_limit, self.activation_conditions, self.source_counter_removal_cost,
                     self.mana_cost_options))
         ):
-            raise FixedManaAbilityError("Printed fixed life gain requires an ordinary tap and one fixed mana bundle")
+            raise FixedManaAbilityError("Printed life gain requires an ordinary tap and its exact output modes")
         if self.mana_cost_options and (
             not isinstance(self.mana_cost_options, tuple) or not self.tap_source or any(mana.values())
             or any((self.sacrifice_source, self.life_payment, self.choices, self.activation_limit,
@@ -899,12 +900,22 @@ def is_hand_exile_mana_text(cost_text: str, effect_text: str) -> bool:
             and re.fullmatch(r"Add \{[WUBRGC]\}\.", effect_text, re.IGNORECASE) is not None)
 
 
+def _life_modes_match(result, modes):
+    if result.schema_version == 3:
+        return len(modes) == 1
+    printed = native.conditional_mana_life_output(result.schema_version, result.amount)
+    return printed is not None and modes == fixed_mana_modes_from_effect(printed)
+
+
 def _fixed_mana_result_from_tail(ability, tail: str, source_name: str, *, output, restriction) -> FixedManaResultSpec | None:
     from .rules.source_references import SourceReferenceSpec
 
     gain = re.fullmatch(r"\s*You gain (?P<amount>[1-9]|1[0-9]|20) life\.\s*", tail, re.I)
     if gain is not None:
         return FixedManaResultSpec(GAIN_CONTROLLER_LIFE, int(gain["amount"]), schema_version=3)
+    if conditional := native.conditional_mana_life_clause(output, tail):
+        version, amount = conditional
+        return FixedManaResultSpec(GAIN_CONTROLLER_LIFE, amount, schema_version=version)
     named = "|" + SourceReferenceSpec(source_name).regex_pattern if source_name else ""
     subject = rf"(?:this (?:artifact|creature|land|permanent){named})"
     counter = native.native_mana_counter_result_parts(tail)
@@ -1082,7 +1093,7 @@ def compile_fixed_activated_mana_ability(
                            ability.waterbend, ability.source_counter_placement_cost)):
         return None
     if result is not None and result.kind == GAIN_CONTROLLER_LIFE and (
-        ability.cost_text != "{T}" or not ability.tap_source or any(ability.mana.values()) or len(modes) != 1
+        ability.cost_text != "{T}" or not ability.tap_source or any(ability.mana.values()) or not _life_modes_match(result, modes)
         or any((ability.sacrifice_source, ability.life_payment, restriction, ability.choices,
                 ability.activation_limit, ability.activation_conditions, ability.source_counter_removal_cost,
                 ability.mana_cost_options))

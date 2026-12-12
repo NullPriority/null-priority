@@ -109,7 +109,75 @@ fn native_board_mana_amount(
     })
 }
 
+// Schema, printed output, exact conditional clause and positive life amount.
+const LIFE_RESULTS: &[(u8, &str, &str, u8)] = &[
+    (
+        13,
+        "Add one mana of any color.",
+        "If you control a God, a Demigod, or a legendary enchantment, you gain 1 life.",
+        1,
+    ),
+    (
+        14,
+        "Add {G}.",
+        "If you control another Mutant, you gain 1 life.",
+        1,
+    ),
+    (
+        15,
+        "Add {G} or {U}.",
+        "If you control a Nissa planeswalker, you gain 2 life.",
+        2,
+    ),
+];
+
+#[pyfunction]
+fn conditional_mana_life_clause(output: &str, tail: &str) -> Option<(u8, u8)> {
+    LIFE_RESULTS
+        .iter()
+        .find(|(_, printed, condition, _)| {
+            output
+                .trim()
+                .eq_ignore_ascii_case(printed.trim_end_matches('.'))
+                && tail.trim().eq_ignore_ascii_case(condition)
+        })
+        .map(|(version, _, _, amount)| (*version, *amount))
+}
+
+#[pyfunction]
+fn conditional_mana_life_output(version: u8, amount: u8) -> Option<&'static str> {
+    LIFE_RESULTS
+        .iter()
+        .find(|(v, _, _, n)| *v == version && *n == amount)
+        .map(|(_, output, _, _)| *output)
+}
+
+#[pyfunction]
+fn conditional_mana_life_member(
+    version: u8,
+    same_source: bool,
+    types: Vec<String>,
+    subtypes: Vec<String>,
+    supertypes: Vec<String>,
+) -> bool {
+    match version {
+        13 => {
+            subtypes
+                .iter()
+                .any(|s| matches!(s.as_str(), "god" | "demigod"))
+                || (types.iter().any(|s| s == "enchantment")
+                    && supertypes.iter().any(|s| s == "legendary"))
+        }
+        14 => !same_source && subtypes.iter().any(|s| s == "mutant"),
+        15 => types.iter().any(|s| s == "planeswalker") && subtypes.iter().any(|s| s == "nissa"),
+        _ => false,
+    }
+}
+
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(conditional_mana_life_clause, module)?)?;
+    module.add_function(wrap_pyfunction!(conditional_mana_life_output, module)?)?;
+    module.add_function(wrap_pyfunction!(conditional_mana_life_member, module)?)?;
     module.add_function(wrap_pyfunction!(native_board_mana_clause, module)?)?;
     module.add_function(wrap_pyfunction!(native_board_mana_colors, module)?)?;
     module.add_function(wrap_pyfunction!(native_board_mana_amount, module)?)?;

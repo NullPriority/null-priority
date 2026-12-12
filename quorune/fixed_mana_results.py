@@ -14,6 +14,7 @@ FIXED_MANA_RESULT_CAPABILITY = 'mana.activated.fixed_result'
 FIXED_MANA_LIFE_GAIN_CAPABILITY = "mana.activated.fixed_life_gain"
 COUNTER_DEPLETION_RESULT_CAPABILITY = 'mana.activated.counter_depletion_result'
 GAIN_CONTROLLER_LIFE = "gain_controller_life"
+CONDITIONAL_MANA_LIFE_VERSIONS = frozenset({13, 14, 15})
 PLACE_MANA_POINT_COUNTER = "place_mana_point_counter"
 FIXED_MANA_POINT_COUNTER_CAPABILITY = "mana.activated.fixed_point_counter"
 PLACE_MANA_NEST_COUNTER = "place_mana_nest_counter"
@@ -60,7 +61,8 @@ class FixedManaResultSpec:
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in {
-                1, 2, 3, 5, 6, 7, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, *SOURCE_COUNTER_MANA_RESULTS}:
+                1, 2, 3, 5, 6, 7, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, *SOURCE_COUNTER_MANA_RESULTS,
+                *CONDITIONAL_MANA_LIFE_VERSIONS}:
             raise ValueError('Fixed mana result schema version is unsupported')
         if self.schema_version == 7:
             if self.kind != DOUBLE_UNSPENT_MANA or type(self.amount) is not int or self.amount or self.counter_name is not None:
@@ -82,6 +84,14 @@ class FixedManaResultSpec:
             name, operation, _ = source_counter
             if self.kind != operation or type(self.amount) is not int or self.amount != 1 or self.counter_name != name:
                 raise ValueError(f"Mana {name} placement requires exactly one {name} counter")
+            return
+        if self.schema_version in CONDITIONAL_MANA_LIFE_VERSIONS:
+            from .native_rules import native
+
+            if (self.kind != GAIN_CONTROLLER_LIFE or type(self.amount) is not int
+                    or not 1 <= self.amount <= 2 or self.counter_name is not None
+                    or native.conditional_mana_life_output(self.schema_version, self.amount) is None):
+                raise ValueError("Conditional mana life gain requires the original printed amount")
             return
         if self.schema_version == 3:
             if (self.kind != GAIN_CONTROLLER_LIFE or type(self.amount) is not int
@@ -114,7 +124,7 @@ class FixedManaResultSpec:
             return (EXERT_MANA_CAPABILITY, "untap.step.exert_player")
         if source_counter := SOURCE_COUNTER_MANA_RESULTS.get(self.schema_version):
             return (FIXED_MANA_RESULT_CAPABILITY, source_counter[2])
-        if self.schema_version == 3:
+        if self.kind == GAIN_CONTROLLER_LIFE:
             return (FIXED_MANA_RESULT_CAPABILITY, FIXED_MANA_LIFE_GAIN_CAPABILITY)
         if self.schema_version == 2:
             return (FIXED_MANA_RESULT_CAPABILITY, COUNTER_DEPLETION_RESULT_CAPABILITY)
@@ -145,6 +155,8 @@ class FixedManaResultSpec:
             return {"op": EXERT_MANA_SOURCE}
         if self.schema_version in SOURCE_COUNTER_MANA_RESULTS:
             return {"op": self.kind}
+        if self.schema_version in CONDITIONAL_MANA_LIFE_VERSIONS:
+            return {"op": GAIN_CONTROLLER_LIFE, "amount": self.amount, "condition": self.schema_version}
         if self.schema_version == 3:
             return {"op": GAIN_CONTROLLER_LIFE, "amount": self.amount}
         if self.schema_version == 2:

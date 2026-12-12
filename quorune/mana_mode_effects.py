@@ -41,6 +41,7 @@ class PayLife:
 class GainControllerLife:
     effect_index: int
     amount: int
+    condition: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +121,18 @@ def _decode_damage(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
 
 
 def _decode_life_gain(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    if "condition" in effect:
+        from .fixed_mana_results import CONDITIONAL_MANA_LIFE_VERSIONS, FixedManaResultSpec
+
+        _exact_fields(effect, {"op", "amount", "condition"}, message="Unsupported mana life predicate")
+        version = effect["condition"]
+        if type(version) is not int or version not in CONDITIONAL_MANA_LIFE_VERSIONS:
+            raise GameRuleError("Unknown mana life predicate")
+        try:
+            result = FixedManaResultSpec(GAIN_CONTROLLER_LIFE, effect["amount"], schema_version=version)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        return GainControllerLife(index, result.amount, version)
     amount = _amount(effect, operation="Life gain")
     if not 1 <= amount <= 20:
         raise GameRuleError("Mana life gain requires a fixed positive amount")
@@ -409,6 +422,20 @@ def apply_mana_mode_effects(
         elif isinstance(effect, GainControllerLife):
             from .rules.mana_life_result import apply_mana_life_gain
 
+            if effect.condition is not None:
+                from .native_rules import native
+
+                if source is None:
+                    raise GameRuleError("Conditional mana gain requires a live source")
+                if not any(
+                    native.conditional_mana_life_member(
+                        effect.condition, card.object_id == source.object_id,
+                        *(sorted(values) for values in host._effective_type_parts(card)),
+                    )
+                    for card in host.state.cards.values()
+                    if card.zone == "battlefield" and not card.phased_out and card.controller == seat
+                ):
+                    continue
             apply_mana_life_gain(host, seat, effect.amount, effect.effect_index, source=source,
                                  payment_id=payment_id, selections_by_event=replacement_selections_by_event)
         elif isinstance(effect, PlaceManaSourceCounter):
