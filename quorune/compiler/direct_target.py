@@ -1162,6 +1162,10 @@ def _strip_public_state_predicate(phrase: str) -> tuple[str, PermanentStatePredi
     if total_counter is not None:
         phrase = total_counter['body']
         state_predicate = PermanentStatePredicateSpec(minimum_total_counter_count=1)
+    if " that has " in phrase:
+        from ..native_rules import native
+
+        phrase = native.normalized_target_counter_clause(phrase) or phrase
     counter_state = re.fullmatch(
         r"(?P<body>.+) with (?:a|an) "
         r"(?P<counter>[+-]\d+/[+-]\d+|[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,2}) "

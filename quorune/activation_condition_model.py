@@ -486,6 +486,10 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
     """Parse one complete activation restriction without interpreting an effect."""
 
     normalized = " ".join(text.casefold().rstrip(".").split())
+    from .native_rules import native
+
+    if turn_kind := native.activation_turn_condition(normalized):
+        return ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind(turn_kind)),))
     if normalized == "during combat":
         from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
         return ActivationRestrictionSpec(conditions=(ActivationCondition(
@@ -517,9 +521,6 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         "if there are no charge counters on this artifact": ActivationRestrictionSpec(
             conditions=(ActivationCondition(ActivationConditionKind.SOURCE_NO_CHARGE_COUNTERS),),
         ),
-        "during your turn": ActivationRestrictionSpec(
-            conditions=(ActivationCondition(ActivationConditionKind.CONTROLLERS_TURN),)
-        ),
         "during your turn and only once each turn": ActivationRestrictionSpec(
             activation_limit=ActivationLimit.ONCE_PER_TURN,
             conditions=(ActivationCondition(ActivationConditionKind.CONTROLLERS_TURN),),
@@ -547,11 +548,6 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         ),
         "once each turn": ActivationRestrictionSpec(
             activation_limit=ActivationLimit.ONCE_PER_TURN,
-        ),
-        "if it's not your turn": ActivationRestrictionSpec(
-            conditions=(
-                ActivationCondition(ActivationConditionKind.NOT_CONTROLLERS_TURN),
-            )
         ),
         "if you created a token this turn": ActivationRestrictionSpec(
             conditions=(

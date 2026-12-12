@@ -76,7 +76,34 @@ fn native_controls_attacking_modified_creature(text: &str) -> bool {
     text.eq_ignore_ascii_case("you control an attacking modified creature")
 }
 
+/// The Commander engine has no teammates. Every other active player is an opponent.
+#[pyfunction]
+fn activation_turn_condition(text: &str) -> Option<&'static str> {
+    match text {
+        "during your turn" => Some("controllers_turn"),
+        "if it's not your turn" | "during an opponent's turn" | "during an opponent’s turn" => {
+            Some("not_controllers_turn")
+        }
+        _ => None,
+    }
+}
+
+/// Normalize only the connector. The direct target grammar still owns the
+/// permanent qualifier, canonical counter name and live state predicate.
+#[pyfunction]
+fn normalized_target_counter_clause(text: &str) -> Option<String> {
+    let (subject, counter) = text
+        .strip_suffix(" counter on it")?
+        .split_once(" that has ")?;
+    if subject.is_empty() || !(counter.starts_with("a ") || counter.starts_with("an ")) {
+        return None;
+    }
+    Some(format!("{subject} with {counter} counter on it"))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(activation_turn_condition, module)?)?;
+    module.add_function(wrap_pyfunction!(normalized_target_counter_clause, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_controls_attacking_modified_creature,
         module
