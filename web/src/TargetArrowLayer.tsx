@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { asList, asRecord } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
 import type { CombatAim, CombatLink } from "./combatPresentation";
+import { markerId, type CompanionLink } from "./CompanionLinks";
 import "./combat-presentation.css";
 
 type Point = { x: number; y: number };
@@ -99,17 +100,17 @@ function edge(bounds: Bounds, towards: Point, padding: number): Point {
   return { x: start.x + x * scale, y: start.y + y * scale };
 }
 
-function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aiming: boolean, stackLink: boolean, viewportWidth: number, color?: string) {
+function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aiming: boolean, stackLink: boolean, viewportWidth: number, color?: string, direct = false) {
   const origin = center(from);
   const destination = center(target);
-  const adjacent = Math.abs(origin.y - destination.y) < 24 && Math.abs(origin.x - destination.x) < 150;
+  const adjacent = !direct && Math.abs(origin.y - destination.y) < 24 && Math.abs(origin.x - destination.x) < 150;
   const start = stackLink ? { x: from.right + 1, y: origin.y }
     : adjacent ? { x: origin.x, y: from.top - 3 } : edge(from, destination, 3);
   const to = stackLink ? { x: target.right + 1, y: destination.y }
     : adjacent ? { x: destination.x, y: target.top - 3 } : edge(target, origin, 3);
   if (Math.hypot(to.x - start.x, to.y - start.y) < 8) return false;
   const distance = Math.hypot(to.x - start.x, to.y - start.y);
-  const bend = adjacent ? 28 : Math.min(51, distance * .11 + 9);
+  const bend = direct ? 0 : adjacent ? 28 : Math.min(51, distance * .11 + 9);
   const gutter = Math.min(viewportWidth - 5, Math.max(start.x, to.x) + 15);
   const endControl = stackLink ? { x: gutter, y: to.y }
     : { x: (start.x + to.x) / 2, y: (start.y + to.y) / 2 - bend };
@@ -146,8 +147,9 @@ function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aimi
 }
 
 export function TargetArrowLayer({
-  sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin, draftAim, movingSource,
+  sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin, draftAim, movingSource, links,
 }: {
+  links?: readonly CompanionLink[];
   sourceRef: string;
   targets: readonly string[];
   candidates: readonly string[];
@@ -163,7 +165,7 @@ export function TargetArrowLayer({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Point | null>(null);
-  const active = Boolean(sourceRef && (targets.length || candidates.length || traceOrigin)) || combatLinks.length > 0 || Boolean(combatAim);
+  const active = Boolean(sourceRef && (targets.length || candidates.length || traceOrigin)) || combatLinks.length > 0 || Boolean(combatAim) || Boolean(links?.length);
 
   useLayoutEffect(() => {
     const surface = canvas.current;
@@ -171,7 +173,11 @@ export function TargetArrowLayer({
     if (!active || !surface || !context) return;
     const document = surface.ownerDocument;
     const window = document.defaultView!;
-    const meridian = Boolean(document.querySelector("[data-meridian-frame]"));
+    const meridian = Boolean(document.querySelector(".game-shell[data-tabletop]"));
+    const marker = (link: CompanionLink) => {
+      const element = document.querySelector('[data-window-link="' + CSS.escape(markerId(link)) + '"]');
+      return element ? visibleBounds(element) : null;
+    };
     const boundsFor = (ref: string, source = false) => anchor(document, ref, zones.get(ref), seats.get(ref), source);
     const palette = new Map<string, string | undefined>();
     const colorFor = (ref: string) => {
@@ -208,10 +214,11 @@ export function TargetArrowLayer({
         return combatAnchors.get(ref) ?? null;
       };
       const drawCombat = (link: CombatLink) => {
-        const from = combatBounds(link.from);
-        const to = combatBounds(link.to);
+        const cross = links?.find(row => row.kind === link.kind && row.from === seats.get(link.from) && row.to === seats.get(link.to));
+        const from = cross && cross.fromDetached !== Boolean(host) ? marker(cross) : combatBounds(link.from);
+        const to = cross && cross.fromDetached === Boolean(host) ? marker(cross) : combatBounds(link.to);
         const color = meridian ? link.kind === "block" ? "#8ce9e4" : "#efbf81" : colorFor(link.from);
-        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color)) return;
+        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color, Boolean(host && cross))) return;
         if (link.kind === "block") blocks++;
         else attacks++;
         if (link.staged) staged++;
@@ -234,6 +241,15 @@ export function TargetArrowLayer({
       }
       let count = 0;
       let tracedSource = "";
+      if (host) for (const link of links ?? []) {
+        if (link.kind !== "target") continue;
+        const start = marker(link);
+        if (!start) continue;
+        for (const ref of link.selected) {
+          const end = boundsFor(ref);
+          if (end && arrow(context, start, end, false, false, window.innerWidth, "#b5cbff", true)) count++;
+        }
+      }
       if (source) {
         // A trace never falls back to a zone label or seat when the original card is absent.
         const origin = traceOrigin ? anchor(document, traceOrigin) : null;
@@ -251,9 +267,10 @@ export function TargetArrowLayer({
           tracedSource = traceOrigin;
         }
         for (const target of new Set(targets)) {
-          const bounds = boundsFor(target);
+          const cross = !host && links?.find(row => row.kind === "target" && row.selected.includes(target));
+          const bounds = cross ? marker(cross) : boundsFor(target);
           const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target);
-          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, colorFor(sourceRef))) count++;
+          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, cross ? "#b5cbff" : colorFor(sourceRef))) count++;
         }
         const point = pointer.current;
         const focused = document.activeElement;
@@ -306,14 +323,28 @@ export function TargetArrowLayer({
     }
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    const table = document.querySelector('.table-workspace, [data-testid="meridian-field"]');
-    const pageChanges = new MutationObserver(schedule);
-    if (table) pageChanges.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-hidden", "hidden"] });
     const sizes = new ResizeObserver(schedule);
-    if (table) sizes.observe(table);
-    for (const board of document.querySelectorAll(".player-board, .table-sidebar")) sizes.observe(board);
+    const pageChanges = new MutationObserver(schedule);
+    // Combat may already be in the first packet, before the lazy field mounts.
+    // Subscribe to the shell only until this document has its own board.
+    const mounting = new MutationObserver(watchTable);
+    function watchTable() {
+      const table = document.querySelector('.table-workspace, [data-testid="meridian-field"]');
+      if (!table) return false;
+      mounting.disconnect();
+      pageChanges.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-hidden", "hidden"] });
+      sizes.observe(table);
+      for (const node of document.querySelectorAll(".player-board, .table-sidebar, .companion-links")) sizes.observe(node);
+      schedule();
+      return true;
+    }
+    if (!watchTable()) {
+      const shell = document.querySelector(".game-shell");
+      if (shell) mounting.observe(shell, { childList: true, subtree: true });
+    }
     return () => {
       window.cancelAnimationFrame(frame);
+      mounting.disconnect();
       pageChanges.disconnect();
       sizes.disconnect();
       window.removeEventListener("pointermove", move);
@@ -321,7 +352,7 @@ export function TargetArrowLayer({
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
-  }, [active, candidates, sourceRef, targets, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin, draftAim, movingSource]);
+  }, [active, candidates, sourceRef, targets, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin, draftAim, movingSource, links]);
 
   return active ? createPortal(<canvas ref={canvas} className="target-arrow-layer"
     aria-hidden="true" data-testid="target-arrow-layer" data-source-ref={sourceRef || undefined} />, host ?? document.body) : null;

@@ -32,7 +32,7 @@ import { TableResizeHandle } from "./TableResizeHandle";
 import { useTablePriorityLoop } from "./useTablePriority";
 import { attachedBattlefieldCards, PlayerBoard } from "./PlayerBoard";
 import { StackPanel } from "./StackPanel";
-import { projectedCardSeat, SeatLabel, tableSeat } from "./SeatLabel";
+import { projectedCardSeat, tableSeat } from "./SeatLabel";
 import { GameMenu, GameMenuQuickActions, OpponentBoardsControl } from "./GameMenu";
 import { DecisionBookmarkAction } from "./DecisionBookmarks";
 import { MatchArtworkMenu, MatchArtworkProvider } from "./MatchArtwork";
@@ -54,6 +54,7 @@ import { useDetectedLoop } from "./useDetectedLoop";
 import { PublicActionDraft, publicObjectSteps, stageTableObject, usesModeTargetDraft, type TableObjectSelection } from "./PublicActionDraft";
 import { TargetArrowLayer, targetZones } from "./TargetArrowLayer";
 import { arrowEndpoints, combatLinks, isEliminatedSeat } from "./combatPresentation";
+import { companionLinks, CompanionHeader, CompanionMarkers } from "./CompanionLinks";
 import {
   DEFAULT_TABLE_PREFERENCES,
   MAX_HAND_PANEL_HEIGHT,
@@ -767,6 +768,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
     ? blockDraft.blocks : undefined;
   const combatArrows = combatLinks(combat, battlefieldAttacks?.staged, meridianCombat?.blocks ?? stagedBlocks, tabletop)
     .filter(({ from, to }) => combatObjects.has(from) && (combatObjects.has(to) || tableSeat(to)));
+  const links = tabletop && detached.size && !isSpectator
+    ? companionLinks(detached, arrowSeats, combatArrows, draftSource ? ownSeat || "" : "", draftTargets) : [];
   const attackAim = meridianCombat?.aim ?? (battlefieldAttacks?.enabled && battlefieldAttacks.source ? {
     source: battlefieldAttacks.source,
     destinations: battlefieldAttacks.targets.filter(battlefieldAttacks.canChooseTarget),
@@ -1494,26 +1497,22 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
         if (event.target === event.currentTarget) dismissChoice();
       }}>{renderStagedChoice()}</div>}
       {spellTravel.overlay}
-      <TargetArrowLayer sourceRef={draftSource || stackSource} movingSource={spellTravel.movingRef}
+      {links.length > 0 && <CompanionMarkers links={links} other={boardsWindow.host?.ownerDocument.defaultView ?? null} />}
+      <TargetArrowLayer links={links} sourceRef={draftSource || stackSource} movingSource={spellTravel.movingRef}
         draftAim={Boolean(tabletop && currentStep?.group && !showTargetList && currentStep.selected.length < currentStep.maximum)}
         targets={draftSource ? draftTargets : stackTargets} candidates={currentStep?.group ? publicSelection?.refs ?? [] : []}
         traceOrigin={!draftSource && typeof traceOrigin === "string" ? traceOrigin : undefined}
         zones={zones} stackPositions={stackPositions} combatLinks={combatArrows} combatAim={attackAim} seats={arrowSeats} />
       {!isSpectator && boardsWindow.host && createPortal(
         <main className="game-shell detached-table" data-tabletop={tabletop || undefined} data-custom-colors={colorStyle ? "true" : undefined} style={tableStyle}>
-          <header className="detached-header">
-            <strong>Opponent boards</strong>
-            <span>Inspect cards and select targets here. Confirm actions on the main table.</span>
-            <div className="detached-seat-links" aria-label="Seats on the main table">
-              {orderedPlayers.filter(([seat]) => !detached.has(seat)).map(([seat]) =>
-                <span key={seat} data-seat-anchor={seat}><SeatLabel seat={seat} /></span>)}
-            </div>
-          </header>
+          <CompanionHeader seats={orderedPlayers.filter(([seat]) => !detached.has(seat)).map(([seat]) => seat)} links={links} />
           <div className="table-workspace has-stack-rail has-active-stack">
             <section className="detached-boards" aria-label="Detached opponent battlefields">
               {opponents.filter(([seat]) => detached.has(seat)).map(([seat, player]) =>
                 <PlayerBoard key={seat} seat={seat} player={boardPlayer(seat, player)} active={activeSeat === seat} priority={prioritySeat === seat}
                   reconnecting={lifecycle?.reconnecting_seats?.includes(seat)}
+                  windowLinks={links.length ? <CompanionMarkers remote other={window}
+                    links={links.filter(row => (row.fromDetached ? row.from : row.to) === seat)} /> : undefined}
                   mine={false} hidden={false} view={view} labelFor={labelFor} cardActions={[]} attachments={boardAttachments}
                   battlefieldScale={effectiveCardScale(tablePreferences, "battlefield")}
                   battlefieldLaneScale={tablePreferences.battlefieldLaneScale}
@@ -1527,7 +1526,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
               <CardInspector value={detachedInspection} view={view} showCurrentKeywords={tabletop} />
             </aside>
           </div>
-          <TargetArrowLayer sourceRef={String(detachedStack.id ?? "")} targets={detachedTargets} candidates={[]}
+          <TargetArrowLayer links={links} sourceRef={tabletop && draftSource ? "" : String(detachedStack.id ?? "")} targets={detachedTargets} candidates={[]}
             traceOrigin={!draftSource && typeof detachedTraceOrigin === "string" ? detachedTraceOrigin : undefined}
             zones={zones} stackPositions={stackPositions} combatLinks={combatArrows} combatAim={attackAim} seats={arrowSeats} host={boardsWindow.host} />
         </main>, boardsWindow.host

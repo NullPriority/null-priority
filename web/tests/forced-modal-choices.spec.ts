@@ -5325,6 +5325,55 @@ test("@browser-lifecycle @T35 resizes viewer and activity together and highlight
   expect((await viewer.boundingBox())!.height).toBeCloseTo(resized.height, 0);
 });
 
+test("@browser-lifecycle @T10 @T12 keeps split combat connected across the opponent window", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const creature = (id: string) => ({ id, n: "Creature " + id, t: "Creature", p: 2, q: 2 });
+  const attackers = ["A10", "A11", "A12"].map(creature);
+  const defender = creature("B10");
+  const attack = { A10: "B", A11: "C", A12: "D" };
+  fixture.setAdditionalBoards({ C: { in: 1, life: 40, bf: [creature("C10")] }, D: { in: 1, life: 40, bf: [] } });
+  fixture.showTurn("A", "combat", "declare_blockers");
+  fixture.showCombat({ atk: attack, blk: { A10: ["B10"] } });
+  const publish = () => fixture.publish(null, "active", [], attackers, [defender]);
+  await publish();
+  const arrows = page.getByTestId("target-arrow-layer");
+  await expect(arrows).toHaveAttribute("data-attack-arrow-count", "2");
+  await expect(arrows).toHaveAttribute("data-block-arrow-count", "1");
+  await page.getByTestId("open-game-menu").click();
+  await page.getByRole("button", { name: "Table settings", exact: true }).click();
+  await page.locator("summary").filter({ hasText: /^Detach boards$/ }).click();
+  for (const seat of ["C", "D"]) await page.getByRole("checkbox", { name: "Seat " + seat, exact: true }).check();
+  const opening = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Open detached boards" }).click();
+  const boards = await opening;
+  await boards.setViewportSize({ width: 900, height: 720 });
+  const remote = boards.getByTestId("target-arrow-layer");
+  for (const context of [page, boards]) {
+    for (const seat of ["C", "D"]) {
+      await expect(context.locator('[data-window-link="attack-A-' + seat + '"]')).toBeInViewport({ ratio: 1 });
+    }
+    await expect(context.getByTestId("target-arrow-layer")).toHaveAttribute("data-attack-arrow-count", "2");
+  }
+  await expect(remote).toHaveAttribute("data-block-arrow-count", "0");
+  fixture.showCombat({ atk: attack, blk: { A10: ["B10"], A11: ["C10"] } });
+  await publish();
+  for (const context of [page, boards]) {
+    await expect(context.locator('[data-window-link="attack-A-C"]')).toHaveCount(0);
+    await expect(context.locator('[data-window-link="block-C-A"]')).toBeInViewport({ ratio: 1 });
+    await expect(context.getByTestId("target-arrow-layer")).toHaveAttribute("data-attack-arrow-count", "1");
+  }
+  await expect(remote).toHaveAttribute("data-block-arrow-count", "1");
+  await expect(arrows).toHaveAttribute("data-block-arrow-count", "2");
+  fixture.showCombat({ atk: {}, blk: {} });
+  await publish();
+  await expect(boards.locator("[data-window-link]")).toHaveCount(0);
+  await expect(page.locator("[data-window-link]")).toHaveCount(0);
+  await boards.close();
+  await expect(page.getByTestId("battlefield-C")).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("@browser-lifecycle @T12 selects an opponent target in a companion and confirms on Meridian", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
@@ -5386,8 +5435,17 @@ test("@browser-lifecycle @T12 selects an opponent target in a companion and conf
   await expect(dock.getByRole("button", { name: "Target 1 creature", exact: true })).toBeVisible();
   await target.click();
   await expect(dock.getByText("1 selected", { exact: true })).toBeVisible();
+  for (const context of [page, detached]) {
+    await expect(context.locator('[data-window-link="target-A-B"]')).toBeInViewport({ ratio: 1 });
+    await expect(context.getByTestId("target-arrow-layer")).toHaveAttribute("data-arrow-count", "1");
+  }
+  await expect(detached.getByRole("status").filter({ hasText: "Confirm on main table" })).toBeVisible();
+  await expect(detached.getByTestId("target-arrow-layer")).not.toHaveAttribute("data-source-ref", "A17");
+  await expect(detached.getByText("Murder", { exact: true })).toHaveCount(0);
+  await expect(detached.getByTestId("submit-choice")).toHaveCount(0);
   expect(fixture.commands).toHaveLength(0);
   await detached.close();
+  await expect(page.locator("[data-window-link]")).toHaveCount(0);
   await expect(page.getByTestId("battlefield-B")).toBeVisible();
   await page.getByTestId("open-game-menu").click();
   await page.getByRole("button", { name: "Table settings", exact: true }).click();
@@ -5397,6 +5455,7 @@ test("@browser-lifecycle @T12 selects an opponent target in a companion and conf
   await open.click();
   const reopened = await reopenedWindow;
   await expect(reopened.locator('[data-card-ref="B20"]').first()).toHaveAttribute("aria-pressed", "true");
+  await expect(reopened.locator('[data-window-link="target-A-B"]')).toBeVisible();
   await reopened.close();
   await dock.getByTestId("submit-choice").click();
   await expect.poll(() => fixture.commands.length).toBe(1);
