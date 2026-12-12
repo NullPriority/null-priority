@@ -58,12 +58,16 @@ class OrderedDrawLossCounterTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, spell)
                 self.prepare(game, mana={"B": 1, "C": 2})
                 self.checkpoint(game)
+                self.priority(game, "A")
+                player = {"group": "clause_0", "ref": "C"}
+                command = {"action_id": "cast:" + spell.ref, "pay": "auto"}
                 before = authoritative_state_hash(game.state)
-                result = game.act("pilot:A", {"action_id": "cast:" + spell.ref,
-                                             "targets": ["C", "B"], "pay": "auto"})
+                result = game.act("pilot:A", {**command, "targets": [player, {"group": "clause_1", "ref": "B"}]})
                 self.assertFalse(result.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                self.cast(game, "A", spell, ["C"] if mode == "omit" else ["C", body.ref])
+                targets = [player] if mode == "omit" else [player, {"group": "clause_1", "ref": body.ref}]
+                result = game.act("pilot:A", {**command, "targets": targets})
+                self.assertTrue(result.ok, result.summary)
                 if mode == "blink":
                     self.cast(game, "B", blink, [body.ref])
                     self.resolve_top(game)
