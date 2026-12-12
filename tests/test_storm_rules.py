@@ -223,6 +223,7 @@ class StormCompilerTests(unittest.TestCase):
                 "Temporal Fissure",
                 "Volcanic Awakening",
                 "Weather the Storm",
+                "Wing Shards",
             },
             exact_cards,
         )
