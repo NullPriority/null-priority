@@ -9,13 +9,14 @@ from .public_quantity_mana_model import (
     CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION,
     CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
     CONTROLLED_CREATURE_POWER_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
-    TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput,
+    TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput, PUBLIC_BOARD_MANA_VERSION,
 )
 from .replacement.immutable import FrozenMap
 from .sacrifice_union_model import COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, controlled_permanent_predicate
 
 PUBLIC_QUANTITY_MANA_HANDLER_ID='ability.activated.mana.public-quantity.v1'
 _SOURCE_TAP_MANA_VERSIONS = frozenset({
+    PUBLIC_BOARD_MANA_VERSION,
     CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION, CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION,
     CONTROLLED_CREATURE_POWER_MANA_VERSION, TAP_DEVOTION_MANA_VERSION,
 })
@@ -76,6 +77,8 @@ class PublicQuantityActivatedManaAbilitySpec:
             raise ValueError("The chosen quantity requires the exact generic-two tap activation")
         if self.output.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION and not _paid_sacrifice_mana_price(self.costs):
             raise ValueError("Paid mana value requires a tap and one exact selected sacrifice")
+        if self.output.schema_version == PUBLIC_BOARD_MANA_VERSION and self.costs.cost_text != "{T}":
+            raise ValueError("Public board mana requires the exact source tap")
         if self.output.schema_version in _SOURCE_TAP_MANA_VERSIONS:
             if not _ordinary_source_tap_mana_price(self.costs):
                 raise ValueError("This quantity mana output requires only the ordinary source tap")
@@ -99,6 +102,8 @@ def public_quantity_mana_handler_descriptor(spec):
 
 
 def compile_public_quantity_activated_mana_ability(ability,output):
+    if output.schema_version == PUBLIC_BOARD_MANA_VERSION and ability.cost_text != "{T}":
+        return None
     costs = compile_mana_activation_costs(ability)
     if costs is None or (output.schema_version in {CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, CHOSEN_DEVOTION_MANA_VERSION}
                          and not _generic_two_tap_mana_price(costs)):

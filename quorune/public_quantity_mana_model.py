@@ -125,20 +125,56 @@ def _is_controlled_creature_power_threshold(amount) -> bool:
     )
 
 
+PUBLIC_BOARD_MANA_VERSION = 16
+PUBLIC_BOARD_MANA_CAPABILITY = "mana.production.public_board_amount"
+
+
+@dataclass(frozen=True, slots=True)
+class PublicBoardManaAmount:
+    fact: str
+    names: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if type(self.fact) is not str or type(self.names) is not tuple or any(type(n) is not str for n in self.names):
+            raise ValueError("A board amount requires a closed fact and immutable public operands")
+        if not self.colors:
+            raise ValueError("No output colors for this amount")
+
+    @property
+    def colors(self):
+        from .native_rules import native
+
+        return tuple(native.native_board_mana_colors(self.fact, self.names))
+
+    @property
+    def selection(self):
+        return "fixed" if len(self.colors) == 1 else "choose_one"
+
+    def to_dict(self):
+        return {"kind": "public_board_mana", "fact": self.fact, "names": list(self.names)}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (set(value) != {"kind", "fact", "names"} or value["kind"] != "public_board_mana"
+                or not isinstance(value["names"], (tuple, list))):
+            raise ValueError("Public mana amount fields are incomplete or unknown")
+        return cls(value["fact"], tuple(value["names"]))
+
+
 @dataclass(frozen=True, slots=True)
 class PublicQuantityManaOutput:
     selection: str
     colors: tuple[str, ...]
     amount: (
         CharacteristicQuantitySpec | ScalarEffectAmountSpec | LiveBattlefieldQuantitySpec
-        | ControlledLandSubtypePairManaAmount | ControlledCreatureThresholdManaAmount
+        | ControlledLandSubtypePairManaAmount | ControlledCreatureThresholdManaAmount | PublicBoardManaAmount
     )
     restriction: str | None = None
     schema_version: int = 1
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in {
-            1, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
+            1, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION, PUBLIC_BOARD_MANA_VERSION,
             *_CHOSEN_DEVOTION_VERSIONS, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
             CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_CREATURE_POWER_MANA_VERSION,
         }:
@@ -154,9 +190,15 @@ class PublicQuantityManaOutput:
             raise ValueError('Any-color selection cannot include colorless')
         if not isinstance(self.amount, (
             CharacteristicQuantitySpec, ScalarEffectAmountSpec, LiveBattlefieldQuantitySpec,
-            ControlledLandSubtypePairManaAmount, ControlledCreatureThresholdManaAmount,
+            ControlledLandSubtypePairManaAmount, ControlledCreatureThresholdManaAmount, PublicBoardManaAmount,
         )):
             raise ValueError("Public quantity mana requires a typed producer")
+        if isinstance(self.amount, PublicBoardManaAmount) != (self.schema_version == PUBLIC_BOARD_MANA_VERSION):
+            raise ValueError("Board amounts require their explicit output version")
+        if isinstance(self.amount, PublicBoardManaAmount) and (
+            self.restriction is not None or self.selection != self.amount.selection or colors != self.amount.colors
+        ):
+            raise ValueError("A public board amount requires its exact output and no restriction")
         paired_subtypes = isinstance(self.amount, ControlledLandSubtypePairManaAmount)
         if paired_subtypes != (self.schema_version == CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION):
             raise ValueError("Land subtype pair mana requires its explicit output version")
@@ -212,6 +254,8 @@ class PublicQuantityManaOutput:
                     *self.amount.capability_dependencies)
         if self.schema_version == CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_CREATURE_THRESHOLD_MANA_CAPABILITY)
+        if self.schema_version == PUBLIC_BOARD_MANA_VERSION:
+            return (PUBLIC_QUANTITY_MANA_CAPABILITY, PUBLIC_BOARD_MANA_CAPABILITY)
         if self.schema_version == CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_CAPABILITY)
         if self.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION:
@@ -239,6 +283,7 @@ class PublicQuantityManaOutput:
         raw=value['amount']
         amount=(ControlledLandSubtypePairManaAmount.from_dict(raw) if raw.get("kind") == _LAND_SUBTYPE_PAIR_MANA_KIND
             else ControlledCreatureThresholdManaAmount.from_dict(raw) if raw.get("kind") == _CREATURE_THRESHOLD_MANA_KIND
+            else PublicBoardManaAmount.from_dict(raw) if raw.get("kind") == "public_board_mana"
             else ScalarEffectAmountSpec.from_dict(raw) if raw.get('kind')==SCALAR_AMOUNT_KIND
             else LiveBattlefieldQuantitySpec.from_dict(raw) if raw.get('kind')==LIVE_BATTLEFIELD_QUANTITY_KIND
             else CharacteristicQuantitySpec.from_dict(raw))

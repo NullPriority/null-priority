@@ -1,3 +1,5 @@
+#[path = "public_board_mana.rs"]
+mod public_board;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
@@ -163,6 +165,7 @@ fn native_mana_history_count(text: &str) -> Option<&'static str> {
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_controlled_power_mana, module)?)?;
+    public_board::register(module)?;
     module.add_function(wrap_pyfunction!(native_mana_history_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_power_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_counter_result_parts, module)?)?;

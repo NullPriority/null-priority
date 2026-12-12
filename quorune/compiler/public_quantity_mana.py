@@ -153,6 +153,18 @@ def controlled_creature_power_mana_template(text: str, *, source_name: str) -> P
     )
 
 
+def public_board_mana_template(text: str) -> PublicQuantityManaTemplate | None:
+    from ..native_rules import native
+    from ..public_quantity_mana_model import PublicBoardManaAmount, PUBLIC_BOARD_MANA_VERSION
+
+    operands = native.native_board_mana_clause(text)
+    if operands is None:
+        return None
+    fact, names = operands
+    amount = PublicBoardManaAmount(fact, tuple(names))
+    return PublicQuantityManaTemplate(amount.selection, amount.colors, amount, schema_version=PUBLIC_BOARD_MANA_VERSION)
+
+
 def public_quantity_mana_template(text: str, *, source_name: str) -> PublicQuantityManaTemplate | None:
     """Consume one whole mana instruction, with no linked or conditional tail."""
     body = text.strip()

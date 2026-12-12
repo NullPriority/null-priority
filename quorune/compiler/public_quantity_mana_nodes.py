@@ -24,7 +24,10 @@ def public_quantity_activated_mana_node(ability,node_id,line,span,capability_reg
     quantity_text = _without_activation_restriction(
         ability, " ".join(ability.effect_text.split()), source_name=source_name,
     )
+    from .public_quantity_mana import public_board_mana_template
+
     output = (paid_sacrifice_activation_mana_output(ability)
+              or public_board_mana_template(ability.effect_text)
               or chosen_devotion_mana_template(
                   ability.effect_text, tap_only=ability.tap_source and not any(ability.mana.values()),
               )
