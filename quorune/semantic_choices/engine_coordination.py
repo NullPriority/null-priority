@@ -627,7 +627,9 @@ class SemanticChoiceCoordinationMixin:
                 continue
             try:
                 from ..preparation import canonical_preparation_name
-                if (name:=canonical_preparation_name(self.card_db.lookup(value),value)) is not None:canonical[value.casefold()]=name
+                record = self.card_db.lookup(value, prefer_deck_cards=False)
+                if (name := canonical_preparation_name(record, value)) is not None:
+                    canonical[value.casefold()] = name
             except KeyError:
                 continue
         return canonical

@@ -968,19 +968,49 @@ class CardDatabase:
         for row in cursor:
             yield self._row_to_card(row)
 
-    def lookup(self, name: str, *, fuzzy: bool = True, nameable_only: bool = False) -> CardRecord:
+    def lookup(
+        self,
+        name: str,
+        *,
+        fuzzy: bool = True,
+        nameable_only: bool = False,
+        prefer_deck_cards: bool = True,
+    ) -> CardRecord:
+        """Resolve an alias using starting-deck card precedence by default.
+
+        In-game name choices and older rules lookups use the existing alias
+        order. The fuzzy flag enables suggestions on a miss.
+        """
         normalized = normalize_card_name(name)
+        # The compact catalog omits printing flags for playtest variants. Among
+        # equally strong card aliases, recognize formats collectively, including
+        # bans and restrictions. The caller validates the submitted format.
         row = self.connection.execute(
             """
             SELECT c.*
             FROM aliases a
             JOIN cards c ON c.oracle_id = a.oracle_id
-            WHERE a.normalized_alias = ?
-              AND (? = 0 OR c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series'))
-            ORDER BY (c.layout = 'art_series') ASC, a.priority DESC, c.released_at DESC
+            WHERE a.normalized_alias = :name
+              AND (:nameable_only = 0 OR c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series'))
+            ORDER BY CASE WHEN :prefer_deck_cards THEN c.layout IN (
+                         'token', 'double_faced_token', 'emblem', 'art_series',
+                         'front_card', 'planar', 'scheme', 'vanguard'
+                     ) END,
+                     (c.layout = 'art_series') ASC,
+                     a.priority DESC,
+                     CASE WHEN :prefer_deck_cards THEN EXISTS (
+                         SELECT 1 FROM json_each(c.legalities_json)
+                         WHERE value IN ('legal', 'banned', 'restricted')
+                     ) END DESC,
+                     c.released_at DESC,
+                     CASE WHEN :prefer_deck_cards THEN c.oracle_id END
             LIMIT 1
             """,
-            (normalized, int(nameable_only)),
+            {
+                "name": normalized,
+                "nameable_only": int(nameable_only),
+                "prefer_deck_cards": int(prefer_deck_cards and not nameable_only),
+            },
         ).fetchone()
         if row is not None:
             return self._row_to_card(row)

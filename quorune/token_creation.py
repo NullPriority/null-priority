@@ -433,7 +433,7 @@ def _creation_type_line(
     if type_line := str(dict(characteristics or {}).get("type_line") or ""):
         return type_line
     try:
-        return host.card_db.lookup(name).type_line
+        return host.card_db.lookup(name, prefer_deck_cards=False).type_line
     except KeyError:
         return ""
 

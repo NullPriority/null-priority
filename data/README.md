@@ -44,3 +44,12 @@ Projected Oracle prefixes use the existing card-image index for local art
 lookups. Matching is case-insensitive, and ambiguous prefixes fail closed.
 Catalogs created before the image table was introduced still return no local
 image references.
+
+Exact deck name lookup prefers starting-deck card layouts to tokens and
+accessories, then full names to face aliases. Among equally ranked card
+aliases, Oracle records recognized in any format take precedence. Banned and
+restricted statuses count as format recognition. Release date and Oracle ID
+break remaining ties. Commander legality is checked after resolving identity.
+In-game card naming and historical token creation use their own lookup
+behavior. Explicit Oracle ID and token art queries address those records
+directly.
