@@ -81,6 +81,8 @@ fn native_controls_attacking_modified_creature(text: &str) -> bool {
 fn activation_turn_condition(text: &str) -> Option<&'static str> {
     match text {
         "during your turn" => Some("controllers_turn"),
+        "during your upkeep" => Some("controllers_upkeep"),
+        "during any upkeep step" => Some("any_upkeep"),
         "if it's not your turn" | "during an opponent's turn" | "during an opponent’s turn" => {
             Some("not_controllers_turn")
         }
@@ -111,7 +113,15 @@ fn activation_discard_supertype(clause: &str) -> Option<&'static str> {
     }
 }
 
+#[pyfunction]
+fn activation_upkeep_permitted(condition: &str, phase: &str, step: &str, own_turn: bool) -> bool {
+    phase == "beginning"
+        && step == "upkeep"
+        && (condition == "any_upkeep" || (condition == "controllers_upkeep" && own_turn))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(activation_upkeep_permitted, module)?)?;
     module.add_function(wrap_pyfunction!(activation_discard_supertype, module)?)?;
     module.add_function(wrap_pyfunction!(activation_turn_condition, module)?)?;
     module.add_function(wrap_pyfunction!(normalized_target_counter_clause, module)?)?;

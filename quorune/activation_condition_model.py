@@ -83,6 +83,7 @@ class ActivationConditionKind(str, Enum):
     FIXED_PUBLIC_STATE='fixed_public_state'
     CONTROLLERS_TURN = "controllers_turn"
     CONTROLLERS_UPKEEP = "controllers_upkeep"
+    ANY_UPKEEP = "any_upkeep"
     END_OF_COMBAT_STEP = "end_of_combat_step"
     CONTROLLERS_TURN_BEFORE_ATTACKERS = "controllers_turn_before_attackers"
     NOT_CONTROLLERS_TURN = "not_controllers_turn"
@@ -527,11 +528,6 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         ),
         "during the end of combat step": ActivationRestrictionSpec(
             conditions=(ActivationCondition(ActivationConditionKind.END_OF_COMBAT_STEP),),
-        ),
-        "during your upkeep": ActivationRestrictionSpec(
-            conditions=(
-                ActivationCondition(ActivationConditionKind.CONTROLLERS_UPKEEP),
-            )
         ),
         "during your upkeep and only once each turn": ActivationRestrictionSpec(
             activation_limit=ActivationLimit.ONCE_PER_TURN,

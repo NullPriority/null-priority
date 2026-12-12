@@ -319,6 +319,7 @@ def activated_ability_cost_capabilities(
     if condition_kinds.intersection(
         {
             ActivationConditionKind.CONTROLLERS_UPKEEP,
+            ActivationConditionKind.ANY_UPKEEP,
             ActivationConditionKind.CONTROLLERS_TURN_BEFORE_ATTACKERS,
         }
     ):
