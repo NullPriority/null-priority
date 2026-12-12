@@ -1031,6 +1031,11 @@ selects every primary module on Ubuntu, focused Windows compatibility, both
 package checks and the complete browser groups. Its complete receipt is eligible for the normal
 content-identical exact-main reuse. A label edit alone does not start a matrix.
 
+The PR planner records why a change warrants full Windows coverage in
+`windows_nightly_reasons`, including high risk, platform-sensitive paths, or
+the `windows-full` label. Nightly runs every primary shard on Windows,
+including `generated-validation`.
+
 `.github/workflows/ci.yml` runs these independent jobs:
 - impact-selected Ubuntu module slices partitioned by their existing primary
   owners plus the compact `merge-core` invariant overlay; high-risk changes run
@@ -1041,14 +1046,13 @@ content-identical exact-main reuse. A label edit alone does not start a matrix.
 - an installed-package/import smoke for ordinary source changes, with wheel
   build and clean-install verification for package-boundary and high-risk
   changes;
-- a focused Windows compatibility overlay for ordinary changes;
-- for high-risk or explicitly platform-sensitive changes, all thirteen
-  authoritative primary shards on isolated Windows runners and Python
-  processes, with `fail-fast: false`, at most seven concurrent jobs,
-  per-shard compact databases and runtime roots, and no shared writable state;
-- a separate Windows wheel build and clean-install verification for package or
-  high-risk changes, followed by `PR / Windows Certification`, which fails
-  closed on the wrong mode, missing,
+- one focused `windows-compat` job for ordinary and high-risk source changes,
+  including platform-sensitive changes, with its own compact database and
+  runtime root;
+- a separate Windows wheel build and clean-install verification when the
+  package gate requires it, including for high-risk changes;
+- `PR / Windows Certification`, which verifies the focused suite and the
+  applicable package result. It fails closed on the wrong mode, missing,
   skipped, failed, duplicate, zero-test, wrong-platform, wrong-backend, stale
   collection, or incomplete module-timing results, a manifest partition gap,
   or package failure;
@@ -1396,10 +1400,11 @@ worker timings with the preserved sequential baseline before changing worker
 count or shard allocation.
 
 `generated-validation` is a primary shard, not a second full-discovery pass,
-and uses the sequential backend on both operating systems. The complete
-Windows and nightly OS partitions therefore execute every discovered test
-module exactly once per platform. `windows-compat` remains the intentionally overlapping focused
-Windows suite for pull requests.
+and uses the sequential backend on both operating systems. The nightly
+partition executes every discovered test module exactly once per platform.
+`windows-compat` remains the intentionally overlapping focused Windows suite
+for pull requests.
+
 The launch order places generated validation first so its measured long
 sequential workload overlaps functional shards instead of starting in the last
 wave. The remaining launch order uses complete observed cross-platform job
