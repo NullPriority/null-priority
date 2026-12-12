@@ -139,6 +139,22 @@ applicable. Retain a minimized failing sequence as a readable regression. The
 contract and semantic distinctions; the
 [interaction guide](interaction-coverage.md) owns composition selection.
 
+### Shared trigger checks
+
+The compiler census calls `validate_trigger_contracts` on each compiled card
+before dividing records into full and Commander views. This reuses the normal
+parse. The checks compare printed trigger clauses with the event, controller,
+combat condition, declaration grouping and turn limit. For the supported
+optional damage-counter clauses the census also starts from the printed line,
+so a disappearing node fails the check. A comparison against one branch of
+an alternative condition cannot establish a restriction on every branch.
+
+Add a shared check when the same printed condition has the same meaning on
+every matching card. Use a focused game to test timing, intervening choices,
+visibility or replay. The shared compiler checks cannot establish those
+runtime properties. Keep stable test names when consolidating repeated
+capability withdrawal and mutation assertions in the shared native fixture.
+
 ## Bounded match readiness
 
 Match readiness is a separate incremental milestone, not an inference from card
