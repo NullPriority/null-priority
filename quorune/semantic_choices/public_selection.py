@@ -8,6 +8,7 @@ from ..counter_placement_targets import (
     CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD, CONTROLLED_CREATURE_COUNTER_SNAPSHOTS,
     CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION, CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION,
     CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+    OPTIONAL_TWO_COUNTERS_VERSION,
     OPPONENT_CREATURE_COUNTER_CHOICE_VERSION,
     controlled_creature_counter_choice_dependencies,
 )
@@ -122,6 +123,9 @@ def _check_controlled_creature_choice(effect, rows, actor):
             and CONTROLLED_CREATURE_PROTECTION_FIELD not in effect):
         return
     snapshots = effect.get(CONTROLLED_CREATURE_COUNTER_SNAPSHOTS)
+    if (not rows and effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPTIONAL_TWO_COUNTERS_VERSION
+            and isinstance(snapshots, Mapping)):
+        return
     if len(rows) != 1 or not isinstance(snapshots, Mapping):
         raise SemanticChoiceError("The selected creature's original incarnation is unavailable")
     row = rows[0]
@@ -627,7 +631,8 @@ def _complete_selected_public_objects(query, continuation, response, effect) -> 
     followup = (_owned_public_object_followup(continuation, query, actor, selected, rows)
                 or die_damage_spare_followup(continuation, query, actor, selected, rows))
     intents: list[Any] = []
-    for raw in (() if followup else effect.get("then", ())):
+    declined = not selected and effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPTIONAL_TWO_COUNTERS_VERSION
+    for raw in (() if followup or declined else effect.get("then", ())):
         if not isinstance(raw, Mapping):
             raise SemanticChoiceError("Object-choice continuation is malformed")
         next_effect = dict(raw)
@@ -756,7 +761,7 @@ def _damage_redirection_followup(continuation, query, actor, rows):
 
 
 def _controlled_creature_fixed_counter(version):
-    if version not in (CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+    if version not in (OPTIONAL_TWO_COUNTERS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
                        CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION, CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION):
         return None
     from _quorune_rules_native import native_controlled_creature_fixed_counter
@@ -774,7 +779,8 @@ def _owned_public_object_followup(continuation, query, actor, selected, rows):
     if not protection and version != COUNTER_KEYWORDS_VERSION and fixed_counter is None:
         return ()
     stack = query.stack_object(continuation.stack_ref)
-    if stack is None or stack.controller != actor or actor not in query.active_seats or len(selected) != 1:
+    declined = not selected and version == OPTIONAL_TWO_COUNTERS_VERSION
+    if stack is None or stack.controller != actor or actor not in query.active_seats or (not declined and len(selected) != 1):
         raise SemanticChoiceError("The resolving controller must choose one controlled creature")
     transient = {"_choice_actor", "_legal_refs", "_minimum", "_maximum", "_stack_label",
                  CONTROLLED_CREATURE_COUNTER_SNAPSHOTS}
@@ -786,6 +792,8 @@ def _owned_public_object_followup(continuation, query, actor, selected, rows):
         controlled_creature_counter_choice_dependencies(instruction)
     except (ValueError, TypeError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
+    if declined:
+        return ()
     if fixed_counter is not None:
         counter, amount = fixed_counter
         if not query.counter_placement_allowed(selected[0], counter, amount):

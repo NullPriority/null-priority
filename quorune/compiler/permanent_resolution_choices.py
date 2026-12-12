@@ -32,6 +32,13 @@ def permanent_resolution_choice_template(text):
             return "fixed-token-then-vigilance-counter-choice-v1", effects, None, mechanics
         return None
     normalized = " ".join(text.casefold().split())
+    if normalized.startswith("you may put two +1/+1 counters"):
+        from _quorune_rules_native import native_optional_counter_then_stats
+        from ..rules.permanent_resolution_choices import optional_counter_then_stats
+
+        if native_optional_counter_then_stats(normalized):
+            return ("optional-controlled-counter-then-fixed-stats-v1", optional_counter_then_stats(),
+                    None, ("cr-122-counters", "cr-611-continuous-effects", FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
     if normalized.startswith("put a shield counter "):
         from _quorune_rules_native import native_controlled_creature_shield_counter_text
 
