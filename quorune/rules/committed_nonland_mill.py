@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ..fixed_token_production import fixed_creature_token_characteristics, fixed_ordinary_token_name
 from ..replacement.immutable import FrozenMap
 from ..target_cardinality import selected_target_count_descriptor
 
@@ -46,11 +47,12 @@ def committed_mill_draw_counter_effects():
 
 
 def committed_mill_optional_token_effect():
-    from ..compiler.token_templates import fixed_token_creation_effect_template
-
-    token = fixed_token_creation_effect_template("Create a 2/2 black Zombie Mutant creature token.")
-    return {"op": "offer_optional_effect", "player": "$controller",
-            "effects": [{**token.effect, "quantity": "$context." + MILL_COUNT}]}
+    subtypes = "Zombie Mutant"
+    return {"op": "offer_optional_effect", "player": "$controller", "effects": [{
+        "op": "create_token", "controller": "$controller", "name": fixed_ordinary_token_name(subtypes),
+        "quantity": "$context." + MILL_COUNT,
+        "characteristics": fixed_creature_token_characteristics(("Creature",), subtypes, ["B"], "2", "2"),
+    }]}
 
 
 def optional_mill_token_node_capabilities(effects, target_schema, mechanics):

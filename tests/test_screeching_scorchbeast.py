@@ -117,7 +117,15 @@ class ScreechingScorchbeastTests(InheritedNativeFixture, unittest.TestCase):
         trigger, = (node for node in ir.faces[0].nodes if node.event == MILL_EVENT)
         self.assertEqual({"schema_version": MILL_OPTIONAL_TOKEN_LIMIT_VERSION,
                           "kind": OPTIONAL_RESULT_LIMIT_KIND}, trigger.trigger_limit)
-        self.assertEqual("$context." + MILL_COUNT, trigger.effects[0]["effects"][0]["quantity"])
+        self.assertEqual({
+            "op": "offer_optional_effect", "player": "$controller", "effects": [{
+                "op": "create_token", "controller": "$controller", "name": "Zombie Mutant Token",
+                "quantity": "$context." + MILL_COUNT, "characteristics": {
+                    "type_line": "Token Creature — Zombie Mutant", "literal_token_name_version": 1,
+                    "colors": ["B"], "power": "2", "toughness": "2",
+                },
+            }],
+        }, trigger.effects[0])
         alternate = replace(card, oracle_text=card.oracle_text.replace("Do this only once each turn.",
                                                                       "This ability triggers only once each turn."))
         self.assertNotEqual("exact", compile_oracle_card(alternate, **options).status)

@@ -19,7 +19,7 @@ from ..fixed_token_production import (
     GOLD_TOKEN_CHARACTERISTICS,
     POWERSTONE_TOKEN_CHARACTERISTICS,
     TREASURE_TOKEN_CHARACTERISTICS,
-    TOKEN_LITERAL_NAME_VERSION_FIELD,
+    fixed_creature_token_characteristics,
     FixedTokenCreationTemplate,
     fixed_ordinary_token_name,
     predefined_token_identity,
@@ -351,13 +351,9 @@ def _single_fixed_token_creation_effect_template(
         "Creature",
         *(("Enchantment",) if "enchantment" in card_types else ()),
     )
-    characteristics: dict[str, Any] = {
-        "type_line": f"Token {' '.join(ordered_types)} — {subtypes}",
-        TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
-        "colors": colors,
-        "power": creature.group("power"),
-        "toughness": creature.group("toughness"),
-    }
+    characteristics = fixed_creature_token_characteristics(
+        ordered_types, subtypes, colors, creature.group("power"), creature.group("toughness"),
+    )
     if keywords:
         characteristics["keywords"] = [
             keyword.title() for keyword in keywords

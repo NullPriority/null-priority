@@ -245,6 +245,19 @@ def fixed_ordinary_token_name(subtypes: str) -> str:
     return f"{subtypes} Token" if subtypes else "Token"
 
 
+def fixed_creature_token_characteristics(
+    card_types: tuple[str, ...], subtypes: str, colors: list[str], power: str, toughness: str,
+) -> dict[str, Any]:
+    """Serialize the base characteristics of a fixed creature token."""
+    return {
+        "type_line": f"Token {' '.join(card_types)} — {subtypes}",
+        TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+        "colors": list(colors),
+        "power": power,
+        "toughness": toughness,
+    }
+
+
 def predefined_token_identity(
     subtype: str, characteristics: Mapping[str, Any], *, legacy_name: bool = False,
 ) -> tuple[str, dict[str, Any]]:

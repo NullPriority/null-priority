@@ -21150,7 +21150,7 @@
           "module": "quorune.rules.effect_shape_walkers"
         },
         {
-          "fan_in": 356,
+          "fan_in": 359,
           "fan_out": 0,
           "module": "quorune.native_rules"
         },
@@ -21213,7 +21213,7 @@
         },
         {
           "fan_in": 3,
-          "fan_out": 203,
+          "fan_out": 202,
           "module": "quorune.compiler.trigger_result_templates"
         },
         {
@@ -21272,7 +21272,7 @@
           "module": "quorune.compiler.effect_template_composition"
         }
       ],
-      "internal_edges": 31892,
+      "internal_edges": 31896,
       "modules": [
         {
           "fan_in": 16,
@@ -22420,8 +22420,8 @@
           "module": "quorune.compiler.adventure_faces"
         },
         {
-          "fan_in": 23,
-          "fan_out": 13,
+          "fan_in": 24,
+          "fan_out": 14,
           "module": "quorune.compiler.affected_player_discard_templates"
         },
         {
@@ -23791,7 +23791,7 @@
         },
         {
           "fan_in": 14,
-          "fan_out": 36,
+          "fan_out": 37,
           "module": "quorune.compiler.event_player_results"
         },
         {
@@ -24841,7 +24841,7 @@
         },
         {
           "fan_in": 10,
-          "fan_out": 17,
+          "fan_out": 18,
           "module": "quorune.compiler.mill_templates"
         },
         {
@@ -26650,7 +26650,7 @@
           "module": "quorune.compiler.token_tap_mana_nodes"
         },
         {
-          "fan_in": 67,
+          "fan_in": 66,
           "fan_out": 20,
           "module": "quorune.compiler.token_templates"
         },
@@ -26691,7 +26691,7 @@
         },
         {
           "fan_in": 3,
-          "fan_out": 203,
+          "fan_out": 202,
           "module": "quorune.compiler.trigger_result_templates"
         },
         {
@@ -28335,7 +28335,7 @@
           "module": "quorune.fixed_mana_spend_templates"
         },
         {
-          "fan_in": 106,
+          "fan_in": 107,
           "fan_out": 3,
           "module": "quorune.fixed_token_production"
         },
@@ -29370,7 +29370,7 @@
           "module": "quorune.native_observer_interest"
         },
         {
-          "fan_in": 356,
+          "fan_in": 359,
           "fan_out": 0,
           "module": "quorune.native_rules"
         },
@@ -29881,7 +29881,7 @@
         },
         {
           "fan_in": 20,
-          "fan_out": 5,
+          "fan_out": 6,
           "module": "quorune.random_discard"
         },
         {
@@ -30556,7 +30556,7 @@
         },
         {
           "fan_in": 26,
-          "fan_out": 13,
+          "fan_out": 14,
           "module": "quorune.rules.affected_player_discard_capability_shapes"
         },
         {
@@ -41547,7 +41547,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 665501,
+      "logical_lines": 665489,
       "methods": {
         "dunder": 1589,
         "private": 1486,
@@ -41836,13 +41836,6 @@
           "physical_lines": 1506
         },
         {
-          "file": "quorune/compiler/trigger_result_templates.py",
-          "functions_and_methods": 51,
-          "language": "python",
-          "logical_lines": 1419,
-          "physical_lines": 1667
-        },
-        {
           "file": "quorune/abilities.py",
           "functions_and_methods": 38,
           "language": "python",
@@ -41855,6 +41848,13 @@
           "language": "python",
           "logical_lines": 1416,
           "physical_lines": 1489
+        },
+        {
+          "file": "quorune/compiler/trigger_result_templates.py",
+          "functions_and_methods": 51,
+          "language": "python",
+          "logical_lines": 1415,
+          "physical_lines": 1663
         },
         {
           "file": "quorune/damage_results.py",
@@ -42224,8 +42224,8 @@
           "file": "quorune/rules/event_player_result_shapes.py",
           "functions_and_methods": 71,
           "language": "python",
-          "logical_lines": 1013,
-          "physical_lines": 1209
+          "logical_lines": 1014,
+          "physical_lines": 1210
         },
         {
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
@@ -42844,13 +42844,6 @@
           "physical_lines": 759
         },
         {
-          "file": "quorune/compiler/token_templates.py",
-          "functions_and_methods": 19,
-          "language": "python",
-          "logical_lines": 687,
-          "physical_lines": 761
-        },
-        {
           "file": "quorune/compiler/program_composition.py",
           "functions_and_methods": 16,
           "language": "python",
@@ -42863,6 +42856,13 @@
           "language": "python",
           "logical_lines": 683,
           "physical_lines": 764
+        },
+        {
+          "file": "quorune/compiler/token_templates.py",
+          "functions_and_methods": 19,
+          "language": "python",
+          "logical_lines": 683,
+          "physical_lines": 757
         },
         {
           "file": "quorune/compiler/creature_power_damage_templates.py",
@@ -43901,6 +43901,13 @@
           "physical_lines": 494
         },
         {
+          "file": "quorune/fixed_token_production.py",
+          "functions_and_methods": 35,
+          "language": "python",
+          "logical_lines": 440,
+          "physical_lines": 534
+        },
+        {
           "file": "quorune/rules/prevention_component_shapes.py",
           "functions_and_methods": 30,
           "language": "python",
@@ -43969,13 +43976,6 @@
           "language": "python",
           "logical_lines": 429,
           "physical_lines": 474
-        },
-        {
-          "file": "quorune/fixed_token_production.py",
-          "functions_and_methods": 34,
-          "language": "python",
-          "logical_lines": 429,
-          "physical_lines": 521
         },
         {
           "file": "quorune/bulk.py",
@@ -44146,13 +44146,6 @@
           "physical_lines": 430
         },
         {
-          "file": "quorune/compiler/event_player_results.py",
-          "functions_and_methods": 18,
-          "language": "python",
-          "logical_lines": 391,
-          "physical_lines": 458
-        },
-        {
           "file": "quorune/dynamic_characteristics.py",
           "functions_and_methods": 18,
           "language": "python",
@@ -44172,6 +44165,13 @@
           "language": "web",
           "logical_lines": 389,
           "physical_lines": 400
+        },
+        {
+          "file": "quorune/compiler/event_player_results.py",
+          "functions_and_methods": 17,
+          "language": "python",
+          "logical_lines": 388,
+          "physical_lines": 453
         },
         {
           "file": "quorune/cycling_abilities.py",
@@ -44433,6 +44433,13 @@
           "physical_lines": 387
         },
         {
+          "file": "quorune/rules/affected_player_discard_capability_shapes.py",
+          "functions_and_methods": 19,
+          "language": "python",
+          "logical_lines": 354,
+          "physical_lines": 412
+        },
+        {
           "file": "web/src/MatchArtwork.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -44445,13 +44452,6 @@
           "language": "python",
           "logical_lines": 353,
           "physical_lines": 387
-        },
-        {
-          "file": "quorune/rules/affected_player_discard_capability_shapes.py",
-          "functions_and_methods": 19,
-          "language": "python",
-          "logical_lines": 353,
-          "physical_lines": 411
         },
         {
           "file": "quorune/compiler/saga_chapter_nodes.py",
@@ -44937,18 +44937,18 @@
           "physical_lines": 330
         },
         {
-          "file": "quorune/compiler/affected_player_discard_templates.py",
-          "functions_and_methods": 19,
-          "language": "python",
-          "logical_lines": 305,
-          "physical_lines": 354
-        },
-        {
           "file": "quorune/rules/optional_source_damage.py",
           "functions_and_methods": 12,
           "language": "python",
           "logical_lines": 305,
           "physical_lines": 339
+        },
+        {
+          "file": "quorune/compiler/affected_player_discard_templates.py",
+          "functions_and_methods": 18,
+          "language": "python",
+          "logical_lines": 304,
+          "physical_lines": 351
         },
         {
           "file": "quorune/rules/event_counter_threshold.py",
@@ -45378,13 +45378,6 @@
           "physical_lines": 324
         },
         {
-          "file": "quorune/compiler/mill_templates.py",
-          "functions_and_methods": 10,
-          "language": "python",
-          "logical_lines": 276,
-          "physical_lines": 316
-        },
-        {
           "file": "quorune/semantic_choices/fixed_top_exile.py",
           "functions_and_methods": 15,
           "language": "python",
@@ -45425,6 +45418,13 @@
           "language": "python",
           "logical_lines": 274,
           "physical_lines": 298
+        },
+        {
+          "file": "quorune/compiler/mill_templates.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 274,
+          "physical_lines": 314
         },
         {
           "file": "quorune/rules/activation/availability.py",
@@ -49494,13 +49494,6 @@
           "physical_lines": 147
         },
         {
-          "file": "quorune/random_discard.py",
-          "functions_and_methods": 8,
-          "language": "python",
-          "logical_lines": 141,
-          "physical_lines": 161
-        },
-        {
           "file": "quorune/rules/mandatory_sacrifice_reanimation.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -50292,6 +50285,13 @@
           "physical_lines": 153
         },
         {
+          "file": "quorune/rules/committed_nonland_mill.py",
+          "functions_and_methods": 11,
+          "language": "python",
+          "logical_lines": 131,
+          "physical_lines": 160
+        },
+        {
           "file": "quorune/rules/die_roll_token_count.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -50516,13 +50516,6 @@
           "physical_lines": 166
         },
         {
-          "file": "quorune/rules/committed_nonland_mill.py",
-          "functions_and_methods": 11,
-          "language": "python",
-          "logical_lines": 128,
-          "physical_lines": 158
-        },
-        {
           "file": "quorune/rules/optional_target_results.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -50577,6 +50570,13 @@
           "language": "python",
           "logical_lines": 127,
           "physical_lines": 142
+        },
+        {
+          "file": "quorune/random_discard.py",
+          "functions_and_methods": 7,
+          "language": "python",
+          "logical_lines": 127,
+          "physical_lines": 148
         },
         {
           "file": "quorune/rules/announced_graveyard_copy.py",
@@ -71384,7 +71384,7 @@
           "physical_lines": 1650
         }
       ],
-      "physical_lines": 759350,
+      "physical_lines": 759336,
       "python_file_count": 3975,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -71402,7 +71402,7 @@
           "web/src"
         ]
       },
-      "top_level_functions": 22193,
+      "top_level_functions": 22190,
       "web_file_count": 225
     },
     "runtime_oracle_text_access": {
@@ -85690,7 +85690,7 @@
         "daretti_exchange": 1,
         "remora_tax": 2
       },
-      "count": 2910,
+      "count": 2908,
       "limitations": "AST heuristic covers if/match conditions whose source names op or operation.",
       "locations": [
         {
@@ -87742,20 +87742,6 @@
           "symbol": "activation_paid_sacrifice_result"
         },
         {
-          "condition": "condition == {\"field\": \"target_kind\", \"op\": \"eq\", \"value\": \"player\"}",
-          "file": "quorune/compiler/affected_player_discard_templates.py",
-          "line": 312,
-          "string_literals": [
-            "eq",
-            "field",
-            "op",
-            "player",
-            "target_kind",
-            "value"
-          ],
-          "symbol": "guarantees_player"
-        },
-        {
           "condition": "(binding.event.value, binding.variant, binding.active_zone) == (\"creature.attacks\", \"source_attacks\", \"battlefield\") and binding.event_condition == {\"field\": \"card\", \"op\": \"eq\", \"value\": \"$source.ref\"} and body == binding.body and re.fullma",
           "file": "quorune/compiler/affected_player_sacrifice_templates.py",
           "line": 375,
@@ -88536,7 +88522,7 @@
         {
           "condition": "subject == 'its controller' and condition == { 'field': 'source_attachment_target_ref', 'op': 'eq', 'value': '$context.card', } and ( event == 'creature.attacks' and variant in ATTACHED_CREATURE_ATTACK_VARIANTS or event in {'creature.attack",
           "file": "quorune/compiler/event_player_results.py",
-          "line": 57,
+          "line": 53,
           "string_literals": [
             "$context.card",
             "creature.attacks",
@@ -88554,7 +88540,7 @@
         {
           "condition": "effect.get('op') not in layouts",
           "file": "quorune/compiler/event_player_results.py",
-          "line": 116,
+          "line": 111,
           "string_literals": [
             "op"
           ],
@@ -88563,7 +88549,7 @@
         {
           "condition": "set(effect)!=fields or effect.get('player')!='$controller' or event_result_value_capabilities(effect['op'],field,effect.get(field)) is None or effect['op']=='draw' and effect['private'] is not True",
           "file": "quorune/compiler/event_player_results.py",
-          "line": 118,
+          "line": 113,
           "string_literals": [
             "$controller",
             "draw",
@@ -88576,7 +88562,7 @@
         {
           "condition": "condition.get('field') == 'types' and condition.get('op') == 'contains_any' and isinstance(values, (list, tuple)) and tuple(values) == (kind,)",
           "file": "quorune/compiler/event_player_results.py",
-          "line": 306,
+          "line": 301,
           "string_literals": [
             "contains_any",
             "field",
@@ -88588,7 +88574,7 @@
         {
           "condition": "set(effect)!={'op','source','target','amount'} or effect.get('op')!='damage' or effect.get('source')!='$source' or binding.event.value == 'creature.blocks' and type(effect.get('amount')) is not int or effect.get('target')!='$controller' or ",
           "file": "quorune/compiler/event_player_results.py",
-          "line": 453,
+          "line": 448,
           "string_literals": [
             "$controller",
             "$source",
@@ -89037,7 +89023,7 @@
         {
           "condition": "effect.get('op')!='mill' or effect.get('player')!='$controller'",
           "file": "quorune/compiler/mill_templates.py",
-          "line": 288,
+          "line": 286,
           "string_literals": [
             "$controller",
             "mill",
@@ -89049,7 +89035,7 @@
         {
           "condition": "set(parent.effect) != {\"op\", \"player\", \"count\"} or parent.effect[\"player\"] != \"$controller\" or type(count) is not int or not 1 <= count <= 20",
           "file": "quorune/compiler/mill_templates.py",
-          "line": 311,
+          "line": 309,
           "string_literals": [
             "$controller",
             "count",
@@ -89949,7 +89935,7 @@
         {
           "condition": "set(effect)!={'op','controller','name','quantity','characteristics'} or effect['op']!='create_token' or effect['controller']!='$controller' or type(effect['quantity']) is not int or effect['quantity']!=1",
           "file": "quorune/compiler/token_templates.py",
-          "line": 608,
+          "line": 604,
           "string_literals": [
             "$controller",
             "characteristics",
@@ -92881,7 +92867,7 @@
         {
           "condition": "set(effect) != {\"op\", \"schema_version\", \"count\"} or effect[\"op\"] != \"populate\" or type(effect[\"schema_version\"]) is not int or effect[\"schema_version\"] != ANNOUNCED_POPULATE_VERSION",
           "file": "quorune/fixed_token_production.py",
-          "line": 411,
+          "line": 424,
           "string_literals": [
             "count",
             "op",
@@ -92893,7 +92879,7 @@
         {
           "condition": "not any(effect.get(\"op\") == \"populate\" and (\"schema_version\" in effect or \"count\" in effect) and not uses_source_bound_populate(effect) for effect in program.effects)",
           "file": "quorune/fixed_token_production.py",
-          "line": 425,
+          "line": 438,
           "string_literals": [
             "count",
             "op",
@@ -92905,7 +92891,7 @@
         {
           "condition": "not isinstance(effect, Mapping) or set(effect) != {\"op\", \"schema_version\", \"controller\", \"count\"} or effect[\"op\"] != SEQUENTIAL_INVESTIGATE_OPERATION or effect[\"controller\"] != controller or type(effect[\"schema_version\"]) is not int or effe",
           "file": "quorune/fixed_token_production.py",
-          "line": 444,
+          "line": 457,
           "string_literals": [
             "controller",
             "count",
@@ -95006,7 +94992,7 @@
         {
           "condition": "set(effect) != {\"op\", \"actor\", \"players\", \"count\"} or effect[\"op\"] != RANDOM_DISCARD_OPERATION or effect[\"actor\"] != \"$controller\" or type(effect[\"count\"]) is not int or not 1 <= effect[\"count\"] <= 4",
           "file": "quorune/random_discard.py",
-          "line": 79,
+          "line": 78,
           "string_literals": [
             "$controller",
             "actor",
@@ -95017,23 +95003,9 @@
           "symbol": "random_discard_node_capabilities"
         },
         {
-          "condition": "condition == {\"field\": \"target_kind\", \"op\": \"eq\", \"value\": \"player\"}",
-          "file": "quorune/random_discard.py",
-          "line": 113,
-          "string_literals": [
-            "eq",
-            "field",
-            "op",
-            "player",
-            "target_kind",
-            "value"
-          ],
-          "symbol": "guarantees_player"
-        },
-        {
           "condition": "effect.get(\"op\") != RANDOM_DISCARD_OPERATION",
           "file": "quorune/random_discard.py",
-          "line": 141,
+          "line": 128,
           "string_literals": [
             "op"
           ],
@@ -118482,7 +118454,7 @@
         "entry_optional": 1,
         "entry_pay_life": 1,
         "entry_tapped": 1,
-        "eq": 79,
+        "eq": 77,
         "equipment": 4,
         "equipped_creature_attacks": 1,
         "event": 11,
@@ -118526,7 +118498,7 @@
         "fallback_effects": 3,
         "falsy": 3,
         "fetch_land": 1,
-        "field": 121,
+        "field": 119,
         "field_of_dead_token": 1,
         "finish_earthbend_land": 1,
         "fixed-entry-event-object-counter": 1,
@@ -118715,7 +118687,7 @@
         "offered": 1,
         "once": 1,
         "one_or_more_event_batch": 9,
-        "op": 2107,
+        "op": 2105,
         "open_tribute_entry_choice": 2,
         "operation": 37,
         "opponent": 4,
@@ -118769,7 +118741,7 @@
         "placements": 2,
         "placing_player": 5,
         "play-land": 1,
-        "player": 390,
+        "player": 388,
         "player_relation": 4,
         "players": 28,
         "populate": 7,
@@ -119023,7 +118995,7 @@
         "target_card": 1,
         "target_controller": 1,
         "target_identity": 1,
-        "target_kind": 5,
+        "target_kind": 3,
         "target_permanent_shuffle_reveal": 1,
         "target_ref": 1,
         "target_roles": 1,
@@ -119085,7 +119057,7 @@
         "up_to_matching": 1,
         "upkeep_effect_cost": 1,
         "use_toughness": 1,
-        "value": 108,
+        "value": 106,
         "values": 3,
         "vanishing_sacrifice": 1,
         "vanishing_upkeep": 1,
@@ -123572,7 +123544,7 @@
         ],
         "oversized_symbol_count": 0,
         "oversized_symbols": [],
-        "primary_test_count": 359,
+        "primary_test_count": 360,
         "primary_tests": [
           "test_activated_self_transform",
           "test_activation_cost_modifiers",
@@ -128168,7 +128140,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "3be3bc13a3ffb1782f589b4ce2074f76b4a7c1aeb3c1e9a6d7e3b7df9626a491",
+      "fingerprint": "3c1563db3768f2e9e2bd5c7493f8bc54bb7059f8a7559abc837e40abfee592c9",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
