@@ -8977,3 +8977,25 @@ when it resolves. The original version prohibits the pairing. Version two
 adds an explicit positive requirement that the declaration solver maximizes
 alongside other requirements, subject to all prohibitions. Both versions
 expire at cleanup.
+
+### Removal thresholds and target announcements
+
+For a removal spell with a mana value threshold, revalidate the target and
+read its mana value before moving it. The following instruction uses that
+value even when destruction fails. An illegal sole target stops the entire
+spell. A token produced by the instruction keeps its own ability program.
+
+Target announcements distinguish the controller of the stack object from
+the controller of the targeted permanent. Each new target incarnation
+produces one occurrence. A spell copy can trigger a permanent that cares
+about being targeted by a spell its controller controls. Copying an ability
+can trigger a permanent that watches opposing abilities. Neither action
+counts as casting a spell.
+
+### Announced quantities
+
+The selected spell face or activated ability supplies its own X. A targeted
+random discard samples the current hand once when the effect resolves.
+The sample size is the smaller of X and that hand's size. X equal to zero
+skips the sample. Fixed discard counts keep their existing limits.
+Costs paid to activate the ability remain separate from this result.

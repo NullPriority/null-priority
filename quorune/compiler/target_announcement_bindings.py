@@ -3,7 +3,9 @@ from __future__ import annotations
 """Closed source and controlled-creature target occurrence subscriptions."""
 
 from . import regex_working_set as re
-from _quorune_rules_native import native_target_announcing_player_damage_text, native_target_tax_text
+from _quorune_rules_native import (
+    native_target_announcing_player_damage_text, native_target_occurrence_text, native_target_tax_text,
+)
 
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..rules.stack_controller_payment_shapes import (
@@ -15,12 +17,6 @@ from ..rules.target_announcements import (
     TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT, protected_target_announcement_condition,
 )
 from .fixed_public_event_trigger_bindings import _spec
-
-
-_TRIGGER = re.compile(
-    r'^(?:When|Whenever) (?P<subject>.+?) becomes the target of a '
-    r'(?P<kind>spell or ability|spell|ability)(?P<opponent> an opponent controls)?, (?P<body>.+)$', re.I,
-)
 
 
 def target_announcing_player_damage_node(*, node_id, line, material_line, span, capability_registry,
@@ -99,7 +95,9 @@ def _target_announcement_spec(body, *, condition, source_targeted=False):
 
 
 def target_announcement_binding_spec(material_line: str, *, card_name: str | None = None):
-    match = _TRIGGER.fullmatch(material_line)
+    if ' becomes the target of a ' not in material_line.casefold():
+        return None
+    match = native_target_occurrence_text(material_line, re)
     if match is None:
         return None
     subject = match['subject'].casefold()
@@ -123,6 +121,9 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
     if source_self_permanent_type(subject) is not None or card_name and SourceReferenceSpec(card_name).matches(match['subject']):
         source_targeted = True
         conditions.append({'field': 'card', 'op': 'eq', 'value': '$source.ref'})
+    elif subject == 'a permanent you control':
+        # This event contains only current battlefield objects, never players or cards in other zones.
+        conditions.append({'field': 'controller', 'op': 'eq', 'value': '$source.controller'})
     elif subject in {'a creature you control', 'a creature or planeswalker you control'}:
         conditions.extend((
             {'field': 'controller', 'op': 'eq', 'value': '$source.controller'},
@@ -137,6 +138,10 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
         conditions.append({'field': 'stack_kind', 'op': 'in', 'value': kinds[match['kind'].casefold()]})
     if match['opponent']:
         conditions.append({'field': 'stack_controller', 'op': 'ne', 'value': '$source.controller'})
+    if match['own']:
+        if not source_targeted:
+            return None
+        conditions.append({'field': 'stack_controller', 'op': 'eq', 'value': '$source.controller'})
     return _target_announcement_spec(
         match['body'], condition={'all': conditions}, source_targeted=source_targeted,
     )

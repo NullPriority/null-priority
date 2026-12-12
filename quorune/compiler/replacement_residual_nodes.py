@@ -98,11 +98,12 @@ def unowned_replacement_node(*,node_id,line,material_line,span,source_name,
             material_line, source_name=source_name, compile_component=lambda body: compile_effect(body, card_name=source_name),
         ) is not None:
             return None
-    if spell and re.search(r"\bX plus 2 damage\b", material_line, re.I):
+    if spell and re.search(r"\b(?:X plus 2|twice X) damage\b", material_line, re.I):
         from .declared_effect_amounts import declared_spell_effect_compiler
 
         declared = declared_spell_effect_compiler(record, is_spell=True, oracle_text=oracle_text, compile_effect=compile_effect)
-        if declared(material_line, card_name=source_name)[0] == "public-same-target-self-replacement-v1":
+        template, _, _, mechanics = declared(material_line, card_name=source_name)
+        if template == "public-same-target-self-replacement-v1" or DAMAGE_DEATH_EXILE_MECHANIC in mechanics:
             return None
     if spell and " damage divided as you choose among " in material_line.casefold():
         from .announced_damage_templates import VARIABLE_DAMAGE_TEMPLATE_ID

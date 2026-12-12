@@ -341,7 +341,7 @@ def fixed_life_effect_template(
             },
         )
     match = re.fullmatch(
-        rf"each (?P<relation>opponent|player) loses (?P<count>{FIXED_COUNT_PATTERN}) life\.?",
+        rf"each (?P<relation>opponent|other player|player) loses (?P<count>{FIXED_COUNT_PATTERN}) life\.?",
         normalized,
         re.IGNORECASE,
     )

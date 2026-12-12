@@ -710,6 +710,35 @@ pub(crate) mod python {
     }
 
     #[pyfunction]
+    fn native_announced_inset_text(text: &str, regex: &Object<'_>) -> PyResult<bool> {
+        const INSET: &str = concat!(
+            r"(?:Aftermath\s+)?(?:Each opponent loses X life|Target player gains X life|",
+            r"Investigate X times|Each non-Dragon creature gets -X/-X until end of turn|",
+            r"Create X \d+/\d+ (?:white|blue|black|red|green) [A-Za-z-]+ creature tokens)\.",
+        );
+        Ok(!regex
+            .call_method1("fullmatch", (INSET, text, regex.getattr("I")?))?
+            .is_none())
+    }
+
+    #[pyfunction]
+    fn native_announced_random_discard_count(
+        announced: &Object<'_>,
+        count: &Object<'_>,
+    ) -> PyResult<bool> {
+        if !announced.is_exact_instance_of::<PyInt>()
+            || !count.is_exact_instance_of::<PyInt>()
+            || !announced.eq(count)?
+            || announced.lt(0)?
+        {
+            return Err(PyValueError::new_err(
+                "Random hand selection requires the announced X",
+            ));
+        }
+        announced.gt(0)
+    }
+
+    #[pyfunction]
     fn native_announced_radiation_stat_projection(text: &str) -> Option<&'static str> {
         let material = text.split_whitespace().collect::<Vec<_>>().join(" ");
         material
@@ -782,6 +811,11 @@ pub(crate) mod python {
     }
 
     pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+        module.add_function(wrap_pyfunction!(native_announced_inset_text, module)?)?;
+        module.add_function(wrap_pyfunction!(
+            native_announced_random_discard_count,
+            module
+        )?)?;
         module.add_function(wrap_pyfunction!(
             is_committed_snow_mana_search_life_text,
             module

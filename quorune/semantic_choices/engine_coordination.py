@@ -881,6 +881,10 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.attack_trigger_copy import uses_quest_copy
 
         from ..rules.conditional_artifact_results import uses_artifact_target_branch
+        from ..rules.target_destruction_mana_value_tokens import is_removal_threshold
+
+        if is_removal_threshold(choice_effect):
+            return condition_facts
 
         if (uses_point_game_loss(choice_effect) or uses_quest_copy(choice_effect)
                 or uses_artifact_target_branch(choice_effect) or uses_attack_counter_hand_win(choice_effect)):

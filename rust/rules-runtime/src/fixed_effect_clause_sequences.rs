@@ -1,5 +1,51 @@
 //! Two complete, independent Oracle sentences with top-level punctuation.
 
+/// Retain the actor of the second instruction. Shared implicit subjects
+/// require the bound-program grammar instead.
+#[cfg_attr(feature = "python", pyo3::pyfunction)]
+pub(crate) fn independent_clause_separator(sentence: &str) -> Option<&'static str> {
+    let text = sentence.to_ascii_lowercase();
+    let text = text.strip_suffix('.')?;
+    if let Some((look, draw)) = text.split_once(", then ") {
+        if look.starts_with("surveil ")
+            && draw.starts_with("draw ")
+            && (draw.ends_with(" card") || draw.ends_with(" cards"))
+        {
+            return Some(", then ");
+        }
+    }
+    let (first, second) = text.split_once(" and ")?;
+    let loss = first.starts_with("target player loses ") && first.ends_with(" life");
+    let damage = first.contains(" deals ") && first.ends_with(" damage to each opponent");
+    ((loss || damage) && second.starts_with("you gain ") && second.ends_with(" life"))
+        .then_some(" and ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::independent_clause_separator as separator;
+
+    #[test]
+    fn independent_actions_only() {
+        assert_eq!(
+            separator("Surveil 2, then draw two cards."),
+            Some(", then ")
+        );
+        assert_eq!(
+            separator("Target player loses 2 life and you gain 2 life."),
+            Some(" and ")
+        );
+        assert_eq!(
+            separator("Target player loses 2 life and draws a card."),
+            None
+        );
+        assert_eq!(
+            separator("Surveil 2, then that player draws two cards."),
+            None
+        );
+    }
+}
+
 fn is_token_declaration_end(clause: &str) -> bool {
     let folded = clause.to_ascii_lowercase();
     folded.starts_with("create ")

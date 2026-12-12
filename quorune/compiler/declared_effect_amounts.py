@@ -68,6 +68,7 @@ _RESULT_FIELDS = {
     "damage": ("amount",), "damage_each_opponent": ("amount",), "damage_fixed_set": ("amount",),
     "draw": ("count",), "draw_each_player": ("count",),
     "mill": ("count",), "scry": ("count",),
+    "discard_random_cards": ("count",),
     "life": ("delta",), "lose_life": ("amount",),
     "lose_life_each_opponent": ("amount",), "create_token": ("quantity",),
     "modify_stats_until_end_of_turn": ("power", "toughness"),
@@ -198,6 +199,9 @@ def declared_effect_amount_template(
             PublicQueryAmountSpec(quantity=quantity)
         except PublicQueryAmountError:
             return None
+    elif cast_x_available and normalized == (
+            f"{source_name} deals twice X damage to target creature. If that creature would die this turn, exile it instead."):
+        body = normalized
     elif cast_x_available and not re.search(r"\b(?:where|if|unless)\b", normalized, re.I):
         body = normalized
     else:
@@ -229,6 +233,10 @@ def declared_effect_amount_template(
         if n not in {-6, -4, -2, 2, 4, 6} or m != n * 3 // 2 or type(a) is not type(b):
             raise PublicQueryAmountError("X result did not preserve its bounded signed coefficient")
         coefficient = n // 2
+        if operation == "discard_random_cards" and (
+                quantity is not None or coefficient != 1 or len(first[1]) != 1
+                or first[1][0].get("players") != ["$target.0"]):
+            raise PublicQueryAmountError("Random hand selection requires a single target and unscaled X")
         if operation == "place_counters_on_set" and (quantity is not None or coefficient != 1):
             raise PublicQueryAmountError("An affected counter set requires its unscaled announced X")
         replaced += 1
@@ -386,11 +394,9 @@ def _printed_inset_x(record, face_name, oracle_text):
         return False
     from .oracle_source_text import without_parenthetical_reminder
 
-    text = without_parenthetical_reminder(oracle_text).strip()
-    return bool(re.fullmatch(
-        r"(?:Aftermath\s+)?(?:Each opponent loses X life|Target player gains X life|"
-        r"Create X \d+/\d+ (?:white|blue|black|red|green) [A-Za-z-]+ creature tokens)\.", text, re.I,
-    ))
+    from _quorune_rules_native import native_announced_inset_text
+
+    return native_announced_inset_text(without_parenthetical_reminder(oracle_text).strip(), re)
 
 
 def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
@@ -443,6 +449,10 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         return _announced_x_spell_compiler(partial(compile_effect, cast_x_available=True, forbid_public_x=True))
     available = bool(is_spell and not record.faces and 'X' in symbols
         and all(symbol=='X' or re.fullmatch(r'[WUBRG]/[WUBRG]',symbol) for symbol in symbols))
+    if (is_spell and not record.faces and len(symbols) == 2 and symbols[0] == "X"
+            and re.fullmatch(r"[WUBRG]/P", symbols[1])
+            and oracle_text.endswith(f"{record.name} deals X damage to each creature with flying.")):
+        available = True
     if not available and 'X' not in symbols and is_spell and not record.faces and re.search(r'\bX\b',oracle_text,re.I):
         available=_additional_price_declares_x(oracle_text)
     from .cast_x_search_templates import cast_x_zone_search_template
@@ -756,6 +766,10 @@ def declared_amount_shape_context(
                     raise PublicQueryAmountError("A Room door amount requires its fixed token stats")
             if operation == "move_public_zone_set" and spec != CastXAmountSpec():
                 raise PublicQueryAmountError("The graveyard return ceiling requires the spell's announced X")
+            if operation == "discard_random_cards" and (
+                    spec != CastXAmountSpec() or len(effects) != 1
+                    or thaw_value(effects[0].get("players")) != ["$target.0"]):
+                raise PublicQueryAmountError("Random hand selection requires a single target and unscaled X")
             if operation in {"place_counters_on_set", "place_player_counters"} and spec != CastXAmountSpec():
                 raise PublicQueryAmountError("An affected counter set requires its unscaled announced X")
             if bounded_hand_cast_amount_slot(operation, path) and spec != CastXAmountSpec():

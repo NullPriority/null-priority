@@ -127,6 +127,15 @@ def fixed_public_tap_state_set_effect_template(
     text: str,
 ) -> FixedPublicTapStateSetTemplate | None:
     normalized = " ".join(text.strip().split())
+    if normalized.casefold() == "target player untaps all basic lands they control.":
+        return FixedPublicTapStateSetTemplate(
+            AffectedPermanentSetSpec(
+                query=ObjectQuerySpec(zones=("battlefield",), types_all=("land",), supertypes_all=("basic",)),
+                controller_relation=PermanentControllerRelation.TARGET_PLAYER,
+                target_controller="$target.0",
+            ),
+            False, _player_target_schema(opponent=False),
+        )
     if normalized.casefold() == (
         "tap all nonland permanents target opponent controls. they don't untap during their controller's next untap step."
     ):

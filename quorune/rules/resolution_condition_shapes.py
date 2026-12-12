@@ -291,6 +291,10 @@ def resolution_condition_node_capabilities(
     cost_schema: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     from .landmark_counter_transform import node_dependencies as landmark_counter_dependencies
+    from .target_destruction_mana_value_tokens import is_removal_threshold, removal_threshold_dependencies
+
+    if effects and is_removal_threshold(effects[-1]):
+        return removal_threshold_dependencies(effects, target_schema, mechanic_ids) if cost_schema is None else ()
 
     if (landmark := landmark_counter_dependencies(effects, target_schema, cost_schema)) is not None:
         return landmark
@@ -668,6 +672,16 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
 
 
 def bound_resolution_condition_runtime_dependencies(program):
+    from .target_destruction_mana_value_tokens import is_removal_threshold, removal_threshold_dependencies
+    from .effect_shape_walkers import nested_effects
+
+    if any(is_removal_threshold(node) for node in nested_effects((program.effects, program.handlers))):
+        required = removal_threshold_dependencies(program.effects, program.target_schema, program.coverage)
+        if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.cost_schema is not None or program.handlers or program.event_condition is not None
+                or program.trigger_limit is not None):
+            raise ValueError("A removal threshold requires its exact spell and original target")
+        return required
 
     from .announced_x_token_threshold import announced_x_token_threshold_program_dependencies
 

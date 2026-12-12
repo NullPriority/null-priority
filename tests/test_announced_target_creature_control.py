@@ -161,6 +161,41 @@ class AnnouncedTargetCreatureControlTests(InheritedNativeFixture, unittest.TestC
         self.assertEqual("graveyard", self.current(game, spell).zone)
         self.replay(game, load=True)
 
+    def test_entry_control_chooses_at_trigger_placement_and_expires_after_the_turn(self):
+        for choose in (True, False):
+            with self.subTest(choose=choose):
+                game = self.playing(61127321 + choose)
+                source = self.add(game.engine, "Molten Primordial", zone="hand")
+                first = self.add(game.engine, "Grizzly Bears", seat="B")
+                second = self.add(game.engine, "Rumbling Baloth", seat="B")
+                third = self.add(game.engine, "Centaur Courser", seat="C")
+                first.tapped = second.tapped = third.tapped = True
+                self.assert_closed(game, source)
+                self.prepare(game, actor="A", active="A", mana={"C": 5, "R": 2})
+                self.checkpoint(game)
+                self.submit(game, self.cast_action(game, source), [])
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                self.assertEqual("battlefield", self.current(game, source).zone)
+                for targets in ([source.ref], [first.ref, second.ref]):
+                    before = authoritative_state_hash(game.state)
+                    rejected = game.act("pilot:A", {"action_id": "choose", "targets": targets})
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                self.target(game, "A", [first.ref, third.ref] if choose else [])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                for card, owner in ((first, "B"), (third, "C")):
+                    current = self.current(game, card)
+                    self.assertEqual(("A" if choose else owner, not choose, choose),
+                                     (current.controller, current.tapped, self.haste(game, card)))
+                self.assertEqual("B", self.current(game, second).controller)
+                turn = game.state.turn_sequence
+                self.until(game, lambda state: state.state.turn_sequence > turn)
+                self.assertEqual("B", self.current(game, first).controller)
+                self.assertEqual("C", self.current(game, third).controller)
+                self.assertFalse(self.haste(game, third))
+                self.replay(game, load=True)
+
     def test_actual_mutiny_limits_targets_by_original_opponent_and_then_checks_that_controller(self):
         game = self.playing(61127286)
         spell = self.add(game.engine, MUTINY, zone="hand")

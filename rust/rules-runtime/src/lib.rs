@@ -537,6 +537,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     mana_source_counter_result::register(module)?;
     module.add_function(wrap_pyfunction!(
+        fixed_effect_clause_sequences::independent_clause_separator,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         fixed_effect_clause_sequences::split_fixed_effect_sentences,
         module
     )?)?;

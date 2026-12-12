@@ -112,6 +112,13 @@ def targeted_control_set_runtime_dependencies(program):
                 or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
             raise ValueError("The per-opponent control and Ring sequence requires its complete ordinary Saga IV")
         return required
+    if program.event == "permanent.enter.self":
+        if (not required or program.active_zone != "battlefield" or not program.ability_id.startswith("trigger:")
+                or thaw_value(program.target_schema) != targeted_control_set_schema(per_opponent=True)
+                or program.event_condition is not None or program.handlers or program.cost_schema is not None
+                or program.trigger_limit is not None):
+            raise ValueError("Entry control requires a distinct retained target controller for each opponent")
+        return required
     if (not required or (program.event, program.active_zone) != ("resolve", "stack")
             or not program.ability_id.startswith("spell:") or program.event_condition is not None or program.handlers):
         raise ValueError("Announced creature control requires its whole ordinary resolving spell")

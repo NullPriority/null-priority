@@ -33,6 +33,45 @@ fn native_target_mana_value_token_grammar(
     )))
 }
 
+/// Split a single original-object removal and its inclusive mana-value check.
+/// Both leaves are still subject to the regular component compiler.
+#[pyfunction]
+fn native_removal_value_threshold(text: &str) -> Option<(String, u8, String)> {
+    let (prefix, condition) = text.split_once(". If ")?;
+    if prefix.contains('.')
+        || !["Destroy target ", "Exile target ", "Return target "]
+            .iter()
+            .any(|start| prefix.starts_with(start))
+    {
+        return None;
+    }
+    let threshold = [
+        "it had mana value ",
+        "that permanent had mana value ",
+        "its mana value was ",
+        "its mana value is ",
+        "that permanent's mana value was ",
+        "that permanent’s mana value was ",
+    ]
+    .iter()
+    .find_map(|start| condition.strip_prefix(start))?;
+    let (number, result) = threshold.split_once(" or less, ")?;
+    let maximum = match number.as_bytes() {
+        [n @ b'1'..=b'4'] => n - b'0',
+        _ => return None,
+    };
+    // A quoted ability on a token is parsed by its owner before this step.
+    let mut body = result.to_owned();
+    if body.ends_with(" creature token") {
+        body.push('.');
+    }
+    if !body.ends_with('.') || body.len() < 2 {
+        return None;
+    }
+    body.get_mut(..1)?.make_ascii_uppercase();
+    Some((format!("{prefix}."), maximum, body))
+}
+
 #[pyfunction]
 fn native_target_mana_value_token_definition(type_line: &str, exile: bool) -> bool {
     if exile {
@@ -47,6 +86,7 @@ fn native_target_mana_value_token_definition(type_line: &str, exile: bool) -> bo
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_removal_value_threshold, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_target_mana_value_token_grammar,
         module

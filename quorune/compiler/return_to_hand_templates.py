@@ -31,6 +31,7 @@ from .direct_target import (
 class ReturnToHandTarget(str, Enum):
     ARTIFACT = "artifact"
     CREATURE = "creature"
+    OWNED_CREATURE = "creature you own"
     ENCHANTMENT = "enchantment"
     LAND = "land"
     NONLAND_PERMANENT = "nonland permanent"
@@ -40,6 +41,8 @@ class ReturnToHandTarget(str, Enum):
 
     @property
     def card_types(self) -> tuple[str, ...]:
+        if self is ReturnToHandTarget.OWNED_CREATURE:
+            return ("creature",)
         if self is ReturnToHandTarget.NONLAND_PERMANENT:
             return ()
         return tuple(self.value.split(" or "))
@@ -77,6 +80,8 @@ class TargetedReturnToHandEffectTemplate(DirectTargetEffectTemplate):
     def target_schema(self) -> Mapping[str, Any]:
         if self.target_spec is not None:
             return self.target_spec.to_target_schema()
+        if self.target is ReturnToHandTarget.OWNED_CREATURE:
+            return {**permanent_target_schema(types_any=self.target.card_types), "owner_relation": "you"}
         return permanent_target_schema(
             types_none=(
                 ("land",)
@@ -228,6 +233,8 @@ def targeted_public_graveyard_return_to_hand_effect_template(
 def targeted_return_to_hand_effect_template(
     text: str,
 ) -> TargetedReturnToHandEffectTemplate | None:
+    if re.fullmatch(r"return target creature you own to (?:your|its owner['’]s) hand\.", text.strip(), re.I):
+        return TargetedReturnToHandEffectTemplate(ReturnToHandTarget.OWNED_CREATURE)
     match = re.fullmatch(
         r"return target (?P<target>artifact|creature|enchantment|land|"
         r"nonland permanent|permanent|artifact or enchantment|"

@@ -560,6 +560,15 @@ def triggered_source_exile_runtime_dependencies(program):
             raise ValueError("State-triggered exile must use the original source-counter subscription")
         return ("permanent.exile.effect",)
     zone = program.active_zone
+    from .target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT
+    if program.event == TARGET_ANNOUNCEMENT_EVENT:
+        from .stack_controller_payment_shapes import source_opponent_target_announcement_condition_is_closed
+        if (zone != "battlefield" or program.target_schema is not None or len(program.effects) != 1
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or not source_opponent_target_announcement_condition_is_closed(program.event_condition)
+                or program.effects[0] != triggered_source_exile_result(zone)):
+            raise ValueError("Source exile requires the opponent targeting its original incarnation")
+        return (_SOURCE_EXILE_BY_ZONE[zone][2], TARGET_ANNOUNCEMENT_CAPABILITY)
     if (program.event != "creature.dies" or zone not in _SOURCE_EXILE_BY_ZONE
             or program.target_schema is not None or len(program.effects) != 1
             or program.effects[0] != triggered_source_exile_result(zone)):

@@ -153,6 +153,146 @@ class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCa
         self.assertEqual(name, game.state.stack[-1].chosen_face)
         self.assertIsNone(self.resolve(game))
 
+    def test_adventure_investigation_and_omen_shrink_keep_the_paid_face_and_destination(self):
+        for index, (name, face, symbol, destination) in enumerate((
+                ("James, Wandering Dad", "Follow Him", "U", "exile"),
+                ("Scavenger Regent", "Exude Toxin", "B", "library"))):
+            for x in (0, 2):
+                with self.subTest(face=face, x=x):
+                    game = self.session(603648040 + 3 * index + x)
+                    spell = self.add(game.engine, name, zone="hand")
+                    creature = self.add(game.engine, "Grizzly Bears", seat="B")
+                    dragon = self.add(game.engine, "Scavenger Regent", seat="C", ref="DRAGON")
+                    self.assert_closed(game, spell)
+                    self.prepare(game, mana={"C": x, symbol: 2})
+                    self.checkpoint(game)
+                    self.cast_variable_face(game, spell, face, x)
+                    self.assertEqual(destination, game.state.cards[spell.object_id].zone)
+                    self.assertEqual("battlefield", game.state.cards[dragon.object_id].zone)
+                    self.assertEqual(4, game.engine._numeric_stat(dragon.object_id, "toughness"))
+                    self.assertEqual("graveyard" if index and x else "battlefield", game.state.cards[creature.object_id].zone)
+                    clues = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                    self.assertEqual(0 if index else x, len(clues))
+                    for clue in clues:
+                        self.assertIn("Clue", game.engine._effective_card_data(clue)["type_line"])
+                    self.replay(game, load=True)
+
+    def test_paid_mill_life_scaled_damage_and_phyrexian_flying_damage(self):
+        for index, (name, cost, targets) in enumerate((
+                ("Psychic Drain", {"B": 1, "U": 1}, ["B"]),
+                ("Khaaaaaaaaaaaannn!", {"R": 1}, ["BEARS"]),
+                ("Corrosive Gale", {}, []), ("Corrosive Gale", {"G": 1}, []))):
+            for x in (0, 2):
+                with self.subTest(spell=name, x=x, cost=cost):
+                    game = self.session(603648050 + 3 * index + x)
+                    spell = self.add(game.engine, name, zone="hand")
+                    bears = self.add(game.engine, "Grizzly Bears", seat="B", ref="BEARS")
+                    flying = self.add(game.engine, "Ornithopter", seat="B")
+                    self.assert_closed(game, spell)
+                    self.prepare(game, mana={"C": x, **cost})
+                    self.checkpoint(game)
+                    self.priority(game, "A")
+                    offer = self.action(game, "A", spell)
+                    command = {"action_id": offer["id"], "x": x, "pay": "auto", "targets": targets}
+                    if index >= 2:
+                        option, = [row for row in offer["cost_options"]
+                                   if row.get("additional_life", 0) == (2 if index == 2 else 0)]
+                        command["cost_option"] = option["id"]
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(40 + (x if index == 0 else -2 if index == 2 else 0), game.state.players["A"].life)
+                    expected = x if index == 0 else int(index >= 2 and x > 0)
+                    self.assertEqual(expected, len(game.state.players["B"].zones["graveyard"]))
+                    self.assertEqual("exile" if index == 1 and x else "battlefield", game.state.cards[bears.object_id].zone)
+                    self.assertEqual("graveyard" if index >= 2 and x else "battlefield", game.state.cards[flying.object_id].zone)
+                    self.replay(game, load=True)
+
+    def test_independent_clauses_finish_in_order_with_their_own_player_sets(self):
+        cases = (
+            ("Bond of Agony", [37, 37, 37, 37], [0, 0, 0, 0]),
+            ("Words of Wisdom", [40, 40, 40, 40], [2, 1, 1, 1]),
+            ("Notion Rain", [38, 40, 40, 40], [2, 0, 0, 0]),
+            ("Vampire's Kiss", [42, 40, 38, 40], [0, 0, 0, 0]),
+            ("Extended Absence", [41, 39, 39, 39], [0, 0, 0, 0]),
+        )
+        for index, (name, lives, draws) in enumerate(cases):
+            with self.subTest(spell=name):
+                game = self.session(603648070 + index)
+                spell = self.add(game.engine, name, zone="hand")
+                creature = self.add(game.engine, "Grizzly Bears", seat="B")
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 3, "B": 1, "U": 1})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                command = {"action_id": self.action(game, "A", spell)["id"], "pay": "auto"}
+                if name == "Bond of Agony":
+                    command["x"] = 3
+                if name == "Vampire's Kiss":
+                    command["targets"] = ["C"]
+                if name == "Extended Absence":
+                    command["targets"] = [creature.ref]
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(37 if name == "Bond of Agony" else 40, game.state.players["A"].life)
+                self.assertEqual(40, game.state.players["B"].life)
+                before = [len(game.state.players[s].zones["hand"]) for s in "ABCD"]
+                if name == "Notion Rain":
+                    self.assertEqual(["A"], self.resolve(game).actors)
+                    ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                    top = ctx["legal_actions"][0]["choice_schema"]["legal_refs"]
+                    self.assertEqual(2, len(top))
+                    self.assertEqual(before[0], len(game.state.players["A"].zones["hand"]))
+                    game = self.replay(game, load=True)
+                    answer = game.act("pilot:A", {"action_id": "choose", "cards": {"top": top, "graveyard": []}})
+                    self.assertTrue(answer.ok, answer.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(lives, [game.state.players[s].life for s in "ABCD"])
+                self.assertEqual(draws, [len(game.state.players[s].zones["hand"]) - n for s, n in zip("ABCD", before)])
+                if name == "Vampire's Kiss":
+                    tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                    self.assertEqual([("A", "Blood Token")] * 2, [(c.controller, c.printed_name) for c in tokens])
+                if name == "Extended Absence":
+                    self.assertEqual("exile", game.state.cards[creature.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_owned_bounce_and_basic_land_untap_keep_ownership_separate_from_control(self):
+        for index, name in enumerate(("Early Harvest", "Saving Grasp")):
+            with self.subTest(card=name):
+                game = self.session(603648078 + index)
+                spell = self.add(game.engine, name, zone="hand")
+                land = self.add(game.engine, "Forest", ref="BASIC")
+                other = self.add(game.engine, "Forest", ref="OTHER")
+                tower = self.add(game.engine, "Command Tower", ref="NONBASIC", seat="B")
+                owned = self.add(game.engine, "Grizzly Bears", ref="OWNED")
+                borrowed = self.add(game.engine, "Grizzly Bears", seat="C", ref="BORROWED")
+                game.engine.change_control(owned.object_id, "B")
+                game.engine.change_control(borrowed.object_id, "A")
+                game.engine.change_control(land.object_id, "B")
+                land.tapped = other.tapped = tower.tapped = True
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 1, "G": 2, "U": 1})
+                self.checkpoint(game)
+                if name == "Saving Grasp":
+                    self.priority(game, "A")
+                    action = self.action(game, "A", spell)
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {"action_id": action["id"], "pay": "auto",
+                                                           "targets": [borrowed.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast_for(game, "A", spell, [owned.ref if index else "B"])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards
+                self.assertEqual(bool(index), current[land.object_id].tapped)
+                self.assertTrue(current[other.object_id].tapped and current[tower.object_id].tapped)
+                self.assertEqual("battlefield", current[borrowed.object_id].zone)
+                self.assertEqual("hand" if index else "battlefield", current[owned.object_id].zone)
+                if index:
+                    self.assertIn(owned.object_id, game.state.players["A"].zones["hand"])
+                self.replay(game, load=True)
+
     def test_adventure_and_aftermath_use_the_selected_spell_price_for_x(self):
         for index, (name, face, mana, expected) in enumerate((
             ("An Unexpected Party", "At the Door", {"C": 4, "W": 1}, (2, "Dwarf")),

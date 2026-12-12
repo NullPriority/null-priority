@@ -85,6 +85,19 @@ class PublicResolutionConditionHandler:
 
     def prepare(self, effect: Mapping[str, Any], context: SemanticChoiceContext) -> SemanticChoicePreparation:
         from ..rules.conditional_artifact_results import resolve_artifact_target_branch, uses_artifact_target_branch
+        from ..rules.target_destruction_mana_value_tokens import is_removal_threshold, materialized_threshold_result
+
+        if is_removal_threshold(effect):
+            if context.actor != context.stack_controller:
+                raise SemanticChoiceError("The spell controller must receive its threshold result")
+            try:
+                children = materialized_threshold_result(effect, context.actor)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("Check the target's mana value.", prepend_effects=children),
+            )
         from ..rules.landmark_counter_transform import FIELD as LANDMARK_COUNTER_TRANSFORM, bound_results
 
         if LANDMARK_COUNTER_TRANSFORM in effect:

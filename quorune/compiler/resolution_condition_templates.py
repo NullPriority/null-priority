@@ -292,6 +292,37 @@ _CONTROLLED_ARTIFACT_TAP_EXILE = re.compile(
 )
 
 
+def _removal_value_threshold(text, compile_component):
+    """The amount belongs to one revalidated target, even after it changes zones."""
+    if "mana value" not in text.casefold():
+        return None
+    from _quorune_rules_native import native_removal_value_threshold
+
+    parsed = native_removal_value_threshold(" ".join(text.split()))
+    if parsed is None:
+        return None
+    from ..rules.target_destruction_mana_value_tokens import (
+        REMOVAL_THRESHOLD_VERSION, TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT, removal_threshold_dependencies,
+    )
+
+    move, maximum, body = parsed
+    prefix = compile_component(move)
+    result = compile_component(body)
+    if not prefix or not result or not prefix[0] or not result[0] or result[2] is not None:
+        return None
+    branch = {
+        "op": RESOLUTION_CONDITION_OPERATION, "schema_version": REMOVAL_THRESHOLD_VERSION,
+        "player": "$controller",
+        "condition": {"amount": TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT.to_dict(), "maximum": maximum},
+        "effects": list(result[1]), "mechanic_ids": list(result[3]), "prefix_mechanic_ids": list(prefix[3]),
+    }
+    effects = (*prefix[1], branch)
+    mechanics = tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *prefix[3], *result[3])))
+    if not removal_threshold_dependencies(effects, prefix[2], mechanics):
+        return None
+    return "removal-target-mana-value-threshold-v1", effects, prefix[2], mechanics
+
+
 def _controlled_artifact_tap_exile_template(text, *, source_name, compile_component):
     match = _CONTROLLED_ARTIFACT_TAP_EXILE.fullmatch(" ".join(text.split()))
     if match is None:
@@ -372,6 +403,8 @@ def resolution_condition_template(
     if subtype is not None and (canonical := canonical_creature_subtype(subtype)):
         return (SUBTYPE_PUMP_CANTRIP_TEMPLATE, subtype_pump_cantrip_effects(canonical),
                 subtype_pump_cantrip_target(), SUBTYPE_PUMP_CANTRIP_MECHANICS)
+    if removal := _removal_value_threshold(text, compile_component):
+        return removal
     tap_exile = _controlled_artifact_tap_exile_template(
         text, source_name=source_name, compile_component=compile_component,
     )

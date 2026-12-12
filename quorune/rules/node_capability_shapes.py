@@ -143,6 +143,8 @@ _DRAW_TARGET_SCHEMAS: tuple[Mapping[str, Any], ...] = (
 )
 
 _TARGETED_RETURN_TO_HAND_SCHEMAS: tuple[Mapping[str, Any], ...] = (
+    {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+     "types_any": ["creature"], "owner_relation": "you"},
     *tuple(
         {
             "zones": ["battlefield"],

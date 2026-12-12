@@ -108,7 +108,8 @@ class TargetAnnouncementActionTests(unittest.TestCase):
         names = {'Tethered Skirge', "Shapers' Sanctuary", 'Giant Growth', 'Shock', 'Prodigal Sorcerer',
             'Triton Fortune Hunter', 'Lagonna-Band Trailblazer', 'Tar Pit Warrior', 'Cloudshift',
             'Air Elemental', 'Llanowar Elves', 'Oran-Rief Recluse', 'Generic Payment Commander', 'Generic Payment Plains',
-            'Astral Steel', 'Generic Copy Prior Spell Fixture'}
+            'Astral Steel', 'Generic Copy Prior Spell Fixture',
+            'Battle Mammoth', 'Eternal Scourge', 'Stormchaser Drake', 'Illuminator Virtuoso', 'Boomerang'}
         records = tuple(record for record in self.db.iter_cards() if record.name in names and compile_oracle_card(record, capability_registry=self.registry, capability_profile='commander_review').status == 'exact')
         register_generated_programs(self.db, engine.semantics, records, trust_level='trusted', capability_registry=self.registry, capability_profile='commander_review', promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True, promote_exact_effect_programs=True, promote_exact_capability_declarations=True)
         return session
@@ -333,6 +334,64 @@ class TargetAnnouncementActionTests(unittest.TestCase):
             validate_state_versions({'format': provenance}, state)
         payload.pop(field)
         self.assertNotIn(field, GameState.from_dict(payload).to_dict())
+
+    def test_source_and_permanent_target_results_distinguish_the_stack_controller(self):
+        for index, name in enumerate(('Stormchaser Drake', 'Illuminator Virtuoso', 'Battle Mammoth', 'Eternal Scourge')):
+            for caster in 'AB':
+                with self.subTest(card=name, caster=caster):
+                    session = self.session(1151200 + 2 * index + int(caster == 'B'))
+                    engine = session.engine
+                    source = self.add(engine, name, ref='WATCH')
+                    victim = source
+                    if name == 'Battle Mammoth':
+                        victim = self.add(engine, 'Generic Payment Plains', ref='LAND')
+                    discard = self.add(engine, 'Shock', ref='DISCARD', zone='hand')
+                    spell = 'Boomerang' if name == 'Battle Mammoth' else 'Giant Growth'
+                    self.add(engine, spell, ref='CAST', zone='hand', seat=caster)
+                    self.priority(session, caster)
+                    self.checkpoint(session)
+                    result = session.act('pilot:' + caster, {'action_id': 'cast:CAST', 'targets': [victim.ref], 'pay': 'auto'})
+                    self.assertTrue(result.ok, result.summary)
+                    triggers = (caster == 'A') == (name in {'Stormchaser Drake', 'Illuminator Virtuoso'})
+                    self.assertEqual(1 + int(triggers), len(session.state.stack))
+                    hand = len(session.state.players['A'].zones['hand'])
+                    self.resolve(session)
+                    if triggers and name in {'Illuminator Virtuoso', 'Battle Mammoth'}:
+                        self.assertEqual(['A'], session.state.pending_decision.actors)
+                        for seat in 'BCD':
+                            self.assertIsNone(session.packet('pilot:' + seat, full=True)['decision'])
+                        choice = {'action_id': 'choose'}
+                        if name == 'Battle Mammoth':
+                            choice['choice'] = 'apply'
+                        else:
+                            choice['cards'] = [discard.ref]
+                        self.replay(session)
+                        decision = session.act('pilot:A', choice)
+                        self.assertTrue(decision.ok, decision.summary)
+                        self.resolve(session)
+                    self.assertEqual('exile' if triggers and name == 'Eternal Scourge' else 'battlefield', source.zone)
+                    self.assertEqual(int(triggers and name == 'Illuminator Virtuoso'), source.counters.get('+1/+1', 0))
+                    draw = triggers and name in {'Stormchaser Drake', 'Battle Mammoth'}
+                    self.assertEqual(hand + int(draw) + int(name == 'Battle Mammoth'), len(session.state.players['A'].zones['hand']))
+                    self.replay(session)
+
+    def test_copied_ability_targets_the_new_permanent_but_is_not_a_controlled_spell(self):
+        session = self.session(1151220)
+        engine = session.engine
+        self.add(engine, 'Battle Mammoth', ref='WATCH')
+        first = self.add(engine, 'Air Elemental', seat='B', ref='ORIGINAL')
+        second = self.add(engine, 'Stormchaser Drake', ref='NEW')
+        self.add(engine, 'Prodigal Sorcerer', seat='B', ref='SORCERER')
+        action = next(row for row in self.priority(session, 'B') if row['id'].startswith('activate:SORCERER:'))
+        result = session.act('pilot:B', {'action_id': action['id'], 'targets': [first.ref], 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        original, = engine.state.stack
+        for controller, expected in (('A', 0), ('B', 1)):
+            engine._copy_stack_item(controller=controller, target=original, targets=[second.ref],
+                                    target_groups={}, reason='Different controller targeting the Drake')
+            count = sum(item.kind == 'triggered_ability' for item in engine.state.stack)
+            count += sum(len(batch.items) for batch in engine.state.pending_trigger_batches)
+            self.assertEqual(expected, count)
 
     def test_opposing_stack_controller_and_target_controller_publish_private_optional_draw(self):
         for caster in ('A', 'B'):

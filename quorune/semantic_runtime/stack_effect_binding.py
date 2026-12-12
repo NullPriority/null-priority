@@ -498,6 +498,20 @@ def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effec
         )
         return None
     from ..discard_effect_origin import bind_discard_effect_origin
+    if effect.get("op") == "discard_random_cards" and isinstance(raw_effect.get("count"), Mapping):
+        from _quorune_rules_native import native_announced_random_discard_count
+        from ..query_effect_amount_model import CastXAmountSpec
+
+        announced = scoped_item.x_value
+        try:
+            if CastXAmountSpec.from_dict(raw_effect["count"]) != CastXAmountSpec():
+                raise ValueError("Random hand selection requires unscaled X")
+            positive = native_announced_random_discard_count(announced, effect.get("count"))
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if not positive:
+            return None
+        effect = {**effect, "_announced_x": announced}
     try:
         effect = bind_discard_effect_origin(host.state, scoped_item, effect)
     except (TypeError, ValueError) as exc:

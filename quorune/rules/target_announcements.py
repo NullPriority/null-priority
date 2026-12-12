@@ -219,7 +219,7 @@ def dispatch_target_announcements(
     copied_ability = item.kind in _PROTECTED_COPIED_KINDS
     copied_subscribed = copied_ability and any(
         event_has_capability_subscriber(host, TARGET_ANNOUNCEMENT_EVENT, capability)
-        for capability in (BOUNTY_TARGET_CAP, TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY)
+        for capability in (TARGET_ANNOUNCEMENT_CAPABILITY, BOUNTY_TARGET_CAP, TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY)
     )
     previous = set(previous_targets)
     snapshots = item.context.get('target_snapshots', {})

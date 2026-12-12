@@ -25,12 +25,17 @@ class RandomDiscardIntent:
     reason: str
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     effect_origin: DiscardEffectOrigin | None = None
+    announced_x: int | None = None
 
     def __post_init__(self):
         if any(type(value) is not str or not value for value in
                (self.actor, self.randomization_key, self.reason)):
             raise ValueError("Random discard requires actor, instruction identity and reason")
-        if type(self.count) is not int or not 1 <= self.count <= 4:
+        if self.announced_x is not None:
+            if (type(self.announced_x) is not int or type(self.count) is not int
+                    or self.announced_x != self.count or self.count < 1 or len(self.players) != 1):
+                raise ValueError("Announced random discard requires one player and a positive matching X")
+        elif type(self.count) is not int or not 1 <= self.count <= 4:
             raise ValueError("Random discard count must be a fixed integer from one to four")
         if not isinstance(self.players, (list, tuple)) or any(
             type(player) is not str or not player for player in self.players
