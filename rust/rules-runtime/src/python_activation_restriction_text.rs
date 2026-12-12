@@ -149,7 +149,23 @@ fn direct_creature_state(phrase: &str) -> Option<&'static str> {
     }
 }
 
+#[pyfunction]
+fn controller_top_exile_price(text: &str) -> Option<(bool, u8, u8)> {
+    match text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "{t}, pay 1 life" => Some((true, 1, 0)),
+        "{3}" if text == "{3}" => Some((false, 0, 3)),
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(controller_top_exile_price, module)?)?;
     module.add_function(wrap_pyfunction!(direct_creature_state, module)?)?;
     module.add_function(wrap_pyfunction!(activation_history_material, module)?)?;
     module.add_function(wrap_pyfunction!(activation_upkeep_permitted, module)?)?;

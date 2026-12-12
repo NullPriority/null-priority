@@ -225,6 +225,7 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
     }
     match tail {
         "turn permanents face up" => Some("turn_face_up_only"),
+        "activate power-up abilities" => Some("power_up_only"),
         "cast an equipment spell or activate an equip ability" => Some("equipment_spell_or_equip"),
         _ => None,
     }
@@ -239,6 +240,7 @@ fn native_special_mana_allowed(
 ) -> bool {
     match restriction {
         "turn_face_up_only" => context == "mana-turn-face-up-v1",
+        "power_up_only" => kind == "ability" && context.ends_with(";power-up=1"),
         "equipment_spell_or_equip" => {
             (kind == "spell" && subtypes.iter().any(|s| s == "equipment"))
                 || (kind == "ability" && context.ends_with(";equip=1"))

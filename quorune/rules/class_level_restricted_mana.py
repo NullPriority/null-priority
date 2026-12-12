@@ -12,10 +12,19 @@ def class_level_context(host,source,ability,ordinary):
     from .activation.equip_permissions import _is_equip
     from ..mana_restrictions import _read_acquired_ability_any_color, _bind_acquired_ability_any_color
 
-    if (source.zone == "battlefield" and getattr(ability, "target_schema", None)
-            and hasattr(host, "_semantic_key_for_ability") and _is_equip(host, source, ability)):
+    from ..activation_usage import ActivationLimit
+    from ..power_up_model import PowerUpSpec
+
+    suffix = None
+    if (source.zone == "battlefield" and isinstance(getattr(ability, "power_up", None), PowerUpSpec)
+            and ability.activation_limit is ActivationLimit.POWER_UP_ONCE):
+        suffix = ";power-up=1"
+    elif (source.zone == "battlefield" and getattr(ability, "target_schema", None)
+          and hasattr(host, "_semantic_key_for_ability") and _is_equip(host, source, ability)):
+        suffix = ";equip=1"
+    if suffix:
         payer, context = _read_acquired_ability_any_color(ordinary)
-        context += ";equip=1"
+        context += suffix
         return _bind_acquired_ability_any_color(context, payer) if payer else context
     from ..semantic_runtime.class_levels import ClassLevelActivationHandler
     if not native_class_level_candidate(ability.effect_text) or source.zone!='battlefield' or source.phased_out:return ordinary

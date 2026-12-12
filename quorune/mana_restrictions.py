@@ -300,7 +300,10 @@ def _context_facts(
         return 'class_level', frozenset(), frozenset(), frozenset(), False, False
     if spend_context.startswith((_CONTEXT_PREFIX + ";kind=ability;",
                                  _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";kind=ability;")):
-        spend_context = spend_context.removesuffix(";equip=1")
+        if spend_context.endswith(";power-up=1"):
+            spend_context = spend_context.removesuffix(";power-up=1")
+        else:
+            spend_context = spend_context.removesuffix(";equip=1")
     if spend_context == ROOM_UNLOCK_MANA_SPEND_CONTEXT:
         return ROOM_UNLOCK_SPEND_KIND, frozenset(), frozenset(), frozenset(), False, False
     if spend_context.startswith((_CONTEXT_PREFIX + ";", _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";")):
@@ -365,7 +368,7 @@ def mana_restriction_allows(
 
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
     from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
-    if restriction in {"turn_face_up_only", "equipment_spell_or_equip"}:
+    if restriction in {"turn_face_up_only", "equipment_spell_or_equip", "power_up_only"}:
         from .native_rules import native
 
         _, original = _read_acquired_ability_any_color(spend_context)
