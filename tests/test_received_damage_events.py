@@ -185,6 +185,38 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                 self.assertTrue(all("Treasure" in c.printed_name and c.controller == "A" for c in treasure))
                 self.replay(game, load=True)
 
+    def test_enduring_story_characteristics_follow_a_real_threshold_and_stay_with_the_controller(self):
+        from quorune.rules.enduring_story import has_story
+
+        for index, (name, keyword) in enumerate((
+                ("Fíli the Pathfinder", None), ("Óin the Brave", "haste"),
+                ("Ori, Keeper of Songs", "vigilance"), ("Thorin Oakenshield", "ward"))):
+            for enough in (False, True):
+                with self.subTest(name=name, enough=enough):
+                    game = self.session(611246020 + 2 * index + enough)
+                    source = self.add(game.engine, name, zone="hand")
+                    ally = self.add(game.engine, "Memnite", ref="FIRST")
+                    if enough:
+                        self.add(game.engine, "Memnite", ref="SECOND")
+                    other = self.add(game.engine, "Memnite", ref="OTHER", seat="B")
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"C": 3, "W": 1, "R": 1})
+                    self.checkpoint(game)
+                    self.cast_for(game, "A", source)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(enough, has_story(game.state.players["A"]))
+                    self.assertFalse(has_story(game.state.players["B"]))
+                    self.assertEqual(1, game.engine._numeric_stat(other.object_id, "power"))
+                    self.assertEqual(1 + int(keyword is None and enough), game.engine._numeric_stat(ally.object_id, "power"))
+                    if keyword:
+                        card = ally if keyword == "ward" else source
+                        data = game.engine._effective_card_data(game.state.cards[card.object_id])
+                        self.assertEqual(enough, any(k.casefold().startswith(keyword) for k in data["keywords"]))
+                    if keyword in ("haste", "vigilance"):
+                        self.assertEqual(int(self.db.lookup(name).power) + int(enough),
+                                         game.engine._numeric_stat(source.object_id, "power"))
+                    self.replay(game, load=True)
+
     def test_damage_places_one_counter_only_on_a_surviving_controlled_recipient(self):
         for i, (seat, extra, triggers) in enumerate((("A", 1, 1), ("A", 0, 1), ("B", 1, 0))):
             with self.subTest(seat=seat, extra=extra):

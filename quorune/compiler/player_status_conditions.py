@@ -13,6 +13,8 @@ def _dungeon_status_condition(material: str):
     parameter = None
     if material == "you have the initiative":
         fact = FixedPublicStateFact.CONTROLLER_HAS_THE_INITIATIVE
+    elif material == "you have an enduring story":
+        fact = FixedPublicStateFact.CONTROLLER_HAS_ENDURING_STORY
     elif material in {"you've completed a dungeon", "you have completed a dungeon"}:
         fact = FixedPublicStateFact.CONTROLLER_COMPLETED_A_DUNGEON
     else:

@@ -109,6 +109,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLLER_COMPLETED_A_DUNGEON = "controller_completed_a_dungeon"
     CONTROLLER_HAS_NOT_COMPLETED_NAMED_DUNGEON = "controller_has_not_completed_named_dungeon"
     CONTROLLER_HAS_THE_INITIATIVE = "controller_has_the_initiative"
+    CONTROLLER_HAS_ENDURING_STORY = "controller_has_enduring_story"
     SOURCE_RENOWNED = 'source_renowned'
     SOURCE_JESKAI_TEMUR_TEMUR_CHOSEN = 'source_jeskai_temur_temur_chosen'
     SOURCE_PAID_IMPENDING_WITH_TIME_COUNTER = "source_paid_impending_with_time_counter"
