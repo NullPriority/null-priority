@@ -71,7 +71,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
     player = host.state.players[seat]
-    if any(lot.restriction and (lot.restriction == MULTICOLORED_RESTRICTION
+    if any(lot.restriction and (lot.restriction in (MULTICOLORED_RESTRICTION, "colorless_spell_or_ability")
                                 or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))
            for lot in mana_provenance_lots(player)):
         return True
@@ -81,7 +81,8 @@ def _chosen_monocolored_mana_relevant(host, seat):
     read_host = host.original if isinstance(host, _CastAffordabilityHost) else host
     def board_has_restricted_offer():
         return any(
-            ability.mana_spend_restriction in (CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION)
+            ability.mana_spend_restriction in (CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION,
+                                                "colorless_spell_or_ability")
             for oid in player.zones["battlefield"]
             for card in (host.state.cards[oid],)
             if not card.phased_out and card.controller == seat

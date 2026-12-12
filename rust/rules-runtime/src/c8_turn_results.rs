@@ -226,6 +226,7 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
     match tail {
         "turn permanents face up" => Some("turn_face_up_only"),
         "activate power-up abilities" => Some("power_up_only"),
+        "cast a colorless spell or to activate an ability" => Some("colorless_spell_or_ability"),
         "cast an equipment spell or activate an equip ability" => Some("equipment_spell_or_equip"),
         _ => None,
     }
@@ -241,6 +242,10 @@ fn native_special_mana_allowed(
     match restriction {
         "turn_face_up_only" => context == "mana-turn-face-up-v1",
         "power_up_only" => kind == "ability" && context.ends_with(";power-up=1"),
+        "colorless_spell_or_ability" => {
+            matches!(kind, "ability" | "class_level")
+                || (kind == "spell" && context.ends_with(";spell-colors="))
+        }
         "equipment_spell_or_equip" => {
             (kind == "spell" && subtypes.iter().any(|s| s == "equipment"))
                 || (kind == "ability" && context.ends_with(";equip=1"))

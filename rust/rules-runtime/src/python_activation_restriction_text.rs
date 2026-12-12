@@ -164,7 +164,22 @@ fn controller_top_exile_price(text: &str) -> Option<(bool, u8, u8)> {
     }
 }
 
+#[pyfunction]
+fn activation_graveyard_subtype(clause: &str) -> Option<String> {
+    let text = clause.to_ascii_lowercase();
+    let body = text
+        .strip_prefix("exile ")?
+        .strip_suffix(" card from your graveyard")?;
+    let (article, subtype) = body.split_once(' ')?;
+    let vowel = matches!(
+        *subtype.as_bytes().first()?,
+        b'a' | b'e' | b'i' | b'o' | b'u'
+    );
+    (article == if vowel { "an" } else { "a" }).then(|| subtype.to_owned())
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(activation_graveyard_subtype, module)?)?;
     module.add_function(wrap_pyfunction!(controller_top_exile_price, module)?)?;
     module.add_function(wrap_pyfunction!(direct_creature_state, module)?)?;
     module.add_function(wrap_pyfunction!(activation_history_material, module)?)?;

@@ -8,6 +8,7 @@ from . import regex_working_set as re
 from ..abilities import ActivatedAbility, CostChoice
 from ..additional_cost_vocabulary import (
     DISCARD_ONE_COST,
+    EXILE_ONE_FROM_GRAVEYARD_COST,
     FIXED_ZONE_CHANGE_COST_CONTRACTS,
     RETURN_ONE_TO_OWNER_HAND_COST,
     SACRIFICE_ONE_COST,
@@ -81,6 +82,16 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
                 "predicate": controlled_permanent_predicate().to_dict(),
                 "predicate_union": another_creature_or(quality.casefold()).to_dict()}
     cost_clause, another = _activation_cost_clause(cost_text)
+    if cost_clause.casefold().startswith("exile "):
+        from ..native_rules import native
+        from ..creature_subtypes import canonical_creature_subtype
+        from ..object_predicate import ObjectQuerySpec
+
+        raw = native.activation_graveyard_subtype(cost_clause)
+        if raw and (subtype := canonical_creature_subtype(raw)):
+            predicate = ObjectQuerySpec(zones=("graveyard",), owner="$actor", known_to_actor=True,
+                                        subtypes_all=(subtype,))
+            return {"operation": EXILE_ONE_FROM_GRAVEYARD_COST, "predicate": predicate.to_dict(), "another": False}
     if cost_clause.casefold().startswith("discard "):
         from ..native_rules import native
         from ..object_predicate import ObjectQuerySpec
