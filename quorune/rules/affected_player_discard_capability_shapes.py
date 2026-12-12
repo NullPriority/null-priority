@@ -332,7 +332,7 @@ def fixed_context_player_discard_node_capabilities(*, effects, target_schema, me
     if EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC in mechanics:
         return _equipped_damage_discard_untap_node_capabilities(effects, target_schema, mechanics)
     if len(effects) == 2 and "cr-121-drawing-a-card" in mechanics and target_schema is None:
-        draw, discard = effects
+        draw, discard = reversed(effects) if effects[0].get("op") == "choose_cards_apnap" else effects
         if (draw != {"op": "draw", "player": "$controller", "count": 1, "private": True}
                 or type(draw["count"]) is not int or draw["private"] is not True
                 or discard.get("players") != ["$context.target"] or discard.get("count") != 1):
@@ -396,11 +396,11 @@ def is_closed_fixed_bound_discard_program(program):
         children = condition.get("all", ())
         return isinstance(children, (list, tuple)) and any(guarantees(child, field, value) for child in children)
 
-    players = program.effects[-1]["players"]
     if len(program.effects) == 2:
-        from .discard_result_shapes import has_exact_opponent_damage_event
+        from .discard_result_shapes import has_exact_damage_discard_order
 
-        return has_exact_opponent_damage_event(program)
+        return has_exact_damage_discard_order(program)
+    players = program.effects[-1]["players"]
     if players==['$context.defending_player']:
         from .event_player_result_shapes import _event_player_reference_is_closed
         return _event_player_reference_is_closed(program,'$context.defending_player')

@@ -420,6 +420,19 @@ pub(crate) struct DamageEventBindings;
 #[pymethods]
 impl DamageEventBindings {
     #[staticmethod]
+    fn discard_draw_order(variant: &str, body: &str) -> Option<bool> {
+        match (variant, body.to_ascii_lowercase().as_str()) {
+            ("source_damage_opponent", "you draw a card and that opponent discards a card.") => {
+                Some(false)
+            }
+            ("source_combat_damage_player", "that player discards a card and you draw a card.") => {
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (event, condition))]
     fn player_recipient(
         event: Option<&str>,

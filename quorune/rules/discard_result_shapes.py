@@ -66,6 +66,23 @@ def has_exact_opponent_damage_event(program):
             and FrozenMap(program.event_condition or {}) == FrozenMap(expected))
 
 
+def has_exact_damage_discard_order(program):
+    from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
+    from ..replacement.immutable import FrozenMap
+
+    if len(program.effects) != 2 or program.effects[0].get("op") != "choose_cards_apnap":
+        return has_exact_opponent_damage_event(program)
+    expected = {"all": [
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+        source_damage_incarnation_condition(),
+    ]}
+    return ((program.event, program.active_zone) == ("damage.dealt.self", "battlefield")
+            and not program.handlers and program.cost_schema is None and program.trigger_limit is None
+            and FrozenMap(program.event_condition or {}) == FrozenMap(expected)
+            and program.event_condition["all"][1]["value"] is True)
+
+
 def event_player_discard_result_runtime_dependencies(program):
     from .affected_player_discard_capability_shapes import equipped_damage_discard_untap_runtime_dependencies
 
@@ -87,8 +104,8 @@ def event_player_discard_result_runtime_dependencies(program):
         required = check(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )
-        if not required or not has_exact_opponent_damage_event(program):
-            raise ValueError("A damage discard trigger requires its original opposing player")
+        if not required or not has_exact_damage_discard_order(program):
+            raise ValueError("A damage discard trigger requires its original recipient and instruction order")
         return (*required, "trigger.event.normalized_damage", "trigger.placement.apnap")
     if any(is_ordered_opponents_discard(effect) for effect in nodes):
         required = discard_result_node_capabilities(effects=program.effects, target_schema=program.target_schema,

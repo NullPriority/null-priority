@@ -305,17 +305,21 @@ def damage_player_discard_result(binding, body: str):
             ({**effect, EQUIPPED_DAMAGE_DISCARD_PLAYER_FIELD: 1}, *untap.effects), None,
             (*mechanics, *untap.mechanics, EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC),
         ), False
-    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_damage_opponent"
-            and binding.active_zone == "battlefield" and body == binding.body
-            and body.casefold() == "you draw a card and that opponent discards a card."):
+    if (binding.event.value == "damage.dealt.self" and binding.active_zone == "battlefield"
+            and body == binding.body
+            and (discard_first := native.DamageEventBindings.discard_draw_order(binding.variant, body)) is not None):
         from .draw_templates import fixed_draw_effect_template
 
-        recipient = damage_player_discard_result(binding, "That opponent discards a card.")
+        recipient = damage_player_discard_result(
+            binding, "That player discards a card." if discard_first else "That opponent discards a card.")
         draw = fixed_draw_effect_template("Draw a card.")
         if recipient is None or draw is None:
             return None
         _, discard, _, mechanics = recipient[0]
         _, draws, _, draw_mechanics = draw
+        if discard_first:
+            return ("combat-player-discard-then-draw-v1", (*discard, *draws), None,
+                    (*mechanics, *draw_mechanics)), False
         return ("draw-then-damaged-opponent-discard-v1", (*draws, *discard), None,
                 (*draw_mechanics, *mechanics)), False
     match = re.fullmatch(r"(?P<subject>that player|that opponent|they) discards? (?P<body>.+)", body, re.I)
