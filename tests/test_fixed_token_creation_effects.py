@@ -780,7 +780,7 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
         legacy = {key: value for key, value in values.items() if key != TOKEN_LITERAL_NAME_VERSION_FIELD}
         legacy_identity = _new_token_identity(host, name="Metallic Sliver", characteristics=legacy, ref="T1")
         self.assertEqual(catalog_record.oracle_id, legacy_identity[1])
-        host.card_db.lookup.assert_called_once_with("Metallic Sliver")
+        host.card_db.lookup.assert_called_once_with("Metallic Sliver", prefer_deck_cards=False)
         for malformed in (True, None, 2, "1"):
             with self.subTest(version=malformed):
                 characteristics = {**values, TOKEN_LITERAL_NAME_VERSION_FIELD: malformed}

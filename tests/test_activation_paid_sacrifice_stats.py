@@ -95,7 +95,8 @@ class ActivationPaidSacrificeStatModelTests(unittest.TestCase):
         from quorune.compiler.activated_mana_nodes import _fixed_activated_costs
         from quorune.abilities import parse_activated_abilities
         ability = _fixed_activated_costs(parse_activated_abilities(card_name='Price witness', keywords=(),
-            oracle_text="{1}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness.")[0])
+            oracle_text="{1}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness.")[0],
+            source_name="Price witness")
         price = activated_ability_cost(ability)
         self.assertIsNotNone(activation_creature_sacrifice_choice(price))
         for mutate in (
