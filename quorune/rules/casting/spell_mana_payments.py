@@ -71,7 +71,8 @@ def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
     tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_or_ability", "face_down_or_turn_creature_up",
-               "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb")
+               "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
+               "prohibit_spell_from_hand", "nonhand_spell_only")
     player = host.state.players[seat]
     if any(lot.restriction and (lot.restriction in tracked
                                 or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))
@@ -95,7 +96,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     )
 
 
-def spell_payment_colors(host, seat, card, spend_context, *, face_down=False, option=None):
+def spell_payment_colors(host, seat, card, spend_context, *, face_down=False, option=None, origin=None):
     if not _chosen_monocolored_mana_relevant(host, seat):
         return spend_context
     from dataclasses import replace
@@ -117,7 +118,8 @@ def spell_payment_colors(host, seat, card, spend_context, *, face_down=False, op
     owner = getattr(card, "owner", None)
     foreign = owner in host.state.players and owner != seat
     flags = ("K" if kicked else "") + ("D" if disturbed else "") + ("F" if foreign else "")
-    return with_spell_spend_colors(spend_context, colors, face_down=face_down, cast_flags=flags)
+    nonhand = (origin if origin is not None else card.zone) in {"library", "exile", "command", "graveyard", "stack"}
+    return with_spell_spend_colors(spend_context, colors, face_down=face_down, cast_flags=flags, nonhand=nonhand)
 
 
 def cast_cost_option_mana_spend_context(host, seat, card, selected_type_line, *,

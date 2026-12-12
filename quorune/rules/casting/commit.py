@@ -1500,10 +1500,11 @@ def _commit_cast_costs_and_stack(
         host, proposal, card, selected_option, details, TYPED_MANA_SPEND_TYPE_LINE_FIELD,
     )
     graveyard_departure = capture_graveyard_cast_departure(host, card)
+    payment_origin = card.zone
     prepared_item, grants = _prepare_cast_announcement(
         host, proposal, card, record, program, selected_option, details, response,
     )
-    spend_context = spell_payment_colors(host, proposal.seat, card, spend_context, option=selected_option)
+    spend_context = spell_payment_colors(host, proposal.seat, card, spend_context, option=selected_option, origin=payment_origin)
     from .splice_costs import announce_splice_sources
     spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
     excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)

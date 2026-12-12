@@ -220,6 +220,9 @@ fn native_instant_sorcery_subtype_spend_terms(tail: &str) -> Option<(&str, &str)
 // CR 106.6, 116.2 and 702.6. Restrict the payment itself, not the source type.
 #[pyfunction]
 fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static str> {
+    if marker == "this mana can't be spent to" && tail == "cast spells from your hand" {
+        return Some("prohibit_spell_from_hand");
+    }
     if marker != "spend this mana only to" {
         return None;
     }
@@ -227,6 +230,7 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
         "turn permanents face up" => Some("turn_face_up_only"),
         "activate power-up abilities" => Some("power_up_only"),
         "cast kicked spells" => Some("kicked_spell_only"),
+        "cast a spell from anywhere other than your hand" => Some("nonhand_spell_only"),
         "cast spells you don't own" => Some("nonowned_spell_only"),
         "cast an instant or sorcery spell or a kicked spell" => Some("instant_sorcery_or_kicked"),
         "pay a disturb cost or cast an instant or sorcery spell" => {
@@ -257,6 +261,12 @@ fn native_special_mana_allowed(
         .iter()
         .any(|t| matches!(t.as_str(), "instant" | "sorcery"));
     match restriction {
+        "prohibit_spell_from_hand" => {
+            kind != "spell" || context.split(';').any(|field| field == "nonhand=1")
+        }
+        "nonhand_spell_only" => {
+            kind == "spell" && context.split(';').any(|field| field == "nonhand=1")
+        }
         "kicked_spell_only" => kind == "spell" && flags.contains('K'),
         "nonowned_spell_only" => kind == "spell" && flags.contains('F'),
         "instant_sorcery_or_kicked" => {
