@@ -135,6 +135,11 @@ pub(crate) fn draw_loss_counter(line: &str) -> Option<[(usize, usize); 2]> {
 pub(crate) fn mixed_public_pair(line: &str, source: &str) -> Option<[(usize, usize); 2]> {
     let (first, second) = line.split_once(". ")?;
     match first {
+        "Destroy target creature" | "Destroy target nonartifact creature" => {
+            if second != "Return up to one target creature card from your graveyard to your hand." {
+                return None;
+            }
+        }
         "Return target permanent to its owner's hand"
         | "Return target nonland permanent to its owner's hand" => {
             if second != "Return target permanent card from your graveyard to your hand." {
@@ -154,6 +159,31 @@ pub(crate) fn mixed_public_pair(line: &str, source: &str) -> Option<[(usize, usi
     }
     let end = first.len() + 1;
     Some([(0, end), (end + 1, line.chars().count())])
+}
+
+/// Only the second occurrence excludes the first. Its original span still
+/// contains "other" while its component body uses the local target domain.
+pub(crate) fn optional_other_boost(line: &str) -> Option<([(usize, usize); 2], String)> {
+    fn stats(body: &str) -> bool {
+        matches!(
+            body.strip_suffix(" until end of turn").map(str::as_bytes),
+            Some([b'+', b'1'..=b'9', b'/', b'+', b'1'..=b'9'])
+        )
+    }
+    let (first, second) = line.split_once(". ")?;
+    if !stats(first.strip_prefix("Target creature gets ")?)
+        || !stats(
+            second
+                .strip_prefix("Up to one other target creature gets ")?
+                .strip_suffix('.')?,
+        )
+    {
+        return None;
+    }
+    Some((
+        [(0, first.len() + 1), (first.len() + 2, line.len())],
+        second.replacen("other target", "target", 1),
+    ))
 }
 
 pub(crate) fn parse(normalized: &str) -> Option<Sequence> {
@@ -230,6 +260,19 @@ pub(crate) fn ordinary_shared_operation(operation: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_other_marks_only_the_second_occurrence() {
+        let line = "Target creature gets +1/+3 until end of turn. Up to one other target creature gets +2/+2 until end of turn.";
+        let (spans, body) = optional_other_boost(line).unwrap();
+        assert!(line[spans[1].0..].starts_with("Up to one other target"));
+        assert!(body.starts_with("Up to one target"));
+        assert!(optional_other_boost(&line.replace("one other", "two other")).is_none());
+        assert!(
+            optional_other_boost(&line.replace("creature gets", "creature you control gets"))
+                .is_none()
+        );
+    }
 
     #[test]
     fn loss_counts_tapped_objects_of_the_target_player_only() {

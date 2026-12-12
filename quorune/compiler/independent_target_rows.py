@@ -167,16 +167,21 @@ def independent_target_source_rows(rows, *, source_name, compile_effect):
     distinct_spans = set()
     for line, material, span in rows:
         if source_name and line.startswith((
-            "Target player gains ", "Target player draws ", "Return target ", "Destroy target ",
+            "Target player gains ", "Target player draws ", "Return target ", "Destroy target ", "Target creature gets ",
         )) and len(_TARGET_WORD.findall(line)) >= 2:
             from .target_player_sequences import fixed_target_player_sequence_template
 
-            spans = fixed_target_player_sequence_template(line, partition_source=source_name)
-            if spans:
-                expanded.extend(
-                    (line[start:end], line[start:end], SourceSpan(span.start + start, span.start + end, span.line))
-                    for start, end in spans
-                )
+            partition = fixed_target_player_sequence_template(line, partition_source=source_name)
+            if partition:
+                spans, other = partition
+                for index, (start, end) in enumerate(spans):
+                    child = SourceSpan(span.start + start, span.start + end, span.line)
+                    raw = line[start:end]
+                    if index == 1 and other is not None:
+                        distinct_spans.add((child.start, child.end))
+                        expanded.append((raw, other, child))
+                    else:
+                        expanded.append((raw, raw, child))
                 continue
         if pair := _optional_tap_pair_partition(line, span):
             parts, marked = pair

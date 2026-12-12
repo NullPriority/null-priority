@@ -103,7 +103,14 @@ def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
     if len(schemas) != 2:
         return False
     first, second = schemas
-    if not _fixed_public_single_target_schema(first) or type(second.get("count")) is not int:
+    if not _fixed_public_single_target_schema(first):
+        return False
+    if first.get("types_any") == ["creature"] and first.get("zones") == ["battlefield"] and "up_to" in second:
+        return type(second["up_to"]) is int and second == {
+            "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+            "types_any": ["creature"], "up_to": 1,
+        }
+    if type(second.get("count")) is not int:
         return False
     if first.get("zones") == ["player"]:
         return second == _FIXED_DAMAGE_TARGET_SCHEMAS["any_target"]
@@ -115,8 +122,14 @@ def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
 
 
 def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: bool=False) -> dict[str, Any] | None:
-    if distinct and (len(schemas)!=2 or any(not _fixed_public_single_target_schema(schema) for schema in schemas)):
-        return None
+    if distinct:
+        if len(schemas) != 2 or not _fixed_public_single_target_schema(schemas[0]):
+            return None
+        if not _fixed_public_single_target_schema(schemas[1]) and not (
+            schemas[0].get("types_any") == ["creature"] and schemas[0].get("zones") == ["battlefield"]
+            and _bounded_public_target_set_schema(schemas[1]) and schemas[1].get("up_to") == 1
+        ):
+            return None
     if not schemas:
         return None
     if len(schemas) == 1:
