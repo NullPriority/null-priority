@@ -20,6 +20,7 @@ class DeclaredCoattackerDrawTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(cls.temporary.name) / "declared-coattacker-draw.sqlite3"
         build_fixture_database([
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
             ROOT / "tests/fixtures/declared-coattacker-draw-cards.json",
         ], path)
         cls.db = CardDatabase(path)
