@@ -120,6 +120,16 @@ fn native_multicolored_cast_ordinal(
 }
 
 #[pyfunction]
+fn native_noncreature_cast_count_damage(body: &str) -> bool {
+    body.trim()
+        .replace('\u{2019}', "'")
+        .eq_ignore_ascii_case(concat!(
+            "this creature deals damage to that player equal to the number of ",
+            "noncreature spells they've cast this turn."
+        ))
+}
+
+#[pyfunction]
 fn native_excluded_color_cast_loss(text: &str) -> Option<&'static str> {
     let lower = text.trim().to_ascii_lowercase();
     match lower
@@ -144,6 +154,10 @@ fn native_opponent_spell_action_loss(text: &str) -> bool {
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(parse_cast_color_counter_subject, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_noncreature_cast_count_damage,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_excluded_color_cast_loss, module)?)?;
     module.add_function(wrap_pyfunction!(native_opponent_spell_action_loss, module)?)?;
     module.add_function(wrap_pyfunction!(canonical_cast_spell_colors, module)?)?;

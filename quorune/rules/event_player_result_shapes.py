@@ -485,6 +485,10 @@ def bind_event_player_count_effect(state, item, effect):
         if player is None or type(item.context.get("land_basic")) is not bool:
             raise ValueError("Land mana tap damage lost its recorded producer")
         return effect if player.in_game else None
+    from . import noncreature_cast_damage
+
+    if noncreature_cast_damage.uses_count(effect.get("amount")):
+        return noncreature_cast_damage.bind_count(state, item, effect)
     if not uses_equipped_combat_hand_count(effect):
         return bind_spell_cast_count_life_effect(state, item, effect)
     spec = EquippedCombatHandCountSpec.from_effect(effect)
@@ -676,8 +680,12 @@ def fixed_event_player_damage_node_capabilities(*,effects,target_schema,mechanic
     effect=effects[0]
     target = effect.get('target')
     occurrence = is_occurrence_controller_reference(target)
+    from . import noncreature_cast_damage
+
     extra = event_result_value_capabilities('damage', 'amount', effect.get('amount'),
         committed_damage=occurrence and type(effect.get('amount')) is not int)
+    if noncreature_cast_damage.uses_count(effect.get("amount")) and noncreature_cast_damage.valid_effect(effect):
+        extra = noncreature_cast_damage.HISTORY.capability_dependencies
     if (set(effect)!={'op','source','target','amount'} or effect.get('op')!='damage' or effect.get('source')!='$source'
             or not occurrence and target not in ('$context.player','$context.target','$context.defending_player',
                                                   '$context.previous_controller','$context.controller')
@@ -774,6 +782,17 @@ def _equipped_combat_hand_count_runtime_dependencies(program):
 
 
 def event_player_damage_runtime_dependencies(program):
+    from . import noncreature_cast_damage
+
+    if any(noncreature_cast_damage.uses_count(effect.get("amount"))
+           for effect in nested_effects((program.effects, program.handlers))):
+        noncreature_cast_damage.validate_scope(program)
+        required = fixed_event_player_damage_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
+        if not required:
+            raise ValueError("Noncreature spell damage lost its event-player authority")
+        return (*required, "trigger.event.normalized_spell_cast", "trigger.placement.apnap")
+
     from .source_death_power_rad import runtime_dependencies as source_death_power_rad_dependencies
 
     if required := source_death_power_rad_dependencies(program):

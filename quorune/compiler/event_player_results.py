@@ -390,6 +390,13 @@ def _equipped_combat_hand_count_results(binding, body):
 
 
 def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
+    if ((binding.event.value, binding.variant, binding.active_zone) == ("spell.cast", "any:noncreature", "battlefield")
+            and body == binding.body and native.native_noncreature_cast_count_damage(body)):
+        from ..rules.noncreature_cast_damage import CONDITION, effect as count_damage
+
+        if binding.event_condition == CONDITION:
+            return ("noncreature-cast-count-damage-v1", (count_damage(),), None,
+                    (EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC)), True
     if ((binding.event.value, binding.active_zone) == ("spell.cast", "battlefield")
             and body == binding.body
             and body.casefold() == "this creature deals damage equal to its power to that player."):
