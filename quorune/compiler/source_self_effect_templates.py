@@ -256,6 +256,11 @@ def _source_entry_opening_results(body):
 
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "dies":
+        from .fixed_resolution_mana import retained_event_mana_result
+
+        if mana := retained_event_mana_result(body, "creature.dies.self", None):
+            return (*mana, None)
     if event_phrase == "enters":
         body = re.sub(r"^(?:he|she) (?=deals damage equal to )", "it ", body, flags=re.I)
     if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):

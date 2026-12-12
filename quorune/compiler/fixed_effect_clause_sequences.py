@@ -253,10 +253,17 @@ def fixed_effect_clause_sequence_template(
     from ..rules.attacker_cadet import matches_cadet_haste_effects
     from .fixed_damage_life_sequences import fixed_damage_life_clauses
 
-    shared = _DAMAGE_ATTACK_REQUIREMENT.fullmatch(" ".join(text.strip().split()))
+    normalized = " ".join(text.strip().split())
+    shared = _DAMAGE_ATTACK_REQUIREMENT.fullmatch(normalized)
+    paired_block = re.fullmatch(
+        r"(Target creature (?:gets \+[1-9]\d*/\+[1-9]\d*|gains deathtouch) until end of turn)"
+        r" and must be blocked this turn if able\.", normalized, re.I,
+    )
     compiled = (_fixed_upkeep_payment_clauses(text, compile_clause)
                 or _optional_controlled_token_copy_clauses(text, compile_clause)
                 or _source_and_subtype_hand_pump_clauses(text, compile_amount_clause or compile_clause, source_name))
+    if paired_block:
+        compiled = (compile_clause(paired_block[1] + "."), compile_clause("Target creature must be blocked this turn if able."))
     if damage_life is None:
         damage_life = fixed_damage_life_clauses(text)
     if compiled is None:
@@ -293,7 +300,7 @@ def fixed_effect_clause_sequence_template(
         for _template_id, _effects, target_schema, _mechanics in compiled
         if target_schema is not None
     )
-    if shared is not None:
+    if shared is not None or paired_block is not None:
         if len(targeted) != 2 or targeted[0] != targeted[1]:
             return None
     elif len(targeted) > 1:

@@ -1537,6 +1537,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json",
             fixtures / "discarded-card-play-cards.json",
             fixtures / "shigeki-cards.json",
+            fixtures / "source-hand-return-cards.json",
         ], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -1687,6 +1688,108 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         self.replay(game, load=True)
+
+    def activate_return(self, game, source, mana=None, target=None):
+        self.assert_closed(game, source)
+        offer = self.source_action(game, source)
+        summary = {"return_self_to_hand": 1}
+        if mana:
+            summary["m"] = mana
+        self.assertEqual(summary, offer["cost_summary"])
+        command = {"action_id": offer["id"], "pay": "auto"}
+        if target:
+            command["targets"] = [target.ref]
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        paid = game.act("pilot:A", command)
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertIn(source.object_id, game.state.players[source.owner].zones["hand"])
+        return self.replay(game, load=True)
+
+    def test_untapped_symbol_is_not_required_for_source_return_regeneration(self):
+        for index, name in enumerate(("Molting Skin", "Broken Fall")):
+            with self.subTest(name=name):
+                game = self.session(673240 + index)
+                source = self.add(game.engine, name, seat="B")
+                game.engine.change_control(source.object_id, "A")
+                source.tapped = True
+                body = self.add(game.engine, "Generic Bound Body")
+                self.prepare(game)
+                self.checkpoint(game)
+                game = self.activate_return(game, source, target=body)
+                self.assertEqual(0, game.state.cards[body.object_id].regeneration_shields)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, game.state.cards[body.object_id].regeneration_shields)
+                self.replay(game, load=True)
+
+    def test_attunement_can_discard_itself_after_return_and_drawing_three(self):
+        game = self.session(673243)
+        source = self.add(game.engine, "Attunement")
+        self.prepare(game)
+        self.checkpoint(game)
+        before = len(game.state.players["A"].zones["hand"])
+        game = self.activate_return(game, source)
+        choice = self.resolve(game)
+        self.assertEqual(["A"], choice.actors)
+        hand = game.state.players["A"].zones["hand"]
+        self.assertEqual(before + 4, len(hand))
+        refs = [game.state.cards[oid].ref for oid in hand if oid != source.object_id][:3]
+        refs.append(game.state.cards[source.object_id].ref)
+        result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_rootha_returns_during_payment_before_copy_and_original_resolve(self):
+        game = self.session(673244)
+        source = self.add(game.engine, "Rootha, Mercurial Artist")
+        spell = self.add(game.engine, "Divination", zone="hand")
+        self.prepare(game, mana={"U": 1, "C": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.priority(game, "A")
+        original = game.state.stack[-1]
+        game = self.activate_return(game, source, {"GENERIC": 2}, original)
+        before = len(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        self.assertEqual(2, len(game.state.stack))
+        self.assertEqual(original.ref, game.state.stack[0].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 4, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_departing_aura_uses_the_original_enchanted_creature(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(673245)
+        source = self.add(game.engine, "Krasis Incubation")
+        body = self.add(game.engine, "Generic Bound Body", seat="B")
+        attach_objects(game.state.cards, source, body, source_timestamp=source.zone_timestamp, players=game.state.players)
+        self.prepare(game, mana={"U": 1, "G": 1, "C": 1})
+        self.checkpoint(game)
+        game = self.activate_return(game, source, {"GENERIC": 1, "G": 1, "U": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[body.object_id].counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+    def test_return_cost_requires_exact_source_mana_and_tap(self):
+        from dataclasses import replace
+        from quorune.compiler.activated_costs import parse_compiled_activated_abilities
+
+        for name in ("Attunement", "Broken Fall", "Rootha, Mercurial Artist", self.source_name):
+            card = self.db.lookup(name, fuzzy=False)
+            ability = parse_compiled_activated_abilities(card_name=name, oracle_text=card.oracle_text,
+                                                         keywords=card.keywords)[0]
+            with self.assertRaises(ValueError):
+                replace(ability, tap_source=not ability.tap_source)
+            with self.assertRaises(ValueError):
+                replace(ability, mana={**ability.mana, "W": 2})
+            wrong = card.oracle_text.replace("Return ", "Return another ")
+            other = parse_compiled_activated_abilities(card_name=name, oracle_text=wrong, keywords=card.keywords)[0]
+            self.assertFalse(other.source_hand_return)
 
     def test_shigeki_price_requires_its_own_source_and_complete_capability(self):
         from quorune.activated_ability_descriptor import SOURCE_HAND_RETURN_CAPABILITY

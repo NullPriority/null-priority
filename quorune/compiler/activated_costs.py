@@ -145,7 +145,9 @@ def fixed_source_hand_return_cost(ability: ActivatedAbility, source_name: str) -
     from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
 
     source = f"{source_self_permanent_pattern()}|{SourceReferenceSpec(source_name).regex_pattern}"
-    if source_hand_return_mana_price(ability.cost_text, source_pattern=source) != dict(ability.mana):
+    if source_hand_return_mana_price(
+        ability.cost_text, source_pattern=source, tap_source=ability.tap_source,
+    ) != dict(ability.mana):
         return ability
     try:
         return replace(ability, source_hand_return=True, uncompiled_costs=())

@@ -77,6 +77,11 @@ def _controller_end_step_hand_refill_result(binding, body):
 
 
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
+    from .fixed_resolution_mana import retained_event_mana_result
+
+    if (binding.active_zone == "battlefield" and body == binding.body and binding.event.value == "step.begin"
+            and (mana := retained_event_mana_result(body, binding.event.value, binding.event_condition))):
+        return mana, False
     from ..rules.graveyard_threshold_transform import compile_result as graveyard_transform_result
     from .combat_source_power_subtype import combat_source_power_subtype_result
     from .first_main_named_copy import first_main_named_copy_result

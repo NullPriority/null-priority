@@ -259,7 +259,8 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
     turn_up = binding.event.value == TURN_FACE_UP_EVENT and binding.variant in {
         "controller_turns_up_permanent", "controlled_permanent_turned_face_up",
     }
-    if not (entry or action or tap or transform or turn_up):return None
+    received = binding.event.value == "damage.received" and binding.variant == "received_controlled_creature"
+    if not (entry or action or tap or transform or turn_up or received):return None
     if binding.variant.startswith('one_or_more') or binding.variant in {'aggregated_zone_event','independent_dual_event'}:return None
     operation = r'Put .+? counters? on'
     if binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS:

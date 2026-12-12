@@ -41,6 +41,8 @@ def whole_hand_discard_node_capabilities(*,effects,target_schema,mechanic_ids,**
     if set(effect)!={'op','actor','players'} or effect['op']!=WHOLE_HAND_DISCARD_OPERATION or effect['actor']!='$controller':
         return ()
     raw=effect['players'];deps={WHOLE_HAND_DISCARD_CAPABILITY}
+    if raw == ["$context.target"] and target_schema is None and "trigger-event-normalized-damage" in mechanic_ids:
+        return (WHOLE_HAND_DISCARD_CAPABILITY, "trigger.event.normalized_damage", "trigger.placement.apnap")
     if raw==['$target.0']:
         if target_schema not in ({'zones':['player'],'categories':['player'],'player_relation':'any','count':1},
             {'zones':['player'],'categories':['player'],'player_relation':'opponent','count':1}):return ()

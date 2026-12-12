@@ -244,7 +244,10 @@ def resolve_public_tap_state_set(
     if lose_unspent_mana:
         player = host.state.players[spec.target_controller]
         clear_mana_undo_stack(player.stats)
-        lost = lose_all_unspent_mana(player)
+        from .rules.step_mana_retention import current_mana_retention
+
+        _, converting = current_mana_retention(host)
+        lost = lose_all_unspent_mana(player, convert_loss=spec.target_controller in converting)
         if lost:
             host._log(
                 spec.target_controller, "mana.empty", f"{spec.target_controller} lost their unspent mana.",

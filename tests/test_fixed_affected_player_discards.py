@@ -966,6 +966,10 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
 
 
 class ContextDiscardRuntimeTests(unittest.TestCase):
+    until = InheritedNativeFixture.until
+    trigger_count = InheritedNativeFixture.trigger_count
+    attack = InheritedNativeFixture.attack
+    prepare = InheritedNativeFixture.prepare
     @classmethod
     def setUpClass(cls):
         from quorune.deck import DeckDefinition, DeckEntry
@@ -1028,6 +1032,48 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         self.resolve(session)
         self.assertTrue(all(next(card for card in session.state.cards.values() if card.ref == ref).zone == "graveyard" for ref in refs))
         self.replay(session, load=True)
+
+    def test_source_damage_keeps_the_recipient_through_discard_and_poison_resolution(self):
+        for i, (name, poison, discard) in enumerate((
+            ("Nicol Bolas", 0, "whole"), ("Zhang Liao, Hero of Hefei", 0, "one"),
+            ("Fungal Shambler", 0, "one"),
+            ("Pit Scorpion", 1, None), ("Marsh Viper", 2, None),
+        )):
+            with self.subTest(name=name):
+                game = self.session(331030 + i)
+                source = self.add(game.engine, name)
+                self.add(game.engine, "Ivory Mask", seat="B")
+                source.acquired_control_turn_count = -1
+                self.assert_whole_admission(game, source.printed_name)
+                initial = {s: set(game.state.players[s].zones["hand"]) for s in "ABCD"}
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda s: self.trigger_count(s, source) == 1)
+                self.assertEqual(0, game.state.players["B"].poison)
+                game = self.replay(game, load=True)
+                choice = self.resolve(game)
+                self.assertEqual(len(initial["A"]) + int(name == "Fungal Shambler"),
+                                 len(game.state.players["A"].zones["hand"]))
+                if discard == "one":
+                    self.assertEqual(["B"], choice.actors)
+                    ref = game.state.cards[sorted(initial["B"])[0]].ref
+                    command = {"action_id": "choose", "cards": [ref]}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:C", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    accepted = game.act("pilot:B", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertIsNone(choice)
+                for seat in "CD":
+                    self.assertEqual(initial[seat], set(game.state.players[seat].zones["hand"]))
+                    self.assertEqual(0, game.state.players[seat].poison)
+                expected = 0 if discard == "whole" else len(initial["B"]) - int(discard == "one")
+                self.assertEqual(expected, len(game.state.players["B"].zones["hand"]))
+                self.assertEqual(poison, game.state.players["B"].poison)
+                self.replay(game, load=True)
 
     def test_original_specter_combat_discard_ignores_player_shroud_and_replays(self):
         from quorune.model import CombatState

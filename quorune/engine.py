@@ -1907,11 +1907,11 @@ class CommanderEngine(
     def _clear_mana(self, *, reason: str) -> None:
         from .rules.step_mana_retention import current_mana_retention
 
-        retention = current_mana_retention(self)
+        retention, converting = current_mana_retention(self)
         for seat, player in self.state.players.items():
             clear_mana_undo_stack(player.stats)
             lost = clear_step_mana(
-                player, phase=self.state.phase, step=self.state.step,
+                player, phase=self.state.phase, step=self.state.step, convert_loss=seat in converting,
                 preserve_colors=retention.get(seat, ()), turn_sequence=self.state.turn_sequence,
             )
             if lost:

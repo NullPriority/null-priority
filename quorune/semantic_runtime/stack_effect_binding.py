@@ -422,12 +422,20 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
 
 
 def _bound_recipient_has_left(host, item, raw_effect, effect):
+    if (effect.get("op") == "discard_whole_hands"
+            and tuple(raw_effect.get("players", ())) == ("$context.target",)):
+        recipient, = effect["players"]
+        return recipient in host.state.players and not host.state.players[recipient].in_game
     if effect.get("op") == "draw":
         from ..rules.attacked_player_life import grouped_attack_draw_recipient_has_left
 
         if grouped_attack_draw_recipient_has_left(host, item, raw_effect, effect):
             return True
     if effect.get("op") == "place_player_counters":
+        if raw_effect.get("target") == "$context.target" and effect.get("counter") == "poison":
+            recipient = host.state.players.get(effect.get("target"))
+            if recipient is not None and not recipient.in_game:
+                return True
         from ..rules.unblocked_attackers import unblocked_poison_recipient_has_left
         if unblocked_poison_recipient_has_left(host, item, raw_effect, effect):
             return True

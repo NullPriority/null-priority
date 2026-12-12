@@ -119,6 +119,33 @@ def require_opponent_creature_entry_loss_choice(host, item, actor, effect):
         raise SemanticChoiceError(str(exc)) from exc
 
 
+def damaged_player_poison(count):
+    return {"op": "place_player_counters", "subjects": "target", "counter": "poison",
+            "amount": count, "source": "$source", "target": "$context.target"}
+
+
+def _damaged_player_poison_capabilities(effects, target_schema):
+    if (target_schema is None and len(effects) == 1 and type(effects[0].get("amount")) is int
+            and effects[0] in (damaged_player_poison(1), damaged_player_poison(2))):
+        return (EVENT_PLAYER_RESULT_CAPABILITY, "counter.producer.fixed_player_effect",
+                "trigger.event.normalized_damage", "trigger.placement.apnap")
+    return ()
+
+
+def _damaged_player_poison_dependencies(program):
+    from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
+    from ..replacement.immutable import FrozenMap
+
+    expected = {"all": [
+        {"field": "target_kind", "op": "eq", "value": "player"}, source_damage_incarnation_condition(),
+    ]}
+    if ((program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or FrozenMap(program.event_condition or {}) != FrozenMap(expected)):
+        return ()
+    return _damaged_player_poison_capabilities(program.effects, program.target_schema)
+
+
 def unblocked_defender_poison_node_capabilities(effects, target_schema):
     if (target_schema is not None or tuple(effects) != (unblocked_defender_poison_effect(),)
             or type(effects[0]["amount"]) is not int):
@@ -507,6 +534,9 @@ def unblocked_source_control_program_capabilities(program):
 
 
 def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic_ids):
+    if EVENT_PLAYER_RESULT_MECHANIC in mechanic_ids and "cr-122-counters" in mechanic_ids:
+        if poison := _damaged_player_poison_capabilities(effects, target_schema):
+            return poison
     unblocked_control = _unblocked_source_control_capabilities(effects, target_schema, mechanic_ids)
     if unblocked_control:
         return unblocked_control
@@ -574,6 +604,9 @@ def fixed_event_player_result_covered_mechanics(supplied):
 
 
 def is_closed_fixed_event_player_result_program(program):
+    if _damaged_player_poison_capabilities(program.effects, program.target_schema):
+        required = _damaged_player_poison_dependencies(program)
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     if program.event == UNBLOCKED_PLAYER_ATTACK_EVENT:
         required = unblocked_source_control_program_capabilities(program)
         return bool(required) and set(required) <= set(program.capability_dependencies)
@@ -750,6 +783,12 @@ def event_player_damage_runtime_dependencies(program):
                    for effect in nested_effects((program.effects, program.handlers)))):
         return _sacrificed_noncreature_token_poison_dependencies(program)
     if required := deathtouch_combat_poison_program_dependencies(program):
+        return required
+    if any(e.get("op") == "place_player_counters" and e.get("target") == "$context.target"
+           and e.get("counter") == "poison" for e in nested_effects((program.effects, program.handlers))):
+        required = _damaged_player_poison_dependencies(program)
+        if not required:
+            raise ValueError("Poison on a damaged player requires the original sealed damage trigger")
         return required
     from .artifact_mana_tap_control import artifact_mana_tap_control_program_dependencies
     from ..land_entry_condition_model import OTHER_LAND_ARRIVAL_COVERAGE, uses_other_land_arrival_condition

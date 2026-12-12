@@ -608,10 +608,11 @@ def read_compiled_activated_ability(value: Mapping[str, Any]) -> ActivatedAbilit
 
 
 def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:
-    price = source_hand_return_mana_price if ability.source_hand_return else source_library_bottom_mana_price
+    price = (source_hand_return_mana_price(ability.cost_text, tap_source=ability.tap_source)
+             if ability.source_hand_return else source_library_bottom_mana_price(ability.cost_text))
     if (
-        ability.zones != ("battlefield",) or ability.tap_source is not True
-        or price(ability.cost_text) != dict(ability.mana) or not any(ability.mana.values())
+        ability.zones != ("battlefield",) or price != dict(ability.mana)
+        or ability.source_library_bottom and (ability.tap_source is not True or not any(ability.mana.values()))
         or ability.mana_ability or ability.loyalty_delta is not None or ability.announced_x_symbols is not None
         or any((ability.discard_source, ability.sacrifice_source, ability.exile_source, ability.untap_source,
                 ability.complex_symbols, ability.choices, ability.uncompiled_costs, ability.mana_cost_options,
@@ -621,7 +622,7 @@ def _validate_fixed_source_destination(ability: ActivatedAbility) -> None:
                 ability.generic_reduction_per_legendary_creature))
         or ability.source_hand_return and (ability.announced_energy_reanimation or ability.exile_library_top)
     ):
-        raise ValueError("A fixed source destination requires an ordinary battlefield mana-and-tap activation")
+        raise ValueError("A fixed source destination requires its exact battlefield activation cost")
 
 
 def _validate_ability_identity_and_cost(ability: ActivatedAbility) -> None:

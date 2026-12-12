@@ -28,7 +28,11 @@ def fixed_resolution_mana_capabilities(*,effects,target_schema,mechanic_ids):
     )
     from ..replacement.immutable import thaw_value
 
-    if thaw_value(effects) == [retained_red_effect()]:
+    if (len(effects) == 1 and type(effects[0].get("amount")) is int and thaw_value(effects)[0] in (
+        retained_red_effect(), {**retained_red_effect(), "color": "G"},
+        {**retained_red_effect(), "color": "G", "amount": 3, "player": "$context.player"},
+        {**retained_red_effect(), "color": "C", "amount": 8},
+    )):
         return (FIXED_RESOLUTION_MANA_CAPABILITY, CAPABILITY)
     if thaw_value(effects) == list(attack_effects()):
         return (FIXED_RESOLUTION_MANA_CAPABILITY, ATTACK_CAPABILITY)
@@ -88,6 +92,9 @@ def fixed_resolution_mana_runtime_dependencies(program):
         required.update(program_dependencies(program))
     def visit(value):
         if isinstance(value,Mapping):
+            if (value.get("op") == "mana" and value.get("retain_until") == "end_of_turn"
+                    and value.get("player") != "$controller"):
+                required.update(program_dependencies(program))
             if (value.get('op')=='mana' and value.get('player')=='$controller'
                     and value.get('source')=='$source' and not isinstance(value.get('amount'),Mapping)):
                 if value.get("retain_until") == "end_of_turn":

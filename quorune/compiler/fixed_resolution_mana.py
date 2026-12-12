@@ -54,6 +54,26 @@ def fixed_resolution_mana_effect_template(text: str):
     return 'fixed-resolution-mana-bundle-v1', effects, None, (FIXED_RESOLUTION_MANA_MECHANIC,)
 
 
+def retained_event_mana_result(body, event, condition):
+    if "mana as steps and phases end" not in body.casefold():
+        return None
+    from ..rules.turn_retained_resolution_mana import retained_event_mana
+
+    printed = " ".join(body.replace("’", "'").split()).casefold()
+    bundle = {
+        "add {g}. until end of turn, you don't lose this mana as steps and phases end.": ("G", 1, "$controller"),
+        "that player adds {g}{g}{g}. until end of turn, they don't lose this mana as steps and phases end.":
+            ("G", 3, "$context.player"),
+        "add eight {c}. until end of turn, you don't lose this mana as steps and phases end.": ("C", 8, "$controller"),
+    }.get(printed)
+    if bundle is None:
+        return None
+    result = retained_event_mana(event, condition)
+    if result is None or (result["color"], result["amount"], result["player"]) != bundle:
+        return None
+    return "retained-upkeep-or-death-mana-v1", (result,), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
+
+
 def source_attack_turn_retained_mana_result(binding, body):
     from ..replacement.immutable import thaw_value
     from ..rules.turn_retained_resolution_mana import (

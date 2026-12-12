@@ -192,6 +192,11 @@ def fixed_public_event_allows_counter_placement(binding, effects, target_schema,
     from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
     from ..rules.well_rested_untap import has_instructions as has_granted_untap_instructions
     from ..unblocked_attacker_model import UNBLOCKED_ATTACKER_EVENT, unblocked_defender_poison_effect
+    if binding.event.value == "damage.dealt.self" and binding.variant == "source_damage_player":
+        from ..rules.event_player_result_shapes import damaged_player_poison
+
+        if target_schema is None and tuple(effects) in ((damaged_player_poison(1),), (damaged_player_poison(2),)):
+            return True
 
     if (binding.event.value, binding.variant) in {
         ("permanent.enter", "source_enters_or_attacks"),

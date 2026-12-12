@@ -260,7 +260,6 @@ def activation_zone_change_cost_reference(
 
 
 def _source_activation_zone_cost_matches(response, cost_summary, source_flags, *, source_ref, origin, destination, object_ref):
-    mana = cost_summary.get("m")
     return bool(
         type(source_ref) is str
         and source_ref
@@ -283,10 +282,6 @@ def _source_activation_zone_cost_matches(response, cost_summary, source_flags, *
             or (
                 origin == "battlefield"
                 and _fixed_source_destination_offer_matches(cost_summary, source_flags, destination)
-                and type(cost_summary["tap"]) is int and cost_summary["tap"] == 1
-                and isinstance(mana, Mapping) and bool(mana)
-                and all(key in {"GENERIC", "W", "U", "B", "R", "G", "C"}
-                        and type(amount) is int and amount > 0 for key, amount in mana.items())
             )
             or (
                 source_flags == {"sac_self"}
@@ -301,9 +296,18 @@ def _source_activation_zone_cost_matches(response, cost_summary, source_flags, *
 
 def _fixed_source_destination_offer_matches(cost_summary, source_flags, destination):
     flag = {"library": SOURCE_LIBRARY_BOTTOM_OFFER, "hand": SOURCE_HAND_RETURN_OFFER}.get(destination)
+    if flag is None or source_flags != {flag} or type(cost_summary[flag]) is not int or cost_summary[flag] != 1:
+        return False
+    if destination == "hand" and set(cost_summary) == {flag}:
+        return True
+    if destination == "library" or "tap" in cost_summary:
+        if type(cost_summary.get("tap")) is not int or cost_summary["tap"] != 1:
+            return False
+    mana = cost_summary.get("m")
     return (
-        flag is not None and source_flags == {flag} and set(cost_summary) == {flag, "m", "tap"}
-        and type(cost_summary[flag]) is int and cost_summary[flag] == 1
+        set(cost_summary) <= {flag, "m", "tap"} and isinstance(mana, Mapping) and bool(mana)
+        and all(key in {"GENERIC", "W", "U", "B", "R", "G", "C"}
+                and type(amount) is int and amount > 0 for key, amount in mana.items())
     )
 
 

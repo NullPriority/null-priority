@@ -123,10 +123,13 @@ class CostChoice:
             if self.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION:
                 validate_land_subtype_pair_choice(self)
         if self.predicate_union is not None:
-            from .sacrifice_union_model import COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, SacrificePredicateUnion
+            from .sacrifice_union_model import (
+                ANOTHER_CREATURE_ALTERNATIVE_VERSION, COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, SacrificePredicateUnion,
+            )
 
             union = SacrificePredicateUnion.from_dict(self.predicate_union)
-            if (union.schema_version != COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION
+            if (union.schema_version not in (COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, ANOTHER_CREATURE_ALTERNATIVE_VERSION)
+                    or union.schema_version == ANOTHER_CREATURE_ALTERNATIVE_VERSION and self.another
                     or self.kind != "sacrifice_one" or self.count != 1 or self.predicate is None
                     or any(value is not None for value in (self.tap_schema_version, self.return_schema_version,
                                                            self.sacrifice_schema_version))):

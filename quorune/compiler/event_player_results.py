@@ -245,6 +245,15 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
     spell_count = _spell_cast_count_life_result(binding, body)
     if spell_count is not None:
         return spell_count
+    if ((binding.event.value, binding.variant, binding.active_zone) ==
+            ("damage.dealt.self", "source_damage_player", "battlefield") and body == binding.body):
+        from ..rules.event_player_result_shapes import damaged_player_poison
+
+        count = {"that player gets a poison counter.": 1, "that player gets two poison counters.": 2}.get(
+            " ".join(body.casefold().split()))
+        if count:
+            return ("fixed-damaged-player-poison-v1", (damaged_player_poison(count),), None,
+                    (EVENT_PLAYER_RESULT_MECHANIC, "cr-122-counters")), False
     from ..unblocked_attacker_model import (
         UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_ATTACKER_VARIANT, UNBLOCKED_DEFENDER_POISON_MECHANIC,
         unblocked_defender_poison_effect,

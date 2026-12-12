@@ -806,6 +806,16 @@ def fixed_effect_clause_sequence_node_capabilities(
         if target_components:
             return ()
     elif target_components == (0, 1):
+        if effects[1].get("restriction") == "be_blocked_this_turn":
+            grant = fixed_target_characteristics_node_capabilities(
+                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            rule = temporary_declaration_restriction_node_capabilities(
+                effects=(effects[1],), target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            if grant and rule:
+                return tuple(sorted({FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *grant, *rule}))
+            return ()
         return _shared_damage_attack_dependencies(effects, target_schema, mechanics)
     elif len(target_components) != 1:
         return ()

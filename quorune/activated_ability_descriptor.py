@@ -47,17 +47,19 @@ def source_library_bottom_mana_price(text: str) -> dict[str, int] | None:
 
 
 def source_hand_return_mana_price(
-    text: str, *, source_pattern: str = r"[^\n{}:;]+",
+    text: str, *, tap_source: bool, source_pattern: str = r"[^\n{}:;]+",
 ) -> dict[str, int] | None:
-    """Read the ordinary mana-and-tap payment in a fixed source return."""
+    """Match the exact tap requirement and any fixed mana before a source return."""
+    mana_prefix = rf"(?P<mana>{ORDINARY_FIXED_MANA_PATTERN}), "
+    prefix = mana_prefix + r"\{T\}, " if tap_source else rf"(?:{mana_prefix})?"
     match = re.fullmatch(
-        rf"(?P<mana>{ORDINARY_FIXED_MANA_PATTERN}), \{{T\}}, return (?:{source_pattern}) to its owner's hand",
+        rf"{prefix}return (?:{source_pattern}) to its owner's hand",
         " ".join(text.replace("’", "'").split()), re.IGNORECASE,
     )
     if match is None:
         return None
-    mana, _ = mana_cost_to_vector(match["mana"])
-    return mana
+    mana, _ = mana_cost_to_vector(match["mana"] or "")
+    return mana if match["mana"] is None or any(mana.values()) else None
 
 
 def decode_source_counter_placement_cost(value: Any) -> CounterPlacementCostSpec:

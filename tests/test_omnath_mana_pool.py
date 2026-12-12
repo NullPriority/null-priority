@@ -44,6 +44,107 @@ class OmnathManaPoolTests(InheritedNativeFixture, unittest.TestCase):
         result = game.act("pilot:" + seat, {"action_id": action, "mana_output": {color: 1}})
         self.assertTrue(result.ok, result.summary)
 
+    def test_loss_conversion_keeps_restrictions_and_snow_but_only_for_the_controller(self):
+        from quorune.mana_provenance import add_mana
+
+        for i, name in enumerate(("Horizon Stone", "Kruphix, God of Horizons")):
+            with self.subTest(name=name):
+                game = self.session(389610620+i)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 1, "W": 2})
+                restriction = "legendary_spell_uncounterable"
+                add_mana(game.state.players["A"], {"U": 1, "R": 2}, snow=True, restriction=restriction)
+                add_mana(game.state.players["A"], {"G": 1}, retention="end_of_turn")
+                add_mana(game.state.players["B"], {"U": 1})
+                self.checkpoint(game)
+                self.until(game, lambda s: s.state.phase == "combat")
+                current = game.state.players["A"]
+                self.assertEqual((6, 1), (current.mana_pool["C"], current.mana_pool["G"]))
+                self.assertFalse(any(game.state.players["B"].mana_pool.values()))
+                self.assertEqual(3, game.engine._spendable_mana_pool("A", None)["C"])
+                lots = mana_provenance_lots(current)
+                self.assertTrue(any(lot.restriction == restriction and lot.snow and lot.bundle == (("C", 3),)
+                                    for lot in lots))
+                game = self.replay(game, load=True)
+                OptionalResultFollowupFixture.finish_turn(self, game)
+                self.assertEqual(7, game.state.players["A"].mana_pool["C"])
+                self.assertEqual(1, len(mana_provenance_lots(game.state.players["A"])))
+                self.replay(game, load=True)
+
+    def test_global_retention_prevents_step_loss_but_not_explicit_loss(self):
+        from quorune.mana_provenance import add_mana
+
+        for converting in (False, True):
+            with self.subTest(converting=converting):
+                game = self.session(389610630+converting)
+                upwelling = self.add(game.engine, "Upwelling", seat="C")
+                self.assert_closed(game, upwelling)
+                if converting:
+                    self.assert_closed(game, self.add(game.engine, "Horizon Stone", seat="B"))
+                short = self.add(game.engine, "Mana Short", zone="hand")
+                self.prepare(game, mana={"U": 1, "C": 2})
+                add_mana(game.state.players["B"], {"R": 2, "U": 1}, snow=True)
+                add_mana(game.state.players["C"], {"G": 1}, retention="end_of_turn")
+                self.checkpoint(game)
+                self.until(game, lambda s: s.state.phase == "combat")
+                self.assertEqual(2, game.state.players["B"].mana_pool["R"])
+                self.cast(game, "A", short, ["B"])
+                self.assertIsNone(self.resolve(game))
+                player = game.state.players["B"]
+                self.assertEqual(3 if converting else 0, player.mana_pool["C"])
+                self.assertEqual(player.mana_pool["C"], sum(player.mana_pool.values()))
+                self.assertEqual(3 if converting else 0, game.engine._snow_mana_pool("B", None)["C"])
+                OptionalResultFollowupFixture.finish_turn(self, game)
+                self.assertEqual(1, game.state.players["C"].mana_pool["G"])
+                self.assertFalse(mana_provenance_lots(game.state.players["C"]))
+                self.replay(game, load=True)
+
+    def test_upkeep_mana_follows_the_trigger_recipient_and_only_lasts_the_turn(self):
+        for index, (name, controller, amount) in enumerate((
+            ("Sakura-Tribe Springcaller", "B", 1), ("Shizuko, Caller of Autumn", "A", 3),
+        )):
+            with self.subTest(name=name):
+                game = self.session(389610640+index)
+                source = self.add(game.engine, name, seat=controller)
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                OptionalResultFollowupFixture.finish_turn(self, game)
+                self.assertEqual("B", game.state.active_player)
+                self.until(game, lambda s: self.trigger_count(s, source) == 1)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual(amount, game.state.players["B"].mana_pool["G"])
+                self.assertEqual(0, game.state.players["A"].mana_pool["G"])
+                self.until(game, lambda s: s.state.phase == "combat")
+                self.assertEqual(amount, game.state.players["B"].mana_pool["G"])
+                OptionalResultFollowupFixture.finish_turn(self, game)
+                self.assertFalse(any(game.state.players["B"].mana_pool.values()))
+                self.assertFalse(mana_provenance_lots(game.state.players["B"]))
+                self.replay(game, load=True)
+
+    def test_retained_death_mana_belongs_to_the_departed_creatures_controller(self):
+        game = self.session(389610650)
+        source = self.add(game.engine, "Su-Chi Cave Guard", seat="B")
+        game.engine.change_control(source.object_id, "A")
+        self.assert_closed(game, source)
+        murder = self.add(game.engine, "Murder", zone="hand")
+        self.prepare(game, mana={"B": 2, "C": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", murder, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(8, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(0, game.state.players["B"].mana_pool["C"])
+        self.until(game, lambda s: s.state.phase == "combat")
+        self.assertEqual(8, game.state.players["A"].mana_pool["C"])
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.replay(game, load=True)
+
     def test_native_green_survives_cleanup_and_other_turn_with_its_snow_and_restriction(self):
         game = self.session(389610601)
         source = self.add(game.engine, "Omnath, Locus of Mana", zone="hand")

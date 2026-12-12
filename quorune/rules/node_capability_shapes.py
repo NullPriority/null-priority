@@ -39,6 +39,7 @@ from ..compiler.fixed_source_effect_sequences import (
 from ..keyword_counters import keyword_counter_mechanic
 from .temporary_declaration_restrictions import (
     TEMPORARY_DECLARATION_RESTRICTION_KINDS,
+    LOCKED_BLOCK_REQUIREMENTS,
     single_target_schema_from_declaration_group,
     temporary_declaration_restriction,
 )
@@ -1105,6 +1106,8 @@ def temporary_declaration_restriction_node_capabilities(
     if effect.get("restriction") in LIVE_OPPONENT_ATTACK_RULES:
         return live_opponent_attack_node_capabilities(effect, target_schema, mechanic_ids)
     if NEXT_TURN_EFFECT_FIELD in effect:
+        if effect.get("restriction") in LOCKED_BLOCK_REQUIREMENTS:
+            return ()
         try:
             original, _ = split_next_turn_effect(effect)
         except ValueError:
@@ -1174,11 +1177,17 @@ def temporary_declaration_restriction_node_capabilities(
         or effect.get("op")
         != "grant_declaration_restriction_until_end_of_turn"
         or effect.get("card") not in {"$source", SOURCE_ZONE_OBJECT, "$target.0"}
-        or kind not in TEMPORARY_DECLARATION_RESTRICTION_KINDS
+        or kind not in TEMPORARY_DECLARATION_RESTRICTION_KINDS and kind not in LOCKED_BLOCK_REQUIREMENTS
     ):
         return ()
     schema = dict(target_schema or {})
     target_subject = effect.get("card") == "$target.0"
+    if kind in LOCKED_BLOCK_REQUIREMENTS:
+        if target_subject and schema != {"zones": ["battlefield"], "categories": ["permanent"],
+                                         "types_any": ["creature"], "count": 1}:
+            return ()
+        if not target_subject and (kind != "be_blocked_this_turn" or effect.get("card") != SOURCE_ZONE_OBJECT):
+            return ()
     if (target_subject and not direct_permanent_target_schema_is_closed(target_schema)) or (not target_subject and schema):
         return ()
     required_mechanics = {

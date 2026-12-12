@@ -305,12 +305,35 @@ def damage_player_discard_result(binding, body: str):
             ({**effect, EQUIPPED_DAMAGE_DISCARD_PLAYER_FIELD: 1}, *untap.effects), None,
             (*mechanics, *untap.mechanics, EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC),
         ), False
-    match = re.fullmatch(r"(?:that player|they) discards? (?P<body>.+)", body, re.I)
+    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_damage_opponent"
+            and binding.active_zone == "battlefield" and body == binding.body
+            and body.casefold() == "you draw a card and that opponent discards a card."):
+        from .draw_templates import fixed_draw_effect_template
+
+        recipient = damage_player_discard_result(binding, "That opponent discards a card.")
+        draw = fixed_draw_effect_template("Draw a card.")
+        if recipient is None or draw is None:
+            return None
+        _, discard, _, mechanics = recipient[0]
+        _, draws, _, draw_mechanics = draw
+        return ("draw-then-damaged-opponent-discard-v1", (*draws, *discard), None,
+                (*draw_mechanics, *mechanics)), False
+    match = re.fullmatch(r"(?P<subject>that player|that opponent|they) discards? (?P<body>.+)", body, re.I)
     if match is None:
+        return None
+    if match["subject"].casefold() == "that opponent" and binding.variant != "source_damage_opponent":
         return None
     player = native.DamageEventBindings.player_recipient(binding.event.value, binding.event_condition)
     if player is None:
         return None
+    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_damage_opponent"
+            and binding.active_zone == "battlefield" and body == binding.body
+            and match["body"].casefold() == "their hand."):
+        from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION, WHOLE_HAND_DISCARD_MECHANIC
+
+        discard = {"op": WHOLE_HAND_DISCARD_OPERATION, "actor": "$controller", "players": [player]}
+        return ("damaged-opponent-whole-hand-discard-v1", (discard,), None,
+                (WHOLE_HAND_DISCARD_MECHANIC, "cr-402-hand")), False
     instruction = "Discard " + match["body"]
     template = fixed_controller_discard_effect_template(instruction)
     if template is not None and template.count <= 3:

@@ -87,15 +87,16 @@ def pay_counted_zone_change_activation_cost(
         raise GameRuleError("Sacrifice two distinct controlled lands that cover both required land subtypes")
     return pay_fixed_zone_change_cost(host, actor=actor, cost=cost, refs=raw,
         response=response, reason='activated ability cost',
+        activation_source_ref=source.ref,
         exclude_object_id=source.object_id if choice.another else None,
         expected_count=announced_x if choice.count_parameter is not None else None)
 
 
 def pay_fixed_zone_change_cost(host, *, actor, cost, refs, response, reason,
-        exclude_object_id=None, expected_count=None):
+        exclude_object_id=None, expected_count=None, activation_source_ref=None):
     """Revalidate and pay a typed object cost through one canonical zone batch."""
     cards = prepare_selected_zone_change_cost(host, actor=actor, cost=cost, refs=refs,
-        exclude_object_id=exclude_object_id, required_count=expected_count)
+        exclude_object_id=exclude_object_id, required_count=expected_count, activation_source_ref=activation_source_ref)
     from .activation_zone_change_costs import counted_activation_replacement_selections
     selections = counted_activation_replacement_selections(response, tuple(card.ref for card in cards))
     host._move_cards_simultaneously(
@@ -106,7 +107,8 @@ def pay_fixed_zone_change_cost(host, *, actor, cost, refs, response, reason,
     return [card.object_id for card in cards]
 
 
-def prepare_selected_zone_change_cost(host, *, actor, cost, refs, exclude_object_id=None, required_count=None):
+def prepare_selected_zone_change_cost(host, *, actor, cost, refs, exclude_object_id=None, required_count=None,
+                                      activation_source_ref=None):
     """Resolve the exact fixed or already announced count using the shared cost query."""
     raw = refs
     count = cost.count if cost is not None and required_count is None else required_count
@@ -117,7 +119,7 @@ def prepare_selected_zone_change_cost(host, *, actor, cost, refs, exclude_object
     ):
         raise GameRuleError('Activation requires its complete distinct selected cost')
     legal = fixed_zone_change_cost_candidates(host, actor=actor, cost=cost,
-        exclude_object_id=exclude_object_id)
+        exclude_object_id=exclude_object_id, activation_source_ref=activation_source_ref)
     if any(ref not in legal for ref in raw):
         raise GameRuleError('Activation cost object is stale or ineligible')
     return tuple(host._resolve_object(
@@ -544,6 +546,7 @@ def activation_choice_candidates(
             host,
             actor=actor,
             cost=typed_cost,
+            activation_source_ref=source.ref,
             exclude_object_id=(source.object_id if choice.another else None),
         )
     tap_cost = choice.fixed_tap_cost()

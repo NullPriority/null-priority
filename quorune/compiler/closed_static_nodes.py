@@ -172,7 +172,11 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
 
 
 def _static_mana_retention_node(material_line, node_id, line, span, capability_registry, capability_profile, residuals):
+    from ..rules.step_mana_retention import ALL_PLAYERS, COLORLESS_REPLACEMENT
+
     retention = {
+        "players don't lose unspent mana as steps and phases end.": ("all-players", ALL_PLAYERS),
+        "if you would lose unspent mana, that mana becomes colorless instead.": ("colorless-replacement", COLORLESS_REPLACEMENT),
         "you don't lose unspent red mana as steps and phases end.": ("red", "R"),
         "you don't lose unspent green mana as steps and phases end.": ("green", "G"),
     }.get(material_line.casefold().replace("’", "'"))
