@@ -336,6 +336,25 @@ impl EventPlayerChoiceCompiler {
     }
 
     #[staticmethod]
+    fn fixed_creature_sacrifice_limit(text: &str) -> Option<u8> {
+        let amount = text
+            .strip_prefix("creature of their choice with mana value ")?
+            .strip_suffix(" or less")?;
+        match amount.as_bytes() {
+            [digit @ b'0'..=b'9'] => {
+                let value = *digit - b'0';
+                Self::valid_sacrifice_limit(value).then_some(value)
+            }
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
+    fn valid_sacrifice_limit(value: u8) -> bool {
+        (1..=5).contains(&value)
+    }
+
+    #[staticmethod]
     fn fixed_artifact_creature_land_sacrifice_qualifier(text: &str) -> bool {
         matches!(
             text,

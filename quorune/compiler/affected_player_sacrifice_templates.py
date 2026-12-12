@@ -162,6 +162,10 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
         )
     from _quorune_rules_native import EventPlayerChoiceCompiler
 
+    if count == 1 and "mana value" in normalized:
+        limit = EventPlayerChoiceCompiler.fixed_creature_sacrifice_limit(normalized)
+        if limit is not None:
+            return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), permanent_mana_value_max=limit)
     if EventPlayerChoiceCompiler.fixed_artifact_creature_land_sacrifice_qualifier(normalized):
         return ObjectQuerySpec(zones=("battlefield",), types_any=("artifact", "creature", "land"))
     if normalized == "creature token":
@@ -240,6 +244,13 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
         return False
     if predicate == _FOOD_TOKEN_PREDICATE or stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
         return True
+    if predicate.permanent_mana_value_max is not None:
+        from _quorune_rules_native import EventPlayerChoiceCompiler
+
+        limit = predicate.permanent_mana_value_max
+        return EventPlayerChoiceCompiler.valid_sacrifice_limit(limit) and predicate == ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), permanent_mana_value_max=limit,
+        )
     if len(predicate.excluded_subtypes) == 1:
         subtype = canonical_creature_subtype_surface(predicate.excluded_subtypes[0])
         return subtype is not None and predicate == ObjectQuerySpec(
@@ -700,6 +711,8 @@ def fixed_affected_player_sacrifice_effect_template(
         phrase = other['objects']
     predicate = _predicate(phrase, count=count)
     if predicate is None:
+        return None
+    if predicate.permanent_mana_value_max is not None and (subject != "target player" or exclude_source):
         return None
     try:
         return FixedAffectedPlayerSacrificeTemplate(

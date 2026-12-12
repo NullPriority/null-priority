@@ -19,7 +19,7 @@ from ..compiler.affected_player_sacrifice_templates import (
 )
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..object_predicate import ObjectQueryError, ObjectQuerySpec
+from ..object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
 from ..power_sacrifice_model import (
     ATTACK_SACRIFICE_STAT_FIELD, ATTACK_SACRIFICE_STAT_TEMPLATE, validate_attack_sacrifice_stat_effect,
     CONTROLLER_SACRIFICE_LIFE_FIELD, CONTROLLER_SACRIFICE_LIFE_TEMPLATE,
@@ -453,6 +453,12 @@ def _ordinary_sacrifice_node_capabilities(effect, target_schema, mechanics):
         *payment_dependencies,
         *((SOURCE_EXCLUDED_SACRIFICE_CAPABILITY,) if excluded else ()),
     }
+    if "permanent_mana_value_max" in effect["predicate"]:
+        if (not targeted or excluded or payment_dependencies or effect["count"] != 1
+                or not isinstance(target_schema, Mapping) or target_schema.get("player_relation") != "any"
+                or type(target_schema.get("count")) is not int):
+            return ()
+        dependencies.update(object_query_capabilities(effect["predicate"]))
     if targeted:
         if (
             effect.get("target") != "$target.0"
