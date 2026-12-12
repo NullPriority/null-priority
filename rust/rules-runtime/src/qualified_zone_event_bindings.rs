@@ -765,7 +765,10 @@ fn native_grouped_arrival_subtypes(
     canonical: &Bound<'_, PyAny>,
 ) -> PyResult<Option<String>> {
     let lower = subject.to_ascii_lowercase();
-    let Some(list) = lower.strip_prefix("other ").and_then(|s| s.strip_suffix(" you control")) else {
+    let Some(list) = lower
+        .strip_prefix("other ")
+        .and_then(|s| s.strip_suffix(" you control"))
+    else {
         return Ok(None);
     };
     let Some((first, last)) = list.split_once(", and/or ") else {
@@ -785,7 +788,10 @@ fn native_grouped_arrival_subtypes(
         return Ok(None);
     }
     let last = types.pop().unwrap();
-    Ok(Some(format!("another {}, or {last} you control", types.join(", "))))
+    Ok(Some(format!(
+        "another {}, or {last} you control",
+        types.join(", ")
+    )))
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
