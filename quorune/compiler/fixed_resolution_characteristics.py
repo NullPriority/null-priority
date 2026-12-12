@@ -417,6 +417,18 @@ def fixed_resolution_characteristics_effect_template(
     from ..native_rules import native
     from ..rules.attacking_target_ability_loss import MECHANICS, TEMPLATE, instruction, target_schema
 
+    if form := native.retaining_colored_land_form(text):
+        from ..resolution_characteristic_model import (
+            ColoredLandAnimationSpec, INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
+        )
+
+        spec = ColoredLandAnimationSpec(form)
+        effect = {"op": CHARACTERISTIC_OPERATION, "schema_version": INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
+                  "card": "$target.0", "characteristics": spec.to_dict()}
+        return ("fixed-retaining-colored-land-v1", (effect,), spec.target_schema(), (
+            "cr-611-continuous-effects", INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC, "cr-115-targets",
+            *(keyword.casefold() for keyword in spec.settings.keywords),
+        ))
     if native.EntryCharacteristicPlans.attack_suppression_text(text):
         return TEMPLATE, (instruction(),), target_schema(), MECHANICS
 

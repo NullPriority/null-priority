@@ -193,7 +193,32 @@ fn source_excluded_base_subject(subject: &str) -> bool {
     subject.eq_ignore_ascii_case("target creature other than this creature")
 }
 
+/// Non-expiring, retaining forms. Reject appended abilities and temporary riders.
+#[pyfunction]
+fn retaining_colored_land_form(text: &str) -> Option<&'static str> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .replace('’', "'");
+    match normalized.as_str() {
+        "target land becomes a 2/2 green creature that's still a land."
+        | "target land becomes a 2/2 green creature that's still a land. (this effect lasts indefinitely.)" => {
+            Some("green_land")
+        }
+        "target snow land becomes a 2/2 blue elemental creature with flying. it's still a land." => {
+            Some("blue_snow_land")
+        }
+        "target forest becomes a 4/4 black and green elemental horror creature. it's still a land." => {
+            Some("black_green_forest")
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(retaining_colored_land_form, module)?)?;
     module.add_function(wrap_pyfunction!(single_base_power_subject, module)?)?;
     module.add_function(wrap_pyfunction!(source_excluded_base_subject, module)?)?;
     module.add_function(wrap_pyfunction!(activation_graveyard_subtype, module)?)?;

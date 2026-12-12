@@ -336,6 +336,64 @@ class IndefiniteTargetLandAnimationSpec:
     def layer_operations(self):return self.settings.layer_operations()
 
 
+@dataclass(frozen=True, slots=True)
+class ColoredLandAnimationSpec:
+    """One exact targeting domain and retaining form, independent of controller."""
+
+    form: str
+    duration = ContinuousEffectDuration.ZONE_OBJECT
+
+    def __post_init__(self):
+        if type(self.form) is not str or self.form not in {"green_land", "blue_snow_land", "black_green_forest"}:
+            raise ValueError("Unsupported colored land animation")
+
+    @property
+    def settings(self):
+        colors, subtypes, keywords, size = {
+            "green_land": (("G",), None, (), 2),
+            "blue_snow_land": (("U",), ("Elemental",), ("Flying",), 2),
+            "black_green_forest": (("B", "G"), ("Elemental", "Horror"), (), 4),
+        }[self.form]
+        return FixedResolutionCharacteristicsSpec(
+            card_types=("Creature",), creature_subtypes=subtypes, retain_types=True,
+            retain_creature_subtypes=True, colors=colors, keywords=keywords,
+            base_power=size, base_toughness=size,
+        )
+
+    def target_schema(self):
+        base = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
+        if self.form == "black_green_forest":
+            return {**base, "subtypes_any": ["forest"]}
+        if self.form == "blue_snow_land":
+            return {**base, "types_any": ["land"], "supertypes_any": ["snow"]}
+        return {**base, "types_any": ["land"]}
+
+    def to_dict(self):
+        return {"land_form": self.form, "settings": self.settings.to_dict()}
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, Mapping) or set(value) != {"land_form", "settings"}:
+            raise ValueError("Colored land animation fields are closed")
+        spec = cls(value["land_form"])
+        if FixedResolutionCharacteristicsSpec.from_dict(value["settings"]) != spec.settings:
+            raise ValueError("Land animation does not match its exact printed characteristics")
+        return spec
+
+    @property
+    def capability_dependencies(self):
+        from .rules.permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+        return tuple(sorted({
+            INDEFINITE_TARGET_LAND_ANIMATION_CAPABILITY, "target.revalidate_resolution",
+            *direct_target_predicate_capabilities(self.target_schema()),
+            *(cap for keyword in self.settings.keywords for cap in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword]),
+        }))
+
+    def layer_operations(self):
+        return self.settings.layer_operations()
+
+
 def loyalty_target_land_animation_spec():
     return IndefiniteTargetLandAnimationSpec(FixedResolutionCharacteristicsSpec(
         card_types=("Creature",), creature_subtypes=("Elemental",), retain_types=True,
@@ -959,7 +1017,7 @@ def _decode_loyalty_land_animation_instruction(value, *, resolved):
 
 def fixed_resolution_characteristic_instruction(
     value: Mapping[str, Any], *, resolved: bool = False,
-) -> tuple[FixedResolutionCharacteristicsSpec | ZeroBasePowerSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetArtifactAnimationSpec | IndefiniteTargetLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
+) -> tuple[FixedResolutionCharacteristicsSpec | ZeroBasePowerSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetArtifactAnimationSpec | IndefiniteTargetLandAnimationSpec | ColoredLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
     expected = {"op","schema_version","characteristics"}
     if not isinstance(value, Mapping):
         raise ValueError("Fixed characteristic instruction fields are malformed")
@@ -1053,6 +1111,10 @@ def fixed_resolution_characteristic_instruction(
         if (type(card)is not str or not card or (card.startswith('$') if resolved else
                 re.fullmatch(r'\$target(?:\.[0-9]+|_group\.[A-Za-z0-9_:-]+\.[0-9]+)',card) is None)):
             raise ValueError('Indefinite target land animation requires its bound target')
+        if isinstance(value["characteristics"], Mapping) and "land_form" in value["characteristics"]:
+            if not resolved and card != "$target.0":
+                raise ValueError("Colored land animation requires its single target")
+            return ColoredLandAnimationSpec.from_dict(value["characteristics"]), card
         return IndefiniteTargetLandAnimationSpec.from_dict(value['characteristics']),card
     if type(version) is int and version in TARGET_CARD_TYPE_ADDITION_VERSIONS:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:

@@ -354,6 +354,13 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
         return ()
     try:spec,selection=fixed_resolution_characteristic_instruction(effects[0])
     except (TypeError,ValueError,KeyError):return ()
+    from ..resolution_characteristic_model import ColoredLandAnimationSpec
+    if isinstance(spec, ColoredLandAnimationSpec):
+        if (selection != "$target.0" or not isinstance(target_schema, Mapping)
+                or type(target_schema.get("count")) is not int or target_schema != spec.target_schema()
+                or not {INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC, "cr-115-targets"} <= mechanics):
+            return ()
+        return spec.capability_dependencies
     if isinstance(spec,IndefiniteTargetLandAnimationSpec):
         expected={'zones':['battlefield'],'categories':['permanent'],'count':1,
                   'types_any':['land'],'controller_relation':'you'}

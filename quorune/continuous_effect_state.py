@@ -408,7 +408,7 @@ def apply_fixed_resolution_characteristics(
     from .resolution_characteristic_model import (
         DerivedResolutionCharacteristicsSpec, RECIPIENT_MANA_VALUE, fixed_resolution_characteristic_instruction,
         FixedResolutionCardTypeAdditionSpec,
-        IndefiniteTargetArtifactAnimationSpec, IndefiniteTargetLandAnimationSpec,
+        ColoredLandAnimationSpec, IndefiniteTargetArtifactAnimationSpec, IndefiniteTargetLandAnimationSpec,
         NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
         CountedTargetLandAnimationSpec, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
         INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION,
@@ -452,6 +452,13 @@ def apply_fixed_resolution_characteristics(
                 return []
         if version == LOYALTY_TARGET_LAND_ANIMATION_VERSION and affected[0].phased_out:
             return []
+        if isinstance(spec, ColoredLandAnimationSpec):
+            land, = affected
+            types, subtypes, supertypes = host._effective_type_parts(land)
+            if (land.phased_out or "land" not in types
+                    or (spec.form == "blue_snow_land" and "snow" not in supertypes)
+                    or (spec.form == "black_green_forest" and "forest" not in subtypes)):
+                return []
         if (isinstance(spec, (IndefiniteTargetLandAnimationSpec, CountedTargetLandAnimationSpec, GrantedLandAnimation))
                 and version != LOYALTY_TARGET_LAND_ANIMATION_VERSION):
             land=affected[0]
@@ -465,7 +472,7 @@ def apply_fixed_resolution_characteristics(
         source = resolution_effect_source(host, effect, fallback_card=affected[0] if affected else None)
         timing = ((spec.duration, None, None) if isinstance(
             spec, (FixedResolutionCardTypeAdditionSpec, IndefiniteTargetArtifactAnimationSpec,
-                   IndefiniteTargetLandAnimationSpec, GrantedLandAnimation, GrantedMatchProtection),
+                   ColoredLandAnimationSpec, IndefiniteTargetLandAnimationSpec, GrantedLandAnimation, GrantedMatchProtection),
         ) else _characteristic_effect_timing(host, effect, actor=actor, source=source))
         if isinstance(spec, GrantedLandAnimation):
             validate_animation_grant(host, spec)
