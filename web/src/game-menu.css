@@ -46,6 +46,13 @@
 .game-menu-quick { padding-block-end: .6rem; border-bottom: 1px solid var(--line); }
 .match-menu-actions { align-items: start; }
 .game-menu-panel .match-menu-actions > button, .game-menu-danger > button { justify-self: start; }
+.game-menu-panel .board-detach-options {
+  position: static;
+  width: auto;
+  max-width: 100%;
+  margin-top: .25rem;
+  box-shadow: none;
+}
 @media (max-width: 620px) {
   .game-menu-panel { position: fixed; inset-inline-end: .6rem; inset-block-start: 3.6rem; }
 }

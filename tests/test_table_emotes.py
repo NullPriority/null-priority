@@ -177,6 +177,50 @@ class TableEmoteTests(unittest.TestCase):
             self.now += 601
             self.assertEqual([], notes.visible(game_id, target="C"))
 
+    def test_chat_delivers_public_messages_and_only_notifies_explicit_codex_mentions(self):
+        host, player, codex, fourth, spectator = (self.guest() for _ in range(5))
+        game_id = "8" * 32
+        room = self.game(game_id, host, other_seats=(player, codex, fourth), observers=(spectator,))
+        self.game("9" * 32, host, other_seats=(player,))
+        with self.store._connection(write=True) as connection:
+            connection.execute(
+                """INSERT INTO room_codex_seats(room_id, seat, model, reasoning_effort, ultrafast, call_limit, instructions)
+                   VALUES (?, 'C', 'fixture', 'medium', 0, 10, '')""",
+                (room,),
+            )
+        app = self.app()
+        notes = CodexTableTalk(clock=lambda: self.now)
+        app.state.runtime.codex_lobby = SimpleNamespace(provider=object(), table_talk=notes)
+
+        async def actor(_game_id):
+            return self.probe
+
+        app.state.runtime.actor = actor
+        url = f"/api/v1/games/{game_id}/chat"
+        with TestClient(app, cookies={COOKIE_NAME: host[1], CSRF_COOKIE_NAME: "emote-csrf"}) as client:
+            self.assertEqual(403, client.post(url, json={"message": "hello"}).status_code)
+            self.assertEqual(403, client.get(url, headers=self.auth(spectator)).status_code)
+            self.assertEqual(403, client.post(url, headers=self.auth(codex), json={"message": "hi"}).status_code)
+            sent = []
+            for text in ("hello, look at @c later", "@B ready?", "@c test message"):
+                response = client.post(url, headers=CSRF, json={"message": text})
+                self.assertEqual(201, response.status_code, response.text)
+                self.assertEqual("private, no-store", response.headers["cache-control"])
+                sent.append(response.json()["message"])
+                self.now += 1
+            feed = client.get(url, headers=self.auth(player)).json()
+            self.assertEqual({"codex_seats": ["C"], "messages": sent}, feed)
+            self.assertEqual(["", "B", "C"], [note["to_seat"] for note in sent])
+            self.assertEqual([{
+                **sent[-1], "message": "Seat A pinged you in the chat and said: test message",
+            }], notes.visible(game_id, target="C"))
+            self.assertEqual([], notes.visible(game_id, target="B"))
+            self.assertEqual([], notes.visible(game_id, target="D"))
+            self.assertEqual([], notes.visible(game_id))
+            self.assertEqual([], client.get(f"/api/v1/games/{'9' * 32}/chat").json()["messages"])
+            self.assertEqual(422, client.post(url, headers=CSRF, json={"message": "@c"}).status_code)
+        self.assertEqual([cursor for _, cursor, _ in self.probe.observations], self.probe.dropped)
+
     def test_live_observer_cannot_send_and_delayed_observer_never_reads_the_sidecar(self):
         host, pilot, live, delayed = (self.guest() for _ in range(4))
         game = "b" * 32

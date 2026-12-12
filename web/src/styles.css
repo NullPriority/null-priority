@@ -609,6 +609,7 @@ p { line-height: 1.65; }
 .mana-help button { flex: 0 0 auto; padding: .4rem .55rem; border-color: #d4ad4f; color: #241b07; background: #edc45e; font-size: .55rem; }
 .manual-cast-draft { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; border: 1px solid var(--line-strong); border-radius: 6px; padding: .35rem .55rem; background: var(--surface); }
 .manual-cast-draft > strong { margin-inline-end: auto; font-size: .78rem; }
+.manual-cast-draft > [role="status"] { flex-basis: 100%; color: var(--muted); }
 .mobile-inspector-trigger { display: none; }
 
 .game-status-line { display: flex; align-items: center; gap: .6rem; }

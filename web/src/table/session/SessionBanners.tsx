@@ -1,0 +1,151 @@
+import type { GameLifecycle } from "../../api";
+import { ManaText } from "../../ManaText";
+import { TurnClockReadout } from "../../TurnClock";
+import type { useLoopPlayback } from "../../useLoopPlayback";
+
+export function SessionBanners({
+  connection, notice, reconnectAttempts, lifecycle, showInspection, statusLabel, codexPause,
+  rewindPaused, rewindSeat, onReviewRewind, loopPlayback, returnToPractice, preparingRematch,
+  leavingRoom, playAgain, leaveGameRoom,
+}: {
+  connection: string;
+  notice: string;
+  reconnectAttempts: number;
+  lifecycle: GameLifecycle | null;
+  showInspection: boolean;
+  statusLabel: string;
+  codexPause: boolean;
+  rewindPaused: boolean;
+  rewindSeat: string | null | undefined;
+  onReviewRewind: () => void;
+  loopPlayback: ReturnType<typeof useLoopPlayback>;
+  returnToPractice: () => void;
+  preparingRematch: boolean;
+  leavingRoom: boolean;
+  playAgain: () => Promise<void>;
+  leaveGameRoom: () => Promise<void>;
+}) {
+  return <>
+  {connection !== "LIVE" && (
+    <div className="connection-banner" role="status">
+      <div><strong>{connection === "STOPPED" ? "Connection closed" : "Restoring your table"}</strong><span>{connection === "STOPPED" ? "Open the game again from Home." : "Wait for the table to sync before sending a move."}</span></div>
+      <span>Attempt {Math.max(1, reconnectAttempts)}</span>
+    </div>
+  )}
+
+  {showInspection && lifecycle && (
+    <section className="inspection-panel" data-testid="game-inspection">
+      <h2>Match record</h2>
+      <dl>
+        <div><dt>Status</dt><dd>{statusLabel}</dd></div>
+        <div><dt>Revision</dt><dd>{lifecycle.state_revision}</dd></div>
+        <div><dt>Commands</dt><dd>{lifecycle.commands}</dd></div>
+        <div><dt>Decisions</dt><dd>{lifecycle.decisions}</dd></div>
+        <div><dt>Events</dt><dd>{lifecycle.events}</dd></div>
+        <div><dt>Pending seats</dt><dd>{lifecycle.pending_principals.map((value) => value.split(":").at(-1)).join(", ") || "None"}</dd></div>
+      </dl>
+    </section>
+  )}
+  {lifecycle?.status === "paused" && (
+    <div className="paused-banner" role="status" data-testid="paused-banner">
+      <strong>{codexPause ? "Codex seat paused"
+        : lifecycle.pause_reason?.kind === "administrative_stop" ? "Match stopped" : "Rules boundary reached"}</strong>
+      <span>{lifecycle.pause_reason?.label ?? "Waiting for the room owner to resume."}</span>
+      {rewindPaused && rewindSeat && <button type="button" className="secondary-button"
+        onClick={onReviewRewind}>Review rewind vote</button>}
+    </div>
+  )}
+  {lifecycle?.status === "active" && lifecycle.practice?.blocked && (
+    <div className="paused-banner" role="status" data-testid="practice-hold">
+      <strong>The passing opponent needs a choice</strong>
+      <span>Return to Practice to start the saved setup again.</span>
+    </div>
+  )}
+  {loopPlayback && (
+    <div className="game-over-banner" data-testid="loop-playback">
+      <strong>Loop playback</strong>
+      <progress aria-label="Loop repeats shown" value={loopPlayback.played} max={loopPlayback.total} />
+      <span>{loopPlayback.played} / {loopPlayback.total} repeats</span>
+      {loopPlayback.manaGain && (
+        <span>Seat {loopPlayback.manaGain.seat} gained <ManaText text={loopPlayback.manaGain.text} /></span>
+      )}
+      {loopPlayback.counterGain && loopPlayback.played > 0 && (
+        <span>{loopPlayback.counterGain.target} gained {loopPlayback.played} {loopPlayback.counterGain.counter} {loopPlayback.played === 1 ? "counter" : "counters"}</span>
+      )}
+      {loopPlayback.turnGain && <span>
+        Seat {loopPlayback.turnGain.seat} {loopPlayback.turnGain.advances ? "completed" : "queued"} {loopPlayback.turnGain.count} extra {loopPlayback.turnGain.count === 1 ? "turn" : "turns"}
+      </span>}
+      {loopPlayback.millProgress && <span data-testid="loop-mill-counts">
+        Seat {loopPlayback.millProgress.seat} · Library {loopPlayback.millProgress.library} · Graveyard {loopPlayback.millProgress.graveyard}
+      </span>}
+      <button type="button" className="secondary-button" onClick={loopPlayback.skip}>Skip to result</button>
+    </div>
+  )}
+  {!loopPlayback && lifecycle?.status === "aborted" && (
+    <div className="game-over-banner" role="status" data-testid="game-over-banner">
+      <strong>Match abandoned</strong>
+      <span>Match history is available.</span>
+    </div>
+  )}
+  {!loopPlayback && lifecycle?.status === "complete" && (
+    <div className="game-over-banner" role="status" data-testid="game-over-banner">
+      <strong>Game complete</strong>
+      <span>
+        {lifecycle.draw
+          ? "The game ended in a draw."
+          : lifecycle.winner
+            ? `Seat ${lifecycle.winner} wins.`
+            : "This match has ended."}
+      </span>
+      <div className="game-over-actions">
+        {lifecycle.practice
+          ? <button type="button" onClick={returnToPractice}>Return to practice</button>
+          : <>
+            {lifecycle.seat !== null && <button type="button" disabled={preparingRematch || leavingRoom} onClick={() => void playAgain()}>
+              {preparingRematch ? "Opening the next room…" : "Start a new game"}
+            </button>}
+            <button type="button" className="secondary-button" disabled={leavingRoom || preparingRematch}
+              onClick={() => void leaveGameRoom()}>{leavingRoom ? "Leaving room…" : "Leave room"}</button>
+          </>}
+      </div>
+    </div>
+  )}
+  </>;
+}
+
+
+export function SessionConnection({ connection, onRetry, onExit }: {
+  connection: string;
+  onRetry: () => void;
+  onExit: () => void;
+}) {
+  return <div className="connection-group">
+    <span className={`connection ${connection.toLowerCase()}`} />
+    <span className="connection-label" data-testid="connection-label">{connection === "LIVE" ? "Connected"
+      : connection === "SYNCING" ? "Syncing table" : connection === "RECONNECTING" ? "Reconnecting"
+        : connection === "STOPPED" ? "Connection ended" : "Connecting"}</span>
+    {connection !== "LIVE" && connection !== "STOPPED" && <button type="button" className="link-button" onClick={onRetry}>Retry now</button>}
+    {connection === "STOPPED" && <button type="button" className="link-button" onClick={onExit}>Return to lobby</button>}
+  </div>;
+}
+
+export function SessionStatus({ lifecycle, statusLabel, isSpectator, connection, waitingCodexSeats, meridian }: {
+  lifecycle: GameLifecycle | null;
+  statusLabel: string;
+  isSpectator: boolean;
+  connection: string;
+  waitingCodexSeats: ReadonlyArray<{ seat: string }>;
+  meridian?: boolean;
+}) {
+  return <>
+    {!(meridian && lifecycle?.status === "active") && <span data-testid="game-status" className={`game-status ${lifecycle?.status ?? "loading"}`}>
+      {statusLabel}
+    </span>}
+    {lifecycle?.turn_clock && <TurnClockReadout clock={lifecycle.turn_clock} />}
+    {isSpectator && lifecycle?.spectator_delay_seconds &&
+      <span className="game-status" data-testid="spectator-delay-indicator">Delayed view · {lifecycle.spectator_delay_seconds}s</span>}
+    {connection === "LIVE" && waitingCodexSeats.length > 0 && <span className="codex-seat-wait" role="status">
+      Waiting for Codex {waitingCodexSeats.length === 1 ? "seat" : "seats"} {waitingCodexSeats.map(({ seat }) => seat).join(", ")}
+    </span>}
+  </>;
+}

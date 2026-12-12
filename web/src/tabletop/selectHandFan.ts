@@ -1,0 +1,71 @@
+import { record } from "../choices.ts";
+import type { JsonValue, LegalAction } from "../generated/protocol";
+import type { HandZoneOffer } from "../handZoneOffers";
+import { cardActionCost } from "../tablePresentation.ts";
+import type { FanEntry } from "./Fan";
+import type { ProjectedView } from "../protocol";
+
+export type HandFanEntry = FanEntry & Readonly<{
+  card: JsonValue;
+  costs: readonly string[];
+  seat: string;
+  zone?: HandZoneOffer["zone"];
+  area?: string;
+}>;
+
+function offerArea(offer: HandZoneOffer): string {
+  if (offer.zone === "cmd") return "Command";
+  if (offer.zone === "gy") return "Graveyard";
+  if (offer.zone === "known_top") return "Library";
+  if (record(offer.card).foretold === true) return "Foretell";
+  const proven = offer.actions.find(action => action.offer_area === "adventure" || action.offer_area === "plot");
+  return proven?.offer_area === "adventure" ? "Adventure" : proven?.offer_area === "plot" ? "Plot" : "Exile";
+}
+
+function offerOrder(offers: ReadonlyMap<string, HandZoneOffer>, previous: readonly string[]) {
+  const refs = new Set(offers.keys());
+  const retained = previous.filter(ref => refs.delete(ref));
+  return [...retained, ...refs];
+}
+
+export function selectHandFan(
+  hand: readonly JsonValue[],
+  offers: ReadonlyMap<string, HandZoneOffer>,
+  previousOffers: readonly string[],
+  seat: string,
+  actionsForCard: (ref: string) => readonly LegalAction[],
+  definitions: ProjectedView["definitions"] = {},
+) {
+  const cards: HandFanEntry[] = [];
+  const used = new Set<string>();
+  function add(card: JsonValue, owner: string, origin: string, actions: readonly LegalAction[], offer?: HandZoneOffer) {
+    const row = record(card);
+    if (typeof row.id !== "string" || used.has(row.id)) return;
+    used.add(row.id);
+    const costs = [...new Set(actions.map(action => cardActionCost([action])).filter(Boolean))];
+    const offeredCost = offer ? cardActionCost(actions) : "";
+    const availability = offeredCost ? undefined : actions.length === 0 ? "No action available"
+      : actions.length > 1 ? "Choose an action" : costs[0] ?? "Action available";
+    const definition = typeof row.cid === "string" ? definitions[row.cid] : undefined;
+    const face = Array.isArray(definition?.faces) ? record(definition.faces[Number(row.face ?? 0)]) : {};
+    const cost = face.m ?? definition?.m ?? row.m;
+    cards.push({
+      id: row.id,
+      name: typeof row.n === "string" && row.n !== "?" ? row.n : "Card",
+      origin, availability, card, offered: Boolean(offer), offeredCost: offeredCost || undefined, playable: actions.length > 0,
+      castable: actions.some(action => action.action === "cast"), zone: offer?.zone, area: offer && offerArea(offer), seat: owner, costs,
+      manaCost: !offer && !row.fd && row.n !== "?" && typeof cost === "string" ? cost : undefined,
+    });
+  }
+  for (const card of hand) {
+    const ref = record(card).id;
+    if (typeof ref === "string") add(card, seat, `${seat} · Hand`, actionsForCard(ref));
+  }
+  const extras = offerOrder(offers, previousOffers);
+  for (const ref of extras) {
+    const offer = offers.get(ref);
+    if (!offer) continue;
+    add(offer.card, offer.seat, `${offer.seat} · ${offerArea(offer)}`, offer.actions, offer);
+  }
+  return { cards, extras };
+}

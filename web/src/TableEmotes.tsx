@@ -3,6 +3,8 @@ import { ApiError, request } from "./api";
 import { useVisibleRoomPoll } from "./RoomSocial";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./table-emotes.css";
+import { MeridianChat } from "./tabletop/MeridianChat";
+import type { SeatEmote } from "./tabletop/motion/seatAvatarMotion";
 
 const presets = {
   hello: "Hello",
@@ -25,6 +27,8 @@ type TableEmoteProps = {
   active: boolean;
   seat?: string;
   seats: readonly string[];
+  meridian?: boolean;
+  onSeatEmotes?: (cues: readonly SeatEmote[]) => void;
 };
 
 function storedMutes(key: string): Set<string> {
@@ -45,9 +49,12 @@ function retryAfter(error: ApiError): number {
 
 export function TableEmotes(props: TableEmoteProps) {
   if (!props.active || !props.gameId || !props.viewerId) return null;
+  const key = props.gameId + ":" + props.viewerId;
+  const emotes = <ActiveTableEmotes key={key + ":emotes"} {...props} />;
+  if (props.meridian) return <MeridianChat key={key} gameId={props.gameId} canChat={Boolean(props.seat)} emotes={emotes} />;
   return <>
-    <ActiveTableEmotes key={props.gameId + ":" + props.viewerId + ":emotes"} {...props} />
-    {props.seat && <TableTalk key={props.gameId + ":" + props.viewerId + ":talk"} gameId={props.gameId} />}
+    {emotes}
+    {props.seat && <TableTalk key={key + ":talk"} gameId={props.gameId} />}
   </>;
 }
 
@@ -120,7 +127,7 @@ function TableTalk({ gameId }: { gameId: string }) {
   </div>;
 }
 
-function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {
+function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmotes }: TableEmoteProps) {
   const url = "/api/v1/games/" + gameId + "/emotes";
   const muteKey = "quorune:muted-table-emotes:" + viewerId + ":" + gameId;
   const [muted, setMuted] = useState(() => storedMutes(muteKey));
@@ -129,6 +136,30 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {
   const [cooldownEnds, setCooldownEnds] = useState(0);
   const [problem, setProblem] = useState(false);
   const pendingSend = useRef<AbortController | null>(null);
+  const seenEmotes = useRef(new Set<string>());
+  const observedEmotes = useRef(false);
+  useEffect(() => {
+    if (!onSeatEmotes) return;
+    const clearBaseline = () => { observedEmotes.current = false; };
+    document.addEventListener("visibilitychange", clearBaseline);
+    return () => document.removeEventListener("visibilitychange", clearBaseline);
+  }, [onSeatEmotes]);
+
+  useEffect(() => {
+    if (!onSeatEmotes || !feed?.available || document.visibilityState === "hidden") return;
+    const known = seenEmotes.current;
+    const latest = new Map<string, SeatEmote>();
+    for (const emote of feed.emotes) {
+      const player = tableSeat(emote.seat);
+      if (observedEmotes.current && player && !known.has(emote.id) && !muted.has(player) && emote.expiresAt > performance.now()) {
+        latest.set(player, { id: emote.id, seat: player });
+      }
+      known.add(emote.id);
+    }
+    seenEmotes.current = new Set([...known].slice(-64));
+    observedEmotes.current = true;
+    if (latest.size) onSeatEmotes([...latest.values()]);
+  }, [feed, muted, onSeatEmotes]);
   const refresh = useVisibleRoomPoll(true, pollInterval, async (signal) => {
     try {
       const result = await request<EmoteFeed>(url, { cache: "no-store", signal });
@@ -213,7 +244,7 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {
     }
   }
 
-  return <div className="table-emotes">
+  return <div className={meridian ? "table-emotes table-emotes-inline" : "table-emotes"}>
     <details className="table-emote-menu">
       <summary className="link-button">Table emotes</summary>
       <div className="table-emote-popover">

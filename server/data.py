@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import time
 import urllib.error
 import urllib.parse
-from typing import Any
+from typing import Any, Literal
 
 from quorune.bulk import (
     SCRYFALL_BULK_DATA_URL,
@@ -364,6 +364,7 @@ class CardImageCache:
         self.root = root
         self._databases = databases
         self._downloads: dict[str, asyncio.Task[tuple[Path, str]]] = {}
+        self._previews: dict[tuple[Path, int], asyncio.Task[Path]] = {}
         self._printing_lock = asyncio.Lock()
         self._printing_option_requests: dict[tuple[str, int, bool, str], asyncio.Task[dict[str, Any]]] = {}
         self._printing_slots = asyncio.Semaphore(4)
@@ -691,31 +692,64 @@ class CardImageCache:
         return await asyncio.shield(download)
 
     async def get_preview(
-        self, oracle_prefix: str, *, face: int, size: str, **identity,
+        self, oracle_prefix: str, *, face: int, size: str, width: Literal[488, 976] = 488, **identity,
     ) -> tuple[Path, str]:
-        source, media_type = await self.get(
-            oracle_prefix, face=face, size="art_crop" if size == "art_crop" else "normal", **identity,
-        )
+        variants = ("art_crop",) if size == "art_crop" else ("normal",)
+        if width == 976 and size != "art_crop":
+            variants = ("png", "large", "normal") if size == "png" else ("large", "normal")
+        for variant in variants[:-1]:
+            try:
+                source, media_type = await self.get(oracle_prefix, face=face, size=variant, **identity)
+            except KeyError:
+                continue
+            except urllib.error.HTTPError as error:
+                if error.code not in (404, 410):
+                    raise
+            else:
+                break
+        else:
+            source, media_type = await self.get(oracle_prefix, face=face, size=variants[-1], **identity)
         if media_type == "image/webp":
             return source, media_type
-        return await asyncio.to_thread(self._preview_file, source), "image/webp"
+        key = (source, width)
+        preview = self._previews.get(key)
+        if preview is None:
+            def forget(completed: asyncio.Task[Path]) -> None:
+                if self._previews.get(key) is completed:
+                    del self._previews[key]
+                if not completed.cancelled():
+                    completed.exception()
+
+            preview = asyncio.create_task(asyncio.to_thread(self._preview_file, source, width))
+            self._previews[key] = preview
+            preview.add_done_callback(forget)
+        return await asyncio.shield(preview), "image/webp"
 
     @staticmethod
-    def _preview_file(source: Path) -> Path:
+    def _preview_file(source: Path, width: Literal[488, 976] = 488) -> Path:
         from .deck_artwork_media import artwork_preview_webp
 
-        destination = source.with_name(source.stem + "-preview-v1.webp")
+        suffix = "-preview-v1.webp" if width == 488 else "-preview-976-v1.webp"
+        destination = source.with_name(source.stem + suffix)
         if _cached_raster_mime(destination) == "image/webp":
             return destination
-        pixels = artwork_preview_webp(source.read_bytes(), width=488)
+        pixels = artwork_preview_webp(source.read_bytes(), width=width)
         with TemporaryDirectory(dir=source.parent) as folder:
             temporary = Path(folder) / destination.name
             temporary.write_bytes(pixels)
             try:
-                temporary.replace(destination)
-            except PermissionError:
-                if _cached_raster_mime(destination) != "image/webp":
-                    raise
+                # Publish without replacing a complete file another server
+                # process may already be serving from the shared cache.
+                destination.hardlink_to(temporary)
+            except OSError:
+                if _cached_raster_mime(destination) == "image/webp":
+                    return destination
+                # Repair an invalid entry, and support filesystems without hard links.
+                try:
+                    temporary.replace(destination)
+                except PermissionError:
+                    if _cached_raster_mime(destination) != "image/webp":
+                        raise
         return destination
 
     async def prefetch(

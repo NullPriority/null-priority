@@ -6,3 +6,28 @@
   text-overflow: clip;
   white-space: nowrap;
 }
+
+.game-shell[data-tabletop] .priority-controls-panel .combat-stop-options > button {
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.configured-priority-stops {
+  display: grid;
+  gap: .25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.configured-priority-stops > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .6rem;
+}
+
+.additional-priority-stops > summary {
+  cursor: pointer;
+}

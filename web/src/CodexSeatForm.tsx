@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type CodexSeatConfiguration, type CodexSeatInput, type Room, type SavedDeck } from "./api";
 import "./codex-seat-form.css";
+import { savedDeckOptionLabel } from "./deckOptionLabel";
 
 const effortLabels = new Map([
   ["minimal", "Minimal"], ["low", "Low"], ["medium", "Medium"], ["high", "High"],
@@ -19,7 +20,7 @@ function shuffleDecks(decks: SavedDeck[]) {
   return shuffled;
 }
 
-export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, savedDecks, refreshConnection, disabled, onPendingChange, onAdded }: {
+export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, savedDecks, refreshConnection, disabled, backfillVacancies = false, onPendingChange, onAdded }: {
   roomId: string;
   openSeats: string[];
   ownSeat?: string;
@@ -27,6 +28,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
   savedDecks: SavedDeck[];
   refreshConnection: number;
   disabled: boolean;
+  backfillVacancies?: boolean;
   onPendingChange: (pending: boolean) => void;
   onAdded: (room: Room, seats: string[]) => void;
 }) {
@@ -46,7 +48,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
   const [savedDeckId, setSavedDeckId] = useState("");
   const [batch, setBatch] = useState<BatchSeats>();
   const [batchDeckIds, setBatchDeckIds] = useState<Record<string, string>>({});
-  const [addingSeat, setAddingSeat] = useState<string>();
+  const [checkingSeats, setCheckingSeats] = useState<string[]>([]);
   const randomDeckOrder = useMemo(() => shuffleDecks(savedDecks), [roomId, savedDecks]);
   const [decklist, setDecklist] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
@@ -98,9 +100,11 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
   const replacingOwnSeat = Boolean(ownSeat) && replacementSeat === ownSeat;
   const openSeat = openSeats.includes(selectedSeat) ? selectedSeat : openSeats[0];
   const seat = replacingOwnSeat ? ownSeat : openSeat;
-  const model = config.models.find((option) => option.id === modelId) ?? config.models[0];
+  const preferredModel = backfillVacancies ? config.models.find(option => option.id === "gpt-6.2-sol") : undefined;
+  const model = config.models.find(option => option.id === modelId) ?? preferredModel ?? config.models[0];
   const efforts = model?.reasoning_efforts ?? [];
-  const selectedEffort = efforts.includes(effort) ? effort : efforts[0];
+  const defaultEffort = backfillVacancies && efforts.includes("low") ? "low" : efforts[0];
+  const selectedEffort = efforts.includes(effort) ? effort : defaultEffort;
   const locked = disabled || Boolean(pending);
   const source = selectedSource ?? (savedDecks.length ? "saved" : "text");
   const deckSource = source === "text" ? decklist.trim() : sourceUrl.trim();
@@ -137,20 +141,53 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
       name: name.trim(), commander: commander.trim() || undefined,
       ...(source === "text" ? { decklist: deckSource } : { source_url: deckSource }),
     };
-    const added: string[] = [];
-    let updatedRoom: Room | undefined;
-    let pendingSeat: string | undefined;
+    const requested = batch ? targets : seat ? [seat] : [];
+    const delegatedSeat = batch === "table" ? ownSeat : undefined;
+    async function addSeat(target: string) {
+      const input: CodexSeatInput = {
+        ...shared,
+        ...(batch ? { saved_deck_id: batchDeckIds[target] } : singleDeck),
+        ...(target === ownSeat ? { replace_own_seat: true } : {}),
+        ...(backfillVacancies && batch === "vacant" ? { backfill: true } : {}),
+      };
+      try {
+        return (await api.addCodexSeat(roomId, target, input)).room;
+      } finally {
+        setCheckingSeats(current => current.filter(checking => checking !== target));
+      }
+    }
+
+    const vacancies = requested.filter(target => target !== delegatedSeat);
+    setCheckingSeats(vacancies);
     try {
-      for (const target of batch ? targets : seat ? [seat] : []) {
-        pendingSeat = target;
-        setAddingSeat(target);
-        const input: CodexSeatInput = {
-          ...shared,
-          ...(batch ? { saved_deck_id: batchDeckIds[target] } : singleDeck),
-          ...(target === ownSeat ? { replace_own_seat: true } : {}),
-        };
-        updatedRoom = (await api.addCodexSeat(roomId, target, input)).room;
-        added.push(target);
+      const results = await Promise.allSettled(vacancies.map(addSeat));
+      const added = vacancies.filter((_, index) => results[index].status === "fulfilled");
+      const problems = results.flatMap((result, index) => result.status === "rejected"
+        ? [`Seat ${vacancies[index]}: ${result.reason instanceof Error ? result.reason.message : "Couldn’t add a Codex player."}`] : []);
+      let missingPermission = results.some(result => result.status === "rejected"
+        && result.reason instanceof ApiError && result.reason.status === 403);
+
+      if (delegatedSeat && !problems.length) {
+        setCheckingSeats([delegatedSeat]);
+        try {
+          await addSeat(delegatedSeat);
+          added.push(delegatedSeat);
+        } catch (error) {
+          missingPermission ||= error instanceof ApiError && error.status === 403;
+          problems.push(error instanceof Error ? error.message : "Couldn’t assign the host seat.");
+        }
+      }
+
+      if (missingPermission) {
+        const updated = await api.codexSeats(roomId).catch(() => undefined);
+        if (updated) setConfig(updated);
+      }
+      const latestRoom = (await api.room(roomId).catch(() => undefined))?.room;
+      if (latestRoom) onAdded(latestRoom, added);
+
+      if (problems.length) {
+        setProblem(problems.join(" "));
+        return;
       }
       setSelectedSeat("");
       setReplacementSeat("");
@@ -160,17 +197,8 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
       setDecklist("");
       setSourceUrl("");
       setInstructions("");
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 403) {
-        const updated = await api.codexSeats(roomId).catch(() => undefined);
-        if (updated) setConfig(updated);
-      }
-      const detail = caught instanceof Error ? caught.message : "Couldn’t add a Codex player.";
-      setProblem(batch && pendingSeat ? `Seat ${pendingSeat}: ${detail}` : detail);
-      if (batch) updatedRoom = (await api.room(roomId).catch(() => undefined))?.room ?? updatedRoom;
     } finally {
-      if (updatedRoom) onAdded(updatedRoom, added);
-      setAddingSeat(undefined);
+      setCheckingSeats([]);
       setPending(false);
       onPendingChange(false);
     }
@@ -183,19 +211,20 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
       {problem && <p className="error-banner" role="alert">{problem}</p>}
       {batch ? <>
         {batch === "table" && <p>Codex will take your seat last. You’ll watch the game and can start it as host.</p>}
+        {backfillVacancies && <p>Model, effort and playstyle apply to all selected seats.</p>}
         {batch === "table" && !canSetUpCodexTable && <p role="status">Another player has joined. Cancel this setup to keep their seat.</p>}
         <button type="button" className="secondary-button" disabled={locked} onClick={() => {
           setBatch(undefined);
           setProblem("");
         }}>Cancel batch setup</button>
       </> : <>
-        {(openSeats.length > 1 || canSetUpCodexTable) && <div className="codex-seat-shortcuts">
-          {openSeats.length > 1 && <button type="button" className="secondary-button" disabled={locked || !savedDecks.length}
+        {(openSeats.length >= (backfillVacancies ? 1 : 2) || canSetUpCodexTable) && <div className="codex-seat-shortcuts">
+          {openSeats.length >= (backfillVacancies ? 1 : 2) && <button type="button" className="secondary-button" disabled={locked || !savedDecks.length}
             onClick={() => setUpBatch("vacant")}>Fill vacant seats with Codex</button>}
           {canSetUpCodexTable && <button type="button" className="secondary-button" disabled={locked || !savedDecks.length}
             onClick={() => setUpBatch("table")}>Set up an all-Codex table</button>}
         </div>}
-        {(openSeats.length > 1 || canSetUpCodexTable) && !savedDecks.length && <p>Save a deck to fill multiple seats at once.</p>}
+        {(openSeats.length >= (backfillVacancies ? 1 : 2) || canSetUpCodexTable) && !savedDecks.length && <p>Save a deck to fill multiple seats at once.</p>}
         {ownSeat && (replacingOwnSeat ? <>
         <p>Codex will take your seat ({ownSeat}). You’ll watch the game and can still start it as host.</p>
         <button type="button" className="secondary-button" disabled={locked}
@@ -242,7 +271,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
                 setBatchDeckIds((previous) => ({ ...previous, [target]: id }));
               }}>
                 <option value="" disabled>Choose a saved deck</option>
-                {savedDecks.map((deck) => <option value={deck.id} key={deck.id}>{deck.name}</option>)}
+                {savedDecks.map((deck) => <option value={deck.id} key={deck.id}>{backfillVacancies ? savedDeckOptionLabel(deck) : deck.name}</option>)}
               </select>
             </label>)}
           </div> : <div className="codex-seat-fields">
@@ -258,7 +287,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
             </label>
             {source === "saved" ? <label>Your saved deck
               <select value={savedDeck?.id ?? ""} onChange={(event) => setSavedDeckId(event.target.value)}>
-                {savedDecks.map((deck) => <option value={deck.id} key={deck.id}>{deck.name}</option>)}
+                {savedDecks.map((deck) => <option value={deck.id} key={deck.id}>{backfillVacancies ? savedDeckOptionLabel(deck) : deck.name}</option>)}
               </select>
             </label> : <>
               <label>Deck name
@@ -279,8 +308,8 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
             <input type="url" value={sourceUrl} maxLength={400} required
               onChange={(event) => setSourceUrl(event.target.value)} />
           </label>}
-          <label>Playing instructions (optional)
-            <textarea rows={3} value={instructions} maxLength={2000}
+          <label>{backfillVacancies ? "Playstyle instructions (optional)" : "Playing instructions (optional)"}
+            <textarea rows={batch && backfillVacancies ? 2 : 3} value={instructions} maxLength={2000}
               onChange={(event) => setInstructions(event.target.value)} />
           </label>
           <button type="submit" className="secondary-button" disabled={!canAdd}>
@@ -288,8 +317,9 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
               replacingOwnSeat ? "Replace my seat with Codex" : "Add Codex player"}
           </button>
         </fieldset>
-        {pending && <p role="status">{batch && addingSeat ? `Checking the deck for seat ${addingSeat}…`
-          : "Checking the deck and adding the Codex player…"}</p>}
+        {pending && <p role="status">{!batch ? "Checking the deck and adding the Codex player…"
+          : checkingSeats.length ? `Checking ${checkingSeats.length === 1 ? "seat" : "seats"} ${checkingSeats.join(", ")}…`
+          : "Updating seats…"}</p>}
       </form> : <p>No Codex models are available.</p>}
     </div>
   </details>;

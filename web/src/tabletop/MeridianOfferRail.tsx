@@ -1,0 +1,209 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { CardArtworkThumbnail } from "../CardSurface";
+import { ManaText, spokenMana } from "../ManaText";
+import type { ProjectedView } from "../protocol";
+import type { HandFanEntry } from "./selectHandFan";
+import { MeridianOfferPicker } from "./MeridianOfferPicker";
+import styles from "./meridianOfferRail.module.css";
+
+type OfferGroup = { key: string; title: string; entries: HandFanEntry[] };
+
+export function offerGroups(entries: readonly HandFanEntry[], seat: string): OfferGroup[] {
+  const groups = new Map<string, OfferGroup>();
+  for (const entry of entries) {
+    if (!entry.area) continue;
+    const key = entry.seat + ":" + entry.area;
+    const group = groups.get(key);
+    if (group) group.entries.push(entry);
+    else groups.set(key, {
+      key,
+      title: entry.seat === seat ? entry.area : "Seat " + entry.seat + " · " + entry.area,
+      entries: [entry],
+    });
+  }
+  return [...groups.values()];
+}
+
+export function MeridianOfferRail({ groups, command, view, enabled, selectedRef, onActivate, onInspect, onDrop }: {
+  groups: readonly OfferGroup[];
+  command?: boolean;
+  view: Pick<ProjectedView, "tokenArt">;
+  enabled: boolean;
+  selectedRef: string;
+  onActivate: (entry: HandFanEntry) => void;
+  onInspect: (entry: HandFanEntry | null, anchor: HTMLButtonElement) => void;
+  onDrop: (entry: HandFanEntry, x: number, y: number) => boolean;
+}) {
+  const rail = useRef<HTMLDivElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const leaveTimer = useRef<number | undefined>(undefined);
+  const [raised, setRaised] = useState<OfferLift>();
+  const [lowering, setLowering] = useState<OfferLift>();
+  const [overflow, setOverflow] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const active = raised && groups.flatMap(group => group.entries).find(entry => entry.id === raised.entry.id);
+  useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
+  useLayoutEffect(() => {
+    if (raised?.entry.id === selectedRef) window.clearTimeout(leaveTimer.current);
+  }, [raised?.entry.id, selectedRef]);
+
+  useLayoutEffect(() => {
+    const strip = rail.current;
+    if (!strip) return;
+    const measure = () => setOverflow(strip.scrollWidth > strip.clientWidth + 2);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [groups]);
+
+  useLayoutEffect(() => {
+    const strip = rail.current;
+    if (!raised || !active || !strip) return;
+    const measure = () => {
+      const next = measureLift(active, raised.anchor, strip);
+      if (next) setRaised(next);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    observer.observe(raised.root);
+    strip.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => {
+      observer.disconnect();
+      strip.removeEventListener("scroll", measure);
+    };
+  }, [active, raised?.anchor]);
+
+  function lift(entry: HandFanEntry, anchor: HTMLButtonElement) {
+    window.clearTimeout(leaveTimer.current);
+    if (raised?.entry.id === entry.id) return;
+    const next = rail.current && measureLift(entry, anchor, rail.current);
+    if (!next) return;
+    setLowering(raised);
+    setRaised(next);
+    onInspect(entry, anchor);
+  }
+
+  function lower(anchor: HTMLButtonElement, wait = false) {
+    if (raised?.anchor !== anchor || raised.entry.id === selectedRef) return;
+    window.clearTimeout(leaveTimer.current);
+    const release = () => {
+      setLowering(raised);
+      setRaised(undefined);
+      onInspect(null, anchor);
+    };
+    if (wait) leaveTimer.current = window.setTimeout(release, 75);
+    else release();
+  }
+
+  if (!groups.length) return null;
+  return <section className={command ? styles.command : styles.zones} data-fan-occluder
+    aria-label={command ? "Commander offers" : "Playable cards outside your hand"}>
+    <div ref={rail} className={styles.strip}>
+      {groups.map(group => <div key={group.key} className={styles.group} role="group" aria-label={group.title}>
+      <span className={styles.zone}>{group.title}</span>
+      <div className={styles.cards}>
+        {group.entries.map(entry => <OfferButton key={entry.id} entry={entry} view={view} enabled={enabled}
+          raised={active?.id === entry.id} selected={entry.id === selectedRef} onActivate={onActivate}
+          lift={lift} lower={lower} />)}
+      </div>
+      </div>)}
+    </div>
+    {overflow && <button type="button" ref={launcher} className={styles.expand} aria-haspopup="dialog"
+      aria-label={command ? "Expand commander offers" : "Expand playable cards"}
+      onClick={() => { if (raised) lower(raised.anchor); setPicker(true); }}>Expand</button>}
+    {picker && <MeridianOfferPicker groups={groups} view={view} onActivate={onActivate} onDrop={onDrop}
+      close={() => { setPicker(false); launcher.current?.focus({ preventScroll: true }); }} />}
+    {lowering?.anchor.isConnected && lowering.entry.id !== active?.id &&
+      createPortal(<LiftedOffer key={lowering.entry.id} lift={lowering} view={view} enabled={enabled}
+        onLowered={() => setLowering(current => current === lowering ? undefined : current)} />, lowering.root)}
+    {raised && active && createPortal(<LiftedOffer key={active.id} lift={{ ...raised, entry: active }}
+      view={view} enabled={enabled} onEnter={() => window.clearTimeout(leaveTimer.current)}
+      onLeave={() => lower(raised.anchor, true)} onActivate={() => onActivate(active)} />, raised.root)}
+  </section>;
+}
+
+type OfferLift = Readonly<{
+  entry: HandFanEntry;
+  anchor: HTMLButtonElement;
+  root: HTMLElement;
+  style: CSSProperties;
+}>;
+
+function measureLift(entry: HandFanEntry, anchor: HTMLButtonElement, strip: HTMLElement): OfferLift | undefined {
+  const root = strip.parentElement?.parentElement;
+  const face = anchor.querySelector("[data-offer-face]");
+  if (!root || !anchor.isConnected || !face) return;
+  const card = face.getBoundingClientRect();
+  const field = root.getBoundingClientRect();
+  const width = Math.min(290, Math.max(196, card.width * 1.85), field.width - 12, (card.top - field.top - 34) * .715);
+  if (width <= 0) return;
+  const left = Math.max(6, Math.min(field.width - width - 6, card.left - field.left + (card.width - width) / 2));
+  return {
+    entry, anchor, root,
+    style: {
+      left, bottom: field.bottom - card.top, width,
+      "--lift-offset": `${card.left - field.left + card.width / 2 - left - width / 2}px`,
+      "--lift-start": card.width / width,
+    } as CSSProperties,
+  };
+}
+
+function LiftedOffer({ lift, view, enabled, onEnter, onLeave, onActivate, onLowered }: {
+  lift: OfferLift;
+  view: Pick<ProjectedView, "tokenArt">;
+  enabled: boolean;
+  onEnter?: () => void;
+  onLeave?: () => void;
+  onActivate?: () => void;
+  onLowered?: () => void;
+}) {
+  return <div className={styles.lifted} style={lift.style} aria-hidden="true" data-fan-occluder
+    data-offer-lift={onLowered ? "lowering" : "raised"}
+    data-fan-face={onLowered ? undefined : lift.entry.id}
+    data-castable={enabled && lift.entry.castable || undefined}
+    onMouseEnter={onEnter} onMouseLeave={onLeave} onClick={onActivate}
+    onMouseDown={event => event.preventDefault()} onAnimationEnd={onLowered}>
+    <div className={styles.liftedFace}><OfferArt entry={lift.entry} view={view} /></div>
+    {lift.entry.offeredCost && <span className={styles.cost}><ManaText text={lift.entry.offeredCost} /></span>}
+  </div>;
+}
+
+function OfferButton({ entry, view, enabled, raised, selected, onActivate, lift, lower }: {
+  entry: HandFanEntry;
+  view: Pick<ProjectedView, "tokenArt">;
+  enabled: boolean;
+  raised: boolean;
+  selected: boolean;
+  onActivate: (entry: HandFanEntry) => void;
+  lift: (entry: HandFanEntry, anchor: HTMLButtonElement) => void;
+  lower: (anchor: HTMLButtonElement, wait?: boolean) => void;
+}) {
+  return <button type="button" className={styles.offer} data-zone-offer={entry.zone}
+    data-card-ref={entry.id} data-castable={enabled && entry.castable || undefined}
+    data-playable={enabled && entry.playable || undefined}
+    data-raised={raised || undefined}
+    aria-pressed={selected}
+    aria-label={[entry.name, entry.origin, entry.offeredCost && spokenMana(entry.offeredCost)].filter(Boolean).join(", ")}
+    onClick={event => { lift(entry, event.currentTarget); onActivate(entry); }}
+    onFocus={event => { if (event.currentTarget.matches(":focus-visible")) lift(entry, event.currentTarget); }}
+    onBlur={event => lower(event.currentTarget)}
+    onMouseEnter={event => lift(entry, event.currentTarget)}
+    onMouseLeave={event => {
+      if (!event.currentTarget.matches(":focus-visible")) lower(event.currentTarget, true);
+    }}>
+    {entry.offeredCost && <span className={styles.cost} data-testid="card-offer-cost"><ManaText text={entry.offeredCost} /></span>}
+    <span className={styles.window} data-offer-face>
+      <span className={styles.face} data-fan-face={raised ? undefined : entry.id}><OfferArt entry={entry} view={view} /></span>
+    </span>
+  </button>;
+}
+
+function OfferArt({ entry, view }: { entry: HandFanEntry; view: Pick<ProjectedView, "tokenArt"> }) {
+  return <>
+    <span className={styles.fallback}>{entry.name}</span>
+    <CardArtworkThumbnail value={entry.card} size="normal" view={view} className={styles.art} />
+  </>;
+}

@@ -11,7 +11,7 @@ export function SpectatorBoardView({ seats, followedSeat, onFollowSeat }: {
   if (seats.length < 2) return null;
   return <label className="spectator-board-view">
     <span>Board view</span>
-    <select value={followedSeat} onChange={(event) => onFollowSeat(event.target.value)}>
+    <select aria-label="Board view" value={followedSeat} onChange={(event) => onFollowSeat(event.target.value)}>
       <option value="">Full table</option>
       {seats.map((seat) => <option value={seat} key={seat}>Follow Seat {seat}</option>)}
     </select>

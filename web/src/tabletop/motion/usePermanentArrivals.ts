@@ -1,0 +1,88 @@
+import { useLayoutEffect, useState, useRef, type RefObject } from "react";
+import type { ArrivalStyle } from "../arrivalAppearance";
+import type { BoardLayout } from "../scene/boardLayout";
+import { consecutiveMotion, type BoardMotion } from "./planCues";
+import {
+  arrivalDuration, placementContainsArrival, planPermanentArrivals, type PermanentArrival,
+} from "./planPermanentArrivals";
+
+const emptyArrivals: ActiveArrival[] = [];
+
+export type ActiveArrival = PermanentArrival & Readonly<{ style: ArrivalStyle; started: number; still: boolean }>;
+
+export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, motion: BoardMotion | undefined,
+  layout: BoardLayout, style: ArrivalStyle, renderer: "scene" | "flat", paused: boolean) {
+  const [active, setActive] = useState<ActiveArrival[]>(emptyArrivals);
+  const presented = useRef<BoardMotion | undefined>(undefined);
+  const enabled = import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0";
+
+  useLayoutEffect(() => {
+    const root = field.current, owner = root?.ownerDocument.defaultView;
+    if (!root || !owner || !enabled) return;
+    const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    function cancelVisual() { setActive(emptyArrivals); }
+    function clear() {
+      presented.current = undefined;
+      setActive(emptyArrivals);
+    }
+    const observer = new ResizeObserver(() => {
+      if (root!.clientWidth === width && root!.clientHeight === height) return;
+      width = root!.clientWidth;
+      height = root!.clientHeight;
+      clear();
+    });
+    let width = root.clientWidth, height = root.clientHeight;
+    observer.observe(root);
+    root.addEventListener("pointerdown", cancelVisual, true);
+    root.addEventListener("keydown", cancelVisual, true);
+    owner.document.addEventListener("visibilitychange", clear);
+    reduced.addEventListener("change", clear);
+    return () => {
+      observer.disconnect();
+      root.removeEventListener("pointerdown", cancelVisual, true);
+      root.removeEventListener("keydown", cancelVisual, true);
+      owner.document.removeEventListener("visibilitychange", clear);
+      reduced.removeEventListener("change", clear);
+      clear();
+    };
+  }, [field, style, renderer, enabled]);
+
+  useLayoutEffect(() => {
+    const owner = field.current?.ownerDocument.defaultView;
+    const previous = presented.current;
+    presented.current = motion;
+    const advanced = previous && motion && previous.view !== motion.view;
+    if (!enabled || !owner || !motion || !previous || paused || owner.document.hidden
+      || previous.scope !== motion.scope || (advanced && !consecutiveMotion(previous, motion))) {
+      setActive(emptyArrivals);
+      return;
+    }
+    const now = owner.performance.now();
+    const still = renderer === "flat" || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const fresh = advanced && (motion.view.receivedAt === undefined || now - motion.view.receivedAt <= 400);
+    const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout).map(cue => ({
+      ...cue, style, still, started: now + (still ? 0 : cue.delay),
+    })) : [];
+    setActive(current => {
+      const carry = current.filter(item => {
+        const next = layout.cards.find(row => row.key === item.row.key);
+        return next && placementContainsArrival(next, item.ref) && !next.card?.faceDown
+          && next.x === item.row.x && next.y === item.row.y && next.width === item.row.width && next.height === item.row.height
+          && !added.some(cue => cue.row.key === item.row.key);
+      });
+      return !added.length && carry.length === current.length ? current : [...added, ...carry].slice(0, 2);
+    });
+  }, [enabled, field, layout, motion, paused, renderer, style]);
+
+  useLayoutEffect(() => {
+    if (!active.length) return;
+    const owner = field.current?.ownerDocument.defaultView;
+    if (!owner) return;
+    const end = Math.min(...active.map(cue => cue.started + arrivalDuration));
+    const id = owner.setTimeout(() => setActive(current =>
+      current.filter(cue => cue.started + arrivalDuration > owner.performance.now())), Math.max(0, end - owner.performance.now()) + 1);
+    return () => owner.clearTimeout(id);
+  }, [active, field]);
+
+  return active;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, gameOpenBlockLabel, type RecentGame, type Room } from "./api";
 import "./play-library.css";
 
@@ -12,7 +12,8 @@ const statuses: Record<RecentGame["status"], string> = {
   waiting: "Delayed view warming",
 };
 
-export function RecentGames({ onRoom, onGame }: {
+export function RecentGames({ onRoom, onGame, tableEntry }: {
+  tableEntry?: ReactNode;
   onRoom: (room: Room) => void;
   onGame: (gameId: string) => void;
 }) {
@@ -68,14 +69,27 @@ export function RecentGames({ onRoom, onGame }: {
     }
   }
 
-  return <div className="play-library">
-    <section className="panel" aria-label="Recent games">
+  const resume = tableEntry && gameAccessReady ? games.find(game =>
+    !game.open_block && (game.status === "active" || game.status === "paused")) : undefined;
+  const history = resume ? games.filter(game => game.game_id !== resume.game_id) : games;
+
+  return <div className={tableEntry ? "play-library meridian-lobby-flow" : "play-library"}>
+    {resume && <section className="panel meridian-resume" aria-label="Resume a game">
+      <h2>Resume a game</h2>
+      <ul><li>
+        <div><strong>{resume.format_profile === "commander_duel" ? "Commander duel" : "Commander pod"}</strong>
+          <small>{statuses[resume.status]} · {new Date(resume.created_at).toLocaleString()}</small></div>
+        <button type="button" disabled={busy} onClick={() => void openGame(resume)}>Resume game</button>
+      </li></ul>
+    </section>}
+    {tableEntry}
+    {(!tableEntry || loadingGames || gameProblem || history.length > 0) && <section className="panel" aria-label="Recent games">
       <h2>Recent games</h2>
       {loadingGames && <p role="status">Loading recent games…</p>}
       {gameProblem && <p role="alert">{gameProblem}</p>}
       {!loadingGames && !gameProblem && games.length === 0 && <p>Games you join will appear here.</p>}
       {games.length > 0 && !gameAccessReady && !gameProblem && <p role="status">Checking replay availability…</p>}
-      <ul>{games.map((game) => <li key={game.game_id}>
+      <ul>{history.map((game) => <li key={game.game_id}>
         <div><strong>{game.format_profile === "commander_duel" ? "Commander duel" : "Commander pod"}</strong>
           <small>{statuses[game.status]} · {new Date(game.created_at).toLocaleString()}</small></div>
         {gameAccessReady && (game.open_block ? <small>{gameOpenBlockLabel(game.open_block)}</small> :
@@ -84,7 +98,7 @@ export function RecentGames({ onRoom, onGame }: {
             {game.status === "complete" || game.status === "aborted" ? "View game" : "Open game"}
           </button>)}
       </li>)}</ul>
-    </section>
+    </section>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }

@@ -1,0 +1,147 @@
+import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from "react";
+import type { OutSeat } from "./seatDeparture";
+import { zoneNames, type CardPlacement, type SceneSeat } from "./scene/boardLayout";
+import styles from "./compactTable.module.css";
+
+export type TablePanel = "viewer" | "activity" | "zones";
+
+const compactQuery = "(max-width: 1199px)";
+const forcedColorsQuery = "(forced-colors: active)";
+const wideQuery = "(min-width: 2800px) and (min-aspect-ratio: 21/9)";
+
+function displayMode() {
+  return {
+    compact: window.matchMedia(compactQuery).matches,
+    forcedColors: window.matchMedia(forcedColorsQuery).matches,
+    ultrawide: window.matchMedia(wideQuery).matches,
+  };
+}
+
+export function useMeridianDisplay(field: RefObject<HTMLDivElement | null>) {
+  const [mode, setMode] = useState(displayMode);
+  const activeMode = useRef(mode);
+  const [opponent, setOpponent] = useState<string>();
+  const [panel, setPanel] = useState<TablePanel>();
+  const panelRef = useRef<HTMLElement>(null);
+  const panelTrigger = useRef<HTMLButtonElement>(null);
+  const restoreFieldFocus = useRef(false);
+  const focusPanel = useRef(false);
+
+  useLayoutEffect(() => {
+    const media = [compactQuery, forcedColorsQuery, wideQuery].map(query => window.matchMedia(query));
+    const change = () => {
+      const next = displayMode();
+      const previous = activeMode.current;
+      if (!previous.compact && next.compact) {
+        const focused = field.current?.ownerDocument.activeElement;
+        const seat = focused?.closest<HTMLElement>("section[data-seat]");
+        if (seat && field.current?.contains(seat) && !seat.hasAttribute("data-local-seat")) setOpponent(seat.dataset.seat);
+        if (focused && panelRef.current?.contains(focused)) {
+          setPanel(focused.closest("[data-meridian-activity-slot]") ? "activity" : "viewer");
+        }
+      }
+      if (previous.compact && !next.compact) {
+        restoreFieldFocus.current = Boolean(field.current?.ownerDocument.activeElement?.closest("[data-meridian-narrow-controls]"));
+        setPanel(undefined);
+      }
+      activeMode.current = next;
+      setMode(next);
+    };
+    for (const query of media) query.addEventListener("change", change);
+    return () => { for (const query of media) query.removeEventListener("change", change); };
+  }, [field]);
+
+  useLayoutEffect(() => {
+    if (restoreFieldFocus.current) {
+      restoreFieldFocus.current = false;
+      field.current?.focus({ preventScroll: true });
+    }
+    if (focusPanel.current && panel) {
+      focusPanel.current = false;
+      panelRef.current?.focus({ preventScroll: true });
+    }
+  }, [field, mode.compact, panel]);
+
+  function showPanel(next: TablePanel, trigger?: HTMLButtonElement) {
+    panelTrigger.current = trigger ?? null;
+    focusPanel.current = true;
+    setPanel(next);
+  }
+
+  function togglePanel(next: TablePanel, trigger: HTMLButtonElement) {
+    if (panel === next) setPanel(undefined);
+    else showPanel(next, trigger);
+  }
+
+  function closeOnEscape(event: KeyboardEvent<HTMLDivElement>) {
+    if (!mode.compact || !panel || event.defaultPrevented || event.key !== "Escape") return;
+    event.preventDefault();
+    setPanel(undefined);
+    panelTrigger.current?.focus({ preventScroll: true });
+  }
+
+  function closeOnBoardFocus(event: FocusEvent<HTMLDivElement>) {
+    if (mode.compact && panel && field.current?.contains(event.target)) setPanel(undefined);
+  }
+
+  return {
+    ...mode, opponent, setOpponent, panel, panelRef, showPanel, togglePanel, closePanel: () => setPanel(undefined),
+    closeOnEscape, closeOnBoardFocus,
+  };
+}
+
+function seatName(seat: SceneSeat) {
+  const label = "Seat " + seat.id;
+  return seat.name === label ? label : label + ", " + seat.name;
+}
+
+export function CompactTableControls({ seats, out, local, opponent, onSeat, panel, onPanel, onHand }: {
+  seats: readonly SceneSeat[];
+  out?: readonly OutSeat[];
+  local: string;
+  opponent?: string;
+  onSeat: (seat: string) => void;
+  panel?: TablePanel;
+  onPanel?: (panel: TablePanel, trigger: HTMLButtonElement) => void;
+  onHand?: () => void;
+}) {
+  const ordered = [...seats, ...(out ?? [])].sort((a, b) => a.id.localeCompare(b.id));
+  return <div className={styles.controls} data-meridian-narrow-controls>
+    <div className={styles.seats} role="group" aria-label="Board seats">
+      {ordered.map(seat => "life" in seat ? <button key={seat.id} type="button" data-compact-seat={seat.id}
+        aria-pressed={seat.id === local || seat.id === opponent}
+        aria-label={seatName(seat) + ", " + seat.life + " life, " + seat.hand + " in hand"}
+        onClick={() => onSeat(seat.id)}>
+        <strong>{seat.id}</strong><span>{seat.life}</span>
+      </button> : <span key={seat.id} className={styles.out}
+        aria-label={"Seat " + seat.id + ", out"}><strong>{seat.id}</strong> Out</span>)}
+    </div>
+    {onPanel && <div className={styles.panels} role="group" aria-label="Table panels">
+      <button type="button" aria-controls="meridian-table-panel" aria-expanded={panel === "viewer"}
+        onClick={event => onPanel("viewer", event.currentTarget)}>Card viewer</button>
+      <button type="button" aria-controls="meridian-table-panel" aria-expanded={panel === "activity"}
+        onClick={event => onPanel("activity", event.currentTarget)}>Activity and stack</button>
+      <button type="button" aria-controls="meridian-table-panel" aria-expanded={panel === "zones"}
+        onClick={event => onPanel("zones", event.currentTarget)}>Zones</button>
+      {onHand && <button type="button" onClick={onHand}>Hand</button>}
+    </div>}
+  </div>;
+}
+
+export function CompactZones({ rows, onZone }: {
+  rows: readonly CardPlacement[];
+  onZone: (row: CardPlacement, anchor: HTMLButtonElement) => void;
+}) {
+  const seats = [...new Set(rows.map(row => row.seat))];
+  return <div className={styles.zones}>
+    {seats.map(seat => <section key={seat} aria-label={"Seat " + seat + " zones"}>
+      <h2>Seat {seat}</h2>
+      <div>
+        {rows.filter(row => row.seat === seat).map(row => <button key={row.key} type="button"
+          onClick={event => onZone(row, event.currentTarget)}>
+          {row.zone && zoneNames[row.zone]}{row.zone === "cmd" && row.count === 1 ? "" : " " + (row.count ?? 0)}
+        </button>)}
+      </div>
+    </section>)}
+  </div>;
+}

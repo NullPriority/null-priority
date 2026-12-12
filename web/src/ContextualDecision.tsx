@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
@@ -10,6 +10,7 @@ import type { ProjectedView } from "./protocol";
 import { decisionDetail, decisionHeading, visibleObjectLabel } from "./tablePresentation";
 import { SeatLabel } from "./SeatLabel";
 import { ManaText } from "./ManaText";
+import { retainAvailableCardChoices } from "./table/inspection/choicePresentation";
 
 const TRIGGER_RESPONSE_PREFIX = "quorune:trigger-response:";
 const forcedModalAttempts = new Set<string>();
@@ -97,6 +98,7 @@ type ContextualDecisionProps = {
   onInspect?: (card: JsonValue, anchor?: HTMLElement) => void;
   onEndInspection?: () => void;
   presentation?: DecisionPresentation;
+  hidden?: boolean;
   onSubmit: (action: LegalAction, choices: ChoiceValues, automatic?: boolean) => void;
   onBlockDraft?: (decision: string, blocks: JsonValue | undefined) => void;
 };
@@ -106,20 +108,29 @@ export function ContextualDecision(props: ContextualDecisionProps) {
   const form = action.form!;
   const operation = libraryLookOperation(view.decision?.ctx.operation, form);
   if (operation) return <LibraryLookDecision operation={operation} form={form} view={view} disabled={disabled}
-    submitting={submitting} labelFor={labelFor} onInspect={onInspect} onSubmit={(values) => onSubmit(action, values)} />;
+    submitting={submitting} labelFor={labelFor} onInspect={onInspect} onSubmit={(values) => onSubmit(action, values)}
+    docked={props.presentation?.docked} hidden={props.hidden} />;
   return <StandardDecision {...props} />;
 }
 
 function StandardDecision({
-  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation,
+  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
-  const [values, setValues] = useState(() => {
+  const [draft, setValues] = useState(() => {
     const defaults = initialModalChoices(form);
     if (decision.ctx.entry_creature_types) delete defaults.replacement;
     return defaults;
   });
+  const [selectionChanged, setSelectionChanged] = useState(false);
+  const values = presentation?.docked ? retainAvailableCardChoices(form, decision, draft) : draft;
+  const lostSelection = values !== draft;
+  useLayoutEffect(() => {
+    if (!lostSelection) return;
+    setValues(values);
+    setSelectionChanged(true);
+  }, [lostSelection, values]);
   const [errors, setErrors] = useState<string[]>([]);
   const [minimized, setMinimized] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -205,15 +216,15 @@ function StandardDecision({
     }
   }
   useEffect(() => {
-    if (disabled || submitting || minimized) return;
+    if (disabled || submitting || minimized || selectionChanged || lostSelection) return;
     const modal = forcedModalKey(view, action);
     if (!modal) return;
     const next = forcedModalChoices(form);
     if (!next || !recordAutomaticAttempt(modal)) return;
     onSubmit(action, next, true);
-  }, [action, disabled, form, minimized, onSubmit, submitting, view]);
+  }, [action, disabled, form, lostSelection, minimized, onSubmit, selectionChanged, submitting, view]);
   useEffect(() => {
-    if (!autoPass || disabled || submitting || minimized || automated.current) return;
+    if (!autoPass || disabled || submitting || minimized || automated.current || selectionChanged || lostSelection) return;
     let next: ChoiceValues;
     if (triggerOrder) {
       const saved = sessionStorage.getItem(triggerOrder.key);
@@ -236,9 +247,10 @@ function StandardDecision({
     automated.current = true;
     onSubmit(action, executableChoices(form, next), true);
   }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment,
-    optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal]);
+    optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal, selectionChanged, lostSelection]);
   const save = (next: ChoiceValues) => {
     setValues(next);
+    setSelectionChanged(false);
     setErrors([]);
     if (decision.kind === "combat.blockers") onBlockDraft?.(decision.id, next.blocks);
   };
@@ -258,6 +270,7 @@ function StandardDecision({
 
   return <form className={`contextual-decision${isCombat ? " combat-decision" : ""}${binary || isOptional ? " compact-decision" : ""}${checkingLandEntry && !minimized ? " land-entry-decision" : ""}${decision.kind === "trigger.order" ? " trigger-order-decision" : ""}${isSearch ? " search-decision" : ""}`}
     data-testid="contextual-decision" aria-label={title}
+    hidden={hidden || undefined} inert={hidden || undefined} style={hidden ? { display: "none" } : undefined}
     onSubmit={(event) => { event.preventDefault(); if (!checkingLandEntry) submitCurrentChoice(); }}>
     <header>
       <div className="decision-context">
@@ -296,6 +309,7 @@ function StandardDecision({
         onInspect={onInspect} onEndInspection={onEndInspection} />}
     </div>}
     {displayedErrors.length > 0 && <p className="choice-warning" role="alert">{displayedErrors.join(" ")}</p>}
+    {(selectionChanged || lostSelection) && <p className="choice-warning" role="status">Some selected cards are unavailable. Review your choices.</p>}
     <footer>
       {!minimized && binary && <>
         <div className="binary-choice" role="radiogroup" aria-label={String(field.label ?? field.name)}>
@@ -335,11 +349,11 @@ function StandardDecision({
               : decision.kind === "trigger.order" ? "Confirm order" : String(context.accept ?? form.submit_label ?? "Confirm selection")}
       </button>}
       {presentation && !minimized
-        && (presentation.expanded || (!checkingLandEntry && !isOptional && !binary))
+        && !presentation.docked && (presentation.expanded || (!checkingLandEntry && !isOptional && !binary))
         && <button type="button" className="secondary-button expand-decision" onClick={presentation.toggle}>
           {presentation.expanded ? "Return to table" : "Expand choice"}
         </button>}
-      {!isCombat && <button type="button" className="secondary-button minimize-decision" aria-expanded={!minimized}
+      {!isCombat && !presentation?.docked && <button type="button" className="secondary-button minimize-decision" aria-expanded={!minimized}
         disabled={submitting} onClick={() => {
           if (presentation?.expanded) presentation.toggle();
           setMinimized(!minimized);

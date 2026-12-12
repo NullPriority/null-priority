@@ -25,3 +25,26 @@ client. Wire types come from the versioned schemas under [schemas](../schemas/).
 | [Protocol](../docs/reference/protocol.md) | Server contract used by browser actions. |
 | [Visibility](../docs/architecture/visibility.md) | Principal projections and hidden information. |
 | [Contributing](../CONTRIBUTING.md) | Type checks, headless tests, and setup. |
+
+## Meridian development showcase
+
+Start the local web development server with `npm run dev --prefix web`. In an
+isolated headless context, open `/tabletop-showcase` with the `showcase` query
+parameter set to one. The showcase
+uses fictional tables and card offers with an in-memory selection and activity
+log. It needs no account or game server. The card art atlas is a raster export
+of the original illustrations in the [design study](../docs/design/tabletop-ui-v2/study.html).
+The showcase is only available in Vite development mode.
+
+## Connected Meridian preview
+
+Set `$env:VITE_TABLETOP_ENABLED = "1"` before launching Vite to enable
+`/tabletop`. Open a match through the normal guest, account or room flow.
+An opted-in tab can switch between tabletop and classic in the match toolbar.
+Both views use the same match connection, decisions and companion windows.
+
+The connected preview uses the live hand and the offers issued by the match.
+The board draws on demand through a pitched orthographic WebGL scene.
+A browser without a usable context gets the same card and zone controls in
+the DOM. The match still uses the shared decision components.
+The phase and match menus in the development showcase use sample state.

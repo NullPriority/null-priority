@@ -22,6 +22,12 @@ A guest chooses a display name before hosting, joining, or watching. If Discord
 sign-in is available, you can sign in with Discord or link your current guest
 session from the lobby. Linking keeps your saved decks and seats.
 
+The packaged browser opens Meridian at `/` and also accepts `/tabletop`. An available game
+appears under **Resume a game**, above **Join by invite** and **Host a table**.
+The room shows seat portraits, deck readiness, and **Room rules** beside the
+seats on wide screens. Opening an eligible game loads the 3D scene when the
+**3D battlefield** option is on.
+
 When you return in the same browser, a new tab restores your Discord sign-in
 while the seven-day Null Priority session is valid. Tabs with an active player
 keep that player. If you already have an active Discord session, opening the
@@ -97,15 +103,17 @@ an invite link from the current Null Priority site or an invite code into
 spectator access to a public game. The host can share the link or code from
 the room header.
 
-Open **Invite an online player** in a table to find currently available players.
-Available friends appear first. The list refreshes while it is open. Active
-public profiles are available by default. Use **Available for invitations** under **Table invitations** to turn
-availability off or opt in with a private profile. An invitation gives you
+Open **Invite** in a Meridian room to choose **Invite to play** or
+**Invite to watch** for an available player. The list refreshes while open.
+The lobby header has an **Available for invites** switch. It starts on for
+public profiles and remembers when you turn it off. Private profiles can
+opt in with the same switch. Classic uses **Available for invitations** under
+**Table invitations**. An invitation gives you
 **Accept** and **Decline** on the lobby, room, or game screen. Accept opens the
 invited table and keeps any seat you already hold. An invitation to watch
 opens spectator access.
 
-Open **Ready for a pod** under **Table invitations**. Choose a preferred
+In Classic, open **Ready for a pod** under **Table invitations**. Choose a preferred
 format and session length, then select **Mark ready**. People inviting a
 player to a seat can see the preference while the browser is available.
 **Clear readiness** removes it from the invite picker.
@@ -176,11 +184,26 @@ entering the deck and model settings. The host gives up that seat and watches
 the match. The host can still configure other open seats and start the game
 once the Codex decks are ready.
 
+In Meridian, **Fill vacant seats with Codex** picks defaults at random from
+your saved decks. Each seat has a deck selector labeled **Deck name — Commander**.
+Deck checks run independently, so the host can submit a deck or invite people
+while another seat is being checked. In an open lobby with this setup, a
+joining player takes the lowest available seat, including a seat occupied by
+one of these Codex pilots. If that player leaves before the game starts,
+the prepared Codex pilot returns while the host's permission remains active.
+Open **Invite** to find players and choose **Invite to play** or **Invite to watch**
+where the table allows it.
+
 The host can pick an occupied seat under **Starting player** or leave it on
 **Random**. Under **Advanced settings**, the host can set the starting life
 total for every player. The default is 40 life.
 
-Under **Games**, choose **Play** to host or join a table and see **Recent games**.
+In Meridian, **Tables** puts **Host a table** above **Join by invite** on the
+left, with public listings in the taller right column. The list refreshes while the lobby
+is visible and offers **Join table** for open seats and **Watch game** for
+public matches.
+
+In Classic, under **Games**, choose **Play** to host or join a table and see **Recent games**.
 Match summaries appear first, with open actions added after the rules build
 check completes. **Public tables** lists open tables and visible games.
 
@@ -726,6 +749,10 @@ The table renders only the current projected state:
   the next page. **Show routine entries** includes
   priority passes and other detailed steps. Recorded public reveals and
   discards include card links and the responsible source when available.
+  In Meridian, **Open log in window** keeps the public log in a separate window
+  while the main table stays usable. Its default view emphasizes plays and
+  outcomes. New entries leave your place in the list intact. Choose **Latest**
+  to return to the newest entries.
   Destruction entries include the spell or nearby combat damage when the
   recorded event identifies it.
 
@@ -998,9 +1025,20 @@ main phase, choose **Main 1** and **Advance to first main** to pass your
 priority until that boundary. Required decisions and any selected earlier
 holds can interrupt the advance.
 
-Auto-pass uses the offered pass for routine priority, including an empty
-main phase or a window with only ordinary mana abilities. It keeps meaningful
-spell and land offers available. After manually passing through a window with only optional
+In Meridian, a server with revisioned fast-empty stops applies the phase
+and seat stops to the current match. The priority panel shows the revision
+and the decision or state after which the match applied the edit. A conflicting
+edit offers **Use match stops** or **Apply my stops**. Automatic passing waits
+while those settings are unresolved. **Save stops as account defaults** saves
+the phase and seat choices for new matches and reports that save separately.
+During reconnect, Meridian reloads the match stops before automatic passing
+resumes. Classic uses the existing priority settings controls.
+
+Auto-pass uses the offered pass for routine priority, including windows with
+only ordinary mana abilities. In Meridian, a main-phase window that the server
+reserves for your input stays open. Pass once or choose an explicit turn advance
+when you are ready. Fast-empty mode skips eligible empty windows on the server
+and keeps meaningful spell and land offers available. After manually passing through a window with only optional
 activations, Auto-pass remembers those unchanged offers for the current turn.
 Use **Auto-pass through optional activations** for all such offers, or choose
 **Skip unchanged this game** for one ability in **Priority stops**. The

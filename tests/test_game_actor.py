@@ -111,6 +111,34 @@ class PriorityWindowScheduleTests(unittest.TestCase):
             with self.subTest(scoped=scoped), self.assertRaises(ValueError):
                 PriorityWindowHolds.from_dict({"steps": [], "preserve_empty": False, "seat_steps": scoped})
 
+    def test_each_phase_and_step_stop_selects_the_current_global_or_seat_scope(self):
+        from quorune.turn_priority_model import PRIORITY_STOP_IDS
+
+        boundaries = (
+            ("upkeep", "beginning", "upkeep"), ("draw", "beginning", "draw"),
+            ("precombat_main", "precombat_main", "main"), ("combat", "combat", "beginning_combat"),
+            ("beginning_combat", "combat", "beginning_combat"), ("declare_attackers", "combat", "declare_attackers"),
+            ("declare_blockers", "combat", "declare_blockers"), ("first_strike_damage", "combat", "combat_damage"),
+            ("combat_damage", "combat", "combat_damage"), ("end_combat", "combat", "end_combat"),
+            ("postcombat_main", "postcombat_main", "main"), ("end_step", "ending", "end_step"),
+            ("cleanup", "ending", "cleanup"),
+        )
+        self.assertEqual(set(PRIORITY_STOP_IDS) - {"before_my_turn"}, {stop for stop, _, _ in boundaries})
+        other_window = SimpleNamespace(phase="beginning", step="untap", active_player="A")
+        for stop, phase, step in boundaries:
+            global_hold = PriorityWindowHolds((stop,), False)
+            self.assertFalse(global_hold.matches(other_window, "A"))
+            for active in "ABCD":
+                pending = SimpleNamespace(
+                    phase=phase, step=step, active_player=active,
+                    combat=SimpleNamespace(first_strike_step=stop == "first_strike_damage", damage_step_index=0),
+                )
+                self.assertTrue(global_hold.matches(pending, "A"))
+                for configured in "ABCD":
+                    with self.subTest(stop=stop, active=active, configured=configured):
+                        scoped = PriorityWindowHolds((), False, seat_steps=((configured, (stop,)),))
+                        self.assertEqual(active == configured, scoped.matches(pending, "A"))
+
     def test_pass_turn_retains_first_priority_on_the_next_personal_turn(self):
         state = SimpleNamespace(phase="beginning", step="upkeep", turn_sequence=21, active_player="B")
         settings = PriorityWindowHolds((), False, resume_turn_after=21)

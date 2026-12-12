@@ -2247,6 +2247,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual([(1,), (2,)], versions)
 
     def test_table_settings_are_durable_scope_checked_and_merge_independent_edits(self):
+        from server.table_settings import account_priority_defaults
+
         first, _ = self.guest("Settings pilot A")
         second, _ = self.guest("Settings pilot B")
         first_headers, second_headers = self.auth(first), self.auth(second)
@@ -2264,11 +2266,15 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, updated.status_code, updated.text)
         self.assertEqual({"accent": "#ffffff", "background": "#123abc"}, updated.json()["colors"])
         merged = self.client.patch(endpoint, headers=first_headers, json={
-            "guest_id": first_id, "preferences": {"priorityStops": ["draw"], "seatPatterns": True},
+            "guest_id": first_id, "preferences": {"priorityStops": ["draw"], "seatPatterns": True, "holdNewSpells": False,
+                                                "holdNewAbilities": True, "holdTargetedCreatures": False, "holdOpponentAttacks": True},
         })
         self.assertEqual(200, merged.status_code, merged.text)
-        self.assertEqual({"autoPass": False, "handWidth": 41, "priorityStops": ["draw"], "seatPatterns": True},
+        self.assertEqual({"autoPass": False, "handWidth": 41, "priorityStops": ["draw"], "seatPatterns": True,
+                          "holdNewSpells": False, "holdNewAbilities": True, "holdTargetedCreatures": False, "holdOpponentAttacks": True},
                          merged.json()["preferences"])
+        self.assertTrue(account_priority_defaults({"autoPass": True, "holdOpponentAttacks": True}).preserve_empty)
+        self.assertFalse(account_priority_defaults({"autoPass": True, "holdOpponentAttacks": False}).preserve_empty)
 
         wrong_owner = self.client.patch(endpoint, headers=second_headers, json={
             "guest_id": first_id, "preferences": {"autoPass": True},
@@ -2276,7 +2282,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(403, wrong_owner.status_code)
         self.assertEqual({"guest_id": second_id, "preferences": None, "colors": None},
                          self.client.get(endpoint, headers=second_headers).json())
-        for bad in ({"handWidth": True}, {"privateDeck": "artifact"}, {"priorityStops": ["unknown"]}, {"seatPatterns": "true"}):
+        for bad in ({"handWidth": True}, {"privateDeck": "artifact"}, {"priorityStops": ["unknown"]}, {"seatPatterns": "true"},
+                    {"holdNewSpells": "true"}, {"holdOpponentAttacks": 1}):
             with self.subTest(bad=bad):
                 invalid = self.client.patch(endpoint, headers=first_headers,
                     json={"guest_id": first_id, "preferences": bad})
@@ -5120,6 +5127,99 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual({"B": settings}, {seat: value.to_dict() for seat, value in actor.priority_window_holds.items()})
         self.assertEqual(revision, actor.service.session.state.revision)
 
+    def test_priority_policy_acknowledges_exactly_one_same_revision_edit(self):
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        url = f"/api/v1/games/{game_id}/priority-holds"
+        own = self.auth(tokens[0])
+        opponent = self.auth(tokens[1])
+        spectator, _ = self.guest("Priority policy spectator")
+        self.assertEqual(200, self.client.post("/api/v1/rooms/watch", headers=self.auth(spectator),
+            json={"invite_code": self.last_ready_invite}).status_code)
+        self.assertEqual(403, self.client.get(url, headers=self.auth(spectator)).status_code)
+        owner_id = self.client.get("/api/v1/me", headers=own).json()["guest"]["guest_id"]
+        prefs_url = "/api/v1/me/table-preferences"
+        defaults = {"autoPass": False, "priorityStops": ["draw"], "seatPriorityStops": {"B": ["end_step"]}}
+        saved = self.client.patch(prefs_url, headers=own, json={"guest_id": owner_id, "preferences": defaults})
+        self.assertEqual(200, saved.status_code, saved.text)
+        first_tab = self.client.get(url, headers=own)
+        self.assertEqual(200, first_tab.status_code, first_tab.text)
+        self.assertEqual("no-store", first_tab.headers["Cache-Control"])
+        self.assertIsNone(first_tab.json()["holds"])
+        self.assertEqual({"steps": ["draw"], "seat_steps": {"B": ["end_step"]}, "preserve_empty": True},
+            first_tab.json()["defaults"])
+        revision = first_tab.json()["policy"]["revision"]
+        self.assertEqual(revision, self.client.get(url, headers=own).json()["policy"]["revision"])
+        actor = self.client.app.state.runtime.manager.get(game_id)
+        state_revision = actor.service.session.state.revision
+        edits = [
+            {"steps": [step], "preserve_empty": False, "policy": {
+                "version": 1, "expected_revision": revision, "request_id": ident * 32,
+            }} for step, ident in [("upkeep", "1"), ("draw", "2")]
+        ]
+        barrier = Barrier(2)
+
+        def submit(edit):
+            barrier.wait(timeout=5)
+            return self.client.put(url, headers=own, json=edit)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            responses = list(executor.map(submit, edits))
+        self.assertEqual([200, 409], sorted(item.status_code for item in responses))
+        winning = next(index for index, item in enumerate(responses) if item.status_code == 200)
+        effective = responses[winning].json()
+        receipt = effective["policy"]
+        self.assertEqual(edits[winning]["steps"], effective["holds"]["steps"])
+        self.assertNotEqual(revision, receipt["revision"])
+        self.assertEqual("A", receipt["seat"])
+        self.assertEqual("match", receipt["enforced_by"])
+        self.assertEqual(["empty_windows"], receipt["scopes"])
+        self.assertEqual(state_revision, receipt["applies_after"]["state_revision"])
+        self.assertEqual(actor.service.session.state.pending_decision.decision_id, receipt["applies_after"]["decision_id"])
+        self.assertEqual(effective, self.client.put(url, headers=own, json=edits[winning]).json())
+        self.assertEqual(409, self.client.put(url, headers=own, json={
+            **edits[winning], "steps": ["cleanup"],
+        }).status_code)
+        self.assertEqual(409, self.client.put(url, headers=opponent, json=edits[winning]).status_code)
+        self.assertIsNone(self.client.get(url, headers=opponent).json()["holds"])
+        self.assertNotIn("decision_id", self.client.get(url, headers=opponent).json()["policy"]["applies_after"])
+        self.assertEqual(state_revision, actor.service.session.state.revision)
+        self.assertEqual({"A": effective["holds"]}, {seat: holds.to_dict() for seat, holds in actor.priority_window_holds.items()})
+        self.assertEqual(defaults, self.client.get(prefs_url, headers=own).json()["preferences"])
+
+        legacy = {"steps": ["end_step"], "preserve_empty": False}
+        response = self.client.put(url, headers=own, json=legacy)
+        self.assertEqual({"holds": legacy}, response.json())
+        self.assertEqual(409, self.client.put(url, headers=own, json={
+            **edits[winning], "policy": {
+                "version": 1, "expected_revision": receipt["revision"], "request_id": "3" * 32,
+            },
+        }).status_code)
+        baseline = self.client.get(url, headers=own).json()["policy"]["revision"]
+        reapplied = {**legacy, "policy": {
+            "version": 1, "expected_revision": baseline, "request_id": "4" * 32,
+        }}
+        reapplied["steps"] = ["cleanup"]
+        runtime = self.client.app.state.runtime
+        with patch.object(runtime.priority_policies, "save", side_effect=sqlite3.OperationalError("injected write failure")):
+            failed = self.client.put(url, headers=own, json=reapplied)
+        self.assertEqual(503, failed.status_code, failed.text)
+        self.assertEqual("priority_policy_unavailable", failed.json()["detail"]["code"])
+        self.assertEqual(baseline, self.client.get(url, headers=own).json()["policy"]["revision"])
+        self.assertEqual(("end_step",), actor.priority_window_holds["A"].steps)
+        before_restart = self.client.put(url, headers=own, json=reapplied)
+        self.assertEqual(200, before_restart.status_code, before_restart.text)
+        self.restart_client()
+        after_restart = self.client.get(url, headers=own)
+        self.assertEqual(200, after_restart.status_code, after_restart.text)
+        self.assertNotEqual(before_restart.json()["policy"]["revision"], after_restart.json()["policy"]["revision"])
+        self.assertEqual({"steps": ["cleanup"], "preserve_empty": False}, after_restart.json()["holds"])
+        self.assertEqual(409, self.client.put(url, headers=own, json=reapplied).status_code)
+        runtime = self.client.app.state.runtime
+        recovered = runtime.manager.get(game_id)
+        self.assertEqual({"steps": ["cleanup"], "preserve_empty": False}, recovered.priority_window_holds["A"].to_dict())
+        conservative = runtime.priority_policies.restore(game_id, "another-timeline")
+        self.assertEqual({"steps": [], "preserve_empty": True}, conservative["A"].to_dict())
+
     def test_bug_report_claims_a_match_report_only_after_the_game_ends(self):
         import io
         import os
@@ -5917,6 +6017,58 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(403, outsider.status_code)
         me = self.client.get("/api/v1/me", headers=self.auth(alice))
         self.assertEqual("Alice", me.json()["guest"]["display_name"])
+
+    def test_websocket_display_text_offer_preserves_tab_auth_and_legacy_delivery(self):
+        from copy import deepcopy
+
+        from quorune.protocol import view_hash
+        from server.projection_text import DISPLAY_TEXT_PROTOCOL
+        from server.request_auth import TAB_PROTOCOL_PREFIX, _tab_cookie_name
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        tab = "c" * 32
+        selector = TAB_PROTOCOL_PREFIX + tab
+        stream_url = f"/api/v1/games/{game_id}/stream"
+        headers = {"origin": "http://testserver", "cookie": f"{_tab_cookie_name(tab)}={tokens[0]}"}
+        actor = self.client.app.state.runtime.manager.get(game_id)
+        observe = actor.observe
+        text = "Whenever this creature attacks, you gain 1 life. " * 15
+
+        async def observe_repeated_public_text(*args, **kwargs):
+            capture = await observe(*args, **kwargs)
+            if capture["packet"]["mode"] != "full":
+                return capture
+            packet = deepcopy(capture["packet"])
+            battlefield = packet["state"]["players"]["A"]["bf"]
+            battlefield.extend(
+                {"id": ref, "n": "Test token", "tok": 1, "display_v1": {"text_mode": "override", "text": text}}
+                for ref in ("T41", "T42")
+            )
+            packet["view"] = view_hash(packet["state"])
+            return {**capture, "packet": packet}
+
+        frames = []
+        with patch.object(actor, "observe", side_effect=observe_repeated_public_text):
+            for protocols in ([selector], [selector, DISPLAY_TEXT_PROTOCOL]):
+                with self.client.websocket_connect(stream_url, subprotocols=protocols, headers=dict(headers)) as stream:
+                    frame = stream.receive_json()
+                    self.assertEqual(selector, stream.accepted_subprotocol)
+                    self.assertEqual("pilot:A", frame["packet"]["principal"])
+                    self.assertEqual("full", frame["packet"]["mode"])
+                    self.assertIn("hand", frame["packet"]["state"]["players"]["A"])
+                    self.assertNotIn("hand", frame["packet"]["state"]["players"]["B"])
+                    frames.append(frame)
+
+        legacy, negotiated = frames
+        self.assertNotIn("display_texts_v1", legacy)
+        self.assertEqual([text], negotiated["display_texts_v1"])
+        self.assertEqual(legacy["packet"]["view"], negotiated["packet"]["view"])
+        def token_texts(frame):
+            battlefield = frame["packet"]["state"]["players"]["A"]["bf"]
+            return [card["display_v1"]["text"] for card in battlefield[-2:]]
+
+        self.assertEqual([text, text], token_texts(legacy))
+        self.assertEqual([{"text_ref": 0}] * 2, token_texts(negotiated))
 
     def test_websocket_preserves_packet_and_lifecycle_revision_when_a_move_commits(self):
         from quorune import CommandEnvelope

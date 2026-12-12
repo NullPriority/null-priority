@@ -31,6 +31,7 @@ _GAME_PATH = "/api/v1/games/{game_id}/emotes"
 _TALK_PATH = "/api/v1/games/{game_id}/table-talk"
 _TALK_TTL_SECONDS = 10 * 60
 _TALK_COOLDOWN_SECONDS = 6
+_CHAT_COOLDOWN_SECONDS = 1
 _GameID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 
@@ -68,9 +69,14 @@ class _TableNote:
     target: str
     message: str
     sent_at: float
+    chat: bool = False
+    notify_codex: bool = True
 
-    def view(self) -> dict[str, str]:
-        return {"id": self.id, "from_seat": self.sender.seat, "to_seat": self.target, "message": self.message}
+    def view(self, *, for_codex: bool = False) -> dict[str, str]:
+        message = self.message
+        if for_codex and self.chat:
+            message = f"Seat {self.sender.seat} pinged you in the chat and said: {message}"
+        return {"id": self.id, "from_seat": self.sender.seat, "to_seat": self.target, "message": message}
 
 
 class CodexTableTalk:
@@ -86,13 +92,25 @@ class CodexTableTalk:
             self._notes.popleft()
 
     def send(self, sender: HumanGameSeat, target: str, message: str) -> dict[str, str]:
+        return self._append(sender, target, message, chat=False, notify_codex=True)
+
+    def send_chat(self, sender: HumanGameSeat, target: str, message: str, *, notify_codex: bool) -> dict[str, str]:
+        return self._append(sender, target, message, chat=True, notify_codex=notify_codex)
+
+    def _append(
+        self, sender: HumanGameSeat, target: str, message: str, *, chat: bool, notify_codex: bool,
+    ) -> dict[str, str]:
+        cooldown = _TALK_COOLDOWN_SECONDS if notify_codex else _CHAT_COOLDOWN_SECONDS
         with self._lock:
             now = self._clock()
             self._expire(now)
-            last = next((note for note in reversed(self._notes) if note.sender == sender), None)
-            if last is not None and now - last.sent_at < _TALK_COOLDOWN_SECONDS:
+            last = next((
+                note for note in reversed(self._notes)
+                if note.sender == sender and (not notify_codex or note.notify_codex)
+            ), None)
+            if last is not None and now - last.sent_at < cooldown:
                 raise HTTPException(429, "Wait a few seconds before sending another table message.")
-            note = _TableNote(uuid4().hex, sender, target, message, now)
+            note = _TableNote(uuid4().hex, sender, target, message, now, chat=chat, notify_codex=notify_codex)
             self._notes.append(note)
             return note.view()
 
@@ -100,8 +118,16 @@ class CodexTableTalk:
         limit = 4 if target else 16
         with self._lock:
             self._expire(self._clock())
-            return [note.view() for note in self._notes
-                    if note.sender.game_id == game_id and (target is None or note.target == target)][-limit:]
+            return [
+                note.view(for_codex=target is not None) for note in self._notes
+                if note.sender.game_id == game_id
+                and (note.notify_codex and note.target == target if target is not None else not note.chat)
+            ][-limit:]
+
+    def chat_history(self, game_id: str) -> list[dict[str, str]]:
+        with self._lock:
+            self._expire(self._clock())
+            return [note.view() for note in self._notes if note.sender.game_id == game_id][-40:]
 
 
 class _EmoteView(TypedDict):
@@ -208,6 +234,9 @@ def register_table_emote_routes(
     can_receive_live_emotes: LiveEmoteEligibility | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> None:
+    from .table_chat import register_table_chat_routes
+
+    register_table_chat_routes(app)
     emotes = _TableEmotes(clock)
 
     def receives(runtime: _EmoteRuntime, game_id: str, guest_id: str, membership: Mapping[str, Any]) -> bool:

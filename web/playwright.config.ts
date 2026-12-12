@@ -52,11 +52,15 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.MTG_TABLETOP_SOFTWARE_GL === "1"
+          ? { launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } } : {}),
+      },
     },
     ...(process.env.QUORUNE_PLAYTEST_FIREFOX === "1" ? [{
       name: "firefox",
-      grep: /@playtest-activation|two distinct blockers/,
+      grep: /@playtest-activation|two distinct blockers|@T(?:01|02|03|04|05|06|08|09|11|12|13|14|15|18|19|21|24|25|31|32|33|34|35|36)\b/,
       use: { ...devices["Desktop Firefox"] },
     }] : []),
   ],
@@ -87,6 +91,8 @@ export default defineConfig({
       env: {
         ...process.env,
         MTG_E2E_SERVER_PORT: String(serverPort),
+        VITE_TABLETOP_ENABLED: process.env.VITE_TABLETOP_ENABLED ?? "1",
+        VITE_TABLETOP_DUAL_RENDERER: process.env.VITE_TABLETOP_DUAL_RENDERER ?? "1",
         MTG_E2E_WEB_PORT: String(webPort),
       },
     },

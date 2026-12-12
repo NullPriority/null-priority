@@ -44,6 +44,12 @@ $env:MTG_CARD_DB = "data/test-ci.sqlite3"
 the production client build. The legacy `--no-open` flag is a compatibility
 alias for the safe default.
 
+The packaged browser uses Meridian at `/` and accepts the existing `/tabletop`
+link. The normal build keeps the Classic renderer out of the application controls.
+For Classic-only verification, set `VITE_TABLETOP_ENABLED=0` before rebuilding.
+The browser test harness sets `VITE_TABLETOP_DUAL_RENDERER=1` to exercise both
+renderers in the same development build.
+
 New games advance through empty priority windows automatically. Start with
 `--full-priority-windows` when a local diagnostic needs to observe each
 window. Individual players can also use the table's priority stops.

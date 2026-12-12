@@ -49,6 +49,22 @@ class CommittedTokenCreation:
     replacement_journal: tuple[Any, ...]
 
 
+def recorded_token_creation_summary(details: Mapping[str, Any]) -> str | None:
+    """Name a homogeneous public token batch from its committed creation facts."""
+    name = details.get("base_name")
+    quantity = details.get("base_quantity")
+    objects = details.get("objects")
+    if (not isinstance(name, str) or not name.strip()
+            or name.strip().casefold() in {"token", "copy", "copy token", "fixed token batch"}
+            or type(quantity) is not int or quantity < 1
+            or not isinstance(objects, (list, tuple)) or len(objects) != quantity
+            or any(not isinstance(ref, str) or not ref for ref in objects)
+            or details.get("replacement_count") != 0 or details.get("replacement_components")
+            or details.get("replacement_order")):
+        return None
+    return f"Created {quantity} {name.strip().removesuffix(' Token')} {'token' if quantity == 1 else 'tokens'}."
+
+
 def _record_creation(host: TokenCreationHost, creation: CommittedTokenCreation, reason: str) -> int:
     controller = creation.controller
     tracker = host.state.players[controller].stats.setdefault("tokens_created_by_turn", {})

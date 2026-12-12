@@ -1,0 +1,883 @@
+import { placeInspectionPreview } from "../src/table/inspection/previewPlacement.ts";
+import { choiceArtworkHeight, compactChoiceCardHeight } from "../src/tabletop/choiceCardCapacity.ts";
+import { rendererForPath, tableRendererMode } from "../src/tabletop/tabletopRoute.ts";
+import { relatedCardDetails } from "../src/table/inspection/relatedCards.ts";
+import { visibleCardRules } from "../src/table/inspection/visibleCardRules.ts";
+import { faceHeight, guideHeight, layoutBoard, perspectiveBounds, perspectivePoint, placementFace, screenToWorld, tableSurface, worldToScreen, type SceneCard, type SceneSeat } from "../src/tabletop/scene/boardLayout.ts";
+import assert from "node:assert/strict";
+import type { JsonValue } from "../src/generated/protocol.ts";
+import { combatCueEntities, planCombatCues, type BoardMotion } from "../src/tabletop/motion/planCues.ts";
+import { changedBattlefieldTaps, sampleTapPose, tapDuration } from "../src/tabletop/motion/planTapMotion.ts";
+import { planStackCues } from "../src/tabletop/motion/planStackMotion.ts";
+import { planZoneCues } from "../src/tabletop/motion/planZoneMotion.ts";
+import { planOutcomeCues } from "../src/tabletop/motion/planOutcomeMotion.ts";
+import { planPermanentArrivals, sampleArrivalPose } from "../src/tabletop/motion/planPermanentArrivals.ts";
+import { acceptedSeatDepartures, outSeats } from "../src/tabletop/seatDeparture.ts";
+import { cardContactEdge, contactArrival, contactLength, contactRecoil, sampleContactPose } from "../src/tabletop/motion/contactPose.ts";
+import { avatarCueProgress, planSeatAvatar, type SeatAvatarVisit } from "../src/tabletop/motion/seatAvatarMotion.ts";
+import { test } from "node:test";
+import { groupBattlefieldLands, layoutBattlefieldLane } from "../src/tabletop/battlefieldLayout.ts";
+import { liveBattlefieldGroup, selectBattlefieldGroup } from "../src/tabletop/battlefieldGroup.ts";
+import { nextPhase, nextPreviewVisit, openingVisit, togglePreviewStop } from "../src/tabletop/dev/previewPriority.ts";
+import { layoutFan, pickFanSlot } from "../src/tabletop/fanLayout.ts";
+
+import { handZoneOffers } from "../src/handZoneOffers.ts";
+import type { ProjectedView } from "../src/protocol.ts";
+
+test("the default application uses Meridian and retains Classic for explicit verification", () => {
+  const packaged = tableRendererMode();
+  assert.equal(rendererForPath("/", packaged), "tabletop");
+  assert.equal(rendererForPath("/tabletop", packaged), "tabletop");
+  assert.equal(rendererForPath("/", tableRendererMode("1")), "tabletop");
+  const dual = tableRendererMode("1", "1");
+  assert.equal(rendererForPath("/", dual), "classic");
+  assert.equal(rendererForPath("/tabletop", dual), "tabletop");
+  assert.equal(rendererForPath("/tabletop", tableRendererMode("0", "1")), "classic");
+});
+import { selectTableSnapshot } from "../src/table/session/selectTableSnapshot.ts";
+import { sameTableEpoch, tableEpoch } from "../src/table/session/tablePort.ts";
+import { inspectableCards } from "../src/table/inspection/inspectableCards.ts";
+import { activeInspection, endInspection, type InspectionTarget } from "../src/table/inspection/inspectionState.ts";
+import { selectHandFan } from "../src/tabletop/selectHandFan.ts";
+import { tableKeyboardActivation } from "../src/table/keyboardActivation.ts";
+import { nearestBoardFocus } from "../src/tabletop/useBattlefieldKeyboard.ts";
+
+test("@T24 requires fresh activation and leaves IME handling to editable controls", () => {
+  const enter = { key: "Enter", code: "Enter", repeat: false, isComposing: false };
+  assert.equal(tableKeyboardActivation(enter, false), "allow");
+  assert.equal(tableKeyboardActivation({ ...enter, repeat: true }, false), "block");
+  assert.equal(tableKeyboardActivation({ ...enter, repeat: true }, true), "editing");
+  assert.equal(tableKeyboardActivation({ ...enter, key: "Process", isComposing: true }, true), "editing");
+  assert.equal(tableKeyboardActivation({ ...enter, key: " ", repeat: true }, false), "block");
+  assert.equal(tableKeyboardActivation({ ...enter, key: "ArrowLeft", code: "ArrowLeft", repeat: true }, false), undefined);
+});
+
+test("@T24 chooses a visually aligned board target before a closer diagonal", () => {
+  const origin = { x: 200, y: 100 };
+  const neighbors = [
+    { id: "same position", x: 200, y: 100 },
+    { id: "left", x: 140, y: 100 },
+    { id: "next in row", x: 250, y: 102 },
+    { id: "diagonal", x: 225, y: 129 },
+    { id: "next in column", x: 207, y: 151 },
+  ];
+  assert.equal(nearestBoardFocus(origin, neighbors, "ArrowRight"), "next in row");
+  assert.equal(nearestBoardFocus(origin, neighbors, "ArrowLeft"), "left");
+  assert.equal(nearestBoardFocus(origin, neighbors, "ArrowDown"), "next in column");
+  assert.equal(nearestBoardFocus(origin, neighbors, "ArrowUp"), undefined);
+});
+
+const laptop = { width: 1102, height: 720, referenceHeight: 768 };
+const desktop = { width: 1555, height: 1020, referenceHeight: 1080 };
+
+test("@T01 follows the desktop arc and fits the last portrait inside the action boundary", () => {
+  for (const [bounds, expectedCapacity] of [[laptop, 13], [desktop, 18]] as const) {
+    const layout = layoutFan(bounds, 32, 31, 0);
+    assert.equal(layout.capacity, expectedCapacity);
+    assert.equal(layout.first, 32 - expectedCapacity);
+    assert.equal(layout.slots.at(-1)?.index, 31);
+    assert.ok(layout.slots[0].angle < 0);
+    assert.ok(layout.slots.at(-1)!.angle > 0);
+    assert.ok(layout.slots.every(slot => (layout.bottom - slot.top) / layout.height <= 0.28));
+    assert.ok(layout.engagedRise > 0);
+    assert.ok(layout.slots[0].top > layout.slots[Math.floor(expectedCapacity / 2)].top);
+    for (const slot of layout.slots) {
+      const half = layout.width * slot.liftScale / 2;
+      assert.ok(slot.liftX - half >= 11.99);
+      assert.ok(slot.liftX + half <= bounds.width - 11.99);
+      assert.ok(slot.liftTop >= 0);
+      assert.equal(Math.round(slot.liftTop + layout.height * slot.liftScale), bounds.height - 24);
+    }
+  }
+});
+
+test("@T01 keeps midpoint ownership on reversal and holds the raised corridor above the band", () => {
+  const layout = layoutFan(laptop, 9, 0, 0);
+  const [first, second] = layout.slots;
+  const edge = first.hitRight;
+  assert.equal(edge, second.hitLeft);
+  const y = layout.bottom - 44;
+  assert.equal(pickFanSlot(layout, { x: edge + 2, y }, first.index), first.index);
+  assert.equal(pickFanSlot(layout, { x: edge + 6, y }, first.index), second.index);
+  assert.equal(pickFanSlot(layout, { x: edge - 2, y }, second.index), second.index);
+  assert.equal(pickFanSlot(layout, { x: edge - 6, y }, second.index), first.index);
+  const raised = { x: first.liftX, y: first.liftTop + 24 };
+  assert.equal(pickFanSlot(layout, raised, first.index), first.index);
+  assert.equal(pickFanSlot(layout, raised, undefined), undefined);
+  assert.equal(pickFanSlot(layout, { x: 4, y: raised.y - 160 }, first.index), undefined);
+});
+
+test("@T01 supports blank, single-card and narrow windows without covering the footer", () => {
+  const narrow = { width: 390, height: 520, referenceHeight: 680, bottomInset: 56 };
+  const empty = layoutFan(narrow, 0, 0, 0);
+  assert.equal(empty.slots.length, 0);
+  const one = layoutFan(narrow, 1, 0, 0);
+  assert.equal(one.slots[0].angle, 0);
+  assert.equal(one.slots[0].x, 195);
+  assert.equal(Math.round(one.slots[0].hitRight - one.slots[0].hitLeft), Math.round(one.width));
+  const crowded = layoutFan(narrow, 32, 25, 25);
+  assert.ok(crowded.capacity >= 3 && crowded.capacity <= 7);
+  assert.equal(crowded.slots[0].index, 25);
+  assert.equal(crowded.bottom, 464);
+  assert.equal(pickFanSlot(crowded, { x: 195, y: 480 }, undefined), undefined);
+});
+
+test("@T01 wraps and shrinks other permanents before paging and overlaps smaller lands", () => {
+  const items = Array.from({ length: 42 }, (_, index) => ({ id: "permanent-" + index }));
+  const support = layoutBattlefieldLane(items, "support", 270, 156, true, 80);
+  assert.ok(support.length > 1);
+  assert.equal(new Set(support[0].map(card => card.y)).size, 3);
+  assert.deepEqual(support.flatMap(page => page.map(card => card.index)), items.map((_, index) => index));
+  for (const card of support.flat()) {
+    assert.ok(card.x + card.width <= 270);
+    assert.ok(card.y + card.height <= 156);
+  }
+
+  const lands = layoutBattlefieldLane(items.slice(0, 7), "lands", 580, 76, true, 110);
+  assert.equal(lands.length, 1);
+  assert.ok(lands[0].every(card => card.y === 0 && card.height < 80));
+  assert.ok(lands[0][1].x < lands[0][0].width);
+  const single = layoutBattlefieldLane(items.slice(0, 1), "creatures", 270, 156, true, 80);
+  assert.equal(single[0][0].height, 80);
+});
+
+test("@T01 keeps lands with different abilities or tapped state separately reachable", () => {
+  const common = { mana: ["G"], equivalence: "Forest" };
+  const groups = groupBattlefieldLands([
+    { id: "first", landProfile: common },
+    { id: "utility", landProfile: { mana: ["G"], equivalence: "other ability" } },
+    { id: "second", landProfile: common },
+    { id: "tapped", landProfile: common, tapped: true },
+    { id: "unknown" },
+  ]);
+  assert.deepEqual(groups.map(group => group.map(item => item.id)), [
+    ["first", "second"], ["utility"], ["tapped"], ["unknown"],
+  ]);
+});
+
+test("@T01 stages scoped preview stops and releases each held visit on the next advance", () => {
+  const stops = togglePreviewStop(togglePreviewStop({}, "attackers", "B"), "damage", "Every");
+  const combat = nextPreviewVisit(openingVisit, stops, "attackers");
+  assert.equal(combat.step, "attackers");
+  assert.equal(combat.held, false);
+  const held = nextPreviewVisit(combat, stops, "main2");
+  assert.equal(held.step, "damage");
+  assert.ok(held.held);
+  assert.deepEqual(nextPhase(held.step), { label: "Second main", target: "main2" });
+  assert.equal(nextPreviewVisit(held, stops, "main2").step, "main2");
+  assert.deepEqual(nextPreviewVisit(openingVisit, {}), { turn: 9, seat: "B", step: "upkeep", held: false });
+});
+
+function view() {
+  return {
+    principal: "pilot:A",
+    state: {
+      turn: { n: 8, phase: "main", active: "A", priority: "A" },
+      players: {
+        A: {
+          life: 35, hand_n: 1, hand: [{ id: "hand-a", n: "Basic land" }],
+          ex: [{ id: "exile-a", n: "Exile land" }, { id: "hidden-a", n: "Private face", fd: true }],
+          known_top: [{ id: "known-a", n: "Known land" }],
+        },
+        B: { life: 40, hand_n: 5, hand: [{ id: "private-b", n: "Opposing hidden input" }] },
+      },
+      stack: [],
+    },
+    viewHash: "fixture", viewRevision: 4, packetNumber: 4, timeline: "fixture",
+    decision: {
+      actor: "A", id: "decision", kind: "priority", cap: "private-capability",
+      ctx: { preview_cards: [{ id: "candidate", n: "Choice-only face" }] },
+      legal_actions: [
+        { id: "exile-play", action: "play_land", card: "exile-a" },
+        { id: "exile-alternate", action: "activate", source: "exile-a" },
+        { id: "known-play", action: "play_land", card: "known-a" },
+      ],
+    },
+    definitions: {}, events: [],
+  } as unknown as ProjectedView;
+}
+
+test("@T02 exposes only a presentation snapshot and rejects a substituted stream, revision or decision", () => {
+  const current = view();
+  const state = selectTableSnapshot("game", current, 2);
+  const json = JSON.stringify(state);
+  assert.equal(state.seats[0].life, 35);
+  assert.equal(state.seats[1].hand, 5);
+  assert.doesNotMatch(json, /hand-a|exile-a|candidate|private-capability|Opposing hidden input/);
+  assert.ok(sameTableEpoch(state.epoch, tableEpoch("game", current, 2)));
+  assert.ok(!sameTableEpoch(state.epoch, tableEpoch("game", current, 3)));
+  assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, decision: "other" }));
+  assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, revision: 5 }));
+});
+
+test("@T03 combines only issued offers, preserves the physical hand and expires exact refs", () => {
+  const current = view();
+  const hand = [{ id: "hand-a", n: "Basic land" }];
+  const offers = handZoneOffers(current);
+  assert.deepEqual(Array.from(offers).map(([ref, offer]) => [ref, offer.actions.length]), [["exile-a", 2], ["known-a", 1]]);
+  const layout = selectHandFan(hand, offers, ["known-a"], "A", () => []);
+  assert.deepEqual(layout.cards.map(card => [card.id, card.offered]), [
+    ["hand-a", false], ["known-a", true], ["exile-a", true],
+  ]);
+  const revoked = handZoneOffers({ ...current, principal: "pilot:B" });
+  assert.deepEqual(selectHandFan(hand, revoked, layout.extras, "A", () => []).cards.map(card => card.id), ["hand-a"]);
+  assert.equal(hand.length, 1);
+});
+
+test("@T05 quotes authorized costs with an empty hand and does not substitute printed mana", () => {
+  const current = view();
+  const players = current.state.players as Record<string, Record<string, unknown>>;
+  const exile = { id: "exile-a", n: "Alternate cast", m: "{R}" };
+  const cost = { id: "alternate", requirements: { GENERIC: 2, R: 1 } };
+  const action = { id: "cast:exile-a", action: "cast", card: exile.id, cost_options: [cost] };
+  const packet = {
+    ...current,
+    state: { ...current.state, players: { ...players, A: { ...players.A, hand: [], ex: [exile], known_top: [] } } },
+    decision: { ...current.decision!, legal_actions: [action] },
+  } as ProjectedView;
+  const entry = (projected: ProjectedView) => selectHandFan([], handZoneOffers(projected), [], "A", () => []).cards[0];
+  assert.equal(entry(packet).offeredCost, "{2}{R}");
+  assert.equal(entry(packet).manaCost, undefined);
+  assert.equal(entry({ ...packet, decision: null }), undefined);
+  assert.equal(entry({ ...packet, principal: "pilot:B" }), undefined);
+  assert.equal(entry({
+    ...packet, decision: { ...packet.decision!, legal_actions: [{ ...action,
+      cost_options: [cost, { id: "second", requirements: { GENERIC: 1, R: 2 } }],
+    }] },
+  }).offeredCost, "Choose a cost");
+  assert.equal(entry({
+    ...packet, decision: { ...packet.decision!, legal_actions: [{ ...action,
+      cost_options: [{ ...cost, target_costs: { prices: [] } }],
+    }] },
+  }).offeredCost, "Cost depends on targets");
+});
+
+test("@T35 keeps a full print beside its source and clear of dock controls", () => {
+  const field = { left: 12, top: 48, right: 1126, bottom: 756 };
+  const card = { left: 476, top: 106, right: 550, bottom: 196 };
+  const tray = { left: 838, top: 598, right: 1126, bottom: 748 };
+  const height = 450;
+  const preview = placeInspectionPreview(field, card, [tray], 740, height);
+  assert.ok(preview);
+  assert.ok(preview.left >= card.right + 10);
+  assert.ok(preview.left + preview.width <= field.right);
+  assert.ok(preview.top + Math.min(height, preview.maxHeight) <= tray.top - 10);
+  assert.ok(preview.width >= 300);
+  assert.equal(placeInspectionPreview(
+    { left: 12, top: 15, right: 250, bottom: 250 },
+    { left: 40, top: 45, right: 220, bottom: 210 }, [], 740, 470,
+  ), undefined);
+});
+
+test("@T35 retains the pin on a later hover and rejects stale or private presentations", () => {
+  const mark = (ref: string): InspectionTarget<null> => ({
+    ref, incarnation: ref, role: "hand", scope: "main", session: "A", anchor: null, token: Symbol(ref),
+  });
+  const pin = mark("pinned");
+  const old = mark("old");
+  const hover = mark("new");
+  const state = { hover, pin };
+  assert.equal(activeInspection(endInspection(state, old.token), () => true), hover);
+  assert.equal(activeInspection(endInspection(state, hover.token), () => true), pin);
+  assert.equal(activeInspection(state, mark => mark.ref === "pinned"), pin);
+  assert.equal(activeInspection(state, () => false), undefined);
+  const cards = inspectableCards(view());
+  assert.ok(cards.main.has("hand-a"));
+  assert.ok(cards.companion.has("exile-a"));
+  assert.ok(!cards.main.has("private-b"));
+  assert.ok(!cards.companion.has("hidden-a"));
+  assert.ok(cards.choices.has("candidate"));
+  assert.ok(!cards.main.has("candidate"));
+  assert.ok(!cards.companion.has("candidate"));
+});
+
+test("@T06 projects CSS anchors through a pitched orthographic plane without DPR drift", () => {
+  for (const [width, height] of [[1102, 720], [1555, 1020], [2556, 1877]]) {
+    const size = { width, height };
+    for (const [x, y] of [[16, 21], [width - 20, height - 24], [width / 2, height / 2]]) {
+      const roundTrip = worldToScreen(screenToWorld({ x, y }, size, faceHeight), size);
+      assert.ok(Math.abs(roundTrip.x - x) < 0.01);
+      assert.ok(Math.abs(roundTrip.y - y) < 0.01);
+    }
+  }
+});
+
+
+test("@T22 resolves the original group through representative loss and uniform updates", () => {
+  const empty = { count: 0 };
+  const copies = Array.from({ length: 36 }, (_, index): SceneCard =>
+    ({ id: `copy-${index + 1}`, name: "Construct", stackKey: "original" }));
+  const seat: SceneSeat = { id: "A", name: "Seat A", life: 40, hand: 7, accent: "#82e5d0",
+    zones: { ex: empty, cmd: empty, lib: empty, gy: empty },
+    lanes: { creatures: copies, lands: [], support: [], planeswalkers: [] } };
+  const layout = layoutBoard({ width: 1126, height: 717 }, [seat], "A", {}, false);
+  const row = layout.cards.find(card => card.lane === "creatures")!;
+  const selection = selectBattlefieldGroup(row)!;
+  assert.equal(selection.memberRefs.size, 36);
+
+  const withCopies = (creatures: SceneCard[]) => [{ ...seat, lanes: { ...seat.lanes, creatures } }];
+  const survivors = copies.slice(1);
+  const split = [{ ...copies[0], tapped: true, stackKey: "tapped" }, ...survivors];
+  assert.deepEqual(liveBattlefieldGroup(withCopies(split), selection), survivors);
+  assert.deepEqual(liveBattlefieldGroup(withCopies(survivors), selection), survivors);
+
+  const uniformlyChanged = survivors.map(card => ({ ...card, stackKey: "changed" }));
+  assert.deepEqual(liveBattlefieldGroup(withCopies(uniformlyChanged), selection), uniformlyChanged);
+  const ambiguous = [{ ...uniformlyChanged[0], stackKey: "other" }, ...uniformlyChanged.slice(1)];
+  assert.deepEqual(liveBattlefieldGroup(withCopies(ambiguous), selection), []);
+  assert.deepEqual(liveBattlefieldGroup(withCopies([{ id: "new", name: "Construct", stackKey: "original" }]), selection), []);
+});
+
+test("@T22 paginates distinct permanents at capacity boundaries without losing references", () => {
+  const empty = { count: 0 };
+  const cards = Array.from({ length: 36 }, (_, index): SceneCard => ({ id: `test-${index + 1}`, name: "Permanent" }));
+  const seat: SceneSeat = { id: "A", name: "Seat A", life: 40, hand: 7, accent: "#82e5d0",
+    zones: { ex: empty, cmd: empty, lib: empty, gy: empty },
+    lanes: { creatures: [], lands: [], support: [], planeswalkers: [] } };
+  const packed = (count: number, page = 0) => layoutBoard({ width: 470, height: 520 },
+    [{ ...seat, lanes: { ...seat.lanes, support: cards.slice(0, count) } }], "A", { "A:support": page }, false);
+  const numPages = (result: ReturnType<typeof packed>) => result.lanes.find(lane => lane.key === "A:support")!.pages;
+  const firstOverflow = Array.from({ length: 34 }, (_, index) => index + 3).find(count => numPages(packed(count)) > 1)!;
+  assert.ok(firstOverflow > 3);
+  assert.equal(numPages(packed(firstOverflow - 2)), 1);
+  assert.equal(numPages(packed(firstOverflow - 1)), 1);
+  for (const count of [firstOverflow, 36]) {
+    const visible = Array.from({ length: numPages(packed(count)) }, (_, page) =>
+      packed(count, page).cards.filter(card => card.lane === "support").map(card => card.card!.id)).flat();
+    assert.deepEqual(visible, cards.slice(0, count).map(card => card.id));
+  }
+});
+
+test("@T06 retains the four fixed wells, only occupied lanes and physical hit bounds", () => {
+  const empty = { count: 0 };
+  const fixture: SceneSeat = {
+    id: "A", name: "Seat A", life: 40, hand: 7, accent: "#82e5d0",
+    zones: { ex: empty, cmd: empty, lib: empty, gy: empty },
+    lanes: { creatures: [{ id: "creature", name: "Creature", stats: "3/3" }], lands: [], support: [], planeswalkers: [] },
+  };
+  const bounds = { width: 1102, height: 720 };
+  const layout = layoutBoard(bounds, [fixture, { ...fixture, id: "B", lanes: { ...fixture.lanes, creatures: [] } }], "A", {}, false);
+  const localZones = layout.cards.filter(row => row.seat === "A" && row.zone);
+  assert.deepEqual(localZones.map(row => row.zone), ["ex", "cmd", "lib", "gy"]);
+  assert.equal(localZones[0].x, localZones[2].x);
+  assert.equal(localZones[1].x, localZones[3].x);
+  assert.equal(localZones[0].y, localZones[1].y);
+  assert.equal(localZones[2].y, localZones[3].y);
+  assert.deepEqual(layout.lanes.map(lane => lane.key), ["B:lands", "A:creatures", "A:lands"]);
+  assert.ok(layout.lanes[2].x > localZones[3].x + localZones[3].width);
+  const laneGuide = layout.guides.find(guide => guide.from.x === guide.to.x && guide.from.y < guide.to.y);
+  assert.ok(laneGuide);
+  const near = perspectivePoint(laneGuide.to, bounds, guideHeight);
+  const far = perspectivePoint(laneGuide.from, bounds, guideHeight);
+  assert.ok(Math.abs(near.x - far.x) > 0.1);
+  assert.equal(worldToScreen(screenToWorld(laneGuide.from, bounds, guideHeight), bounds).x, laneGuide.from.x);
+  for (const row of layout.cards) {
+    assert.ok(row.x >= 0 && row.y >= 0);
+    assert.ok(row.x + row.width <= bounds.width && row.y + row.height <= bounds.height);
+  }
+});
+
+test("@T06 keeps the zone wells fixed while making room for sparse and dense battlefields", () => {
+  const empty = { count: 0 };
+  const items = (prefix: string, amount: number) => Array.from({ length: amount }, (_, index) => ({
+    id: prefix + "-" + index, name: prefix, tapped: index % 5 === 4,
+  }));
+  function seat(id: string, dense: boolean): SceneSeat {
+    return {
+      id, name: "Seat " + id, life: 40, hand: 7, accent: "#82e5d0",
+      zones: { ex: empty, cmd: empty, lib: empty, gy: empty },
+      lanes: {
+        creatures: items(id + "-creature", dense ? 23 : 4), support: items(id + "-support", dense ? 20 : 3),
+        planeswalkers: items(id + "-walker", dense ? 10 : 1), lands: items(id + "-land", 5),
+      },
+    };
+  }
+  for (const [width, height] of [[1102, 720], [1555, 1032], [2057, 1381], [2560, 1927]]) {
+    const size = { width, height };
+    const [own, ...opponents] = [seat("A", false), seat("B", true), seat("C", true), seat("D", true)];
+    const layout = layoutBoard(size, [own, ...opponents], "A", {});
+    const sparseSeats = [own, ...opponents].map(player => ({ ...player,
+      lanes: { ...player.lanes, creatures: items(player.id + "-sparse", 2), support: [], planeswalkers: [] },
+    }));
+    const sparse = layoutBoard(size, sparseSeats, "A", {});
+    for (const player of sparseSeats) {
+      const well = layout.cards.find(card => card.seat === player.id && card.zone === "cmd")!;
+      const cards = sparse.cards.filter(card => card.seat === player.id && card.lane === "creatures");
+      assert.equal(cards.length, 2);
+      assert.ok(cards.every(card => card.height > well.height));
+      assert.deepEqual(sparse.cards.find(card => card.key === well.key), well);
+    }
+    const plane = tableSurface(size);
+    for (const y of [plane.y, plane.y + plane.height]) {
+      assert.ok(perspectivePoint({ x: plane.x, y }, size, 0).x < 0);
+      assert.ok(perspectivePoint({ x: plane.x + plane.width, y }, size, 0).x > width);
+    }
+    assert.ok(perspectivePoint(plane, size, 0).y < 0);
+    assert.ok(perspectivePoint({ x: plane.x, y: plane.y + plane.height }, size, 0).y > height);
+    const ownWells = layout.cards.filter(card => card.seat === "A" && card.zone);
+    const ownLands = layout.cards.filter(card => card.seat === "A" && card.lane === "lands");
+    const bottom = (card: typeof ownWells[number]) => perspectivePoint({ x: card.x, y: card.y + card.height }, size, faceHeight + 2).y;
+    assert.ok(ownLands.length > 1);
+    for (const card of ownWells.slice(2)) {
+      assert.ok(Math.abs(height - bottom(card) - 9) < 0.1);
+    }
+    assert.ok(ownLands.every(card => height - bottom(card) > 50));
+    const ownTapped = ownLands.filter(card => card.card?.tapped);
+    assert.ok(ownTapped.every(card => ownLands.filter(land => !land.card?.tapped)
+      .every(land => card.x >= land.x + land.width)));
+    for (const { seat: opponent, zoneDock } of layout.seats.filter(placement => !placement.local)) {
+      const visible = layout.cards.filter(card => card.seat === opponent.id);
+      const permanents = visible.filter(card => card.lane && card.lane !== "lands");
+      assert.ok(permanents.length >= 12, "visible nonlands at " + width + ": " + permanents.length);
+      const [command, exile, library, grave] = visible.filter(card => card.zone);
+      assert.deepEqual([command, exile, library, grave].map(card => card.zone), ["cmd", "ex", "lib", "gy"]);
+      assert.ok(command.y < exile.y && exile.y < library.y);
+      assert.equal(command.x, exile.x);
+      assert.equal(library.x, exile.x);
+      assert.equal(library.y, grave.y);
+      assert.ok(grave.x > library.x + library.width);
+      assert.ok(layout.lanes.find(lane => lane.key.startsWith(opponent.id + ":lands"))!.x > grave.x + grave.width);
+      assert.deepEqual(zoneDock?.compact.map(card => card.zone), ["cmd", "ex", "lib", "gy"]);
+      assert.ok(permanents.every(card => card.x > zoneDock!.x + zoneDock!.width));
+      for (const row of visible) {
+        const projected = perspectiveBounds(row, size, faceHeight + 2);
+        assert.ok(projected.x >= 0 && projected.x + projected.width <= width);
+        assert.ok(projected.y >= 0 && projected.y + projected.height <= height);
+      }
+    }
+  }
+});
+
+test("@T08 packs attached cards beside a host and linked exile underneath within one reserved footprint", () => {
+  const empty = { count: 0 };
+  const host: SceneCard = {
+    id: "host", name: "Creature", related: [
+      { placement: "side", card: { id: "equipment", name: "Equipment" } },
+      { placement: "under", card: { id: "exiled", name: "Linked card" } },
+    ],
+  };
+  const other: SceneCard = { id: "neighbor", name: "Neighbor" };
+  const seat: SceneSeat = {
+    id: "A", name: "Seat A", life: 40, hand: 7, accent: "#82e5d0",
+    zones: { ex: empty, cmd: empty, lib: empty, gy: empty },
+    lanes: { creatures: [host, other], support: [], planeswalkers: [], lands: [] },
+  };
+  const layout = layoutBoard({ width: 1102, height: 720 }, [seat], "A", {});
+  const [exile, base, equipped, neighbor] = layout.cards.filter(card => card.lane === "creatures");
+  assert.equal(base.key, host.id);
+  assert.equal(equipped.relation?.host, host.id);
+  assert.equal(exile.relation?.placement, "under");
+  assert.ok(equipped.x > base.x + base.width / 2);
+  assert.ok(equipped.height >= 32 && exile.height >= 32 && base.height >= 66);
+  assert.ok(equipped.x + equipped.width < neighbor.x);
+  assert.ok(exile.y + exile.height > base.y + base.height);
+  assert.ok(placementFace(exile) < placementFace(base));
+  assert.equal(exile.zone, undefined);
+});
+
+test("@T35 card details reveal an identity only when the face-down projection supplies it", () => {
+  const view = { definitions: { oracle: { n: "Private identity", t: "Instant", o: "Printed Oracle text" } } };
+  const hidden = relatedCardDetails({ cid: "oracle", id: "B1", n: "?", fd: 1, t: "Creature", p: 2, q: 2, o: "Secret" }, view);
+  assert.equal(hidden.name, "Face-down card");
+  assert.equal(hidden.type, "Creature");
+  assert.equal(hidden.stats, "2/2");
+  assert.equal(hidden.knownName, undefined);
+  assert.equal(hidden.oracle, "");
+  const seen = relatedCardDetails({ cid: "oracle", id: "A1", n: "Private identity", fd: 1, t: "Creature" }, view);
+  assert.equal(seen.knownName, "Private identity");
+  assert.equal(seen.oracle, "Printed Oracle text");
+  assert.equal(seen.type, "Creature");
+});
+
+test("@T09 fits the largest choice cards that show every option before falling back to continuous scroll", () => {
+  const capacity = (size: number) => Math.floor(545 / (size * 63 / 88 + 17)) * Math.floor(440 / (size + 32));
+  const height = choiceArtworkHeight(16, 540, 435, 5, 5);
+  assert.ok(capacity(height) >= 16);
+  assert.ok(capacity(height + 1) < 16);
+  assert.equal(choiceArtworkHeight(300, 540, 435, 5, 5), compactChoiceCardHeight);
+  assert.ok(choiceArtworkHeight(2, 540, 435, 5, 5) > height);
+});
+
+test("@T30 respects the visible active face and distinguishes copied text from the printed face", () => {
+  const printing = { o: "Whole printing", faces: [{ o: "Front rule" }, { o: "Back rule", o_full: "Complete back rule" }] };
+  const copied = { id: "copy", cid: "oracle", n: "Copied creature", face: 1, o: "Copied rules text" };
+  const view = { definitions: { oracle: printing } };
+  assert.equal(visibleCardRules(copied, printing).printed, "Complete back rule");
+  assert.equal(visibleCardRules(copied, printing).oracle, "Copied rules text");
+  assert.equal(relatedCardDetails(copied, view).oracle, "Copied rules text");
+  assert.equal(visibleCardRules(copied, printing, 0).oracle, "Front rule");
+  assert.equal(visibleCardRules({ ...copied, o: "Back rule" }, printing).oracle, "Complete back rule");
+  assert.equal(visibleCardRules({ ...copied, n: "?", fd: 1 }, printing).printed, "");
+  assert.equal(visibleCardRules({ ...copied, fd: 1, o: "" }, printing).oracle, "This card is face down.");
+});
+
+
+function confirmedMotion(id: number, options: { step?: number; code?: string; turn?: number; source?: string; target?: string; version?: number } = {}): Record<string, JsonValue> {
+  const step = options.step ?? 1;
+  return { id, c: options.code ?? "combat.damage", pub: true, motion: {
+    v: options.version ?? 1, kind: "hits", turn: options.turn ?? 5, step, firstStrike: step === 1,
+    hits: [{ source: { kind: "card", ref: options.source ?? "A17" },
+      recipient: options.target ? { kind: "card", ref: options.target } : { kind: "seat", ref: "B" }, amount: 3 }],
+  } };
+}
+
+test("Meridian cues use committed damage steps even if the viewport is already in the second main phase", () => {
+  const state = { turn: { seq: 5, phase: "postcombat_main" }, players: {
+    A: { bf: [{ id: "A17", n: "Attacker" }] }, B: { bf: [] },
+  } };
+  const entities = combatCueEntities({ state });
+  const events = [confirmedMotion(7, { code: "combat.attack" }), confirmedMotion(8), confirmedMotion(9, { step: 2 })];
+  const landed = planCombatCues(6, { state, events }, entities);
+  assert.deepEqual(landed.cues.map(cue => [cue.key, cue.step, cue.firstStrike]), [["8/0", 1, true], ["9/0", 2, false]]);
+  assert.deepEqual(landed.cues[1].source, { kind: "card", ref: "A17" });
+  assert.deepEqual(landed.cues[1].recipient, { kind: "seat", ref: "B" });
+  assert.deepEqual(planCombatCues(landed.seen, { state, events }, entities).cues, []);
+  assert.deepEqual(planCombatCues(undefined, { state, events }, entities).cues, []);
+  assert.deepEqual(planCombatCues(6, { state, events, fullSnapshot: true }, entities).cues, []);
+});
+
+test("Meridian rejects hidden recipients, malformed and noncombat cues and events from earlier turns", () => {
+  const state = { turn: { seq: 5, phase: "combat" }, players: {
+    A: { bf: [{ id: "A17", n: "?" }] }, B: { bf: [{ id: "B21", n: "?", fd: 1 }] },
+  } };
+  const entities = combatCueEntities({ state });
+  const events = [confirmedMotion(8, { target: "B21" }), confirmedMotion(9, { code: "effect.damage" }),
+    confirmedMotion(10, { turn: 4 }), confirmedMotion(11, { version: 2 }), confirmedMotion(12, { source: "a<private" }), confirmedMotion(13)];
+  const result = planCombatCues(7, { state, events }, entities);
+  assert.deepEqual(result.cues.map(cue => cue.key), ["13/0"]);
+  assert.equal(result.cues[0].source, undefined);
+  assert.equal(result.cues[0].amount, 3);
+  assert.equal(result.seen, 13);
+});
+
+
+test("three-dimensional contact has a windup, exact contact and an immediate visual recovery", () => {
+  const from = [12, 4, 20] as const;
+  const to = [-25, 23, 110] as const;
+  assert.deepEqual(sampleContactPose(from, to, 70, 0).point, [...from]);
+  const windup = sampleContactPose(from, to, 70, 45);
+  assert.equal(windup.point[1], from[1]);
+  assert.ok(windup.point[2] < from[2]);
+  assert.equal(contactRecoil(contactArrival - 1), 0);
+  assert.deepEqual(sampleContactPose(from, to, 70, contactArrival).point, [...to]);
+  assert.equal(contactRecoil(contactArrival + 32), 1);
+  assert.ok(sampleContactPose(from, to, 70, contactArrival + 32).compression < 1);
+  const settled = sampleContactPose(from, to, 70, contactLength);
+  assert.deepEqual(settled.point.map(value => Math.round(value)), [...from]);
+  assert.equal(settled.opacity, 0);
+  assert.equal(contactRecoil(contactLength), 0);
+});
+
+
+test("combat contact meets the near edge of the live defender, including when its card is sideways", () => {
+  const from = [100, 5, 200] as const;
+  const defender = [0, 6, 0] as const;
+  assert.deepEqual(cardContactEdge(from, defender, 30, 45), [22.5, 6, 45]);
+  assert.deepEqual(cardContactEdge(from, defender, 45, 30), [15, 6, 30]);
+});
+
+
+test("an Out marker follows the authorized seat and an animation needs a new public elimination", () => {
+  const view = (revision: number, players: JsonValue, eliminated: string | undefined, principal = "pilot:A",
+    fullSnapshot = false, timeline = "normal"): BoardMotion => ({
+    scope: principal + timeline, view: { principal, timeline, state: { game: { id: "same" }, players },
+      viewHash: String(revision), viewRevision: revision, packetNumber: revision,
+      fullSnapshot, events: eliminated ? [{ id: revision, c: "player.eliminated", pub: true, a: eliminated }] : [],
+      decision: null, definitions: {} },
+  });
+  const live = view(10, { A: { in: 1, name: "Player A" }, B: { in: 1, life: 0 } }, undefined, "pilot:A", true);
+  const gone = view(11, { A: { in: 1 }, B: { in: 0 } }, "B");
+  assert.deepEqual(outSeats(live.view), []);
+  assert.deepEqual(outSeats(gone.view), [{ id: "B", name: "Seat B" }]);
+  assert.deepEqual([...acceptedSeatDepartures(live, gone)], ["B"]);
+  assert.deepEqual([...acceptedSeatDepartures(gone, gone)], []);
+  assert.deepEqual([...acceptedSeatDepartures(live, { ...gone, view: { ...gone.view, fullSnapshot: true } })], []);
+  const watched = view(1, { A: { in: 0, name: "Player A" }, B: { in: 1 } }, "A", "spectator", true);
+  watched.view.events[0].id = 11;
+  assert.deepEqual([...acceptedSeatDepartures(live, watched)], ["A"]);
+  const rewind = view(2, { A: { in: 1 }, B: { in: 1 } }, undefined, "pilot:A", true, "restored");
+  assert.deepEqual([...acceptedSeatDepartures(watched, rewind)], []);
+  assert.deepEqual(outSeats(rewind.view), []);
+});
+
+test("outcomes separate net value changes, public movement, and confirmed destruction", () => {
+  const frame = (rev: number, players: JsonValue, events: ProjectedView["events"] = []): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { players }, viewHash: String(rev),
+      viewRevision: rev, packetNumber: rev, events, decision: null, definitions: {} },
+  });
+  const walker = { id: "walker", cid: "walker", ctr: { loyalty: 4 }, p: 2, q: 3 };
+  const old = frame(10, { A: { life: 40, counters: { experience: 1 }, poison: 0, lib_n: 91,
+    bf: [walker, { id: "relic" }, { id: "token" }, { id: "sacrifice" }, { id: "blink", ctr: { charge: 2 } }, { id: "hidden", fd: 1 }],
+    cmd_dmg: [{ cid: "partner-1", amount: 2 }], gy: [] }, B: { life: 40 } });
+  const departure = (id: number, c: string, ref: string, to?: string) => ({
+    id, c, pub: true, motion: { v: 1, kind: "depart", ref, to, seat: "A" },
+  });
+  const current = frame(11, { A: { life: 35, poison: 2, counters: { experience: 3 }, lib_n: 89,
+    bf: [{ ...walker, ctr: { loyalty: 2, "+1/+1": 1 }, p: 3, q: 4 }, { id: "blink" }],
+    cmd_dmg: [{ cid: "partner-1", amount: 3 }, { cid: "partner-2", amount: 2 }],
+    gy: [{ id: "sacrifice" }, { id: "mill1" }, { id: "mill2" }], ex: [{ id: "relic", fd: 1 }] },
+    B: { life: 40 } }, [
+    departure(1, "permanent.destroyed", "relic", "ex"),
+    departure(2, "permanent.destroyed", "token"),
+    departure(3, "zone.move", "sacrifice", "gy"),
+    departure(4, "permanent.destroyed", "blink"),
+    departure(5, "permanent.destroyed", "hidden"),
+    { id: 6, c: "card.mill", pub: true, motion: { v: 1, kind: "mill", seat: "A", count: 2 } },
+  ]);
+  assert.deepEqual(planOutcomeCues(old, current), [
+    { kind: "values", seat: "A", changes: [{ name: "life", delta: -5 }, { name: "poison", delta: 2 },
+      { name: "experience", delta: 2 }] },
+    { kind: "values", seat: "A", commander: "partner-1", changes: [{ name: "commander damage", delta: 1 }] },
+    { kind: "values", seat: "A", commander: "partner-2", changes: [{ name: "commander damage", delta: 2 }] },
+    { kind: "values", seat: "A", ref: "walker", changes: [{ name: "loyalty", delta: -2 },
+      { name: "+1/+1", delta: 1 }, { name: "power", delta: 1 }, { name: "toughness", delta: 1 }] },
+    { kind: "destroy", ref: "relic" },
+    { kind: "destroy", ref: "token" },
+    { kind: "leave", ref: "sacrifice", seat: "A", pile: "gy" },
+    { kind: "mill", seat: "A" },
+  ]);
+  assert.deepEqual(planOutcomeCues(current, current), []);
+  assert.deepEqual(planOutcomeCues(old, { ...current, view: { ...current.view, fullSnapshot: true } }), []);
+});
+
+test("public transfers match the exact two visible zones and reject ambiguous travel", () => {
+  const frame = (rev: number, players: JsonValue, events: ProjectedView["events"] = []): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { players }, viewHash: String(rev),
+      viewRevision: rev, packetNumber: rev, events, decision: null, definitions: {} },
+  });
+  const move = (id: number, ref: string, from: JsonValue, to: JsonValue, c = "zone.move") => ({
+    id, c, a: "A", pub: true, motion: { v: 1, kind: "transfer", ref, from, to },
+  });
+  const exile = { seat: "A", zone: "ex" }, grave = { seat: "A", zone: "gy" };
+  const command = { seat: "A", zone: "cmd" }, field = { seat: "B", zone: "bf" };
+  const exact = { id: "exact", n: "Memnite" }, decoy = { ...exact, id: "decoy" };
+  const chief = { id: "chief", n: "Commander" }, cover = { id: "cover", n: "?", fd: 1 };
+  const previous = frame(10, { A: { gy: [exact, chief], ex: [cover] }, B: {} });
+  const players = { A: { cmd: [chief] }, B: { bf: [exact, decoy, { ...cover, n: "Revealed", fd: 0 }] } };
+  const admitted = [move(1, exact.id, grave, field), move(2, chief.id, grave, command, "state.commander_zone")];
+  const refused = [move(3, cover.id, exile, field), move(4, decoy.id, grave, field),
+    move(5, chief.id, grave, { seat: "A", zone: "hand" }), move(6, "unknown", exile, grave)];
+  const next = frame(11, players, [...admitted, ...refused.filter(row => row.motion.ref !== chief.id)]);
+  assert.deepEqual(planOutcomeCues(previous, next), [
+    { kind: "transfer", ref: "exact", from: grave, to: field },
+    { kind: "transfer", ref: "chief", from: grave, to: command },
+  ]);
+  assert.deepEqual(planOutcomeCues(previous, frame(11, players, refused)), []);
+  assert.deepEqual(planOutcomeCues(previous, frame(11, players, [admitted[0], { ...admitted[0], id: 20 }])), []);
+  assert.deepEqual(planOutcomeCues(previous, { ...next, view: { ...next.view, fullSnapshot: true } }), []);
+  assert.deepEqual(planOutcomeCues(previous, { ...next, scope: "new authority" }), []);
+});
+
+test("effect damage reconciles separately from net values and never plans a combat hit", () => {
+  const frame = (rev: number, players: JsonValue, events: ProjectedView["events"] = []): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { players }, viewHash: String(rev),
+      viewRevision: rev, packetNumber: rev, events, decision: null, definitions: {} },
+  });
+  const event = (id: number, kind: string, ref: string, amount: number, code = "effect.damage") => ({
+    id, c: code, pub: true, motion: { v: 1, kind: "effect_damage", hits: [{ recipient: { kind, ref }, amount }] },
+  });
+  const walker = { id: "walker", cid: "walk", n: "Walker", ctr: { loyalty: 5 } };
+  const players = { A: { life: 40, bf: [walker, { id: "hidden", n: "?", fd: 1 }] }, B: { life: 40 } };
+  const before = frame(10, players);
+  const after = frame(11, { ...players, A: { ...players.A, bf: [{ ...walker, ctr: { loyalty: 3 } }] } }, [
+    event(1, "seat", "B", 3), event(1, "seat", "B", 3), event(2, "card", "walker", 2),
+    event(3, "card", "hidden", 2), event(4, "seat", "B", 5, "effect.damage.prevented"),
+    event(5, "seat", "B", 4, "combat.damage"),
+  ]);
+  assert.deepEqual(planOutcomeCues(before, after), [
+    { kind: "values", seat: "B", changes: [], damage: 3 },
+    { kind: "values", seat: "A", ref: "walker", changes: [{ name: "loyalty", delta: -2 }], damage: 2 },
+  ]);
+  assert.deepEqual(planCombatCues(0, after.view, new Set(["seat:B", "card:walker"])).cues, []);
+  assert.deepEqual(planOutcomeCues(after, after), []);
+  assert.deepEqual(planOutcomeCues(before, { ...after, view: { ...after.view, fullSnapshot: true } }), []);
+});
+
+test("zone motion matches authorized draw receipts, physical land origins and actual counts", () => {
+  const frame = (rev: number, players: JsonValue, events: ProjectedView["events"] = []): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { players }, viewHash: String(rev),
+      viewRevision: rev, packetNumber: rev, events, decision: null, definitions: {} },
+  });
+  const draw = (id: number, seat: string, ref: string) => ({
+    id, a: seat, c: "card.draw", pub: true, motion: { v: 1, kind: "draw", count: 1, ref },
+  });
+  const open = frame(1, { A: { hand_n: 1, lib_n: 91, hand: [{ id: "old" }], ex: [{ id: "exile" }] },
+    B: { hand_n: 3, lib_n: 90 } });
+  const afterDraw = frame(2, { A: { hand_n: 3, lib_n: 89, hand: [{ id: "old" }, { id: "first" }, { id: "next" }],
+    ex: [{ id: "exile" }] }, B: { hand_n: 4, lib_n: 89 } },
+    [draw(1, "A", "first"), draw(2, "A", "next"), draw(3, "B", "leaked")]);
+  assert.deepEqual(planZoneCues(open, afterDraw, "A"), [
+    { kind: "draw", seat: "A", count: 2, refs: ["first", "next"] },
+    { kind: "draw", seat: "B", count: 1, refs: [] },
+  ]);
+  const mixed = frame(2, { A: { hand_n: 1, lib_n: 90, hand: [{ id: "different" }] } }, [draw(1, "A", "different")]);
+  assert.deepEqual(planZoneCues(open, mixed, "A"), []);
+  const wrongRef = frame(2, { A: { hand_n: 2, lib_n: 90, hand: [{ id: "old" }, { id: "actual" }] } }, [draw(1, "A", "different")]);
+  assert.deepEqual(planZoneCues(open, wrongRef, "A"), [{ kind: "draw", seat: "A", count: 1, refs: [] }]);
+  const landEvent = { id: 4, a: "A", c: "land.play", pub: true, motion: { v: 1, kind: "land", ref: "exile" } };
+  const landed = frame(3, { A: { hand_n: 3, lib_n: 89, hand: [{ id: "old" }, { id: "first" }, { id: "next" }],
+    bf: [{ id: "exile", tap: 1 }] } }, [landEvent]);
+  assert.deepEqual(planZoneCues(afterDraw, landed, "A"), [{ kind: "land", seat: "A", ref: "exile", origin: "ex" }]);
+  assert.deepEqual(planZoneCues(afterDraw, { ...landed, view: { ...landed.view, events: [{ ...landEvent, c: "mana.ability" }] } }, "A"), []);
+  assert.deepEqual(planZoneCues(afterDraw, { ...landed, view: { ...landed.view, events: [landEvent, { ...landEvent, id: 5 }] } }, "A"), []);
+  assert.deepEqual(planZoneCues(afterDraw, { ...landed, view: { ...landed.view, fullSnapshot: true } }, "A"), []);
+});
+
+test("permanent arrivals keep the four beats and coalesce real token counts", () => {
+  assert.deepEqual([0, 90, 180, 420].map(age => {
+    const pose = sampleArrivalPose(age);
+    return [pose.lift, pose.reveal, pose.glow];
+  }), [[.12, .17, 0], [0, .17, 1], [0, 1, 1], [0, 1, 0]]);
+  assert.ok(sampleArrivalPose(180).arc > sampleArrivalPose(90).arc);
+  const frame = (rev: number, cards: JsonValue, events: ProjectedView["events"] = []): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { players: { A: { bf: cards } } },
+      viewHash: String(rev), viewRevision: rev, packetNumber: rev, events, decision: null, definitions: {} },
+  });
+  const tokens = Array.from({ length: 36 }, (_, index) => ({ id: "T" + index, n: "Token", tok: 1 }));
+  const relic = { id: "A21", n: "Arrival", t: "Artifact" };
+  const more = { id: "A22", n: "Another arrival", t: "Artifact" };
+  const stale = { id: "A23", n: "Phased", t: "Artifact" };
+  const masked = { id: "A24", n: "?", fd: 1 };
+  const before = frame(5, [{ ...stale, phased_out: 1 }, masked]);
+  const events = [
+    { id: 4, c: "token.create", pub: true, entry_cues: { v: 1, cards: tokens.map(card => ({ ref: card.id, seat: "A" })) } },
+    { id: 5, c: "stack.resolve", pub: true, motion: { v: 1, kind: "stack", ref: "S4", arrival: { ref: relic.id, seat: "A", zone: "bf" } },
+      entry_cues: { v: 1, cards: [relic, more, stale, masked].map(card => ({ ref: card.id, seat: "A" })) } },
+  ];
+  const after = frame(6, [...tokens, relic, more, stale, { ...masked, n: "Revealed", fd: 0 }], events);
+  const seat: SceneSeat = {
+    id: "A", life: 40, hand: 7, name: "Seat A", accent: "#8ea", zones: { ex: { count: 0 }, cmd: { count: 0 },
+      lib: { count: 90 }, gy: { count: 0 } },
+    lanes: { creatures: tokens.map(card => ({ ...card, name: card.n, stackKey: "tokens" })),
+      support: [relic, more, stale].map(card => ({ ...card, name: card.n })), lands: [], planeswalkers: [] },
+  };
+  const layout = layoutBoard(laptop, [seat], "A", {});
+  assert.deepEqual(planPermanentArrivals(before, after, layout).map(({ count, delay, ref }) => [count, delay, ref]),
+    [[36, 0, "T0"], [1, 200, relic.id]]);
+  assert.deepEqual(planPermanentArrivals(after, after, layout), []);
+  assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, viewRevision: 7 } }, layout), []);
+  assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, fullSnapshot: true } }, layout), []);
+  assert.deepEqual(planPermanentArrivals(before, { ...after, scope: "restored" }, layout), []);
+});
+
+test("stack arrivals use the exact committed destination and distinguish illegal targets", () => {
+  const frame = (rev: number, stack: JsonValue, players: JsonValue, events: ProjectedView["events"] = []): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { stack, players }, viewHash: String(rev),
+      viewRevision: rev, packetNumber: rev, events, decision: null, definitions: {} },
+  });
+  const spell = (id: string) => ({ id, n: "Same print", kind: "spell", ctl: "A" });
+  const card = (id: string) => ({ id, n: "Same print" });
+  const settle = (id: number, ref: string, c: string, arrival: JsonValue, didNotResolve = false) => ({
+    id, c, pub: true, motion: { v: 1, kind: "stack", ref, arrival, did_not_resolve: didNotResolve },
+  });
+  const before = frame(10, [spell("S1"), spell("S2"), spell("S3"), spell("S4"),
+    { ...spell("S5"), kind: "spell_copy" }, { ...spell("S6"), n: "?", fd: 1 }], { A: { gy: [card("already-there")] } });
+  const after = frame(11, [], { A: { bf: [card("A15")], gy: [card("A16"), card("already-there")],
+    ex: [{ ...card("A17"), fd: 1 }, card("A18"), card("A19")] } }, [
+    settle(1, "S1", "stack.resolve", { ref: "A15", seat: "A", zone: "bf" }),
+    settle(2, "S2", "stack.counter", { ref: "A16", seat: "A", zone: "gy" }, true),
+    settle(3, "S3", "stack.counter", { ref: "already-there", seat: "A", zone: "gy" }),
+    settle(4, "S4", "stack.resolve", { ref: "A17", seat: "A", zone: "ex" }),
+    settle(5, "S5", "stack.resolve", { ref: "A18", seat: "A", zone: "ex" }),
+    settle(6, "S6", "stack.resolve", { ref: "A19", seat: "A", zone: "ex" }),
+    settle(7, "S7", "stack.resolve", { ref: "A19", seat: "A", zone: "ex" }),
+  ]);
+  assert.deepEqual(planStackCues(before, after), [
+    { ref: "S1", kind: "resolve", arrival: { ref: "A15", seat: "A", zone: "bf" } },
+    { ref: "S2", kind: "did-not-resolve", arrival: { ref: "A16", seat: "A", zone: "gy" } },
+    { ref: "S3", kind: "counter" },
+    { ref: "S4", kind: "resolve" },
+    { ref: "S5", kind: "resolve" },
+  ]);
+  assert.deepEqual(planStackCues(after, after), []);
+  assert.deepEqual(planStackCues(before, { ...after, view: { ...after.view, fullSnapshot: true } }), []);
+});
+
+test("stack motion needs both an accepted public event and an exact entering or departing ref", () => {
+  const row = (id: string, kind = "spell") => ({ id, kind, ctl: "A", n: "Same print" });
+  const event = (id: number, c: string, ref: string, pub = true, a = "A") =>
+    ({ id, c, a, pub, motion: { v: 1, kind: "stack", ref } });
+  const frame = (rev: number, stack: JsonValue, events: ProjectedView["events"]): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { stack }, viewHash: String(rev),
+      viewRevision: rev, packetNumber: rev, events, decision: null, definitions: {} },
+  });
+  const retained = event(8, "stack.cast", "S2");
+  const before = frame(10, [row("S2"), row("S3"), row("S4"), { ...row("S5"), fd: 1 }], [retained]);
+  const current = frame(11, [
+    row("S4"), row("S6"), { ...row("S7", "triggered_ability"), trace: { source: { ref: "A11" } } },
+    { ...row("S8"), ctl: "B" }, row("S9"), row("S10"), row("S11", "spell_copy"),
+  ], [
+    retained, event(9, "stack.resolve", "S2"), event(10, "stack.counter", "S3", true, "B"),
+    event(11, "stack.retarget", "S4"), event(12, "stack.counter", "S5"), event(13, "stack.cast", "S6"),
+    event(14, "stack.trigger", "S7"), event(15, "stack.cast", "S8"), event(16, "stack.cast", "S9", false),
+    event(17, "stack.cast", "S12"), event(18, "stack.resolve", "S12"),
+    event(19, "stack.copy", "S11"), event(20, "stack.cast", "S10"), event(21, "stack.cast", "S10"),
+  ]);
+  assert.deepEqual(planStackCues(before, current), [
+    { ref: "S2", kind: "resolve" }, { ref: "S3", kind: "counter" },
+    { ref: "S6", kind: "enter" }, { ref: "S7", kind: "enter", source: "A11" }, { ref: "S11", kind: "enter" },
+  ]);
+  assert.deepEqual(planStackCues(current, current), []);
+  assert.deepEqual(planStackCues(before, { ...current, scope: "rewound" }), []);
+  assert.deepEqual(planStackCues(before, { ...current, view: { ...current.view, fullSnapshot: true } }), []);
+});
+
+test("tap motion uses continuous battlefield incarnations and ignores replacement layouts", () => {
+  const frame = (revision: number, players: JsonValue, fullSnapshot = false): BoardMotion => ({
+    scope: "game:timeline:stream", view: {
+      principal: "pilot:A", state: { players }, viewHash: String(revision), viewRevision: revision,
+      packetNumber: revision, fullSnapshot, decision: null, definitions: {}, events: [],
+    },
+  });
+  const previous = frame(13, { A: { in: 1, bf: [
+    { id: "tap", cid: "one" }, { id: "untap", tap: 1 }, { id: "back", fd: 1 },
+    { id: "flip", cid: "split", face: 0 }, { id: "clear", phased_out: 1 },
+    { id: "old", cid: "clone" }, { id: "departed" },
+  ] }, B: { in: 1, bf: [{ id: "take" }] } }, true);
+  const next = frame(14, { A: { in: 1, bf: [
+    { id: "tap", cid: "one", tap: 1 }, { id: "untap" }, { id: "back", fd: 1, tap: 1 },
+    { id: "flip", cid: "split", face: 1, tap: 1 }, { id: "clear", tap: 1 },
+    { id: "new", cid: "clone", tap: 1 }, { id: "take", tap: 1 },
+  ] }, B: { in: 0, bf: [{ id: "take", tap: 1 }] } });
+  assert.deepEqual([...changedBattlefieldTaps(previous, next)], [["tap", true], ["untap", false], ["back", true]]);
+  assert.equal(changedBattlefieldTaps(next, next).size, 0);
+  const interrupted = { ...next, view: { ...next.view, events: [{
+    id: 1, c: "zone.move", pub: true, motion: { v: 1, kind: "depart", ref: "tap" },
+  }] } };
+  assert.deepEqual([...changedBattlefieldTaps(previous, interrupted)], [["untap", false], ["back", true]]);
+  assert.equal(changedBattlefieldTaps(previous, { ...next, scope: "reconnect" }).size, 0);
+  assert.equal(changedBattlefieldTaps(previous, { ...next, view: { ...next.view, fullSnapshot: true } }).size, 0);
+  assert.equal(changedBattlefieldTaps(previous, { ...next, view: { ...next.view, packetNumber: 15 } }).size, 0);
+  assert.equal(changedBattlefieldTaps(previous, { ...next, view: { ...next.view, viewRevision: 15 } }).size, 0);
+});
+
+test("tap poses turn one quarter and reverse from the current visual pose", () => {
+  const from = { x: 100, z: 48, yaw: 0 };
+  const to = { x: 320, z: 52, yaw: Math.PI / 2 };
+  assert.deepEqual(sampleTapPose(from, to, 0), from);
+  const reversed = sampleTapPose(from, to, tapDuration / 2);
+  assert.deepEqual(reversed, { x: 210, z: 50, yaw: Math.PI / 4 });
+  assert.deepEqual(sampleTapPose(reversed, from, 0), reversed);
+  assert.deepEqual(sampleTapPose(reversed, from, tapDuration), from);
+  assert.deepEqual(sampleTapPose(from, to, tapDuration + 150), to);
+});
+
+test("seat motion follows an accepted turn, priority or emote and resets on reconnect", () => {
+  const first: SeatAvatarVisit = { id: "A", active: true, priority: false, online: true, scope: "one",
+    turn: 2, revision: 40, full: false, receivedAt: 1010 };
+  assert.equal(planSeatAvatar(undefined, first, 1020).reset, true);
+  assert.equal(planSeatAvatar(first, { ...first, turn: 2, revision: 41 }, 1020).nod, false);
+  assert.equal(planSeatAvatar(first, { ...first, turn: 3, revision: 41 }, 1020).nod, true);
+  assert.equal(planSeatAvatar(first, { ...first, turn: 3, revision: 41 }, 1600).nod, false);
+  assert.equal(planSeatAvatar(first, { ...first, priority: true, revision: 41 }, 1020).glint, true);
+  assert.equal(planSeatAvatar(first, { ...first, priority: true, revision: 41, full: true }, 1020).reset, true);
+  assert.equal(planSeatAvatar(first, { ...first, scope: "rewound" }, 1020).reset, true);
+  assert.equal(planSeatAvatar(first, { ...first, online: false }, 1020).reset, true);
+  const emote = { id: "new-event", seat: "A" };
+  const reacted = { ...first, emote };
+  assert.equal(planSeatAvatar(first, reacted, 1020).emote, true);
+  assert.equal(planSeatAvatar(reacted, reacted, 1030).emote, false);
+  assert.equal(avatarCueProgress(0, undefined, 220), 0);
+  assert.equal(avatarCueProgress(210, 100, 220), 1);
+  assert.equal(avatarCueProgress(320, 100, 220), 0);
+});

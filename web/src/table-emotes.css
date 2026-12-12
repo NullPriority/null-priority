@@ -35,6 +35,20 @@
 .table-emote-latest > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table-emote-latest:empty { display: none; }
 
+.table-emotes-inline {
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: .65rem;
+}
+
+.table-emotes-inline .table-emote-menu[open] { flex-basis: 100%; }
+.table-emotes-inline .table-emote-popover {
+  position: static;
+  width: 100%;
+  margin-block-start: .35rem;
+  box-shadow: none;
+}
+
 .table-talk-popover { width: min(20rem, calc(100vw - 2rem)); }
 .table-talk-popover :is(form, label) { display: grid; gap: .35rem; min-width: 0; }
 .table-talk-popover :is(select, textarea) { width: 100%; min-width: 0; }

@@ -17,6 +17,7 @@ from .lobby_lifecycle import (
     APPROVAL_REQUIRED, BANNED_MESSAGE, ProxyPolicy, can_request_seat, decide_join_request, is_room_banned,
     lobby_is_active, lobby_time, record_admitted, save_room_rule_zero,
 )
+from .room_codex_backfill import AVAILABLE_SEAT, claim_lobby_seat, has_backfills, seat_for_join
 from .request_auth import (
     RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error, same_http_origin,
 )
@@ -181,18 +182,26 @@ def _now() -> datetime:
 
 def _public_rooms(store: ServerStore) -> list[dict]:
     with store._connection() as connection:
-        rows = connection.execute("""
+        rows = connection.execute(f"""
             SELECT r.room_id, CASE WHEN r.visibility = 'public' THEN host.display_name ELSE '' END AS host_name,
                    r.seat_count, r.status, r.format_profile, r.visibility,
                    (SELECT COUNT(*) FROM room_seats filled WHERE filled.room_id = r.room_id
-                    AND filled.guest_id IS NOT NULL) AS occupied
+                    AND filled.guest_id IS NOT NULL) AS occupied,
+                   EXISTS (SELECT 1 FROM room_seats s WHERE s.room_id = r.room_id AND {AVAILABLE_SEAT}) AS joinable
             FROM rooms r JOIN guest_sessions host ON host.guest_id = r.owner_guest_id
             JOIN room_lobby_leases l ON l.room_id = r.room_id AND l.expires_at > ?
             WHERE r.status = 'open' AND host.revoked_at IS NULL
               AND NOT EXISTS (SELECT 1 FROM practice_rooms practice WHERE practice.room_id = r.room_id)
             ORDER BY r.updated_at DESC, r.room_id LIMIT ?
         """, (lobby_time().isoformat(), _ROOM_LIMIT)).fetchall()
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        summary = dict(row)
+        joinable = summary.pop("joinable")
+        if joinable and row["occupied"] >= row["seat_count"]:
+            summary["joinable"] = True
+        result.append(summary)
+    return result
 
 
 def _room_view(store: ServerStore, room_id: str, guest_id: str) -> dict:
@@ -211,26 +220,19 @@ def _claim_seat(
     existing = connection.execute("SELECT seat FROM room_seats WHERE room_id = ? AND guest_id = ?",
                                   (room_id, guest_id)).fetchone()
     if existing is not None:
-        if seat is not None and seat != existing["seat"]:
+        if seat is not None and seat != existing["seat"] and not has_backfills(connection, room_id):
             raise HTTPException(409, "You already occupy another seat in this room.")
     else:
-        if seat is None:
-            free = connection.execute("""
-                SELECT seat FROM room_seats WHERE room_id = ? AND guest_id IS NULL
-                ORDER BY CASE WHEN seat = ? THEN 0 ELSE 1 END, seat LIMIT 1
-            """, (room_id, preferred_seat)).fetchone()
-            if free is None:
-                raise HTTPException(409, "This room has no open seats.")
-            seat = free["seat"]
-        target = connection.execute("SELECT guest_id FROM room_seats WHERE room_id = ? AND seat = ?",
-                                    (room_id, seat)).fetchone()
+        target = seat_for_join(connection, room_id, seat, preferred_seat)
         if target is None:
+            if seat is None or has_backfills(connection, room_id):
+                raise HTTPException(409, "This room has no open seats.")
             raise HTTPException(404, "Seat not found.")
-        if target["guest_id"] is not None:
+        if not target["available"]:
             raise HTTPException(409, "That seat is already occupied.")
         if not can_request_seat(connection, room_id, guest_id):
             return False
-        connection.execute("UPDATE room_seats SET guest_id = ? WHERE room_id = ? AND seat = ?", (guest_id, room_id, seat))
+        claim_lobby_seat(connection, room_id, target["seat"], guest_id)
         record_admitted(connection, room_id, guest_id)
     _record_membership(connection, room_id, guest_id, False, now)
     return True
@@ -419,9 +421,7 @@ def _online_players(store: ServerStore, room_id: str, guest_id: str, kind: _Kind
 
 
 def _require_open_seat(connection: sqlite3.Connection, room_id: str, status: str) -> None:
-    if status != "open" or connection.execute(
-        "SELECT 1 FROM room_seats WHERE room_id = ? AND guest_id IS NULL LIMIT 1", (room_id,),
-    ).fetchone() is None:
+    if status != "open" or seat_for_join(connection, room_id) is None:
         raise HTTPException(409, "This room has no open seats.")
 
 

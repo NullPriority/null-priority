@@ -4502,6 +4502,18 @@
     },
     {
       "card_names": [
+        "Forest",
+        "Llanowar Elves"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Equivalent-source and bulk activation cases build their sources from two exact card names.",
+      "source": "tests/test_meridian_mana_groups.py",
+      "symbol": "MeridianManaGroupTests.game"
+    },
+    {
+      "card_names": [
         "Tectonic Hellion"
       ],
       "deck_files": [],

@@ -1,5 +1,14 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import "./adaptive-decision.css";
+
+type ChoiceDock = {
+  meridian: boolean;
+  docked: boolean;
+  reviewingCards: boolean;
+  reviewCards?: (opener: HTMLButtonElement) => void;
+};
+
+export const ChoiceDockContext = createContext<ChoiceDock>({ meridian: false, docked: false, reviewingCards: false });
 
 type DecisionMode = "inactive" | "choice" | "table";
 type Preference = "expanded" | "inline";
@@ -7,6 +16,7 @@ type Bounds = { width: number; height: number; requiredWidth: number; requiredHe
 
 export type DecisionPresentation = {
   expanded: boolean;
+  docked?: boolean;
   toggle: () => void;
 };
 
@@ -40,30 +50,39 @@ function sameBounds(before: Bounds | null, after: Bounds | null): boolean {
     && before.requiredWidth === after.requiredWidth && before.requiredHeight === after.requiredHeight);
 }
 
-export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, children }: {
+export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, meridian, onReturnToField, children }: {
   decisionKey: string;
   mode: DecisionMode;
   label: string;
   suspended?: boolean;
+  meridian?: boolean;
+  onReturnToField?: () => void;
   children: (presentation: DecisionPresentation) => ReactNode;
 }) {
   const dockRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDialogElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const reviewOpener = useRef<{ key: string; button: HTMLButtonElement } | null>(null);
   const [measured, setMeasured] = useState<{ key: string; bounds: Bounds | null }>();
   const [preference, setPreference] = useState<{ key: string; value: Preference }>();
+  const [reviewKey, setReviewKey] = useState<string>();
   const bounds = measured?.key === decisionKey ? measured.bounds : null;
   const overflow = Boolean(bounds && (
     bounds.requiredWidth > bounds.width + 1 || bounds.requiredHeight > bounds.height + 1
   ));
   const manual = preference?.key === decisionKey ? preference.value : undefined;
-  const expanded = !suspended && mode === "choice"
-    && (manual === "expanded" || (manual !== "inline" && overflow));
+  const reviewingCards = Boolean(meridian && !suspended && mode === "choice" && reviewKey === decisionKey);
+  const wide = Boolean(meridian && !suspended && mode === "choice" && manual !== "inline" && !reviewingCards);
+  const collapsed = Boolean(meridian && mode === "choice" && manual === "inline");
+  const modal = reviewingCards || (!meridian && !suspended && mode === "choice"
+    && (manual === "expanded" || (manual !== "inline" && overflow)));
+  const expanded = wide || modal;
   const fit = mode !== "choice" ? mode : overflow ? "overflow" : "fit";
 
   useLayoutEffect(() => {
     const dock = dockRef.current;
     const surface = surfaceRef.current;
-    if (!dock || !surface || mode === "inactive") return;
+    if (meridian || !dock || !surface || mode === "inactive") return;
     let frame: number | undefined;
     function update() {
       frame = undefined;
@@ -95,40 +114,102 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, c
       window.visualViewport?.removeEventListener("resize", schedule);
       document.fonts?.removeEventListener("loadingdone", schedule);
     };
-  }, [decisionKey, mode]);
+  }, [decisionKey, mode, meridian]);
 
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface || surface.matches(":modal") === expanded) return;
+    if (!surface || surface.matches(":modal") === modal) return;
     const focused = document.activeElement;
     if (surface.open) surface.close();
-    if (expanded) surface.showModal();
+    if (modal) surface.showModal();
     else surface.show();
+    if (reviewingCards) {
+      const option = surface.querySelector<HTMLButtonElement>('.card-choice-button[aria-pressed="true"]')
+        ?? surface.querySelector<HTMLButtonElement>(".card-choice-button:not(:disabled)");
+      (option ?? toggleRef.current)?.focus();
+      return;
+    }
+    if (reviewOpener.current) {
+      const opener = reviewOpener.current;
+      // A nested modal can temporarily suspend review without closing it.
+      if (opener.key === decisionKey && reviewKey === decisionKey) return;
+      reviewOpener.current = null;
+      if (opener.key === decisionKey && opener.button.isConnected) opener.button.focus({ preventScroll: true });
+      return;
+    }
     if (focused instanceof HTMLElement && surface.contains(focused)) {
       focused.focus({ preventScroll: true });
     }
-  }, [expanded]);
+  }, [decisionKey, modal, reviewKey, reviewingCards]);
+
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    const header = surface?.closest(".game-shell")?.querySelector(".game-topbar");
+    if (!wide || !surface || !header) return;
+    const place = () => surface.style.setProperty("--meridian-choice-top", Math.ceil(header.getBoundingClientRect().bottom) + "px");
+    const resize = new ResizeObserver(place);
+    resize.observe(header);
+    window.addEventListener("resize", place);
+    place();
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("resize", place);
+      surface.style.removeProperty("--meridian-choice-top");
+    };
+  }, [wide]);
 
   function returnToTable() {
+    if (reviewingCards) {
+      setReviewKey(undefined);
+      return;
+    }
+    if (wide && onReturnToField) {
+      onReturnToField();
+      return;
+    }
     setPreference({ key: decisionKey, value: "inline" });
+    if (wide) toggleRef.current?.focus({ preventScroll: true });
   }
 
   return <div className="decision-dock" data-testid="adaptive-decision" ref={dockRef}
-    data-decision-presentation={expanded ? "fullscreen" : "inline"} data-decision-fit={fit}
+    data-decision-presentation={reviewingCards ? "card-review" : wide ? "wide-dock" : collapsed ? "collapsed-dock" : modal ? "fullscreen" : "inline"} data-decision-fit={fit}
     data-decision-active={mode !== "inactive" || undefined}
     data-available-width={bounds?.width} data-available-height={bounds?.height}
     data-required-width={bounds?.requiredWidth} data-required-height={bounds?.requiredHeight}>
     <dialog ref={surfaceRef} className="adaptive-decision-surface" open
-      role={expanded ? "dialog" : "presentation"} aria-label={expanded ? label : undefined}
+      inert={meridian && suspended || undefined}
+      role={modal ? "dialog" : wide || collapsed ? "region" : "presentation"} aria-label={expanded || collapsed ? label : undefined}
+      onKeyDown={reviewingCards ? event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        returnToTable();
+      } : undefined}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
         returnToTable();
       }}>
-      {children({
-        expanded,
-        toggle: expanded ? returnToTable : () => setPreference({ key: decisionKey, value: "expanded" }),
-      })}
+      {(wide || collapsed || reviewingCards) && <header className="meridian-choice-header">
+        {!reviewingCards && <strong>{label}</strong>}
+        <button ref={toggleRef} type="button" className="link-button" onClick={wide || reviewingCards ? returnToTable
+          : () => setPreference({ key: decisionKey, value: "expanded" })}>
+          {reviewingCards ? "Back to choices" : wide ? "Show battlefield" : "Return to choice"}
+        </button>
+      </header>}
+      <ChoiceDockContext.Provider value={{
+        meridian: Boolean(meridian), docked: wide || collapsed || reviewingCards, reviewingCards,
+        reviewCards: wide ? (opener) => {
+          reviewOpener.current = { key: decisionKey, button: opener };
+          setReviewKey(decisionKey);
+        } : undefined,
+      }}>
+        {children({
+          expanded,
+          docked: meridian,
+          toggle: expanded ? returnToTable : () => setPreference({ key: decisionKey, value: "expanded" }),
+        })}
+      </ChoiceDockContext.Provider>
     </dialog>
   </div>;
 }

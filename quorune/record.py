@@ -95,6 +95,10 @@ _MINIMAL_OMIT = _STANDARD_OMIT | {
 }
 
 
+_STANDARD_ACTIVITY_SUMMARIES = frozenset({"turn.begin", "land.play", "stack.cast", "stack.activate",
+                                          "stack.trigger", "stack.copy", "stack.resolve", "stack.counter"})
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -140,7 +144,9 @@ def event_for_trace(
         "changed_objects": list(event.changed_objects) if copy_values else event.changed_objects,
         "changed_players": list(event.changed_players) if copy_values else event.changed_players,
     }
-    if trace_level == "debug" or not event.details:
+    public_activity = (trace_level == "standard" and event.code in _STANDARD_ACTIVITY_SUMMARIES
+                       and (not event.visibility or "spectator" in event.visibility))
+    if trace_level == "debug" or not event.details or public_activity:
         payload["summary"] = event.summary
     return payload
 

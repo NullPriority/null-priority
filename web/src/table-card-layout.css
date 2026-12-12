@@ -297,6 +297,12 @@
 .detached-boards > .player-board { flex: 1 1 0; }
 .detached-table .table-workspace .stack-panel { flex: 0 1 62%; }
 .detached-table .table-sidebar { overflow: auto; }
+@media (min-width: 700px) {
+  .game-shell.detached-table[data-tabletop] .table-workspace.has-stack-rail {
+    grid-template-columns: minmax(0, 1fr) clamp(210px, 28vw, 300px);
+  }
+}
+.game-shell.detached-table[data-tabletop] .table-sidebar { overflow: auto; }
 .exile-cast-choice { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .exile-cast-choice > .card-tile { width: 56px; min-height: 0; }
 .choice-partition .choice-option { min-width: 0; }

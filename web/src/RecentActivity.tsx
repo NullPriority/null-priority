@@ -6,12 +6,15 @@ import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef, 
 import { createPortal } from "react-dom";
 import { ActivityEventText } from "./ActivityEventText";
 import { TableResizeHandle } from "./TableResizeHandle";
-import { activityAction, activityActions, activityRowSummary, activityTurns, type ActivityEvent } from "./activityPresentation";
-import { nearOlderLogEntries, useOlderLogFooter } from "./usePublicEventHistory";
+import {
+  activityAction, activityActions, activityRowSummary, activitySourceLabel, activityTurns, type ActivityEvent,
+} from "./activityPresentation";
+import { nearOlderLogEntries, useLogScrollAnchor, useOlderLogFooter } from "./usePublicEventHistory";
 import "./recent-activity.css";
 
 const lowDetailEvents = new Set([
-  "priority.pass", "combat.remove", "combat.damage.assigned", "cleanup.discard", "card.draw.discard",
+  "priority.pass", "step.begin", "turn.cleanup", "combat.end", "combat.remove", "combat.damage.assigned",
+  "cleanup.discard", "card.draw.discard",
 ]);
 
 export function isRoutineActivity(code: string) {
@@ -30,31 +33,48 @@ function showActivity(event: PublicGameEvent, events: PublicGameEvent[]): boolea
   return !event.cards.every((card) => destroyed.includes(asRecord(card).id));
 }
 
-export function RecentActivity({ events, cards, describeEvent, seatTurns, latestTurn, onInspect, collapsed, onToggle,
-  showPanel, fullScreen, onFullScreenChange, dialogHost, stack, history }: {
+export function RecentActivity({ events, cards, describeEvent, seatTurns, latestTurn, onInspect, collapsed = false, onToggle,
+  showPanel, fullScreen, onFullScreenChange, dialogHost, detachedHost, onDetach, choiceInterrupt, stack, history }: {
   events: ActivityEvent[];
-  cards: ReadonlyMap<string, JsonValue>;
+  cards?: ReadonlyMap<string, JsonValue>;
   describeEvent: (event: PublicGameEvent) => string;
   seatTurns?: Record<string, JsonValue>;
   latestTurn?: number;
-  onInspect: (card: JsonValue, wasPubliclyReferenced: boolean) => void;
-  collapsed: boolean;
-  onToggle: () => void;
+  onInspect?: (card: JsonValue, wasPubliclyReferenced: boolean) => void;
+  collapsed?: boolean;
+  onToggle?: () => void;
   showPanel: boolean;
   fullScreen: boolean;
   onFullScreenChange: (open: boolean) => void;
-  dialogHost: HTMLElement | null;
+  dialogHost?: HTMLElement | null;
+  detachedHost?: HTMLElement;
+  onDetach?: () => boolean;
+  choiceInterrupt?: { key: string; focus: () => void };
   stack?: ReactNode;
-  history?: { ready: boolean; hasOlder: boolean; loading: string | null; problem: string; loadOlder: () => void; refresh: () => void; startLabel: string };
+  history?: {
+    ready: boolean;
+    hasOlder: boolean;
+    loading: string | null;
+    problem: string;
+    loadOlder: () => void;
+    retryOlder: () => void;
+    refresh: () => void;
+    startLabel: string;
+  };
 }) {
   const [height, setHeight] = useState<number>();
-  const [showRoutine, setShowRoutine] = useState(true);
+  const [showRoutine, setShowRoutine] = useState(!detachedHost);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [detachDenied, setDetachDenied] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const movedToWindow = useRef(false);
+  const lastChoice = useRef(choiceInterrupt?.key);
+  const focusAfterInterrupt = useRef<(() => void) | undefined>(undefined);
   const fullFeed = useRef<HTMLOListElement>(null);
-  const historyFooter = useOlderLogFooter(
-    fullFeed, Boolean(fullScreen && history?.hasOlder && !history.loading), history?.loadOlder,
-  );
+  const scrollAnchor = useLogScrollAnchor(fullFeed, events);
+  const autoLoadOlder = fullScreen && history?.hasOlder && !history.loading && !history.problem
+    ? history.loadOlder : undefined;
+  const historyFooter = useOlderLogFooter(fullFeed, Boolean(autoLoadOlder), autoLoadOlder);
   const back = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const filtersId = useId();
@@ -65,33 +85,48 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
     const screen = dialog.current;
     if (!fullScreen || !screen) return;
     const opener = document.activeElement;
+    movedToWindow.current = false;
+    setDetachDenied(false);
     screen.showModal();
     fullFeed.current?.scrollTo({ top: 0 });
     back.current?.focus({ preventScroll: true });
     return () => {
       if (screen.open) screen.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      const focusChoice = focusAfterInterrupt.current;
+      focusAfterInterrupt.current = undefined;
+      if (focusChoice) focusChoice();
+      else if (!movedToWindow.current && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [fullScreen, dialogHost]);
+  useEffect(() => {
+    const previous = lastChoice.current;
+    lastChoice.current = choiceInterrupt?.key;
+    if (fullScreen && choiceInterrupt && previous !== choiceInterrupt.key) {
+      focusAfterInterrupt.current = choiceInterrupt.focus;
+      onFullScreenChange(false);
+    }
+  }, [choiceInterrupt, fullScreen, onFullScreenChange]);
   const byName = useMemo(() => {
     const found = new Map<string, JsonValue>();
-    for (const card of cards.values()) {
+    for (const card of cards?.values() ?? []) {
       const name = cardName(card);
       if (name.length >= 3 && !found.has(name)) found.set(name, card);
     }
     return found;
   }, [cards]);
+  const authorizedEvents = useMemo(() => fullScreen ? events.filter((event) => !event.private) : events, [events, fullScreen]);
   const visibleEvents = useMemo(() => fullScreen
-    ? events.filter((event) => showRoutine || !isRoutineActivity(event.code))
-    : events.filter((event) => showActivity(event, events)), [events, fullScreen, showRoutine]);
-  const turns = useMemo(() => activityTurns(events, seatTurns ?? {}, latestTurn ?? 0), [events, seatTurns, latestTurn]);
+    ? authorizedEvents.filter((event) => showRoutine || !isRoutineActivity(event.code))
+    : events.filter((event) => showActivity(event, events)), [authorizedEvents, events, fullScreen, showRoutine]);
+  const turns = useMemo(() => activityTurns(authorizedEvents, seatTurns ?? {}, latestTurn ?? 0),
+    [authorizedEvents, seatTurns, latestTurn]);
   const turnOptions = [...new Set(turns.byEvent.values())];
-  const seatOptions = [...new Set<string>(visibleEvents.map((event) => tableSeat(event.actor) ?? "game"))].sort();
+  const seatOptions = [...new Set<string>(visibleEvents.map((event) => tableSeat(event.actor) ?? "none"))].sort();
   const shownTurn = turnOptions.includes(Number(turnFilter)) ? turnFilter : "";
   const shownSeat = seatOptions.includes(seatFilter) ? seatFilter : "";
   const filtered = visibleEvents.filter((event) =>
     (!shownTurn || turns.byEvent.get(event.id) === Number(shownTurn))
-    && (!shownSeat || (tableSeat(event.actor) ?? "game") === shownSeat)
+    && (!shownSeat || (tableSeat(event.actor) ?? "none") === shownSeat)
     && (!actionFilter || activityAction(event.code) === actionFilter));
   function describe(event: ActivityEvent) {
     const turn = turns.starts.get(event.id);
@@ -102,13 +137,13 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
       return <details className="combat-activity-details">
         <summary>{text}</summary>
         <ul>{event.detail.split("\n").map((line, index) => <li key={index}>
-          <ActivityEventText text={line} cards={event.cards} onInspect={onInspect} previewOnHover />
+          <ActivityEventText text={line} cards={event.cards} onInspect={onInspect} previewOnHover publicReader={Boolean(detachedHost)} />
         </li>)}</ul>
       </details>;
     }
     return <ActivityEventText text={text} cards={event.private ? undefined : event.cards}
       visibleCards={fullScreen || event.private ? undefined : byName} onInspect={onInspect}
-      previewOnHover={fullScreen && !event.private} />;
+      previewOnHover={fullScreen && !event.private} publicReader={Boolean(detachedHost)} />;
   }
   const filterControl = <button type="button" className="link-button" aria-expanded={filtersOpen}
     aria-controls={filtersId} onClick={() => setFiltersOpen((open) => !open)}>Filters</button>;
@@ -119,7 +154,7 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
     </select></label>
     <label>Seat<select value={shownSeat} onChange={(event) => setSeatFilter(event.target.value)}>
       <option value="">All seats</option>
-      {seatOptions.map((seat) => <option value={seat} key={seat}>{seat === "game" ? "Game" : "Seat " + seat}</option>)}
+      {seatOptions.map((seat) => <option value={seat} key={seat}>{seat === "none" ? "No seat" : "Seat " + seat}</option>)}
     </select></label>
     <label>Action<select value={actionFilter} onChange={(event) => setActionFilter(event.target.value)}>
       <option value="">All actions</option>
@@ -128,21 +163,61 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
   </div>;
   const feed = <ol className="activity-event-list" aria-label={fullScreen ? "Game events" : "Recent activity"} tabIndex={0}
     ref={fullScreen ? fullFeed : undefined}
-    onScroll={fullScreen && history ? (event) => {
-      if (nearOlderLogEntries(event.currentTarget)) history.loadOlder();
+    onScroll={fullScreen ? (event) => {
+      scrollAnchor.remember(event.currentTarget);
+      if (autoLoadOlder && nearOlderLogEntries(event.currentTarget)) autoLoadOlder();
     } : undefined}>
-    {(fullScreen ? filtered : filtered.slice(-30).reverse()).map((event) => <li key={event.id} data-event-id={event.id} data-testid={fullScreen ? "public-log-entry" : undefined}>
-      {tableSeat(event.actor) ? <SeatLabel seat={event.actor} /> : <span>Game</span>}<span>{describe(event)}</span>
-    </li>)}
+    {(fullScreen ? filtered : filtered.slice(-30).reverse()).map((event) => {
+      const source = activitySourceLabel(event);
+      return <li key={event.id} data-event-id={event.id} data-testid={fullScreen ? "public-log-entry" : undefined}>
+        {(source || tableSeat(event.actor)) && <div className="activity-attribution">
+          {source && <strong className="activity-source">{source}</strong>}
+          <SeatLabel seat={event.actor} />
+        </div>}
+        <div className="activity-description">{describe(event)}</div>
+      </li>;
+    })}
     {!filtered.length && <li className="empty-activity">{visibleEvents.length
       ? "No events match these filters." : fullScreen && history?.loading ? "Loading game events…" : "Game events will appear here."}</li>}
     {fullScreen && history?.hasOlder && <li ref={historyFooter} className="log-history-end">
       <button type="button" className="link-button" disabled={Boolean(history.loading)}
-        onClick={history.loadOlder}>{history.loading === "older" ? "Loading older events…" : "Load older events"}</button>
+        onClick={history.retryOlder}>{history.loading === "older" ? "Loading older events…" : "Load older events"}</button>
     </li>}
-    {fullScreen && history?.ready && !history.hasOlder && events.length > 0 &&
+    {fullScreen && history?.ready && !history.hasOlder && authorizedEvents.length > 0 &&
       <li className="log-history-end">{history.startLabel}</li>}
   </ol>;
+
+  const log = fullScreen && <>
+    <header className="activity-fullscreen-toolbar">
+      <h2 id={titleId}>Complete game log</h2>
+      <div>
+        {filterControl}
+        {history && <button type="button" className="link-button" data-testid="refresh-public-log"
+          onClick={() => { scrollAnchor.reset(); fullFeed.current?.scrollTo({ top: 0 }); history.refresh(); }}>
+          {history.loading === "newer" ? "Refreshing…" : detachedHost ? "Latest" : "Refresh"}
+        </button>}
+        {onDetach && <button type="button" className="link-button" onClick={() => {
+          movedToWindow.current = onDetach();
+          setDetachDenied(!movedToWindow.current);
+        }}>Open log in window</button>}
+        <button ref={back} type="button" className="secondary-button" onClick={() => onFullScreenChange(false)}>
+          {detachedHost ? "Close" : "Back to table"}
+        </button>
+      </div>
+    </header>
+    {filters}
+    <label className="log-routine-toggle">
+      <input type="checkbox" checked={showRoutine} onChange={(event) => setShowRoutine(event.target.checked)} />
+      Show routine entries
+    </label>
+    {history?.problem && <p role="alert">{history.problem}</p>}
+    {detachDenied && <p role="status">Allow pop-ups to open the game log in a window.</p>}
+    {feed}
+    {stack && <div className="activity-fullscreen-stack" data-testid="activity-fullscreen-stack">{stack}</div>}
+  </>;
+
+  if (detachedHost) return createPortal(<main className="activity-fullscreen activity-detached"
+    aria-labelledby={titleId} data-testid="public-game-log">{log}</main>, detachedHost);
 
   return <>
     {showPanel && <section className="activity-panel" data-testid="activity-panel"
@@ -161,27 +236,6 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
       </>}
     </section>}
     {fullScreen && createPortal(<dialog ref={dialog} className="activity-fullscreen" aria-labelledby={titleId} data-testid="public-game-log"
-      onCancel={(event) => { event.preventDefault(); onFullScreenChange(false); }}>
-      <header className="activity-fullscreen-toolbar">
-        <h2 id={titleId}>Complete game log</h2>
-        <div>
-          {filterControl}
-          {history && <button type="button" className="link-button" data-testid="refresh-public-log"
-            onClick={() => { fullFeed.current?.scrollTo({ top: 0 }); history.refresh(); }}>
-            {history.loading === "newer" ? "Refreshing…" : "Refresh"}
-          </button>}
-          <button ref={back} type="button" className="secondary-button"
-            onClick={() => onFullScreenChange(false)}>Back to table</button>
-        </div>
-      </header>
-      {filters}
-      <label className="log-routine-toggle">
-        <input type="checkbox" checked={showRoutine} onChange={(event) => setShowRoutine(event.target.checked)} />
-        Show routine entries
-      </label>
-      {history?.problem && <p role="alert">{history.problem}</p>}
-      {feed}
-      {stack && <div className="activity-fullscreen-stack" data-testid="activity-fullscreen-stack">{stack}</div>}
-    </dialog>, dialogHost ?? document.body)}
+      onCancel={(event) => { event.preventDefault(); onFullScreenChange(false); }}>{log}</dialog>, dialogHost ?? document.body)}
   </>;
 }

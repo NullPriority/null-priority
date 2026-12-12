@@ -1,0 +1,179 @@
+.split {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.split:has(.viewer > :global(.table-card-viewer)) {
+  grid-template-rows: var(--meridian-live-viewer-height, var(--meridian-viewer-height)) 8px minmax(0, 1fr);
+}
+
+.split:not(:has(.viewer > :global(.table-card-viewer))) > :is(.viewer, :global(.table-resize-y)) {
+  display: none;
+}
+
+.viewer, .lower {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  container-type: size;
+}
+
+.viewer > :global(.table-card-viewer) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  flex: 1 1 0;
+  overscroll-behavior: contain;
+}
+
+.viewer :global(.table-viewer-tools) {
+  align-items: center;
+  padding-inline: 9px;
+}
+
+.viewer :global(.table-viewer-tools) > :global(.table-viewer-contents) {
+  flex: 1 1 6rem;
+  width: auto;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.table-viewer-tools) {
+  flex: none;
+}
+
+.viewer > :global(.table-card-viewer[data-meridian-viewer]) > :global(.table-viewer-tools) {
+  flex-wrap: nowrap;
+  gap: .15rem .25rem;
+  padding-inline: 7px;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel) {
+  --meridian-print-height: calc(clamp(68px, calc(100cqh - 134px), 430px) * var(--meridian-portrait-scale, 1));
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents])) :global(.inspector-art) {
+  --inspector-badge-print-width: calc(var(--meridian-print-height) * 63 / 88);
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents])) > :global(.inspector-text) {
+  padding: .25rem .45rem;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:focus-visible) {
+  outline: 2px solid #edc88b;
+  outline-offset: -2px;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel[tabindex]) > :global(.inspector-art) {
+  flex: none;
+  min-height: 0;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel) :global(.inspector-art) > img {
+  position: static;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: var(--meridian-print-height);
+}
+
+.viewer :global(.inspector-art) > :global(.artwork-card-face) {
+  max-inline-size: min(100%, calc(var(--meridian-print-height) * 63 / 88));
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel[data-viewer-contents="card"]) > :global(.inspector-art:has(> img)) {
+  flex: 1 0 80px;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel[data-viewer-contents="card"]) :global(.inspector-art) > img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+}
+
+.viewer > :global(.table-card-viewer[data-portrait-scaled]) > :global(.card-inspector-panel:not([data-viewer-contents="card"])) > :global(.inspector-art:has(> img, > .artwork-card-face)) {
+  inline-size: calc(100% * var(--meridian-portrait-scale));
+  align-self: center;
+}
+
+.viewer > :global(.table-card-viewer[data-portrait-scaled]) > :global(.card-inspector-panel[data-viewer-contents="card"]) :global(.inspector-art) > img {
+  inset: calc((1 - var(--meridian-portrait-scale)) * 50%);
+  width: calc(100% * var(--meridian-portrait-scale));
+  height: calc(100% * var(--meridian-portrait-scale));
+}
+
+.viewer > :global(.table-card-viewer[data-portrait-scaled]) > :global(.card-inspector-panel[data-viewer-contents="card"]) :global(.inspector-card-badges) {
+  max-inline-size: calc(100% * var(--meridian-portrait-scale));
+}
+
+.viewer :global(.card-inspector-panel),
+.lower > div > :is(:global(.stack-panel), :global(.activity-panel)) {
+  margin-inline: 0;
+  border-inline: 0;
+  border-radius: 0;
+}
+
+.lower, .lower > div:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.lower > div { flex: 1 1 0; min-height: 0; }
+.lower > div[hidden] { display: none; }
+
+.lower > div > :is(:global(.stack-panel), :global(.activity-panel)) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.lower > div > :global(.activity-panel) > :global(.activity-event-list),
+.lower > div > :global(.stack-panel) > :global(.stack-items) {
+  flex: 1 1 0;
+  align-content: start;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block-end: var(--meridian-rail-clearance, 0px);
+  scroll-padding-block-end: var(--meridian-rail-clearance, 0px);
+}
+
+.split > :global(.table-resize-y) {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.split > :global(.table-resize-y)::before { width: 42px; height: 2px; }
+.lower :global(.table-resize-y) { display: none; }
+
+:global([data-meridian-sheet]) > .split:has(.viewer) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+:global([data-meridian-sheet="viewer"]) .lower,
+:global([data-meridian-sheet="activity"]) .viewer,
+:global([data-meridian-sheet]) > .split > :global(.table-resize-y) {
+  display: none;
+}
+
+:global([data-meridian-sheet="viewer"]) > .split > .viewer {
+  display: flex;
+}
+
+:global([data-meridian-sheet="zones"]) > .split { display: none; }

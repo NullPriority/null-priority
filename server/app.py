@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from functools import partial
 import json
 import logging
 import os
@@ -47,7 +48,7 @@ from quorune.record import database_fingerprint, verify_record_integrity
 from quorune.record_trust import RecordRulesMismatch
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.turn_priority_model import (
-    PRIORITY_STOP_IDS, PRIORITY_WINDOW_HOLDS_FIELD, PriorityWindowHolds, priority_window_holds_from_record,
+    PRIORITY_WINDOW_HOLDS_FIELD, PriorityWindowHolds, priority_window_holds_from_record,
 )
 from quorune.runtime import (
     BROWSER_RESUMABLE_PAUSE_KINDS,
@@ -68,6 +69,8 @@ from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_ro
 from .community_games import describe_game_open_status, warm_game_list_availability
 from .community_routes import register_community_routes
 from .decision_bookmark_routes import register_decision_bookmark_routes
+from .priority_hold_routes import register_priority_hold_routes
+from .table_settings import MatchPrioritySettings
 from .deck_library_routes import editor_card_summary, register_deck_library_routes
 from .game_deck_routes import register_game_deck_routes
 from .game_event_routes import register_game_event_routes
@@ -296,14 +299,6 @@ class RoomStartRequest(StrictModel):
     starting_life: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
 
 
-class PriorityWindowRequest(StrictModel):
-    steps: list[str] = Field(max_length=len(PRIORITY_STOP_IDS))
-    seat_steps: dict[Literal["A", "B", "C", "D"], list[str]] = Field(default_factory=dict, max_length=4)
-    preserve_empty: bool = Field(strict=True)
-    resume_turn_after: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
-    concede_on_return: bool = Field(default=False, strict=True)
-
-
 class JoinRoomRequest(StrictModel):
     invite_code: str = Field(min_length=20, max_length=64)
     seat: str = Field(pattern=r"^[A-Da-d]$")
@@ -483,6 +478,7 @@ class ServerRuntime:
             initialize_replay_playlists(connection)
             initialize_game_response_times(connection)
         self.rewinds = GameRewinds(self.store)
+        self.priority_policies = MatchPrioritySettings(self.store)
         self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
         self.game_response_times = GameResponseTimes(self.store)
         self.game_performance = GamePerformance(self.store)
@@ -742,6 +738,12 @@ class ServerRuntime:
                 holds = previous_holds if previous_holds is not None else priority_window_holds_from_record(
                     latest.get(PRIORITY_WINDOW_HOLDS_FIELD, {}), service.session.state.turn_order,
                 )
+                timeline = (self.rewinds.public_state(game_id) or {}).get("timeline_id")
+                try:
+                    match_holds = await asyncio.to_thread(self.priority_policies.restore, game_id, timeline)
+                except (sqlite3.DatabaseError, ValueError) as exc:
+                    raise GameActorUnavailable("Saved priority settings could not be recovered") from exc
+                holds = {**holds, **match_holds}
                 codex_seats = await asyncio.to_thread(self.store.game_codex_seats, game_id)
                 actor = await self.manager.add(
                     service, persistence=self.persistence, publish_command_change=self.hub.notify,
@@ -1153,6 +1155,7 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
         token_art: str | None = Query(default=None, pattern=r"^[0-9a-f]{24}$"),
         fallback: bool = False,
         preview: bool = False,
+        preview_width: Literal["488", "976"] = "488",
     ) -> FileResponse:
         if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", oracle_prefix) and not (oracle_prefix == "token" and token_name):
             raise HTTPException(status_code=404, detail="Unknown card image")
@@ -1160,6 +1163,8 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
             raise HTTPException(status_code=422, detail="Unsupported card image variant")
         images: CardImageCache = request.app.state.images
         load_image = images.get_preview if preview else images.get
+        if preview and preview_width == "976":
+            load_image = partial(images.get_preview, width=976)
         used_default = False
         try:
             printed = CardPrinting.from_dict({
@@ -1690,37 +1695,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         except GameLifecycleConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @app.put("/api/v1/games/{game_id}/priority-holds", dependencies=[Depends(_csrf)])
-    async def update_priority_holds(
-        game_id: str,
-        body: PriorityWindowRequest,
-        request: Request,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        guest_id, token = guest["guest_id"], _bearer(request) or ""
-        try:
-            _, seat = runtime.store.game_access(game_id, guest_id)
-            holds = PriorityWindowHolds(
-                tuple(body.steps), body.preserve_empty, body.resume_turn_after,
-                concede_on_return=body.concede_on_return,
-                seat_steps=tuple((active, tuple(steps)) for active, steps in body.seat_steps.items()),
-            )
-
-            def admit() -> None:
-                if (runtime.store.authenticate(token)["guest_id"] != guest_id
-                        or runtime.store.game_access(game_id, guest_id)[1] != seat):
-                    raise StoreForbidden("The game seat changed")
-
-            actor = await runtime.actor(game_id)
-            await actor.configure_priority_window_holds(seat, holds, admit=admit)
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        except GameLifecycleConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {"holds": holds.to_dict()}
+    register_priority_hold_routes(app)
 
     @app.post(
         "/api/v1/games/{game_id}/commands",

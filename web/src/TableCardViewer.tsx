@@ -1,34 +1,193 @@
 import { useCompanionWindow } from "./useCompanionWindow";
 import { createPortal } from "react-dom";
-import { useEffect, useState } from "react";
-import { asList, asRecord, cardName, CardInspector } from "./CardSurface";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { asList, asRecord, cardName, CardInspector, type CardViewerContents } from "./CardSurface";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
+import { RelatedCardViewer } from "./table/inspection/RelatedCardViewer";
+import type { RelatedCard, RelatedCardGroup } from "./table/inspection/relatedCards";
 
-export function TableCardViewer({ value, view, collapsed, onToggle, onExpand }: {
+const viewerContentsKey = "null-priority:meridian-viewer-contents:v1";
+const viewerSizeKey = "null-priority:meridian-viewer-size:v1";
+const viewerSizeOptions = {
+  portrait: { label: "Card size", min: 35, max: 100 },
+  rules: { label: "Rules text size", min: 85, max: 150 },
+} as const;
+type ViewerSizeOption = keyof typeof viewerSizeOptions;
+type ViewerSize = Record<ViewerSizeOption, number>;
+const defaultViewerSize: ViewerSize = { portrait: 100, rules: 100 };
+const viewerSizeStep = 5;
+
+function parseViewerContents(value: string | null): CardViewerContents {
+  return value === "text" || value === "card" ? value : "both";
+}
+
+function storedViewerSize(): ViewerSize {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(viewerSizeKey) ?? "null");
+    const read = (option: ViewerSizeOption) => {
+      const value = asRecord(stored as JsonValue)[option];
+      const { min, max } = viewerSizeOptions[option];
+      return typeof value === "number" && value >= min && value <= max && value % viewerSizeStep === 0
+        ? value : defaultViewerSize[option];
+    };
+    return { portrait: read("portrait"), rules: read("rules") };
+  } catch {
+    return defaultViewerSize;
+  }
+}
+
+function ViewerSizeMenu({ size, onChange, onReset }: {
+  size: ViewerSize;
+  onChange: (option: ViewerSizeOption, value: number, adjust?: boolean) => void;
+  onReset: () => void;
+}) {
+  const portrait = useRef<HTMLInputElement>(null);
+  const rules = useRef<HTMLInputElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const inputs = [portrait.current, rules.current];
+    function onWheel(event: WheelEvent) {
+      const input = event.currentTarget as HTMLInputElement;
+      if (input.ownerDocument.activeElement !== input || !event.deltaY
+        || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      onChange(input === inputs[0] ? "portrait" : "rules", -Math.sign(event.deltaY) * viewerSizeStep, true);
+    }
+    for (const input of inputs) input?.addEventListener("wheel", onWheel, { passive: false });
+    return () => { for (const input of inputs) input?.removeEventListener("wheel", onWheel); };
+  }, [onChange]);
+
+  return <details className="table-viewer-size" onKeyDown={event => {
+    if (event.key !== "Escape" || !event.currentTarget.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.open = false;
+    summary.current?.focus();
+  }}>
+    <summary ref={summary} className="link-button">Size</summary>
+    <div className="table-viewer-size-panel" role="group" aria-label="Card viewer size">
+      {(["portrait", "rules"] as const).map(option => {
+        const { label, min, max } = viewerSizeOptions[option];
+        const value = option === "portrait" && size.portrait === 100 ? "Fit" : size[option] + "%";
+        return <label key={option}>
+          <span>{label}</span>
+          <span aria-hidden="true">{value}</span>
+          <input ref={option === "portrait" ? portrait : rules} type="range" min={min} max={max} step={viewerSizeStep}
+            aria-label={label} aria-valuetext={value} value={size[option]}
+            onChange={event => onChange(option, event.currentTarget.valueAsNumber)} />
+        </label>;
+      })}
+      <button type="button" className="link-button" onClick={onReset}>Reset sizes</button>
+    </div>
+  </details>;
+}
+
+export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, onPin, pinned, meridian, relations, relatedFocus, locked }: {
   value: JsonValue | null;
   view: ProjectedView;
   collapsed: boolean;
   onToggle: () => void;
   onExpand: () => void;
+  onPin?: (anchor: HTMLButtonElement) => void;
+  pinned?: boolean;
+  meridian?: boolean;
+  locked?: boolean;
+  relations?: ReadonlyMap<string, RelatedCardGroup>;
+  relatedFocus?: JsonValue | null;
 }) {
   const { host, open } = useCompanionWindow("Null Priority card viewer", "width=540,height=840");
   const hasCard = Object.keys(asRecord(value)).length > 0;
+  const players = view.state.players;
+  const battlefield = useMemo(() => meridian
+    ? new Set(Object.values(asRecord(players)).flatMap(player => asList(asRecord(player).bf))) : undefined, [meridian, players]);
+  const boardPrint = value !== null && Boolean(battlefield?.has(value));
+  const [savedContents, setSavedContents] = useState<CardViewerContents>(() => {
+    try { return parseViewerContents(window.localStorage.getItem(viewerContentsKey)); }
+    catch { return "both"; }
+  });
+  const [size, setSize] = useState(storedViewerSize);
+  const changeSize = useCallback((option: ViewerSizeOption, value: number, adjust = false) => {
+    const { min, max } = viewerSizeOptions[option];
+    setSize(previous => {
+      const next = Math.min(max, Math.max(min, adjust ? previous[option] + value : value));
+      return previous[option] === next ? previous : { ...previous, [option]: next };
+    });
+  }, []);
+  useEffect(() => {
+    if (!meridian) return;
+    try { window.localStorage.setItem(viewerSizeKey, JSON.stringify(size)); }
+    catch { /* Keep the selected size for this session. */ }
+  }, [meridian, size]);
+  const viewerStyle = meridian ? {
+    "--meridian-portrait-scale": size.portrait / 100,
+    "--meridian-rules-scale": size.rules / 100,
+  } as CSSProperties : undefined;
+  const scaled = meridian && size.portrait < 100;
+  const contents = meridian ? savedContents : "both";
+  function selectContents(next: CardViewerContents) {
+    setSavedContents(next);
+    try { window.localStorage.setItem(viewerContentsKey, next); }
+    catch { /* Keep the selected mode for this session. */ }
+  }
+  const contentsControl = meridian && <select className="table-viewer-contents" aria-label="Card viewer contents"
+    value={contents} onChange={event => selectContents(parseViewerContents(event.currentTarget.value))}>
+    <option value="both">Card + text</option>
+    <option value="text">Text only</option>
+    <option value="card">Card only</option>
+  </select>;
+  const sizeControl = meridian && <ViewerSizeMenu size={size} onChange={changeSize}
+    onReset={() => setSize(defaultViewerSize)} />;
+  const showDetails = meridian ? () => selectContents("both") : undefined;
 
-  return <section className="table-card-viewer" aria-label="Card viewer">
+  const focusRef = String(asRecord(relatedFocus ?? undefined).id ?? "");
+  const focusedGroup = focusRef ? relations?.get(focusRef) : undefined;
+  const [lastRelatedHost, setLastRelatedHost] = useState<string | undefined>();
+  useEffect(() => {
+    if (focusRef) setLastRelatedHost(focusedGroup?.host);
+  }, [focusRef, focusedGroup?.host]);
+  const group = focusedGroup ?? (!focusRef && lastRelatedHost ? relations?.get(lastRelatedHost) : undefined);
+  const related: readonly RelatedCard[] | undefined = group?.cards ?? (
+    meridian && value && asRecord(value).fd ? [{ card: value, kind: "host" }] : undefined
+  );
+  const reader = related && (contents !== "card" || asRecord(value ?? undefined).fd) &&
+    <RelatedCardViewer key={group?.host ?? focusRef} cards={related}
+      selected={focusRef || group?.host || ""} view={view} grouped={Boolean(group)} showArt={contents !== "text"} />;
+  const lockStatus = meridian && locked && <span className="table-viewer-lock" role="status">Locked</span>;
+  const pinLabel = pinned ? "Unpin card" : "Pin card";
+  const popup = host && createPortal(<main className="popped-card-viewer" data-meridian-viewer={meridian || undefined}
+    data-portrait-scaled={scaled || undefined} style={viewerStyle}>
+    {meridian && <div className="table-viewer-tools">{contentsControl}{sizeControl}{lockStatus}</div>}
+    {reader || <CardInspector value={value} view={view} expanded showCurrentKeywords={meridian}
+      contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} />}
+  </main>, host);
+  if (meridian && host) return popup;
+
+  return <section className="table-card-viewer" aria-label="Card viewer" data-meridian-viewer={meridian || undefined}
+    data-portrait-scaled={scaled || undefined} style={viewerStyle}>
     <div className="table-viewer-tools" data-testid={collapsed ? "card-inspector-collapsed" : undefined}>
-      <button type="button" className="link-button" aria-expanded={!collapsed} onClick={onToggle}>
+      {meridian ? contentsControl : <button type="button" className="link-button" aria-expanded={!collapsed} onClick={onToggle}>
         {collapsed ? "Open card viewer" : "Collapse viewer"}
+      </button>}
+      {sizeControl}
+      {lockStatus}
+      {onPin && hasCard && <button type="button" className="link-button" aria-label={meridian ? pinLabel : undefined}
+        aria-pressed={Boolean(pinned)} onClick={event => onPin(event.currentTarget)}>
+        {meridian ? (pinned ? "Unpin" : "Pin") : pinLabel}
+      </button>}
+      <button type="button" className="link-button" data-card-viewer-open aria-label={meridian ? "Open in window" : undefined} onClick={() => open()}>
+        {meridian ? <>Open <span aria-hidden="true">↗</span></> : "Open in window"}
       </button>
-      <button type="button" className="link-button" onClick={() => open()}>Open in window</button>
     </div>
-    {!collapsed && !host && hasCard && <CardInspector value={value} view={view} onExpand={onExpand} />}
-    {host && createPortal(<main className="popped-card-viewer"><CardInspector value={value} view={view} expanded /></main>, host)}
+    {reader || ((meridian || !collapsed) && (!host || Boolean(onPin)) && hasCard &&
+      <CardInspector value={value} view={view} onExpand={onExpand} showCurrentKeywords={meridian} scrollable={meridian}
+        contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} />)}
+    {popup}
   </section>;
 }
 
 
-export function usePinnedTableViewer(view: ProjectedView | null, visible: Map<string, JsonValue>, inspected: JsonValue | null) {
+export function usePinnedTableViewer(view: ProjectedView | null, visible: Map<string, JsonValue>, inspected: JsonValue | null, enabled = true) {
   const [ref, setRef] = useState<string | null>(null);
   const stack = asList(view?.state.stack);
   const findVisible = (cardRef: string) => visible.get(cardRef) ?? stack.find((card) => asRecord(card).id === cardRef);
@@ -39,6 +198,7 @@ export function usePinnedTableViewer(view: ProjectedView | null, visible: Map<st
   const selected = typeof hovered === "string" && findVisible(hovered) ? hovered : asRecord(fallback).id;
 
   useEffect(() => {
+    if (!enabled) return;
     let plainAlt = false;
     const modalOpen = () => Boolean(document.querySelector("dialog:modal, [aria-modal='true']"));
     function keydown(event: KeyboardEvent) {
@@ -70,7 +230,7 @@ export function usePinnedTableViewer(view: ProjectedView | null, visible: Map<st
       window.removeEventListener("keyup", keyup);
       window.removeEventListener("blur", cancel);
     };
-  }, [ref, selected]);
+  }, [enabled, ref, selected]);
 
   const close = () => setRef(null);
   return { pinned, close };

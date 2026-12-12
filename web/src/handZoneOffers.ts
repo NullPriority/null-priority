@@ -1,12 +1,12 @@
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
-import { list, record } from "./choices";
+import { list, record } from "./choices.ts";
 
 const zones = [
   ["gy", "Graveyard"], ["ex", "Exile"], ["cmd", "Command zone"], ["known_top", "Library"],
 ] as const;
 
-export type HandZoneOffer = { card: JsonValue; actions: LegalAction[]; origin: string; zone: typeof zones[number][0] };
+export type HandZoneOffer = { card: JsonValue; actions: LegalAction[]; origin: string; seat: string; zone: typeof zones[number][0] };
 
 export function handZoneOffers(view: ProjectedView): Map<string, HandZoneOffer> {
   const decision = view.decision;
@@ -34,7 +34,7 @@ export function handZoneOffers(view: ProjectedView): Map<string, HandZoneOffer> 
         if (typeof ref !== "string" || hand.has(ref) || offers.has(ref)) continue;
         const actions = byRef.get(ref);
         if (actions) offers.set(ref, {
-          card, actions, zone, origin: seat === actor ? label : `Seat ${seat}’s ${label.toLowerCase()}`,
+          card, actions, zone, seat, origin: seat === actor ? label : `Seat ${seat}’s ${label.toLowerCase()}`,
         });
       }
     }

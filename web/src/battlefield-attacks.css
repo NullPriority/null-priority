@@ -50,6 +50,16 @@
 .battlefield-attack-confirm > button[type="submit"] { min-inline-size: 8.75rem; }
 .battlefield-attack-extras { flex: 1 1 100%; max-block-size: min(26dvh, 12rem); overflow: auto; }
 .battlefield-attack-controls .choice-warning { flex: 1 1 100%; }
+
+.battlefield-attack-controls[data-meridian-attack-controls] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .25rem;
+}
+
+.battlefield-attack-controls[data-meridian-attack-controls] .battlefield-attack-instruction {
+  padding-inline: .45rem;
+}
 .battlefield-card[data-attack-source="true"] { -webkit-tap-highlight-color: transparent; }
 .battlefield-card[data-staged-attack="true"] .battlefield-card-art::after {
   border: 2px solid var(--table-highlight, var(--accent));

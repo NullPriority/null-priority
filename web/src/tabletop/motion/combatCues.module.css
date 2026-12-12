@@ -1,0 +1,51 @@
+.cues {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.hit { position: absolute; inset: 0; }
+
+.trail {
+  position: absolute;
+  height: 2px;
+  background: #ffb279;
+  box-shadow: 0 0 7px #f4804e;
+  transform-origin: left center;
+  animation: trail 240ms ease-out both;
+}
+
+.amount {
+  position: absolute;
+  translate: -50% -125%;
+  display: inline-block;
+  padding: .12rem .4rem;
+  border: 1px solid #ff9d67;
+  border-radius: .35rem;
+  background: #2e1d18;
+  color: #ffd8c2;
+  font: 750 .85rem/1.15 system-ui, sans-serif;
+  white-space: nowrap;
+  animation: recoil 560ms ease-out both;
+}
+
+@keyframes trail {
+  from { scale: .1 1; opacity: .85; }
+  45% { scale: 1 1; opacity: .9; }
+  to { scale: 1 1; opacity: 0; }
+}
+
+@keyframes recoil {
+  0% { opacity: 0; transform: translateY(4px); }
+  30%, 75% { opacity: 1; transform: translateY(-5px); }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+
+.cues[data-static] .amount { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .trail { display: none; }
+  .amount { animation: none; }
+}

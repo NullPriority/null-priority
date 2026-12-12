@@ -1,7 +1,12 @@
+import { HoverPreviewContext, useInspectionAnchor } from "./table/inspection/InspectionProvider";
+import { intersectPreviewBounds, placeInspectionPreview, type PreviewBounds } from "./table/inspection/previewPlacement";
+import { visibleCardRules } from "./table/inspection/visibleCardRules";
 import {
   KeyboardEvent as ReactKeyboardEvent,
+  type CSSProperties,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -13,13 +18,14 @@ import { createPortal } from "react-dom";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks";
-import { ManaText, OracleText, spokenMana } from "./ManaText";
-import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions } from "./CardConditions";
+import { ManaText, spokenMana } from "./ManaText";
+import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions, CurrentCardKeywords, effectiveCardKeywords, InspectionRules, InspectorCardBadges, printedKeywordBaseline } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
 import { useMatchArtwork, useMatchPreview, useOriginalArtworkWarmup } from "./MatchArtwork";
 import { useArtworkPreload } from "./cardArtworkPreload";
+import type { ArtworkPreviewWidth } from "./artworkPreview";
 import { artworkCropStyle } from "./artwork-frame";
-import { actionTitle, cardActionCost, isCardDropAction, projectedKeywords } from "./tablePresentation";
+import { actionTitle, cardActionCost, isCardDropAction } from "./tablePresentation";
 
 
 export function asRecord(value: JsonValue | undefined): Record<string, JsonValue> {
@@ -61,7 +67,12 @@ export function printingLabel(value: JsonValue): string {
 }
 
 export function cardImageUrl(value: JsonValue, size: string, face = Number(asRecord(value).face ?? 0),
-    { allowDefault = true, tokenArt, preview = false }: { allowDefault?: boolean; tokenArt?: ProjectedView["tokenArt"]; preview?: boolean } = {}): string | undefined {
+    { allowDefault = true, tokenArt, preview = false, previewWidth }: {
+      allowDefault?: boolean;
+      tokenArt?: ProjectedView["tokenArt"];
+      preview?: boolean;
+      previewWidth?: ArtworkPreviewWidth;
+    } = {}): string | undefined {
   const card = asRecord(value);
   if (card.tok === 1 && card.fd) return undefined;
   const tokenName = card.tok === 1 && !card.fd && !card.printing && typeof card.n === "string" && card.n !== "?"
@@ -69,9 +80,13 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
   const existingCid = typeof card.cid === "string" ? card.cid : "";
   const cid = tokenName && !/^[0-9a-fA-F-]{8,36}$/.test(existingCid) ? "token" : existingCid;
   if (!cid || card.n === "?") return undefined;
-  const variant = preview && size !== "art_crop" ? "normal" : size;
+  const fullSourcePreview = previewWidth === 976 && size === "png";
+  const variant = preview && size !== "art_crop" && !fullSourcePreview ? "normal" : size;
   const query = new URLSearchParams({ size: variant, face: String(face) });
-  if (preview) query.set("preview", "true");
+  if (preview) {
+    query.set("preview", "true");
+    if (previewWidth === 976) query.set("preview_width", String(previewWidth));
+  }
   if (tokenName) {
     query.set("token_name", tokenName);
     const art = typeof card.id === "string" ? tokenArt?.[card.id] : undefined;
@@ -89,10 +104,11 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
   return `/api/v1/cards/${cid}/image?${query}`;
 }
 
-export function visibleCardImageUrl(value: JsonValue | undefined, size: string, view: ProjectedView) {
+export function visibleCardImageUrl(value: JsonValue | undefined, size: string, view: Pick<ProjectedView, "tokenArt">,
+  previewWidth?: ArtworkPreviewWidth) {
   const projected = asRecord(value);
   return value && !projected.fd && projected.n !== "?"
-    ? cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt, preview: true }) : undefined;
+    ? cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt, preview: true, previewWidth }) : undefined;
 }
 
 export function useCardArtworkWarmup(view: ProjectedView) {
@@ -114,12 +130,13 @@ export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat,
     alt="" className={className} loading="lazy" draggable={false} onError={() => setFailed(src)} /> : null;
 }
 
-export function GameCardImageWarmup({ view }: { view: ProjectedView }) {
+export function GameCardImageWarmup({ view, includeBoard = true }: { view: ProjectedView; includeBoard?: boolean }) {
   const warmOriginal = useOriginalArtworkWarmup();
   const players = Object.values(asRecord(view.state.players)).map(asRecord);
-  const battlefield = players.flatMap((player) => asList(player.bf)).filter(warmOriginal);
+  const battlefield = includeBoard ? players.flatMap((player) => asList(player.bf)).filter(warmOriginal) : [];
+  const zones = includeBoard ? ["cmd", "hand", "known_hand", "known_top", "gy", "ex"] : ["hand", "known_hand"];
   const visible = players.flatMap((player) =>
-    ["cmd", "hand", "known_hand", "known_top", "gy", "ex"].flatMap((zone) => asList(player[zone]).slice(-12))
+    zones.flatMap((zone) => asList(player[zone]).slice(-12))
   ).filter(warmOriginal);
   useArtworkPreload([...battlefield.slice(0, 48), ...visible.slice(0, 48),
     ...asList(view.state.stack).filter(warmOriginal).slice(0, 8)]
@@ -289,6 +306,8 @@ export function CardTile({
       .find(({ url }) => url !== undefined && !failedImages.includes(url));
   const image = imageSource?.url;
   const battlefield = table === "battlefield";
+  const liveInspection = useInspectionAnchor(ref, choice ? "choice" : battlefield ? "field" : "zone",
+    choice ? "private-choice" : undefined);
   const abilities = battlefield && !card.fd ? battlefieldAbilities(card.k) : [];
   const printedImage = image && (
     <img
@@ -420,15 +439,23 @@ export function CardTile({
         onOpenInspector(value);
       } : undefined}
       onMouseEnter={(event) => {
-        onInspect?.(value);
+        liveInspection.enter(event.currentTarget, "hover");
+        if (!liveInspection.channel || choice) onInspect?.(value);
         if (inspectable && previewOnHover && !choice) showPreview(event.currentTarget);
       }}
-      onMouseLeave={hidePreview}
+      onMouseLeave={() => {
+        liveInspection.leave("hover");
+        hidePreview();
+      }}
       onFocus={(event) => {
-        onInspect?.(value);
+        liveInspection.enter(event.currentTarget, "focus");
+        if (!liveInspection.channel || choice) onInspect?.(value);
         if (inspectable && previewOnHover && !choice) showPreview(event.currentTarget);
       }}
-      onBlur={() => hidePreview()}
+      onBlur={() => {
+        liveInspection.leave("focus");
+        hidePreview();
+      }}
       onPointerDown={(event) => {
         if (canDrag && event.button === 0) onDragCard?.(ref);
       }}
@@ -548,6 +575,8 @@ function PrintedFacePreload({ url, inspector }: { url: string; inspector: RefObj
   return null;
 }
 
+export type CardViewerContents = "both" | "text" | "card";
+
 export function CardInspector({
   value,
   view,
@@ -555,6 +584,11 @@ export function CardInspector({
   expanded = false,
   previewOnly = false,
   imageSize = "large",
+  boardPrint = false,
+  showCurrentKeywords = false,
+  scrollable = false,
+  contents = "both",
+  onShowDetails,
 }: {
   value: JsonValue | null;
   view: Pick<ProjectedView, "definitions" | "events" | "tokenArt">;
@@ -562,22 +596,38 @@ export function CardInspector({
   expanded?: boolean;
   previewOnly?: boolean;
   imageSize?: "large" | "normal";
+  boardPrint?: boolean;
+  showCurrentKeywords?: boolean;
+  scrollable?: boolean;
+  contents?: CardViewerContents;
+  onShowDetails?: () => void;
 }) {
   const card = asRecord(value ?? undefined);
   const cid = typeof card.cid === "string" && card.n !== "?" ? card.cid : "";
   const definition = cid ? view.definitions[cid] : undefined;
   const faces = asList(definition?.faces).map(asRecord);
   const projectedFace = Number(card.face ?? 0);
-  const identity = `${String(card.id ?? cid)}:${projectedFace}`;
+  const identity = showCurrentKeywords ? JSON.stringify([card.id ?? cid, cid, projectedFace, Boolean(card.fd)])
+    : `${String(card.id ?? cid)}:${projectedFace}`;
   const [faceChoice, setFaceChoice] = useState<{ identity: string; index: number } | null>(null);
   const [failedImage, setFailedImage] = useState<string | null>(null);
+  const [failedBoardPrint, setFailedBoardPrint] = useState<string>();
   const inspector = useRef<HTMLElement>(null);
   const warmOriginal = useOriginalArtworkWarmup();
   const preview = useMatchPreview();
   const faceIndex = faceChoice?.identity === identity ? faceChoice.index : projectedFace;
-  const { artwork, pending: artworkPending } = useMatchArtwork(value, faceIndex);
+  const showArt = contents !== "text";
+  const { artwork, pending: artworkPending } = useMatchArtwork(showArt ? value : undefined, faceIndex);
   const themed = artwork && artwork.src !== failedImage ? artwork : undefined;
-  const image = value == null || artworkPending ? undefined : cardImageUrl(value, imageSize, faceIndex, { tokenArt: view.tokenArt, preview });
+  const fieldImage = boardPrint && showArt && !artworkPending && faceIndex === projectedFace
+    ? visibleCardImageUrl(value ?? undefined, "png", view, 976) : undefined;
+  const image = fieldImage && fieldImage !== failedBoardPrint ? fieldImage
+    : value == null || !showArt || artworkPending ? undefined
+      : cardImageUrl(value, imageSize, faceIndex, { tokenArt: view.tokenArt, preview });
+  const hasImage = Boolean(themed || (image && image !== failedImage));
+  useLayoutEffect(() => {
+    if (scrollable && inspector.current) inspector.current.scrollTop = 0;
+  }, [scrollable, identity, faceIndex, contents]);
 
   if (!value || !Object.keys(card).length) {
     return (
@@ -601,18 +651,32 @@ export function CardInspector({
     event.c === "emblem.create" && event.pub === true && asRecord(event.d).object === card.id) : undefined;
   const emblemRules = asList(asRecord(emblemEvent?.d).abilities).filter((line): line is string => typeof line === "string").join("\n");
   const typeLine = String((isCurrentFace ? card.t : face.t) ?? definition?.t ?? (emblem ? "Emblem" : ""));
-  const oracle = card.n === "?" ? "This card’s identity is hidden." :
-    String((isCurrentFace ? card.o : face.o) ?? definition?.o ?? (emblemRules || "No rules text available."));
-  const stats = isCurrentFace ? currentStats(card, definition) : "";
-  const tokenKeywords = isCurrentFace && card.tok && !card.fd && card.n !== "?" ? projectedKeywords(card.k) : [];
+  const visibleRules = showCurrentKeywords ? visibleCardRules(card, definition, faceIndex) : undefined;
+  const display = visibleRules?.display ?? {};
+  const printed = visibleRules?.printed ?? String(face.o_full ?? face.o ?? definition?.o_full ?? definition?.o ?? "");
+  const legacyText = isCurrentFace && card.o !== (face.o ?? definition?.o) ? card.o : undefined;
+  const oracle = visibleRules ? visibleRules.oracle || emblemRules || "No rules text available."
+    : (card.n === "?" ? "This card’s identity is hidden." :
+    String(legacyText ?? (printed || emblemRules || "No rules text available.")));
+  const stats = isCurrentFace && (!showCurrentKeywords || /\bCreature\b/.test(typeLine)) ? currentStats(card, definition) : "";
+  const showKeywords = isCurrentFace && (showCurrentKeywords || (card.tok && !card.fd && card.n !== "?"));
+  const keywords = showKeywords ? effectiveCardKeywords(card, face.k ?? definition?.k) : undefined;
+  const counters = asRecord(card.ctr);
+  const temporaryStats = asRecord(card.temp_pt);
+  const changed = isCurrentFace && Boolean(card.tap || card.dmg || Object.keys(counters).length
+    || Object.keys(temporaryStats).length || Object.keys(display).length
+    || card.o && (face.o ?? definition?.o) && card.o !== (face.o ?? definition?.o));
 
   return (
-    <section ref={inspector} className={`card-inspector-panel${expanded ? " expanded" : ""}`} data-testid={previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
+    <section ref={inspector} className={`card-inspector-panel${expanded ? " expanded" : ""}`}
+      tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? "Card details" : undefined}
+      data-viewer-contents={contents !== "both" ? contents : undefined}
+      data-testid={previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
       <header>
         <div className="inspector-heading"><strong>{name}</strong>{mana && <ManaText text={mana} className="mana-cost" />}</div>
         {onExpand && <button type="button" className="link-button" onClick={onExpand}>Enlarge</button>}
       </header>
-      <div className="inspector-art" data-flipped={isCurrentFace && card.flip === 1 && !card.fd ? "true" : undefined}>
+      {showArt && <div className="inspector-art" data-flipped={isCurrentFace && card.flip === 1 && !card.fd ? "true" : undefined}>
         {themed ? (
           <ArtworkCardFace face={themed.card} src={themed.src} frameSpec={themed.frame}
             onError={() => setFailedImage(themed.src)} />
@@ -621,14 +685,15 @@ export function CardInspector({
             key={image}
             src={image}
             alt=""
-            onError={() => setFailedImage(image)}
+            onError={() => image === fieldImage ? setFailedBoardPrint(image) : setFailedImage(image)}
           />
         ) : (
           <div className="inspector-art-fallback">{emblem
             ? <span className="emblem-placeholder" aria-hidden="true">◆</span> : <span>Card art unavailable</span>}</div>
         )}
-      </div>
-      {!previewOnly && cid && !card.fd && card.tok !== 1 && warmOriginal(value) && faces.map((_, index) => {
+        {hasImage && showCurrentKeywords && isCurrentFace && <InspectorCardBadges keywords={keywords} counters={counters} stats={stats} />}
+      </div>}
+      {showArt && !previewOnly && cid && !card.fd && card.tok !== 1 && warmOriginal(value) && faces.map((_, index) => {
         if (index === projectedFace) return null;
         const url = cardImageUrl(value, imageSize, index, { preview });
         return url && <PrintedFacePreload key={url} url={url} inspector={inspector} />;
@@ -648,49 +713,86 @@ export function CardInspector({
           ))}
         </div>
       )}
-      <div className="inspector-text">
+      {contents === "card" && hasImage ? <div className="inspector-card-footer">
+        {changed && <span>Changed</span>}
+        {onShowDetails && <button type="button" className="link-button" onClick={onShowDetails}>Show current details</button>}
+      </div> : <div className="inspector-text">
+        {showCurrentKeywords && !isCurrentFace && <small>Printed face</small>}
         {typeLine && <small>{typeLine}</small>}
         {commanderTax > 0 && <small>Commander tax +{commanderTax}</small>}
         {printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
         {isCurrentFace && <CardConditions stats={stats} damage={card.dmg} tapped={Boolean(card.tap)}
-          counters={asRecord(card.ctr)} temporaryStats={asRecord(card.temp_pt)} compact={previewOnly} />}
-        {tokenKeywords.length > 0 && <p className="token-current-abilities" aria-label="Current abilities">
-          {tokenKeywords.join(" · ")}
-        </p>}
-        <OracleText text={oracle} loyalty={/\bPlaneswalker\b/.test(typeLine)} />
-      </div>
+          counters={counters} temporaryStats={temporaryStats} statDetails={display.stats} compact={previewOnly} />}
+        {showKeywords && <CurrentCardKeywords value={keywords}
+          printed={showCurrentKeywords ? printedKeywordBaseline(card, definition) : undefined} />}
+        <InspectionRules display={display} oracle={oracle} printed={printed}
+          loyalty={/\bPlaneswalker\b/.test(typeLine)} expandPrinted={previewOnly} />
+      </div>}
     </section>
   );
 }
 
 export function FloatingTablePreview({
-  anchor, children, point, className = "",
+  anchor, children, point, className = "", fullPrint = false,
 }: {
   anchor: HTMLElement;
   children: ReactNode;
   point?: { x: number; y: number };
   className?: string;
+  fullPrint?: boolean;
 }) {
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 0 });
   const previewRef = useRef<HTMLDivElement>(null);
+  const overlay = anchor.closest("dialog[open], [popover]:popover-open");
+  const shell = anchor.closest(".game-shell");
+  const meridian = shell?.hasAttribute("data-tabletop") ?? false;
+  const options = useContext(HoverPreviewContext);
+  const mode = meridian ? options?.mode : undefined;
+  const scale = meridian ? options?.scale ?? 1 : 1;
   useLayoutEffect(() => {
+    if (mode === "off") return;
     const window = anchor.ownerDocument.defaultView!;
+    const dialog = anchor.closest("dialog:modal");
+    const field = shell?.querySelector("#meridian-battlefield");
+    const foreground = dialog ?? field;
+    const protectedElements = meridian ? (dialog
+      ? Array.from(dialog.querySelectorAll("footer, [data-testid='submit-choice']"))
+      : [shell?.querySelector("[data-meridian-rail]"), shell?.querySelector("#decision-tray"), overlay]
+        .filter((node): node is Element => Boolean(node))) : [];
     let frame = 0;
+    function update(next: typeof position) {
+      setPosition(current => current.left === next.left && current.top === next.top
+        && current.width === next.width && current.maxHeight === next.maxHeight ? current : next);
+    }
     function place() {
       frame = 0;
       const bounds = anchor.getBoundingClientRect();
+      const viewportHeight = window.innerHeight - 24;
+      const contentHeight = previewRef.current?.scrollHeight || viewportHeight;
+      if (meridian) {
+        const viewport = { left: 12, top: 12, right: window.innerWidth - 12, bottom: window.innerHeight - 12 };
+        const safe = foreground ? intersectPreviewBounds(viewport, foreground.getBoundingClientRect()) : viewport;
+        const exclusions: PreviewBounds[] = [];
+        for (const node of protectedElements) {
+          const rect = node.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0 && window.getComputedStyle(node).visibility === "visible") exclusions.push(rect);
+        }
+        const preferredWidth = Math.max(180, (fullPrint ? 740 : window.innerHeight > 850 ? 380 : 285) * scale);
+        update(placeInspectionPreview(safe, bounds, exclusions, preferredWidth, contentHeight, point)
+          ?? { left: 0, top: 0, width: 0, maxHeight: 0 });
+        return;
+      }
       const width = Math.max(0, Math.min(280, window.innerWidth - 24));
-      const maxHeight = Math.max(0, window.innerHeight - 24);
-      const height = Math.min(previewRef.current?.scrollHeight || maxHeight, maxHeight);
+      const height = Math.min(contentHeight, viewportHeight);
       const right = point ? point.x + 16 : bounds.right + 10;
       const left = point ? point.x - width - 16 : bounds.left - width - 10;
       const x = right + width + 12 <= window.innerWidth ? right : left;
       const y = point ? point.y + 14 : bounds.top - 12;
-      setPosition({
+      update({
         left: Math.min(window.innerWidth - width - 12, Math.max(12, x)),
         top: Math.max(12, Math.min(window.innerHeight - height - 12, y)),
         width,
-        maxHeight,
+        maxHeight: Math.max(0, viewportHeight),
       });
     }
     function schedulePlacement() {
@@ -698,27 +800,41 @@ export function FloatingTablePreview({
     }
     const observer = new ResizeObserver(schedulePlacement);
     if (previewRef.current) observer.observe(previewRef.current);
+    if (meridian) {
+      observer.observe(anchor);
+      if (foreground) observer.observe(foreground);
+      for (const node of protectedElements) observer.observe(node);
+    }
     place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", schedulePlacement);
+    window.addEventListener("scroll", schedulePlacement, true);
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", schedulePlacement);
+      window.removeEventListener("scroll", schedulePlacement, true);
     };
-  }, [anchor, point]);
-  return createPortal(<div ref={previewRef} className={"floating-card-preview " + className} style={position} aria-hidden="true">
+  }, [anchor, point, fullPrint, meridian, shell, overlay, mode, scale]);
+  if (mode === "off") return null;
+  const style = { ...position, visibility: position.width > 0 ? undefined : "hidden",
+    "--floating-preview-room": meridian ? position.maxHeight + "px" : undefined,
+    "--floating-preview-scale": meridian ? scale : undefined } as CSSProperties;
+  return createPortal(<div ref={previewRef} className={("floating-card-preview " + className).trim()}
+    data-full-print={fullPrint || undefined} data-preview-text-first={mode === "text-first" || undefined}
+    style={style} aria-hidden="true">
     {children}
-  </div>, anchor.closest("dialog[open]") ?? anchor.closest(".game-shell") ?? anchor.ownerDocument.body);
+  </div>, anchor.closest("dialog[open], [popover]:popover-open") ?? anchor.closest(".game-shell") ?? anchor.ownerDocument.body);
 }
 
-function FloatingCardPreview({ anchor, value, view }: {
+export function FloatingCardPreview({ anchor, value, view, fullPrint, showCurrentKeywords }: {
   anchor: HTMLElement;
   value: JsonValue;
   view: ProjectedView;
+  fullPrint?: boolean;
+  showCurrentKeywords?: boolean;
 }) {
-  return <FloatingTablePreview anchor={anchor}>
-    <CardInspector value={value} view={view} previewOnly />
+  return <FloatingTablePreview anchor={anchor} fullPrint={fullPrint}>
+    <CardInspector value={value} view={view} showCurrentKeywords={showCurrentKeywords} previewOnly
+      boardPrint={Boolean(fullPrint && anchor.closest("[data-field-renderer]"))} />
   </FloatingTablePreview>;
 }

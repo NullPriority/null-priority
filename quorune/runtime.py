@@ -24,6 +24,8 @@ from .match_artwork_subject import (
     MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
 )
 from .match_hand_display import HandDisplayCard, match_hand_display
+from .permissions import current_turn_controller
+from .priority_hold_sync import PriorityPolicyBoundary, PriorityPolicyEdit, PriorityPolicySnapshot, SeatPriorityPolicy
 from .record_checkpoint import approved_shortcut_checkpoint
 from .service import CommandEnvelope, CommandReceipt, GameService
 from .turn_priority_model import PriorityWindowHolds
@@ -137,6 +139,10 @@ class _ActorMessage:
     loop_discovery: _LoopDiscovery | None = None
     bookmark_request: DecisionBookmarkRequest | None = None
     holds: PriorityWindowHolds | None = None
+    priority_owner: str | None = None
+    priority_edit: PriorityPolicyEdit | None = None
+    save_priority_holds: Callable[[PriorityWindowHolds], None] | None = None
+    restore_priority_holds: Callable[[], PriorityWindowHolds | None] | None = None
     enqueued_at: float = field(default_factory=time.perf_counter)
     response_received_ns: int | None = None
     response_guest_id: str | None = None
@@ -183,6 +189,7 @@ class GameActor:
             if record_response_time is not None and persistence is not None else None
         )
         self._priority_window_holds = dict(priority_window_holds or {})
+        self._seat_priority_policies: dict[str, SeatPriorityPolicy] = {}
         self._mailbox: asyncio.Queue[_ActorMessage] = asyncio.Queue(
             maxsize=queue_limit
         )
@@ -255,10 +262,10 @@ class GameActor:
             await self._mailbox.put(message)
         return await message.future
 
-    def _configure_priority_holds(self, seat: str, holds: PriorityWindowHolds | None) -> None:
+    def _configure_priority_holds(
+        self, seat: str, holds: PriorityWindowHolds, save: Callable[[PriorityWindowHolds], None] | None = None,
+    ) -> None:
         state = self.service.session.state
-        if holds is None:
-            raise RuntimeError("Priority settings are missing")
         previous = self._priority_window_holds.get(seat)
         was_scheduled = previous is not None and previous.concede_on_return
         if (holds.concede_on_return or was_scheduled) and (state.game_over or not state.players[seat].in_game):
@@ -273,14 +280,54 @@ class GameActor:
                 and previous.activation_waiver_turn == state.turn_sequence):
             holds = replace(holds, activation_waiver_turn=previous.activation_waiver_turn,
                             activation_waivers=previous.activation_waivers)
+        if save is not None:
+            save(holds)
         self.set_priority_window_holds(seat, holds)
 
+    def _handle_priority_holds(self, message: _ActorMessage) -> PriorityPolicySnapshot | None:
+        seat, owner, edit = message.display_seat, message.priority_owner, message.priority_edit
+        holds = message.holds
+        if edit is None and holds is not None:
+            self._configure_priority_holds(seat, holds, message.save_priority_holds)
+            self._seat_priority_policies.pop(seat, None)
+            return None
+        if owner is None:
+            raise ValueError("Priority policy requires an authenticated seat owner")
+
+        session = self.service.session
+        state = session.state
+        player = state.players.get(seat)
+        if (player is None or not player.in_game or state.game_over or session.record_status in {"complete", "aborted"}
+                or current_turn_controller(state, seat) is not None):
+            raise GameLifecycleConflict("This seat cannot apply its priority settings right now")
+        policy = self._seat_priority_policies.get(seat)
+        if policy is None or policy.owner != owner:
+            restored = message.restore_priority_holds() if message.restore_priority_holds is not None else None
+            policy = self._seat_priority_policies[seat] = SeatPriorityPolicy(owner, seat, restored)
+        cap = session.engine.permissions.capability_for(f"pilot:{seat}")
+        boundary = PriorityPolicyBoundary(
+            state.revision, state.turn_sequence, cap.decision_id if cap is not None and cap.actor == seat else None,
+        )
+        if edit is None:
+            return policy.snapshot(boundary)
+        if holds is None:
+            raise ValueError("Priority settings are missing")
+        previous = policy.compare(edit, holds)
+        if previous is not None:
+            return previous
+        self._configure_priority_holds(seat, holds, message.save_priority_holds)
+        return policy.applied(edit, holds, boundary)
+
     async def configure_priority_window_holds(
-        self, seat: str, holds: PriorityWindowHolds, *, admit: Callable[[], object] | None = None,
-    ) -> None:
-        await self._request(_ActorMessage(
+        self, seat: str, holds: PriorityWindowHolds | None, *, admit: Callable[[], object] | None = None,
+        owner: str | None = None, edit: PriorityPolicyEdit | None = None,
+        save: Callable[[PriorityWindowHolds], None] | None = None,
+        restore: Callable[[], PriorityWindowHolds | None] | None = None,
+    ) -> PriorityPolicySnapshot | None:
+        return await self._request(_ActorMessage(
             kind="priority_holds", future=asyncio.get_running_loop().create_future(),
-            display_seat=seat, holds=holds, admit=admit,
+            display_seat=seat, holds=holds, priority_owner=owner, priority_edit=edit,
+            save_priority_holds=save, restore_priority_holds=restore, admit=admit,
         ))
 
     async def observe(
@@ -1242,7 +1289,7 @@ class GameActor:
                         raise RuntimeError("Decision bookmark message is missing its boundary")
                     result = capture_decision_bookmark(self.service.session, message.bookmark_request)
                 elif message.kind == "priority_holds":
-                    result = self._configure_priority_holds(message.display_seat, message.holds)
+                    result = self._handle_priority_holds(message)
                 elif message.kind == "drop_cursor":
                     if message.cursor_key is None:
                         raise RuntimeError("Projection cursor key is missing")

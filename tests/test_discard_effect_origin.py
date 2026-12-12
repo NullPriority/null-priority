@@ -56,6 +56,7 @@ class DiscardEffectOriginTests(unittest.TestCase):
                 game.state.discard_effect_origin_version = version
                 game.state.discard_event_journal_version = journal
                 item = self.play_whole_hand_spell(game)
+                game.packet("spectator", full=True, cursor_key="activity-witness")
                 before = len(game.state.players["B"].zones["hand"])
                 self.assertGreater(before, 0)
                 events = []
@@ -79,8 +80,20 @@ class DiscardEffectOriginTests(unittest.TestCase):
                     if version:
                         self.assertIn("because of Wit's End controlled by Seat A", row["summary"])
                         self.assertEqual("Wit's End", row["cards"][-1]["n"])
+                        self.assertEqual({"v": 1, "kind": "spell", "label": "Wit's End"}, row["source"])
                     else:
                         self.assertNotIn("Wit's End", row["summary"])
+                        self.assertNotIn("source", row)
+                delta = game.packet("spectator", cursor_key="activity-witness")
+                self.assertEqual("delta", delta["mode"])
+                reconnect = game.packet("spectator", full=True, cursor_key="activity-witness-reconnect")
+                self.assertEqual("full", reconnect["mode"])
+                with patch("quorune.projection.public_event_source", return_value=None):
+                    legacy = game.packet("spectator", full=True, cursor_key="activity-witness-legacy")
+                self.assertEqual((legacy["state"], legacy["view"]), (reconnect["state"], reconnect["view"]))
+                for packet in (delta, reconnect):
+                    sources = {row["id"]: row.get("source") for row in packet.get("events", ()) if row["c"] == "card.discard"}
+                    self.assertEqual({row["id"]: row.get("source") for row in log}, sources)
                 game = self.replay(game, load=True)
                 self.assertEqual(version, game.state.discard_effect_origin_version)
                 self.assertEqual(journal, game.state.discard_event_journal_version)
@@ -179,6 +192,7 @@ class DiscardEffectOriginTests(unittest.TestCase):
             entry["summary"],
         )
         self.assertEqual(entry["cards"][-1]["n"], "Myojin of Night's Reach")
+        self.assertEqual({"v": 1, "kind": "ability", "label": "Myojin of Night's Reach"}, entry["source"])
         self.assertEqual([entry], self.discard_log(self.replay(game, load=True)))
 
     def test_plain_hand_transaction_does_not_inherit_the_unrelated_stack_source(self):

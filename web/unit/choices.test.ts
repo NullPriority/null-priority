@@ -18,10 +18,41 @@ import {
   visibleTargetMaximum,
 } from "../src/choices.ts";
 import type { ChoiceForm } from "../src/generated/protocol.ts";
+import { quantityWheel, steppedQuantity } from "../src/quantityInput.ts";
 
 function form(fields: ChoiceForm["fields"]): ChoiceForm {
   return { v: 1, fields, submit_label: "Submit" };
 }
+
+test("@T32 quantity adjustments stay on the legal increment and never wrap", () => {
+  const bounds = { min: 1, max: 6, step: 2 };
+  assert.equal(steppedQuantity("", bounds, 1), 1);
+  assert.equal(steppedQuantity("1", bounds, -1), undefined);
+  assert.equal(steppedQuantity("2", bounds, 1), 3);
+  assert.equal(steppedQuantity("4", bounds, -1), 3);
+  assert.equal(steppedQuantity("5", bounds, 1), undefined);
+  assert.equal(steppedQuantity("16", bounds, -1), 5);
+  assert.equal(steppedQuantity("2", { ...bounds, max: 0 }, -1), undefined);
+  const quantity = form([{ name: "x", label: "X", control: "integer", minimum: 0 }]);
+  assert.match(validateChoices(quantity, { x: "" }).join(), /integer/);
+  assert.match(validateChoices(quantity, { x: Number.MAX_SAFE_INTEGER + 1 }).join(), /integer/);
+});
+
+test("@T32 accumulates a trackpad detent and forgets it after reversal or idle", () => {
+  const delta = (deltaY: number, timeStamp: number, deltaMode = 0, deltaX = 0) =>
+    ({ deltaY, deltaX, deltaMode, timeStamp });
+  const first = quantityWheel(undefined, delta(-40, 20));
+  const second = quantityWheel(first?.progress, delta(-40, 35));
+  assert.equal(second?.complete, false);
+  assert.deepEqual(quantityWheel(second?.progress, delta(-20, 40)),
+    { direction: 1, complete: true, progress: { direction: 1, amount: 0, at: 40 } });
+  assert.equal(quantityWheel(second?.progress, delta(-30, 235))?.complete, false);
+  assert.equal(quantityWheel(second?.progress, delta(30, 40))?.progress.amount, 30);
+  assert.equal(quantityWheel(undefined, delta(3, 40, 1))?.complete, true);
+  assert.equal(quantityWheel(undefined, delta(-1, 40, 2))?.complete, true);
+  assert.equal(quantityWheel(undefined, delta(-120, 40))?.progress.amount, 0);
+  assert.equal(quantityWheel(second?.progress, delta(-5, 40, 0, 150)), undefined);
+});
 
 test("An optional distinct group is shown with the number of currently eligible targets", () => {
   const group = { id: "target_0", min: 0, max: 413, distinct: true, legal_refs: [] };

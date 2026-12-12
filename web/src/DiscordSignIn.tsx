@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { rememberLobbyRouteForDiscord } from "./lobbyRoutes";
+import { clearDiscordReturn, storeDiscordReturn } from "./tabletop/discordReturn";
 
 const callbackProblems: Readonly<Record<string, string>> = {
   unavailable: "Discord sign-in is unavailable. You can continue as a guest.",
@@ -43,11 +43,13 @@ export function DiscordSignIn({ linkCurrent = false, showButton = true, disabled
     setBusy(true);
     onOpeningChange?.(true);
     setProblem("");
+    clearDiscordReturn();
     try {
       const result = await api.beginDiscordSignIn(linkCurrent);
-      rememberLobbyRouteForDiscord();
+      storeDiscordReturn();
       window.location.assign(result.authorization_url);
     } catch (caught) {
+      clearDiscordReturn();
       setProblem(caught instanceof Error ? caught.message : "Couldn’t open Discord sign-in.");
       setBusy(false);
       onOpeningChange?.(false);

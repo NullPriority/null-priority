@@ -3,9 +3,10 @@ import test from "node:test";
 
 import { activationStopSignature, findSafeAutoPass, observePriorityStop, ownSpellResponseHold, priorityActivityHold, priorityHoldForScope,
   priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack, selectedPriorityStop,
-  sourcePriorityYieldStatus, stackItemSignature, turnYieldProgress } from "../src/tableAutomation.ts";
+  sourcePriorityYieldStatus, stackItemSignature, turnYieldProgress, PRIORITY_STOPS, type PriorityStop } from "../src/tableAutomation.ts";
 import { loopFrame, opponentResponded, repeatableOffer } from "../src/loopShortcuts.ts";
 import type { ProjectedView } from "../src/protocol.ts";
+import { DEFAULT_TABLE_PREFERENCES, priorityStopsForTurn } from "../src/tablePreferences.ts";
 
 test("a public trace does not change the captured stack's priority signature", () => {
   const item = { id: "S3", kind: "activated_ability", ctl: "A", targets: ["B2"] };
@@ -127,6 +128,44 @@ test("priority stops hold only the selected timing window, including the distinc
   assert.equal(selectedPriorityStop("ending", "end_step", false, 0, ["before_my_turn"], true), "End step before your turn");
   assert.equal(selectedPriorityStop("ending", "end_step", false, 0, ["before_my_turn"], false), undefined);
   assert.equal(selectedPriorityStop("ending", "cleanup", false, 0, ["before_my_turn"], true), undefined);
+});
+
+test("global and active-seat priority stop scopes cover the supported Magic windows", () => {
+  const windows: Record<PriorityStop, readonly [phase: string, step: string, firstStrike?: boolean, damageStep?: number]> = {
+    upkeep: ["beginning", "upkeep"],
+    draw: ["beginning", "draw"],
+    precombat_main: ["precombat_main", "main"],
+    combat: ["combat", "beginning_combat"],
+    beginning_combat: ["combat", "beginning_combat"],
+    declare_attackers: ["combat", "declare_attackers"],
+    declare_blockers: ["combat", "declare_blockers"],
+    first_strike_damage: ["combat", "combat_damage", true, 1],
+    combat_damage: ["combat", "combat_damage", true, 2],
+    end_combat: ["combat", "end_combat"],
+    postcombat_main: ["postcombat_main", "main"],
+    end_step: ["ending", "end_step"],
+    before_my_turn: ["ending", "end_step"],
+    cleanup: ["ending", "cleanup"],
+  };
+  for (const { id } of PRIORITY_STOPS) {
+    const [phase, step, firstStrike = false, damageStep = 0] = windows[id];
+    const global = { ...DEFAULT_TABLE_PREFERENCES, priorityStops: [id], seatPriorityStops: {} };
+    const evaluate = (stops: readonly PriorityStop[], nextIsMine = false) => selectedPriorityStop(
+      phase, step, firstStrike, damageStep, stops, nextIsMine,
+    );
+    if (id === "before_my_turn") {
+      assert.equal(evaluate(priorityStopsForTurn(global, "B")), undefined);
+      assert.equal(evaluate(priorityStopsForTurn(global, "B"), true), "End step before your turn");
+    } else {
+      const globalHold = evaluate(priorityStopsForTurn(global, "C"));
+      const scoped = { ...global, priorityStops: [], seatPriorityStops: { B: [id] } };
+      assert.ok(globalHold, id);
+      assert.equal(evaluate(priorityStopsForTurn(scoped, "B")), globalHold, id);
+      assert.equal(evaluate(priorityStopsForTurn(scoped, "C")), undefined, id);
+    }
+  }
+  assert.equal(selectedPriorityStop("combat", "declare_attackers", false, 0, ["declare_attackers"], false, false), undefined);
+  assert.equal(selectedPriorityStop("combat", "declare_attackers", false, 0, ["combat"], false, false), "After attackers are declared");
 });
 
 test("optional-activation auto-pass leaves spell, land, and manual mana responses available", () => {

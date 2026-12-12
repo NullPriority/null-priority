@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-export function TableResizeHandle({ label, axis, value, minimum, maximum, reset, property, onResize }: {
+export function TableResizeHandle({ label, axis, value, minimum, maximum, reset, property, onResize, measureFrom }: {
   label: string;
   axis: "x" | "y";
   value: number;
@@ -8,13 +8,15 @@ export function TableResizeHandle({ label, axis, value, minimum, maximum, reset,
   maximum: number;
   reset: number;
   property: string;
+  measureFrom?: string;
   onResize: (size: number) => void;
 }) {
   const drag = useRef<{ element: HTMLElement; start: number; size: number } | null>(null);
   const clamp = (size: number) => Math.round(Math.max(minimum, Math.min(maximum, size)));
   const coordinate = (event: { clientX: number; clientY: number }) => axis === "x" ? -event.clientX : event.clientY;
   const measure = (element: HTMLElement) => {
-    const region = axis === "x" ? element.querySelector<HTMLElement>(":scope > .table-sidebar") : element;
+    const selector = measureFrom ?? (axis === "x" ? ":scope > .table-sidebar" : undefined);
+    const region = selector ? element.querySelector<HTMLElement>(selector) : element;
     const bounds = region?.getBoundingClientRect();
     return (axis === "x" ? bounds?.width : bounds?.height) ?? value;
   };

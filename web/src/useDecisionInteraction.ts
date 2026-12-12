@@ -10,35 +10,43 @@ import type { ObservedTableAction } from "./useTableLoop";
 type Draft = {
   decisionId: string;
   viewRevision: number;
+  scope: string;
   action: LegalAction;
   values: ChoiceValues;
   errors: string[];
 };
 
-type Submission =
+type ParkedCast = { draft: Draft; boundary: string; sourceIncarnation?: string };
+
+type Submission = { scope: string } & (
   | { kind: "submitting" }
   | { kind: "awaiting"; revision: number }
-  | { kind: "uncertain"; envelope: CommandEnvelope; label: string };
+  | { kind: "uncertain"; envelope: CommandEnvelope; label: string }
+);
 
 export function useDecisionInteraction({
-  view, gameId, timeline, enabled, onNotice, actionObserver,
+  view, gameId, timeline, enabled, onNotice, actionObserver, preserveEquivalentDraft, castSources,
 }: {
   view: ProjectedView | null;
   gameId: string;
   timeline?: string;
   enabled: boolean;
+  preserveEquivalentDraft?: boolean;
+  castSources?: ReadonlyMap<string, { incarnation: string }>;
   onNotice: (message: string) => void;
   actionObserver?: RefObject<((result: ObservedTableAction) => void) | null>;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [parked, setParked] = useState<{ draft: Draft; boundary: string } | null>(null);
+  const [parked, setParked] = useState<ParkedCast | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [lastMove, setLastMove] = useState<MoveFeedback | null>(null);
   const commitment = useRef<Submission | null>(null);
   const current = useRef(view);
-  const currentTimeline = useRef(timeline);
+  const scope = JSON.stringify([gameId, view?.principal, timeline]);
+  const currentScope = useRef(scope);
   current.current = view;
-  currentTimeline.current = timeline;
+  currentScope.current = scope;
+  const currentSubmission = submission?.scope === scope ? submission : null;
   const decision = view?.decision;
   const visibleSince = useRef<{ id: string; time: number; timeline?: string; rendering?: number } | undefined>(undefined);
   useLayoutEffect(() => {
@@ -52,15 +60,36 @@ export function useDecisionInteraction({
   }, [gameId, timeline, decision?.id, view?.receivedAt]);
   const turn = record(view?.state.turn);
   const boundary = `${turn.seq}/${turn.phase}/${turn.step}`;
-  const stale = draft !== null && (draft.decisionId !== decision?.id || draft.viewRevision !== view?.viewRevision);
-  const active = stale ? null : draft;
+  const ownsDecision = view?.principal === "pilot:" + decision?.actor && Boolean(decision?.cap);
+  const offer = preserveEquivalentDraft && draft?.scope === scope && ownsDecision && decision?.id === draft.decisionId
+    ? decision.legal_actions.find(action => action.id === draft.action.id) : undefined;
+  const stale = draft !== null && (draft.scope !== scope || draft.decisionId !== decision?.id || (preserveEquivalentDraft
+    ? !offer || JSON.stringify(draft.action) !== JSON.stringify(offer)
+    : draft.viewRevision !== view?.viewRevision));
+  const active = stale ? null : draft && offer && view && draft.viewRevision !== view.viewRevision
+    ? { ...draft, action: offer, viewRevision: view.viewRevision } : draft;
+
+  function sourceIncarnation(action: LegalAction) {
+    return typeof action.card === "string" ? castSources?.get(action.card)?.incarnation : undefined;
+  }
+
+  const parkedAction = parked?.draft.action;
+  const parkedOffer = parked?.draft.scope === scope && parked.boundary === boundary && parkedAction
+    && (!preserveEquivalentDraft || ownsDecision) ? decision?.legal_actions.find(action =>
+      action.id === parkedAction.id && action.action === "cast"
+      && action.card === parkedAction.card && action.from === parkedAction.from) : undefined;
+  const parkedVisible = !castSources || (parked?.sourceIncarnation === undefined
+    ? Boolean(parkedOffer) : Boolean(parkedAction && parked.sourceIncarnation === sourceIncarnation(parkedAction)));
+  const currentParked = parked?.draft.scope === scope && parked.boundary === boundary && parkedVisible ? parked : null;
 
   useEffect(() => {
-    if (parked && parked.boundary !== boundary) {
-      setParked(null);
-      onNotice("The phase changed while paying mana. Start the cast again when it is offered.");
-    }
-  }, [parked, boundary, onNotice]);
+    if (!parked || currentParked) return;
+    setParked(null);
+    if (parked.draft.scope !== scope) return;
+    onNotice(parked.boundary !== boundary
+      ? "The phase changed while paying mana. Start the cast again when it is offered."
+      : "The parked cast is no longer available.");
+  }, [parked, currentParked, boundary, scope, onNotice]);
 
   function updateSubmission(next: Submission | null) {
     commitment.current = next;
@@ -70,29 +99,32 @@ export function useDecisionInteraction({
   useEffect(() => {
     if (stale) {
       setDraft(null);
-      if (!commitment.current) onNotice("The table changed. Start the action again with the current choices.");
+      if (draft?.scope === scope && !commitment.current) {
+        onNotice("The table changed. Start the action again with the current choices.");
+      }
     }
-  }, [stale, onNotice]);
+  }, [stale, draft?.scope, scope, onNotice]);
 
   useEffect(() => {
-    if (submission?.kind === "awaiting" && view && view.viewRevision >= submission.revision) {
+    if (currentSubmission?.kind === "awaiting" && view && view.viewRevision >= currentSubmission.revision) {
       updateSubmission(null);
     }
-  }, [submission, view]);
+  }, [currentSubmission, view]);
 
   useEffect(() => {
     updateSubmission(null);
     setDraft(null);
     setParked(null);
     setLastMove(null);
-  }, [timeline]);
+  }, [scope]);
 
   function openDraft(action: LegalAction) {
-    if (!enabled || !view?.decision || commitment.current) return;
+    if (!enabled || !view?.decision || commitment.current?.scope === scope) return;
     setDraft({
       action,
       decisionId: view.decision.id,
       viewRevision: view.viewRevision,
+      scope,
       values: action.form ? initialChoices(action.form) : {},
       errors: [],
     });
@@ -107,24 +139,22 @@ export function useDecisionInteraction({
   }
 
   function parkDraft() {
-    if (!active || parked || active.action.action !== "cast" || commitment.current) return false;
-    setParked({ draft: active, boundary });
+    if (!active || currentParked || active.action.action !== "cast" || commitment.current?.scope === scope) return false;
+    setParked({ draft: active, boundary, sourceIncarnation: sourceIncarnation(active.action) });
     closeDraft();
     return true;
   }
 
-  const parkedOffer = parked && parked.boundary === boundary
-    ? decision?.legal_actions.find((action) => action.id === parked.draft.action.id) : undefined;
-
   function resumeDraft() {
-    if (!parked || !parkedOffer || !decision || !view || !enabled || active || commitment.current) return;
+    if (!currentParked || !parkedOffer || !decision || !view || !enabled || active || commitment.current?.scope === scope) return;
     const form = parkedOffer.form;
-    const values = form ? restoreCastChoices(form, parked.draft.values) : {};
+    const values = form ? restoreCastChoices(form, currentParked.draft.values) : {};
     setDraft({
       action: parkedOffer, decisionId: decision.id, viewRevision: view.viewRevision,
+      scope,
       values, errors: form ? validateChoices(form, values) : [],
     });
-    if (JSON.stringify(parked.draft.values) !== JSON.stringify(values)) {
+    if (JSON.stringify(currentParked.draft.values) !== JSON.stringify(values)) {
       onNotice("Review the choices available after adding mana.");
     }
     setParked(null);
@@ -135,15 +165,16 @@ export function useDecisionInteraction({
     automatic?: boolean,
   ) {
     const started = performance.now();
-    const sentTimeline = currentTimeline.current;
-    updateSubmission({ kind: "submitting" });
+    const pending: Submission = { kind: "submitting", scope };
+    const isCurrent = () => currentScope.current === scope && commitment.current === pending;
+    updateSubmission(pending);
     try {
       const visible = visibleSince.current;
       const timing = automatic === undefined || visible?.id !== envelope.decision_id ? undefined
         : `${automatic ? "a" : "m"}:${Math.min(9_999_999, Math.round(started - visible.time))}`
           + (visible.rendering === undefined ? "" : `:${visible.rendering}`);
       const { receipt } = await api.command(gameId, envelope, timing);
-      if (currentTimeline.current !== sentTimeline) return;
+      if (!isCurrent()) return;
       if (observed) actionObserver?.current?.({ ...observed, accepted: receipt.ok, revision: receipt.state_revision });
       setLastMove({
         interactionId: envelope.command_id,
@@ -164,17 +195,16 @@ export function useDecisionInteraction({
       closeDraft();
       onNotice("");
       updateSubmission(receipt.state_changed && (current.current?.viewRevision ?? -1) < receipt.state_revision
-        ? { kind: "awaiting", revision: receipt.state_revision } : null);
+        ? { kind: "awaiting", scope, revision: receipt.state_revision } : null);
     } catch {
-      if (currentTimeline.current !== sentTimeline) return;
+      if (!isCurrent()) return;
       if (observed) actionObserver?.current?.({ ...observed, accepted: false, revision: envelope.expected_view_revision });
-      updateSubmission({ kind: "uncertain", envelope, label });
-      onNotice("Delivery is uncertain. Retry the same move to recover its result.");
+      updateSubmission({ kind: "uncertain", scope, envelope, label });
     }
   }
 
   function act(action: LegalAction, choices: ChoiceValues = {}, automatic = false): boolean {
-    if (!enabled || !view?.decision || commitment.current) return false;
+    if (!enabled || !view?.decision || commitment.current?.scope === scope) return false;
     const currentAction = view.decision.legal_actions.find((row) => row.id === action.id);
     if (!currentAction) return false;
     const errors = currentAction.form ? validateChoices(currentAction.form, choices) : [];
@@ -198,28 +228,29 @@ export function useDecisionInteraction({
   }
 
   function submitDraft() {
-    if (!active) return;
+    if (!active) return false;
     const { action, values } = active;
     const { errors, choices } = prepareChoicesForSubmission(action.form, values);
     if (!choices) {
       setDraft({ ...active, errors });
-      return;
+      return false;
     }
-    act(action, choices);
+    return act(action, choices);
   }
 
   function retry() {
     const uncertain = commitment.current;
-    if (enabled && uncertain?.kind === "uncertain") void send(uncertain.envelope, uncertain.label);
+    if (enabled && uncertain?.kind === "uncertain" && uncertain.scope === scope) void send(uncertain.envelope, uncertain.label);
   }
 
   return {
     draft: active, openDraft, closeDraft, stageChoices, submitDraft, act, retry, lastMove,
-    pendingRetry: submission?.kind === "uncertain" ? submission : null,
-    submitting: submission?.kind === "submitting" || submission?.kind === "awaiting",
-    awaitingProjection: submission?.kind === "awaiting",
-    parkedAction: parked?.draft.action ?? null,
-    parkDraft, resumeDraft, canResumeDraft: Boolean(parkedOffer) && enabled && !active && !submission,
+    pendingRetry: currentSubmission?.kind === "uncertain" ? currentSubmission : null,
+    submitting: currentSubmission?.kind === "submitting" || currentSubmission?.kind === "awaiting",
+    awaitingProjection: currentSubmission?.kind === "awaiting",
+    parkedAction: currentParked ? parkedOffer ?? currentParked.draft.action : null,
+    parkedOfferUnavailable: Boolean(currentParked && enabled && ownsDecision && !parkedOffer),
+    parkDraft, resumeDraft, canResumeDraft: Boolean(currentParked && parkedOffer) && enabled && !active && !currentSubmission,
     dismissParkedDraft: () => setParked(null),
   };
 }

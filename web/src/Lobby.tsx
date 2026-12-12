@@ -6,7 +6,7 @@ import { AiMatchHistory } from "./AiMatchHistory";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
 import { DiscordSignIn } from "./DiscordSignIn";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
-import { InvitationInbox } from "./RoomSocial";
+import { InvitationAvailability, InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
 import { ARTWORK_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard } from "./lobbyRoutes";
@@ -17,12 +17,15 @@ import { PostgameRecapPage } from "./PostgameRecap";
 import { SoloPractice } from "./SoloPractice";
 import { AdministrationPage, hasAdministrationAccess, useAdministrationAccess } from "./UserAdministration";
 import "./lobby.css";
+import "./meridian-lobby.css";
+import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
 const loadDeckLibrary = () => import("./DeckLibraryWorkspace").then(({ DeckLibraryWorkspace }) => ({ default: DeckLibraryWorkspace }));
 const DeckLibraryWorkspace = lazy(loadDeckLibrary);
 const warmDeckLibrary = () => { void loadDeckLibrary().catch(() => {}); };
 
-export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
+export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = false }: {
+  meridian?: boolean;
   guest: Guest; system: SystemStatus | null;
   onRoom: (room: Room, invite?: string, selection?: SavedDeckSelection) => void;
   onGame: (gameId: string, roomId?: string) => void;
@@ -48,7 +51,8 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
   const browsingDecks = isDeckRoute(route);
   const deckGuard = useRef<LobbyNavigationGuard | null>(null);
   const navigate = useRef((_fragment: string, _replace = false) => {});
-  const tables = invited || route.kind === "lobby";
+  const tables = invited || route.kind === "lobby" || (meridian && route.kind === "public");
+  const tableDirectory = meridian && tables && !invited;
   const games = tables || browsing || showingAi || showingPlaylists || route.kind === "recap" || route.kind === "replay-chapter";
 
   useLayoutEffect(() => {
@@ -198,11 +202,83 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
     return <AdministrationPage guest={guest} access={access} section={route.section} refreshAccess={refreshAccess} />;
   }
 
+  const joinPanel = <section className="panel lobby-entry-panel meridian-invite-panel" aria-labelledby="join-table-title">
+      <h2 id="join-table-title">{meridian && !invited ? "Join by invite" : "Join a table"}</h2>
+      {!tableDirectory && <p>{invited ? "Choose a seat to join the table." : "Have an invite? Use the link or code to play or watch."}</p>}
+      {!invited && !meridian && <a href="#/public">Browse open tables</a>}
+      <form onSubmit={(event) => { event.preventDefault(); openInvite(false); }} className="stack-form">
+        <label>
+          Invite link or code
+          <input data-testid="invite-code" value={invite} onChange={(event) => {
+            setInvite(event.target.value);
+            setInviteProblem("");
+            setInviteNotice("");
+          }} autoComplete="off" autoCapitalize="none" spellCheck={false} required
+            aria-describedby={inviteProblem ? "invite-problem" : undefined} />
+        </label>
+        <label>
+          Seat
+          <select data-testid="seat-select" value={seat} onChange={(event) => setSeat(event.target.value)}>
+            {"ABCD".split("").map((value) => <option key={value} value={value}>Seat {value}</option>)}
+          </select>
+        </label>
+        {inviteProblem && <p id="invite-problem" className="error-banner" role="alert">{inviteProblem}</p>}
+        {inviteNotice && <p role="status">{inviteNotice}</p>}
+        <div className="lobby-entry-actions">
+          <button data-testid="join-room" type="submit" disabled={opening}>Take seat</button>
+          <button data-testid="watch-room" className="secondary-button" type="button" disabled={opening || !invite.trim()}
+            onClick={() => openInvite(true)}>Watch only</button>
+        </div>
+      </form>
+    </section>;
+  const hostPanel = !invited && <section className="panel lobby-entry-panel meridian-host-panel" aria-labelledby="host-table-title">
+      <h2 id="host-table-title">Host a table</h2>
+      {!tableDirectory && <p>Choose a table size and who can watch.</p>}
+      <div className="stack-form">
+        <label>
+          Table size
+          <select data-testid="room-size" value={playerCount} onChange={(event) => setPlayerCount(Number(event.target.value) as 2 | 4)}>
+            <option value={4}>Commander table (3–4 players)</option>
+            <option value={2}>1v1 Commander duel</option>
+          </select>
+        </label>
+        <label>
+          Table visibility
+          <select value={visibility} aria-describedby="table-visibility-details"
+            onChange={(event) => setVisibility(event.target.value as TableVisibility)}>
+            <option value="invite">Invite only</option>
+            <option value="public">Public lobby and spectators</option>
+          </select>
+        </label>
+        <p id="table-visibility-details" className="lobby-field-help">{visibility === "public"
+          ? "Guests can join open seats without an invite and watch after the game starts."
+          : "Players join with an invite link or code."}</p>
+        <div className="lobby-entry-actions">
+          <button data-testid="create-room" type="button" disabled={opening}
+            onClick={() => void openRoom(() => api.createRoom(playerCount, visibility))}>Create room</button>
+        </div>
+      </div>
+    </section>;
+  const tableEntry = tables && (tableDirectory ? <div className="meridian-table-directory">
+    <div className="meridian-table-actions">
+      {hostPanel}
+      {joinPanel}
+    </div>
+    <section className="panel meridian-tables-panel" aria-labelledby="meridian-tables-title">
+      <h2 id="meridian-tables-title">Tables</h2>
+      <PublicRooms onRoom={onRoom} embedded />
+      <PublicTables onGame={onGame} embedded />
+    </section>
+  </div> : <div className={"lobby-entry" + (invited ? " lobby-entry-invited" : "")}>
+    {joinPanel}
+    {hostPanel}
+  </div>);
+
   return (
-    <main className="page-shell lobby-shell">
+    <main className="page-shell lobby-shell" data-meridian-lobby={meridian || undefined}>
       <header className="lobby-header">
         <div>
-          <a className="lobby-brand" href="#">Null Priority</a>
+          <a className="lobby-brand" href="#">{meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}Null Priority</a>
           <h1>{invited ? "You’re invited" : browsingDecks ? "Decks" : "Find your table"}</h1>
         </div>
         <div className="lobby-identity">
@@ -211,6 +287,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
             <strong>{guest.display_name}</strong>
             <span className="lobby-account-status">{guest.discord_linked ? "Discord linked" : "Guest"}</span>
           </div>
+          {meridian && <InvitationAvailability />}
           <FullscreenToggle />
           <BugReport />
           <DiscordSignIn linkCurrent showButton={!guest.discord_linked} disabled={opening || signingOut} />
@@ -220,7 +297,13 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
         </div>
       </header>
       <nav aria-label="Lobby" className="lobby-tabs">
-        <a href="#/public" aria-current={games ? "page" : undefined}>Games</a>
+        <a href={meridian ? "#" : "#/public"} aria-current={(meridian ? tables : games) ? "page" : undefined}>
+          {meridian ? "Tables" : "Games"}
+        </a>
+        {meridian && <>
+          <a href="#/games/ai" aria-current={showingAi ? "page" : undefined}>AI games</a>
+          <a href="#/replay-playlists" aria-current={route.kind === "replay-playlists" ? "page" : undefined}>Replay playlists</a>
+        </>}
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
         <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Artwork gallery</a>
@@ -237,84 +320,27 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
       {route.kind === "profile" && <PlayerProfileView onGame={onGame} />}
       {route.kind === "profiles" && <ProfileDirectory />}
       {route.kind === "player" && <PublicPlayerProfile key={route.id} id={route.id} />}
-      {games && !invited && <nav className="lobby-tabs" aria-label="Game lists">
+      {!meridian && games && !invited && <nav className="lobby-tabs" aria-label="Game lists">
         <a href="#" aria-current={tables ? "page" : undefined}>Play</a>
         <a href="#/public" aria-current={browsing ? "page" : undefined}>Public tables</a>
         <a href="#/games/ai" aria-current={showingAi ? "page" : undefined}>AI games</a>
         <a href="#/replay-playlists" aria-current={route.kind === "replay-playlists" ? "page" : undefined}>Replay playlists</a>
       </nav>}
-      {route.kind === "public" && <PublicRooms onRoom={onRoom} />}
+      {!meridian && route.kind === "public" && <PublicRooms onRoom={onRoom} />}
       {showingAi && <AiMatchHistory onGame={onGame} />}
       {route.kind === "recap" && <PostgameRecapPage key={route.gameId} gameId={route.gameId} />}
       {route.kind === "replay-chapter" && <ReplayChapterPage key={route.gameId + "/" + route.chapterId}
         gameId={route.gameId} chapterId={route.chapterId} />}
       {route.kind === "replay-playlists" && <ReplayPlaylists key={route.chapterLink ?? ""} chapterLink={route.chapterLink} />}
       {route.kind === "shared-replay-playlist" && <SharedReplayPlaylist key={route.token} token={route.token} />}
-      {browsing && <PublicTables
+      {browsing && !tableDirectory && <PublicTables
         key={route.kind === "watch" ? route.gameId : ""}
         gameId={route.kind === "watch" ? route.gameId : undefined} onGame={onGame} />}
-      {tables && <div className={"lobby-entry" + (invited ? " lobby-entry-invited" : "")}>
-        <section className="panel lobby-entry-panel" aria-labelledby="join-table-title">
-          <h2 id="join-table-title">Join a table</h2>
-          <p>{invited ? "Choose a seat to join the table." : "Have an invite? Use the link or code to play or watch."}</p>
-          {!invited && <a href="#/public">Browse open tables</a>}
-          <form onSubmit={(event) => { event.preventDefault(); openInvite(false); }} className="stack-form">
-            <label>
-              Invite link or code
-              <input data-testid="invite-code" value={invite} onChange={(event) => {
-                setInvite(event.target.value);
-                setInviteProblem("");
-                setInviteNotice("");
-              }} autoComplete="off" autoCapitalize="none" spellCheck={false} required
-                aria-describedby={inviteProblem ? "invite-problem" : undefined} />
-            </label>
-            <label>
-              Seat
-              <select data-testid="seat-select" value={seat} onChange={(event) => setSeat(event.target.value)}>
-                {"ABCD".split("").map((value) => <option key={value} value={value}>Seat {value}</option>)}
-              </select>
-            </label>
-            {inviteProblem && <p id="invite-problem" className="error-banner" role="alert">{inviteProblem}</p>}
-            {inviteNotice && <p role="status">{inviteNotice}</p>}
-            <div className="lobby-entry-actions">
-              <button data-testid="join-room" type="submit" disabled={opening}>Take seat</button>
-              <button data-testid="watch-room" className="secondary-button" type="button" disabled={opening || !invite.trim()}
-                onClick={() => openInvite(true)}>Watch only</button>
-            </div>
-          </form>
-        </section>
-        {!invited && <section className="panel lobby-entry-panel" aria-labelledby="host-table-title">
-          <h2 id="host-table-title">Host a table</h2>
-          <p>Choose a table size and who can watch.</p>
-          <div className="stack-form">
-            <label>
-              Table size
-              <select data-testid="room-size" value={playerCount} onChange={(event) => setPlayerCount(Number(event.target.value) as 2 | 4)}>
-                <option value={4}>Commander table (3–4 players)</option>
-                <option value={2}>1v1 Commander duel</option>
-              </select>
-            </label>
-            <label>
-              Table visibility
-              <select value={visibility} aria-describedby="table-visibility-details"
-                onChange={(event) => setVisibility(event.target.value as TableVisibility)}>
-                <option value="invite">Invite only</option>
-                <option value="public">Public lobby and spectators</option>
-              </select>
-            </label>
-            <p id="table-visibility-details" className="lobby-field-help">{visibility === "public"
-              ? "Guests can join open seats without an invite and watch after the game starts."
-              : "Players join with an invite link or code."}</p>
-            <div className="lobby-entry-actions">
-              <button data-testid="create-room" type="button" disabled={opening}
-                onClick={() => void openRoom(() => api.createRoom(playerCount, visibility))}>Create room</button>
-            </div>
-          </div>
-        </section>}
-      </div>}
+      {tableDirectory ? <RecentGames onRoom={onRoom} onGame={onGame}
+        tableEntry={tableEntry} /> : tableEntry}
       {opening && <p role="status">Opening table…</p>}
       {error && <div className="error-banner" role="alert">{error}</div>}
-      {route.kind === "lobby" && <>
+      {!meridian && route.kind === "lobby" && <>
         <InvitationInbox />
         <RecentGames onRoom={onRoom} onGame={onGame} />
       </>}
@@ -323,7 +349,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
   );
 }
 
-export function Welcome({ onReady }: { onReady: (guest: Guest) => void }) {
+export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest) => void; meridian?: boolean }) {
   const route = parseLobbyRoute(window.location.hash);
   const invite = route.kind === "invite";
   const watch = route.kind === "watch" || route.kind === "public" || route.kind === "ai-games";
@@ -355,10 +381,12 @@ export function Welcome({ onReady }: { onReady: (guest: Guest) => void }) {
     }
   }
   return (
-    <main className={"welcome-shell" + (invite || watch || decks || recap || playlist ? " routed-welcome" : "")}>
+    <main className={"welcome-shell" + (invite || watch || decks || recap || playlist ? " routed-welcome" : "")}
+      data-meridian-lobby={meridian || undefined}>
       <section className="hero-card">
         <div className="hero-copy">
-          <div className="brand-mark" aria-hidden="true">Q</div>
+          {meridian ? <img className="meridian-lobby-mark" src={nullMark} alt="" />
+            : <div className="brand-mark" aria-hidden="true">Q</div>}
           <h1>{invite ? "You’re invited" : watch ? "Watch Commander games" : decks ? "Decks" : recap ? "Postgame recap"
             : playlist ? "Replay playlist" : "Null Priority"}</h1>
           <p>{invite ? "Join a Commander table on Null Priority." : watch ? "Watch a game on Null Priority."

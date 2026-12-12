@@ -3,6 +3,7 @@ import type { DetectedLoop, LoopResponse } from "./api";
 import { CardInspector, FloatingTablePreview, cardName } from "./CardSurface";
 import type { JsonValue } from "./generated/protocol";
 import { ManaText } from "./ManaText";
+import { QuantityField } from "./QuantityField";
 import type { ProjectedView } from "./protocol";
 
 function LoopStepCard({ card, view, onInspect }: { card: JsonValue; view: ProjectedView; onInspect: () => void }) {
@@ -17,7 +18,7 @@ function LoopStepCard({ card, view, onInspect }: { card: JsonValue; view: Projec
   </>;
 }
 
-export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, view, cards, onInspect }: {
+export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, view, cards, onInspect, meridian }: {
   loop: DetectedLoop;
   seat: string;
   disabled: boolean;
@@ -26,6 +27,7 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
   view: ProjectedView;
   cards: ReadonlyMap<string, JsonValue>;
   onInspect: (card: JsonValue) => void;
+  meridian?: boolean;
 }) {
   const proposer = loop.proposer === seat;
   const [count, setCount] = useState(String(loop.max_repeats));
@@ -41,6 +43,7 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
     && !loop.boundary_holds?.some((actor) => loop.responses[actor] === agreed)
     && Object.keys(loop.hold_steps ?? {}).some((actor) => loop.responses[actor] === agreed);
   const holdInput = holdAt ?? (limit === null ? "" : String(limit));
+  const holdLabel = holdStep ? "Hold during repeat" : "Hold after repeat";
   const hold = Number(holdInput);
   const offered = requested > 0 && requested <= loop.max_repeats && Number.isSafeInteger(requested);
   const validHold = limit !== null && holdInput !== "" && Number.isSafeInteger(hold)
@@ -127,10 +130,8 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
               {targetOrder.map((seat) => <option key={seat} value={seat}>Seat {seat}</option>)}
             </select>
           </label>)}
-        </fieldset> : <label>Repeat count
-          <input type="number" min={1} max={loop.max_repeats} step={1} value={count} disabled={disabled}
-            onChange={(event) => setCount(event.target.value)} />
-        </label>}
+        </fieldset> : <QuantityField label="Repeat count" accessibleName="Repeat count" meridian={meridian}
+          min={1} max={loop.max_repeats} value={count} inputProps={{ disabled }} onValue={setCount} />}
         <div className="action-row">
           <button type="button" disabled={disabled || (finish ? targetOrder.length === 0 : !offered)}
             onClick={() => onResponse(finish
@@ -158,11 +159,9 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
           <button type="button" className="secondary-button" disabled={disabled}
             onClick={() => onResponse({ id: loop.id, pass_repeats: 0, ...intervalVote })}>Stop before the loop</button>
         </div>
-        <div className="loop-hold-fields"><label>{holdStep ? "Hold during repeat" : "Hold after repeat"}
-          <input type="number" min={1} max={limit} step={1}
-            value={holdInput} disabled={disabled}
-            onChange={(event) => setHoldAt(event.target.value)} />
-        </label>
+        <div className="loop-hold-fields">
+          <QuantityField label={holdLabel} accessibleName={holdLabel} meridian={meridian}
+            min={1} max={limit} value={holdInput} inputProps={{ disabled }} onValue={setHoldAt} />
         {prioritySteps.length > 0 && <label>Priority window
           <select value={holdStep} disabled={disabled} onChange={(event) => setHoldStep(event.target.value)}>
             <option value="">Between repeats</option>

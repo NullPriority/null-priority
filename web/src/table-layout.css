@@ -698,6 +698,26 @@
 .floating-card-preview .card-inspector-panel { border-color: #80a98a; }
 .floating-card-preview :is(.inspector-art, .inspector-art-fallback) { min-height: 0; }
 .floating-card-preview .inspector-art img { max-height: min(280px, 42dvh); object-fit: contain; }
+.floating-card-preview[data-full-print] .inspector-art {
+  --floating-print-height: min(calc(600px * var(--floating-preview-scale, 1)), 68dvh, max(75px, calc(var(--floating-preview-room, 100dvh) - 96px)));
+  --inspector-badge-print-width: calc(var(--floating-print-height) * 63 / 88);
+}
+.floating-card-preview[data-full-print] .inspector-art img { max-height: var(--floating-print-height); }
+.floating-card-preview[data-full-print] .inspector-art:has(> .artwork-card-face) {
+  --inspector-badge-print-width: min(200px, 30dvh);
+}
+.floating-card-preview[data-full-print] { container-type: inline-size; }
+.floating-card-preview[data-full-print] > .card-inspector-panel { align-items: start; }
+@container (min-width: 540px) {
+  .floating-card-preview[data-full-print] > .card-inspector-panel:has(.inspector-art img) {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+  .floating-card-preview[data-full-print] .card-inspector-panel > header { grid-column: 1 / -1; }
+}
+/* The preview is inert. Only its visual ordering changes. */
+.floating-card-preview[data-preview-text-first] > .card-inspector-panel > header { order: -2; }
+.floating-card-preview[data-preview-text-first] .inspector-text { order: -1; }
+.inspector-printed-oracle summary { cursor: pointer; color: var(--muted); margin-block: .2rem; }
 .turn-yield-dock { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; }
 .turn-yield-dock small { text-align: end; }
 :is(.priority-controls, .loop-controls) { position: relative; }
@@ -756,6 +776,70 @@
 .local-zone-dock .zone-pile-copy small { display: none; }
 .table-card-viewer { min-width: 0; }
 .table-viewer-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .35rem; padding: .2rem .1rem; }
+.table-viewer-contents {
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: 650 .75rem/1.4 system-ui, sans-serif;
+}
+[data-meridian-viewer] > .table-viewer-tools {
+  position: relative;
+  align-items: center;
+}
+.table-viewer-size > summary { list-style: none; cursor: pointer; }
+.table-viewer-size > summary::-webkit-details-marker { display: none; }
+.table-viewer-size > summary:focus-visible { outline: 2px solid var(--table-highlight); outline-offset: 2px; }
+.table-viewer-size-panel {
+  position: absolute;
+  z-index: 3;
+  inset-inline: .4rem;
+  inset-block-start: calc(100% + 2px);
+  display: grid;
+  gap: .4rem;
+  padding: .55rem .65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  max-inline-size: 20rem;
+  margin-inline-start: auto;
+}
+.table-viewer-size-panel > label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: .1rem .45rem;
+  font: 650 .75rem/1.4 system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.table-viewer-size-panel input {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-block-size: 1.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--table-highlight);
+}
+.table-viewer-size-panel > button { justify-self: end; }
+.popped-card-viewer[data-meridian-viewer] > .table-viewer-tools { margin-bottom: 6px; }
+.table-viewer-lock { color: var(--accent); font: 650 .7rem/1.2 system-ui, sans-serif; }
+.inspector-card-footer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: .75rem;
+}
+.inspector-card-footer > span { color: var(--accent); }
+.card-inspector-panel[data-viewer-contents="text"] .inspector-text p { font-size: 1rem; line-height: 1.5; }
 .table-card-viewer > .card-inspector-panel, .zone-browser-layout > .card-inspector-panel {
   display: flex;
   flex-direction: column;
@@ -795,10 +879,24 @@
 .inspector-text { flex: 0 0 auto; padding: .5rem; }
 .inspector-text small { color: var(--muted); font: 500 .74rem/1.4 system-ui, sans-serif; }
 .inspector-text p { font-size: .875rem; line-height: 1.46; }
+[data-meridian-viewer] .inspector-text p {
+  font-size: calc(.875rem * var(--meridian-rules-scale, 1));
+}
+[data-meridian-viewer] .card-inspector-panel[data-viewer-contents="text"] .inspector-text p {
+  font-size: calc(1rem * var(--meridian-rules-scale, 1));
+}
 .oracle-rules { display: grid; gap: .55rem; }
 .inspector-text .oracle-rules p { margin: 0; }
 .oracle-loyalty-ability { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: .4rem; }
-.oracle-loyalty-ability > .ms::before {
+.loyalty-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.55em;
+}
+.loyalty-icon > small { position: absolute; inset: auto; font-size: .65em; color: #f3f1e7; }
+.loyalty-icon > .ms::before {
   color: #34463c;
   text-shadow: 1px 0 var(--line-strong), -1px 0 var(--line-strong), 0 1px var(--line-strong), 0 -1px var(--line-strong);
 }
@@ -816,6 +914,14 @@
 
 .popped-card-viewer { min-height: 100dvh; padding: .75rem; }
 .popped-card-viewer .inspector-art img { width: 100%; max-height: 69dvh; object-fit: contain; }
+.popped-card-viewer[data-portrait-scaled] .inspector-art:has(> img, > .artwork-card-face) {
+  inline-size: calc(100% * var(--meridian-portrait-scale));
+  min-height: 0;
+  justify-self: center;
+}
+.popped-card-viewer[data-portrait-scaled] .inspector-art > img {
+  max-height: calc(69dvh * var(--meridian-portrait-scale));
+}
 .table-move-notice { position: fixed; z-index: 8; top: 22%; left: 50%; display: grid; justify-items: center; gap: .25rem; transform: translateX(-50%); pointer-events: none; }
 .table-move-notice span { display: block; padding: .35rem .7rem; border: 1px solid #6b9c7e; border-radius: .5rem; background: #10231a; box-shadow: var(--shadow); }
 .card-transfer-animation { position: fixed; z-index: 9; width: 28px; height: 40px; border: 1px solid #a4cca5; border-radius: .22rem; pointer-events: none; background: repeating-linear-gradient(135deg, #284436 0 4px, #182b21 4px 8px); }

@@ -33,6 +33,7 @@ from .turn_priority_model import (
     PriorityWindowHolds,
     TurnPriorityHost,
     YieldInvalidationReason,
+    manual_main_priority,
 )
 from .util import stable_json
 
@@ -285,6 +286,9 @@ class TurnPriorityDecisionOwner:
         elif action == "cast" and response.get("prepare_splice") is True:
             from .selection.splice_cast import begin_splice_cast
             begin_splice_cast(self.host, seat, response)
+        elif action == "activate" and "mana_group_refs" in response:
+            from .rules.activation.mana_group import commit_mana_group
+            commit_mana_group(self.host, decision, seat, response)
         elif action in {
             "cast",
             "activate",
@@ -660,16 +664,7 @@ class TurnPriorityDecisionOwner:
         )
 
     def manual_active_main_phase_window(self, seat: str) -> bool:
-        return bool(
-            self.state.config.manual_active_main_phase
-            and seat == self.state.active_player
-            and not self.state.stack
-            and (self.state.phase, self.state.step)
-            in {
-                ("precombat_main", "main"),
-                ("postcombat_main", "main"),
-            }
-        )
+        return manual_main_priority(self.state, seat)
 
     def _shortcut_priority_window(self, seat: str) -> bool:
         scope = self.shortcut_priority

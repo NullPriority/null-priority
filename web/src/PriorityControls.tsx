@@ -1,13 +1,14 @@
 import type { LegalAction } from "./generated/protocol";
-import type { PriorityStop } from "./tableAutomation";
+import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
 import type { TablePreferences } from "./tablePreferences";
 import { PriorityStopOptions } from "./TurnStatus";
 import type { useTablePriority } from "./useTablePriority";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { tableSeat } from "./SeatLabel";
+import { newStackStops } from "./tabletop/priorityActivity.ts";
 import "./priority-controls.css";
 
-export function PriorityControls({ priority, preferences, activations, onToggleStop, onClearStops, onChange, loopControls, opponentSeats = [] }: {
+export function PriorityControls({ priority, preferences, activations, onToggleStop, onClearStops, onChange, loopControls, opponentSeats = [], compact = false, accountDefaults }: {
   priority: ReturnType<typeof useTablePriority>;
   preferences: TablePreferences;
   activations: LegalAction[];
@@ -16,14 +17,21 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
   onChange: <K extends keyof TablePreferences>(key: K, value: TablePreferences[K]) => void;
   loopControls?: ReactNode;
   opponentSeats?: readonly string[];
+  compact?: boolean;
+  accountDefaults?: { save: () => void; retry: () => void; saving: boolean; problem: boolean };
 }) {
   const [scope, setScope] = useState("all");
   const [open, setOpen] = useState(false);
+  const [savingDefaults, setSavingDefaults] = useState(false);
   const summary = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const seat = tableSeat(scope);
   const selected = seat ? preferences.seatPriorityStops[seat] ?? [] : preferences.priorityStops;
   const count = preferences.priorityStops.length + Object.values(preferences.seatPriorityStops).flat().length;
+  const stackStops = newStackStops(preferences);
+  const hasActivityStops = preferences.holdCounterableSpells || preferences.holdGraveyard || (compact
+    ? stackStops.spells || stackStops.abilities || preferences.holdTargetedCreatures || preferences.holdOpponentAttacks
+    : preferences.holdNewStack);
   useLayoutEffect(() => {
     const anchor = summary.current;
     const menu = panel.current;
@@ -64,42 +72,54 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
     const next = selected.includes(stop) ? selected.filter((entry) => entry !== stop) : [...selected, stop];
     onChange("seatPriorityStops", { ...preferences.seatPriorityStops, [seat]: next });
   }
-  return <div className="turn-yield turn-yield-dock">
-    {loopControls}
-    <details className="priority-controls" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary ref={summary}>Priority stops{count > 0 &&
-        <span className="priority-stop-count" aria-label={`${count} selected`}>{count}</span>}</summary>
-      <div className="priority-controls-panel" ref={panel}>
-        {opponentSeats.length > 0 && <label>Turn scope
-          <select aria-label="Priority stop turn" value={scope} onChange={(event) => setScope(event.target.value)}>
-            <option value="all">Any seat’s turn</option>
-            {opponentSeats.map((id) => <option key={id} value={id}>Seat {id}’s turn</option>)}
-          </select>
-        </label>}
-        <PriorityStopOptions selected={selected} onToggle={toggle} seatScoped={Boolean(seat)} />
-        <button type="button" className="secondary-button"
-          disabled={!count && !preferences.holdNewStack && !preferences.holdCounterableSpells && !preferences.holdGraveyard}
-          onClick={onClearStops}>Clear all priority stops</button>
-        <label><input type="checkbox" checked={preferences.holdNewStack}
-          onChange={(event) => onChange("holdNewStack", event.target.checked)} /> New spells and abilities</label>
-        <label><input type="checkbox" checked={preferences.holdCounterableSpells}
-          onChange={(event) => onChange("holdCounterableSpells", event.target.checked)} /> Counterable spells</label>
-        <label><input type="checkbox" checked={preferences.holdGraveyard}
-          onChange={(event) => onChange("holdGraveyard", event.target.checked)} /> Graveyard activity</label>
-        <label><input type="checkbox" checked={preferences.passWithOptionalActivations}
-          onChange={(event) => onChange("passWithOptionalActivations", event.target.checked)} /> Auto-pass through optional activations</label>
-        {activations.map((action) => <label key={action.id}>
-          <input type="checkbox" checked={priority.isSkippingActivation(action)}
-            onChange={(event) => priority.skipActivation(action, event.target.checked)} />
-          Skip unchanged this game · {action.label ?? "Ability"}
-        </label>)}
-      </div>
-    </details>
-    {priority.sync.error
-      ? <button type="button" className="link-button" onClick={priority.sync.retry}>Retry syncing priority stops</button>
-      : !priority.sync.synced && <small role="status">Syncing priority stops…</small>}
-    {priority.held ? <small role="status">Priority held · {priority.held}</small>
+  const phaseEditor = <>
+    {opponentSeats.length > 0 && <label>Turn scope
+      <select aria-label="Priority stop turn" disabled={priority.sync.discovering} value={scope} onChange={(event) => setScope(event.target.value)}>
+        <option value="all">Any seat’s turn</option>
+        {opponentSeats.map(id => <option key={id} value={id}>Seat {id}’s turn</option>)}
+      </select>
+    </label>}
+    <PriorityStopOptions selected={selected} onToggle={toggle} seatScoped={Boolean(seat)} disabled={priority.sync.discovering} />
+  </>;
+  const otherStops = <>
+    <label><input type="checkbox" checked={preferences.holdGraveyard}
+      onChange={(event) => onChange("holdGraveyard", event.target.checked)} /> Graveyard activity</label>
+    <label><input type="checkbox" checked={preferences.passWithOptionalActivations}
+      onChange={(event) => onChange("passWithOptionalActivations", event.target.checked)} /> Auto-pass through optional activations</label>
+    {activations.map((action) => <label key={action.id}>
+      <input type="checkbox" checked={priority.isSkippingActivation(action)}
+        onChange={(event) => priority.skipActivation(action, event.target.checked)} />
+      Skip unchanged this game · {action.label ?? "Ability"}
+    </label>)}
+  </>;
+  const phaseSummary = compact ? PRIORITY_STOPS.flatMap(({ id, label }) => {
+    if (preferences.priorityStops.includes(id)) return [{ label, scope: "Every seat" }];
+    const seats = Object.entries(preferences.seatPriorityStops).filter(([, stops]) => stops.includes(id)).map(([seat]) => seat).sort();
+    return seats.length ? [{ label, scope: (seats.length === 1 ? "Seat " : "Seats ") + seats.join(", ") }] : [];
+  }) : [];
+  const phaseStop = compact ? priority.phaseStop : undefined;
+  const shortcuts = <>
+    {priority.sync.conflict ? <>
+      <small role="status">Match stops changed elsewhere.</small>
+      <button type="button" className="link-button" onClick={priority.sync.useMatchStops}>Use match stops</button>
+      <button type="button" className="link-button" onClick={priority.sync.applyMyStops}>Apply my stops</button>
+    </> : priority.sync.error ? <>
+      {compact && <small role="status">Match stops not applied.</small>}
+      <button type="button" className="link-button" onClick={priority.sync.retry}>Retry syncing priority stops</button>
+    </> : !priority.sync.synced ? <small role="status">Syncing priority stops…</small>
+      : compact && <small role="status" data-testid="priority-stop-sync">{priority.sync.required ? "Synced with match" : "Managed by this browser"}</small>}
+    {compact && priority.sync.receipt && <small data-testid="priority-stop-revision" title={priority.sync.receipt.revision}>
+      Revision {priority.sync.receipt.revision.slice(0, 8)} · {priority.sync.receipt.applies_after.decision_id
+        ? "After decision " + priority.sync.receipt.applies_after.decision_id
+        : "After state " + priority.sync.receipt.applies_after.state_revision}
+    </small>}
+    {phaseStop && (phaseStop.released || priority.held === phaseStop.label) &&
+      <small role="status" data-testid="priority-stop-visit">
+        {phaseStop.released ? "Released" : "Priority held"} · Seat {phaseStop.seat} · Turn {phaseStop.turn} · {phaseStop.label}
+      </small>}
+    {priority.held ? (!phaseStop || priority.held !== phaseStop.label) && <small role="status">Priority held · {priority.held}</small>
       : priority.armed && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Passing priority until your turn"}</small>}
+    {priority.advancingPhase && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Advancing to the requested phase"}</small>}
     {priority.advancingToFirstMain && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Passing to first main"}</small>}
     {(priority.canYieldSource || priority.sourceYieldEnabled) && <button type="button" className="table-control-toggle"
       aria-pressed={priority.sourceYieldEnabled} onClick={priority.toggleSourceYield}
@@ -114,7 +134,54 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
       title={priority.protectionHeld ? "Continue passing past this threat" : "Pass until your turn, pausing for possible protection"}
       onClick={priority.toggleTurnYield}>{priority.scheduledConcession ? "Cancel scheduled concession"
         : priority.armed ? "Cancel pass turn"
-        : priority.advancingToFirstMain && !priority.held ? "Cancel advance"
+        : (priority.advancingToFirstMain || priority.advancingPhase) && !priority.held ? "Cancel advance"
           : priority.turnYieldSelected && priority.held ? "Pass turn anyway" : "Pass turn"}</button>}
+  </>;
+  return <div className="turn-yield turn-yield-dock">
+    {!compact && loopControls}
+    <details className="priority-controls" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary ref={summary} data-priority-stops>Priority stops{count > 0 &&
+        <span className="priority-stop-count" aria-label={`${count} selected`}>{count}</span>}</summary>
+      <div className="priority-controls-panel" ref={panel}>
+        {!compact && phaseEditor}
+        {compact && (phaseSummary.length > 0
+          ? <ul className="configured-priority-stops" aria-label="Configured phase stops">
+            {phaseSummary.map(({ label, scope }) => <li key={label}><span>{label}</span><small>{scope}</small></li>)}
+          </ul> : <small>No phase stops set.</small>)}
+        <button type="button" className="secondary-button"
+          disabled={priority.sync.discovering || !count && !hasActivityStops}
+          onClick={onClearStops}>Clear all priority stops</button>
+        {accountDefaults && <>
+          <button type="button" className="link-button" disabled={accountDefaults.saving}
+            onClick={() => { setSavingDefaults(true); accountDefaults.save(); }}>Save stops as account defaults</button>
+          {savingDefaults && (accountDefaults.saving ? <small role="status">Saving account defaults…</small>
+            : accountDefaults.problem ? <>
+              <small role="status">Account defaults not saved.</small>
+              <button type="button" className="link-button" onClick={accountDefaults.retry}>Retry saving defaults</button>
+            </> : <small role="status">Account defaults saved.</small>)}
+        </>}
+        {compact ? <>
+          <label><input type="checkbox" checked={preferences.holdTargetedCreatures}
+            onChange={(event) => onChange("holdTargetedCreatures", event.target.checked)} /> Target my creatures</label>
+          <label><input type="checkbox" checked={preferences.holdOpponentAttacks}
+            onChange={(event) => onChange("holdOpponentAttacks", event.target.checked)} /> Attack me</label>
+          <label><input type="checkbox" checked={stackStops.spells}
+            onChange={(event) => onChange("holdNewSpells", event.target.checked)} /> New spell</label>
+          <label><input type="checkbox" checked={stackStops.abilities}
+            onChange={(event) => onChange("holdNewAbilities", event.target.checked)} /> New ability</label>
+        </> : <label><input type="checkbox" checked={preferences.holdNewStack}
+          onChange={(event) => onChange("holdNewStack", event.target.checked)} /> New spells and abilities</label>}
+        <label><input type="checkbox" checked={preferences.holdCounterableSpells}
+          onChange={(event) => onChange("holdCounterableSpells", event.target.checked)} />
+          {compact ? "Counterable spell or ability" : "Counterable spells"}</label>
+        {compact ? <details className="additional-priority-stops">
+          <summary>More stop options</summary>
+          {phaseEditor}
+          {otherStops}
+        </details> : otherStops}
+        {compact && <div className="priority-compact-shortcuts">{loopControls}{shortcuts}</div>}
+      </div>
+    </details>
+    {!compact && shortcuts}
   </div>;
 }
