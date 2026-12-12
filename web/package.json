@@ -12,7 +12,8 @@
     "test:deck-print": "node --test --experimental-strip-types unit/deckPrintPdf.test.ts",
     "generate:types": "json2ts -i ../schemas/decision-packet.schema.json -o src/generated/decision-packet.ts && json2ts -i ../schemas/command-envelope.schema.json -o src/generated/command-envelope.ts",
     "e2e": "playwright test",
-    "e2e:smoke": "playwright test --grep @smoke"
+    "e2e:smoke": "playwright test --grep @smoke",
+    "e2e:production-root": "node run-production-root.mjs"
   },
   "dependencies": {
     "@react-three/fiber": "9.8.2",

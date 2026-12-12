@@ -1061,6 +1061,12 @@ content-identical exact-main reuse. A label edit alone does not start a matrix.
   the `browser-full` label. The nonempty `lifecycle`, `rules`, and `soak`
   groups use distinct ports, runtime directories, and SQLite databases.
 
+The complete `lifecycle` job in PR, Main Broad, and Nightly serves the default
+production build from Python for one required connected Chromium journey at
+`/` and `/tabletop/`. It then runs the usual dual-renderer lifecycle group with
+Vite. The production journey has its own runtime and report and requires one
+passing test.
+
 The compact smoke is the bounded reconnect/lifecycle journey: it starts the
 real server, creates four seat-isolated tabs, validates private hands, submits
 accepted mulligan commands including an exact retry, survives pause/resume and
@@ -1304,6 +1310,10 @@ npx playwright test --grep "@browser-lifecycle"
 npx playwright test --grep "@browser-rules"
 npx playwright test --grep "@browser-soak"
 ```
+
+Run `npm run build --prefix web` and then `npm run e2e:production-root --prefix web`
+from the repository root to check the default production routes with the same
+compact database and an isolated runtime.
 
 Use different database, runtime, and port values when groups run concurrently.
 On failure, prefer the exact `--grep` command printed by the progress diagnostic.

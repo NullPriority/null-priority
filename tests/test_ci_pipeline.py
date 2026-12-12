@@ -1390,6 +1390,37 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn(install, certification)
         self.assertLess(certification.index(install), certification.index(verify))
 
+    def test_production_root_is_required_in_each_complete_browser_lifecycle_job(self):
+        for filename in ("ci.yml", "main-broad.yml", "nightly.yml"):
+            with self.subTest(workflow=filename):
+                workflow = (ROOT / ".github/workflows" / filename).read_text(
+                    encoding="utf-8"
+                )
+                browser = workflow.split("\n  browser:\n", 1)[1]
+                browser = re.split(r"\n  [a-z_]+:\n", browser, maxsplit=1)[0]
+                first, journey = browser.split("- name: Run production-root browser journey\n")
+                journey, last = journey.split("      - name: ", 1)
+                condition = "matrix.group == 'lifecycle'"
+                if filename == "ci.yml":
+                    condition = f"needs.plan.outputs.browser_full == 'true' && {condition}"
+                self.assertIn(f"        if: {condition}\n", journey)
+                self.assertIn(
+                    "        run: npm run e2e:production-root --prefix web\n", journey
+                )
+                self.assertNotIn("continue-on-error", journey)
+                self.assertIn("npm run build --prefix web\n", first)
+                if filename == "nightly.yml":
+                    self.assertIn(
+                        "if: matrix.group == 'lifecycle'\n"
+                        "        run: npm run build --prefix web\n", first
+                    )
+                self.assertIn('npx playwright test --grep "$MTG_BROWSER_GROUP_GREP"', last)
+                self.assertIn("local/playwright-production-root-results", last)
+                if filename == "ci.yml":
+                    self.assertIn("local/playwright-*.json", last)
+                else:
+                    self.assertIn("local/playwright-production-root.json", last)
+
     def test_browser_smoke_is_headless_and_never_opens_report(self):
         package = json.loads((ROOT / "web/package.json").read_text(encoding="utf-8"))
         self.assertIn("--grep @smoke", package["scripts"]["e2e:smoke"])

@@ -431,6 +431,9 @@ jobs:
       - name: Install headless Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
+      - name: Run production-root browser journey
+        if: needs.plan.outputs.browser_full == 'true' && matrix.group == 'lifecycle'
+        run: npm run e2e:production-root --prefix web
       - name: Run compact four-context smoke
         if: needs.plan.outputs.browser_full != 'true'
         run: npm run e2e:smoke --prefix web
@@ -457,6 +460,7 @@ jobs:
           name: browser-results-${{ matrix.group }}-${{ github.run_id }}
           path: |
             local/playwright-*.json
+            local/playwright-production-root-results
             web/test-results
           if-no-files-found: warn
           retention-days: 14

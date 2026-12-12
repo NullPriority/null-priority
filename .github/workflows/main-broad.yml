@@ -213,6 +213,9 @@ jobs:
       - name: Install headless Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
+      - name: Run production-root browser journey
+        if: matrix.group == 'lifecycle'
+        run: npm run e2e:production-root --prefix web
       - name: Run complete exact-SHA browser group
         working-directory: web
         run: npx playwright test --grep "$MTG_BROWSER_GROUP_GREP"
@@ -224,6 +227,8 @@ jobs:
           name: main-broad-browser-${{ matrix.group }}-${{ github.run_id }}
           path: |
             local/main-broad-${{ matrix.group }}.json
+            local/playwright-production-root.json
+            local/playwright-production-root-results
             web/test-results
           if-no-files-found: warn
           retention-days: 14

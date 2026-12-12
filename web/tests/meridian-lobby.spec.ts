@@ -10,9 +10,7 @@ async function signIn(page: Page, entry: string, name: string) {
   await page.getByTestId("create-guest").click();
 }
 
-test("@browser-lifecycle the Meridian-only build uses Meridian from the root and the existing table URL", async ({ browser }) => {
-  test.skip(process.env.VITE_TABLETOP_DUAL_RENDERER !== "0" || process.env.VITE_TABLETOP_ENABLED === "0",
-    "Run against a Meridian-only build.");
+test("@browser-production-root the Meridian-only build uses Meridian from the root and the existing table URL", async ({ browser }) => {
   test.setTimeout(120_000);
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
