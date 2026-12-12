@@ -767,6 +767,16 @@ fn native_source_death_power_basic_land_search_text(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn native_discard_subtype_treasure(text: &str) -> Option<Vec<&'static str>> {
+    text.trim()
+        .eq_ignore_ascii_case(concat!(
+            "Whenever you discard an Island, Pirate, or Vehicle card, ",
+            "create a tapped Treasure token."
+        ))
+        .then_some(vec!["island", "pirate", "vehicle"])
+}
+
+#[pyfunction]
 fn native_graveyard_land_life_loss(text: &str) -> bool {
     text.trim()
         .eq_ignore_ascii_case("When this land enters from a graveyard, you lose 2 life.")
@@ -823,6 +833,7 @@ fn native_grouped_arrival_subtypes(
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_graveyard_land_life_loss, module)?)?;
+    module.add_function(wrap_pyfunction!(native_discard_subtype_treasure, module)?)?;
     module.add_function(wrap_pyfunction!(native_death_blocking_draw, module)?)?;
     module.add_function(wrap_pyfunction!(native_grouped_arrival_subtypes, module)?)?;
     module.add_function(wrap_pyfunction!(

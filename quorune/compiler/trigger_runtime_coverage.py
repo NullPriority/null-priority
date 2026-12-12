@@ -201,7 +201,7 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     if {COMBAT_POINT_COUNTER_CAPABILITY, GIFT_GIVEN_CAPABILITY}.intersection(binding.public_capabilities):
         current_ability = True
     if binding.variant in {ATTACHED_PLAYER_ATTACK_VARIANT, ATTACKED_PLAYER_OR_WALKER_VARIANT, DAY_TOGGLE_COUNTER_VARIANT,
-                           "attached_player_controls_entering_land",
+                           "attached_player_controls_entering_land", "controller_discards_subtype_union",
                            "source_graveyard_land_entry", "attached_player_card_draw", "public_attack_source_or_enchanted_creature",
                            "self_or_equipped_creature_combat_draw", "controlled_permanent_graveyard_energy"}:
         current_ability = True

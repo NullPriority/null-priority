@@ -381,6 +381,15 @@ def _public_discard_spec(
         return combined
     if batch := _public_discard_batch_spec(material_line):
         return batch
+    if subtypes := native.native_discard_subtype_treasure(material_line):
+        return _spec(
+            "card.discarded", "controller_discards_subtype_union", "create a tapped Treasure token.",
+            "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                _actor_condition("you", field="previous_controller"),
+                {"field": "subtypes", "op": "contains_any", "value": subtypes},
+            ),
+        )
     match = _PUBLIC_DISCARD_TRIGGER.fullmatch(material_line)
     if match is None:
         return None
