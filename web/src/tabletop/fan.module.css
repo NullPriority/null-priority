@@ -71,6 +71,32 @@
 
 .slot[data-dragging] .face {
   transition: none;
+  pointer-events: none;
+}
+
+.slot[data-drop-ready] .face {
+  outline: 2px solid #8ceafe;
+  box-shadow: 0 0 14px #48bdffa6, 0 9px 20px #031b27bd;
+}
+
+.release {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  border: 1px solid #8ceafe;
+  border-radius: 12px;
+  padding: 3px 7px;
+  color: #e7faff;
+  background: #08202df5;
+  font: 650 11px/1.15 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.release[data-above] {
+  top: auto;
+  bottom: calc(100% + 26px);
 }
 
 .slot[data-playable] .face {

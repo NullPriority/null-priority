@@ -555,6 +555,121 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
   }
 });
 
+test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell through the live fan", async ({ browser }, info) => {
+  test.setTimeout(150_000);
+  const counts = new Map<Page, { streams: number; posts: number }>();
+  const { contexts, pages } = await startPlaytestPod(browser, [
+    { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
+    { commander: "Yargle and Multani", cards: "99 Swamp" },
+  ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts), undefined,
+  ["/tabletop", "/tabletop"]);
+  const [caster, peer] = pages;
+  const field = caster.getByTestId("own-battlefield");
+  const posts = () => counts.get(caster)!.posts;
+  const casts: string[] = [];
+  caster.on("request", request => {
+    if (request.method() !== "POST" || !request.url().endsWith("/commands")) return;
+    const action = String(request.postDataJSON().action_id);
+    if (action.startsWith("cast:")) casts.push(action);
+  });
+  async function drag(entry: Locator, destination: Locator, keyboardStart = false) {
+    const slot = (await entry.boundingBox())!;
+    if (keyboardStart) await entry.focus();
+    else await caster.mouse.move(slot.x + slot.width / 2, slot.y + slot.height * .74);
+    await expect(entry).toHaveAttribute("data-raised", "true");
+    const face = entry.locator("[data-fan-face]");
+    await face.evaluate(async node => {
+      await new Promise(requestAnimationFrame);
+      await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+    });
+    const from = (await face.boundingBox())!;
+    const to = (await destination.boundingBox())!;
+    await caster.mouse.move(from.x + from.width * .5, from.y + from.height * .5);
+    await caster.mouse.down();
+    await caster.mouse.move(to.x + to.width * .55, to.y + to.height * .4, { steps: 14 });
+    await expect(entry).toHaveAttribute("data-dragging", "true", { timeout: 2_000 });
+  }
+  try {
+    const land = fanOffer(caster, "Mountain");
+    await driveTo(pages, land, info, "Wait for the first land play");
+    const before = posts();
+    await drag(land, caster.getByTestId("battlefield-B"), true);
+    await expect(caster.locator("[data-drop-ready]")).toHaveCount(0);
+    await caster.mouse.up();
+    await expect(land).toBeFocused();
+    expect(posts()).toBe(before);
+    await drag(land, field);
+    await caster.keyboard.press("Escape");
+    await caster.mouse.up();
+    await expect(land).toBeFocused();
+    await expect(caster.locator("[data-dragging], [data-drop-ready]")).toHaveCount(0);
+    expect(posts()).toBe(before);
+    await drag(land, field);
+    expect(posts()).toBe(before);
+    await expect(land).toHaveAttribute("data-drop-ready", "true");
+    await captureConnected(caster, info, "real-hand-land-drop");
+    await caster.mouse.up();
+    await expect(field).toHaveAttribute("data-permanent-count", "1", { timeout: 4500 });
+    await expect(peer.getByTestId("battlefield-A")).toHaveAttribute("data-permanent-count", "1");
+    expect(posts()).toBe(before + 1);
+    const bolt = fanOffer(caster, "Lightning Bolt");
+    await driveTo(pages, bolt, info, "Reach the issued Lightning Bolt action");
+    const beforeCast = posts();
+    await drag(bolt, field);
+    await expect(caster.locator("[data-drop-ready]")).toBeVisible();
+    await expect(bolt.getByText("Release to cast")).toBeVisible();
+    const hint = (await bolt.getByText("Release to cast").boundingBox())!;
+    const face = (await bolt.locator("[data-fan-face]").boundingBox())!;
+    expect(hint.y >= face.y + face.height || hint.y + hint.height <= face.y).toBeTruthy();
+    await expect(bolt.getByText("Release to cast")).toBeInViewport({ ratio: 1 });
+    await captureConnected(caster, info, "real-hand-cast-drop");
+    await caster.mouse.up();
+    await expect(caster.locator("[data-drop-ready]")).toHaveCount(0);
+    const draft = caster.getByTestId("public-action-draft");
+    await expect(draft).toBeVisible();
+    await expect(peer.getByText("Lightning Bolt", { exact: true })).toHaveCount(0);
+    await caster.getByTestId("player-B").getByLabel("40 life", { exact: true }).click();
+    await expect(draft.getByText("1 selected", { exact: true })).toBeVisible();
+    expect(posts()).toBe(beforeCast);
+    await expect(draft.getByRole("button", { name: "Cast spell", exact: true })).toBeInViewport({ ratio: 1 });
+    // Follow the settled hand card, even when there is no further pointer input.
+    const settled = caster.getByTestId("tabletop-hand").getByRole("button", { name: /^Lightning Bolt, A · Hand/ });
+    await expect(settled).toBeVisible();
+    await settled.locator("[data-fan-face]").evaluate(async face => {
+      await new Promise(requestAnimationFrame);
+      await Promise.allSettled(face.getAnimations().map(animation => animation.finished));
+    });
+    const layer = caster.getByTestId("target-arrow-layer");
+    await expect.poll(() => layer.evaluate((node: HTMLCanvasElement) => {
+      const source = document.querySelector('[data-fan-face="' + CSS.escape(node.dataset.sourceRef!) + '"]');
+      const portrait = document.querySelector('[data-meridian-avatar="B"]');
+      const context = node.getContext("2d");
+      if (!source || !portrait || !context) return false;
+      const touches = (x: number, y: number, width: number, height: number) => {
+        const d = window.devicePixelRatio;
+        const pixels = context.getImageData(x * d, y * d, width * d, height * d).data;
+        return pixels.some((channel, i) => i % 4 === 3 && channel > 100);
+      };
+      const card = source.getBoundingClientRect(), player = portrait.getBoundingClientRect();
+      return touches(card.left - 8, card.top - 10, card.width + 16, 16) &&
+        touches(player.left, player.top, player.width, player.height);
+    })).toBe(true);
+    await expect(caster.locator("[data-meridian-rail] .table-card-viewer")).toBeVisible();
+    await expect(caster.locator("[data-meridian-rail] .activity-panel")).toBeVisible();
+    await expect(draft.locator(".meridian-draft-source")).toBeInViewport({ ratio: 1 });
+    await captureConnected(caster, info, "real-hand-target-selected");
+    await clickMove(caster, draft.getByRole("button", { name: "Cast spell", exact: true }));
+    await driveTo(pages, peer.getByTestId("player-B").getByLabel("37 life", { exact: true }), info, "Resolve the spell");
+    expect(casts).toHaveLength(1);
+    for (const page of pages) {
+      await expect(page.getByTestId("player-B").getByLabel("37 life", { exact: true })).toBeVisible();
+      expect(counts.get(page)!.streams).toBe(1);
+    }
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
 test("@browser-rules @T11 @T15 names the resolving damage spell in activity and history", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const { contexts, pages } = await startPlaytestPod(browser, [

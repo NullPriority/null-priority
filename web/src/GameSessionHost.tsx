@@ -95,6 +95,7 @@ import { MeridianAutomation, MeridianTurnBar, useEnterMeridian } from "./tableto
 import { MeridianOpeningHandActions, MeridianPriorityActions } from "./tabletop/PriorityButtonCluster";
 import { ConfirmMeridianBlockers, useMeridianCombat } from "./tabletop/MeridianCombat";
 import { MeridianRail } from "./tabletop/MeridianRail";
+import { overOwnBattlefield } from "./tabletop/handDrop";
 import { selectHandFan } from "./tabletop/selectHandFan";
 import { createSceneSeatSelector } from "./tabletop/scene/selectSceneSeats";
 import { outSeats } from "./tabletop/seatDeparture";
@@ -683,13 +684,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       document.querySelector<HTMLElement>(`[data-fan-entry="${CSS.escape(ref)}"], [data-zone-offer][data-card-ref="${CSS.escape(ref)}"]`) ?? undefined);
   }
   function dropFan(ref: string, at: TableEpoch, x: number, y: number) {
-    if (actionDisabled || showPublicDraft || !freshFanEntry(ref, at)) return false;
-    const hit = document.elementFromPoint(x, y);
-    const scene = hit?.closest('[data-testid="meridian-field"]');
-    const home = scene?.querySelector('[data-own-battlefield="true"]')?.getBoundingClientRect();
-    const insideField = home && x >= home.left && x <= home.right && y >= home.top && y <= home.bottom
-      && !hit?.closest("[data-fan-occluder], button, dialog");
-    if (!insideField && !hit?.closest('[data-own-battlefield="true"]')) return false;
+    if (!showCardActions || battlefieldAttacks || showPublicDraft || !freshFanEntry(ref, at)?.dropHint
+      || !overOwnBattlefield(document, x, y)) return false;
     handleCardDrop(ref);
     return true;
   }
@@ -1183,7 +1179,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
             receivedAt: view.receivedAt, emotes: seatEmotes }}
           boardMotion={connection === "LIVE" && !rewindPaused && !recoveringRewind
             ? { view, scope: JSON.stringify([gameId, view.principal, view.timeline, acceptedStream]) } : undefined}
-          choiceFocus={choiceRef} selectingOnBoard={Boolean(fieldSelection)}
+          choiceFocus={choiceRef} selectingOnBoard={Boolean(fieldSelection)} spellTargets={publicSelection?.refs}
           activate={(placement, individual) => {
             if (placement.lane === "planeswalkers" && !placement.relation && placement.card && !fieldSelection) setLoyaltyRef((individual ?? placement.card).id);
             else activateBoard(placement, individual);
@@ -1205,7 +1201,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
           hasHandEntries={!isSpectator && !handManuallyCollapsed && Boolean(fan?.cards.length)}
           hand={!isSpectator && fan && epoch && !handManuallyCollapsed && <Suspense fallback={null}>
             <TabletopHand entries={fan.cards} seat={ownSeat} count={typeof ownPlayer.hand_n === "number" ? ownPlayer.hand_n : hand.length}
-              selectedRef={selectedCardRef} view={{ tokenArt: view.tokenArt }} epoch={epoch} highlightPlayable={showCardActions}
+              selectedRef={selectedCardRef} view={{ tokenArt: view.tokenArt }} epoch={epoch} highlightPlayable={showCardActions && !battlefieldAttacks && !showPublicDraft}
               onActivate={activateFan} onDrop={dropFan} />
           </Suspense>}
         />

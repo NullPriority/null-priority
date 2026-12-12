@@ -38,6 +38,7 @@ import { selectTableSnapshot } from "../src/table/session/selectTableSnapshot.ts
 import { sameTableEpoch, tableEpoch } from "../src/table/session/tablePort.ts";
 import { inspectableCards } from "../src/table/inspection/inspectableCards.ts";
 import { activeInspection, endInspection, type InspectionTarget } from "../src/table/inspection/inspectionState.ts";
+import { releaseLabel } from "../src/tabletop/handDrop.ts";
 import { selectHandFan } from "../src/tabletop/selectHandFan.ts";
 import { tableKeyboardActivation } from "../src/table/keyboardActivation.ts";
 import { nearestBoardFocus } from "../src/tabletop/useBattlefieldKeyboard.ts";
@@ -208,6 +209,17 @@ test("@T02 exposes only a presentation snapshot and rejects a substituted stream
   assert.ok(!sameTableEpoch(state.epoch, tableEpoch("game", current, 3)));
   assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, decision: "other" }));
   assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, revision: 5 }));
+});
+
+test("@T03 release text follows only legal drop actions, including alternatives", () => {
+  const cast = { id: "spell", action: "cast", card: "a" } as const;
+  const channel = { id: "channel", action: "activate", from: "hand", source: "a" } as const;
+  assert.equal(releaseLabel([]), undefined);
+  assert.equal(releaseLabel([{ ...channel, from: "battlefield" }]), undefined);
+  assert.equal(releaseLabel([channel]), "Release to activate");
+  assert.equal(releaseLabel([cast]), "Release to cast");
+  assert.equal(releaseLabel([{ ...cast, action: "play_land" }]), "Release to play");
+  assert.equal(releaseLabel([cast, channel]), "Release to choose");
 });
 
 test("@T03 combines only issued offers, preserves the physical hand and expires exact refs", () => {

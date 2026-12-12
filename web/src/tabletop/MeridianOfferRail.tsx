@@ -137,14 +137,16 @@ function measureLift(entry: HandFanEntry, anchor: HTMLButtonElement, strip: HTML
   const face = anchor.querySelector("[data-offer-face]");
   if (!root || !anchor.isConnected || !face) return;
   const card = face.getBoundingClientRect();
+  const button = anchor.getBoundingClientRect();
   const field = root.getBoundingClientRect();
-  const width = Math.min(290, Math.max(196, card.width * 1.85), field.width - 12, (card.top - field.top - 34) * .715);
+  const width = Math.min(290, Math.max(196, card.width * 1.85), field.width - 12, (button.top - field.top - 34) * .715);
   if (width <= 0) return;
   const left = Math.max(6, Math.min(field.width - width - 6, card.left - field.left + (card.width - width) / 2));
   return {
     entry, anchor, root,
     style: {
-      left, bottom: field.bottom - card.top, width,
+      left, bottom: field.bottom - button.top, width,
+      "--lift-gap": `${card.top - button.top}px`,
       "--lift-offset": `${card.left - field.left + card.width / 2 - left - width / 2}px`,
       "--lift-start": card.width / width,
     } as CSSProperties,
@@ -166,8 +168,10 @@ function LiftedOffer({ lift, view, enabled, onEnter, onLeave, onActivate, onLowe
     data-castable={enabled && lift.entry.castable || undefined}
     onMouseEnter={onEnter} onMouseLeave={onLeave} onClick={onActivate}
     onMouseDown={event => event.preventDefault()} onAnimationEnd={onLowered}>
-    <div className={styles.liftedFace}><OfferArt entry={lift.entry} view={view} /></div>
-    {lift.entry.offeredCost && <span className={styles.cost}><ManaText text={lift.entry.offeredCost} /></span>}
+    <div className={styles.liftedContent}>
+      <div className={styles.liftedFace}><OfferArt entry={lift.entry} view={view} /></div>
+      {lift.entry.offeredCost && <span className={styles.cost}><ManaText text={lift.entry.offeredCost} /></span>}
+    </div>
   </div>;
 }
 

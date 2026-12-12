@@ -96,10 +96,19 @@
   position: absolute;
   z-index: 40;
   aspect-ratio: .715;
-  transform-origin: center bottom;
-  animation: lift-offer 210ms cubic-bezier(.2,.82,.3,1) both;
   pointer-events: auto;
   cursor: pointer;
+}
+
+/* Only the print moves. A click or tap on the resting strip must reach the
+   same button throughout the lift, even while the print crosses the pointer. */
+.offer > *, .liftedContent { pointer-events: none; }
+
+.liftedContent {
+  position: absolute;
+  inset: 0;
+  transform-origin: center bottom;
+  animation: lift-offer 210ms cubic-bezier(.2,.82,.3,1) both;
 }
 
 .liftedFace {
@@ -117,17 +126,15 @@
   box-shadow: 0 0 13px #4aabeccc, 0 12px 24px #02060bc9;
 }
 
-.lifted[data-offer-lift="lowering"] {
-  animation: lower-offer 140ms ease-in both;
-  pointer-events: none;
-}
+.lifted[data-offer-lift="lowering"] { pointer-events: none; }
+.lifted[data-offer-lift="lowering"] .liftedContent { animation: lower-offer 140ms ease-in both; }
 
 @keyframes lift-offer {
-  from { transform: translate(var(--lift-offset), calc(100% * var(--lift-start))) scale(var(--lift-start)); }
+  from { transform: translate(var(--lift-offset), calc(100% * var(--lift-start) + var(--lift-gap))) scale(var(--lift-start)); }
 }
 
 @keyframes lower-offer {
-  to { transform: translate(var(--lift-offset), calc(100% * var(--lift-start))) scale(var(--lift-start)); opacity: 0; }
+  to { transform: translate(var(--lift-offset), calc(100% * var(--lift-start) + var(--lift-gap))) scale(var(--lift-start)); opacity: 0; }
 }
 
 .art { object-fit: contain; }
@@ -154,7 +161,7 @@
 }
 
 .cost :global(.mana-text) { vertical-align: middle; }
-.lifted > .cost { inset: auto auto calc(100% + 4px) 3px; font-size: 14px; }
+.liftedContent > .cost { inset: auto auto calc(100% + 4px) 3px; font-size: 14px; }
 
 .picker {
   width: min(860px, calc(100vw - 28px));
@@ -223,7 +230,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lifted, .lifted[data-offer-lift="lowering"] { animation-duration: 1ms; }
+  .liftedContent, .lifted[data-offer-lift="lowering"] .liftedContent { animation-duration: 1ms; }
 }
 
 @media (max-width: 900px) {

@@ -24,6 +24,7 @@ import { boardSeatKey, boardWellsKey, useBattlefieldKeyboard } from "./useBattle
 import type { OutSeat } from "./seatDeparture";
 import type { BoardMotion } from "./motion/planCues";
 import type { CombatContactDriver } from "./scene/CombatContacts";
+import { dropOutline } from "./handDrop";
 import { guideHeight, laneLabelHeight, layoutBoard, narrowLaneWidth, perspectiveBounds, perspectivePoint, placementFace, placementHasAction, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
 import styles from "./meridianFrame.module.css";
 
@@ -54,6 +55,7 @@ type Props = Readonly<{
   inspect?: (ref: string, anchor: HTMLButtonElement, entered: boolean) => void;
   activate?: (row: CardPlacement, item?: SceneCard) => void;
   groupMana?: (row: CardPlacement) => readonly GroupManaAction[];
+  spellTargets?: readonly string[];
   targetSeat?: (seat: string) => void;
 }>;
 
@@ -76,7 +78,7 @@ function position(rect: Rect, origin: { x: number; y: number } = { x: 0, y: 0 })
 }
 
 export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, watching = false, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, stackFocus, choiceFocus, selectingOnBoard, combatSelection, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
-  sceneEnabled = true, motionEnabled = true, inspect, activate, groupMana, targetSeat }: Props) {
+  sceneEnabled = true, motionEnabled = true, inspect, activate, groupMana, spellTargets, targetSeat }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const display = useMeridianDisplay(field);
   const watchArea = useRef<HTMLDivElement>(null);
@@ -378,6 +380,9 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
         </SceneBoundary>}
       </div>
       {!watching && boardControls}
+      {ownSeat && <svg className={styles.dropRegion} aria-hidden="true" viewBox={`0 0 ${size.width} ${size.height}`}>
+        <polygon data-hand-drop-region="" points={dropOutline(layout, size, perspective)} />
+      </svg>}
       {flat && <svg className={styles.guides} aria-hidden="true" viewBox={`0 0 ${size.width} ${size.height}`}>
         {layout.guides.map((guide, index) => {
           const from = perspective ? perspectivePoint(guide.from, size, guideHeight) : guide.from;
@@ -390,6 +395,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
         const visibleAvatar = projectRect(avatar, 2);
         const visibleHeader = projectRect(header);
         const targetable = combatSelection?.refs.includes(seat.id) === true;
+        const spellTarget = spellTargets?.includes(seat.id);
         const avatarCenter = visibleAvatar.y + visibleAvatar.height / 2;
         const headerCenter = visibleHeader.y + visibleHeader.height / 2;
         const hitArea = {
@@ -406,7 +412,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
             width: visibleAvatar.width }}>Out</strong>
         </div>;
         const label = [`Seat ${seat.id}, ${seat.name}, ${seat.life} life, ${seat.hand} in hand`,
-          seat.active ? "Active turn" : "", seat.priority ? "Priority" : "", targetable ? "Eligible combat target" : ""]
+          seat.active ? "Active turn" : "", seat.priority ? "Priority" : "", targetable ? "Eligible combat target" : spellTarget ? "Eligible target" : ""]
           .filter(Boolean).join(", ");
         const permanentCount = Object.values(seat.lanes).reduce((sum, lane) => sum + lane.length, 0);
         const seatKey = boardSeatKey(seat.id);
@@ -418,11 +424,18 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
               data-board-nav-key={seatKey} tabIndex={keyboard.tabIndex(seatKey)}
               ref={node => { if (node) anchors.current.set(seatKey, node); else anchors.current.delete(seatKey); }}
               aria-label={label} aria-description={seat.counterSummary || undefined}
-              data-seat-target={seat.id} data-combat-choice={targetable ? "available" : undefined}>
+              data-seat-target={seat.id} data-spell-target={spellTarget || undefined} data-combat-choice={targetable ? "available" : undefined}>
               <span aria-hidden="true" className={styles.avatarTarget} data-meridian-avatar={seat.id} data-fan-occluder
                 title={seat.counterSummary || undefined} style={position(visibleAvatar, visibleHeader)}>
                 {flat && <span className={styles.portrait} data-avatar-portrait={seat.id}
                   style={{ backgroundImage: `url(${portraits})`, backgroundPosition: `${portrait * 100 / 3}% center` }} />}
+              </span>
+              <span className={styles.plinth} data-meridian-plinth data-player-ref={seat.id}
+                data-stack-source={sourceSeat === seat.id || undefined} style={{
+                left: visibleAvatar.x - visibleHeader.x, top: visibleAvatar.y + visibleAvatar.height - visibleHeader.y - 4, width: visibleAvatar.width,
+              }}>
+                <strong aria-label={`${seat.life} life`}>{seat.life}</strong>
+                <small aria-label={`${seat.hand} cards in hand`}>{seat.hand} in hand</small>
               </span>
               <span className={styles.seatLetter}>{seat.id}</span>
               <strong>{seat.name}</strong>
@@ -437,13 +450,6 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
           <span aria-hidden="true" className={styles.faceSocket} data-meridian-face={seat.id}
             style={{ left: visibleAvatar.x - rect.x + visibleAvatar.width / 2,
               top: visibleAvatar.y - rect.y + visibleAvatar.height * .42 }} />
-          <div className={styles.plinth} data-meridian-plinth data-player-ref={seat.id}
-            data-stack-source={sourceSeat === seat.id || undefined} style={{
-            left: visibleAvatar.x - rect.x, top: visibleAvatar.y + visibleAvatar.height - rect.y - 4, width: visibleAvatar.width,
-          }}>
-            <strong aria-label={`${seat.life} life`}>{seat.life}</strong>
-            <small aria-label={`${seat.hand} cards in hand`}>{seat.hand} in hand</small>
-          </div>
           <div className={styles.battlefield} data-testid={local ? "own-battlefield" : "battlefield-" + seat.id}
             data-own-battlefield={local && Boolean(ownSeat) || undefined} data-permanent-count={permanentCount}>
             {layout.lanes.filter(lane => lane.seat === seat.id).map(lane => {

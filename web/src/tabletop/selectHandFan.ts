@@ -1,6 +1,7 @@
 import { record } from "../choices.ts";
 import type { JsonValue, LegalAction } from "../generated/protocol";
 import type { HandZoneOffer } from "../handZoneOffers";
+import { releaseLabel } from "./handDrop.ts";
 import { cardActionCost } from "../tablePresentation.ts";
 import type { FanEntry } from "./Fan";
 import type { ProjectedView } from "../protocol";
@@ -53,6 +54,7 @@ export function selectHandFan(
       id: row.id,
       name: typeof row.n === "string" && row.n !== "?" ? row.n : "Card",
       origin, availability, card, offered: Boolean(offer), offeredCost: offeredCost || undefined, playable: actions.length > 0,
+      dropHint: releaseLabel(actions),
       castable: actions.some(action => action.action === "cast"), zone: offer?.zone, area: offer && offerArea(offer), seat: owner, costs,
       manaCost: !offer && !row.fd && row.n !== "?" && typeof cost === "string" ? cost : undefined,
     });

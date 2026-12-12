@@ -3151,6 +3151,18 @@ test("Meridian separates the castable offer trays from a 100-card hand and puts 
   await firstOffer.hover({ position: { x: resting.width / 4, y: resting.y - restButton.y + resting.height / 2 } });
   const lifted = privateHand.locator('[data-offer-lift="raised"]');
   await expect(lifted).toHaveAttribute("data-fan-face", "Grave");
+  // Freeze the lift at its first frame. It must not steal input from either
+  // underlying offer or its mana cost while the artwork moves.
+  expect(await firstOffer.evaluate(button => {
+    const image = document.querySelector('[data-offer-lift="raised"]')!;
+    const animations = image.getAnimations({ subtree: true });
+    for (const animation of animations) { animation.pause(); animation.currentTime = 0; }
+    const box = button.getBoundingClientRect();
+    const reachable = [.15, .75].every(fraction =>
+      document.elementFromPoint(box.x + box.width / 4, box.y + box.height * fraction)?.closest("button") === button);
+    for (const animation of animations) animation.play();
+    return reachable;
+  })).toBe(true);
   await expect(page.getByRole("complementary", { name: "Card viewer, stack and activity" })).toContainText("Returning spell");
   await expect.poll(async () => {
     const box = await lifted.boundingBox();
@@ -3163,6 +3175,58 @@ test("Meridian separates the castable offer trays from a 100-card hand and puts 
   await secondOffer.hover();
   await expect(lifted).toHaveAttribute("data-fan-face", "Return");
   await expect(firstOffer).not.toHaveAttribute("data-raised", "true");
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-rules @T05 rejects a stale hand drag and never falls through controls or the rail", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const source = { id: "A9", n: "Fixture Island", t: "Basic Land" };
+  const offer = (id: string, ready = true): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["pass", "play_land"], cap: "cap-" + id, ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, ...(ready ? [
+      { id: "land-" + id, action: "play_land", card: source.id, from: "hand" },
+    ] : [])],
+  });
+  const state = (id: string, ready = true) => fixture.publish(offer(id, ready), "active", [], [], [], [source]);
+  await state("one");
+  const slot = page.locator('[data-fan-entry="A9"]');
+  const hint = page.locator("[data-drop-ready]");
+  const start = async () => {
+    const box = (await slot.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * .8);
+    await page.mouse.down();
+    const own = (await page.getByTestId("own-battlefield").boundingBox())!;
+    await page.mouse.move(own.x + own.width * .55, own.y + own.height * .4, { steps: 10 });
+    await expect(slot).toHaveAttribute("data-dragging", "true");
+  };
+  await start();
+  await expect(hint).toBeVisible();
+  await captureChoiceDock(page, info.project.name + "-hand-drop-1920");
+  for (const destination of [page.getByTestId("zone-A-library"), page.getByTestId("action-pass")]) {
+    const box = (await destination.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(hint).toHaveCount(0);
+  }
+  await page.mouse.up();
+  await expect(slot).toBeFocused();
+  await start();
+  await expect(hint).toBeVisible();
+  await state("revoked", false);
+  await expect(slot).not.toHaveAttribute("data-dragging", "true");
+  await expect(hint).toHaveCount(0);
+  await state("replacement");
+  await page.mouse.up();
+  expect(fixture.commands).toHaveLength(0);
+  await start();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(hint).toHaveCount(0);
+  await page.mouse.up();
+  expect(fixture.commands).toHaveLength(0);
+  await state("inspect", false);
+  await start();
+  await expect(hint).toHaveCount(0);
+  await page.mouse.up();
   expect(fixture.commands).toHaveLength(0);
 });
 

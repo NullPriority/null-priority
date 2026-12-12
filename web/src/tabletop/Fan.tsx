@@ -2,6 +2,7 @@ import {
   useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
 } from "react";
+import { overOwnBattlefield } from "./handDrop";
 import { layoutFan, pickFanSlot } from "./fanLayout";
 import { ManaText, spokenMana } from "../ManaText";
 import styles from "./fan.module.css";
@@ -11,6 +12,7 @@ export interface FanEntry {
   name: string;
   origin: string;
   availability?: string;
+  dropHint?: string;
   offered?: boolean;
   offeredCost?: string;
   playable?: boolean;
@@ -60,7 +62,7 @@ export function Fan<Entry extends FanEntry>({
   const [start, setStart] = useState(0);
   const [focused, setFocused] = useState<string>();
   const [hovered, setHovered] = useState<string>();
-  const [offset, setOffset] = useState<{ x: number; y: number }>();
+  const [offset, setOffset] = useState<{ x: number; y: number; ready: boolean }>();
 
   const retained = entries.findIndex(entry => entry.id === cursor.id);
   const activeIndex = retained < 0 ? Math.min(cursor.index, entries.length - 1) : retained;
@@ -132,7 +134,9 @@ export function Fan<Entry extends FanEntry>({
       }
       if (gesture.moved || beyondThreshold) {
         gesture.moved = true;
-        setOffset({ x, y });
+        const ready = Boolean(onDrop && highlightPlayable && entries.find(card => card.id === gesture.id)?.dropHint
+          && overOwnBattlefield(gesture.source.ownerDocument, event.clientX, event.clientY));
+        setOffset({ x, y, ready });
       }
       return;
     }
@@ -148,7 +152,7 @@ export function Fan<Entry extends FanEntry>({
       return;
     }
     const rect = field.getBoundingClientRect();
-    const previous = entries.findIndex(entry => entry.id === hovered);
+    const previous = entries.findIndex(entry => entry.id === (hovered ?? focused));
     const index = pickFanSlot(layout, { x: now.x - rect.left, y: now.y - rect.top }, previous);
     setHovered(index == null ? undefined : entries[index]?.id);
   });
@@ -325,6 +329,7 @@ export function Fan<Entry extends FanEntry>({
         const entry = entries[slot.index];
         const raised = hot === entry.id;
         const dragging = raised && !!offset;
+        const ready = dragging && highlightPlayable && offset.ready && entry.dropHint;
         const selected = entry.id === selectedId;
         const style = {
           left: slot.hitLeft, width: slot.hitRight - slot.hitLeft,
@@ -354,6 +359,7 @@ export function Fan<Entry extends FanEntry>({
           data-castable={highlightPlayable && entry.castable || undefined}
           data-raised={raised || undefined}
           data-dragging={dragging || undefined}
+          data-drop-ready={ready ? "true" : undefined}
           aria-pressed={selected}
           aria-label={[
             entry.name, entry.origin, spokenMana(entry.offeredCost ?? entry.manaCost ?? ""),
@@ -385,6 +391,10 @@ export function Fan<Entry extends FanEntry>({
                   : entry.manaCost && <ManaText text={entry.manaCost} className={styles.manaCost} />}
               </span>}
               {renderFace(entry)}
+              {ready && <span className={styles.release} aria-hidden="true"
+                data-above={layout.bottom - slot.liftTop - offset.y - layout.height * slot.liftScale < 30 * slot.liftScale || undefined}>
+                {ready}
+              </span>}
             </span>
           </span>
         </button>;

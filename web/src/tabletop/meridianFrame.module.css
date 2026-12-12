@@ -37,6 +37,26 @@
   pointer-events: none;
 }
 
+.dropRegion {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  fill: #39bdeb0d;
+  stroke: #80e8fb;
+  stroke-width: clamp(1.5px, .2vh, 4px);
+  stroke-linejoin: round;
+}
+
+.field:has([data-drop-ready]) .dropRegion { opacity: 1; }
+
+@media (forced-colors: active) {
+  .dropRegion { fill: none; stroke: Highlight; }
+}
+
 .hand {
   z-index: 4;
 }
@@ -144,7 +164,7 @@
   pointer-events: auto;
 }
 
-.seatName strong {
+.seatName > strong {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -157,7 +177,7 @@
 
 .seatName:hover .seatLetter { background: #19333d; }
 
-.seatName small {
+.seatName > small {
   color: #edc88b;
   white-space: nowrap;
 }
@@ -198,11 +218,32 @@
   font: 650 .65rem/1.1 system-ui, sans-serif;
 }
 
+.seatName[data-spell-target] .avatarTarget::before {
+  content: "";
+  position: absolute;
+  inset: 0 4% 8%;
+  border-radius: 50%;
+  box-shadow: inset 0 0 9px #72dfff44, 0 0 8px #72dfff66;
+  border: 1px solid #79dafaab;
+  pointer-events: none;
+}
+
+.seatName[data-spell-target] .plinth strong {
+  border-color: #80e8fb;
+  color: #c8f7ff;
+}
+
+@media (forced-colors: active) {
+  .seatName[data-spell-target] .avatarTarget::before { border: 2px solid Highlight; }
+}
+
 .plinth {
   position: absolute;
   display: grid;
   justify-items: center;
-  pointer-events: none;
+  color: #f3f1e7;
+  text-transform: none;
+  pointer-events: auto;
   z-index: 1;
 }
 
@@ -1171,6 +1212,15 @@
   border-radius: 3px;
 }
 
+:global(.game-shell[data-tabletop]:not(:has([data-compact-table]))):has(:global(.decision-dock[data-decision-presentation="inline"] .x-target-draft)) {
+  --meridian-actions: clamp(216px, 28dvh, 248px);
+}
+
+:global(.game-shell[data-tabletop] > .table-bottom-dock:not(.spectator)):has(:global(.decision-dock[data-decision-presentation="inline"] .x-target-draft)) {
+  padding: 0;
+  border: 0;
+}
+
 :global(.meridian-target-list) {
   min-height: 0;
   overflow: auto;
@@ -1217,12 +1267,26 @@
   font-size: 11px;
 }
 
+:global(.game-shell[data-tabletop]) :global(.x-target-summary) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+}
+
+:global(.game-shell[data-tabletop]) :global(.x-target-summary) p {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
 :global(.game-shell[data-tabletop]) :global(.x-target-actions) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 3px;
 }
 
+:global(.game-shell[data-tabletop]) :global(.x-target-actions) > button:first-child:nth-last-child(2),
 :global(.game-shell[data-tabletop]) :global(.x-target-actions) > button[type="submit"] {
-  flex: 1 1 auto;
+  grid-column: 1 / -1;
 }
 
 .frame[data-compact-table] {
