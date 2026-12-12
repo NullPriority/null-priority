@@ -522,6 +522,9 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
     if EVENT_PLAYER_DAMAGE_MECHANIC in set(mechanic_ids):
         return fixed_event_player_damage_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
     if EVENT_PLAYER_RESULT_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
+    if native.native_has_opponent_land_counter_effects(effects):
+        return (EVENT_PLAYER_RESULT_CAPABILITY, "life.change.effect", "counter.producer.fixed_effect",
+                "trigger.event.normalized_zone_change", "trigger.placement.apnap")
     if uses_death_opponent_results(effects):
         required = death_opponent_node_capabilities(effects, target_schema)
         return (*required, EVENT_PLAYER_RESULT_CAPABILITY) if required else ()
@@ -580,6 +583,12 @@ def is_closed_fixed_event_player_result_program(program):
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not required or not set(required).issubset(program.capability_dependencies):return False
+    if native.native_has_opponent_land_counter_effects(program.effects):
+        return (program.cost_schema is None and not program.handlers
+                and not {"one_or_more_event_batch", "intervening_condition"} & set(program.coverage)
+                and native.native_opponent_land_counter_scope(
+                    program.event, program.active_zone, program.event_condition,
+                ))
     from .combat_damaged_player_metrics import CAPABILITY as METRIC_CAPABILITY, program_dependencies
 
     if METRIC_CAPABILITY in required:

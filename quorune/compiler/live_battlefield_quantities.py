@@ -54,6 +54,10 @@ def resolution_quantity(value: str, *, source_name: str, complete_value: bool = 
         return LiveBattlefieldQuantitySpec('source_controller', ObjectQuerySpec(
             zones=('battlefield',), types_any=('artifact', 'creature'), tapped=True,
         ))
+    if mode == "tapped-opponent-creature":
+        return LiveBattlefieldQuantitySpec("source_opponents", ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), tapped=True,
+        ))
     quantity = (query_characteristic_value(value, source_name=source_name) if complete_value
         else query_characteristic_quantity(value, source_name=source_name, definition_extensions=True))
     if quantity == _TAPPED_OPPONENT_LAND_COUNT:

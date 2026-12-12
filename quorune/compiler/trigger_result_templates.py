@@ -208,20 +208,24 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         from .fixed_public_action_event_bindings import fixed_ninjutsu_observer_effect
 
         return fixed_ninjutsu_observer_effect(effect_template(body, card_name=card_name)), True
-    if (binding.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST
-            and binding.variant == "noncreature" and body == binding.body):
+    noncreature_cast = (binding.event is FixedCounterTriggerEvent.CONTROLLER_SPELL_CAST
+                        and binding.variant == "noncreature" and body == binding.body)
+    own_discard = (binding.event is FixedCounterTriggerEvent.CARD_DISCARDED
+                   and binding.variant == "controller_discards_card"
+                   and binding.active_zone == "battlefield" and body == binding.body)
+    if noncreature_cast:
         from .fixed_public_characteristic_sets import controller_subtype_stat_untap_template
 
         if stats_untap := controller_subtype_stat_untap_template(body):
             return stats_untap, False
-        counter_and_damage = re.fullmatch(
-            r"put a \+1/\+1 counter on (?P<source>.+?) and it deals 1 damage to each opponent\.",
-            body, re.IGNORECASE,
-        )
-        if counter_and_damage and SourceReferenceSpec(card_name).matches(counter_and_damage["source"]):
+    if noncreature_cast or own_discard:
+        from ..native_rules import native
+
+        subject = native.source_counter_and_opponent_damage_subject(body)
+        if subject is not None and SourceReferenceSpec(card_name).matches(subject):
             body = f"Put a +1/+1 counter on {card_name}. {card_name} deals 1 damage to each opponent."
             binding = replace(binding, body=body)
-        else:
+        elif noncreature_cast:
             pump_and_damage = re.fullmatch(
                 r"(?P<source>.+?) gets (?P<stats>[+-][0-9]+/[+-][0-9]+) until end of turn "
                 r"and deals (?P<damage>[1-9][0-9]*) damage to each opponent\.",

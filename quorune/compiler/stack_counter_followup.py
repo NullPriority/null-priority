@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
+from ..native_rules import native
 from ..rules.stack_counter_followup import (
     STACK_COUNTER_FOLLOWUP_OPERATION, STACK_TARGET_CONTROLLER, STACK_FOLLOWUP_PLAYER_SCHEMA,
     STACK_CHARACTERISTIC_FOLLOWUP_VERSION, StackCounterSubject, StackManaValueResult, stack_mana_value_followup,
@@ -133,11 +134,16 @@ def stack_counter_followup_template(text, *, compile_component):
         effect, schema = shared_type_hand_cast_followup()
         return "fixed-stack-counter-shared-type-hand-cast-v1", (effect,), schema, ("counter", "cr-115-targets")
     mana_result = _MANA_VALUE_RESULTS.get(normalized)
+    if (mana_result is None and normalized.startswith("counter target spell. if ")
+            and native.native_counter_mana_value_proliferate_text(normalized)):
+        mana_result = StackManaValueResult.PROLIFERATE_AT_MOST_THREE
     if mana_result is not None:
         effect, schema = stack_mana_value_followup(mana_result)
         mechanics = ("counter", "cr-115-targets")
         if mana_result is StackManaValueResult.DRAW:
             mechanics += ("cr-121-drawing-a-card",)
+        elif mana_result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
+            mechanics += ("proliferate",)
         return "fixed-stack-counter-mana-value-followup-v1", (effect,), schema, mechanics
     mode = _ACTIVATION_LOCK_FOLLOWUPS.get(normalized)
     if mode is not None:

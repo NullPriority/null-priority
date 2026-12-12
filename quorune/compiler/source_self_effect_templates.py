@@ -223,7 +223,10 @@ def _unconditional_entry_mill_or_discard(body):
 
 def _source_entry_opening_results(body):
     from ..rules.relative_exile_protection import relative_exile_protection_entry_template
+    from .main_phase_combats import own_main_combat_after_entry_untap_template
 
+    if combat := own_main_combat_after_entry_untap_template(body):
+        return (*combat, None)
     if protection := relative_exile_protection_entry_template(body):
         return protection
     if body.strip().casefold() == "recruit.":
@@ -465,6 +468,30 @@ def normalized_source_event_line(text: str, *, source_name: str, named_only: boo
     return source["prefix"] + "this creature" + source["tail"] if source is not None else None
 
 
+def _source_entry_opponent_damage_and_token(body):
+    from ..native_rules import native
+    from .fixed_effect_clause_sequences import FixedEffectClauseSequenceTemplate, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+    from .token_templates import fixed_token_creation_effect_template
+
+    clauses = native.split_fixed_effect_sentences(body)
+    if clauses is None:
+        return None
+    damage = source_pronoun_damage_effect_template(clauses[0])
+    if damage is None:
+        return None
+    damage_template, (effect,), target_schema, damage_mechanics = damage.compiled()
+    if effect["op"] != "damage_each_opponent" or target_schema is not None:
+        return None
+    token = fixed_token_creation_effect_template(clauses[1])
+    if token is None or token.effect["op"] != "create_token":
+        return None
+    sequence = FixedEffectClauseSequenceTemplate(
+        (damage_template, token.template_id), (effect, token.effect), None,
+        tuple(dict.fromkeys((FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *damage_mechanics, *token.mechanics))),
+    )
+    return sequence.compiled()
+
+
 def source_self_contextual_effect_template(
     text: str,
     *,
@@ -482,6 +509,8 @@ def source_self_contextual_effect_template(
 
         return ("source-entry-sacrifice-unless-escaped-v1", (sacrifice_unless_escaped_effect(),), None,
                 (SOURCE_SACRIFICE_MECHANIC, "sacrifice"))
+    if event_phrase == "enters" and (sequence := _source_entry_opponent_damage_and_token(text)):
+        return sequence
     from .fixed_damage_life_sequences import fixed_damage_life_sequence_template
     if compile_effect is not None:
         sequence=fixed_damage_life_sequence_template(text,compile_clause=lambda clause:

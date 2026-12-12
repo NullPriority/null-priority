@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 
 from ..errors import GameRuleError
+from ..native_rules import native
 from ..public_library_piles_model import (
     DISTINCT_PUBLIC_SEARCH_SPLIT_VERSION, is_public_search_split, validate_public_search_split,
 )
@@ -145,6 +146,8 @@ def semantic_search_destination(effect: Mapping[str, Any]) -> tuple[str, str, st
         destination, position = "library", "top"
     elif destination_spec in {"library_bottom", "bottom_of_library"}:
         destination, position = "library", "bottom"
+    elif (depth := native.native_counted_search_library_depth(destination_spec)) is not None:
+        destination, position = "library", depth
     if destination not in {"hand", "battlefield", "graveyard", "exile", "library"}:
         raise GameRuleError(f"Unsupported semantic search destination {destination_spec!r}")
     return destination_spec, destination, position

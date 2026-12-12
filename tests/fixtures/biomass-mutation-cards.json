@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings for Biomass Mutation.",
+  "cards": [
+    {
+      "oracle_id": "2dbe8aaa-2e34-4552-8da7-cf8ecbbaa7b6",
+      "name": "Biomass Mutation",
+      "mana_cost": "{X}{G/U}{G/U}",
+      "type_line": "Instant",
+      "oracle_text": "Creatures you control have base power and toughness X/X until end of turn.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2026-04-24",
+      "cmc": 2.0,
+      "colors": [
+        "G",
+        "U"
+      ],
+      "color_identity": [
+        "G",
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "2dbe8aaa-2e34-4552-8da7-cf8ecbbaa7b6",
+      "published_at": "2013-01-24",
+      "source": "wotc",
+      "comment": "Biomass Mutation overwrites any effects that set the power and/or toughness of a creature you control to a specific value. Effects that modify power and/or toughness but don't set them to a specific value (like the one created by Giant Growth), power/toughness changes from counters, and effects that switch a creature's power and toughness will continue to apply. For example, say you control a 1/1 creature that's getting +4/+2 from an Aura, has a +1/+1 counter on it, and is affected by an effect that switches its power and toughness. This creature is 4/6. If you cast Biomass Mutation with X equal to 4, the creature would become 7/9 (4/4, +4/+2 from the Aura, +1/+1 from the counter, then switch power and toughness)."
+    },
+    {
+      "oracle_id": "2dbe8aaa-2e34-4552-8da7-cf8ecbbaa7b6",
+      "published_at": "2013-01-24",
+      "source": "wotc",
+      "comment": "Choosing 0 as the value for X will likely cause creatures you control to become 0/0 and be put into the graveyard."
+    }
+  ]
+}

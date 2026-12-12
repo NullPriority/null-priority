@@ -343,8 +343,7 @@ fn permitted_subject(spec: &Object<'_>, state: &Object<'_>) -> PyResult<bool> {
     if !state.is_none()
         && ((!state.getattr("counter_name")?.is_none()
             && !state.getattr("minimum_counter_count")?.eq(1)?)
-            || state.getattr("entered_this_turn")?.is_truthy()?
-            || !state.getattr("minimum_total_counter_count")?.is_none())
+            || state.getattr("entered_this_turn")?.is_truthy()?)
     {
         return Ok(false);
     }
@@ -431,6 +430,21 @@ fn general_binding<'py>(
     }
     let py = host.py();
     let mut condition = subject_condition(host, &spec)?;
+    let mut has_counter = false;
+    if !state.is_none() {
+        let minimum_total = state.getattr("minimum_total_counter_count")?;
+        if !minimum_total.is_none() {
+            // The sealed fact contains distinct positive counter kinds. It can
+            // establish presence but cannot distinguish higher counter totals.
+            if !minimum_total.eq(1)? {
+                return Ok(None);
+            }
+            let mut clauses: Vec<_> = condition.into_iter().collect();
+            clauses.push(field(py, "counter_names", "count_gte", 1)?);
+            condition = all(py, clauses)?;
+            has_counter = true;
+        }
+    }
     if let Some(token) = token {
         let mut clauses: Vec<_> = condition.into_iter().collect();
         clauses.push(field(py, "token", "eq", token)?);
@@ -471,7 +485,7 @@ fn general_binding<'py>(
     };
     let mut capabilities = vec![QUALIFIED];
     if !state.is_none() {
-        if !state.getattr("counter_name")?.is_none() {
+        if has_counter || !state.getattr("counter_name")?.is_none() {
             capabilities.push(COUNTER_QUALIFIED);
         }
         if !state_facts(&state)?.is_empty() {

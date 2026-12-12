@@ -486,6 +486,14 @@ def is_closed_optional_composed_effect_program(program):
     from .persistent_self_copy_trigger import is_closed_persistent_self_copy_trigger
     from .player_life_exchange import is_closed_optional_player_life_exchange_program
 
+    if "zone.reanimate.damaged_player_graveyard_target" in program.capability_dependencies:
+        from .event_player_targets import event_player_target_runtime_dependencies
+
+        try:
+            required = event_player_target_runtime_dependencies(program)
+        except (TypeError, ValueError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     return (is_closed_optional_as_unblocked_program(program) or is_closed_upkeep_refacing_program(program)
             or is_closed_retained_color_upkeep_program(program) or is_closed_persistent_self_copy_trigger(program)
             or is_closed_optional_player_life_exchange_program(program))
@@ -524,6 +532,10 @@ def fixed_optional_effect_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if FIXED_OPTIONAL_EFFECT_MECHANIC not in mechanics or len(effects) != 1:
         return ()
+    if isinstance(target_schema, Mapping) and target_schema.get("owner_seat") == "$context.target":
+        from _quorune_rules_native import EventPlayerTargets
+
+        return EventPlayerTargets.damage_return_node(effects, target_schema, mechanics)
     from .searched_library_pairs import searched_pair_node_capabilities
 
     pair = searched_pair_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)

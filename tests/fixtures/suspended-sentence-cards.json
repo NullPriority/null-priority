@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "name": "Suspended Sentence",
+      "mana_cost": "{3}{B}",
+      "cmc": 4,
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature an opponent controls. That player loses 3 life. Exile Suspended Sentence with three time counters on it.\nSuspend 3—{1}{B} (Rather than cast this card from your hand, you may pay {1}{B} and exile it with three time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Suspend"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-09-27",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Darksteel Myr"
+    },
+    {
+      "fixture_card": "Unsummon"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "When the last time counter is removed, the second triggered ability of suspend (the one that lets you cast the card) triggers. It doesn't matter why the last time counter was removed or what effect removed it."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "Exiling a card with suspend isn't casting that card. This action doesn't use the stack and can't be responded to."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "You can exile a card in your hand using suspend any time you could cast that card. Consider its card type, any effects that modify when you could cast it (such as flash) and any other effects that stop you from casting it (such as from Meddling Mage's ability) to determine if and when you can do this. Whether you could actually complete all steps in casting the card is irrelevant. For example, you can exile a card with suspend that has no mana cost or that requires a target even if no legal targets are available at that time."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "Cards exiled with suspend are exiled face up."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "If you cast a card \"without paying its mana cost,\" such as with suspend, you can't choose to cast it for any alternative costs. You can, however, pay additional costs. If the card has any mandatory additional costs, you must pay those if you want to cast the card."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "If the first triggered ability of suspend (the one that removes time counters) is countered, no time counter is removed. The ability will trigger again at the beginning of the card's owner's next upkeep."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "If the second triggered ability is countered, the card can't be cast. It remains exiled with no time counters on it, and it's no longer suspended."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "If the spell requires any targets, those targets are chosen when the spell is finally cast, not when it's exiled."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "As the second triggered ability of suspend resolves, you may cast the card. Timing permissions based on the card's type are ignored. If you choose not to (or can't) cast the card, it remains exiled with no time counters on it, and it's no longer suspended."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "If an effect refers to a \"suspended card,\" that means a card that (1) has suspend, (2) is in exile, and (3) has one or more time counters on it."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "The mana value of a spell cast without paying its mana cost is determined by its mana cost, even though that cost wasn't paid."
+    },
+    {
+      "oracle_id": "98641070-93bd-4088-90cb-956c2b21979e",
+      "published_at": "2024-09-20",
+      "source": "wotc",
+      "comment": "Suspend is a keyword that represents three abilities. The first is a static ability that allows you to exile the card from your hand with the specified number of time counters (the number before the dash) on it by paying its suspend cost (listed after the dash). The second is a triggered ability that removes a time counter from the suspended card at the beginning of each of your upkeeps. The third is a triggered ability that gives you the option to cast the card when the last time counter is removed."
+    }
+  ]
+}

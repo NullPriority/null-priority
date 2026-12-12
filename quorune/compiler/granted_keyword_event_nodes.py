@@ -60,6 +60,19 @@ def _nonlegendary_artifact_myriad(fragment, capabilities):
 
 
 def _grant_shell(material_line, source_name):
+    if "fabricate" in material_line.casefold():
+        amount = native.AbilityFragmentModels.other_nontoken_creature_fabricate_grant(material_line)
+        if amount is not None:
+            keyword = f"Fabricate {amount}"
+            quoted = f'Other nontoken creatures you control have "{keyword}".'
+
+            def compile_fabricate(fragment, capabilities):
+                return fixed_query_quoted_ability_handler(
+                    quoted, fragment=fragment, fragment_capabilities=capabilities,
+                )
+
+            return keyword, "fabricate", compile_fabricate
+
     if re.fullmatch(r"Equipped creature has myriad\.?", material_line.strip(), re.I):
         def compile_equipped_myriad(fragment, capabilities):
             return attached_quoted_ability_handler(
@@ -111,6 +124,18 @@ def _grant_shell(material_line, source_name):
 
 
 def _keyword_inner_node(spec, **values):
+    if spec == "fabricate":
+        from .dependency_gate import explicit_capabilities_gate
+        from .keyword_nodes import fabricate_keyword_node
+
+        gate = explicit_capabilities_gate(
+            ("counter.producer.fabricate",), capability_registry=values["capability_registry"],
+            capability_profile=values["capability_profile"],
+        )
+        return fabricate_keyword_node(
+            node_id=values["node_id"], line=values["line"], material_line=values["material_line"],
+            span=values["span"], mechanics=("fabricate",), gate=gate, residual_ids=(),
+        )
     if spec == "evolve":
         from .dependency_gate import explicit_capabilities_gate
         from .keyword_nodes import evolve_keyword_node

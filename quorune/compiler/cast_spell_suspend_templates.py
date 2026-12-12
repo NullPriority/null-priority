@@ -13,11 +13,22 @@ _BODY = (
 
 def draw_then_self_suspend_template(text, *, source_name):
     from ..native_rules import native
-    from ..rules.cast_spell_suspend import SELF_SUSPEND_MECHANIC, SELF_SUSPEND_TEMPLATE, draw_then_self_suspend_effects
+    from ..rules.cast_spell_suspend import (
+        DESTROY_SELF_SUSPEND_TEMPLATE, SELF_SUSPEND_MECHANIC, SELF_SUSPEND_TEMPLATE,
+        destroy_then_self_suspend_shape, draw_then_self_suspend_effects,
+    )
     from ..rules.source_references import SourceReferenceSpec
 
-    source = native.ZoneTransitionModel.draw_then_suspend_source(text)
-    if source is None or not SourceReferenceSpec(source_name).matches(source):
+    result = native.ZoneTransitionModel.self_suspend_source(text)
+    if result is None:
+        return None
+    kind, source = result
+    if not SourceReferenceSpec(source_name).matches(source):
+        return None
+    if kind == "destroy_opponent_creature":
+        effects, target_schema, mechanics = destroy_then_self_suspend_shape()
+        return DESTROY_SELF_SUSPEND_TEMPLATE, effects, target_schema, mechanics
+    if kind != "draw_two":
         return None
     return SELF_SUSPEND_TEMPLATE, draw_then_self_suspend_effects(), None, (
         SELF_SUSPEND_MECHANIC, "cr-121-drawing-a-card",

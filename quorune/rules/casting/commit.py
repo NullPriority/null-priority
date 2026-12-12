@@ -1244,9 +1244,8 @@ def _revalidate_cast_contracts(
     from .target_count_costs import validate_target_count_cost_commit
     try:validate_target_count_cost_commit(host,card,selected_option,proposal.targets)
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_target_count_cost') from exc
-    from .kicked_targets import validate_kicked_target_commit
-    try:validate_kicked_target_commit(program,selected_option)
-    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_kicked_targets') from exc
+    from .kicked_targets import revalidate_kicked_target_contract
+    revalidate_kicked_target_contract(host, program, selected_option)
     from .target_cardinality import validate_multikicker_target_commit
     try:
         validate_multikicker_target_commit(program, selected_option, proposal.targets)

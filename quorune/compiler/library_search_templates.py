@@ -366,6 +366,8 @@ def fixed_counted_library_search_effect_template(
     normalized = " ".join(text.strip().split())
     from ..native_rules import native
 
+    if native.native_unrestricted_third_from_top_library_search(normalized):
+        return FixedCountedLibrarySearchTemplate(1, False, FrozenMap({}), "library_third", False)
     if native.native_distinct_basic_or_town_search(normalized):
         return distinct_basic_or_town_battlefield_search()
     excluded_dragon_name = native.native_distinct_dragon_search_excluded_name(normalized)

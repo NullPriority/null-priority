@@ -35,6 +35,18 @@ fn native_distinct_basic_or_town_search(text: &str) -> bool {
     ))
 }
 
+#[pyfunction]
+fn native_unrestricted_third_from_top_library_search(text: &str) -> bool {
+    text.eq_ignore_ascii_case(
+        "Search your library for a card, then shuffle and put that card third from the top.",
+    )
+}
+
+#[pyfunction]
+fn native_counted_search_library_depth(destination: &str) -> Option<u8> {
+    (destination == "library_third").then_some(3)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
         native_three_subtype_private_selection,
@@ -50,6 +62,14 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         native_distinct_basic_or_town_search,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_unrestricted_third_from_top_library_search,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_counted_search_library_depth,
         module
     )?)?;
     Ok(())

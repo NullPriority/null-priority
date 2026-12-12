@@ -1052,7 +1052,11 @@ class HiddenSearchOwnerMixin:
                 )
                 return selected_cards
             if effect.get("shuffle_before_placement") is True:
-                if destination != "library" or position != "top" or len(selected_cards) > 1:
+                from ..native_rules import native
+
+                depth = native.native_counted_search_library_depth(effect["destination"])
+                expected_position = "top" if depth is None else depth
+                if destination != "library" or position != expected_position or len(selected_cards) > 1:
                     raise GameRuleError("Counted search shuffle/placement changed")
                 object_ids = tuple(card.object_id for card in selected_cards)
                 owner.reveal_library_search_results(seat, object_ids, public=reveal)

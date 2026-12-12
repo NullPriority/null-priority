@@ -1,6 +1,6 @@
 """One target player and up to three cards owned in that player's graveyard."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_player_graveyard_shuffle_text
+from _quorune_rules_native import native_bind_selected_graveyard_shuffle, native_player_graveyard_shuffle_text
 from ..replacement.immutable import FrozenMap
 
 CAPABILITY='library.shuffle.target_player_selected_graveyard_cards'
@@ -8,6 +8,8 @@ MECHANIC='target-player-graveyard-selected-shuffle'
 OPERATION='shuffle_target_player_selected_graveyard'
 PREDICATE='target_player_graveyard_cards_v1'
 DEPENDENCIES=(CAPABILITY,'target.revalidate_resolution','zone.change.destination_replacement','library.shuffle.fixed_controller')
+DRAW = {'op': 'draw', 'player': '$controller', 'count': 1, 'private': True}
+DRAW_CAPABILITY = 'zone.draw.library_to_hand'
 
 
 def target_schema():return {'groups':[
@@ -41,7 +43,17 @@ def runtime_dependencies(program):
     marked=CAPABILITY in program.capability_dependencies or contains_marker((program.effects,program.target_schema,program.handlers))
     if not marked:return ()
     if ((program.event,program.active_zone)!=('resolve','stack') or not program.ability_id.startswith('spell:')
-            or program.effects or program.handlers or program.event_condition is not None or not isinstance(modes,Mapping)):
+            or program.handlers or program.event_condition is not None):
+        raise ValueError('Targeted graveyard shuffle requires its original spell')
+    if modes is None:
+        if (program.cost_schema is not None or len(program.effects) != 2
+                or not node_capabilities(effects=program.effects[:1], target_schema=schema, mechanic_ids=program.coverage)
+                or FrozenMap(program.effects[1]) != FrozenMap(DRAW)
+                or type(program.effects[1].get('count')) is not int
+                or program.effects[1].get('private') is not True):
+            raise ValueError('The targeted shuffle must precede its original controller draw')
+        return (*DEPENDENCIES, DRAW_CAPABILITY)
+    if not isinstance(modes, Mapping) or program.effects:
         raise ValueError('Targeted graveyard shuffle requires its original modal spell')
     branches=[mode for mode in modes.values() if isinstance(mode,Mapping)
               and any(isinstance(e,Mapping) and e.get('op')==OPERATION for e in mode.get('effects',()))]
@@ -55,27 +67,38 @@ def runtime_dependencies(program):
     return DEPENDENCIES
 
 
-def bind(host,item,raw):
-    if raw.get('op')!=OPERATION:return raw
-    program=host.semantics.get(item.semantic_key) if item.semantic_key else None
-    if (item.kind not in {'spell','spell_copy'} or item.context.get('currently_resolving') is not True
+def is_closed_shuffle_draw_program(program):
+    if len(program.effects) != 2 or program.effects[0].get('op') != OPERATION:
+        return False
+    try:
+        required = runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def bind(host, item, raw):
+    if raw.get('op') != OPERATION:
+        return raw
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (item.kind not in {'spell', 'spell_copy'} or item.context.get('currently_resolving') is not True
             or item.context.get('targets_revalidated') is not True or program is None
-            or not host.semantic_program_is_current_trusted(program) or not runtime_dependencies(program)
-            or not set(DEPENDENCIES)<=set(program.capability_dependencies)):
-        raise ValueError('The shuffle lost its original trusted modal spell')
-    modes=program.target_schema['modes']
-    selected=[name for name in item.modes if any(e.get('op')==OPERATION for e in modes[name].get('effects',()))]
-    if len(selected)!=1:raise ValueError('The shuffle mode was not selected exactly once')
-    mode=selected[0];groups=item.context.get('target_groups_current')
-    if not isinstance(groups,Mapping):raise ValueError('The original target groups are unavailable')
-    player_group=groups.get(mode+':player');card_group=groups.get(mode+':cards')
-    if (not isinstance(player_group,(list,tuple)) or len(player_group)!=1
-            or not isinstance(card_group,(list,tuple)) or len(card_group)>3):
-        raise ValueError('Target player or card cardinality changed')
-    player=player_group[0]
-    if player is None:return None
-    if type(player) is not str or not player or any(ref is not None and (type(ref) is not str or not ref) for ref in card_group):
-        raise ValueError('The target player or cards are malformed')
-    cards=[ref for ref in card_group if ref is not None]
-    if len(cards)!=len(set(cards)):raise ValueError('The target cards must remain distinct')
-    return {'op':OPERATION,'schema_version':1,'actor':item.controller,'player':player,'cards':cards}
+            or not host.semantic_program_is_current_trusted(program)):
+        raise ValueError('The shuffle lost its original trusted spell')
+    required = runtime_dependencies(program)
+    if not required or not set(required) <= set(program.capability_dependencies):
+        raise ValueError('The shuffle lost its original capabilities')
+    modes = program.target_schema.get('modes')
+    prefix = ''
+    if modes is not None:
+        selected = [name for name in item.modes if any(
+            e.get('op') == OPERATION for e in modes[name].get('effects', ())
+        )]
+        if len(selected) != 1:
+            raise ValueError('The shuffle mode was not selected exactly once')
+        prefix = selected[0] + ':'
+    bound = native_bind_selected_graveyard_shuffle(item.context.get('target_groups_current'), prefix)
+    if bound is None:
+        return None
+    player, cards = bound
+    return {'op': OPERATION, 'schema_version': 1, 'actor': item.controller, 'player': player, 'cards': cards}

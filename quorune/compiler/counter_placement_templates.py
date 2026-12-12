@@ -949,6 +949,12 @@ def _controlled_artifact_creature_or_vehicle_counter_set():
     )
 
 
+def _color_excluded_creature_counter_set(color: str) -> AffectedPermanentSetSpec:
+    return AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), colors_none=(color,)),
+    )
+
+
 def fixed_counter_set_spec_is_closed(
     spec: AffectedPermanentSetSpec,
 ) -> bool:
@@ -959,6 +965,11 @@ def fixed_counter_set_spec_is_closed(
     query = spec.query
     if query.any_of and query == _controlled_artifact_creature_or_vehicle_counter_set().query:
         return spec == _controlled_artifact_creature_or_vehicle_counter_set()
+    if query.colors_none:
+        return (
+            len(query.colors_none) == 1
+            and spec == _color_excluded_creature_counter_set(query.colors_none[0])
+        )
     type_shape = tuple(query.types_all)
     if type_shape not in _FIXED_COUNTER_SET_TYPE_SHAPES:
         return False
@@ -967,7 +978,6 @@ def fixed_counter_set_spec_is_closed(
         or query.excluded_types
         or query.excluded_subtypes
         or query.colors_all
-        or query.colors_none
         or query.colorless is not None
         or query.keywords_none
     ):
@@ -1152,6 +1162,11 @@ def _fixed_counter_set_query(
     if not phrase.startswith("each "):
         return None
     phrase = phrase[5:]
+    if phrase.startswith("non") and phrase.endswith(" creature"):
+        from _quorune_rules_native import counter_set_excluded_creature_color
+
+        if color := counter_set_excluded_creature_color(phrase):
+            return _color_excluded_creature_counter_set(color), None
     if "vehicle" in phrase:
         from _quorune_rules_native import native_artifact_creature_or_vehicle_counter_receiver
 

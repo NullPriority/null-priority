@@ -17,6 +17,7 @@ const COUNTER: &str = "quorune.rules.named_counter_bounce";
 enum Scope {
     Cast,
     CastEqual,
+    CastCreatureEqual,
     OwnCreature,
     Distinct,
     ActivationArtifact,
@@ -31,6 +32,7 @@ impl Scope {
         match self {
             Self::Cast => "_CAST_X_LIMIT",
             Self::CastEqual => "_CAST_X_RETURN_EQUAL",
+            Self::CastCreatureEqual => "_CAST_X_CREATURE_RETURN_EQUAL",
             Self::OwnCreature => "_OWN_GRAVEYARD_X_LIMIT",
             Self::Distinct => "_DISTINCT_OWN_GRAVEYARD_X_LIMIT",
             Self::ActivationArtifact => "_ACTIVATION_X_EQUAL",
@@ -41,6 +43,10 @@ impl Scope {
             Self::Animation => "ANIMATION_LIMIT",
         }
     }
+    fn cast_equality(self) -> bool {
+        matches!(self, Self::CastEqual | Self::CastCreatureEqual)
+    }
+
     fn activation(self) -> bool {
         matches!(
             self,
@@ -61,9 +67,10 @@ impl Scope {
         }
     }
 }
-const SCOPES: [Scope; 10] = [
+const SCOPES: [Scope; 11] = [
     Scope::Cast,
     Scope::CastEqual,
+    Scope::CastCreatureEqual,
     Scope::OwnCreature,
     Scope::Distinct,
     Scope::ActivationArtifact,
@@ -282,7 +289,7 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
             }
             return saga_schema(py, x);
         }
-        Scope::CastEqual | Scope::ActivationArtifact => {
+        Scope::CastEqual | Scope::CastCreatureEqual | Scope::ActivationArtifact => {
             let direct = "quorune.compiler.direct_target";
             let expected = if scope == Scope::CastEqual {
                 call(
@@ -291,6 +298,14 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
                     "permanent_target_schema",
                     (),
                     Some(&fields!(py,"types_none"=>("land",))),
+                )?
+            } else if scope == Scope::CastCreatureEqual {
+                call(
+                    py,
+                    direct,
+                    "permanent_target_schema",
+                    (),
+                    Some(&fields!(py,"types_any"=>("creature",))),
                 )?
             } else {
                 call(
@@ -306,6 +321,8 @@ fn bound<'py>(schema: &Value<'py>, x: &Value<'py>, activation: bool) -> PyResult
             if !equal(result.as_any(), &expected)? || !has_single()? {
                 return Err(invalid(if scope == Scope::CastEqual {
                     "Announced cast equality requires exactly one nonland permanent"
+                } else if scope == Scope::CastCreatureEqual {
+                    "Announced cast equality requires exactly one creature"
                 } else {
                     "Announced activation X requires one noncreature artifact"
                 }));
@@ -393,13 +410,13 @@ fn unbound_saga(py: Python<'_>) -> PyResult<Value<'_>> {
 fn declare<'py>(fixed: &Value<'py>, scope: Scope) -> PyResult<Value<'py>> {
     let py = fixed.py();
     let declared = copy(fixed)?;
-    let field = if scope == Scope::ActivationArtifact || scope == Scope::CastEqual {
+    let field = if scope == Scope::ActivationArtifact || scope.cast_equality() {
         "mana_value"
     } else {
         "mana_value_max"
     };
     let sample = declared.call_method1("pop", (field, py.None()))?;
-    if scope != Scope::CastEqual && (declared.contains(LIMIT)? || !int(&sample) || sample.lt(0)?) {
+    if !scope.cast_equality() && (declared.contains(LIMIT)? || !int(&sample) || sample.lt(0)?) {
         let failure = match scope {
             Scope::ActivationArtifact => "Announced activation X needs one exact mana-value target",
             Scope::Cast => "An announced mana-value limit needs a closed fixed upper bound",
@@ -408,7 +425,7 @@ fn declare<'py>(fixed: &Value<'py>, scope: Scope) -> PyResult<Value<'py>> {
         return Err(invalid(failure));
     }
     declared.set_item(LIMIT, dict_copy(&own(py, scope.constant())?)?)?;
-    let check = if scope == Scope::CastEqual {
+    let check = if scope.cast_equality() {
         make_int(py, 0)?
     } else {
         sample
@@ -435,7 +452,7 @@ fn derived_caps<'py>(schema: &Value<'py>) -> PyResult<Value<'py>> {
                 "ANNOUNCED_NAMED_COUNTER_CAPABILITY",
             );
         }
-        Some(Scope::CastEqual) => "CAST_X_EQUALITY_CAPABILITY",
+        Some(Scope::CastEqual | Scope::CastCreatureEqual) => "CAST_X_EQUALITY_CAPABILITY",
         Some(Scope::Distinct) => "DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY",
         Some(Scope::ActivationGraveyard | Scope::Saga) => {
             "ACTIVATION_GRAVEYARD_MANA_VALUE_CAPABILITY"
@@ -566,6 +583,51 @@ fn project_target<'py>(
     let scope = intent_scope(target)?.ok_or_else(|| {
         invalid("The announced mana-value target requires one represented result")
     })?;
+    if scope == Scope::CastCreatureEqual {
+        let projected = bound(target, &make_int(py, 0)?, false)?;
+        projected.del_item("mana_value")?;
+        let bounce = fields!(py,"op"=>"bounce","card"=>"$target.0");
+        if effects.len()? != 2 || !equal(&effects.get_item(0)?, bounce.as_any())? {
+            return Err(invalid(
+                "Announced creature return requires its original bounce and token result",
+            ));
+        }
+        let creation = effects.get_item(1)?;
+        let amount = get(&creation, "quantity")?;
+        let expected = call(
+            py,
+            "quorune.query_effect_amount_model",
+            "CastXAmountSpec",
+            (),
+            None,
+        )?
+        .call_method0("to_dict")?;
+        if !get(&creation, "op")?.eq("create_token")?
+            || !get(&creation, "controller")?.eq("$controller")?
+            || !int(&get(&amount, "schema_version")?)
+            || !equal(&amount, &expected)?
+            || !mechanics.contains("declared-effect-amount")?
+        {
+            return Err(invalid(
+                "Announced creature return requires the original X as token quantity",
+            ));
+        }
+        let fixed = dict_copy(&creation)?;
+        fixed.set_item("quantity", 2)?;
+        let fixed_effects = tuple(py, &[effects.get_item(0)?, fixed.into_any()])?;
+        if !truth(&call_node(
+            "quorune.rules.fixed_effect_clause_shapes",
+            "fixed_effect_clause_sequence_node_capabilities",
+            &fixed_effects,
+            &projected,
+            mechanics,
+        )?)? {
+            return Err(invalid(
+                "Announced creature return requires a closed token recipe",
+            ));
+        }
+        return Ok(projected);
+    }
     if scope == Scope::CastEqual {
         let projected = bound(target, &make_int(py, 0)?, false)?;
         projected.del_item("mana_value")?;
@@ -788,14 +850,16 @@ fn project_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
             "Announced mana-value targets require a resolving spell",
         ));
     }
-    if scope == Scope::Animation
+    if matches!(scope, Scope::Animation | Scope::CastCreatureEqual)
         && (!program.getattr("event_condition")?.is_none()
             || truth(&program.getattr("handlers")?)?
             || !program.getattr("cost_schema")?.is_none())
     {
-        return Err(invalid(
-            "Animated reanimation requires its original ordinary resolving spell body",
-        ));
+        return Err(invalid(if scope == Scope::Animation {
+            "Animated reanimation requires its original ordinary resolving spell body"
+        } else {
+            "Announced creature return requires its original ordinary resolving spell body"
+        }));
     }
     let effects = program.getattr("effects")?;
     let coverage = program.getattr("coverage")?;

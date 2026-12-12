@@ -916,6 +916,13 @@ def _zone_transition_and_target_capabilities(effects, target_schema, mechanics, 
         from .all_kind_counter_shapes import all_kind_counter_node_capabilities
         return all_kind_counter_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
     if 'any-number-target-set' in mechanics:
+        if any(effect.get('op') == 'apply_if_public_condition' and effect.get('schema_version') == 11
+               for effect in effects):
+            from .kicked_target_replacement_shapes import kicked_target_replacement_capabilities
+
+            return kicked_target_replacement_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+            )
         from .any_number_target_shapes import any_number_target_node_capabilities
         return any_number_target_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
     if 'quantified-counter-target-set' in mechanics:

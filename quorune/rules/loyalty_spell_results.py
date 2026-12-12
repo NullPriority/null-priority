@@ -16,6 +16,9 @@ from ..next_spell_cost_model import (
 )
 from ..public_zone_condition_model import PUBLIC_ZONE_CONDITION_CAPABILITY
 from ..replacement.immutable import FrozenMap, immutable_fingerprint, thaw_value
+from ..resolution_characteristic_model import (
+    CHARACTERISTIC_OPERATION, INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION, FixedResolutionSubtypeGrantSpec,
+)
 from ..resolution_conditions import (
     RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CONDITION_OPERATION,
     is_other_blue_permanent_draw,
@@ -45,6 +48,8 @@ LOYALTY_IMPULSE_TEXT = (
 LOYALTY_COLORED_EXILE_CAPABILITY = "activation.loyalty.announced_colored_exile"
 LOYALTY_HAND_DEPLOYMENT_CAPABILITY = "activation.loyalty.gain_draw_hand_deployment"
 VAMPIRE_COUNTER_FIELD = "loyalty_granted_vampire_counter_version"
+COUNTER_SUBTYPE_KEYWORD_MECHANICS = (MECHANIC, "cr-115-targets", "cr-122-counters",
+                                    "cr-611-continuous-effects", "flying")
 COLORED_EXILE_TEXT = "Exile each permanent with mana value X or less that's one or more colors."
 HAND_DEPLOYMENT_TEXT = "You gain 7 life, draw seven cards, then put up to seven permanent cards from your hand onto the battlefield."
 DRAW_EMPTY_LIBRARY_WIN_MECHANICS = (MECHANIC, DRAW_MECHANIC, RESOLUTION_CONDITION_MECHANIC)
@@ -193,13 +198,32 @@ def bind_loyalty_vampire_counter(host, item, effect):
     return {field: value for field, value in effect.items() if field != VAMPIRE_COUNTER_FIELD}
 
 
+def loyalty_counter_subtype_keyword_target():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1, "types_any": ["creature"]}
+
+
+def loyalty_counter_subtype_keyword_effects():
+    characteristics = FixedResolutionSubtypeGrantSpec("Angel", ("Flying",))
+    return (
+        {"op": "place_counters", "card": "$target.0", "source": "$source", "counter": "+1/+1", "amount": 2},
+        {"op": CHARACTERISTIC_OPERATION, "schema_version": INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION,
+         "card": "$target.0", "characteristics": characteristics.to_dict()},
+    )
+
+
+def _uses_indefinite_subtype_keyword(effect):
+    return (effect.get("op") == CHARACTERISTIC_OPERATION
+            and effect.get("schema_version") == INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION)
+
+
 def uses_loyalty_spell_result(effect):
     from ..impulse_access_model import is_loyalty_removal_impulse
 
     from .reanimation_entry_subtype import uses_colored_entry_reanimation
 
     if (VAMPIRE_COUNTER_FIELD in effect or is_loyalty_impulse_choice(effect)
-            or is_loyalty_removal_impulse(effect) or uses_colored_entry_reanimation(effect)):
+            or is_loyalty_removal_impulse(effect) or uses_colored_entry_reanimation(effect)
+            or _uses_indefinite_subtype_keyword(effect)):
         return True
     from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION, PRIVATE_HAND_SEVEN_PERMANENTS_VERSION
 
@@ -268,6 +292,21 @@ def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, co
         return ()
     from .reanimation_entry_subtype import COLORED_MECHANIC, entry_subtype_reanimation_node_capabilities
 
+    if any(_uses_indefinite_subtype_keyword(effect) for effect in effects):
+        if (delta != -2 or not set(COUNTER_SUBTYPE_KEYWORD_MECHANICS).issubset(mechanics)
+                or immutable_fingerprint(target_schema) != immutable_fingerprint(loyalty_counter_subtype_keyword_target())
+                or actual != tuple(map(immutable_fingerprint, loyalty_counter_subtype_keyword_effects()))):
+            return ()
+        from .node_capability_shapes import fixed_counter_placement_node_capabilities
+        from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+        from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_CAPABILITY
+
+        placement = fixed_counter_placement_node_capabilities(
+            effects=effects[:1], target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        return (CAPABILITY, *placement, LOCKED_CREATURE_SUBTYPE_CAPABILITY,
+                "continuous.resolution.fixed_keyword_zone_object",
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Flying"]) if placement else ()
     if delta == -3 and COLORED_MECHANIC in mechanics:
         result = entry_subtype_reanimation_node_capabilities(effects, target_schema)
         return (CAPABILITY, *result) if result else ()

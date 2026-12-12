@@ -450,6 +450,19 @@ impl DamageEventBindings {
     }
 
     #[staticmethod]
+    fn counterpart_next_untap_result(body: &str) -> Option<&'static str> {
+        const SUFFIX: &str = " doesn't untap during its controller's next untap step.";
+        let normalized = body.replace('’', "'").to_ascii_lowercase();
+        match normalized.strip_suffix(SUFFIX)? {
+            "that creature" => Some("prohibit"),
+            "tap that creature and it"
+            | "tap that creature. that creature"
+            | "tap that creature. it" => Some("tap_and_prohibit"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
     fn is_source_combat_damage_other_opponents_text(text: &str) -> bool {
         text.eq_ignore_ascii_case(concat!(
             "Whenever this creature deals combat damage to an opponent, ",

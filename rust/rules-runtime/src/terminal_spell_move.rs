@@ -233,10 +233,20 @@ fn expected_move<'py>(
             material.push(row);
         }
     }
-    if let [body, as_drawn] = material.as_slice()
-        && fixed_as_drawn_line(host, as_drawn)?
-    {
+    let [body, keyword] = material.as_slice() else {
+        return Ok(None);
+    };
+    if fixed_as_drawn_line(host, keyword)? {
         return parse_terminal_move(host, body, source);
+    }
+    if host
+        .get("_fixed_foretell_line")?
+        .call1((keyword,))?
+        .is_truthy()?
+        && let Some((body, movement)) = parse_terminal_move(host, body, source)?
+        && movement.is(&host.get("SELF_EXILE")?)
+    {
+        return Ok(Some((body, movement)));
     }
     Ok(None)
 }

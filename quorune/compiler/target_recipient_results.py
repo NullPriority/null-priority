@@ -178,18 +178,26 @@ def target_recipient_result_template(text, *, compile_component):
     clauses = _sentence_partition(text)
     if clauses is None or len(clauses) not in {2,3}: return None
     tail = _TAIL.fullmatch(clauses[-1])
-    if tail is None: return None
+    investigates = False
+    if tail is None:
+        from ..native_rules import native
+
+        investigates = native.DestructionCompiler.is_destroy_then_target_controller_investigate(" ".join(text.split()))
+        if not investigates:
+            return None
     prefix = compile_component(' '.join(clauses[:-1]))
     schema = prefix[2]
     if (prefix[0] is None or schema is None or schema.get('count') != 1
             or type(schema.get('count')) is not int or schema.get('up_to') or len(prefix[1]) != 1): return None
     from ..rules.target_recipient_results import target_recipient_prefix_is_closed, bind_fixed_recipient_result
-    relation = 'owner' if tail['owner_player'] else tail['relation'].casefold()
-    if tail['owner_player'] and prefix[1][0].get('op')!='bounce':return None
+    relation = 'controller' if investigates else 'owner' if tail['owner_player'] else tail['relation'].casefold()
+    if tail is not None and tail['owner_player'] and prefix[1][0].get('op')!='bounce':return None
     if not target_recipient_prefix_is_closed(prefix[1][0],schema,relation): return None
-    if tail['kind'] and not _target_type_is_guaranteed(schema,tail['kind'].casefold()): return None
-    verb = tail['verb'].casefold().removesuffix('s')
-    if verb == 'manifest':
+    if tail is not None and tail['kind'] and not _target_type_is_guaranteed(schema,tail['kind'].casefold()): return None
+    verb = 'investigate' if investigates else tail['verb'].casefold().removesuffix('s')
+    if investigates:
+        result = compile_component("Investigate.")
+    elif verb == 'manifest':
         from ..native_rules import native
 
         if relation != 'controller':

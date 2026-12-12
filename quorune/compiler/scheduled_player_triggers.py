@@ -296,6 +296,18 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
         return (TEMPLATE, (end_step_nonattacker_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC, "cr-120-damage")), True
     if binding.variant not in SCHEDULED_PLAYER_VARIANTS:return None
+    if binding.variant == "each_player_upkeep" and body == binding.body:
+        from _quorune_rules_native import EventPlayerTargets
+
+        if EventPlayerTargets.upkeep_random_discard_text(body):
+            from ..random_discard import RANDOM_DISCARD_MECHANIC
+            from ..rules.scheduled_player_shapes import upkeep_random_discard_effect
+
+            return (
+                ("scheduled-upkeep-random-discard-v1", (upkeep_random_discard_effect(),), None,
+                 (SCHEDULED_PLAYER_MECHANIC, RANDOM_DISCARD_MECHANIC, "cr-402-hand")),
+                True,
+            )
     if creature_return := _scheduled_creature_return_result(binding, body):
         return creature_return
     if (binding.variant == "each_player_upkeep" and body == binding.body and re.fullmatch(

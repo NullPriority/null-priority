@@ -1,6 +1,56 @@
 {
   "cards": [
     {
+      "cmc": 4.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Fight",
+        "Formidable"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{R}",
+      "name": "Gimli's Reckless Might",
+      "oracle_id": "824abca7-b5e2-4ddb-ac7d-b7d04758a3c9",
+      "oracle_text": "Creatures you control have haste.\nFormidable — Whenever you attack, if creatures you control have total power 8 or greater, target attacking creature you control fights up to one target creature you don't control.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2023-11-03",
+      "toughness": null,
+      "type_line": "Enchantment"
+    },
+    {
       "cmc": 2.0,
       "color_identity": [
         "G"
@@ -423,6 +473,12 @@
       "comment": "Some formidable abilities are activated abilities that require creatures you control to have total power 8 or greater. Once you activate these abilities, it doesn't matter what happens to the total power of creatures you control.",
       "oracle_id": "fdd4ef61-607a-4090-9380-dabbbb448519",
       "published_at": "2015-02-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "Gimli's Reckless Might's formidable ability checks the total power of creatures you control twice: once at the appropriate time to see if the ability will trigger, and again as the ability tries to resolve. If, at that time, the total power of creatures you control is no longer 8 or greater, the ability will have no effect.",
+      "oracle_id": "824abca7-b5e2-4ddb-ac7d-b7d04758a3c9",
+      "published_at": "2023-11-03",
       "source": "wotc"
     }
   ],

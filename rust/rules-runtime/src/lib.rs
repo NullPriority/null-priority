@@ -335,6 +335,7 @@ mod python_fixed_effect_payment_spec;
 mod python_fixed_payment_choices;
 #[cfg(feature = "python")]
 mod python_fixed_payment_shapes;
+mod python_fixed_stat_multiplier;
 #[cfg(feature = "python")]
 mod python_fixed_target_set;
 #[cfg(feature = "python")]
@@ -367,6 +368,7 @@ mod python_noncombat_opponent_damage_draw;
 mod python_opponent_damage_target;
 #[cfg(feature = "python")]
 mod python_opponent_event_mana_payment;
+mod python_opponent_land_counter;
 #[cfg(feature = "python")]
 mod python_opponent_land_prefix;
 #[cfg(feature = "python")]
@@ -534,6 +536,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     mana_source_counter_result::register(module)?;
     module.add_function(wrap_pyfunction!(
         fixed_effect_clause_sequences::split_fixed_effect_sentences,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        fixed_effect_clause_sequences::source_counter_and_opponent_damage_subject,
         module
     )?)?;
     equipped_damage_window::register(module)?;
@@ -972,6 +978,8 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_sacrifice_lesser_return::register(module)?;
     python_graveyard_subtype_play::register(module)?;
     python_opponent_land_prefix::register(module)?;
+    python_fixed_stat_multiplier::register(module)?;
+    python_opponent_land_counter::register(module)?;
     python_convoked_connive::register(module)?;
     python_first_cast_cascade::register(module)?;
     python_coin_stack_control::register(module)?;
@@ -1059,6 +1067,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python_declaration_wire::wire_declaration_restriction,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_declaration_wire::is_source_controller_hand_size_attack_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_declaration_wire::declaration_stat_matches,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

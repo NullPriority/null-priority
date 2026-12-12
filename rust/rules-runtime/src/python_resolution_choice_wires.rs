@@ -343,6 +343,46 @@ fn native_ordered_result_roles(
 }
 
 #[pyfunction]
+fn native_bind_selected_graveyard_shuffle(
+    groups: &Value<'_>,
+    prefix: &str,
+) -> PyResult<Option<(String, Vec<String>)>> {
+    if !map(groups)? {
+        return Err(PyValueError::new_err(
+            "The original target groups are unavailable",
+        ));
+    }
+    let players = get(groups, &format!("{prefix}player"))?;
+    let cards = get(groups, &format!("{prefix}cards"))?;
+    if !sequence(&players) || players.len()? != 1 || !sequence(&cards) || cards.len()? > 3 {
+        return Err(PyValueError::new_err(
+            "Target player or card cardinality changed",
+        ));
+    }
+    let player = players.get_item(0)?;
+    if player.is_none() {
+        return Ok(None);
+    }
+    let player =
+        text(&player)?.ok_or_else(|| PyValueError::new_err("The target player is malformed"))?;
+    let mut selected = Vec::new();
+    for card in cards.try_iter()? {
+        let card = card?;
+        if !card.is_none() {
+            let reference =
+                text(&card)?.ok_or_else(|| PyValueError::new_err("A target card is malformed"))?;
+            if selected.contains(&reference) {
+                return Err(PyValueError::new_err(
+                    "The target cards must remain distinct",
+                ));
+            }
+            selected.push(reference);
+        }
+    }
+    Ok(Some((player, selected)))
+}
+
+#[pyfunction]
 fn native_selected_graveyard_shuffle(
     effect: &Value<'_>,
     actor: &str,
@@ -604,6 +644,10 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_attack_pair_choice, module)?)?;
     module.add_function(wrap_pyfunction!(native_targeted_damage_choices, module)?)?;
     module.add_function(wrap_pyfunction!(native_ordered_result_roles, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_bind_selected_graveyard_shuffle,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_selected_graveyard_shuffle, module)?)?;
     module.add_function(wrap_pyfunction!(native_loot_discard_stage, module)?)?;
     module.add_function(wrap_pyfunction!(native_loot_discard_answer, module)?)?;

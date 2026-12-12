@@ -20,6 +20,7 @@ LAND_MANA_POTENTIAL_RULES = (
 class LandManaPotential(str, Enum):
     OPPONENT_COLORS = "opponent_colors"
     CONTROLLED_TYPES = "controlled_types"
+    CONTROLLED_BASIC_COLORS = "controlled_basic_colors"
     CONTROLLED_TYPES_WITH_PLUS_ONE_COUNTER = "controlled_types_with_plus_one_counter"
 
     @property
@@ -35,7 +36,7 @@ class LandManaPotential(str, Enum):
 
     @property
     def types(self) -> str:
-        return "WUBRG" if self is LandManaPotential.OPPONENT_COLORS else "WUBRGC"
+        return "WUBRG" if self in {self.OPPONENT_COLORS, self.CONTROLLED_BASIC_COLORS} else "WUBRGC"
 
     def to_dict(self) -> dict[str, Any]:
         return {"kind": LAND_MANA_POTENTIAL_KIND, "schema_version": 1, "scope": self.value}
@@ -52,13 +53,14 @@ class LandManaPotential(str, Enum):
 _EFFECT_TEXT = {
     LandManaPotential.OPPONENT_COLORS:
         "Add one mana of any color that a land an opponent controls could produce.",
+    LandManaPotential.CONTROLLED_BASIC_COLORS:
+        "Add one mana of any color that a basic land you control could produce.",
     LandManaPotential.CONTROLLED_TYPES:
         "Add one mana of any type that a land you control could produce.",
     LandManaPotential.CONTROLLED_TYPES_WITH_PLUS_ONE_COUNTER:
         "Add one mana of any type that a land you control could produce. "
         "If this creature has a +1/+1 counter on it, add three mana of that type instead.",
 }
-_SCOPE_FROM_EFFECT = {text.casefold(): scope for scope, text in _EFFECT_TEXT.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,8 +113,10 @@ def validate_land_potential_ability(ability, output: LandManaPotential) -> None:
 
 
 def compile_land_potential_mana(ability) -> LandPotentialActivatedManaSpec | None:
-    output = _SCOPE_FROM_EFFECT.get(" ".join(ability.effect_text.casefold().split()))
-    if output is None:
+    from .native_rules import native
+
+    scope = native.land_mana_potential_scope(ability.effect_text)
+    if scope is None:
         return None
-    spec = LandPotentialActivatedManaSpec(ability.line_index, output)
+    spec = LandPotentialActivatedManaSpec(ability.line_index, LandManaPotential(scope))
     return spec if spec.matches_tap_ability(ability) else None

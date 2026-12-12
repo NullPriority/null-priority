@@ -29,12 +29,17 @@ def _combat_dealer_toughness_life_template(binding, body):
 def refine_combat_damage_outcome_binding(binding, template):
     from ..replacement.immutable import thaw_value
     from ..rules.blocked_damage_cast import EQUIPPED_WINDOW_TEMPLATE
-    from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
+    from ..rules.bounded_hand_cast import (
+        EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE, EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE,
+        EQUIPPED_DAMAGE_INSTANT_SORCERY_TEMPLATE,
+    )
     from ..rules.event_damage_sources import (
         COMBAT_DEALER_TOUGHNESS_BINDING, COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_condition,
     )
 
-    if template in {EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_WINDOW_TEMPLATE}:
+    if template in {
+        EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_DAMAGE_INSTANT_SORCERY_TEMPLATE, EQUIPPED_WINDOW_TEMPLATE,
+    }:
         return replace(binding, public_condition=thaw_value(EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE)), False
     if template == COMBAT_DEALER_TOUGHNESS_RESULT:
         return replace(binding, public_condition=combat_dealer_toughness_condition(),

@@ -9,9 +9,11 @@ from ..rules.captured_counter_keyword_grant import (
     CAPTURED_COUNTER_FLYING_MECHANICS, CAPTURED_COUNTER_FLYING_VERSION, captured_counter_keyword_instruction,
 )
 from ..rules.loyalty_spell_results import (
-    CAPABILITY, COLORED_EXILE_TEXT, DRAW_EMPTY_LIBRARY_WIN_MECHANICS, DRAW_MECHANIC, HAND_DEPLOYMENT_TEXT,
+    CAPABILITY, COLORED_EXILE_TEXT, COUNTER_SUBTYPE_KEYWORD_MECHANICS, DRAW_EMPTY_LIBRARY_WIN_MECHANICS,
+    DRAW_MECHANIC, HAND_DEPLOYMENT_TEXT,
     LOYALTY_IMPULSE_TEXT, MECHANIC, draw_then_empty_library_win_effects, loyalty_colored_exile_effect,
     hand_count_counter_instructions, loyalty_hand_deployment_effects, loyalty_impulse_choice, loyalty_spell_result_capabilities,
+    loyalty_counter_subtype_keyword_effects, loyalty_counter_subtype_keyword_target,
     loyalty_vampire_grant_effects, loyalty_vampire_grant_target_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
@@ -80,6 +82,9 @@ def fixed_loyalty_spell_result(ability, *, source_name, text, public_timing):
     ):
         result = ("loyalty-draw-three-then-hand-count-counters-v1", hand_count_counter_instructions(), None,
                   (MECHANIC, DRAW_MECHANIC, "cr-122-counters"))
+    elif delta == -2 and native.TemporaryInteractionCompiler.loyalty_counter_subtype_keyword_text(normalized):
+        result = ("loyalty-counter-subtype-keyword-v1", loyalty_counter_subtype_keyword_effects(),
+                  loyalty_counter_subtype_keyword_target(), COUNTER_SUBTYPE_KEYWORD_MECHANICS)
     elif delta == -2:
         match = re.fullmatch(
             r"(?P<damage>.+ deals 2 damage divided as you choose among one or two targets\.) "

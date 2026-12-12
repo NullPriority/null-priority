@@ -503,6 +503,8 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         return True, qualified_attack_match_count(source, condition, context)
     from . import source_attack_legendary_coattacker
 
+    if field == source_attack_legendary_coattacker.EQUIPPED_FIELD:
+        return True, source_attack_legendary_coattacker.equipped_holds(host, source, condition, context)
     if field == source_attack_legendary_coattacker.FIELD:
         return True, source_attack_legendary_coattacker.holds(source, condition, context)
     from .source_commander_attack import (

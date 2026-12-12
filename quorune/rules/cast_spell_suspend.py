@@ -22,11 +22,15 @@ TIME_COUNTERS = 4
 SELF_SUSPEND_CAPABILITY = "stack.exile.resolving_spell_suspend"
 SELF_SUSPEND_MECHANIC = "draw-then-self-suspend"
 SELF_SUSPEND_TEMPLATE = "draw-then-self-suspend-v1"
+DESTROY_SELF_SUSPEND_TEMPLATE = "destroy-opponent-creature-then-self-suspend-v1"
 SELF_SUSPEND_VERSION = 2
 SELF_SUSPEND_COUNTERS = 3
-SELF_SUSPEND_DEPENDENCIES = (
-    SELF_SUSPEND_CAPABILITY, "zone.draw.library_to_hand", "zone.change.destination_replacement",
+_SELF_SUSPEND_MOVEMENT_DEPENDENCIES = (
+    "zone.change.destination_replacement",
     "casting.lifecycle.fixed_zone_cast", "counter.placement.quantity_replacement",
+)
+SELF_SUSPEND_DEPENDENCIES = (
+    SELF_SUSPEND_CAPABILITY, "zone.draw.library_to_hand", *_SELF_SUSPEND_MOVEMENT_DEPENDENCIES,
 )
 REQUIRED = (
     CAPABILITY, EVENT_SPELL_COPY_CAPABILITY, "trigger.event.normalized_spell_cast",
@@ -58,10 +62,50 @@ def draw_then_self_suspend_effects():
     )
 
 
+def destroy_then_self_suspend_shape():
+    from ..compiler.bound_effect_programs import BOUND_EFFECT_PROGRAM_MECHANIC, CLOSED_EFFECT_PROGRAM_MECHANIC
+    from ..compiler.destruction_templates import targeted_destruction_effect_template
+    from ..compiler.life_templates import fixed_life_effect_template
+    from ..target_controller_reference import TARGET_CONTROLLER_INFORMATION_MECHANIC, target_controller_reference
+
+    destroy = targeted_destruction_effect_template("Destroy target creature an opponent controls.")
+    _, (loss,), _, life_mechanics = fixed_life_effect_template("You lose 3 life.").compiled()
+    effects = (
+        *destroy.effects,
+        {**loss, "player": target_controller_reference()},
+        {"op": "exile", FIELD: SELF_SUSPEND_VERSION, "card": "$card"},
+    )
+    mechanics = (
+        SELF_SUSPEND_MECHANIC, BOUND_EFFECT_PROGRAM_MECHANIC, CLOSED_EFFECT_PROGRAM_MECHANIC,
+        *destroy.mechanics, *life_mechanics, TARGET_CONTROLLER_INFORMATION_MECHANIC,
+    )
+    return effects, destroy.target_schema, mechanics
+
+
+def _destroy_then_self_suspend_capabilities(effects, target_schema, mechanics):
+    from .bound_effect_program_shapes import bound_effect_program_node_capabilities
+
+    if (len(effects) != 3 or not all(isinstance(effect, Mapping) for effect in effects)
+            or type(effects[1].get("amount")) is not int
+            or type(effects[2].get(FIELD)) is not int):
+        return ()
+    expected_effects, expected_schema, expected_mechanics = destroy_then_self_suspend_shape()
+    if (thaw_value(target_schema) != thaw_value(expected_schema)
+            or thaw_value(tuple(effects)) != thaw_value(expected_effects)
+            or not set(expected_mechanics) <= set(mechanics)):
+        return ()
+    prefix = bound_effect_program_node_capabilities(
+        effects=effects[:2], target_schema=target_schema, mechanic_ids=mechanics,
+    )
+    return (SELF_SUSPEND_CAPABILITY, *_SELF_SUSPEND_MOVEMENT_DEPENDENCIES, *prefix) if prefix else ()
+
+
 def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
     if SELF_SUSPEND_MECHANIC in mechanics or any(
             effect.get(FIELD) == SELF_SUSPEND_VERSION for effect in nested_effects(effects)):
-        if (target_schema is not None or SELF_SUSPEND_MECHANIC not in mechanics or len(effects) != 2
+        if target_schema is not None:
+            return _destroy_then_self_suspend_capabilities(effects, target_schema, mechanics)
+        if (SELF_SUSPEND_MECHANIC not in mechanics or len(effects) != 2
                 or type(effects[0].get("count")) is not int or type(effects[1].get(FIELD)) is not int
                 or thaw_value(tuple(effects)) != list(draw_then_self_suspend_effects())):
             return ()
@@ -86,7 +130,7 @@ def cast_spell_suspend_runtime_dependencies(program):
     if required and SELF_SUSPEND_CAPABILITY in required:
         if ((program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
                 or condition is not None or program.cost_schema is not None or program.handlers):
-            raise ValueError("Self-suspension requires one original untargeted spell resolution")
+            raise ValueError("Self-suspension requires one original spell resolution")
         return required
     if (not required or program.event != "spell.cast" or program.active_zone != "battlefield"
             or condition != second_controller_cast_condition() or type(condition["all"][1]["value"]) is not int

@@ -119,6 +119,11 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
     material = match["body"]
     group = _SACRIFICE_GROUP.fullmatch(material) if resolution_match is None else None
     graveyard_group = _CREATURE_CARD_GRAVEYARD_GROUP.fullmatch(material) if resolution_match is None else None
+    own_turn_creature_arrival = None
+    if resolution_match is None and graveyard_group is None:
+        from ..native_rules import native
+
+        own_turn_creature_arrival = native.own_turn_creature_graveyard_arrival_body(material)
     if group is not None:
         plural = group["subject"].casefold()
         if not plural.endswith("s"):
@@ -126,8 +131,9 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
         subject = plural.removesuffix("s")
         article = "another" if group["other"] else "a"
         material = f"{group['head']} {article} {subject}{group['turn'] or ''}, {group['result']}"
-    if graveyard_group is not None:
-        material = f"Whenever a creature card is put into your graveyard from anywhere, {graveyard_group['result']}"
+    if graveyard_group is not None or own_turn_creature_arrival is not None:
+        result = graveyard_group["result"] if graveyard_group is not None else own_turn_creature_arrival
+        material = f"Whenever a creature card is put into your graveyard from anywhere, {result}"
     hand_return_group = _NONCREATURE_HAND_RETURN_GROUP.fullmatch(material) if resolution_match is None else None
     if hand_return_group is not None:
         material = f"Whenever a noncreature permanent is returned to hand, {hand_return_group['body']}"
@@ -154,6 +160,19 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
         if (node.event != "card.enter_graveyard" or node.target_schema is not None or len(node.effects) != 1
                 or node.effects[0].get("op") != "choose_option" or DUNGEON_VENTURE_FIELD not in node.effects[0]):
             return None
+    if own_turn_creature_arrival is not None:
+        from ..rules.token_creation_capability_shapes import token_definition_payload_dependencies
+
+        if (node.event != "card.enter_graveyard" or node.target_schema is not None or len(node.effects) != 1
+                or node.effects[0].get("op") != "create_token"
+                or "token.creation.fixed_definition" not in token_definition_payload_dependencies(node.effects[0])):
+            return None
+        # A fixed token result cannot observe the arrival count. The trigger's
+        # incarnation-scoped usage suppresses all later eligible arrivals.
+        node = replace(node, event_condition={"all": [
+            node.event_condition,
+            {"field": "source_controller_is_active_player", "op": "eq", "value": True},
+        ]})
     if hand_return_group is not None:
         from .qualified_zone_event_bindings import noncreature_hand_return_condition
 

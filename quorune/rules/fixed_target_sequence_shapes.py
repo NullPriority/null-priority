@@ -75,18 +75,17 @@ def fixed_target_effect_sequence_node_capabilities(
         "cr-115-targets",
         "cr-122-counters",
         "cr-611-continuous-effects",
-    }.issubset(mechanics) or not 2 <= len(effects) <= 5:
+    }.issubset(mechanics) or not 2 <= len(effects) <= 6:
         return ()
     if not fixed_counter_target_schema_is_closed(target_schema):
         return ()
     assert target_schema is not None
-    if len(effects) == 5 and (
-        target_schema.get("controller_relation") != "you"
-        or tuple(target_schema.get("types_any", ())) != ("creature",)
-        or effects[0].get("op") != "place_counters"
-        or any(effect.get("op") != "grant_keyword_until_end_of_turn" for effect in effects[1:])
-    ):
-        return ()
+    if len(effects) > 4:
+        from _quorune_rules_native import fixed_counter_keyword_sequence_width
+
+        if (fixed_counter_keyword_sequence_width(target_schema, effects[0]) != len(effects) - 1
+                or any(effect.get("op") != "grant_keyword_until_end_of_turn" for effect in effects[1:])):
+            return ()
     counter_count = 0
     keyword_counter = False
     characteristic_count = 0
@@ -158,5 +157,5 @@ def extended_fixed_target_sequence_runtime_dependencies(program):
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
     if not required or not set(required).issubset(program.capability_dependencies):
-        raise ValueError("The four-keyword target sequence requires its complete direct capabilities")
+        raise ValueError("The extended target keyword sequence requires its complete direct capabilities")
     return required

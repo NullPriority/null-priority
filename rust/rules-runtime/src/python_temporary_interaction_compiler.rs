@@ -810,6 +810,16 @@ impl TemporaryInteractionCompiler {
         )
     }
     #[staticmethod]
+    fn controlled_creature_cast_x_base_text(text: &str) -> bool {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case(
+                "Creatures you control have base power and toughness X/X until end of turn.",
+            )
+    }
+
+    #[staticmethod]
     fn controlled_blue_artifact_addition_text(text: &str) -> bool {
         text.split_whitespace()
             .collect::<Vec<_>>()
@@ -862,6 +872,14 @@ impl TemporaryInteractionCompiler {
         }
         Ok(None)
     }
+    #[staticmethod]
+    fn loyalty_counter_subtype_keyword_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Put two +1/+1 counters on target creature. ",
+            "It becomes an Angel in addition to its other types and gains flying."
+        ))
+    }
+
     #[staticmethod]
     fn loyalty_vampire_grant_counter_text(text: &str) -> bool {
         let normalized = text.replace('’', "'");

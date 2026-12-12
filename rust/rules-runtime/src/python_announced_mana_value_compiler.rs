@@ -19,6 +19,11 @@ const ANIM_TEXT: &str = concat!(
 const BOUNCE_AND_DRAW: &str =
     r"Return target nonland permanent with mana value X to its owner['’]s hand[.] Draw a card[.]?";
 
+const CREATURE_BOUNCE_AND_TOKENS: &str = concat!(
+    r"Return target creature with mana value X to its owner['’]s hand[.] ",
+    r"You create X (?P<recipe>[A-Za-z0-9 /-]+ creature tokens(?: with [A-Za-z, -]+)?)[.]?"
+);
+
 fn none(py: Python<'_>) -> Value<'_> {
     py.None().into_bound(py)
 }
@@ -92,45 +97,104 @@ fn distinct<'py>(normalized: &Value<'py>) -> PyResult<Value<'py>> {
 
 fn exact_bounce<'py>(text: &Value<'py>) -> PyResult<Value<'py>> {
     let py = text.py();
-    if match_full(text, BOUNCE_AND_DRAW)?.is_none() {
-        return Ok(none(py));
-    }
+    let (kind, followup, declare, amount_mechanic) =
+        if !match_full(text, BOUNCE_AND_DRAW)?.is_none() {
+            let draw = call(
+                py,
+                "quorune.compiler.draw_templates",
+                "fixed_draw_effect_template",
+                ("Draw a card.",),
+                None,
+            )?;
+            ("NONLAND_PERMANENT", draw, "declare_cast_x_equality", None)
+        } else {
+            let matched = match_full(text, CREATURE_BOUNCE_AND_TOKENS)?;
+            if matched.is_none() {
+                return Ok(none(py));
+            }
+            let token = call(
+                py,
+                "quorune.compiler.token_templates",
+                "fixed_token_creation_effect_template",
+                (format!("Create 2 {}.", matched.get_item("recipe")?.str()?),),
+                None,
+            )?;
+            if token.is_none() {
+                return Ok(none(py));
+            }
+            let shape = token.call_method0("compiled")?;
+            let ops = values(&shape.get_item(1)?)?;
+            let [creation] = ops.as_slice() else {
+                return Ok(none(py));
+            };
+            if !get(creation, "op")?.eq("create_token")?
+                || !get(creation, "controller")?.eq("$controller")?
+                || !get(creation, "quantity")?.eq(2)?
+                || !shape.get_item(2)?.is_none()
+            {
+                return Ok(none(py));
+            }
+            let creation = dict_copy(creation)?;
+            let quantity = call(
+                py,
+                "quorune.query_effect_amount_model",
+                "CastXAmountSpec",
+                (),
+                None,
+            )?
+            .call_method0("to_dict")?;
+            creation.set_item("quantity", quantity)?;
+            let shape = tuple(
+                py,
+                &[
+                    shape.get_item(0)?,
+                    tuple(py, &[creation.into_any()])?,
+                    shape.get_item(2)?,
+                    shape.get_item(3)?,
+                ],
+            )?;
+            let declared = attr(
+                py,
+                "quorune.compiler.declared_effect_amounts",
+                "DECLARED_EFFECT_AMOUNT_MECHANIC",
+            )?;
+            (
+                "CREATURE",
+                shape,
+                "declare_cast_x_creature_equality",
+                Some(declared),
+            )
+        };
     let owner = "quorune.compiler.return_to_hand_templates";
-    let nonland = attr(py, owner, "ReturnToHandTarget")?.getattr("NONLAND_PERMANENT")?;
+    let target = attr(py, owner, "ReturnToHandTarget")?.getattr(kind)?;
     let bounce = call(
         py,
         owner,
         "TargetedReturnToHandEffectTemplate",
-        (nonland,),
+        (target,),
         None,
     )?
     .call_method0("compiled")?;
-    let draw = call(
-        py,
-        "quorune.compiler.draw_templates",
-        "fixed_draw_effect_template",
-        ("Draw a card.",),
-        None,
-    )?;
     let sequence = "quorune.compiler.fixed_effect_clause_sequences";
     let mut ops = values(&bounce.get_item(1)?)?;
-    ops.extend(values(&draw.get_item(1)?)?);
+    ops.extend(values(&followup.get_item(1)?)?);
     let mut covered = vec![attr(py, sequence, "FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC")?];
     covered.extend(values(&bounce.get_item(3)?)?);
-    covered.extend(values(&draw.get_item(3)?)?);
+    covered.extend(values(&followup.get_item(3)?)?);
+    covered.extend(amount_mechanic);
     let joint = call(
         py,
         sequence,
         "FixedEffectClauseSequenceTemplate",
         (
-            (bounce.get_item(0)?, draw.get_item(0)?),
+            (bounce.get_item(0)?, followup.get_item(0)?),
             tuple(py, &ops)?,
             bounce.get_item(2)?,
             tuple(py, &covered)?,
         ),
         None,
     )?;
-    with_template_scope(&joint, "declare_cast_x_equality")
+    with_template_scope(&joint, declare)
 }
 
 fn animation<'py>(normalized: &Value<'py>) -> PyResult<Value<'py>> {
@@ -192,6 +256,7 @@ fn merge_rows<'py>(rows: &Value<'py>, mana_cost: &Value<'py>) -> PyResult<Value<
     );
     let material = normalize(&string(py, &joined))?;
     if match_full(&material, BOUNCE_AND_DRAW)?.is_none()
+        && match_full(&material, CREATURE_BOUNCE_AND_TOKENS)?.is_none()
         && match_full(&material, ANIM_TEXT)?.is_none()
     {
         return Ok(rows.clone());

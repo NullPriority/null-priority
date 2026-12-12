@@ -230,10 +230,10 @@ def _base_fixed_counter_placement_set_node_capabilities(
     state_capabilities = public_state_query_capabilities(
         spec.query.state_predicate
     )
-    if spec.query.any_of:
-        from ..object_query_union import RECEIVER_UNION_CAPABILITY
+    if spec.query.any_of or spec.query.colors_none:
+        from ..object_predicate import object_query_capabilities
 
-        state_capabilities = (*state_capabilities, RECEIVER_UNION_CAPABILITY)
+        state_capabilities = tuple(dict.fromkeys((*state_capabilities, *object_query_capabilities(spec.query))))
     if spec.controller_relation is AffectedControllerRelation.TARGET_PLAYER:
         if (
             "cr-115-targets" not in mechanics

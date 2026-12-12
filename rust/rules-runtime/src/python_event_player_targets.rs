@@ -17,6 +17,10 @@ const CAPABILITY: &str = "target.player.other_than_original_spell_caster";
 const MECHANIC: &str = "cast-other-player-mana-value-damage";
 const EXCLUDED: &str = "excluded_player_seat";
 const ROLE: &str = "$context.original_spell_caster";
+const DAMAGE_RETURN: &str = "zone.reanimate.damaged_player_graveyard_target";
+const DAMAGE_RETURN_TEMPLATE: &str = "damaged-player-optional-graveyard-return-v1";
+const OPTIONAL: &str = "fixed-optional-effect-choice";
+const REANIMATION: &str = "fixed-target-reanimation";
 
 fn none(py: Python<'_>) -> Value<'_> {
     py.None().into_bound(py)
@@ -209,6 +213,68 @@ fn closed_damage(schema: &Value<'_>, effects: &Value<'_>) -> PyResult<bool> {
             .get_type()
             .is(&py.get_type::<PyInt>())
         && thaw(&effects.get_item(0)?)?.eq(damaged_result(py)?)?)
+}
+
+fn damage_return_schema(py: Python<'_>) -> PyResult<Value<'_>> {
+    Ok(fields!(py,"zones"=>PyList::new(py,["graveyard"])?,
+        "categories"=>PyList::new(py,["card"])?,"types_any"=>PyList::new(py,["creature"])?,
+        "count"=>1,"owner_seat"=>"$context.target")
+    .into_any())
+}
+
+fn damage_return_effect(py: Python<'_>) -> PyResult<Value<'_>> {
+    let child = fields!(py,"op"=>"reanimate","card"=>"$target.0",
+        "controller"=>"$controller","tapped"=>false);
+    Ok(
+        fields!(py,"op"=>"offer_optional_effect","player"=>"$controller",
+        "effects"=>PyList::new(py,[child])?)
+        .into_any(),
+    )
+}
+
+fn damage_return_dependencies<'py>(
+    effects: &Value<'py>,
+    schema: &Value<'py>,
+    mechanics: &Value<'py>,
+) -> PyResult<Value<'py>> {
+    let py = schema.py();
+    if !map(schema)?
+        || !exact_int(&get(schema, "count")?, 1)?
+        || !frozen(schema)?.eq(frozen(&damage_return_schema(py)?)?)?
+        || !mechanics.contains(OPTIONAL)?
+        || !mechanics.contains(REANIMATION)?
+        || !mechanics.contains("cr-115-targets")?
+        || effects.len()? != 1
+        || !frozen(&effects.get_item(0)?)?.eq(frozen(&damage_return_effect(py)?)?)?
+    {
+        return tuple(py, &[]);
+    }
+    let child = effects.get_item(0)?.get_item("effects")?.get_item(0)?;
+    if !get(&child, "tapped")?.is(&PyBool::new(py, false)) {
+        return tuple(py, &[]);
+    }
+    resolve_caps(
+        py,
+        &[
+            DAMAGE_RETURN,
+            "effect.choice.optional_fixed",
+            "zone.reanimate.fixed_target",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+        ],
+    )
+}
+
+fn bound_optional_reanimation(effect: &Value<'_>, actor: &Value<'_>) -> PyResult<bool> {
+    let card = get(effect, "card")?;
+    Ok(
+        exact_fields(effect, &["op", "card", "controller", "tapped"])?
+            && get(effect, "op")?.eq("reanimate")?
+            && get(effect, "controller")?.eq(actor)?
+            && get(effect, "tapped")?.is(&PyBool::new(effect.py(), false))
+            && exact_text(&card)?
+            && !truth(&card.call_method1("startswith", ("$",))?)?,
+    )
 }
 fn source_combat_player(event: &Value<'_>, condition: &Value<'_>) -> PyResult<bool> {
     if !event.eq("damage.dealt.self")? || !map(condition)? {
@@ -502,6 +568,26 @@ fn runtime<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
         }
         return Ok(result);
     }
+    if caps.contains(DAMAGE_RETURN)?
+        || get(&program.getattr("provenance")?, "template_id")?.eq(DAMAGE_RETURN_TEMPLATE)?
+        || (map(&snapshot)?
+            && get(&snapshot, "owner_seat")?.eq("$context.target")?
+            && coverage.contains(REANIMATION)?)
+    {
+        let required = damage_return_dependencies(&effect, &snapshot, &coverage)?;
+        if !truth(&required)?
+            || !battlefield
+            || !source_combat_player(&when, &condition)?
+            || !program.getattr("cost_schema")?.is_none()
+            || truth(&program.getattr("handlers")?)?
+            || !program.getattr("trigger_limit")?.is_none()
+        {
+            return Err(invalid(
+                "Damaged-player reanimation requires its original combat occurrence and announced creature card",
+            ));
+        }
+        return Ok(required);
+    }
     let grave = "zone.exile.damaged_player_graveyard_targets";
     if caps.contains(grave)? || (map(&snapshot)? && snapshot.contains("owner_seat")?) {
         if !battlefield
@@ -712,6 +798,29 @@ fn compiler<'py>(
     }
     let event = binding.getattr("event")?.getattr("value")?;
     let condition = binding.getattr("event_condition")?;
+    if binding.getattr("body")?.eq(body)?
+        && binding.getattr("active_zone")?.eq("battlefield")?
+        && source_combat_player(&event, &condition)?
+        && !quote(
+            body,
+            concat!(
+                r"you may put target creature card from that player['’]s graveyard ",
+                r"onto the battlefield under your control[.]"
+            ),
+        )?
+        .is_none()
+    {
+        let compiled = tuple(
+            py,
+            &[
+                string(py, DAMAGE_RETURN_TEMPLATE),
+                tuple(py, &[damage_return_effect(py)?])?,
+                damage_return_schema(py)?,
+                resolve_caps(py, &[OPTIONAL, REANIMATION, "cr-115-targets"])?,
+            ],
+        )?;
+        return tuple(py, &[compiled, PyBool::new(py, false).as_any().clone()]);
+    }
     if !quote(
         body,
         r"exile up to two target cards from that player['’]s graveyard[.]",
@@ -877,6 +986,28 @@ fn compiler<'py>(
 pub struct EventPlayerTargets;
 #[pymethods]
 impl EventPlayerTargets {
+    #[staticmethod]
+    fn damage_return_node<'py>(
+        effects: &Value<'py>,
+        schema: &Value<'py>,
+        mechanics: &Value<'py>,
+    ) -> PyResult<Value<'py>> {
+        damage_return_dependencies(effects, schema, mechanics)
+    }
+
+    #[staticmethod]
+    fn bound_optional_reanimation(effect: &Value<'_>, actor: &Value<'_>) -> PyResult<bool> {
+        bound_optional_reanimation(effect, actor)
+    }
+
+    #[staticmethod]
+    fn upkeep_random_discard_text(body: &str) -> bool {
+        body.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case("That player discards a card at random.")
+    }
+
     #[staticmethod]
     fn first_main_charge_mana_text(body: &str) -> bool {
         body.split_whitespace()

@@ -15,6 +15,10 @@ LEGENDARY_WIZARD_HAND_CAST_VERSION = 3
 DAMAGED_PLAYER_HAND_CAST_VERSION = 4
 ANNOUNCED_X_HAND_CAST_VERSION = 5
 EQUIPPED_DAMAGE_HAND_CAST_VERSION = 6
+EQUIPPED_DAMAGE_INSTANT_SORCERY_VERSION = 9
+EQUIPPED_DAMAGE_HAND_CAST_VERSIONS = (
+    EQUIPPED_DAMAGE_HAND_CAST_VERSION, EQUIPPED_DAMAGE_INSTANT_SORCERY_VERSION,
+)
 COUNTER_ARTIFACT_HAND_CAST_VERSION = 7
 OWN_COMBAT_HAND_CAST_VERSION = 8
 OWN_COMBAT_HAND_CAST_CAPABILITY = "casting.resolution.own_hand_after_source_combat_damage"
@@ -76,7 +80,7 @@ class BoundedHandCastSpec:
                 raise ValueError("The original source combat permission has no spell price or type ceiling")
             return
         if self.schema_version in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION,
-                                   EQUIPPED_DAMAGE_HAND_CAST_VERSION, COUNTER_ARTIFACT_HAND_CAST_VERSION):
+                                   *EQUIPPED_DAMAGE_HAND_CAST_VERSIONS, COUNTER_ARTIFACT_HAND_CAST_VERSION):
             if not isinstance(self.mana_value_limit, ManaValueLimitSpec) or self.shared_card_types != ():
                 raise ValueError('Hand free cast requires its closed fixed mana-value limit')
             return
@@ -109,7 +113,7 @@ class BoundedHandCastSpec:
             return cls(None, value["schema_version"], hand_owner=value["hand_owner"])
         if (set(value) == {'schema_version', 'mana_value_limit'}
                 and value['schema_version'] in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION,
-                                                EQUIPPED_DAMAGE_HAND_CAST_VERSION, COUNTER_ARTIFACT_HAND_CAST_VERSION)):
+                                                *EQUIPPED_DAMAGE_HAND_CAST_VERSIONS, COUNTER_ARTIFACT_HAND_CAST_VERSION)):
             return cls(ManaValueLimitSpec.from_dict(value['mana_value_limit']), value['schema_version'])
         if (set(value) == {'schema_version', 'shared_card_types'} and value['schema_version'] == 2
                 and isinstance(value['shared_card_types'], (list, tuple))):
@@ -189,17 +193,19 @@ def is_announced_x_hand_cast_effect(effect) -> bool:
     return isinstance(permission, Mapping) and permission.get("schema_version") == ANNOUNCED_X_HAND_CAST_VERSION
 
 
-def equipped_damage_hand_cast_effect():
+def equipped_damage_hand_cast_effect(version=EQUIPPED_DAMAGE_HAND_CAST_VERSION):
+    if type(version) is not int or version not in EQUIPPED_DAMAGE_HAND_CAST_VERSIONS:
+        raise ValueError("Unsupported equipped combat damage hand cast")
     return {
         "op": "choose_objects", "player": "$controller",
-        BOUNDED_HAND_CAST_FIELD: {"schema_version": EQUIPPED_DAMAGE_HAND_CAST_VERSION,
+        BOUNDED_HAND_CAST_FIELD: {"schema_version": version,
                                  "mana_value_limit": {"schema_version": 1, "maximum": "$context.amount"}},
     }
 
 
 def is_equipped_damage_hand_cast_effect(effect):
     permission = effect.get(BOUNDED_HAND_CAST_FIELD) if isinstance(effect, Mapping) else None
-    return isinstance(permission, Mapping) and permission.get("schema_version") == EQUIPPED_DAMAGE_HAND_CAST_VERSION
+    return isinstance(permission, Mapping) and permission.get("schema_version") in EQUIPPED_DAMAGE_HAND_CAST_VERSIONS
 
 
 def counter_artifact_hand_cast_effect(counter_name):
@@ -278,9 +284,12 @@ def bounded_hand_cast_payload_dependencies(effect):
         limit = permission.get("mana_value_limit")
         if (type(permission["schema_version"]) is not int
                 or not isinstance(limit, Mapping) or type(limit.get("schema_version")) is not int
-                or FrozenMap(effect) != FrozenMap(equipped_damage_hand_cast_effect())):
+                or FrozenMap(effect) != FrozenMap(equipped_damage_hand_cast_effect(permission["schema_version"]))):
             raise ValueError("An equipped hand cast requires the original committed damage")
-        return EQUIPPED_DAMAGE_HAND_CAST_DEPENDENCIES
+        if permission["schema_version"] == EQUIPPED_DAMAGE_HAND_CAST_VERSION:
+            return EQUIPPED_DAMAGE_HAND_CAST_DEPENDENCIES
+        return tuple(capability for capability in EQUIPPED_DAMAGE_HAND_CAST_DEPENDENCIES
+                     if capability != "zone.draw.library_to_hand")
     if has_announced_x_hand_cast_amount(effect):
         return _announced_x_hand_cast_dependencies(effect)
     if is_announced_x_hand_cast_effect(effect):

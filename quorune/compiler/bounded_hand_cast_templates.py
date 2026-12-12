@@ -6,6 +6,7 @@ from . import regex_working_set as re
 from ..native_rules import native
 from ..bounded_hand_cast_model import (
     BOUNDED_HAND_CAST_MECHANIC, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
+    EQUIPPED_DAMAGE_HAND_CAST_VERSION, EQUIPPED_DAMAGE_INSTANT_SORCERY_VERSION,
     SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, damaged_player_hand_cast_effect, legendary_wizard_hand_cast_effect,
     announced_x_hand_cast_effect, own_combat_hand_cast_effect,
 )
@@ -38,19 +39,26 @@ def announced_x_damage_hand_cast_spell_compiler(fallback):
 
 def equipped_damage_hand_cast_trigger_result(binding, body):
     from ..rules.bounded_hand_cast import (
-        EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_PLAYER_COMBAT_DAMAGE, equipped_damage_hand_cast_instructions,
+        EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_DAMAGE_INSTANT_SORCERY_TEMPLATE,
+        EQUIPPED_PLAYER_COMBAT_DAMAGE, equipped_damage_hand_cast_instructions,
     )
 
     if ((binding.event.value, binding.variant, binding.active_zone)
             != ("damage.dealt", "equipped_creature_combat_damage_a_player", "battlefield")
-            or body != binding.body or FrozenMap(binding.event_condition or {}) != EQUIPPED_PLAYER_COMBAT_DAMAGE
-            or re.fullmatch(
-                r"Draw a card, then you may cast a spell from your hand with mana value less than or equal to "
-                r"that damage without paying its mana cost\.", " ".join(body.split()), re.I,
-            ) is None):
+            or body != binding.body or FrozenMap(binding.event_condition or {}) != EQUIPPED_PLAYER_COMBAT_DAMAGE):
         return None
-    return (EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, equipped_damage_hand_cast_instructions(), None,
-            (BOUNDED_HAND_CAST_MECHANIC, "cr-121-drawing-a-card")), True
+    match native.native_equipped_damage_hand_cast_result(body):
+        case "draw_then_cast":
+            version = EQUIPPED_DAMAGE_HAND_CAST_VERSION
+            template = EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE
+            mechanics = (BOUNDED_HAND_CAST_MECHANIC, "cr-121-drawing-a-card")
+        case "instant_or_sorcery":
+            version = EQUIPPED_DAMAGE_INSTANT_SORCERY_VERSION
+            template = EQUIPPED_DAMAGE_INSTANT_SORCERY_TEMPLATE
+            mechanics = (BOUNDED_HAND_CAST_MECHANIC,)
+        case _:
+            return None
+    return (template, equipped_damage_hand_cast_instructions(version), None, mechanics), True
 
 
 def damaged_player_hand_cast_trigger_result(binding, body):

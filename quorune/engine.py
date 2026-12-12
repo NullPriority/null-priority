@@ -4576,24 +4576,7 @@ class CommanderEngine(
             *((predicate.stat,) if predicate.stat is not None else ()),
             *predicate.additional_stats,
         ):
-            left = self._numeric_stat(
-                card.object_id, comparison_rule.stat
-            )
-            right = (
-                int(comparison_rule.value or 0)
-                if comparison_rule.operand == "fixed"
-                else self._numeric_stat(
-                    source.object_id, comparison_rule.stat
-                )
-            )
-            comparison = {
-                "eq": left == right,
-                "lt": left < right,
-                "le": left <= right,
-                "gt": left > right,
-                "ge": left >= right,
-            }[comparison_rule.operator]
-            if not comparison:
+            if not comparison_rule.matches(self, card, source):
                 return False
         return True
 

@@ -280,6 +280,24 @@ pub(crate) struct GraveyardReturnChoiceCompiler;
 #[pymethods]
 impl GraveyardReturnChoiceCompiler {
     #[staticmethod]
+    fn same_turn_graveyard_target_profile(text: &str) -> Option<&'static str> {
+        let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if normalized.eq_ignore_ascii_case(concat!(
+            "Choose up to two target permanent cards in your graveyard that were put there ",
+            "from the battlefield this turn. Return them to the battlefield tapped."
+        )) {
+            Some("permanent_tapped")
+        } else if normalized.eq_ignore_ascii_case(concat!(
+            "Choose up to four target creature cards in your graveyard that were put there ",
+            "from the battlefield this turn. Return them to the battlefield."
+        )) {
+            Some("creature")
+        } else {
+            None
+        }
+    }
+
+    #[staticmethod]
     fn is_bounded_other_creature_death_return_text(text: &str) -> bool {
         text.eq_ignore_ascii_case(concat!(
             "Return another target creature card with mana value 3 or less ",

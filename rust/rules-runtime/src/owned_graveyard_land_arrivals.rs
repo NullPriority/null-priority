@@ -5,6 +5,12 @@ pub(crate) fn from_anywhere_land_draw(normalized: &str) -> bool {
         == "whenever one or more land cards are put into your graveyard from anywhere, draw a card."
 }
 
+pub(crate) fn own_turn_creature_arrival_body(text: &str) -> Option<&str> {
+    const PREFIX: &str = "Whenever one or more creature cards are put into your graveyard from anywhere during your turn, ";
+    let (head, body) = text.split_at_checked(PREFIX.len())?;
+    (head.eq_ignore_ascii_case(PREFIX) && !body.is_empty() && !body.contains('\n')).then_some(body)
+}
+
 pub(crate) fn library_arrival_body(text: &str) -> Option<(&'static str, &str)> {
     for (kind, prefix) in [
         (

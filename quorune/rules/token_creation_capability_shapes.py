@@ -21,6 +21,7 @@ from ..ability_fragments import (
     CombatKeywordTriggerSpec,
     GrantedActivatedAbilitySpec,
     GrantedTriggeredAbilitySpec,
+    ProtectionSpec,
     QueryCharacteristicModifierSpec,
     QueryPowerToughnessDefinitionSpec,
     SpellCastKeywordTriggerKind,
@@ -562,6 +563,18 @@ def _fixed_creature_definition_fields_are_closed(
     return True
 
 
+def _add_fixed_token_color_protection(
+    fragment: ProtectionSpec, capabilities: set[str], mechanics: set[str],
+) -> bool:
+    from ..native_rules import native
+
+    if "protection" in mechanics or not native.ProtectionFragments.is_fixed_token_color_protection(fragment):
+        return False
+    capabilities.add("protection.typed.debt")
+    mechanics.add("protection")
+    return True
+
+
 def _fixed_creature_effect_closure(
     effect: Mapping[str, Any],
 ) -> tuple[tuple[str, ...], set[str]] | None:
@@ -631,7 +644,11 @@ def _fixed_creature_effect_closure(
     typed_ability_fragment = False
     decayed_trigger, decayed_restriction = decayed_ability_fragments()
     for fragment in fragments:
-        if isinstance(fragment, ToxicSpec):
+        if isinstance(fragment, ProtectionSpec):
+            if not _add_fixed_token_color_protection(fragment, capabilities, mechanics):
+                return None
+            typed_ability_definition = typed_ability_fragment = True
+        elif isinstance(fragment, ToxicSpec):
             capabilities.add("damage.result.toxic")
         elif isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec):
             if "Changeling" not in keywords:
@@ -1531,7 +1548,12 @@ def token_creation_component_mechanics(effects, parent_mechanics):
             and (characteristics.get('ability_fragments')
                  or "fixed-named-token" in parent_mechanics
                  or characteristics.get('activated_ability_profile') == RED_GREEN_PROFILE)):
-        closure = _fixed_token_effect_closure(effect)
+        fixed_effect = effect
+        if effect.get("target") == "$target.0" and "controller" not in effect:
+            fixed_effect = dict(effect)
+            del fixed_effect["target"]
+            fixed_effect["controller"] = "$controller"
+        closure = _fixed_token_effect_closure(fixed_effect)
         if closure is not None:
             # A validated definition supplies canonical names for numeric keywords.
             mechanics = set(closure[1]) - {TYPED_TOKEN_ABILITY_MECHANIC_ID}

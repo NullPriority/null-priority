@@ -40943,6 +40943,260 @@
       "test_modules": [
         "test_shuffled_nonland_reveal"
       ]
+    },
+    {
+      "id": "midnight-banshee-edhrec",
+      "patterns": [
+        "quorune/compiler/counter_placement_templates.py",
+        "quorune/rules/counter_placement_capability_shapes.py",
+        "rust/rules-runtime/src/paired_counter_sets.rs",
+        "rust/rules-runtime/src/python_paired_counter_sets.rs",
+        "tests/fixtures/midnight-banshee-cards.json",
+        "tests/test_midnight_banshee.py"
+      ],
+      "test_modules": [
+        "test_midnight_banshee"
+      ]
+    },
+    {
+      "id": "targeted-player-creature-token-protection-edhrec",
+      "patterns": [
+        "quorune/compiler/fixed_token_production_templates.py",
+        "quorune/rules/token_creation_capability_shapes.py",
+        "rust/rules-runtime/src/python_protection_fragments.rs",
+        "tests/fixtures/targeted-player-creature-token-protection-cards.json",
+        "tests/test_targeted_player_creature_token_protection.py"
+      ],
+      "test_modules": [
+        "test_targeted_player_creature_token_protection"
+      ]
+    },
+    {
+      "id": "crawling-infestation-edhrec",
+      "patterns": [
+        "quorune/compiler/trigger_limit_nodes.py",
+        "rust/rules-runtime/src/owned_graveyard_land_arrivals.rs",
+        "rust/rules-runtime/src/python_owned_graveyard_land_arrivals.rs",
+        "tests/fixtures/crawling-infestation-cards.json",
+        "tests/test_crawling_infestation.py"
+      ],
+      "test_modules": [
+        "test_crawling_infestation"
+      ]
+    },
+    {
+      "id": "biomass-mutation-edhrec",
+      "patterns": [
+        "quorune/compiler/fixed_resolution_characteristics.py",
+        "quorune/resolution_characteristic_model.py",
+        "quorune/rules/resolution_characteristic_shapes.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/biomass-mutation-cards.json",
+        "tests/test_biomass_mutation.py"
+      ],
+      "test_modules": [
+        "test_biomass_mutation"
+      ]
+    },
+    {
+      "id": "long-term-plans-edhrec",
+      "patterns": [
+        "quorune/compiler/library_search_templates.py",
+        "quorune/library_search_model.py",
+        "quorune/selection/search_descriptor_validation.py",
+        "quorune/selection/searching.py",
+        "rust/rules-runtime/src/three_subtype_library.rs",
+        "tests/fixtures/long-term-plans-cards.json",
+        "tests/test_long_term_plans.py"
+      ],
+      "test_modules": [
+        "test_long_term_plans"
+      ]
+    },
+    {
+      "id": "nightshade-harvester-edhrec",
+      "patterns": [
+        "quorune/compiler/event_player_results.py",
+        "quorune/rules/event_player_result_shapes.py",
+        "rust/rules-runtime/src/python_opponent_land_counter.rs",
+        "tests/fixtures/nightshade-harvester-cards.json",
+        "tests/test_nightshade_harvester.py"
+      ],
+      "test_modules": [
+        "test_nightshade_harvester"
+      ]
+    },
+    {
+      "id": "elspeth-tirel-edhrec",
+      "patterns": [
+        "rust/rules-runtime/src/python_destruction_compiler.rs",
+        "rust/rules-runtime/src/python_qualified_destruction.rs",
+        "tests/fixtures/elspeth-tirel-cards.json",
+        "tests/test_elspeth_tirel.py"
+      ],
+      "test_modules": [
+        "test_elspeth_tirel"
+      ]
+    },
+    {
+      "id": "bath-song-edhrec",
+      "patterns": [
+        "quorune/rules/any_number_target_shapes.py",
+        "rust/rules-runtime/src/python_outcome_templates.rs",
+        "tests/fixtures/bath-song-cards.json",
+        "tests/test_bath_song.py"
+      ],
+      "test_modules": [
+        "test_bath_song"
+      ]
+    },
+    {
+      "id": "wall-of-frost-edhrec",
+      "patterns": [
+        "quorune/compiler/occurrence_object_results.py",
+        "quorune/rules/tap_state_capability_shapes.py",
+        "rust/rules-runtime/src/python_damage_event_bindings.rs",
+        "tests/fixtures/wall-of-frost-cards.json",
+        "tests/test_wall_of_frost.py"
+      ],
+      "test_modules": [
+        "test_wall_of_frost"
+      ]
+    },
+    {
+      "id": "cayth-famed-mechanist-edhrec",
+      "patterns": [
+        "quorune/compiler/granted_keyword_event_nodes.py",
+        "rust/rules-runtime/src/python_ability_fragment_models.rs",
+        "tests/fixtures/cayth-famed-mechanist-cards.json",
+        "tests/test_cayth_famed_mechanist.py"
+      ],
+      "test_modules": [
+        "test_cayth_famed_mechanist"
+      ]
+    },
+    {
+      "id": "skyknight-squire-edhrec",
+      "patterns": [
+        "quorune/compiler/fixed_characteristic_settings.py",
+        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "tests/fixtures/skyknight-squire-cards.json",
+        "tests/test_skyknight_squire.py"
+      ],
+      "test_modules": [
+        "test_skyknight_squire"
+      ]
+    },
+    {
+      "id": "god-eternal-rhonas-edhrec",
+      "patterns": [
+        "quorune/compiler/fixed_stat_multipliers.py",
+        "quorune/rules/fixed_stat_multipliers.py",
+        "rust/rules-runtime/src/python_fixed_stat_multiplier.rs",
+        "tests/fixtures/god-eternal-rhonas-cards.json",
+        "tests/test_god_eternal_rhonas.py"
+      ],
+      "test_modules": [
+        "test_god_eternal_rhonas"
+      ]
+    },
+    {
+      "id": "stolen-by-the-fae-edhrec",
+      "patterns": [
+        "quorune/rules/announced_mana_value_target.py",
+        "rust/rules-runtime/src/python_announced_mana_value_compiler.rs",
+        "rust/rules-runtime/src/python_announced_mana_value_rules.rs",
+        "tests/fixtures/stolen-by-the-fae-cards.json",
+        "tests/test_stolen_by_the_fae.py"
+      ],
+      "test_modules": [
+        "test_stolen_by_the_fae"
+      ]
+    },
+    {
+      "id": "suspended-sentence-edhrec",
+      "patterns": [
+        "quorune/compiler/cast_spell_suspend_templates.py",
+        "quorune/rules/cast_spell_suspend.py",
+        "quorune/rules/closed_effect_program_shapes.py",
+        "rust/rules-runtime/src/python_zone_transition_model.rs",
+        "tests/fixtures/suspended-sentence-cards.json",
+        "tests/test_suspended_sentence.py"
+      ],
+      "test_modules": [
+        "test_suspended_sentence"
+      ]
+    },
+    {
+      "id": "upkeep-random-discard-edhrec",
+      "patterns": [
+        "quorune/compiler/scheduled_player_triggers.py",
+        "quorune/rules/scheduled_player_shapes.py",
+        "rust/rules-runtime/src/python_event_player_targets.rs",
+        "tests/fixtures/upkeep-random-discard-cards.json",
+        "tests/test_upkeep_random_discard.py"
+      ],
+      "test_modules": [
+        "test_upkeep_random_discard"
+      ]
+    },
+    {
+      "id": "rush-of-inspiration-edhrec",
+      "patterns": [
+        "quorune/compiler/fixed_effect_payment_templates.py",
+        "quorune/rules/blight_model.py",
+        "rust/rules-runtime/src/python_fixed_payment_choices.rs",
+        "rust/rules-runtime/src/python_fixed_payment_shapes.rs",
+        "tests/fixtures/rush-of-inspiration-cards.json",
+        "tests/test_rush_of_inspiration.py"
+      ],
+      "test_modules": [
+        "test_rush_of_inspiration"
+      ]
+    },
+    {
+      "id": "archangel-elspeth-edhrec",
+      "patterns": [
+        "quorune/compiler/loyalty_spell_results.py",
+        "quorune/continuous_effect_state.py",
+        "quorune/resolution_characteristic_model.py",
+        "quorune/rules/loyalty_spell_results.py",
+        "quorune/rules/resolution_characteristic_shapes.py",
+        "rust/rules-runtime/src/python_temporary_interaction_compiler.rs",
+        "tests/fixtures/archangel-elspeth-cards.json",
+        "tests/test_archangel_elspeth.py"
+      ],
+      "test_modules": [
+        "test_archangel_elspeth"
+      ]
+    },
+    {
+      "id": "gaeas-blessing-edhrec",
+      "patterns": [
+        "quorune/compiler/event_card_return_templates.py",
+        "quorune/event_card_return.py",
+        "quorune/rules/graveyard_recycling.py",
+        "quorune/rules/player_graveyard_selected_shuffle.py",
+        "rust/rules-runtime/src/c9_reveal_partition.rs",
+        "rust/rules-runtime/src/python_resolution_choice_wires.rs",
+        "tests/fixtures/gaeas-blessing-cards.json",
+        "tests/test_gaeas_blessing.py"
+      ],
+      "test_modules": [
+        "test_gaeas_blessing"
+      ]
+    },
+    {
+      "id": "hyldas-crown-counted-draw-edhrec",
+      "patterns": [
+        "quorune/compiler/live_battlefield_quantities.py",
+        "rust/rules-runtime/src/live_battlefield_count_grammar.rs",
+        "tests/fixtures/hyldas-crown-counted-draw-cards.json",
+        "tests/test_hyldas_crown_counted_draw.py"
+      ],
+      "test_modules": [
+        "test_hyldas_crown_counted_draw"
+      ]
     }
   ],
   "risk_rules": [

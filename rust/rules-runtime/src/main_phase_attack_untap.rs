@@ -15,6 +15,10 @@ pub(crate) fn version(material: &str) -> Option<i64> {
         | "if it's your main phase, there is an additional combat phase after this phase followed by an additional main phase. when you next attack this turn, untap each creature you control." => {
             Some(4)
         }
+        "untap each creature you control. if it's your main phase, there is an additional combat phase after this phase."
+        | "untap all creatures you control. if it's your main phase, there is an additional combat phase after this phase." => {
+            Some(5)
+        }
         _ => None,
     }
 }

@@ -547,6 +547,26 @@ class RevealedTopCreatureOrGraveyardTemplate:
                 None, (FIXED_LIBRARY_SELECTION_MECHANIC,))
 
 
+def _private_library_take_all_template(
+    result: str, look_count: int,
+) -> FixedLibrarySelectionEffectTemplate | None:
+    from ..native_rules import native
+
+    if not native.native_private_library_take_all_result(result):
+        return None
+    return FixedLibrarySelectionEffectTemplate(
+        look_count=look_count,
+        public_reveal=False,
+        selected_reveal=False,
+        selection_policy="all_matching",
+        minimum=0,
+        maximum=look_count,
+        predicate_groups=((_query(),),),
+        remainder_destination="library_bottom",
+        remainder_order="chosen",
+    )
+
+
 def fixed_library_selection_effect_template(
     text: str,
 ) -> (FixedLibrarySelectionEffectTemplate | ChosenTypeLibrarySelectionEffectTemplate
@@ -656,8 +676,15 @@ def fixed_library_selection_effect_template(
         return FixedLibrarySelectionEffectTemplate(count,False,False,'up_to_any',0,1,
             (),'exile','chosen','library_top')
     start = _START.match(normalized)
+    if start is None:
+        return None
+    count = fixed_number(start["count"])
+    if start["verb"].casefold() == "look at":
+        take_all = _private_library_take_all_template(normalized[start.end():].strip(), count)
+        if take_all is not None:
+            return take_all
     remainder = _REMAINDER.search(normalized)
-    if start is None or remainder is None or start.end() > remainder.start():
+    if remainder is None or start.end() > remainder.start():
         return None
     selection_text = normalized[start.end() : remainder.start()].strip()
     shape = _selection_shape(

@@ -951,7 +951,7 @@ def fixed_public_zone_move_set_node_capabilities(
 
         if (
             spec.target_refs != "$targets" or "cr-115-targets" not in mechanics
-            or thaw_value(FrozenMap(target_schema or {})) != targeted_same_turn_graveyard_return_schema()
+            or thaw_value(FrozenMap(target_schema or {})) != targeted_same_turn_graveyard_return_schema(spec)
             or type(target_schema.get(GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD)) is not bool
         ):
             return ()

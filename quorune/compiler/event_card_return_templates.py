@@ -8,7 +8,8 @@ from ..event_card_return import (EVENT_CARD_RETURN_MECHANIC, event_card_return_e
     EVENT_BATTLEFIELD_RETURN_MECHANIC, event_battlefield_return_effect,
     EVENT_LIBRARY_MOVE_CAPABILITY, GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY, GRAVEYARD_SOURCE_ARRIVAL_EVENT,
     GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE, GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE,
-    GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT, graveyard_source_arrival_condition,
+    GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT, GRAVEYARD_SOURCE_LIBRARY_OWNER_SHUFFLE_TEMPLATE,
+    graveyard_source_arrival_condition,
     CONTROLLED_CREATURE_DEATH_LIBRARY_TEMPLATE, CONTROLLED_CREATURE_DEATH_LIBRARY_VARIANT,
     controlled_creature_death_library_condition,
     event_library_departure_condition, event_library_move_effect,
@@ -108,6 +109,18 @@ def source_departure_library_binding(material_line: str, *, card_name: str | Non
             CONTROLLED_CREATURE_DEATH_LIBRARY_TEMPLATE, "trigger-event-normalized-zone-change",
             condition=controlled_creature_death_library_condition(),
             capabilities=(EVENT_LIBRARY_MOVE_CAPABILITY,),
+        )
+    from ..native_rules import native
+
+    if native.native_owner_library_graveyard_shuffle_text(material_line):
+        from ..graveyard_recycling_model import ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY
+
+        return _spec(
+            GRAVEYARD_SOURCE_ARRIVAL_EVENT, GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT,
+            "shuffle your graveyard into your library.",
+            GRAVEYARD_SOURCE_LIBRARY_OWNER_SHUFFLE_TEMPLATE, "trigger-event-normalized-zone-change",
+            condition=graveyard_source_arrival_condition(from_library=True), active_zone="graveyard",
+            capabilities=(GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY, ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY),
         )
     arrival = _ARRIVAL_LIBRARY_TRIGGER.fullmatch(material_line)
     if arrival is not None and card_name and _source_subject(arrival["source"], card_name=card_name):

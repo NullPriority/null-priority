@@ -388,7 +388,7 @@ def is_private_land_or_double_faced_selection(
         return False
 
 
-def _characteristic_predicate(value: object) -> bool:
+def _characteristic_predicate(value: object, *, allow_unrestricted: bool = False) -> bool:
     if not isinstance(value, Mapping):
         return False
     try:
@@ -424,6 +424,7 @@ def _characteristic_predicate(value: object) -> bool:
             or spec.supertypes_all
             or spec.colors_any
             or spec.colorless is not None
+            or (allow_unrestricted and spec == ObjectQuerySpec(zones=("library",)))
         )
     )
 
@@ -612,10 +613,17 @@ def _ordinary_fixed_library_selection_capabilities(effect):
     ):
         return ()
     parsed_groups = tuple(groups)
+    take_all = (
+        policy == "all_matching" and minimum == 0 and maximum == look_count
+        and len(parsed_groups) == 1
+        and effect["public_reveal"] is False and effect["selected_reveal"] is False
+        and effect["remainder_destination"] == "library_bottom" and effect["remainder_order"] == "chosen"
+    )
     if any(
         not isinstance(group, (list, tuple))
         or not group
-        or any(not _characteristic_predicate(value) for value in group)
+        or any(not _characteristic_predicate(value, allow_unrestricted=take_all and len(group) == 1)
+               for value in group)
         for group in parsed_groups
     ):
         return ()

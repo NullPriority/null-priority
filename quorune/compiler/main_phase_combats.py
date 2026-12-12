@@ -24,6 +24,14 @@ def controlled_attacker_combat_template(text):
     return f"{mechanic}-v1", (effect,), None, (mechanic,)
 
 
+def own_main_combat_after_entry_untap_template(body):
+    route = native.main_phase_combat_material_version(" ".join(body.casefold().replace("â€™", "'").split()))
+    instruction = MainPhaseCombatInstruction.ENTRY_UNTAP_AND_OWN_MAIN_COMBAT
+    if route != instruction.value:
+        return None
+    return "source-entry-untap-then-conditional-combat-v1", (main_phase_combat_effect(instruction),), None, ()
+
+
 def compile_main_phase_combat_face(
     *, face_id, face_name, oracle_text, material_rows, trusted_mechanics,
     capability_registry, capability_profile, residuals,

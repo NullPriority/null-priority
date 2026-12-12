@@ -147,6 +147,60 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual("C", waiting.controller)
         self.replay(game, load=True)
 
+    def test_reject_imperfection_uses_mana_value_before_the_counter_attempt(self):
+        cases = ("Counsel of the Soratami", "Volcanic Fallout", "Air Elemental", "Ornithopter")
+        for index, name in enumerate(cases):
+            with self.subTest(target=name):
+                game = self.playing(61127100 + index)
+                source = self.add(game.engine, "Reject Imperfection", zone="hand")
+                target = self.add(game.engine, name, seat="B", zone="hand")
+                reply = self.add(game.engine, "Mana Drain", seat="C", zone="hand")
+                land = self.add(game.engine, "Plains", ref="counter-to-proliferate")
+                land.counters["charge"] = 1
+                for card in (source, target, reply):
+                    self.assert_closed(game, card)
+                self.prepare(game, actor="B", active="B", mana={"U": 5, "R": 3})
+                game.state.players["A"].mana_pool["U"] = 3
+                game.state.players["C"].mana_pool["U"] = 2
+                self.checkpoint(game)
+                self.cast_for(game, "B", target)
+                target_ref = game.state.stack[-1].ref
+                self.cast_for(game, "A", source, [target_ref])
+                stale = name == "Ornithopter"
+                if stale:
+                    self.cast_for(game, "C", reply, [target_ref])
+                pending = self.resolve(game)
+                if name in {"Counsel of the Soratami", "Volcanic Fallout"}:
+                    self.assertEqual("semantic.choice", pending.kind)
+                    self.assertEqual(["A"], pending.actors)
+                    uncounterable = name == "Volcanic Fallout"
+                    self.assertEqual(uncounterable, any(item.ref == target_ref for item in game.state.stack))
+                    before = authoritative_state_hash(game.state)
+                    rejected = game.act("pilot:B", {"action_id": "choose", "objects": [land.ref]})
+                    self.assertFalse(rejected.ok, rejected.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    accepted = game.act("pilot:A", {"action_id": "choose", "objects": [land.ref]})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertEqual(2, game.state.cards[land.object_id].counters["charge"])
+                else:
+                    self.assertIsNone(pending)
+                    self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+                    self.assertEqual(1, game.state.cards[land.object_id].counters["charge"])
+                self.replay(game, load=True)
+
+    def test_counter_proliferate_has_the_fixed_result_cutoff_and_a_spell_target(self):
+        source = self.db.lookup("Reject Imperfection", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        result = compile_oracle_card(source, **options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertEqual(["spell"], list(node.target_schema["categories"]))
+        self.assertNotIn("mana_value_max", node.target_schema)
+        self.assertIn("counter.producer.proliferate", node.capability_dependencies)
+        revised = replace(source, oracle_text=source.oracle_text.replace("3 or less", "3 or greater"))
+        self.assertTrue(compile_oracle_card(revised, **options).material_residuals)
+
     def test_actual_reviewed_colorless_result_replays_from_its_serialized_program(self):
         game = self.playing(61127208)
         spell = self.add(game.engine, "Mana Drain", zone="hand")

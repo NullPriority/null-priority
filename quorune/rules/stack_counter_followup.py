@@ -44,6 +44,7 @@ class StackManaValueResult(str, Enum):
     HAND_CAST = "hand_cast"
     NEXT_MAIN_COLORLESS = "next_main_colorless"
     NEXT_PRECOMBAT_COLORS = "next_precombat_colors"
+    PROLIFERATE_AT_MOST_THREE = "proliferate_at_most_three"
 
 
 def _stack_mana_value_target(result):
@@ -101,6 +102,10 @@ def _stack_mana_value_node_capabilities(effects, target_schema, mechanic_ids):
         output = ("token.creation.fixed_definition",)
     elif result is StackManaValueResult.NEXT_MAIN_COLORLESS:
         output = ("mana.production.fixed_resolution", "trigger.placement.apnap")
+    elif result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
+        if "proliferate" not in mechanics:
+            return ()
+        output = ("counter.producer.proliferate",)
     else:
         output = ("mana.production.fixed_resolution_choice", "mana.production.variable_resolution_choice",
                   "trigger.placement.apnap")
@@ -633,6 +638,10 @@ def _stack_mana_value_result(effect):
     result = _mana_value_followup(effect, bound=True)
     counter = {**_COUNTER, "stack": effect["stack"]}
     amount = effect["mana_value"]
+    if result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
+        from ..native_rules import native
+
+        return (counter, *native.native_counter_mana_value_proliferate(amount))
     if result is StackManaValueResult.DRAW:
         draw = {"op": "draw", "player": "$controller", "count": amount, "private": True}
         return (counter, draw) if amount else (counter,)

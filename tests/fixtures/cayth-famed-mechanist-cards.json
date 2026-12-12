@@ -1,0 +1,131 @@
+{
+  "archive": "Pinned Commander Oracle snapshot",
+  "cards": [
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "R",
+        "U",
+        "W"
+      ],
+      "colors": [
+        "R",
+        "U",
+        "W"
+      ],
+      "defense": null,
+      "keywords": [
+        "Proliferate",
+        "Fabricate",
+        "Populate"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{U}{R}{W}",
+      "name": "Cayth, Famed Mechanist",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "oracle_text": "Fabricate 1 (When this creature enters, put a +1/+1 counter on it or create a 1/1 colorless Servo artifact creature token.)\nOther nontoken creatures you control have fabricate 1.\n{2}, {T}: Choose one \u2014\n\u2022 Populate.\n\u2022 Proliferate.",
+      "power": "3",
+      "produced_mana": [],
+      "released_at": "2024-06-14",
+      "toughness": "3",
+      "type_line": "Legendary Creature \u2014 Dwarf Artificer"
+    }
+  ],
+  "fixture_kind": "public_exact-list_card_data",
+  "rulings": [
+    {
+      "comment": "If a player or permanent has more than one kind of counter on it, and you choose for it to get additional counters, it must get one of each kind of counter it already has. You can't have it get just one kind of counter it already has and not the others.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Fabricate doesn't cause the creature with the ability to enter the battlefield with +1/+1 counters already on it. For example, Cayth, Famed Machinist will enter the battlefield as a 3/3 creature, then its fabricate ability goes on the stack. Players may take actions (such as casting instants) while the ability is waiting to resolve.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "You choose whether to put a +1/+1 counter on the creature or create a Servo token as the fabricate ability is resolving. No player may take actions between the time you choose and the time that the counter is added or the token is created.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Any \"as [this creature] enters the battlefield\" or \"[this creature] enters the battlefield with\" abilities of the new token will work.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If you control no creature tokens when you populate, nothing will happen.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "The new creature token copies the characteristics of the original token as stated by the effect that created the original token.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "The new token doesn't copy whether the original token is tapped or untapped, whether it has any counters on it or Auras and Equipment attached to it, or any non-copy effects that have changed its power, toughness, color, and so on.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "You don't have to choose every permanent or player that has a counter\u2014only the ones you want to add counters to. Since \"any number\" includes zero, you don't have to choose any permanents at all, and you don't have to choose any players at all.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If you can't put a +1/+1 counter on the creature for any reason as fabricate resolves (for instance, if it's no longer on the battlefield), you just create a Servo token.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Players can respond to a spell or ability whose effect includes proliferating. Once that spell or ability starts to resolve, however, and its controller chooses which permanents and players will get new counters, it's too late for anyone to respond.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "When you proliferate, you can choose any permanent that has a counter, including ones controlled by opponents. You can choose any player who has a counter, including opponents. You can't choose cards in any zone other than the battlefield, even if they have counters on them.",
+      "oracle_id": "d18a014e-16a0-4641-9546-ff3729437eed",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1,
+  "source": "Scryfall Oracle/rulings subset for offline tests"
+}

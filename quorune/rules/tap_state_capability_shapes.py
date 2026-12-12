@@ -93,8 +93,11 @@ def target_set_next_untap_dependencies(values: object) -> tuple[str, ...]:
 
 
 def event_next_untap_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if (target_schema is not None or len(effects) != 2 or not isinstance(effects[0], Mapping)
-            or 'tap-and-untap' not in mechanic_ids):
+    if target_schema is not None or 'tap-and-untap' not in mechanic_ids:
+        return ()
+    if tuple(effects) == ({'op': 'prohibit_next_untap', 'card': BLOCK_COUNTERPART_OBJECT},):
+        return ('untap.step.prohibit_next_controller', 'trigger.event.block_pair_counterpart')
+    if len(effects) != 2 or not isinstance(effects[0], Mapping):
         return ()
     reference = effects[0].get('card')
     if reference == DAMAGE_PERMANENT_OBJECT:
@@ -485,6 +488,12 @@ def targeted_tap_state_node_capabilities(
             return target_tap_activation_lock_dependencies(effects[0])
         except ValueError:
             return ()
+    if target_schema is None:
+        counterpart = event_next_untap_node_capabilities(
+            effects=effects, target_schema=None, mechanic_ids=mechanics,
+        )
+        if counterpart:
+            return counterpart
     if target_schema is None and effects[0] == mana_tapped_land_untap_effect():
         return ("untap.step.prohibit_next_controller", "trigger.event.normalized_public_action")
     if is_next_player_untap_instruction(effects[0]):

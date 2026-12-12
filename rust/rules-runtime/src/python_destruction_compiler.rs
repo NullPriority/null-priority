@@ -6,6 +6,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList};
 
+use crate::python_qualified_destruction::{
+    SOURCE_EXCLUSION, nonland_nontoken_query, source_excluding_nonland_nontoken_set,
+};
 use crate::python_scalar_bridge::{
     Optional, Value, attr, call, dict_copy, fields, get, optional, string, truth, tuple, values,
 };
@@ -447,7 +450,15 @@ fn metadata<'py>(class: &Value<'py>, what: &str, mass: bool) -> PyResult<Value<'
     }
     if what == "effects" {
         let effect = if mass {
-            fields!(py, "op" => "destroy_all", "source" => "$source", "set" => spec.call_method0("to_dict")?)
+            let effect = fields!(py, "op" => "destroy_all", "source" => "$source", "set" => spec.call_method0("to_dict")?);
+            if !prohibit
+                && truth(&spec.getattr("exclude_source")?)?
+                && spec.eq(source_excluding_nonland_nontoken_set(py)?)?
+            {
+                effect.set_item("source", "$source.zone_object")?;
+                effect.set_item(SOURCE_EXCLUSION, 1)?;
+            }
+            effect
         } else {
             let result = call(
                 py,
@@ -525,6 +536,10 @@ fn mass<'py>(py: Python<'py>, source: &str) -> Optional<'py> {
     let lowercase = normalize(py, source, true)?;
     let normalized = lowercase.strip_suffix('.').unwrap_or(&lowercase);
     let none = py.None().into_bound(py);
+    if normalized == "destroy all other permanents except for lands and tokens" {
+        let query = nonland_nontoken_query(py)?;
+        return Ok(Some(make_mass(&query, "ANY", &none, true, false)?));
+    }
     if truth(&call(
         py,
         "_quorune_rules_native",
@@ -835,6 +850,13 @@ impl DestructionCompiler {
     #[staticmethod]
     fn is_destroy_then_target_controller_manifest_dread(text: &str) -> bool {
         text.eq_ignore_ascii_case("Destroy target creature. Its controller manifests dread.")
+    }
+
+    #[staticmethod]
+    fn is_destroy_then_target_controller_investigate(text: &str) -> bool {
+        text.eq_ignore_ascii_case(
+            "Destroy target creature or planeswalker. Its controller investigates.",
+        )
     }
 
     #[staticmethod]

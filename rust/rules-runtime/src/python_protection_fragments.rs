@@ -318,6 +318,39 @@ impl ProtectionFragments {
         from_quality_wire(class, value)
     }
 
+    /// Split a fixed creature definition from one intrinsic color protection clause.
+    #[staticmethod]
+    fn parse_fixed_token_color_protection<'py>(
+        py: Python<'py>,
+        text: &str,
+    ) -> PyResult<Option<(Value<'py>, Value<'py>)>> {
+        let Some(found) = match_text(
+            py,
+            r"(?P<creation>Create [^.]+ creature tokens?) with protection from (?P<color>white|blue|black|red|green)\.?",
+            text,
+        )?
+        else {
+            return Ok(None);
+        };
+        let color: String = found
+            .get_item("color")?
+            .call_method0("casefold")?
+            .extract()?;
+        let Some(spec) = quality_from_text(py, &color)? else {
+            return Ok(None);
+        };
+        Ok(Some((found.get_item("creation")?, spec)))
+    }
+
+    /// Fixed token definitions admit only the source-independent color form.
+    #[staticmethod]
+    fn is_fixed_token_color_protection(spec: &Value<'_>) -> PyResult<bool> {
+        Ok(spec.getattr("schema_version")?.eq(1)?
+            && spec
+                .getattr("quality_kind")?
+                .is(&quality_variant(spec.py(), "COLOR")?))
+    }
+
     #[staticmethod]
     fn parse_protection_line<'py>(line: &Value<'py>) -> PyResult<Option<Value<'py>>> {
         let py = line.py();

@@ -11,7 +11,9 @@ from .main_phase_combat_model import (
     attack_untap_effect, main_phase_combat_effect, main_phase_combat_instruction,
 )
 from ..object_predicate import ObjectQuerySpec
-from ..public_tap_state_sets import commit_public_tap_state_snapshot, snapshot_public_tap_state
+from ..public_tap_state_sets import (
+    commit_public_tap_state_snapshot, resolve_public_tap_state_set, snapshot_public_tap_state,
+)
 from ..replacement.immutable import thaw_value
 from .main_phase_combats import is_closed_main_phase_combat_program, main_phase_combat_program_dependencies
 from ..turn_history import current_turn_history_events
@@ -99,7 +101,10 @@ def schedule_main_phase_combats_and_untap(host, effect, *, actor):
     item = host.state.stack[-1] if host.state.stack else None
     program = host.semantics.get(item.semantic_key) if item is not None else None
     entry = instruction is MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP
-    if (not native.original_main_phase_combat_item(item, source, actor, entry) or actor not in host.active_seats
+    immediate_entry = instruction is MainPhaseCombatInstruction.ENTRY_UNTAP_AND_OWN_MAIN_COMBAT
+    original = (native.entry_untap_original_item(item, source, actor) if immediate_entry
+                else native.original_main_phase_combat_item(item, source, actor, entry))
+    if (not original or actor not in host.active_seats
             or program is None or not host.semantic_program_is_current_trusted(program)
             or not is_closed_main_phase_combat_program(program)
             or thaw_value(program.effects[0]) != main_phase_combat_effect(instruction)):
@@ -110,8 +115,19 @@ def schedule_main_phase_combats_and_untap(host, effect, *, actor):
             return _schedule_entry_combat_and_next_attack(host, actor=actor, item=item, source=source, instruction=instruction)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
-    _attack_history(host.state)
     source_ref = source.card_ref or source.stack_ref
+    if immediate_entry:
+        resolve_public_tap_state_set(
+            host, actor=actor, spec=_CONTROLLED_CREATURES, tapped=False,
+            reason=effect.get("reason") or "untap creatures you control", source_ref=source_ref,
+        )
+        if native.entry_untap_own_main_holds(host.state, actor):
+            if host.state.main_phase_combat_schedule is None and host.state.main_phase_extra_combats is not None:
+                host.turn_steps.schedule_main_phase_combat(actor, source=source_ref, grant=item.ref)
+            else:
+                host.turn_steps.schedule_fixed_combats_after_main(actor, source=source_ref, instruction=instruction)
+        return None
+    _attack_history(host.state)
     if instruction is not MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP:
         controlled_only = instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS
         _untap_current_declared_attackers(

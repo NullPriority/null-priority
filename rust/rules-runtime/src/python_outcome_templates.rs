@@ -368,6 +368,19 @@ impl OutcomeTemplates {
     }
 
     #[staticmethod]
+    fn unrestricted_mana_after_graveyard_shuffle(
+        selection: &Value<'_>,
+        result: &Value<'_>,
+    ) -> PyResult<bool> {
+        Ok(selection
+            .call_method1("get", ("position",))?
+            .eq("shuffle")?
+            && selection.call_method1("get", ("scope",))?.eq("own")?
+            && result.call_method1("get", ("op",))?.eq("mana")?
+            && !result.contains("spend_restriction")?)
+    }
+
+    #[staticmethod]
     fn fixed_repeatable_modal_budget(
         header: &str,
         printed_modes: usize,

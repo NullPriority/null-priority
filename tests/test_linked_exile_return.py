@@ -1185,6 +1185,7 @@ class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures" / path for path in (
             "bound-effect-program-cards.json", "linked-exile-return-cards.json",
             "linked-exile-and-life-cards.json", "shared-type-library-cards.json", "fixed-disturb-cards.json",
+            "closed-effect-program-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -1235,6 +1236,65 @@ class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(bool(expected), "spirit" in self.subtype(game, returned))
                 self.assertEqual(expected, returned.counters.get("+1/+1", 0))
                 self.replay(game, load=True)
+
+    def test_personify_returns_the_original_card_to_its_owner_then_creates_a_changeling(self):
+        for case in ("borrowed", "token", "stale"):
+            with self.subTest(case=case):
+                game = self.session(4007040 + len(case))
+                source = self.add(game.engine, "Personify", zone="hand", ref="personify-spell")
+                enemy = self.add(game.engine, "Generic Bound Body", seat="C", ref="personify-enemy")
+                target = self.add(game.engine, "Generic Bound Body", seat="B", ref="personify-target")
+                game.engine.change_control(target.object_id, "A", reason="borrowed creature fixture")
+                if case == "token":
+                    ref, = game.engine.create_token("A", name="Original Spirit", characteristics={
+                        "type_line": "Creature — Spirit", "power": "1", "toughness": "1", "colors": ["W"],
+                    })
+                    target = game.engine._resolve_object("A", ref, zones={"battlefield"})
+                bounce = self.add(game.engine, "Generic Blink Bounce", seat="B", zone="hand", ref="personify-bounce")
+                game.state.players["B"].mana_pool["W"] = 1
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 4, "W": 3})
+                self.checkpoint(game)
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:A", {"action_id": f"cast:{source.ref}", "pay": "auto",
+                                                "targets": [enemy.ref]})
+                self.assertFalse(rejected.ok, rejected.summary)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                old = target.logical_object_id
+                self.cast(game, "A", source, [target.ref])
+                if case == "stale":
+                    self.cast(game, "B", bounce, [target.ref])
+                    self.resolve_top(game)
+                self.resolve_top(game)
+                tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+                if case == "stale":
+                    self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                    self.assertFalse(tokens)
+                else:
+                    token, = tokens
+                    self.assertEqual("A", token.controller)
+                    self.assertTrue({"spirit", "ninja"}.issubset(self.subtype(game, token)))
+                    if case == "borrowed":
+                        returned = game.state.cards[target.object_id]
+                        self.assertEqual(("battlefield", "B", "B"), (returned.zone, returned.controller, returned.owner))
+                        self.assertNotEqual(old, returned.logical_object_id)
+                    else:
+                        self.assertNotEqual(target.object_id, token.object_id)
+                self.replay(game, load=True)
+
+    def test_linked_return_token_suffix_requires_the_ordinary_owner_return(self):
+        from dataclasses import replace
+
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        source = self.db.lookup("Personify", fuzzy=False)
+        result = compile_oracle_card(source, **options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertEqual(["linked_exile_return", "linked_exile_return", "create_token"],
+                         [effect["op"] for effect in node.effects])
+        self.assertIn("continuous.characteristics.changeling", node.capability_dependencies)
+        revised = replace(source, oracle_text=source.oracle_text.replace("its owner's control", "your control"))
+        self.assertTrue(compile_oracle_card(revised, **options).material_residuals)
 
     def test_flux_ignores_token_and_transformed_departure_characteristics(self):
         game = self.session(4007004)

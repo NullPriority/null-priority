@@ -2,8 +2,60 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList, PyString, PyTuple};
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, fields, map, string, truth, tuple, values,
+    Value, attr, call, dict_copy, exact_int, fields, get, map, string, truth, tuple, values,
 };
+
+fn linked_return_suffix(effects: &Value<'_>, schema: &Value<'_>) -> PyResult<bool> {
+    if effects.len()? != 3 || !map(schema)? {
+        return Ok(false);
+    }
+    let py = effects.py();
+    let first = effects.get_item(0)?;
+    let suffix = effects.get_item(2)?;
+    if !map(&first)? || !map(&suffix)? || !get(&first, "op")?.eq("linked_exile_return")? {
+        return Ok(false);
+    }
+    let owner = "quorune.replacement.immutable";
+    let schema = call(py, owner, "thaw_value", (schema,), None)?;
+    let spec = call(py, owner, "thaw_value", (get(&first, "spec")?,), None)?;
+    let battlefield = fields!(py,"zones"=>PyList::new(py,["battlefield"])?,
+        "categories"=>PyList::new(py,["permanent"])?);
+
+    let model = "quorune.linked_exile_return_model";
+    if get(&suffix, "op")?.eq("create_token")? {
+        battlefield.set_item("controller_relation", "you")?;
+        battlefield.set_item("count", 1)?;
+        battlefield.set_item("types_any", PyList::new(py, ["creature"])?)?;
+        let immediate =
+            call(py, model, "LinkedExileReturnSpec", (), None)?.call_method0("to_dict")?;
+        return Ok(exact_int(&get(&schema, "count")?, 1)?
+            && schema.eq(battlefield)?
+            && spec.eq(immediate)?);
+    }
+
+    if !suffix.eq(fields!(py,"op"=>"life","player"=>"$controller","delta"=>2))? {
+        return Ok(false);
+    }
+    battlefield.set_item("controller_relation", "opponent")?;
+    let creature = dict_copy(battlefield.as_any())?;
+    creature.set_item("count", 1)?;
+    creature.set_item("types_any", PyList::new(py, ["creature"])?)?;
+    battlefield.set_item("up_to", 1)?;
+    battlefield.set_item("types_none", PyList::new(py, ["land"])?)?;
+    let departure = call(
+        py,
+        model,
+        "LinkedExileReturnSpec",
+        (),
+        Some(&fields!(py,"timing"=>"source_departure","schema_version"=>2)),
+    )?
+    .call_method0("to_dict")?;
+    Ok(
+        ((exact_int(&get(&schema, "count")?, 1)? && schema.eq(creature)?)
+            || (exact_int(&get(&schema, "up_to")?, 1)? && schema.eq(battlefield)?))
+            && spec.eq(departure)?,
+    )
+}
 
 fn rule_error(py: Python<'_>, message: &str) -> PyErr {
     match attr(py, "quorune.errors", "GameRuleError").and_then(|kind| kind.call1((message,))) {
@@ -100,23 +152,43 @@ fn entry_copy<'py>(
     )
 }
 
+fn resolving_spell_suspend_source(text: &str) -> Option<(&'static str, String)> {
+    const BODY_PREFIXES: [(&str, &str); 2] = [
+        ("draw_two", "draw two cards. exile "),
+        (
+            "destroy_opponent_creature",
+            "destroy target creature an opponent controls. that player loses 3 life. exile ",
+        ),
+    ];
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = text.to_ascii_lowercase();
+    let body = lower.strip_suffix(" with three time counters on it.")?;
+    let (kind, prefix) = BODY_PREFIXES
+        .into_iter()
+        .find(|(_, prefix)| body.starts_with(*prefix))?;
+    let source = text.get(prefix.len()..body.len())?;
+    (!source.is_empty()).then(|| (kind, source.to_owned()))
+}
+
 #[pyclass(module = "_quorune_rules_native")]
 pub struct ZoneTransitionModel;
 
 #[pymethods]
 impl ZoneTransitionModel {
     #[staticmethod]
+    fn linked_return_suffix(effects: &Value<'_>, schema: &Value<'_>) -> PyResult<bool> {
+        linked_return_suffix(effects, schema)
+    }
+
+    #[staticmethod]
     fn draw_then_suspend_source(text: &str) -> Option<String> {
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let lower = text.to_ascii_lowercase();
-        let prefix = "draw two cards. exile ";
-        let suffix = " with three time counters on it.";
-        let source = lower.strip_prefix(prefix)?.strip_suffix(suffix)?;
-        if source.is_empty() {
-            return None;
-        }
-        text.get(prefix.len()..prefix.len() + source.len())
-            .map(str::to_owned)
+        let (kind, source) = resolving_spell_suspend_source(text)?;
+        (kind == "draw_two").then_some(source)
+    }
+
+    #[staticmethod]
+    fn self_suspend_source(text: &str) -> Option<(&'static str, String)> {
+        resolving_spell_suspend_source(text)
     }
 
     #[staticmethod]

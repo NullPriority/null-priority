@@ -353,24 +353,57 @@ def _same_turn_graveyard_return_query(seat_relation):
     return ObjectQuerySpec(zones=("graveyard",), types_any=types, token=False)
 
 
-def same_turn_graveyard_return_spec(seat_relation, *, targeted=False):
-    version = TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION if targeted else SAME_TURN_GRAVEYARD_RETURN_VERSION
+_SAME_TURN_CREATURE_QUERY = ObjectQuerySpec(zones=("graveyard",), types_any=("creature",), token=False)
+
+
+def _same_turn_graveyard_target_policy(query, battlefield_tapped):
+    from .native_rules import native
+
+    if query == _SAME_TURN_CREATURE_QUERY:
+        profile = "creature"
+    elif query == _same_turn_graveyard_return_query(PublicZoneSeatRelation.ACTOR):
+        profile = "permanent_tapped"
+    else:
+        return None
+    tapped, maximum = native.GraveyardReturnRules.same_turn_graveyard_target_policy(profile)
+    return maximum if battlefield_tapped is tapped else None
+
+
+def same_turn_graveyard_return_spec(seat_relation, *, targeted=False, target_profile="permanent_tapped"):
+    query = _same_turn_graveyard_return_query(seat_relation)
+    if targeted:
+        from .native_rules import native
+
+        policy = native.GraveyardReturnRules.same_turn_graveyard_target_policy(target_profile)
+        if policy is None:
+            raise PublicZoneMoveError("Unknown same-turn graveyard return target profile")
+        battlefield_tapped, _ = policy
+        if target_profile == "creature":
+            query = _SAME_TURN_CREATURE_QUERY
+        version = TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
+    else:
+        battlefield_tapped = False
+        version = SAME_TURN_GRAVEYARD_RETURN_VERSION
     return PublicZoneMoveSetSpec(
-        query=_same_turn_graveyard_return_query(seat_relation),
+        query=query,
         origin=PublicZoneOrigin.GRAVEYARD, destination=PublicZoneDestination.BATTLEFIELD,
         relation_axis=PublicZoneRelationAxis.OWNER, seat_relation=seat_relation,
         battlefield_controller=PublicBattlefieldController.OWNER, schema_version=version,
-        battlefield_tapped=targeted, target_refs="$targets" if targeted else None,
+        battlefield_tapped=battlefield_tapped, target_refs="$targets" if targeted else None,
     )
 
 
-def targeted_same_turn_graveyard_return_schema():
+def targeted_same_turn_graveyard_return_schema(spec=None):
     from .target_history import GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD
 
+    if spec is None:
+        spec = same_turn_graveyard_return_spec(PublicZoneSeatRelation.ACTOR, targeted=True)
+    maximum = _same_turn_graveyard_target_policy(spec.query, spec.battlefield_tapped)
+    if maximum is None or spec.schema_version != TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:
+        raise PublicZoneMoveError("Targeted same-turn graveyard return requires its exact query and arrival mode")
     return {
-        "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you", "up_to": 2,
-        "types_any": list(_same_turn_graveyard_return_query(PublicZoneSeatRelation.ACTOR).types_any),
-        "token": False, GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD: True,
+        "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you", "up_to": maximum,
+        "types_any": list(spec.query.types_any), "token": False, GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD: True,
     }
 
 
@@ -654,13 +687,16 @@ class PublicZoneMoveSetSpec:
 
     def _validate_same_turn_graveyard_return(self) -> None:
         targeted = self.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
+        maximum = _same_turn_graveyard_target_policy(self.query, self.battlefield_tapped) if targeted else None
         if (
             self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD
             or self.relation_axis is not PublicZoneRelationAxis.OWNER
             or self.seat_relation not in {PublicZoneSeatRelation.ACTOR, PublicZoneSeatRelation.ANY}
             or self.battlefield_controller is not PublicBattlefieldController.OWNER
-            or self.battlefield_tapped is not targeted or (targeted and self.seat_relation is not PublicZoneSeatRelation.ACTOR)
-            or self.query != _same_turn_graveyard_return_query(self.seat_relation)
+            or (targeted and (maximum is None or self.seat_relation is not PublicZoneSeatRelation.ACTOR))
+            or (not targeted and (
+                self.battlefield_tapped or self.query != _same_turn_graveyard_return_query(self.seat_relation)
+            ))
         ):
             raise PublicZoneMoveError("Same-turn graveyard return requires its exact owner scope and current card types")
         if not targeted:
@@ -671,11 +707,11 @@ class PublicZoneMoveSetSpec:
         if refs == "$targets":
             return
         if (
-            not isinstance(refs, (tuple, list)) or len(refs) > 2
+            not isinstance(refs, (tuple, list)) or len(refs) > maximum
             or any(type(ref) is not str or not ref or ref.startswith("$") for ref in refs)
             or len(set(refs)) != len(refs)
         ):
-            raise PublicZoneMoveError("A targeted arrival return requires zero to two distinct revalidated references")
+            raise PublicZoneMoveError("A targeted arrival return requires distinct revalidated references within its exact limit")
         object.__setattr__(self, "target_refs", tuple(refs))
 
     def _validate_same_name_target(self) -> None:

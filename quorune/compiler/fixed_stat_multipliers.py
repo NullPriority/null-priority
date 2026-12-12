@@ -7,6 +7,7 @@ from . import regex_working_set as re
 from ..attachment_references import AttachmentReferenceKind
 from ..creature_subtypes import canonical_creature_subtype_surface
 from ..object_predicate import ObjectQuerySpec
+from ..native_rules import native
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
 from ..rules.fixed_stat_multipliers import (
     ATTACK_MULTIPLIER_RECIPIENT, EQUIPPED_MULTIPLIER_RECIPIENT, STAT_MULTIPLIER_MECHANIC, STAT_MULTIPLIER_VERSION,
@@ -51,6 +52,12 @@ def attack_occurrence_multiplier_template(text):
 def fixed_stat_multiplier_effect_template(
     text, *, source_name, source_is_permanent, source_card_types, source_attachment_relation=None,
 ):
+    if native.native_power_doubling_vigilance_text(" ".join(text.split())):
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller="$controller")
+        template, (effect,), schema, mechanics = _compiled_multiplier(
+            "double", "power", {"predicate": query.to_dict(), "exclude_source": True},
+        )
+        return template, ({**effect, "grant_vigilance": True},), schema, (*mechanics, "vigilance")
     if _CONTROLLED_DOUBLING_TRAMPLE.fullmatch(text.strip()):
         schema = direct_permanent_target_spec("target creature you control").to_target_schema()
         template, (effect,), schema, mechanics = _compiled_multiplier(

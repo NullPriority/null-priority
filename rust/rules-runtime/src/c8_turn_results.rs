@@ -207,6 +207,16 @@ fn native_owner_library_mixed_target(zone: &str, category: &str, is_land: bool) 
 pub(super) fn native_library_edge_choice(value: &str) -> bool {
     matches!(value, "top" | "bottom")
 }
+/// Parse the closed list combining instant/sorcery types with two creature subtypes.
+/// The caller validates both subtype terms against the pinned subtype vocabulary.
+#[pyfunction]
+fn native_instant_sorcery_subtype_spend_terms(tail: &str) -> Option<(&str, &str)> {
+    let terms = tail
+        .strip_prefix("cast instant, sorcery, ")?
+        .strip_suffix(" spells")?;
+    terms.split_once(", and ")
+}
+
 #[pyfunction]
 fn native_sorcerer_mana_restriction(text: &str) -> bool {
     text.to_lowercase()
@@ -442,6 +452,10 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_library_edge_choice, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_instant_sorcery_subtype_spend_terms,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_restriction, module)?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_allowed, module)?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_effect, module)?)?;

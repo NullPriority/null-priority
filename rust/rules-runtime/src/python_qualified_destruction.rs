@@ -20,7 +20,7 @@ const HISTORY: &str = "quorune.damage_turn_history";
 const COMBAT: &str = "combat_damaged_controller_mana_value_destruction";
 const RELATIVE: &str = "target_relative_power_destruction";
 pub(super) const SAME_NAME: &str = "same_name_anchored_destruction";
-const SOURCE_EXCLUSION: &str = "source_incarnation_exclusion_version";
+pub(super) const SOURCE_EXCLUSION: &str = "source_incarnation_exclusion_version";
 
 fn error(msg: &str) -> PyErr {
     PyValueError::new_err(msg.to_owned())
@@ -841,6 +841,29 @@ fn select_relative<'py>(
     tuple(py, &picked)
 }
 
+pub(super) fn nonland_nontoken_query(py: Python<'_>) -> PyResult<Value<'_>> {
+    call(
+        py,
+        QUERY,
+        "ObjectQuerySpec",
+        (),
+        Some(
+            &fields!(py, "zones" => ("battlefield",), "excluded_types" => ("land",), "token" => false),
+        ),
+    )
+}
+
+pub(super) fn source_excluding_nonland_nontoken_set(py: Python<'_>) -> PyResult<Value<'_>> {
+    let query = nonland_nontoken_query(py)?;
+    call(
+        py,
+        AFFECTED,
+        "AffectedPermanentSetSpec",
+        (),
+        Some(&fields!(py, "query" => query, "exclude_source" => true)),
+    )
+}
+
 fn source_exclusion<'py>(value: &Value<'py>, resolved: bool) -> PyResult<Value<'py>> {
     let py = value.py();
     let fields = dict_copy(value)?;
@@ -859,9 +882,11 @@ fn source_exclusion<'py>(value: &Value<'py>, resolved: bool) -> PyResult<Value<'
     }
     let spec = attr(py, AFFECTED, "AffectedPermanentSetSpec")?
         .call_method1("from_dict", (get(value, "set")?,))?;
-    if !spec.eq(attr(py, RULES, "SOURCE_INCARNATION_EXCLUDING_SET")?)? {
+    if !spec.eq(attr(py, RULES, "SOURCE_INCARNATION_EXCLUDING_SET")?)?
+        && !spec.eq(source_excluding_nonland_nontoken_set(py)?)?
+    {
         return Err(error(
-            "Source-incarnation destruction requires all battlefield permanents",
+            "Source-incarnation destruction requires a supported battlefield set",
         ));
     }
     let source = get(value, "source")?;

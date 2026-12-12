@@ -818,6 +818,76 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         self.assertNotIn(color_limited.ref, domains)
         self.assertNotIn(coward.ref, domains)
 
+    def test_ensnaring_bridge_compiles_closed_power_and_hand_size_restriction(self):
+        oracle = "Creatures with power greater than the number of cards in your hand can't attack."
+        record = CardRecord(
+            oracle_id="dade5835-ccaf-45e3-b9a3-46017e0384b3",
+            name="Ensnaring Bridge", mana_cost="{3}", mana_value=3, type_line="Artifact",
+            oracle_text=oracle, power=None, toughness=None, loyalty=None, defense=None,
+            colors=(), color_identity=(), keywords=(), produced_mana=(), layout="normal",
+            released_at="2020-08-07", legalities={"commander": "legal"}, faces=(), raw={},
+        )
+        compiled = compile_oracle_card(
+            record, trusted_mechanics={"cr-508-declare-attackers-step"},
+            capability_registry=self.capabilities,
+        )
+        self.assertEqual("exact", compiled.status)
+        node, = compiled.faces[0].nodes
+        self.assertEqual((0, len(oracle)), (node.span.start, node.span.end))
+        wire = node.handlers[0]["fragment"]["value"]
+        spec = DeclarationRestrictionTemplate.from_dict(wire)
+        self.assertEqual(("attack",), spec.declarations)
+        self.assertEqual("global", spec.scope)
+        self.assertEqual(
+            {"stat": "power", "operand": "source_controller_hand_size", "operator": "gt", "value": None},
+            spec.subject.stat.to_dict(),
+        )
+        with self.assertRaises(ValueError):
+            DeclarationRestrictionTemplate.from_dict({**wire, "declarations": ["block"]})
+        for neighbor in (
+            oracle.replace("greater than", "greater than or equal to"),
+            oracle.replace("your hand", "the defending player's hand"),
+            oracle.replace("attack.", "block."),
+        ):
+            self.assertFalse(parse_declaration_restriction_line(neighbor).exact)
+
+    def test_ensnaring_bridge_rechecks_the_sources_controller_hand_size_and_replays(self):
+        oracle = "Creatures with power greater than the number of cards in your hand can't attack."
+        session = self.make_combat_session(508_010_027)
+        engine = session.engine
+        bridge = self.permanent(
+            engine, "B", "Ensnaring Bridge", type_line="Token Artifact", oracle_text=oracle,
+        )
+        self.assertEqual("B", bridge.controller)
+        hand = engine.state.players["B"].zones["hand"]
+        while len(hand) > 2:
+            engine.move_card(hand[-1], "library", log=False)
+        self.assertEqual(2, len(hand))
+        self.assertGreater(len(engine.state.players["A"].zones["hand"]), 2)
+        edge = self.creature(engine, "A", "Equal power", power="2", keywords=("Haste",))
+        stronger = self.creature(engine, "A", "Too much power", power="3", keywords=("Haste",))
+        safe = self.creature(engine, "A", "One power", power="1", keywords=("Haste",))
+
+        engine._issue_attackers()
+        domains = engine.state.pending_decision.payload_by_actor["A"]["declaration_constraints"]["domains"]
+        self.assertEqual({"B", "C"}, set(domains[edge.ref]))
+        self.assertNotIn(stronger.ref, domains)
+
+        engine.move_card(hand[-1], "library", log=False)
+        before = authoritative_state_hash(session.state)
+        rejected = session.act("pilot:A", {"a": "attack", "atk": {edge.ref: "C"}})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        accepted = session.act("pilot:A", {"a": "attack", "atk": {safe.ref: "C"}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        with tempfile.TemporaryDirectory() as temporary:
+            record_dir = Path(temporary) / "hand-size-declaration"
+            session.save(record_dir)
+            replay = replay_record(record_dir, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
     def test_numeric_power_block_restriction_uses_effective_power(self):
         session = self.make_combat_session(509010904, players=2)
         engine = session.engine

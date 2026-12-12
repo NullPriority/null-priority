@@ -128,6 +128,16 @@ fn native_player_graveyard_shuffle_text(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn native_owner_library_graveyard_shuffle_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(
+            "When this card is put into your graveyard from your library, shuffle your graveyard into your library.",
+        )
+}
+
+#[pyfunction]
 fn native_mixed_target_pizza_result(text: &str) -> bool {
     text.to_lowercase()
         == "target player gains 3 life and draws a card. each of your opponents discards a card. this artifact deals 3 damage to any target. put three +1/+1 counters on up to one target creature."
@@ -275,6 +285,10 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_contract_attacks_opponent, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_player_graveyard_shuffle_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_owner_library_graveyard_shuffle_text,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_mixed_target_pizza_result, module)?)?;

@@ -19,7 +19,7 @@ from ..resolution_characteristic_model import (
     DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, RECIPIENT_MANA_VALUE,
     SUBTYPE_GRANT_INSTRUCTION_VERSION, DerivedResolutionCharacteristicsSpec,
     FixedResolutionCharacteristicsSpec, FixedResolutionSubtypeGrantSpec, IndefiniteSourceAnimationSpec,
-    controlled_subtype_creature_query,
+    controlled_creature_base_query, controlled_subtype_creature_query,
     INDEFINITE_SOURCE_ANIMATION_VERSION, INDEFINITE_SOURCE_ANIMATION_MECHANIC,
     INDEFINITE_ENCHANTMENT_FORM_VERSION, INDEFINITE_ENCHANTMENT_FORM_MECHANIC,
     FixedResolutionCardTypeAdditionSpec, TARGET_CARD_TYPE_ADDITION_VERSION, TARGET_CARD_TYPE_ADDITION_MECHANIC,
@@ -357,6 +357,23 @@ def _untap_then_animate_land_template(text):
     )
 
 
+def _controlled_creature_cast_x_base_template(text, *, source_is_permanent, cast_x_available):
+    from ..native_rules import native
+
+    if (source_is_permanent is not False or not cast_x_available
+            or not native.TemporaryInteractionCompiler.controlled_creature_cast_x_base_text(text)):
+        return None
+    from ..query_effect_amount_model import CastXAmountSpec
+
+    spec = DerivedResolutionCharacteristicsSpec(FixedResolutionCharacteristicsSpec(), CastXAmountSpec())
+    effect = {
+        "op": CHARACTERISTIC_OPERATION, "schema_version": DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION,
+        "characteristics": spec.to_dict(), "predicate": controlled_creature_base_query().to_dict(),
+    }
+    return ("controlled-creature-cast-x-base-v1", (effect,), None,
+            ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC))
+
+
 def fixed_resolution_characteristics_effect_template(
     text: str, *, source_name: str, source_is_permanent: bool | None,
     source_card_types: tuple[str, ...],
@@ -365,11 +382,15 @@ def fixed_resolution_characteristics_effect_template(
 ) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     """Consume one complete fixed end-of-turn instruction, never an open tail."""
     from ..native_rules import native
-    from ..native_rules import native
     from ..rules.attacking_target_ability_loss import MECHANICS, TEMPLATE, instruction, target_schema
 
     if native.EntryCharacteristicPlans.attack_suppression_text(text):
         return TEMPLATE, (instruction(),), target_schema(), MECHANICS
+
+    if template := _controlled_creature_cast_x_base_template(
+        text, source_is_permanent=source_is_permanent, cast_x_available=cast_x_available,
+    ):
+        return template
 
     from ..rules.creature_stat_counter_set import MECHANIC, other_creature_stat_counter_effect
 

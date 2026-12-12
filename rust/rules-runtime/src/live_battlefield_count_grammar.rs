@@ -39,6 +39,9 @@ fn native_live_battlefield_quantity_alias(
         "unlocked doors among rooms you control" => "unlocked-doors",
         "modified creatures you control other than this creature" => "other-modified",
         "tapped artifacts and/or creatures you control" => "tapped-artifact-or-creature",
+        "tapped creature your opponents control" | "tapped creatures your opponents control" => {
+            "tapped-opponent-creature"
+        }
         "creature" | "creatures" | "artifact" | "artifacts" | "land" | "lands" | "permanent"
         | "permanents" => "bare",
         _ if !matched(regex, r"creatures? attacking you", text)?.is_none() => {
@@ -124,6 +127,16 @@ fn is_battlefield_source_additional_land_text(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn source_flying_knight_setting_type_first(text: &str) -> Option<&'static str> {
+    text.trim()
+        .trim_end_matches('.')
+        .eq_ignore_ascii_case(
+            "This permanent has flying and is a Knight in addition to its other types",
+        )
+        .then_some("This permanent is a Knight in addition to its other types and has flying.")
+}
+
+#[pyfunction]
 fn is_slime_counter_creature_settings_text(text: &str) -> bool {
     text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(
         "Non-Horror creatures with slime counters on them lose all abilities and have base power and toughness 2/2.",
@@ -192,6 +205,10 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         is_slime_counter_creature_settings_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        source_flying_knight_setting_type_first,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

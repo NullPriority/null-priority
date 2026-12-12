@@ -13,10 +13,6 @@ from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_COMBAT_DAMAG
 from .received_damage_bindings import RECEIVED_PERMANENT_VARIANTS
 
 OCCURRENCE_OBJECT='$event.permanent_object'
-_EVENT_NEXT_UNTAP = re.compile(
-    r"Tap that creature(?: and it|\. (?:That creature|It)) doesn['’]t untap during "
-    r"its controller['’]s next untap step\.", re.I,
-)
 _OCCURRENCE_POWER_DAMAGE = re.compile(r"(?:It|That creature) deals damage equal to its power to (?P<target>[^.]+)\.", re.I)
 
 
@@ -268,15 +264,22 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
             if action == "destroy":
                 return (DAMAGED_CREATURE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None, ("destroy",)), True
             return (DAMAGED_CREATURE_EXILE_TEMPLATE, (damaged_creature_exile_effect(),), None, ("exile",)), True
-    if body == binding.body and _EVENT_NEXT_UNTAP.fullmatch(body):
-        reference = {
-            DAMAGE_PERMANENT_VARIANT: DAMAGE_PERMANENT_OBJECT,
-            'source_block_pair_counterpart': BLOCK_COUNTERPART_OBJECT,
-        }.get(binding.variant)
-        if reference is not None:
+    if body == binding.body and binding.variant in {DAMAGE_PERMANENT_VARIANT, 'source_block_pair_counterpart'}:
+        from ..native_rules import native
+
+        action = native.DamageEventBindings.counterpart_next_untap_result(body)
+        if action == 'tap_and_prohibit':
+            reference = (
+                DAMAGE_PERMANENT_OBJECT if binding.variant == DAMAGE_PERMANENT_VARIANT
+                else BLOCK_COUNTERPART_OBJECT
+            )
             return ('tap-event-creature-next-controller-untap-v1', (
                 {'op': 'tap', 'card': reference},
                 {'op': 'prohibit_next_untap', 'card': reference},
+            ), None, ('tap-and-untap',)), False
+        if action == 'prohibit' and binding.variant == 'source_block_pair_counterpart':
+            return ('block-counterpart-next-controller-untap-v1', (
+                {'op': 'prohibit_next_untap', 'card': BLOCK_COUNTERPART_OBJECT},
             ), None, ('tap-and-untap',)), False
     if binding.variant == 'source_block_pair_counterpart':
         moved=re.fullmatch(r"(?P<destroy>Destroy that creature\.)(?P<prohibit> It can['’]t be regenerated\.)?|(?P<bounce>Return that creature to its owner's hand\.)",body,re.I)

@@ -8,6 +8,20 @@ fn is_token_declaration_end(clause: &str) -> bool {
 }
 
 #[cfg_attr(feature = "python", pyo3::pyfunction)]
+pub(crate) fn source_counter_and_opponent_damage_subject(text: &str) -> Option<&str> {
+    const PREFIX: &str = "put a +1/+1 counter on ";
+    const SUFFIX: &str = " and it deals 1 damage to each opponent.";
+    let prefix = text.get(..PREFIX.len())?;
+    let suffix_index = text.len().checked_sub(SUFFIX.len())?;
+    let suffix = text.get(suffix_index..)?;
+    if !prefix.eq_ignore_ascii_case(PREFIX) || !suffix.eq_ignore_ascii_case(SUFFIX) {
+        return None;
+    }
+    let subject = text.get(PREFIX.len()..suffix_index)?;
+    (!subject.is_empty()).then_some(subject)
+}
+
+#[cfg_attr(feature = "python", pyo3::pyfunction)]
 pub(crate) fn split_fixed_effect_sentences(text: &str) -> Option<(String, String)> {
     let normalized = text.trim();
     if !normalized.ends_with('.') {

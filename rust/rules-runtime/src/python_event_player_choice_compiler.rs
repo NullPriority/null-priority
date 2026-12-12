@@ -336,6 +336,14 @@ impl EventPlayerChoiceCompiler {
     }
 
     #[staticmethod]
+    fn fixed_artifact_creature_land_sacrifice_qualifier(text: &str) -> bool {
+        matches!(
+            text,
+            "creature, artifact, or land" | "artifact, creature, or land"
+        )
+    }
+
+    #[staticmethod]
     fn scheduled_sacrifice_body<'py>(body: &Value<'py>) -> PyResult<Value<'py>> {
         let matched = sacrifice_clause(body)?;
         if matched.is_none() {

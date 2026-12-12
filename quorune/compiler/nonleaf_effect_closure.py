@@ -247,6 +247,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.source_power_opponent_damage import is_closed_source_power_opponent_damage_program
     from ..rules.target_announcements import is_closed_target_announcing_player_damage
     from ..rules.public_zone_move_capability_shapes import is_closed_selected_graveyards_draw
+    from ..rules.player_graveyard_selected_shuffle import is_closed_shuffle_draw_program
     from ..rules.entry_permanent_results import is_closed_other_subtype_entry_counter
     from ..rules.spell_cast_events import is_closed_off_turn_cast_damage_program
     from ..rules.source_blocked_combat import is_closed_source_blocked_combat_program
@@ -259,6 +260,7 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
             or is_closed_linked_color_cast_exile(program)
             or is_closed_target_announcing_player_damage(program)
             or is_closed_selected_graveyards_draw(program)
+            or is_closed_shuffle_draw_program(program)
             or is_closed_other_subtype_entry_counter(program)
             or is_closed_off_turn_cast_damage_program(program)
             or is_closed_source_blocked_combat_program(program)

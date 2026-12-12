@@ -206,6 +206,13 @@ def optional_opponent_creature_entry_loss_result(binding, body):
 
 
 def fixed_event_player_result(binding,body,*,effect_template,card_name):
+    if binding.variant == "opponent_land":
+        effects = native.native_opponent_land_counter_effects(
+            binding.event.value, binding.active_zone, binding.variant, binding.event_condition, body,
+        )
+        if effects is not None:
+            return ("fixed-opponent-land-entry-life-source-counter-v1", effects, None,
+                    (EVENT_PLAYER_RESULT_MECHANIC,)), False
     from .artifact_mana_tap_control import artifact_mana_tap_control_result
 
     if entry_loss := optional_opponent_creature_entry_loss_result(binding, body):

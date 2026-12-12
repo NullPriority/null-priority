@@ -385,6 +385,18 @@ impl AbilityFragmentModels {
     }
 
     #[staticmethod]
+    fn other_nontoken_creature_fabricate_grant(text: &str) -> Option<u32> {
+        let normalized = text.trim().to_ascii_lowercase();
+        let count = normalized
+            .strip_prefix("other nontoken creatures you control have fabricate ")?
+            .strip_suffix('.')?;
+        if count.starts_with('0') || !count.bytes().all(|digit| digit.is_ascii_digit()) {
+            return None;
+        }
+        count.parse().ok()
+    }
+
+    #[staticmethod]
     fn is_controlled_creature_myriad_grant(text: &str) -> bool {
         text.eq_ignore_ascii_case("Creatures you control have myriad.")
     }

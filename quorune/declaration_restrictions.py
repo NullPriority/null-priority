@@ -26,9 +26,11 @@ from .declaration_fragments import (
     DeclarationTurnHistoryFact,
     PowerOperand,
     PowerOperator,
+    SOURCE_CONTROLLER_HAND_SIZE_ATTACK_TEMPLATE,
     StatComparison,
 )
 from .compiler.public_state_queries import fixed_public_state_condition
+from .native_rules import native
 
 
 _COLORS = {
@@ -715,6 +717,19 @@ def parse_declaration_restriction_line(
 
     if parse_declaration_cost_line(line).recognized:
         return DeclarationRestrictionParse(False)
+
+    hand_size_attack = getattr(native, "is_source_controller_hand_size_attack_text", None)
+    if hand_size_attack is not None and hand_size_attack(line):
+        template = DeclarationRestrictionTemplate(
+            template_id=SOURCE_CONTROLLER_HAND_SIZE_ATTACK_TEMPLATE,
+            declarations=("attack",),
+            scope="global",
+            subject=DeclarationObjectPredicate(
+                types_any=("creature",),
+                stat=StatComparison("power", "gt", "source_controller_hand_size"),
+            ),
+        )
+        return DeclarationRestrictionParse(True, template, declarations=("attack",), scope="global")
 
     from .declaration_condition_precedence import has_legacy_declaration_condition
 

@@ -252,14 +252,17 @@ _SAME_TURN_RETURN_SEATS = {
 
 def _same_turn_graveyard_return_template(text: str) -> PublicZoneMoveSetTemplate | None:
     normalized = " ".join(text.casefold().split())
-    if normalized == (
-        "choose up to two target permanent cards in your graveyard that were put there from the battlefield "
-        "this turn. return them to the battlefield tapped."
-    ):
-        return PublicZoneMoveSetTemplate(
-            same_turn_graveyard_return_spec(PublicZoneSeatRelation.ACTOR, targeted=True),
-            target_schema=targeted_same_turn_graveyard_return_schema(),
-        )
+    if normalized.startswith("choose up to "):
+        from ..native_rules import native
+
+        profile = native.GraveyardReturnChoiceCompiler.same_turn_graveyard_target_profile(text)
+        if profile is not None:
+            spec = same_turn_graveyard_return_spec(
+                PublicZoneSeatRelation.ACTOR, targeted=True, target_profile=profile,
+            )
+            return PublicZoneMoveSetTemplate(
+                spec, target_schema=targeted_same_turn_graveyard_return_schema(spec),
+            )
     relation = _SAME_TURN_RETURN_SEATS.get(normalized)
     return PublicZoneMoveSetTemplate(same_turn_graveyard_return_spec(relation)) if relation is not None else None
 

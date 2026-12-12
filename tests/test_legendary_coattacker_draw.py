@@ -21,6 +21,7 @@ class LegendaryCoattackerDrawTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
+            ROOT / "tests/fixtures/glimmer-lens-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -67,3 +68,46 @@ class LegendaryCoattackerDrawTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(before + expected, len(game.state.players["A"].draw_history))
                 self.replay(game, load=True)
+
+
+    def test_equipped_draw_requires_the_equipped_attacker_and_a_distinct_declared_creature(self):
+        from quorune.attachments import attach_objects
+
+        for index, mode in enumerate(("different_defenders", "alone", "equipped_not_declared")):
+            with self.subTest(mode=mode):
+                game = self.session(38150021 + index)
+                source = self.add(game.engine, "Glimmer Lens", seat="B")
+                attached = self.add(game.engine, "Grizzly Bears", ref="lens-attached")
+                first = self.add(game.engine, "Grizzly Bears", ref="lens-first-other")
+                second = self.add(game.engine, "Grizzly Bears", ref="lens-second-other")
+                for creature in (attached, first, second):
+                    creature.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                attach_objects(game.state.cards, source, attached, source_timestamp=source.zone_timestamp,
+                               players=game.state.players)
+                self.prepare(game)
+                self.checkpoint(game)
+                before = {seat: len(game.state.players[seat].draw_history) for seat in ("A", "B")}
+                declarations = {
+                    "different_defenders": [(attached, "B"), (first, "C"), (second, "D")],
+                    "alone": [(attached, "B")],
+                    "equipped_not_declared": [(first, "C"), (second, "D")],
+                }
+                self.attack(game, declarations[mode])
+                expected = int(mode == "different_defenders")
+                self.assertEqual(expected, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before["B"] + expected, len(game.state.players["B"].draw_history))
+                self.assertEqual(before["A"], len(game.state.players["A"].draw_history))
+                self.replay(game, load=True)
+
+    def test_equipped_draw_requires_the_native_minimum_coattacker_grammar(self):
+        from dataclasses import replace
+
+        record = self.db.lookup("Glimmer Lens", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        changed = replace(record, oracle_text=record.oracle_text.replace("at least one", "exactly one"))
+        self.assertTrue(compile_oracle_card(changed, **options).material_residuals)

@@ -160,7 +160,9 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
             zones=("battlefield",),
             types_any=tuple(normalized.split(" or ")),
         )
-    if normalized == "creature, artifact, or land":
+    from _quorune_rules_native import EventPlayerChoiceCompiler
+
+    if EventPlayerChoiceCompiler.fixed_artifact_creature_land_sacrifice_qualifier(normalized):
         return ObjectQuerySpec(zones=("battlefield",), types_any=("artifact", "creature", "land"))
     if normalized == "creature token":
         return ObjectQuerySpec(

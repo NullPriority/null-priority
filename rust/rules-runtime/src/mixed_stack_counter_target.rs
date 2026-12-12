@@ -15,6 +15,28 @@ const DESTINATION: &str =
 const NUMERIC: &str =
     r" with mana value (?P<value>[0-9]+)(?P<comparison> or less| or greater)?\.?$";
 
+#[pyfunction]
+fn native_counter_mana_value_proliferate_text(normalized: &str) -> bool {
+    normalized == "counter target spell. if that spell's mana value was 3 or less, proliferate."
+}
+
+#[pyfunction]
+fn native_counter_mana_value_proliferate(
+    py: Python<'_>,
+    mana_value: usize,
+) -> PyResult<Bound<'_, PyTuple>> {
+    if mana_value > 3 {
+        return Ok(PyTuple::empty(py));
+    }
+    let effect = PyDict::new(py);
+    effect.set_item("op", "proliferate")?;
+    let version_field = py
+        .import("quorune.counter_placement_event_model")?
+        .getattr("PROLIFERATE_ORDER_VERSION_FIELD")?;
+    effect.set_item(version_field, 1)?;
+    PyTuple::new(py, [effect])
+}
+
 #[derive(Clone, Copy)]
 enum Categories {
     Spell,
@@ -824,6 +846,14 @@ fn native_protected_announced_x_is_high(x: &Bound<'_, PyAny>) -> PyResult<bool> 
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_counter_mana_value_proliferate_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_counter_mana_value_proliferate,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_protected_announced_x_damage_source,
         module

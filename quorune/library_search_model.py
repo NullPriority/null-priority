@@ -1299,9 +1299,14 @@ class FixedCountedLibrarySearchTemplate:
             raise ValueError("Fixed search flags must be booleans")
         if (
             type(self.destination) is not str
-            or self.destination not in {"hand", "battlefield", "graveyard", "library_top"}
+            or self.destination not in {"hand", "battlefield", "graveyard", "library_top", "library_third"}
         ):
             raise ValueError("Fixed search destination or cardinality is unsupported")
+        if self.destination == "library_third" and (
+            self.count != 1 or self.optional_count or self.reveal or self.selector or self.enters_tapped
+            or self.different_names or self.shared_land_type or self.post_shuffle_untap_minimum_lands is not None
+        ):
+            raise ValueError("A third-from-top search requires one mandatory private card and a prior shuffle")
         is_distinct_creature_hand_search = (
             self.count == 2 and self.optional_count and self.destination == "hand" and self.reveal
             and not self.enters_tapped and FrozenMap(self.selector) == FrozenMap({"types": ["creature"]})
@@ -1384,8 +1389,8 @@ class FixedCountedLibrarySearchTemplate:
             "count": {"minimum": 0 if self.optional_count else self.count, "maximum": self.count},
             "destination": self.destination,
             "reveal": self.reveal,
-            "shuffle_after": self.destination != "library_top",
-            "shuffle_before_placement": self.destination == "library_top",
+            "shuffle_after": self.destination not in {"library_top", "library_third"},
+            "shuffle_before_placement": self.destination in {"library_top", "library_third"},
         }
         if self.enters_tapped:
             value["enters_tapped_override"] = True
