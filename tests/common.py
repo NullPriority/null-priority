@@ -94,15 +94,28 @@ def load_assets():
     return db, mishra, zimone
 
 
-def make_session(db, mishra, zimone, *, players=4, seed=1, auto_pass_empty=False):
+def make_session(
+    db, mishra, zimone, *, players=4, seed=1, auto_pass_empty=False,
+    prepared_rules_by_players=None,
+):
+    """Create a game, optionally reusing checked rules from a caller-owned cache."""
     seats = [chr(ord("A") + i) for i in range(players)]
     decks = {seat: (mishra if i % 2 == 0 else zimone) for i, seat in enumerate(seats)}
+    config = GameConfig(seed=seed, auto_pass_empty_priority=auto_pass_empty)
+    rules_options = {}
+    if prepared_rules_by_players is not None:
+        if players not in prepared_rules_by_players:
+            prepared_rules_by_players[players] = CommanderSession.prepare_rules(
+                db, decks, review_profile=config.review_profile,
+            )
+        rules_options["prepared_rules"] = prepared_rules_by_players[players]
     return CommanderSession.create(
         db,
         decks,
         first_player="A",
         seed=seed,
-        config=GameConfig(seed=seed, auto_pass_empty_priority=auto_pass_empty),
+        config=config,
+        **rules_options,
     )
 
 
@@ -113,10 +126,10 @@ def keep_all(session):
             assert result.ok, result.summary
 
 
-def make_rules_fixture_session(db, mishra, zimone, *, seed: int, players: int):
+def make_rules_fixture_session(db, mishra, zimone, *, seed: int, players: int, **session_options):
     """Keep each opening hand and clear priority before placing test objects."""
     session = make_session(
-        db, mishra, zimone, players=players, seed=seed, auto_pass_empty=False,
+        db, mishra, zimone, players=players, seed=seed, auto_pass_empty=False, **session_options,
     )
     keep_all(session)
     engine = session.engine
