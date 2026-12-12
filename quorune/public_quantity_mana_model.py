@@ -190,10 +190,10 @@ class PublicQuantityManaOutput:
         ):
             raise ValueError("Chosen subtype mana requires one full ordinary color choice and its exact controlled creature count")
         if self.schema_version == CONTROLLED_CREATURE_POWER_MANA_VERSION and (
-            self.selection != "choose_one" or colors != tuple(sorted("WUBRG"))
+            not (self.selection == "fixed" or self.selection == "choose_one" and colors == tuple(sorted("WUBRG")))
             or self.restriction is not None or not _is_controlled_creature_power_threshold(self.amount)
         ):
-            raise ValueError("Power threshold mana requires an unrestricted color and a controlled creature power bound")
+            raise ValueError("Power threshold mana requires a single fixed or chosen output and a controlled power bound")
         if self.chosen_devotion and (
             self.selection != "choose_one" or colors != tuple(sorted("WUBRG"))
             or self.restriction is not None or self.amount != chosen_devotion_mana_count()

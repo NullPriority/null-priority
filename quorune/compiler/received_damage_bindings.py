@@ -170,6 +170,37 @@ def targeted_receiving_damage_result(binding, body):
 def received_permanent_binding_spec(material_line: str, *, card_name: str | None = None):
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 
+    from _quorune_rules_native import native_controller_received_damage
+
+    player = native_controller_received_damage(material_line)
+    if player is not None:
+        combat_only, body = player
+        return FixedPublicEventBindingSpec(
+            event=RECEIVED_COMBAT_DAMAGE_EVENT if combat_only else RECEIVED_DAMAGE_EVENT,
+            variant="received_controller", body=body,
+            template_id="fixed-counter-public-damage-trigger-v1", mechanic=RECEIVED_DAMAGE_MECHANIC,
+            condition={"all": [
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "target", "op": "eq", "value": "$source.controller"},
+            ]},
+        )
+    opposing = re.fullmatch(
+        r"Whenever a creature an opponent controls is dealt damage, (?P<body>put a \+1/\+1 counter on .+\.)",
+        material_line, re.I,
+    )
+    if opposing and card_name:
+        from ..rules.source_references import SourceReferenceSpec
+
+        subject = opposing["body"][len("put a +1/+1 counter on "):-1]
+        if not SourceReferenceSpec(card_name).matches(subject):
+            return None
+        condition = _creature_condition()
+        condition["all"].append({"field": "target_controller", "op": "ne", "value": "$source.controller"})
+        return FixedPublicEventBindingSpec(
+            event=RECEIVED_DAMAGE_EVENT, variant="received_opponent_creature", body=opposing["body"],
+            template_id="fixed-counter-public-damage-trigger-v1", mechanic=RECEIVED_DAMAGE_MECHANIC,
+            condition=condition,
+        )
     controlled_counter = re.fullmatch(
         r"Whenever a creature you control is dealt damage, (?P<body>put a \+1/\+1 counter on it\.)",
         material_line, re.I,

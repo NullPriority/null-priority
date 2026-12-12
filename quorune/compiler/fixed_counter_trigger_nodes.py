@@ -289,7 +289,7 @@ _SOURCE_GRAVEYARD_TRIGGER = re.compile(
     re.IGNORECASE,
 )
 _SOURCE_DAMAGE_TRIGGER = re.compile(
-    r"^Whenever this creature (?P<event>deals combat damage to a player|"
+    r"^When(?:ever)? this creature (?P<event>deals combat damage to a player|"
     r"deals combat damage to an opponent|deals damage to a player|deals damage to an opponent|"
     r"is dealt damage), (?P<body>.+)$",
     re.IGNORECASE,

@@ -36,6 +36,155 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                    if item.get('source_object_id') == source.object_id]
         return [*stacked, *pending]
 
+    def test_received_damage_uses_the_recipient_and_actual_quantity(self):
+        from quorune.attachments import attach_objects
+
+        for i, (name, result) in enumerate((
+                ("Sun Droplet", "charge"), ("Living Artifact", "vitality"),
+                ("Darien, King of Kjeldor", "soldier"), ("Kazarov, Sengir Pureblood", "+1/+1"))):
+            for applies in (True, False):
+                with self.subTest(card=name, qualifies=applies):
+                    game = self.session(613654610 + 2 * i + applies)
+                    source = self.add(game.engine, name)
+                    if result == "vitality":
+                        bearer = self.add(game.engine, "Memnite")
+                        attach_objects(game.state.cards, source, bearer, source_timestamp=source.zone_timestamp,
+                                       players=game.state.players)
+                    if result == "+1/+1":
+                        target = self.add(game.engine, "Grizzly Bears", seat="B" if applies else "A").ref
+                    else:
+                        target = "A" if applies else "B"
+                    damage = self.add(game.engine, "Shock", zone="hand")
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"R": 1})
+                    self.checkpoint(game)
+                    self.cast_for(game, "A", damage, [target])
+                    self.resolve_top(game)
+                    self.assertEqual(int(applies), len(self.receiving_items(game, source)))
+                    game = self.replay(game, load=True)
+                    pending = self.resolve(game)
+                    if result == "soldier" and applies:
+                        self.assertEqual(["A"], pending.actors)
+                        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                        answer = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
+                        self.assertTrue(answer.ok, answer.summary)
+                        pending = self.resolve(game)
+                    self.assertIsNone(pending)
+                    if result == "soldier":
+                        tokens = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+                        self.assertEqual(2 if applies else 0, len(tokens))
+                        self.assertTrue(all(t.controller == "A" and "Soldier" in t.printed_name for t in tokens))
+                    else:
+                        expected = (1 if result == "+1/+1" else 2) if applies else 0
+                        self.assertEqual(expected, game.state.cards[source.object_id].counters.get(result, 0))
+                    self.replay(game, load=True)
+
+    def test_only_combat_damage_received_by_the_controller_requires_sacrifice(self):
+        game = self.session(613654622)
+        source = self.add(game.engine, "Swarmborn Giant", seat="B")
+        attacker = self.add(game.engine, "Air Elemental")
+        attacker.acquired_control_turn_count = -1
+        hit = self.add(game.engine, "Shock", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", hit, ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda s: self.trigger_count(s, source) == 1)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(34, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_controlled_source_damage_only_allows_the_first_self_hit_each_turn(self):
+        game = self.session(613654630)
+        source = self.add(game.engine, "Stick, Fearless Mentor")
+        burns = [self.add(game.engine, "Shock", zone="hand", seat=actor, ref=f"HIT{i}")
+                 for i, actor in enumerate("BAAA")]
+        top = game.state.players["A"].zones["library"][-1]
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"R": 3})
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+        for index, (actor, recipient, spell) in enumerate(zip("BAAA", "ABAA", burns)):
+            self.cast_for(game, actor, spell, [recipient])
+            self.resolve_top(game)
+            self.assertEqual(int(index == 2), len(self.receiving_items(game, source)))
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual([top], game.state.players["A"].zones["exile"])
+        self.replay(game, load=True)
+
+    def test_entry_attack_and_combat_damage_use_their_own_event_subscriptions(self):
+        for index, (name, mana, token) in enumerate((
+            ("Ivora, Insatiable Heir", {"C": 1, "R": 1}, "Blood"),
+            ("Kathari Bomber", {"C": 1, "B": 1, "R": 1}, "Goblin"),
+            ("Aetherwind Basker", {"C": 4, "G": 3}, None),
+        )):
+            for entering in (True, False):
+                with self.subTest(source=name, entering=entering):
+                    game = self.session(613655230 + 2 * index + entering)
+                    source = self.add(game.engine, name, zone="hand" if entering else "battlefield")
+                    source.acquired_control_turn_count = -1
+                    self.add(game.engine, "Grizzly Bears")
+                    self.add(game.engine, "Grizzly Bears", seat="C", ref="FOREIGN")
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana=mana)
+                    self.checkpoint(game)
+                    if entering:
+                        self.cast_for(game, "A", source)
+                        self.resolve_top(game)
+                        self.assertEqual(int(index != 1), self.trigger_count(game, source))
+                    else:
+                        self.attack(game, [(source, "B")])
+                        self.until(game, lambda s: self.trigger_count(s, source) == 1)
+                        self.assertEqual(40 if index == 2 else 40 - game.engine._numeric_stat(source.object_id, "power"),
+                                         game.state.players["B"].life)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    if token is None:
+                        self.assertEqual(2, game.state.players["A"].energy)
+                    else:
+                        made = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                        self.assertEqual(1 if index == 0 else 0 if entering else 2, len(made))
+                        self.assertTrue(all(token in c.printed_name and c.controller == "A" for c in made))
+                    self.assertEqual("graveyard" if not entering and index == 1 else "battlefield",
+                                     game.state.cards[source.object_id].zone)
+                    self.replay(game, load=True)
+
+    def test_crewed_source_sacrifices_and_creates_treasure_from_actual_combat_damage(self):
+        for bounce in (False, True):
+            with self.subTest(returned=bounce):
+                game = self.session(613655250 + bounce)
+                ship = self.add(game.engine, "RMS Titanic")
+                ship.acquired_control_turn_count = -1
+                crew = self.add(game.engine, "Air Elemental")
+                reply = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+                self.add(game.engine, "Island", seat="B")
+                self.assert_closed(game, ship)
+                self.prepare(game)
+                self.checkpoint(game)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                ability, = [o for o in options if o["id"].startswith(f"activate:{ship.ref}:")]
+                accepted = game.act("pilot:A", {"action_id": ability["id"], "cost_cards": [crew.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(game))
+                self.attack(game, [(ship, "B")])
+                self.until(game, lambda s: self.trigger_count(s, ship) == 1)
+                amount = 40 - game.state.players["B"].life
+                self.assertGreater(amount, 0)
+                if bounce:
+                    self.cast_for(game, "B", reply, [ship.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand" if bounce else "graveyard", game.state.cards[ship.object_id].zone)
+                treasure = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(amount, len(treasure))
+                self.assertTrue(all("Treasure" in c.printed_name and c.controller == "A" for c in treasure))
+                self.replay(game, load=True)
+
     def test_damage_places_one_counter_only_on_a_surviving_controlled_recipient(self):
         for i, (seat, extra, triggers) in enumerate((("A", 1, 1), ("A", 0, 1), ("B", 1, 0))):
             with self.subTest(seat=seat, extra=extra):

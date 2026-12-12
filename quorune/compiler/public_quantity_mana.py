@@ -131,21 +131,20 @@ def controlled_creature_threshold_mana_template(text: str) -> PublicQuantityMana
 
 
 def controlled_creature_power_mana_template(text: str, *, source_name: str) -> PublicQuantityManaTemplate | None:
-    match = re.fullmatch(
-        r"Add one mana of any color\. If you control a creature with power (?P<minimum>[1-9][0-9]?) "
-        r"or greater, add two mana of any one color instead\.",
-        " ".join(text.split()),
-        re.IGNORECASE,
-    )
-    if match is None:
+    from _quorune_rules_native import native_controlled_power_mana
+
+    result = native_controlled_power_mana(" ".join(text.split()))
+    if result is None:
         return None
+    minimum, fixed = result
     quantity = resolution_quantity(
-        f"creature you control with power {match['minimum']} or greater", source_name=source_name,
+        f"creature you control with power {minimum} or greater", source_name=source_name,
     )
     if quantity is None:
         return None
     return PublicQuantityManaTemplate(
-        "choose_one", tuple(sorted("WUBRG")), quantity, schema_version=CONTROLLED_CREATURE_POWER_MANA_VERSION,
+        "fixed" if fixed else "choose_one", (fixed,) if fixed else tuple(sorted("WUBRG")), quantity,
+        schema_version=CONTROLLED_CREATURE_POWER_MANA_VERSION,
     )
 
 

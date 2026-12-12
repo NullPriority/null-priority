@@ -815,10 +815,11 @@ fn parse_amount<'py>(
             false,
         )));
     }
-    if let Some(each) = rules.full(concat!(r"(?P<head>Draw a card|(?:You |Target player |Target opponent )?gain 1 life|Create (?:a|one) .+? token) ",
+    if let Some(each) = rules.full(concat!(r"(?P<head>Draw a card|Each player draws a card|(?:You |Target player |Target opponent )?gain 1 life|Create (?:a|one) .+? token) ",
         r"for each (?P<counter>[A-Za-z0-9+/-]+) counters? on (?P<reference>.+?)\."), text)? {
         let head = group(&each, "head")?;
         let body = rules.sub(r"^Draw a card$", "Draw X cards", &head, 0)?;
+        let body = rules.sub(r"^Each player draws a card$", "Each player draws X cards", &body, 0)?;
         let body = rules.sub(r"\bgain 1 life\b", "gain X life", &body, 0)?;
         let body = rules.sub(r"^Create (?:a|one) (.+) token$", r"Create X \1 tokens", &body, 0)? + ".";
         let quantity = format!("the number of {} counters on {}", group(&each, "counter")?, group(&each, "reference")?);

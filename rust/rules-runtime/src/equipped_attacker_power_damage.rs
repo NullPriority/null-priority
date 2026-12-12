@@ -213,6 +213,24 @@ fn native_equipped_attack_damage_instruction<'py>(
     Ok(Some(effect))
 }
 
+/// Preserve the distinction between a recipient total and each individual
+/// source dealing damage, even when several sources hit the same player.
+#[pyfunction]
+fn native_controller_received_damage(text: &str) -> Option<(bool, &str)> {
+    let (head, body) = text.split_once(", ")?;
+    if body.is_empty() {
+        return None;
+    }
+    let head = head.replace('’', "'").to_ascii_lowercase();
+    match head.as_str() {
+        "when you're dealt damage" | "whenever you're dealt damage" => Some((false, body)),
+        "when you're dealt combat damage" | "whenever you're dealt combat damage" => {
+            Some((true, body))
+        }
+        _ => None,
+    }
+}
+
 #[pyfunction]
 fn native_equipped_combat_player_or_battle_body(oracle: &str) -> Option<String> {
     const PREFIX: &str = "whenever equipped creature deals combat damage to a player or battle, ";
@@ -243,6 +261,7 @@ fn native_equipped_block_pair_optional_draw_body(oracle: &str) -> Option<&'stati
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_controller_received_damage, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_equipped_legendary_spirit_results_text,
         module

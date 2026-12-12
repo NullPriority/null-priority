@@ -867,6 +867,16 @@ def fixed_source_combat_damage_recipient_condition(recipient, *, source_conditio
 def _public_damage_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    if self_hit := re.fullmatch(r"Whenever a source you control deals damage to you, (.+)", material_line, re.I):
+        return _spec(
+            "damage.dealt", "controlled_source_damages_controller", self_hit[1],
+            "fixed-counter-public-damage-trigger-v1", "trigger-event-normalized-damage",
+            condition=_all_conditions(
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "target", "op": "eq", "value": "$source.controller"},
+            ),
+        )
     if "a player or battle" in material_line.casefold():
         from _quorune_rules_native import native_equipped_combat_player_or_battle_body
 

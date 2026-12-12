@@ -1169,6 +1169,57 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         return next((action for action in actions if action["id"] == f"activate:{source.ref}:ab1"), None)
 
+    def test_power_threshold_keeps_the_printed_fixed_mana_symbol(self):
+        for enough in (False, True):
+            with self.subTest(qualifies=enough):
+                game = self.session(605911 + enough)
+                source = self.add(game.engine, "Raucous Audience")
+                source.acquired_control_turn_count = -1
+                ally = self.add(game.engine, "Generic Bound Body", ref="ALLIED")
+                rival = self.add(game.engine, "Generic Bound Body", ref="RIVAL", seat="B")
+                rival.counters["+1/+1"] = 6
+                base = game.engine._numeric_stat(ally.object_id, "power")
+                ally.counters["+1/+1"] = (4 if enough else 3) - base
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                offer = self.power_mana_offer(game, source)
+                self.assertIsNotNone(offer)
+                command = {"action_id": offer["id"]}
+                before = authoritative_state_hash(game.state)
+                for wrong in ({"G": 1 if enough else 2}, {"R": 1 + enough}):
+                    self.assertFalse(game.act("pilot:A", {**command, "mana_output": wrong}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                paid = game.act("pilot:A", command)
+                self.assertTrue(paid.ok, paid.summary)
+                self.assertEqual(1 + enough, game.state.players["A"].mana_pool["G"])
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_each_player_draws_using_the_resolving_sources_charge_counters(self):
+        for amount in (0, 2):
+            with self.subTest(counters=amount):
+                game = self.session(605914 + amount)
+                source = self.add(game.engine, "Otherworld Atlas")
+                source.counters["charge"] = amount
+                source.counters["unrelated"] = 3
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action = next(r for r in rows if r["id"] == f"activate:{source.ref}:ab2")
+                before = [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"]
+                accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertEqual(1, len(game.state.stack))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                actual = [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"]
+                self.assertEqual([n + amount for n in before], actual)
+                self.replay(game, load=True)
+
     def test_power_mana_uses_live_controlled_power_for_the_offered_and_paid_amount(self):
         from common import packet_without_decision_capability
 

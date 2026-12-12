@@ -40,6 +40,7 @@ _THIS_SOURCE_MULTI_EVENT = re.compile(
 _NAMED_SOURCE_MULTI_EVENT = re.compile(
     r"^(?:When|Whenever) (?P<subject>.+?) "
     r"(?P<pair>enters or attacks|enter or attack|enters or dies|enters or leaves the battlefield|"
+    r"enters and whenever it deals combat damage to a player|"
     r"attacks or blocks|blocks or becomes blocked), "
     r"(?P<body>.+)$",
     re.IGNORECASE,
@@ -740,7 +741,8 @@ def fixed_public_multi_event_binding_spec(
 
     independent = re.fullmatch(r'(?P<first>(?:When|Whenever) .+?) and (?P<second>(?:when|whenever) .+?), (?P<body>.+)', material_line, re.I)
     if independent is not None and _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line) is None:
-        return _independent_pair_spec(independent, card_name)
+        if combined := _independent_pair_spec(independent, card_name):
+            return combined
 
     if re.fullmatch(r"Whenever this creature deals combat damage to a player or dies, proliferate\.", material_line, re.I):
         return _source_pair_spec(pair="deals combat damage to a player or dies", body="proliferate.")
@@ -759,6 +761,8 @@ def fixed_public_multi_event_binding_spec(
         pair = named.group("pair").casefold()
         if pair == "enter or attack":
             pair = "enters or attacks"
+        if pair == "enters and whenever it deals combat damage to a player":
+            pair = "enters or deals combat damage to a player"
         return _source_pair_spec(pair=pair, body=named.group("body"))
     sacrifice = _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line)
     if sacrifice is not None:

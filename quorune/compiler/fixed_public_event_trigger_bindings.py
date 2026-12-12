@@ -48,7 +48,7 @@ def validate_public_trigger_metadata(binding):
 
 
 _PUBLIC_DAMAGE_TRIGGER = re.compile(
-    r"^Whenever (?P<subject>"
+    r"^When(?:ever)? (?P<subject>"
     r"a creature you control with (?:deathtouch|shadow)|a historic creature you control|"
     r"a creature you control|an artifact creature you control|"
     r"a [A-Z][A-Za-z'-]* you control|"

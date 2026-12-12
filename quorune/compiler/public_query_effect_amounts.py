@@ -215,7 +215,8 @@ def _parsed_candidate(
     source_name: str,
 ) -> tuple[str, str, int, str, bool] | None:
     energy = re.fullmatch(
-        r'You get an amount of \{E\}(?: \(energy counters\))?\s+equal to the number of '
+        r'You get (?:an amount of \{E\}(?: \(energy counters\))?\s+equal to the number of |'
+        r'\{E\}(?: \(an energy counter\))?\s+for each )'
         r'(?P<quantity>.+?)\.?', text, re.I,
     )
     if energy is not None:

@@ -94,7 +94,34 @@ fn native_mana_counter_event_source(
     None
 }
 
+/// Parse only a one-to-two mana change with the same payment options.
+#[pyfunction]
+fn native_controlled_power_mana(text: &str) -> Option<(u8, Option<String>)> {
+    let text = text.to_ascii_lowercase();
+    let (base, predicate) = text.split_once(". if you control a creature with power ")?;
+    let (digits, enhanced) = predicate.split_once(" or greater, add ")?;
+    if digits.is_empty()
+        || digits.len() > 2
+        || digits.starts_with('0')
+        || !digits.bytes().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let threshold = digits.parse().ok()?;
+    if base == "add one mana of any color" && enhanced == "two mana of any one color instead." {
+        return Some((threshold, None));
+    }
+    let mana = base.strip_prefix("add ")?;
+    if !matches!(mana, "{w}" | "{u}" | "{b}" | "{r}" | "{g}" | "{c}")
+        || enhanced != format!("{mana}{mana} instead.")
+    {
+        return None;
+    }
+    Some((threshold, Some(mana[1..2].to_ascii_uppercase())))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_controlled_power_mana, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_counter_result_parts, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_counter_output, module)?)?;
     module.add_function(wrap_pyfunction!(

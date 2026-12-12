@@ -1105,6 +1105,15 @@ def accepts_counter_bearing_event_result(
     binding, template, effects, target_schema, mechanics, *, grouped_departure,
 ):
     from .public_event_closure_variants import fixed_public_event_allows_counter_placement
+    if (binding.variant == "source_enters_or_attacks" and binding.event.value == "permanent.enter"
+            and binding.active_zone == "battlefield" and template == "public-query-controller-energy-amount-v1"
+            and target_schema is None and len(effects) == 1):
+        from .public_query_effect_amounts import public_query_amount_shape_context
+
+        context = public_query_amount_shape_context(effects, set(mechanics))
+        return context is not None and fixed_public_event_allows_counter_placement(
+            binding, context[0], target_schema, grouped_departure=grouped_departure,
+        )
     from ..rules.upkeep_player_loss_counter import (
         TEMPLATE as UPKEEP_LOSS, upkeep_player_loss_node_capabilities,
     )
@@ -1684,6 +1693,10 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
 
 def _bound_target_announcement_result(binding, body, card_name, effect_template):
     body = target_announcement_result(binding, body, card_name=card_name)
+    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_combat_damage_player"
+            and body.casefold() == "sacrifice it and create that many treasure tokens."):
+        # The mandatory sacrifice and token creation use the same damage occurrence.
+        body = "Sacrifice this permanent. Create that many Treasure tokens."
     event_result = tap_state_bound_result(binding, body, effect_template=effect_template, card_name=card_name)
     if event_result is not None:
         return event_result
