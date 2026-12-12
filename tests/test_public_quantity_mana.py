@@ -191,9 +191,23 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
                 self.assertIsNone(public_quantity_mana_template(text, source_name="Mana witness"))
 
     def test_quantity_mana_grammar_cost_and_codec_boundaries(self):
+        discard = '{T}, Discard a card: Add {G} for each creature you control.'
+        compiled = compile_oracle_card(replace(query_record(discard), type_line='Artifact'),
+                                       capability_registry=load_default_capability_registry())
+        self.assertEqual('exact', compiled.status)
+        node, = compiled.faces[0].nodes
+        self.assertIn('activation.selected_zone_change.fixed', node.capability_dependencies)
+        handler, = node.handlers
+        self.assertEqual('ability.activated.mana.public-quantity.v1', handler['handler_id'])
+        costs = handler['ability']['costs']
+        self.assertTrue(costs['tap_source'])
+        choice, = costs['choices']
+        self.assertEqual(('discard_one', 1, 'hand'), (choice['kind'], choice['count'], choice['zone']))
+        self.assertEqual(['creature'], handler['ability']['output']['amount']['query']['types_all'])
         for text in ('{T}: Add {G} for each card exiled with this artifact.',
                      '{T}: Add {G} for each creature you control. Draw a card.',
-                     '{T}, Discard a card: Add {G} for each creature you control.',
+                     discard.replace('a card', 'a historic card'),
+                     discard.replace('a card', 'two cards at random'),
                      '−2: Add {R} for each chosen land type you control.',
                      '{T}: Add {G} for each chosen creature type you control.'):
             with self.subTest(text=text):

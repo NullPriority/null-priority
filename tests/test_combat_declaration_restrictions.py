@@ -527,6 +527,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 "global-source-controller-attack-v1",
                 ("attack",),
             ),
+            "Creatures with power greater than the number of cards in your hand can't attack.": (
+                "global-source-controller-hand-size-attack-v1",
+                ("attack",),
+            ),
             "Creatures with flying can't attack you or block creatures you control.": (
                 "global-source-controller-attack-block-v1",
                 ("attack", "block"),
@@ -568,7 +572,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
 
         for complex_filter in (
             "This creature can't be blocked by creatures that don't have a name.",
-            "Creatures with power greater than the number of cards in your "
+            "Creatures with power greater than the number of cards in the defending player's "
             "hand can't attack.",
         ):
             with self.subTest(complex_filter=complex_filter):
@@ -3577,6 +3581,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 "the battlefield.",
                 "Creature — Test",
             ),
+            (
+                "Creatures with power greater than the number of cards in your hand can't attack.",
+                "Artifact",
+            ),
         )
         for oracle_text, type_line in fixtures:
             with self.subTest(oracle_text=oracle_text):
@@ -3602,7 +3610,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             ),
             (
                 "Creatures with power greater than the number of cards in "
-                "your hand can't attack."
+                "the defending player's hand can't attack."
             ),
             "This creature can't attack unless you sacrifice a land.",
             "Creatures of the chosen color without flying can't attack you.",
