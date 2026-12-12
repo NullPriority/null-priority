@@ -1907,11 +1907,11 @@ class CommanderEngine(
     def _clear_mana(self, *, reason: str) -> None:
         from .rules.step_mana_retention import current_mana_retention
 
-        retention = current_mana_retention(self)
+        retention, converting = current_mana_retention(self)
         for seat, player in self.state.players.items():
             clear_mana_undo_stack(player.stats)
             lost = clear_step_mana(
-                player, phase=self.state.phase, step=self.state.step,
+                player, phase=self.state.phase, step=self.state.step, convert_loss=seat in converting,
                 preserve_colors=retention.get(seat, ()), turn_sequence=self.state.turn_sequence,
             )
             if lost:
@@ -2298,7 +2298,7 @@ class CommanderEngine(
     def _pass_priority(self, seat: str, *, automatic: bool = False) -> None:
         self.turn_priority.pass_priority(seat, automatic=automatic)
 
-    def pump(self, *, max_transitions: int = 1000) -> None:
+    def pump(self, *, max_transitions: int | None = None) -> None:
         """Run deterministic system transitions until an external decision is needed."""
         self.turn_priority.pump(max_transitions=max_transitions)
 
@@ -2496,8 +2496,10 @@ class CommanderEngine(
         self,
         seat: str,
         card: CardInstance,
+        *,
+        land_face: Mapping[str, Any] | None = None,
     ) -> bool:
-        return compiled_land_play_permission(self, seat, card)
+        return compiled_land_play_permission(self, seat, card, land_face=land_face)
 
     @staticmethod
     def _land_play_faces(record: CardRecord) -> list[dict[str, Any] | None]:
@@ -2576,7 +2578,7 @@ class CommanderEngine(
             raise GameRuleError(f"{card.printed_name} is not a land")
         if resolving is None and not land_play_timing_matches(timing, card, record, face):
             self._sorcery_timing(seat)
-        if resolving is None and not self._compiled_land_play_permission(seat, card):
+        if resolving is None and not self._compiled_land_play_permission(seat, card, land_face=face):
             raise GameRuleError(
                 f"Playing {card.printed_name} from {card.zone} is not "
                 "authorized by a compiled zone permission."
@@ -4574,24 +4576,7 @@ class CommanderEngine(
             *((predicate.stat,) if predicate.stat is not None else ()),
             *predicate.additional_stats,
         ):
-            left = self._numeric_stat(
-                card.object_id, comparison_rule.stat
-            )
-            right = (
-                int(comparison_rule.value or 0)
-                if comparison_rule.operand == "fixed"
-                else self._numeric_stat(
-                    source.object_id, comparison_rule.stat
-                )
-            )
-            comparison = {
-                "eq": left == right,
-                "lt": left < right,
-                "le": left <= right,
-                "gt": left > right,
-                "ge": left >= right,
-            }[comparison_rule.operator]
-            if not comparison:
+            if not comparison_rule.matches(self, card, source):
                 return False
         return True
 

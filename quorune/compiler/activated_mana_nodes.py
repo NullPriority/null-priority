@@ -383,6 +383,10 @@ def _activated_effect_residuals(
 
 
 _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
+    "incubate",
+    "resolve_stack_counter_followup",
+    "discard_random_cards",
+    "tempt_with_the_ring",
     "lose_game",
     "earthbend_land",
     "move_fixed_counter",
@@ -811,9 +815,21 @@ def _activated_effect_dependency_gate(
     active_zone: str,
     cost_schema: Mapping[str, Any],
 ) -> DependencyGate:
+    from ..rules.revealed_library_cast import ENERGY_LOOK_DEPENDENCIES, energy_library_look_instruction, uses_energy_library_look
+
+    if any(uses_energy_library_look(effect) for effect in effects):
+        if (active_zone != "battlefield" or target_schema is not None or effects != (energy_library_look_instruction(),)
+                or cost_schema.get("tap_source") is not True or cost_schema.get("energy_payment") != 6):
+            return DependencyGate(blockers=("Private library casting requires its original tap and six-energy cost",))
+        return explicit_capabilities_gate(ENERGY_LOOK_DEPENDENCIES, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
     if (graveyard := _graveyard_activation_gate(effects, target_schema, cost_schema, active_zone,
                                                 capability_registry, capability_profile)) is not None:
         return graveyard
+    return _shape_based_activation_gate(effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema, trusted_mechanics)
+
+
+def _shape_based_activation_gate(effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema, trusted_mechanics):
     from ..rules.crew_capability_shapes import (
         VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
     )
@@ -1101,7 +1117,7 @@ def _intrinsic_basic_land_mana_reminder_node(
     )
 
 
-def _fixed_activated_costs(ability: ActivatedAbility) -> ActivatedAbility:
+def _fixed_activated_costs(ability: ActivatedAbility, *, source_name: str) -> ActivatedAbility:
     from .activation_x_costs import announced_x_activation_cost
     from .activated_counter_costs import (
         fixed_selected_counter_activation, fixed_any_source_counter_activation,
@@ -1110,7 +1126,7 @@ def _fixed_activated_costs(ability: ActivatedAbility) -> ActivatedAbility:
     from .activated_mill_costs import fixed_mill_activation_cost
 
     ability = fixed_mill_activation_cost(announced_x_activation_cost(ability))
-    ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability))
+    ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability, source_name=source_name))
     ability = fixed_complex_activation_mana_cost(fixed_power_up_ability(ability))
     return fixed_blight_activation(fixed_selected_counter_activation(
         fixed_activated_tap_cost(fixed_activated_zone_change_cost(ability))
@@ -1147,6 +1163,9 @@ def _compiled_activated_effect(
     from ..rules.repeated_apnap_payment import TARGETED_MIXED_MECHANIC, TARGETED_MIXED_TARGET, targeted_mixed_payment_effect
     from ..rules.source_references import SourceReferenceSpec
 
+    opposed = re.fullmatch(r"Destroy target creature blocking or blocked by (.+?)[.]", text, re.I)
+    if opposed and SourceReferenceSpec(card_name).matches(opposed[1]):
+        return effect_template("Destroy target creature blocking or blocked by this creature.", card_name=card_name)
     mixed = re.fullmatch(r"Target player loses ([1-9][0-9]*) life unless they sacrifice a nonland permanent(?: of their choice)? or discard a card[.]", text, re.I)
     if mixed is not None:
         return ("targeted-mixed-payment-or-life-v1", (targeted_mixed_payment_effect(int(mixed[1])),),
@@ -1154,6 +1173,13 @@ def _compiled_activated_effect(
     source_untap = re.fullmatch(r"Untap (.+?)[.]", text, re.I)
     if source_untap is not None and SourceReferenceSpec(card_name).matches(source_untap[1]):
         return effect_template("Untap this permanent.", card_name=card_name)
+    if text.casefold() == "untap this creature. it gains shroud until end of turn.":
+        return effect_template("Untap this permanent. This creature gains shroud until end of turn.", card_name=card_name)
+    if source_untap and "counter" in text.casefold():
+        from .source_self_effect_templates import source_untap_counter_result
+
+        if sequence := source_untap_counter_result(text, card_name, effect_template):
+            return sequence
     if delayed_untap := draw_then_next_end_step_untap_template(text):
         return delayed_untap
     if directional_attack := directional_attack_template(text):
@@ -1240,6 +1266,13 @@ def _compiled_activated_effect(
     turn_control = fixed_next_turn_control_effect_template(text)
     if turn_control is not None:
         return turn_control
+    shared_subject = re.fullmatch(
+        r"(This creature gets [+-]\d+/[+-]\d+ until end of turn) and "
+        r"(deals [1-9]\d* damage to (?:you|each opponent|target attacking creature without flying)[.])",
+        text, re.I,
+    )
+    if shared_subject:
+        return effect_template(f"{shared_subject[1]}. This creature {shared_subject[2]}", card_name=card_name)
     damage = activated_source_damage_effect_template(text)
     compiled = declaration or creature_power or damage
     return (
@@ -1334,7 +1367,7 @@ def activated_oracle_node(
     if not abilities:
         return None
     ability, fixed_mana = fixed_activated_mana_node(
-        _fixed_activated_costs(abilities[0]),
+        _fixed_activated_costs(abilities[0], source_name=card_name),
         node_id,
         line,
         span,

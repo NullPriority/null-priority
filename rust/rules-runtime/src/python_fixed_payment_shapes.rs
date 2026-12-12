@@ -24,6 +24,104 @@ const ATTACHED: &str = "quorune.rules.attached_copy_payment";
 const SCHEDULED: &str = "quorune.rules.scheduled_life_return";
 const LIFE_DECLINE: &str = "quorune.rules.targeted_life_decline";
 
+pub(super) fn decline_branch_is_closed(
+    kind: &Value<'_>,
+    paid: &Value<'_>,
+    declined: &Value<'_>,
+    actor: &Value<'_>,
+) -> PyResult<bool> {
+    if !sequence(paid)
+        || paid.len()? != 0
+        || !sequence(declined)
+        || !(1..=4).contains(&declined.len()?)
+    {
+        return Ok(false);
+    }
+    for child in declined.try_iter()? {
+        if !map(&child?)? {
+            return Ok(false);
+        }
+    }
+    if kind.eq("blight")? {
+        return Ok(true);
+    }
+    if declined.len()? != 1 {
+        return Ok(false);
+    }
+
+    let child = declined.get_item(0)?;
+    if kind.eq("mana")? {
+        if get(&child, "op")?.eq("damage")? {
+            let amount = get(&child, "amount")?;
+            if !integer(&amount) || !amount.gt(0)? || !get(&child, "target")?.eq(actor)? {
+                return Ok(false);
+            }
+            let source = get(&child, "source")?;
+            if actor.eq(CONTROLLER)? {
+                return Ok(exact_fields(&child, &["op", "source", "target", "amount"])?
+                    && source.eq("$source")?);
+            }
+            // Resolution binds the original damage source, including last known information.
+            let snapshot = get(&child, "source_snapshot")?;
+            return Ok(exact_fields(
+                &child,
+                &["op", "source", "target", "amount", "source_snapshot"],
+            )? && text(&source)?
+                && map(&snapshot)?
+                && get(&snapshot, "ref")?.eq(&source)?);
+        }
+        return get(&child, "op")?.eq("blight");
+    }
+    if !kind.eq("energy")? || !exact_fields(&child, &["op", "actor", "players", "count"])? {
+        return Ok(false);
+    }
+    let players = child.get_item("players")?;
+    Ok(child.get_item("op")?.eq("discard_random_cards")?
+        && child.get_item("actor")?.eq(actor)?
+        && sequence(&players)
+        && players.len()? == 1
+        && players.get_item(0)?.eq(actor)?
+        && exact_int(&child.get_item("count")?, 1)?)
+}
+
+fn normalize_draw_then_energy_decline(text: &str) -> Option<String> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let text = normalized
+        .strip_suffix('.')
+        .unwrap_or(&normalized)
+        .trim_end();
+    let (draw, discard) = text.split_once(". then ")?;
+    if !draw.starts_with("draw ") {
+        return None;
+    }
+    let (discard, payment) = discard.split_once(" unless you pay ")?;
+    if !matches!(
+        discard,
+        "discard a card at random" | "discard one card at random"
+    ) {
+        return None;
+    }
+    let symbols = match payment {
+        "{e}{e} (two energy counters)" => "{e}{e}",
+        value => value,
+    };
+    let mut remainder = symbols;
+    while let Some(next) = remainder.strip_prefix("{e}") {
+        remainder = next;
+    }
+    if symbols.is_empty() || !remainder.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{draw}. You may pay {}. If you don't, {discard}.",
+        symbols.to_ascii_uppercase()
+    ))
+}
+
 fn failed_shape(error: &PyErr, py: Python<'_>) -> bool {
     error.is_instance_of::<PyValueError>(py)
         || error.is_instance_of::<PyKeyError>(py)
@@ -883,13 +981,7 @@ fn node<'py>(
     if decline {
         let alternative = wrapper.get_item("declined_effects")?;
         if !target.is_none()
-            || !truth(&call(
-                py,
-                "quorune.rules.blight_model",
-                "blight_decline_branch_is_closed",
-                (&kind, &nested, &alternative),
-                None,
-            )?)?
+            || !decline_branch_is_closed(&kind, &nested, &alternative, &get(&wrapper, "player")?)?
         {
             return empty();
         }
@@ -921,6 +1013,47 @@ fn node<'py>(
 pub struct FixedPaymentShapes;
 #[pymethods]
 impl FixedPaymentShapes {
+    #[staticmethod]
+    fn source_damage_unless_paid(event: &str, variant: &str, body: &str) -> Option<String> {
+        let prefix = match (event, variant) {
+            ("step.begin", "your upkeep") => "this creature deals ",
+            ("creature.attacks", "source_attacks") => "it deals ",
+            _ => return None,
+        };
+        let text = body.to_ascii_lowercase();
+        let (amount, cost) = text
+            .strip_prefix(prefix)?
+            .strip_suffix('.')?
+            .split_once(" damage to you unless you pay ")?;
+        if amount.starts_with('0')
+            || amount.is_empty()
+            || !amount.bytes().all(|c| c.is_ascii_digit())
+            || !cost.starts_with('{')
+            || !cost.ends_with('}')
+            || !cost
+                .bytes()
+                .all(|c| "{}wubrgc0123456789".as_bytes().contains(&c))
+        {
+            return None;
+        }
+        Some(format!(
+            "You may pay {}. If you don't, this creature deals {amount} damage to you.",
+            cost.to_ascii_uppercase()
+        ))
+    }
+    #[staticmethod]
+    fn normalize_draw_then_energy_decline(text: &str) -> Option<String> {
+        normalize_draw_then_energy_decline(text)
+    }
+    #[staticmethod]
+    fn decline_branch_is_closed(
+        kind: &Value<'_>,
+        paid: &Value<'_>,
+        declined: &Value<'_>,
+    ) -> PyResult<bool> {
+        let actor = pyo3::types::PyString::new(kind.py(), CONTROLLER);
+        decline_branch_is_closed(kind, paid, declined, actor.as_any())
+    }
     #[staticmethod]
     fn result<'py>(
         effects: &Value<'py>,

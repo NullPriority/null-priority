@@ -1,0 +1,39 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.note {
+  position: absolute;
+  display: grid;
+  place-items: end center;
+  pointer-events: none;
+}
+
+.note[data-arrival-mode="still"] {
+  outline: 1px solid #e7cd99;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.note span {
+  translate: 0 55%;
+  padding: 1px 5px;
+  border: 1px solid #ab9571;
+  border-radius: 4px;
+  background: #122630;
+  color: #f7e4be;
+  font: 650 11px/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

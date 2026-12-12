@@ -26,6 +26,7 @@ from test_granted_skulk import record
 
 
 CARD = "Relentless Assault"
+SPRINT = "Grim Reaper's Sprint"
 PROFILE = "commander_review"
 PAIR = ("combat", "postcombat_main")
 
@@ -37,7 +38,7 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
         folder = Path(cls.temporary.name)
         fixtures = ROOT / "tests/fixtures"
         support = {
-            "additional-combat-and-main-cards.json": {CARD, "Cautious Survivor"},
+            "additional-combat-and-main-cards.json": {CARD, "Cautious Survivor", SPRINT},
             "ability-source-counter-cards.json": {"Vedalken Orrery"},
             "activation-restriction-material-cards.json": {"Cloudshift", "Grizzly Bears"},
             "bound-effect-program-cards.json": {"Generic Bound Plains"},
@@ -79,7 +80,7 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(set(IMMEDIATE_COMBAT_DEPENDENCIES), set(program.capability_dependencies))
         self.assertEqual(({"op": "delayed_trigger", MAIN_COMBAT_FIELD: 1}, ("combat", "combat")),
                          (main_phase_combat_effect(), MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP.phases))
-        for wrong in (0, -1, 5, True, 2.0, "2"):
+        for wrong in (0, -1, 6, True, 2.0, "2"):
             with self.subTest(wrong=wrong):
                 self.assertEqual((), main_phase_combat_node_capabilities(({**effect, MAIN_COMBAT_FIELD: wrong},), None, None))
         entry_schedule = main_phase_combat_effect(MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP)
@@ -118,6 +119,66 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("exact", ir.status, ir.material_residuals)
             clauses = ir.faces[0].nodes[0].event_condition["all"]
             self.assertEqual(later, {"field": LATER_MAIN_PHASE_FIELD, "op": "ne", "value": True} in clauses)
+
+    def test_sprint_untaps_only_its_controllers_creatures_then_inserts_one_combat(self):
+        for active in ("A", "B"):
+            with self.subTest(active=active):
+                game = self.session(1594051 + (active == "B"))
+                self.add(game.engine, "Vedalken Orrery")
+                aura = self.add(game.engine, SPRINT, zone="hand")
+                enchanted = self.add(game.engine, "Grizzly Bears", seat="C")
+                creature = self.add(game.engine, "Grizzly Bears", ref="sprint-controlled")
+                land = self.add(game.engine, "Mountain")
+                self.assert_closed(game, aura)
+                self.prepare(game, active=active, mana={"C": 4, "R": 1})
+                for card in (enchanted, creature, land):
+                    card.tapped = True
+                self.checkpoint(game)
+                self.cast(game, "A", aura, [enchanted.ref])
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, aura))
+                self.assertTrue(game.state.cards[creature.object_id].tapped)
+                self.assertEqual(4, game.engine._numeric_stat(enchanted.object_id, "power"))
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertFalse(game.state.cards[creature.object_id].tapped)
+                self.assertTrue(game.state.cards[land.object_id].tapped)
+                self.assertTrue(game.state.cards[enchanted.object_id].tapped)
+                if active == "A":
+                    self.assertEqual(("combat",), game.state.main_phase_combat_schedule.pending)
+                    self.combat_start(game)
+                    self.finish_empty_combat(game)
+                    self.combat_start(game)
+                    self.finish_empty_combat(game)
+                    self.ordinary_or_added_main(game)
+                self.assertIsNone(game.state.main_phase_combat_schedule)
+                self.assertIsNone(game.state.main_phase_extra_combats)
+                self.replay(game, load=True)
+
+    def test_sprint_illegal_aura_target_has_no_entry_and_nearby_text_stays_residual(self):
+        game = self.session(1594053)
+        aura = self.add(game.engine, SPRINT, zone="hand")
+        bystander = self.add(game.engine, "Grizzly Bears", ref="sprint-bystander")
+        target = self.add(game.engine, "Grizzly Bears", seat="B", ref="sprint-target")
+        escape = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+        self.add(game.engine, "Generic Bound Plains", seat="B")
+        self.assert_closed(game, aura)
+        self.prepare(game, mana={"C": 4, "R": 1})
+        bystander.tapped = True
+        self.checkpoint(game)
+        self.cast(game, "A", aura, [target.ref])
+        self.cast(game, "B", escape, [target.ref])
+        self.resolve_top(game)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertTrue(game.state.cards[bystander.object_id].tapped)
+        self.assertEqual(0, self.trigger_count(game, aura))
+        self.assertIsNone(game.state.main_phase_combat_schedule)
+        self.replay(game, load=True)
+
+        source = self.db.lookup(SPRINT, fuzzy=False)
+        variant = replace(source, oracle_text=source.oracle_text.replace("your main phase", "a main phase"))
+        self.assertNotEqual("exact", compile_oracle_card(variant, capability_registry=self.registry).status)
 
     def start(self, game, *cards, mana=None):
         for card in cards:

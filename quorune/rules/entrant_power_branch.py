@@ -20,6 +20,14 @@ ENTRANT_STAT_GAP_LIFE_CAPABILITY = "resolution.effect.entrant_stat_gap_life_loss
 ENTRANT_STAT_GAP_LIFE_TEMPLATE = "entrant-stat-gap-opponent-life-loss-v1"
 ENTRANT_STAT_GAP_LIFE_VERSION = 3
 ENTRANT_COMPARE_SOURCE_COUNTER_VERSION = 4
+ENTRANT_CURRENT_POWER_COUNTERS_VERSION = 5
+ENTRANT_CURRENT_POWER_COUNTERS_TEMPLATE = "entrant-current-power-counter-batch-v5"
+ENTRANT_CURRENT_POWER_COUNTERS_VARIANT = "controlled_other_entry_current_power_counters"
+ENTRANT_CURRENT_POWER_COUNTERS_CAPABILITY = "resolution.effect.entrant_current_power_counters"
+ENTRANT_CURRENT_POWER_COUNTERS_DEPENDENCIES = (
+    "resolution.effect.public_condition", "trigger.event.normalized_zone_change", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "counter.producer.fixed_event_object", "counter.producer.fixed_effect",
+)
 ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE = "entrant-source-power-counter-v4"
 ENTRANT_COMPARE_SOURCE_COUNTER_CAPABILITY = "resolution.effect.entrant_source_power_counter"
 ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT = "controlled_other_entry_power_counter"
@@ -52,6 +60,24 @@ def entrant_greatest_power_draw_effect():
 def entrant_source_power_counter_effect():
     return {"op": OPERATION, ENTRANT_POWER_BRANCH_FIELD: ENTRANT_COMPARE_SOURCE_COUNTER_VERSION,
             "player": "$controller"}
+
+
+def entrant_current_power_counters_effect():
+    return {"op": OPERATION, ENTRANT_POWER_BRANCH_FIELD: ENTRANT_CURRENT_POWER_COUNTERS_VERSION,
+            "player": "$controller"}
+
+
+def _current_power_counter_parts(effect, *, actor="$controller", bound=False):
+    expected = {**entrant_current_power_counters_effect(), "player": actor}
+    if bound:
+        recipient, amount, source = effect.get("recipient"), effect.get("amount"), effect.get("source")
+        if (recipient is not None and (type(recipient) is not str or not recipient or recipient.startswith("$"))
+                or type(amount) is not int or amount < 0 or recipient is None and amount != 0
+                or type(source) is not str or not source or source.startswith("$")):
+            raise ValueError("Entrant counters require their bound recipient, source and current amount")
+        expected.update(recipient=recipient, amount=amount, source=source)
+    if type(effect.get(ENTRANT_POWER_BRANCH_FIELD)) is not int or FrozenMap(effect) != FrozenMap(expected):
+        raise ValueError("Entrant counters require the exact closed current-power instruction")
 
 
 def entrant_source_power_counter_seen(program):
@@ -143,6 +169,9 @@ def entrant_power_branch_capabilities(effect, target_schema=None):
         )
     if target_schema is not None:
         raise ValueError("The untargeted entrant-power branches require their original scope")
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_CURRENT_POWER_COUNTERS_VERSION:
+        _current_power_counter_parts(effect)
+        return (ENTRANT_CURRENT_POWER_COUNTERS_CAPABILITY, *ENTRANT_CURRENT_POWER_COUNTERS_DEPENDENCIES)
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION:
         _source_counter_parts(effect)
         return (
@@ -175,7 +204,9 @@ def entrant_power_branch_runtime_dependencies(program):
         raise ValueError("Entrant power requires its original creature entry")
     effect = program.effects[0]
     greatest = effect[ENTRANT_POWER_BRANCH_FIELD] == 2
-    scoped = effect[ENTRANT_POWER_BRANCH_FIELD] == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION
+    scoped = effect[ENTRANT_POWER_BRANCH_FIELD] in {
+        ENTRANT_COMPARE_SOURCE_COUNTER_VERSION, ENTRANT_CURRENT_POWER_COUNTERS_VERSION,
+    }
     expected = (entrant_source_power_counter_condition() if scoped else
                 OTHER_CREATURE_ENTRY if greatest else CONTROLLED_CREATURE_ENTRY)
     if FrozenMap(program.event_condition or {}) != FrozenMap(expected):
@@ -203,6 +234,8 @@ def entrant_power_trigger_context(program, event, facts):
     if effect is None:
         return {}
     _entry_identity(event, facts)
+    if effect[ENTRANT_POWER_BRANCH_FIELD] == ENTRANT_CURRENT_POWER_COUNTERS_VERSION:
+        return {}
     context = {ENTRANT_POWER_CONTEXT: None}
     if effect[ENTRANT_POWER_BRANCH_FIELD] == 2:
         context[ENTRANT_CONTROLLER_LKI] = True
@@ -361,7 +394,25 @@ def _bind_source_power_counter(host, effect, item):
     return {**effect, "player": item.controller, "recipient": recipient, "source": source["ref"]}
 
 
+def _bind_current_power_counters(host, effect, item, *, resolve):
+    from _quorune_rules_native import native_entrant_current_power_counter_amount
+
+    _current_power_counter_parts(effect)
+    if item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets:
+        raise ValueError("Entrant counters require the original untargeted entry trigger")
+    object_id, identity, reference = _entry_identity(item.context.get("event"), item.context)
+    if identity == item.context.get("source_logical_object_id"):
+        raise ValueError("Entrant counters exclude the original observing creature")
+    card = host.state.cards.get(object_id)
+    recipient = reference if _current_entrant(card, identity, reference) else None
+    power = _entry_creature_power(host, card) if recipient is not None else None
+    amount = native_entrant_current_power_counter_amount(power) if power is not None else 0
+    return {**effect, "player": item.controller, "recipient": recipient, "amount": amount, "source": resolve("$source")}
+
+
 def bind_entrant_power_branch(host, effect, item, *, resolve):
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_CURRENT_POWER_COUNTERS_VERSION:
+        return _bind_current_power_counters(host, effect, item, resolve=resolve)
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION:
         return _bind_source_power_counter(host, effect, item)
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_STAT_GAP_LIFE_VERSION:
@@ -392,6 +443,14 @@ def bind_entrant_power_branch(host, effect, item, *, resolve):
 
 
 def resolved_entrant_power_branch(effect, actor, stack_controller, *, active_seats=()):
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_CURRENT_POWER_COUNTERS_VERSION:
+        _current_power_counter_parts(effect, actor=actor, bound=True)
+        if actor != stack_controller:
+            raise ValueError("Entrant counters must resolve for the original stack controller")
+        if not effect["amount"]:
+            return ()
+        return (FrozenMap({"op": "place_counters", "card": effect["recipient"], "counter": "+1/+1",
+                           "amount": effect["amount"], "source": effect["source"]}),)
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_COMPARE_SOURCE_COUNTER_VERSION:
         _source_counter_parts(effect, actor=actor, bound=True)
         if actor != stack_controller:

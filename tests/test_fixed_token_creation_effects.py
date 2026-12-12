@@ -79,6 +79,23 @@ def token_record(
 
 
 class PredefinedBloodTokenCompilerTests(unittest.TestCase):
+    def test_self_entry_damage_and_token_preserves_printed_order(self):
+        registry = load_default_capability_registry()
+        text = 'When this creature enters, it deals 1 damage to each opponent. Create a Blood token.'
+        record = token_record('Entry Damage Compiler Fixture', text, 3640503, type_line='Creature — Human')
+        ir = compile_oracle_card(record, capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        damage, creation = node.effects
+        self.assertIsNone(node.target_schema)
+        self.assertEqual({'op': 'damage_each_opponent', 'source': '$source', 'amount': 1}, damage)
+        self.assertEqual('create_token', creation['op'])
+        self.assertIn('token.ability.fixed_blood', node.capability_dependencies)
+        rejected = replace(record, oracle_text=text.replace('Create a Blood token.',
+                           'If at least one opponent was dealt damage this way, create a Blood token.'))
+        self.assertNotEqual('exact', compile_oracle_card(
+            rejected, capability_registry=registry, capability_profile='commander_review').status)
+
     def test_blood_typed_profile_preserves_all_costs_and_availability(self):
         from types import SimpleNamespace
         from quorune.standard_token_abilities import standard_token_characteristics
@@ -763,7 +780,7 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
         legacy = {key: value for key, value in values.items() if key != TOKEN_LITERAL_NAME_VERSION_FIELD}
         legacy_identity = _new_token_identity(host, name="Metallic Sliver", characteristics=legacy, ref="T1")
         self.assertEqual(catalog_record.oracle_id, legacy_identity[1])
-        host.card_db.lookup.assert_called_once_with("Metallic Sliver")
+        host.card_db.lookup.assert_called_once_with("Metallic Sliver", prefer_deck_cards=False)
         for malformed in (True, None, 2, "1"):
             with self.subTest(version=malformed):
                 characteristics = {**values, TOKEN_LITERAL_NAME_VERSION_FIELD: malformed}
@@ -2378,6 +2395,34 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     @staticmethod
     def tokens(session):
         return [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def test_voldaren_epicure_entry_deals_damage_and_creates_usable_blood(self):
+        # CR 603.2, 608.2c and 111.14. Only the other three players
+        # take damage. A then uses its own new Blood by paying all costs.
+        game = self.session(7573123)
+        epicure = self.add(game.engine, 'Voldaren Epicure', zone='hand')
+        payment = self.add(game.engine, 'Generic Bound Body', zone='hand')
+        self.assert_closed(game, epicure)
+        self.prepare(game, mana={'R': 1, 'C': 1})
+        self.checkpoint(game)
+        self.cast(game, 'A', epicure)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 39, 39, 39], [game.state.players[seat].life for seat in 'ABCD'])
+        blood, = self.tokens(game)
+        self.assertEqual(('Blood Token', 'A'), (blood.printed_name, blood.controller))
+        self.assertFalse(blood.tapped)
+        self.priority(game, 'A')
+        actions = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        activation, = [row for row in actions if row['id'].startswith(f'activate:{blood.ref}:')]
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act('pilot:A', {'action_id': activation['id'], 'pay': 'auto'}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act('pilot:A', {'action_id': activation['id'], 'pay': 'auto', 'cost_cards': [payment.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('graveyard', game.state.cards[payment.object_id].zone)
+        self.assertEqual([], self.tokens(game))
+        self.replay(game, load=True)
 
     def test_nested_token_death_grants_paid_shift_to_the_successor(self):
         game = self.session(7573122)
@@ -4925,10 +4970,10 @@ class EventReferentCopyNativeTests(EventReferentCopyNativeFixture,unittest.TestC
         original = runtime.copy_reference_snapshot
         seen = []
 
-        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False, paid_attachment=False):
+        def substitute(host, item, recipe, *, target_index=None, paid_attachment=False):
             bound = original(
                 host, item, recipe, target_index=target_index,
-                use_phased_lki=use_phased_lki, paid_attachment=paid_attachment,
+                paid_attachment=paid_attachment,
             )
             if recipe.origin != "event_object":
                 return bound

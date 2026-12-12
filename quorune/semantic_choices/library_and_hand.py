@@ -88,6 +88,7 @@ class ExploreChoiceHandler:
     capability_dependencies: tuple[str, ...] = ()
     continuation_fields: tuple[str, ...] = (
         "card",
+        "entry_explore_subject",
         "_choice_actor",
         "_top_ref",
         "_explorer_ref",
@@ -114,21 +115,33 @@ class ExploreChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        from ..rules.entry_explore import FIELD as ENTRY_EXPLORE_FIELD, entry_explore_subject
+
         explorer_ref = str(effect.get("card") or "")
         explorer = context.query.object(explorer_ref)
-        if explorer is None:
-            raise SemanticChoiceError("The exploring permanent is unavailable")
-        explorer_logical_object_id = (
-            context.source_logical_object_id
-            if context.source_ref == explorer.ref
-            and context.source_logical_object_id is not None
-            else explorer.logical_object_id
-        )
+        entry = effect.get(ENTRY_EXPLORE_FIELD)
+        if entry is not None:
+            try:
+                reference, explorer_logical_object_id, _ = entry_explore_subject(entry)
+            except ValueError as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            if reference != explorer_ref or effect.get("player") != context.actor:
+                raise SemanticChoiceError("Explore requires the bound entrant and its current or last controller")
+        else:
+            if explorer is None:
+                raise SemanticChoiceError("The exploring permanent is unavailable")
+            explorer_logical_object_id = (
+                context.source_logical_object_id
+                if context.source_ref == explorer.ref and context.source_logical_object_id is not None
+                else explorer.logical_object_id
+            )
         explorer_is_current = bool(
-            explorer.zone == "battlefield"
+            explorer is not None
+            and explorer.zone == "battlefield"
             and not explorer.phased_out
             and explorer.logical_object_id == explorer_logical_object_id
         )
+        explorer_types = _explore_resolution_types(context.query, effect, explorer_ref, explorer_logical_object_id)
         library = context.query.library_refs(context.actor, top_first=True)
         if not library:
             return SemanticChoicePreparation(
@@ -140,13 +153,11 @@ class ExploreChoiceHandler:
                     ExploreCompletedIntent(
                         actor=context.actor,
                         player=context.actor,
-                        explorer_ref=explorer.ref,
-                        explorer_logical_object_id=(
-                            explorer_logical_object_id
-                        ),
+                        explorer_ref=explorer_ref,
+                        explorer_logical_object_id=explorer_logical_object_id,
                         result="empty_library",
                         reason=context.stack_label,
-                        explorer_types=explored_object_types(context.query, explorer.ref, explorer_logical_object_id),
+                        explorer_types=explorer_types,
                     ),
                 ),
                 auto_continue=AutoContinue(reason="library is empty"),
@@ -180,14 +191,12 @@ class ExploreChoiceHandler:
                     ExploreCompletedIntent(
                         actor=context.actor,
                         player=context.actor,
-                        explorer_ref=explorer.ref,
-                        explorer_logical_object_id=(
-                            explorer_logical_object_id
-                        ),
+                        explorer_ref=explorer_ref,
+                        explorer_logical_object_id=explorer_logical_object_id,
                         result="land_revealed",
                         reason=context.stack_label,
                         revealed_card_ref=top.ref,
-                        explorer_types=explored_object_types(context.query, explorer.ref, explorer_logical_object_id),
+                        explorer_types=explorer_types,
                     ),
                 ),
                 auto_continue=AutoContinue(reason="explore revealed a land"),
@@ -215,7 +224,7 @@ class ExploreChoiceHandler:
                     **dict(effect),
                     "_choice_actor": context.actor,
                     "_top_ref": top.ref,
-                    "_explorer_ref": explorer.ref,
+                    "_explorer_ref": explorer_ref,
                     "_explorer_logical_object_id": (
                         explorer_logical_object_id
                     ),
@@ -274,11 +283,26 @@ class ExploreChoiceHandler:
                 ),
                 reason=str(effect["_stack_label"]),
                 revealed_card_ref=top_ref,
-                explorer_types=explored_object_types(query, str(effect['_explorer_ref']),
-                    str(effect['_explorer_logical_object_id'])),
+                explorer_types=_explore_resolution_types(query, effect, str(effect["_explorer_ref"]),
+                    str(effect["_explorer_logical_object_id"])),
             )
         )
         return SemanticChoiceCompletion(intents=tuple(intents))
+
+
+def _explore_resolution_types(query, effect, ref, logical_object_id):
+    from ..rules.entry_explore import FIELD as ENTRY_EXPLORE_FIELD, entry_explore_subject
+
+    current = explored_object_types(query, ref, logical_object_id)
+    if current is not None or ENTRY_EXPLORE_FIELD not in effect:
+        return current
+    try:
+        subject_ref, subject_id, types = entry_explore_subject(effect[ENTRY_EXPLORE_FIELD])
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    if (ref, logical_object_id) != (subject_ref, subject_id):
+        raise SemanticChoiceError("Explore completion lost the original entrant")
+    return types
 
 
 def _explore_counter_intents(explorer, context):

@@ -3,10 +3,11 @@ import { createPortal } from "react-dom";
 import { asList, asRecord } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
 import type { CombatAim, CombatLink } from "./combatPresentation";
+import { markerId, type CompanionLink } from "./CompanionLinks";
+import { center, edge, drawMeridianArrow, type Bounds } from "./tabletop/meridianArrow";
 import "./combat-presentation.css";
 
 type Point = { x: number; y: number };
-type Bounds = { left: number; top: number; right: number; bottom: number };
 
 export function targetZones(view: ProjectedView): Map<string, string> {
   const result = new Map<string, string>();
@@ -47,10 +48,24 @@ function visibleBounds(node: Element): Bounds | null {
   return right > left && bottom > top ? { left, right, top, bottom } : null;
 }
 
+function portraitAnchor(doc: Document, ref: string, seat?: string): Bounds | null {
+  if (!seat || ref !== seat) return null;
+  const node = doc.querySelector('[data-meridian-avatar="' + CSS.escape(seat) + '"]');
+  const rect = node && visibleBounds(node);
+  if (!rect) return null;
+  const x = (rect.left + rect.right) / 2, y = rect.top + (rect.bottom - rect.top) * .44;
+  const radius = Math.min(rect.right - rect.left, rect.bottom - rect.top) * .425;
+  return { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius, portrait: true };
+}
+
 function anchor(document: Document, ref: string, zone?: string, seat?: string, source = false): Bounds | null {
+  const portrait = portraitAnchor(document, ref, seat);
+  if (portrait) return portrait;
   const id = CSS.escape(ref);
   const selectors = [`[data-card-ref="${id}"]`, `[data-stack-ref="${id}"]`, `[data-player-ref="${id}"]`];
-  if (source) selectors.unshift(`[data-zone-offer][data-card-ref="${id}"].selected-card`);
+  if (source) selectors.unshift(
+    '[data-flight-ref="' + id + '"]', '[data-fan-face="' + id + '"]',
+`[data-zone-offer][data-card-ref="${id}"].selected-card`);
   if (source) selectors.push(`[data-action-source="${id}"]`);
   if (zone) selectors.push(`[data-target-zone="${CSS.escape(zone)}"]`);
   if (seat) selectors.push(`[data-seat-anchor="${CSS.escape(seat)}"]`);
@@ -64,8 +79,12 @@ function anchor(document: Document, ref: string, zone?: string, seat?: string, s
 }
 
 function combatAnchor(document: Document, ref: string, seat?: string): Bounds | null {
+  const portrait = portraitAnchor(document, ref, seat);
+  if (portrait) return portrait;
   const id = CSS.escape(ref);
   const selectors = [
+    '[data-testid="meridian-field"] button[data-scene-key][data-card-ref="' + id + '"]:not([data-zone-well])',
+    '[data-meridian-plinth][data-player-ref="' + id + '"]',
     '.player-board .battlefield-card[data-card-ref="' + id + '"]',
     '.player-board > header [data-player-ref="' + id + '"]',
   ];
@@ -79,33 +98,17 @@ function combatAnchor(document: Document, ref: string, seat?: string): Bounds | 
   return null;
 }
 
-function center(bounds: Bounds): Point {
-  return { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
-}
-
-function edge(bounds: Bounds, towards: Point, padding: number): Point {
-  const start = center(bounds);
-  const x = towards.x - start.x;
-  const y = towards.y - start.y;
-  if (!x && !y) return start;
-  const scale = Math.min(
-    ((bounds.right - bounds.left) / 2 + padding) / Math.abs(x),
-    ((bounds.bottom - bounds.top) / 2 + padding) / Math.abs(y),
-  );
-  return { x: start.x + x * scale, y: start.y + y * scale };
-}
-
-function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aiming: boolean, stackLink: boolean, viewportWidth: number, color?: string) {
+function classicArrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aiming: boolean, stackLink: boolean, viewportWidth: number, color?: string, direct = false) {
   const origin = center(from);
   const destination = center(target);
-  const adjacent = Math.abs(origin.y - destination.y) < 24 && Math.abs(origin.x - destination.x) < 150;
+  const adjacent = !direct && Math.abs(origin.y - destination.y) < 24 && Math.abs(origin.x - destination.x) < 150;
   const start = stackLink ? { x: from.right + 1, y: origin.y }
     : adjacent ? { x: origin.x, y: from.top - 3 } : edge(from, destination, 3);
   const to = stackLink ? { x: target.right + 1, y: destination.y }
     : adjacent ? { x: destination.x, y: target.top - 3 } : edge(target, origin, 3);
   if (Math.hypot(to.x - start.x, to.y - start.y) < 8) return false;
   const distance = Math.hypot(to.x - start.x, to.y - start.y);
-  const bend = adjacent ? 28 : Math.min(51, distance * .11 + 9);
+  const bend = direct ? 0 : adjacent ? 28 : Math.min(51, distance * .11 + 9);
   const gutter = Math.min(viewportWidth - 5, Math.max(start.x, to.x) + 15);
   const endControl = stackLink ? { x: gutter, y: to.y }
     : { x: (start.x + to.x) / 2, y: (start.y + to.y) / 2 - bend };
@@ -142,8 +145,9 @@ function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aimi
 }
 
 export function TargetArrowLayer({
-  sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin,
+  sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin, draftAim, movingSource, links,
 }: {
+  links?: readonly CompanionLink[];
   sourceRef: string;
   targets: readonly string[];
   candidates: readonly string[];
@@ -154,10 +158,12 @@ export function TargetArrowLayer({
   seats: ReadonlyMap<string, string>;
   host?: HTMLElement;
   traceOrigin?: string;
+  draftAim?: boolean;
+  movingSource?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Point | null>(null);
-  const active = Boolean(sourceRef && (targets.length || candidates.length || traceOrigin)) || combatLinks.length > 0 || Boolean(combatAim);
+  const active = Boolean(sourceRef && (targets.length || candidates.length || traceOrigin)) || combatLinks.length > 0 || Boolean(combatAim) || Boolean(links?.length);
 
   useLayoutEffect(() => {
     const surface = canvas.current;
@@ -165,6 +171,12 @@ export function TargetArrowLayer({
     if (!active || !surface || !context) return;
     const document = surface.ownerDocument;
     const window = document.defaultView!;
+    const meridian = Boolean(document.querySelector(".game-shell[data-tabletop]"));
+    const arrow: typeof drawMeridianArrow = meridian ? drawMeridianArrow : classicArrow;
+    const marker = (link: CompanionLink) => {
+      const element = document.querySelector('[data-window-link="' + CSS.escape(markerId(link)) + '"]');
+      return element ? visibleBounds(element) : null;
+    };
     const boundsFor = (ref: string, source = false) => anchor(document, ref, zones.get(ref), seats.get(ref), source);
     const palette = new Map<string, string | undefined>();
     const colorFor = (ref: string) => {
@@ -201,10 +213,11 @@ export function TargetArrowLayer({
         return combatAnchors.get(ref) ?? null;
       };
       const drawCombat = (link: CombatLink) => {
-        const from = combatBounds(link.from);
-        const to = combatBounds(link.to);
-        const color = colorFor(link.from);
-        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color)) return;
+        const cross = links?.find(row => row.kind === link.kind && row.from === seats.get(link.from) && row.to === seats.get(link.to));
+        const from = cross && cross.fromDetached !== Boolean(host) ? marker(cross) : combatBounds(link.from);
+        const to = cross && cross.fromDetached === Boolean(host) ? marker(cross) : combatBounds(link.to);
+        const color = meridian ? link.kind === "block" ? "#8ce9e4" : "#efbf81" : colorFor(link.from);
+        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color, Boolean(host && cross), link.kind)) return;
         if (link.kind === "block") blocks++;
         else attacks++;
         if (link.staged) staged++;
@@ -214,14 +227,28 @@ export function TargetArrowLayer({
         const point = pointer.current;
         const pointedAt = (point && document.elementFromPoint(point.x, point.y)) ?? document.activeElement;
         const target = pointedAt?.closest("[data-attack-ref], [data-card-ref], [data-player-ref], [data-seat-anchor]");
-        const ref = target?.getAttribute("data-attack-ref") ?? target?.getAttribute("data-card-ref")
-          ?? target?.getAttribute("data-player-ref") ?? target?.getAttribute("data-seat-anchor");
+        const positioned = meridian && point && pointedAt?.closest('[data-testid="meridian-field"]')
+          && combatAim.destinations.find(ref => {
+            const bounds = combatBounds(ref);
+            return bounds && point.x >= bounds.left && point.x <= bounds.right && point.y >= bounds.top && point.y <= bounds.bottom;
+          });
+        const ref = positioned || (target?.getAttribute("data-attack-ref") ?? target?.getAttribute("data-card-ref")
+          ?? target?.getAttribute("data-player-ref") ?? target?.getAttribute("data-seat-anchor"));
         if (ref && combatAim.destinations.includes(ref)) {
-          drawCombat({ from: combatAim.source, to: ref, kind: "attack", staged: true });
+          drawCombat({ from: combatAim.source, to: ref, kind: combatAim.kind ?? "attack", staged: true });
         }
       }
       let count = 0;
       let tracedSource = "";
+      if (host) for (const link of links ?? []) {
+        if (link.kind !== "target") continue;
+        const start = marker(link);
+        if (!start) continue;
+        for (const ref of link.selected) {
+          const end = boundsFor(ref);
+          if (end && arrow(context, start, end, false, false, window.innerWidth, "#b5cbff", true)) count++;
+        }
+      }
       if (source) {
         // A trace never falls back to a zone label or seat when the original card is absent.
         const origin = traceOrigin ? anchor(document, traceOrigin) : null;
@@ -233,22 +260,30 @@ export function TargetArrowLayer({
           context.setLineDash([5, 4]);
           context.strokeRect(origin.left, origin.top, origin.right - origin.left, origin.bottom - origin.top);
           if (traceOrigin !== sourceRef) {
-            arrow(context, origin, source, true, stackPositions.has(traceOrigin), window.innerWidth, traceColor);
+            arrow(context, origin, source, true, stackPositions.has(traceOrigin), window.innerWidth, traceColor, false, "trace");
           }
           context.restore();
           tracedSource = traceOrigin;
         }
         for (const target of new Set(targets)) {
-          const bounds = boundsFor(target);
+          const cross = !host && links?.find(row => row.kind === "target" && row.selected.includes(target));
+          const bounds = cross ? marker(cross) : boundsFor(target);
           const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target);
-          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, colorFor(sourceRef))) count++;
+          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, cross ? "#b5cbff" : colorFor(sourceRef))) count++;
         }
         const point = pointer.current;
         const focused = document.activeElement;
         const hovered = point && document.elementFromPoint(point.x, point.y);
         const pointedAt = hovered ?? focused;
         const candidate = pointedAt?.closest("[data-card-ref], [data-player-ref]");
-        const aimedAt = candidate?.getAttribute("data-card-ref") ?? candidate?.getAttribute("data-player-ref") ?? "";
+        const onMeridianField = Boolean(hovered?.closest('[data-testid="meridian-field"]')
+          && !hovered.closest("[data-fan-occluder], [data-fan-entry]"));
+        const sceneTarget = draftAim && point && onMeridianField && candidates.find(ref => {
+          const bounds = boundsFor(ref);
+          return bounds && point.x >= bounds.left && point.x <= bounds.right
+            && point.y >= bounds.top && point.y <= bounds.bottom;
+        });
+        const aimedAt = sceneTarget || candidate?.getAttribute("data-card-ref") || candidate?.getAttribute("data-player-ref") || "";
         const zone = pointedAt?.closest("[data-target-zone]");
         const zoneId = zone?.getAttribute("data-target-zone") ?? "";
         if (candidates.includes(aimedAt) && !targets.includes(aimedAt)) {
@@ -257,6 +292,9 @@ export function TargetArrowLayer({
         } else if (zone && candidateZones.has(zoneId) && !selectedZones.has(zoneId)) {
           const bounds = visibleBounds(zone);
           if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;
+        } else if (draftAim && onMeridianField && point && !targets.includes(aimedAt)) {
+          const aim = { left: point.x, top: point.y, right: point.x, bottom: point.y };
+          if (arrow(context, source, aim, true, false, window.innerWidth, colorFor(sourceRef))) count++;
         }
       }
       surface.dataset.arrowCount = String(count);
@@ -264,6 +302,10 @@ export function TargetArrowLayer({
       surface.dataset.attackArrowCount = String(attacks);
       surface.dataset.blockArrowCount = String(blocks);
       surface.dataset.stagedCombatArrowCount = String(staged);
+      // A raised hand card eases back after targeting starts. Track its CSS
+      // transition only while it moves, including the final settled frame.
+      const hand = meridian && sourceRef && document.querySelector('[data-fan-face="' + CSS.escape(sourceRef) + '"]');
+      if ((movingSource && movingSource === sourceRef) || (hand && hand.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "transform" && a.playState === "running"))) schedule();
     };
     function schedule() {
       if (!frame) frame = window.requestAnimationFrame(draw);
@@ -281,25 +323,45 @@ export function TargetArrowLayer({
       window.addEventListener("pointermove", move, { passive: true });
       window.addEventListener("focusin", focus);
     }
+    const fanTransitions = ["transitionrun", "transitionend", "transitioncancel"];
+    function followSource(event: Event) {
+      if (event.target instanceof Element && event.target.getAttribute("data-fan-face") === sourceRef) schedule();
+    }
+    if (meridian && sourceRef) for (const name of fanTransitions) window.addEventListener(name, followSource);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    const table = document.querySelector(".table-workspace");
-    const pageChanges = new MutationObserver(schedule);
-    if (table) pageChanges.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-hidden", "hidden"] });
     const sizes = new ResizeObserver(schedule);
-    if (table) sizes.observe(table);
-    for (const board of document.querySelectorAll(".player-board, .table-sidebar")) sizes.observe(board);
+    const pageChanges = new MutationObserver(schedule);
+    // Combat may already be in the first packet, before the lazy field mounts.
+    // Subscribe to the shell only until this document has its own board.
+    const mounting = new MutationObserver(watchTable);
+    function watchTable() {
+      const table = document.querySelector('.table-workspace, [data-testid="meridian-field"]');
+      if (!table) return false;
+      mounting.disconnect();
+      pageChanges.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-hidden", "hidden"] });
+      sizes.observe(table);
+      for (const node of document.querySelectorAll(".player-board, .table-sidebar, .companion-links")) sizes.observe(node);
+      schedule();
+      return true;
+    }
+    if (!watchTable()) {
+      const shell = document.querySelector(".game-shell");
+      if (shell) mounting.observe(shell, { childList: true, subtree: true });
+    }
     return () => {
       window.cancelAnimationFrame(frame);
+      mounting.disconnect();
       pageChanges.disconnect();
       sizes.disconnect();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("focusin", focus);
+      for (const name of fanTransitions) window.removeEventListener(name, followSource);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
-  }, [active, candidates, sourceRef, targets, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin]);
+  }, [active, candidates, sourceRef, targets, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin, draftAim, movingSource, links]);
 
   return active ? createPortal(<canvas ref={canvas} className="target-arrow-layer"
-    aria-hidden="true" data-testid="target-arrow-layer" />, host ?? document.body) : null;
+    aria-hidden="true" data-testid="target-arrow-layer" data-source-ref={sourceRef || undefined} />, host ?? document.body) : null;
 }

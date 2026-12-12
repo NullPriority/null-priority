@@ -159,7 +159,7 @@ def commander_battlefield_entry_result(body):
             (COMMANDER_BATTLEFIELD_ENTRY_MECHANIC,), None)
 
 
-def _source_death_result(body):
+def _source_death_result(body, *, card_name, effect_template):
     from .library_search_templates import creature_subset_mana_value_search_template
     from ..rules.revival_return import revival_death_result
 
@@ -167,6 +167,22 @@ def _source_death_result(body):
         return source_return
     if revival := revival_death_result(body):
         return revival
+    if " ".join(body.casefold().split()) == "you gain life and draw cards equal to its power.":
+        from .fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
+        from .scalar_effect_amounts import source_scalar_effect_amount_template
+
+        def compile_clause(text):
+            return source_scalar_effect_amount_template(
+                text, source_name=card_name, event="creature.dies",
+                compile_fixed=lambda clause: effect_template(clause, card_name=card_name),
+            ) or (None, (), None, ())
+
+        sequence = fixed_effect_clause_sequence_template(
+            "You gain life equal to its power. Draw cards equal to its power.",
+            compile_clause=compile_clause,
+        )
+        if sequence is not None:
+            return (*sequence.compiled(), None)
     if search := creature_subset_mana_value_search_template(body):
         return (*search, None)
     random_damage = _RANDOM_OPPONENT_CREATURE_DAMAGE.fullmatch(body.strip())
@@ -206,8 +222,14 @@ def _unconditional_entry_mill_or_discard(body):
 
 
 def _source_entry_opening_results(body):
+    from .fixed_resolution_characteristics import other_creature_stats
     from ..rules.relative_exile_protection import relative_exile_protection_entry_template
+    from .main_phase_combats import own_main_combat_after_entry_untap_template
 
+    if stats := other_creature_stats(body, entry=True):
+        return (*stats, None)
+    if combat := own_main_combat_after_entry_untap_template(body):
+        return (*combat, None)
     if protection := relative_exile_protection_entry_template(body):
         return protection
     if body.strip().casefold() == "recruit.":
@@ -233,9 +255,12 @@ def _source_entry_opening_results(body):
     return None
 
 
-def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
-    if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):
-        return entry
+def _departure_mana_or_damage_result(body, event_phrase):
+    if event_phrase == "dies":
+        from .fixed_resolution_mana import retained_event_mana_result
+
+        if mana := retained_event_mana_result(body, "creature.dies.self", None):
+            return (*mana, None)
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),
@@ -252,6 +277,53 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         return "departure-x-reflexive-player-damage-v1", (instruction(),), None, (MECHANIC,), None
     if owner_tokens := _owner_departure_counter_token_result(body, event_phrase):
         return owner_tokens
+    return None
+
+
+def _entry_cast_guard(body):
+    from ..source_entry_cast_information import source_entry_cast_condition, SOURCE_ENTRY_CAST_MECHANIC
+    condition = None
+    paid = re.fullmatch(r"if \{([WUBRGC])\} was spent to cast it, (.+)", body.strip(), re.I)
+    if paid:
+        return paid[2], source_entry_cast_condition(any_caster=True, spent_color=paid[1].upper()), None
+    guard=re.fullmatch(r'if you cast it(?P<origin> from your hand)?, (?P<body>.+)',body.strip(),re.I)
+    if guard is not None:
+        body = guard['body']
+        condition = source_entry_cast_condition(origin='hand' if guard['origin'] else None)
+        if body.casefold() == "create two tokens that are copies of it.":
+            body = "Create two tokens that are copies of this creature."
+        if not guard['origin'] and body.casefold() == 'you gain protection from everything until your next turn.':
+            from ..rules.next_personal_turn_protection import (
+                CAST_ENTRY_PROTECTION_MECHANIC, CAST_ENTRY_PROTECTION_TEMPLATE, cast_entry_protection_effect,
+            )
+
+            return body, condition, (CAST_ENTRY_PROTECTION_TEMPLATE, (cast_entry_protection_effect(),), None,
+                    (SOURCE_ENTRY_CAST_MECHANIC, CAST_ENTRY_PROTECTION_MECHANIC), condition)
+    return body, condition, None
+
+
+def _entry_condition_mechanics(mechanics, condition):
+    from ..source_entry_cast_information import (
+        PAID_COLOR_CONDITION_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC, SOURCE_ENTRY_CAST_HAND_MECHANIC,
+    )
+
+    if condition is None:
+        return mechanics
+    mechanics = tuple(dict.fromkeys((*mechanics, SOURCE_ENTRY_CAST_MECHANIC)))
+    if "spent_color" in condition:
+        mechanics = (*mechanics, PAID_COLOR_CONDITION_MECHANIC)
+    if condition.get("origin") == "hand":
+        mechanics = (*mechanics, SOURCE_ENTRY_CAST_HAND_MECHANIC)
+    return mechanics
+
+
+def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters":
+        body = re.sub(r"^(?:he|she) (?=deals damage equal to )", "it ", body, flags=re.I)
+    if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):
+        return entry
+    if event_phrase != "enters" and (departure := _departure_mana_or_damage_result(body, event_phrase)):
+        return departure
     if event_phrase == "enters":
         from ..rules.name_stickers import MECHANIC, instruction
 
@@ -279,23 +351,15 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         if pair := (searched_pair_entry_template(body, card_name=card_name)
                     or each_nonland_exile_cast_entry_template(body)):
             return (*pair, None)
-    if event_phrase == "dies" and (death := _source_death_result(body)) is not None:
+    if event_phrase == "dies" and (death := _source_death_result(
+            body, card_name=card_name, effect_template=effect_template)) is not None:
         return death
     from .scalar_effect_amounts import source_scalar_effect_amount_template
-    from ..source_entry_cast_information import (source_entry_cast_condition,SOURCE_ENTRY_CAST_MECHANIC,
-        SOURCE_ENTRY_CAST_HAND_MECHANIC)
-    condition=None
-    guard=re.fullmatch(r'if you cast it(?P<origin> from your hand)?, (?P<body>.+)',body.strip(),re.I) if event_phrase=='enters' else None
-    if guard is not None:
-        body = guard['body']
-        condition = source_entry_cast_condition(origin='hand' if guard['origin'] else None)
-        if not guard['origin'] and body.casefold() == 'you gain protection from everything until your next turn.':
-            from ..rules.next_personal_turn_protection import (
-                CAST_ENTRY_PROTECTION_MECHANIC, CAST_ENTRY_PROTECTION_TEMPLATE, cast_entry_protection_effect,
-            )
-
-            return (CAST_ENTRY_PROTECTION_TEMPLATE, (cast_entry_protection_effect(),), None,
-                    (SOURCE_ENTRY_CAST_MECHANIC, CAST_ENTRY_PROTECTION_MECHANIC), condition)
+    condition = None
+    if event_phrase == "enters":
+        body, condition, result = _entry_cast_guard(body)
+        if result is not None:
+            return result
     if event_phrase == 'enters':
         if condition is None:
             entry_mill_or_discard = _unconditional_entry_mill_or_discard(body)
@@ -363,8 +427,12 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
             if condition is not None else None
         )
         if event_phrase == "dies":
-            from .reanimation_templates import relative_target_reanimation_template
-            relative = relative_target_reanimation_template(body, card_name=card_name, event="dies")
+            from .reanimation_templates import (
+                bounded_other_creature_death_return_template, relative_target_reanimation_template,
+            )
+
+            relative = (bounded_other_creature_death_return_template(body)
+                        or relative_target_reanimation_template(body, card_name=card_name, event="dies"))
         compiled = relative or effect_template(body, card_name=card_name)
         if compiled[0] is None:
             compiled = _source_self_reflexive_payment(body, card_name=card_name,
@@ -375,8 +443,7 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
 
         if source_death_legendary_counter_projection(effects[0]) is not None:
             mechanics = (*mechanics, MECHANIC)
-    if condition is not None:mechanics=tuple(dict.fromkeys((*mechanics,SOURCE_ENTRY_CAST_MECHANIC)))
-    if condition is not None and condition.get('origin')=='hand':mechanics=(*mechanics,SOURCE_ENTRY_CAST_HAND_MECHANIC)
+    mechanics = _entry_condition_mechanics(mechanics, condition)
     return template,effects,schema,mechanics,condition
 
 
@@ -444,6 +511,30 @@ def normalized_source_event_line(text: str, *, source_name: str, named_only: boo
     return source["prefix"] + "this creature" + source["tail"] if source is not None else None
 
 
+def _source_entry_opponent_damage_and_token(body):
+    from ..native_rules import native
+    from .fixed_effect_clause_sequences import FixedEffectClauseSequenceTemplate, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+    from .token_templates import fixed_token_creation_effect_template
+
+    clauses = native.split_fixed_effect_sentences(body)
+    if clauses is None:
+        return None
+    damage = source_pronoun_damage_effect_template(clauses[0])
+    if damage is None:
+        return None
+    damage_template, (effect,), target_schema, damage_mechanics = damage.compiled()
+    if effect["op"] != "damage_each_opponent" or target_schema is not None:
+        return None
+    token = fixed_token_creation_effect_template(clauses[1])
+    if token is None or token.effect["op"] != "create_token":
+        return None
+    sequence = FixedEffectClauseSequenceTemplate(
+        (damage_template, token.template_id), (effect, token.effect), None,
+        tuple(dict.fromkeys((FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *damage_mechanics, *token.mechanics))),
+    )
+    return sequence.compiled()
+
+
 def source_self_contextual_effect_template(
     text: str,
     *,
@@ -456,11 +547,20 @@ def source_self_contextual_effect_template(
         from ..rules.event_outcome_shapes import _SOURCE_DEPARTURE_LOSS
 
         return ("departing-source-controller-game-loss-v1", (dict(_SOURCE_DEPARTURE_LOSS),), None, ())
+    if event_phrase == "enters" and (paid := re.fullmatch(
+            r"Sacrifice it unless \{([WUBRGC])\} was spent to cast it\.", text.strip(), re.I)):
+        from ..source_entry_cast_information import PAID_COLOR_SACRIFICE_MECHANIC
+        from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC, sacrifice_unless_paid_effect
+
+        return ("source-entry-sacrifice-unless-paid-v1", (sacrifice_unless_paid_effect(paid[1].upper()),),
+                None, (SOURCE_SACRIFICE_MECHANIC, PAID_COLOR_SACRIFICE_MECHANIC, "sacrifice"))
     if event_phrase == "enters" and re.fullmatch(r"Sacrifice it unless it escaped\.", text.strip(), re.I):
         from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC, sacrifice_unless_escaped_effect
 
         return ("source-entry-sacrifice-unless-escaped-v1", (sacrifice_unless_escaped_effect(),), None,
                 (SOURCE_SACRIFICE_MECHANIC, "sacrifice"))
+    if event_phrase == "enters" and (sequence := _source_entry_opponent_damage_and_token(text)):
+        return sequence
     from .fixed_damage_life_sequences import fixed_damage_life_sequence_template
     if compile_effect is not None:
         sequence=fixed_damage_life_sequence_template(text,compile_clause=lambda clause:
@@ -618,6 +718,25 @@ def _source_self_optional_result(text, *, card_name, event_phrase, compile_effec
     return optional.compiled() if optional is not None else None
 
 
+def named_creature_trigger_material(text, card_name):
+    """Bind CR 201.5 self references only at closed subject and object positions."""
+    subject = re.fullmatch(
+        r"(When(?:ever)?) (.+?) (deals combat damage to a player or (?:planeswalker|battle)"
+        r"|attacks alone|attacks(?=, (?:he|she) deals )), (.+)", text, re.I,
+    )
+    if subject and SourceReferenceSpec(card_name).matches(subject[2]):
+        body = re.sub(r"^(?:he|she) (?=gets |deals )", "it ", subject[4], flags=re.I)
+        return f"{subject[1]} this creature {subject[3]}, {body}"
+    result = re.fullmatch(
+        r"((?:At the beginning of each end step, if you gained life this turn|"
+        r"Whenever another nontoken creature you control enters), untap |"
+        r"Whenever you cast a spell, add \{[WUBRGC]\} and put a \+1/\+1 counter on )(.+?)\.", text, re.I,
+    )
+    if result and SourceReferenceSpec(card_name).matches(result[2]):
+        return result[1] + "this creature."
+    return text
+
+
 def normalized_source_result_body(body: str) -> str | None:
     """Bind only a complete source-led result, never new-object anaphora."""
     if re.fullmatch(r"It becomes prepared\.?", body, re.I):
@@ -630,6 +749,23 @@ def normalized_source_result_body(body: str) -> str | None:
             or re.fullmatch(r'(?:(?:you may )?put .+? counter(?:s)? on|double the number of .+? counters on) (?:it|him|her)\.',body,re.I)):
         return None
     return re.sub(r'\b(?:it|him|her)\b','this creature',body,flags=re.I)
+
+
+def source_untap_counter_result(body, card_name, effect_template):
+    from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
+    from .closed_effect_programs import closed_effect_program_template
+
+    def compile_source_clause(clause):
+        source_clause = normalized_source_result_body(clause) or clause
+        untap = re.fullmatch(r"Untap (.+?)[.]", source_clause, re.I)
+        if untap and card_name and SourceReferenceSpec(card_name).matches(untap[1]):
+            source_clause = "Untap this permanent."
+        return pin_source_result_incarnation(effect_template(source_clause, card_name=card_name))
+
+    sequence = closed_effect_program_template(body, compile_component=compile_source_clause)
+    if sequence is not None and is_source_untap_counter_sequence(sequence.effects, sequence.target_schema):
+        return sequence.compiled()
+    return None
 
 
 def pin_source_result_incarnation(compiled):

@@ -30,7 +30,8 @@ async function attachRoom(page: Page, guest: string, currentRoom: () => Room) {
       case "/api/v1/me": return route.fulfill({ json: { guest: {
         guest_id: guest, display_name: guest === owner ? "Host" : "Other player", expires_at: "2099-01-01",
       } } });
-      case "/api/v1/me/decks": return route.fulfill({ json: { decks: [] } });
+      case "/api/v1/me/decks":
+      case "/api/v1/me/deck-follows": return route.fulfill({ json: { decks: [] } });
       case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guest, preferences: {}, colors: null } });
       case roomPath: {
         const room = currentRoom();
@@ -374,5 +375,159 @@ for (const mode of ["vacant", "table"] as const) {
       await expect(page.getByTestId("seat-C")).toContainText("Other player");
       expect(writes.map(({ seat }) => seat)).toEqual(["B", "D", "D"]);
     }
+  });
+}
+
+test("@browser-lifecycle @T21 Meridian checks vacant seats and the host deck independently and offers one invite list", async ({ page }) => {
+  const room: Room = {
+    room_id: roomId, owner_guest_id: owner, status: "open", game_id: null, spectator: false,
+    format_profile: "commander_multiplayer", seat_count: 4, visibility: "public",
+    seats: [{ ...humanSeat("A", owner, "Host"), ready: false, deck: null },
+      openSeat("B"), humanSeat("C", peer, "Seated player"), openSeat("D")],
+  };
+  const library = [
+    { id: "3".repeat(32), name: "Bog table", commanders: ["Yargle and Multani"] },
+    { id: "4".repeat(32), name: "Forest table", commanders: ["Rofellos, Llanowar Emissary"] },
+  ];
+  const calls: string[] = [];
+  const invites: unknown[] = [];
+  let unblock = () => {};
+  const blocked = new Promise<void>(resolve => { unblock = resolve; });
+  await attachRoom(page, owner, () => room);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.route((url) => url.pathname === "/api/v1/me/decks", route => route.fulfill({ json: { decks: library } }));
+  await page.route((url) => url.pathname === roomPath + "/deck", async route => {
+    expect(route.request().method()).toBe("PUT");
+    calls.push("host");
+    room.seats[0] = { ...room.seats[0], ready: true, deck };
+    return route.fulfill({ json: { deck, preflight: { trusted_only_ready: true }, format_legality: deck.format_legality } });
+  });
+  await page.route((url) => url.pathname.startsWith(settingsPath), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === settingsPath) {
+      return route.fulfill({ json: { enabled: true, connected: true, default_call_limit: 20, max_call_limit: 60,
+        models: [
+          { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", reasoning_efforts: ["high"], ultrafast: false },
+          { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["high", "low"], ultrafast: false },
+        ] } });
+    }
+    const seat = path.slice(settingsPath.length + 1);
+    const request = route.request().postDataJSON();
+    expect(request.backfill).toBe(true);
+    expect(request.model).toBe("gpt-6.2-sol");
+    expect(request.reasoning_effort).toBe("low");
+    expect(request).not.toHaveProperty("instructions");
+    const chosen = library.find(item => item.id === request.saved_deck_id);
+    expect(chosen).toBeDefined();
+    calls.push(seat);
+    if (seat === "B") await blocked;
+    const index = room.seats.findIndex(item => item.seat === seat);
+    room.seats[index] = { ...openSeat(seat), ready: true, display_name: "Codex " + seat,
+      codex: true, codex_replaceable: true, deck: { ...deck, name: chosen!.name } };
+    return route.fulfill({ json: { room } });
+  });
+  await page.route((url) => url.pathname === roomPath + "/online-players", (route) =>
+    route.fulfill({ json: { players: [{ id: "8".repeat(32), display_name: "Available pilot" }] } }));
+  await page.route((url) => url.pathname === roomPath + "/player-invites", (route) => {
+    invites.push(route.request().postDataJSON());
+    return route.fulfill({ json: { invited: true } });
+  });
+
+  try {
+    await page.goto("/tabletop");
+    await expect(page.locator("main[data-meridian-lobby]")).toBeVisible();
+    const header = page.locator(".room-header");
+    expect((await header.boundingBox())!.height).toBeLessThan(170);
+    const setup = page.locator("details.codex-seat-setup");
+    await setup.getByText("Add Codex seat", { exact: true }).click();
+    await setup.getByRole("button", { name: "Fill vacant seats with Codex" }).click();
+    await expect(setup.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("gpt-6.2-sol");
+    await expect(setup.getByRole("combobox", { name: "Reasoning effort", exact: true })).toHaveValue("low");
+    await expect(setup.getByRole("textbox", { name: "Playstyle instructions (optional)", exact: true })).toBeEmpty();
+    const pick = setup.getByLabel("Seat B deck");
+    await expect(pick.getByRole("option", { name: "Bog table — Yargle and Multani", exact: true })).toHaveCount(1);
+    expect(await pick.inputValue()).not.toBe(await setup.getByLabel("Seat D deck").inputValue());
+    await pick.selectOption(library[0].id);
+    await setup.getByRole("button", { name: "Add 2 Codex players" }).click();
+    await expect.poll(() => [...calls].sort()).toEqual(["B", "D"]);
+    await expect(page.getByTestId("seat-D")).toContainText("Codex D");
+    await expect(page.getByTestId("seat-B")).toContainText("Open seat");
+    await expect(page.getByTestId("start-game")).toBeDisabled();
+
+    await setup.locator("summary").click();
+    const ownDeck = page.getByLabel("Select saved deck");
+    await ownDeck.selectOption({ label: "Forest table — Rofellos, Llanowar Emissary" });
+    await page.getByTestId("submit-deck").click();
+    await expect(page.getByTestId("seat-A")).toContainText("Deck submitted");
+    await expect(page.getByTestId("start-game")).toBeDisabled();
+
+    await header.getByText("Invite", { exact: true }).click();
+    await header.getByRole("button", { name: "Invite Available pilot to play" }).click();
+    await expect(header.getByRole("status")).toHaveText("Invitation sent to Available pilot.");
+    await header.getByRole("button", { name: "Invite Available pilot to watch" }).click();
+    await expect.poll(() => invites).toEqual([
+      { player_id: "8".repeat(32), kind: "seat" }, { player_id: "8".repeat(32), kind: "watch" },
+    ]);
+    unblock();
+    await expect(page.getByTestId("seat-B")).toContainText("Codex B");
+    await expect(page.getByTestId("start-game")).toBeEnabled();
+    expect([...calls].sort()).toEqual(["B", "D", "host"]);
+    await page.screenshot({ path: test.info().outputPath("meridian-room-invite-and-codex.png") });
+  } finally {
+    unblock();
+  }
+});
+
+for (const count of [1, 2, 3]) {
+  test("@browser-lifecycle @T21 keeps Add visible for " + count + " vacant Codex seats", async ({ page }, info) => {
+    const room: Room = {
+      room_id: roomId, owner_guest_id: owner, status: "open", game_id: null, spectator: false,
+      format_profile: "commander_multiplayer", seat_count: 4, visibility: "invite",
+      seats: [humanSeat("A", owner, "Host"), ...["B", "C", "D"].map((name, index) => index < count
+        ? openSeat(name) : humanSeat(name, String(index + 5).repeat(32), "Player " + name))],
+    };
+    const decks = ["Yargle and Multani", "Mishra, Eminent One", "Zimone and Dina"].map((commander, index) => ({
+      id: String(index + 3).repeat(32), name: ["Bog table", "Workshop", "River table"][index], commanders: [commander],
+    }));
+    const submissions: unknown[] = [];
+    await attachRoom(page, owner, () => room);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.route((url) => url.pathname === "/api/v1/me/decks",
+      route => route.fulfill({ json: { decks } }));
+    await page.route((url) => url.pathname.startsWith(settingsPath), route => {
+      if (route.request().method() !== "GET") submissions.push(route.request().postDataJSON());
+      return route.fulfill({ json: {
+        enabled: true, connected: true, default_call_limit: 20, max_call_limit: 60,
+        models: [
+          { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", reasoning_efforts: ["high"], ultrafast: false },
+          { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["high", "low"], ultrafast: false },
+        ],
+      } });
+    });
+    await page.goto("/tabletop");
+    await expect(page.locator("main[data-meridian-lobby]")).toBeVisible();
+    const setup = page.locator("details.codex-seat-setup");
+    await setup.getByText("Add Codex seat", { exact: true }).click();
+    await setup.getByRole("button", { name: "Fill vacant seats with Codex" }).click();
+    await expect(setup.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("gpt-6.2-sol");
+    await expect(setup.getByRole("combobox", { name: "Reasoning effort", exact: true })).toHaveValue("low");
+    await expect(setup.getByRole("textbox", { name: "Playstyle instructions (optional)", exact: true })).toBeEmpty();
+    await expect(setup.getByRole("combobox", { name: /^Seat [BCD] deck$/ })).toHaveCount(count);
+    const proposal = setup.getByRole("button", { name: new RegExp("^Add " + count + " Codex player") });
+    await expect(proposal).toBeEnabled();
+    const panel = setup.locator(".codex-seat-setup-body");
+    for (const height of [768, 650]) {
+      await page.setViewportSize({ width: 1366, height });
+      await expect(proposal).toBeInViewport({ ratio: 1 });
+      const [actionBounds, panelBounds] = await Promise.all([proposal.boundingBox(), panel.boundingBox()]);
+      expect(actionBounds!.y + actionBounds!.height).toBeLessThanOrEqual(panelBounds!.y + panelBounds!.height);
+      expect(await panel.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+      const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+      if (evidence && height === 768) {
+        await page.screenshot({ path: evidence + "/" + info.project.name + "-meridian-codex-" + count + "-seat.png",
+          fullPage: true, animations: "disabled" });
+      }
+    }
+    expect(submissions).toEqual([]);
   });
 }

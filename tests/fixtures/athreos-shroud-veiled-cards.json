@@ -1,0 +1,415 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "name": "Athreos, Shroud-Veiled",
+      "mana_cost": "{4}{W}{B}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to white and black is less than seven, Athreos isn't a creature.\nAt the beginning of your end step, put a coin counter on another target creature.\nWhenever a creature with a coin counter on it dies or is put into exile, return that card to the battlefield under your control.",
+      "power": "4",
+      "toughness": "7",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B",
+        "W"
+      ],
+      "color_identity": [
+        "B",
+        "W"
+      ],
+      "keywords": [
+        "Indestructible"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-09-27",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 6.0,
+      "card_faces": []
+    },
+    {
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "name": "Grizzly Bears",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2007-07-13",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 2.0,
+      "card_faces": []
+    },
+    {
+      "oracle_id": "59e7f2ae-4535-4191-98be-3e65b6b2befa",
+      "name": "Doom Blade",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonblack creature.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-06-26",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 2.0,
+      "card_faces": []
+    },
+    {
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "name": "Swords to Plowshares",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-11-13",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "banned",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 1.0,
+      "card_faces": []
+    },
+    {
+      "oracle_id": "c6a2e410-b182-48d1-aeb2-bc8de27e9cd2",
+      "name": "Cremate",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target card from a graveyard.\nDraw a card.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2012-10-05",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 1.0,
+      "card_faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If an effect exiles a creature with a coin counter on it and immediately returns it to the battlefield, Athreos's last ability triggers but will have no effect. If an effect exiles a creature with a coin counter on it and would return it to the battlefield at a later time, Athreos's last ability will return that card to the battlefield and it won't be returned later."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Colorless and generic mana symbols ({C}, {0}, {1}, {2}, {X}, and so on) in mana costs of permanents you control don't count toward your devotion to any color."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a creature with a coin counter on it is put into a graveyard or exile but leaves that zone before Athreos's last ability resolves, that card stays in its new zone, even if that zone is also a graveyard or exile. You don't return it to the battlefield."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If an effect causes a God to lose all abilities, its ability that causes it to stop being a creature still applies if appropriate."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Counters put on a God remain on it while it's not a creature, even if they have no effect."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If Athreos somehow gets a coin counter on itself, its last ability will return it when it dies or is exiled."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "When a God enters the battlefield, your devotion to its color (including the mana symbols in the mana cost of the God itself) will determine if a creature entered the battlefield or not for abilities that trigger whenever a creature enters the battlefield."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If Athreos leaves the battlefield, creatures with coin counters on them keep them. The counters won't have any meaning or effect unless another Athreos is on the battlefield later."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "The abilities of Gods function as long as they're on the battlefield, regardless of whether they're creatures."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "In a two-player game, if both players control an Athreos when a creature with a coin counter on it dies, the nonactive player (the one whose turn it isn't) will return the creature under their control. If that happens in a multiplayer game, the nonactive player closest to the right of the player whose turn it is will return the creature under their control."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "As a God enters the battlefield, your devotion to its color will determine whether any replacement effects that affect creatures entering the battlefield apply to that God. Because replacement effects are considered before the God is on the battlefield, the mana symbols in its mana cost won't be counted when determining this."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If you put an Aura on an opponent's permanent, you still control the Aura, and mana symbols in its mana cost count towards your devotion."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "The type-changing ability that can make a God not be a creature functions only on the battlefield. It's always a creature card in other zones, regardless of your devotion to its color. It's always a creature spell while it's on the stack."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a token with a coin counter on it dies or is exiled, Athreos's last ability triggers, but won't return it to the battlefield."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If Athreos and a creature with a coin counter on it are both put into graveyards and/or exiled at the same time, the other creature will be returned to the battlefield."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Mana symbols in the text boxes of permanents you control don't count toward your devotion to any color."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "The creature returns to the battlefield without a coin counter on it."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If an activated ability or triggered ability has an effect that depends on your devotion to a color, you count the number of mana symbols of that color among the mana costs of permanents you control as the ability resolves. The permanent with that ability will be counted if it's still on the battlefield at that time."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Hybrid mana symbols, monocolored hybrid mana symbols, and Phyrexian mana symbols do count toward your devotion to their color(s)."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Your devotion to two colors is the number of mana symbols among mana costs of permanents you control that are the first color, the second, or both. If an effect counts your devotion to two colors, a hybrid symbol that is both of those colors is counted just once."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a God stops being a creature, it loses the type creature and the creature type God. It continues to be a legendary enchantment."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a creature with a coin counter on it stops being a creature, it keeps its coin counter, but Athreos's last ability won't trigger when that permanent dies or is exiled unless it's a creature again by that time."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a God is attacking or blocking and it stops being a creature, it will be removed from combat. It won't rejoin combat if it resumes being a creature later during that combat."
+    },
+    {
+      "oracle_id": "9aacc1ce-8d0d-4a24-9a15-74635f2f127d",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a creature you don't own has a coin counter on it, that permanent will return to the battlefield under your control when it dies or is exiled while you control Athreos. In a multiplayer game, if a player leaves the game, all cards that player owns leave as well. If you leave the game, any creatures you control from Athreos's ability are exiled."
+    },
+    {
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "published_at": "2022-12-08",
+      "source": "wotc",
+      "comment": "Use the power of the creature from when it was last on the battlefield to determine how much life is gained."
+    },
+    {
+      "oracle_id": "c6a2e410-b182-48d1-aeb2-bc8de27e9cd2",
+      "published_at": "2012-10-01",
+      "source": "wotc",
+      "comment": "If the target card is no longer in the graveyard when Cremate tries to resolve, it won't resolve and none of its effects will happen. You won't draw a card."
+    },
+    {
+      "oracle_id": "c6a2e410-b182-48d1-aeb2-bc8de27e9cd2",
+      "published_at": "2012-10-01",
+      "source": "wotc",
+      "comment": "You must be able to target a card in a graveyard to cast Cremate."
+    }
+  ]
+}

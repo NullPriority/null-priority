@@ -9,7 +9,9 @@ from . import regex_working_set as re
 from typing import Any, Mapping
 
 from ..library_order_model import AFFECTED_HAND_TOP_MECHANIC, HAND_TOP_APNAP_RESULT
+from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
+from ..random_discard import random_discard_effect_template
 from ..util import stable_json
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .effect_template_result import EffectTemplate
@@ -132,7 +134,7 @@ class FixedAffectedPlayerDiscardTemplate(EffectTemplate[Mapping[str, Any] | None
             raise ValueError("Affected-player discard subject is malformed")
         supported_counts = (
             {1, 2, 3, 4}
-            if self.subject == AffectedPlayerDiscardSubject.CONTROLLER
+            if self.subject in {AffectedPlayerDiscardSubject.CONTROLLER, AffectedPlayerDiscardSubject.TARGET_PLAYER}
             else {1, 2, 3}
         )
         if self.count not in supported_counts:
@@ -256,6 +258,32 @@ def standalone_controller_discard_effect_template(text: str):
     return identity, effects, schema, (*mechanics, FIXED_CONTROLLER_DISCARD_MECHANIC)
 
 
+def casting_player_discard_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+
+    if not native.is_casting_player_mandatory_discard_text(" ".join(material_line.split())):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.affected_player_discard_capability_shapes import (
+        CASTING_PLAYER_DISCARD_TEMPLATE, casting_player_discard_dependencies, casting_player_discard_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(casting_player_discard_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Casting-player discard requires the committed spell and ordinary private discard authority",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast", effects=(casting_player_discard_effect(),), lowerable=True, exact=not blocked,
+        residual_ids=blocked, mechanics=("cr-402-hand", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
+        template_id=CASTING_PLAYER_DISCARD_TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+
+
 def damage_player_discard_result(binding, body: str):
     """Bind an untargeted discard to a normalized damaged-player occurrence."""
     if (
@@ -277,31 +305,49 @@ def damage_player_discard_result(binding, body: str):
             ({**effect, EQUIPPED_DAMAGE_DISCARD_PLAYER_FIELD: 1}, *untap.effects), None,
             (*mechanics, *untap.mechanics, EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC),
         ), False
-    if binding.event.value not in {"damage.dealt", "damage.dealt.self"}:
-        return None
+    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_damage_opponent"
+            and binding.active_zone == "battlefield" and body == binding.body
+            and body.casefold() == "you draw a card and that opponent discards a card."):
+        from .draw_templates import fixed_draw_effect_template
 
-    def guarantees_player(condition):
-        if not isinstance(condition, Mapping):
-            return False
-        if condition == {"field": "target_kind", "op": "eq", "value": "player"}:
-            return True
-        children = condition.get("all", ())
-        return isinstance(children, (list, tuple)) and any(guarantees_player(child) for child in children)
-
-    if not guarantees_player(binding.event_condition):
-        return None
-    match = re.fullmatch(r"(?:that player|they) discards? (?P<body>.+)", body, re.I)
+        recipient = damage_player_discard_result(binding, "That opponent discards a card.")
+        draw = fixed_draw_effect_template("Draw a card.")
+        if recipient is None or draw is None:
+            return None
+        _, discard, _, mechanics = recipient[0]
+        _, draws, _, draw_mechanics = draw
+        return ("draw-then-damaged-opponent-discard-v1", (*draws, *discard), None,
+                (*draw_mechanics, *mechanics)), False
+    match = re.fullmatch(r"(?P<subject>that player|that opponent|they) discards? (?P<body>.+)", body, re.I)
     if match is None:
         return None
-    template = fixed_controller_discard_effect_template("Discard " + match["body"])
-    if template is None or template.count > 3:
+    if match["subject"].casefold() == "that opponent" and binding.variant != "source_damage_opponent":
         return None
-    effect = deepcopy(dict(template.effects[0]))
-    effect["players"] = ["$context.target"]
-    return (
-        "fixed-damage-player-discard-result-v1", (effect,), None,
-        (*template.mechanics, FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC),
-    ), False
+    player = native.DamageEventBindings.player_recipient(binding.event.value, binding.event_condition)
+    if player is None:
+        return None
+    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_damage_opponent"
+            and binding.active_zone == "battlefield" and body == binding.body
+            and match["body"].casefold() == "their hand."):
+        from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION, WHOLE_HAND_DISCARD_MECHANIC
+
+        discard = {"op": WHOLE_HAND_DISCARD_OPERATION, "actor": "$controller", "players": [player]}
+        return ("damaged-opponent-whole-hand-discard-v1", (discard,), None,
+                (WHOLE_HAND_DISCARD_MECHANIC, "cr-402-hand")), False
+    instruction = "Discard " + match["body"]
+    template = fixed_controller_discard_effect_template(instruction)
+    if template is not None and template.count <= 3:
+        effect = deepcopy(dict(template.effects[0]))
+        effect["players"] = [player]
+        return (
+            "fixed-damage-player-discard-result-v1", (effect,), None,
+            (*template.mechanics, FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC),
+        ), False
+    random_discard = random_discard_effect_template(instruction)
+    if random_discard is None:
+        return None
+    _, (effect,), _, mechanics = random_discard
+    return ("fixed-damage-player-random-discard-v1", ({**effect, "players": [player]},), None, mechanics), False
 
 
 def defending_player_discard_result(binding,body):

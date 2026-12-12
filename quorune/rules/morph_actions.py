@@ -180,6 +180,10 @@ def _composed_offer_and_spec(host,seat,card,*,method,mana_cost_option,face_up_ab
 
 
 def _build_turn_face_up_offer(host, seat, card, spec, *, method, mana_cost_option, face_up_ability=None, extra_source=False):
+    from ..semantic_runtime.face_up_admission import attached_face_up_is_prohibited
+
+    if attached_face_up_is_prohibited(host, card):
+        return None
     from ..manifest import is_cloaked, is_manifested
     from ..morph import is_turned_face_down_by_effect
     from .nonmana_morph_costs import nonmana_morph_offer_fields

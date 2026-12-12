@@ -162,7 +162,9 @@ class LibrarySelectionArrangement:
         if self.selected_destination == PRIVATE_OPPONENT_LIBRARY_CAST_DESTINATION and (
                 len(selected) != int(bool(looked))
                 or not (damage_library_cast_arrangement(self) and len(looked) <= 3
-                        or self.remainder_destination == "library_bottom" and self.remainder_order == "random" and len(looked) <= 4)):
+                        or self.remainder_destination == "library_bottom"
+                        and (self.remainder_order == "random" and len(looked) <= 4
+                             or self.remainder_order == "chosen" and len(looked) <= 2 and len(remainder) <= 1))):
             raise LibrarySelectionError("Private opponent library access exiles one and randomly bottoms the remainder")
         if self.selected_destination == 'opponent_life_loss_exile_play' and (
                 len(selected)!=1 or self.remainder_destination!='library_bottom' or self.remainder_order!='random'):
@@ -172,12 +174,16 @@ class LibrarySelectionArrangement:
             raise LibrarySelectionError("The private damage window exiles at most one card and randomly bottoms the rest")
         if self.selected_destination == "library_top" and self.remainder_destination == "library_bottom" and len(selected) > 1:
             raise LibrarySelectionError("The private top selection keeps at most one card")
-        if ((self.remainder_destination == LIBRARY_SHUFFLE_REMAINDER) != (self.entry_followup is not None)
-                or self.entry_followup is not None and (
-                    not isinstance(self.entry_followup, RevealedCreatureEntryFollowup)
-                    or self.selected_destination != "battlefield" or self.remainder_order != "random"
-                    or self.entry_tapped or len(selected) > 1)):
+        followup = self.entry_followup
+        if followup is None and self.remainder_destination == LIBRARY_SHUFFLE_REMAINDER:
             raise LibrarySelectionError("The whole-library shuffle requires its revealed entry followup")
+        if followup is not None:
+            if (not isinstance(followup, RevealedCreatureEntryFollowup) or self.selected_destination != "battlefield"
+                    or self.remainder_order != "random" or self.entry_tapped or len(selected) > 1):
+                raise LibrarySelectionError("An entry followup requires one optional untapped battlefield entry")
+            destination = "library_bottom" if followup.mana_value_max is not None else LIBRARY_SHUFFLE_REMAINDER
+            if self.remainder_destination != destination:
+                raise LibrarySelectionError("The entry followup requires its original library remainder instruction")
         if self.remainder_destination == "library_unchanged" and (
             self.selected_destination != "hand" or self.remainder_order != "chosen" or not looked
             or selected != (looked[-1].ref,) or remainder != tuple(card.ref for card in looked[:-1])

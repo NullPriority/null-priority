@@ -7,6 +7,16 @@ from quorune.life_total_setting_model import LifeTotalValueSpec,plan_life_total_
 
 
 class LifeTotalSettingModelTests(unittest.TestCase):
+    def test_doubling_uses_the_current_signed_life_total(self):
+        from quorune.life_total_setting_model import DOUBLE_TARGET_LIFE_KIND
+
+        totals = {"A": -7, "B": 0, "C": 13}
+        for seat, before in totals.items():
+            with self.subTest(seat=seat):
+                transition, = plan_life_total_setting(LifeTotalValueSpec(DOUBLE_TARGET_LIFE_KIND),
+                    (seat,), totals, starting_life=40)
+                self.assertEqual((2 * before, before), (transition.requested_total, transition.delta))
+
     def test_fixed_total_requests_required_gain_loss_and_no_change(self):
         plan=plan_life_total_setting(LifeTotalValueSpec('fixed',20),tuple('ABCD'),
             {'A':5,'B':40,'C':20,'D':-3},starting_life=40)
@@ -220,7 +230,7 @@ class LifeTotalSettingNativeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/activation-view-equivalence-cards.json',
             ROOT/'tests/fixtures/damage-result-cards.json',
-            ROOT/'tests/fixtures/life-total-setting-cards.json'],path)
+            ROOT/'tests/fixtures/life-total-setting-cards.json', ROOT/'tests/fixtures/beacon-of-immortality-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Life-total setting',[
             DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
@@ -340,6 +350,31 @@ class LifeTotalSettingNativeTests(unittest.TestCase):
             self.assertEqual(counters,engine.state.cards[watcher.object_id].counters.get('+1/+1',0))
         H.replay(self,session,load=True)
         self.assert_private(session)
+
+    def test_actual_beacon_doubles_one_target_then_shuffles_the_physical_spell_for_its_owner(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+
+        for index, (replacement, expected) in enumerate(((None, 26), ("Boon Reflection", 39), ("Giant Cindermaw", 13))):
+            with self.subTest(replacement=replacement):
+                session = self.session(963150 + index)
+                engine = session.engine
+                beacon = H.add(self, engine, "Beacon of Immortality", seat="C", zone="hand", ref="immortality-spell")
+                if replacement:
+                    provider = H.add(self, engine, replacement, seat="A")
+                    self.assert_closed(session, provider)
+                self.assert_closed(session, beacon)
+                engine.state.config.semantic_policy = "trusted_only"
+                engine.state.players["A"].life = 13
+                before_libraries = {seat: len(engine.state.players[seat].zones["library"]) for seat in "ABCD"}
+                self.start(session)
+                self.cast(session, beacon, ("A",))
+                self.assertIsNone(H.resolve(self, session))
+                self.assertEqual([expected, 40, 40, 40], [engine.state.players[seat].life for seat in "ABCD"])
+                self.assertEqual("library", engine.state.cards[beacon.object_id].zone)
+                self.assertEqual({**before_libraries, "C": before_libraries["C"] + 1},
+                                 {seat: len(engine.state.players[seat].zones["library"]) for seat in "ABCD"})
+                H.replay(self, session, load=True)
+                self.assert_private(session)
 
     def test_actual_gain_prohibition_blocks_setting_upward_and_allows_setting_downward(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H

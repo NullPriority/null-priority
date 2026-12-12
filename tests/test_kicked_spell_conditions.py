@@ -91,7 +91,11 @@ class KickedSpellActionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'kicked-spell.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json', ROOT / 'tests/fixtures/kicked-spell-conditions.json'], path)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "fixed-resolution-payment-cards.json", fixtures / "kicked-spell-conditions.json",
+            fixtures / "consult-star-charts-cards.json",
+        ], path)
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Kicked spell deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
@@ -158,6 +162,50 @@ class KickedSpellActionTests(unittest.TestCase):
                 self.assertEqual('hand', session.state.cards[target.object_id].zone)
                 self.assertEqual(hand_before if kicked else hand_before - 1, len(session.state.players['A'].zones['hand']))
                 self.replay(session)
+
+    def test_consult_the_star_charts_keeps_one_or_two_from_the_current_lands_private_window(self):
+        for kicked in (False, True):
+            with self.subTest(kicked=kicked):
+                game = self.session(7023330 + int(kicked))
+                spell = self.add(game.engine, "Consult the Star Charts", ref="consult-spell")
+                for index in range(3):
+                    self.add(game.engine, "Generic Payment Plains", zone="battlefield", ref=f"consult-land-{index}")
+                self.add(game.engine, "Generic Payment Plains", zone="battlefield", seat="B", ref="consult-foreign-land")
+                private = [self.add(game.engine, "Generic Payment Plains", zone="library", ref=f"consult-top-{index}")
+                           for index in range(3)]
+                action = self.ready(game, spell, {"C": 2, "U": 2})
+                self.checkpoint(game)
+                cast = game.act("pilot:A", {"action_id": action["id"], "pay": "auto",
+                                            "cost_option": "kicked" if kicked else "normal"})
+                self.assertTrue(cast.ok, cast.summary)
+                self.assertIs(kicked, game.state.stack[-1].context["kicked"])
+                self.resolve(game)
+                pending = game.state.pending_decision
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertEqual("fixed_library_selection", context["operation"])
+                refs = [value["id"] for value in context["objects"]]
+                self.assertEqual([card.ref for card in reversed(private)], refs)
+                self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+
+                keep = 2 if kicked else 1
+                bad = {"action_id": "choose", "cards": refs[:3 - keep]}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", bad).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                with tempfile.TemporaryDirectory() as directory:
+                    loaded_path = Path(directory) / "consult-private-pending"
+                    game.save(loaded_path)
+                    game = CommanderSession.load(self.db, loaded_path)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                chosen = game.act("pilot:A", {"action_id": "choose", "cards": refs[:keep]})
+                self.assertTrue(chosen.ok, chosen.summary)
+                self.resolve(game)
+                order = list(reversed(private))
+                self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in order[:keep]))
+                library = game.state.players["A"].zones["library"]
+                self.assertEqual({card.object_id for card in order[keep:]}, set(library[:3 - keep]))
+                self.replay(game)
 
     def test_illegal_roil_target_skips_kicked_draw_even_though_fact_is_paid(self):
         session = self.session(7023322); engine = session.engine

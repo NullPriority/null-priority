@@ -1,0 +1,282 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "name": "Nylea, Keen-Eyed",
+      "mana_cost": "{3}{G}",
+      "type_line": "Legendary Enchantment Creature \u2014 God",
+      "oracle_text": "Indestructible\nAs long as your devotion to green is less than five, Nylea isn't a creature.\nCreature spells you cast cost {1} less to cast.\n{2}{G}: Reveal the top card of your library. If it's a creature card, put it into your hand. Otherwise, you may put it into your graveyard.",
+      "power": "5",
+      "toughness": "6",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2020-01-24",
+      "cmc": 4.0,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Indestructible"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "name": "Isamaru, Hound of Konda",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature \u2014 Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2020-07-17",
+      "cmc": 1.0,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "name": "Plains",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Plains",
+      "oracle_text": "({T}: Add {W}.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2027-04-09",
+      "cmc": 0.0,
+      "colors": [],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [
+        "W"
+      ],
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "name": "Grizzly Bears",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2007-07-13",
+      "cmc": 2.0,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "As a God enters the battlefield, your devotion to its color will determine whether any replacement effects that affect creatures entering the battlefield apply to that God. Because replacement effects are considered before the God is on the battlefield, the mana symbols in its mana cost won\u2019t be counted when determining this."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Colorless and generic mana symbols ({C}, {0}, {1}, {2}, {X}, and so on) in mana costs of permanents you control don\u2019t count toward your devotion to any color."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Counters put on a God remain on it while it\u2019s not a creature, even if they have no effect."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Hybrid mana symbols, monocolored hybrid mana symbols, and Phyrexian mana symbols do count toward your devotion to their color(s)."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a God is attacking or blocking and it stops being a creature, it will be removed from combat. It won\u2019t rejoin combat if it resumes being a creature later during that combat."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If a God stops being a creature, it loses the type creature and the creature type God. It continues to be a legendary enchantment."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If an activated ability or triggered ability has an effect that depends on your devotion to a color, you count the number of mana symbols of that color among the mana costs of permanents you control as the ability resolves. The permanent with that ability will be counted if it\u2019s still on the battlefield at that time."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If an effect causes a God to lose all abilities, its ability that causes it to stop being a creature still applies if appropriate."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If you don\u2019t put the revealed noncreature card into your graveyard, it remains on top of your library."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "If you put an Aura on an opponent\u2019s permanent, you still control the Aura, and mana symbols in its mana cost count towards your devotion."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "Mana symbols in the text boxes of permanents you control don\u2019t count toward your devotion to any color."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "The abilities of Gods function as long as they\u2019re on the battlefield, regardless of whether they\u2019re creatures."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "The type-changing ability that can make a God not be a creature functions only on the battlefield. It\u2019s always a creature card in other zones, regardless of your devotion to its color. It\u2019s always a creature spell while it\u2019s on the stack."
+    },
+    {
+      "oracle_id": "642bbdf6-9a8c-4158-83c8-d59feb49101b",
+      "published_at": "2020-01-24",
+      "source": "wotc",
+      "comment": "When a God enters the battlefield, your devotion to its color (including the mana symbols in the mana cost of the God itself) will determine if a creature entered the battlefield or not for abilities that trigger whenever a creature enters the battlefield."
+    }
+  ]
+}

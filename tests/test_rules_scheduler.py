@@ -3809,6 +3809,10 @@ class RulesSchedulerTests(unittest.TestCase):
         ability = {"face_id": "front"}
         for source in (
             "{1}, {T}, Sacrifice another creature or artifact: Draw a card.",
+            "Sacrifice another creature or a Treasure: Draw a card.",
+            "Sacrifice an artifact or another creature: Draw a card.",
+            "Sacrifice another creature or token: Draw a card.",
+            "Sacrifice another creature or Vehicle: Draw a card.",
             "Sacrifice an Eldrazi Scion: Draw a card.",
             "Sacrifice a Caribou token: Draw a card.",
             "Sacrifice another black creature: Draw a card.",
@@ -3835,10 +3839,10 @@ class RulesSchedulerTests(unittest.TestCase):
                 )
         for source in (
             "Sacrifice two Goblins, Discard two cards: Draw a card.",
-            "Sacrifice another creature or a Treasure: Draw a card.",
-            "Sacrifice an artifact or another creature: Draw a card.",
-            "Sacrifice another creature or token: Draw a card.",
-            "Sacrifice another creature or Vehicle: Draw a card.",
+            "Sacrifice another creature or a Clue: Draw a card.",
+            "Sacrifice a land or another creature: Draw a card.",
+            "Sacrifice another creature or creature token: Draw a card.",
+            "Sacrifice another creature or tapped Vehicle: Draw a card.",
             "Sacrifice a creature with defender or flying: Draw a card.",
             "Sacrifice a modified creature: Draw a card.",
             "Sacrifice this creature, Sacrifice another creature: Draw a card.",

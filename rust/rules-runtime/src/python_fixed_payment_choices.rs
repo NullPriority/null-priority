@@ -8,6 +8,7 @@ use crate::python_affected_sacrifice_alternative::AffectedSacrificeAlternative a
 use crate::python_fixed_effect_payment_spec::{
     decode, frozen, integer, none, rule, spec, text, thaw,
 };
+use crate::python_fixed_payment_shapes::decline_branch_is_closed;
 use crate::python_scalar_bridge::{
     Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, sequence, string,
     truth, tuple, values,
@@ -21,7 +22,6 @@ const OPPONENT: &str = "quorune.rules.opponent_event_mana_payment";
 const ENTRY: &str = "quorune.rules.entry_player_counter_payment";
 const ALT: &str = "quorune.rules.source_entry_discard_exile";
 const CAST: &str = "quorune.cast_source_sacrifice_payment";
-const PUBLIC: &str = "quorune.rules.blight_model";
 const HYBRID: &str = "quorune.semantic_choices.hybrid_payment";
 const RETURN: &str = "return_owner_hand";
 const WRAPPER: &str = "offer_optional_mana_payment";
@@ -324,15 +324,9 @@ fn validated<'py>(
     if decline {
         let alternatives = effect.get_item("declined_effects")?;
         if !cast
-            && !truth(&call(
-                py,
-                PUBLIC,
-                "blight_decline_branch_is_closed",
-                (spec.getattr("kind")?, &effects, &alternatives),
-                None,
-            )?)?
+            && !decline_branch_is_closed(&spec.getattr("kind")?, &effects, &alternatives, actor)?
         {
-            return Err(error(py, "The declined Blight or mana result is malformed"));
+            return Err(error(py, "The declined payment result is malformed"));
         }
         effects = alternatives;
     }

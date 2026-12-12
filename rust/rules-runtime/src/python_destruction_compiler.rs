@@ -6,6 +6,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList};
 
+use crate::python_qualified_destruction::{
+    SOURCE_EXCLUSION, nonland_nontoken_query, source_excluding_nonland_nontoken_set,
+};
 use crate::python_scalar_bridge::{
     Optional, Value, attr, call, dict_copy, fields, get, optional, string, truth, tuple, values,
 };
@@ -447,7 +450,15 @@ fn metadata<'py>(class: &Value<'py>, what: &str, mass: bool) -> PyResult<Value<'
     }
     if what == "effects" {
         let effect = if mass {
-            fields!(py, "op" => "destroy_all", "source" => "$source", "set" => spec.call_method0("to_dict")?)
+            let effect = fields!(py, "op" => "destroy_all", "source" => "$source", "set" => spec.call_method0("to_dict")?);
+            if !prohibit
+                && truth(&spec.getattr("exclude_source")?)?
+                && spec.eq(source_excluding_nonland_nontoken_set(py)?)?
+            {
+                effect.set_item("source", "$source.zone_object")?;
+                effect.set_item(SOURCE_EXCLUSION, 1)?;
+            }
+            effect
         } else {
             let result = call(
                 py,
@@ -525,6 +536,10 @@ fn mass<'py>(py: Python<'py>, source: &str) -> Optional<'py> {
     let lowercase = normalize(py, source, true)?;
     let normalized = lowercase.strip_suffix('.').unwrap_or(&lowercase);
     let none = py.None().into_bound(py);
+    if normalized == "destroy all other permanents except for lands and tokens" {
+        let query = nonland_nontoken_query(py)?;
+        return Ok(Some(make_mass(&query, "ANY", &none, true, false)?));
+    }
     if truth(&call(
         py,
         "_quorune_rules_native",
@@ -833,6 +848,68 @@ pub(crate) struct DestructionCompiler;
 #[pymethods]
 impl DestructionCompiler {
     #[staticmethod]
+    fn is_destroy_then_target_controller_manifest_dread(text: &str) -> bool {
+        text.eq_ignore_ascii_case("Destroy target creature. Its controller manifests dread.")
+    }
+
+    #[staticmethod]
+    fn is_destroy_then_target_controller_investigate(text: &str) -> bool {
+        text.eq_ignore_ascii_case(
+            "Destroy target creature or planeswalker. Its controller investigates.",
+        )
+    }
+
+    #[staticmethod]
+    fn is_target_creature_count_loss_then_wipe(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Target opponent loses life equal to the number of creatures they control. ",
+            "Then destroy all creatures."
+        ))
+    }
+
+    #[staticmethod]
+    fn creature_destruction_controller_life_loss_text(text: &str) -> bool {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case(concat!(
+                "Destroy all creatures. Each player loses life equal to the number of creatures ",
+                "they controlled that were destroyed this way."
+            ))
+    }
+
+    #[staticmethod]
+    fn is_all_opponents_lose_counters(text: &str) -> bool {
+        text.eq_ignore_ascii_case("Each opponent loses all counters.")
+    }
+
+    #[staticmethod]
+    fn revolt_mana_value_destruction_text(text: &str) -> bool {
+        let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let normalized = normalized.replace(" - ", " — ");
+        normalized.eq_ignore_ascii_case(concat!(
+            "Destroy target creature if it has mana value 2 or less. Revolt — ",
+            "Destroy that creature if it has mana value 4 or less instead if a permanent left ",
+            "the battlefield under your control this turn.",
+        ))
+    }
+
+    #[staticmethod]
+    fn revolt_mana_value_allows_destroy(mana_value: &Value<'_>, departed: bool) -> PyResult<bool> {
+        mana_value.le(if departed { 4 } else { 2 })
+    }
+
+    #[staticmethod]
+    fn named_regeneration_subject(text: &str) -> Option<String> {
+        let (verb, subject) = text.split_once(' ')?;
+        if !verb.eq_ignore_ascii_case("regenerate") {
+            return None;
+        }
+        let subject = subject.strip_suffix('.')?;
+        (!subject.is_empty()).then(|| subject.to_owned())
+    }
+
+    #[staticmethod]
     fn split_regeneration_prohibition(
         py: Python<'_>,
         text: &str,
@@ -853,9 +930,48 @@ impl DestructionCompiler {
         metadata(template, what, mass)
     }
     #[staticmethod]
+    fn combat_damaged_creature_immediate_action(text: &str) -> Option<&'static str> {
+        if text.eq_ignore_ascii_case("destroy that creature.") {
+            Some("destroy")
+        } else if text.eq_ignore_ascii_case("exile that creature.") {
+            Some("exile")
+        } else {
+            None
+        }
+    }
+
+    #[staticmethod]
     fn fixed_query<'py>(py: Python<'py>, subject: &str, singular: bool) -> Optional<'py> {
         fixed_query(py, subject, singular)
     }
+    #[staticmethod]
+    fn return_controlled_permanent_draw_text(text: &str) -> bool {
+        let material = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace('’', "'");
+        material.eq_ignore_ascii_case(concat!(
+            "Return target nonland permanent to its owner's hand. ",
+            "If you controlled that permanent, draw a card."
+        ))
+    }
+
+    #[staticmethod]
+    fn linked_return_subtype_draw_text(text: &str) -> bool {
+        text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(concat!(
+            "Exile target creature you control, then return it to the battlefield under its owner's control. ",
+            "If that creature is a Bird, Frog, Otter, or Rat, draw a card.",
+        ))
+    }
+
+    #[staticmethod]
+    fn committed_creature_exile_incubate_text(text: &str) -> bool {
+        text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(
+            "Exile all creatures. Incubate X, where X is the number of creatures exiled this way.",
+        )
+    }
+
     #[staticmethod]
     fn mass_template<'py>(py: Python<'py>, source: &str) -> Optional<'py> {
         mass(py, source)

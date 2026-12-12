@@ -261,7 +261,7 @@ class FixedManaValueTargetCompilerTests(unittest.TestCase):
 
         for invalid in (
             "target artifact with power 4 or greater",
-            "target artifact, enchantment, or creature with power 4 or greater",
+            "target artifact, enchantment, or creature with toughness 4 or greater",
             "target creature with power X or greater",
             "target creature with greatest power",
             "target creature with power 4",

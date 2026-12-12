@@ -95,7 +95,8 @@ class ActivationPaidSacrificeStatModelTests(unittest.TestCase):
         from quorune.compiler.activated_mana_nodes import _fixed_activated_costs
         from quorune.abilities import parse_activated_abilities
         ability = _fixed_activated_costs(parse_activated_abilities(card_name='Price witness', keywords=(),
-            oracle_text="{1}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness.")[0])
+            oracle_text="{1}, Sacrifice a creature: You gain life equal to the sacrificed creature's toughness.")[0],
+            source_name="Price witness")
         price = activated_ability_cost(ability)
         self.assertIsNotNone(activation_creature_sacrifice_choice(price))
         for mutate in (
@@ -206,7 +207,8 @@ class ActivationPaidSacrificeStatNativeTests(InheritedNativeFixture, unittest.Te
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'activation-stats.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/activation-paid-sacrifice-stat-cards.json'], path)
+            ROOT / 'tests/fixtures/activation-paid-sacrifice-stat-cards.json',
+            ROOT / 'tests/fixtures/witchs-oven-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Paid activation originals',
@@ -272,6 +274,52 @@ class ActivationPaidSacrificeStatNativeTests(InheritedNativeFixture, unittest.Te
     def test_actual_originals_pay_printed_cost_and_keep_last_battlefield_toughness(self):
         for name in NAMES:
             with self.subTest(name=name): self.paid_original(name)
+
+    def test_witchs_oven_uses_the_sacrificed_creatures_toughness_at_the_paid_threshold(self):
+        for counters, count, remove_oven in ((2, 1, False), (3, 2, True), (5, 2, False)):
+            with self.subTest(counters=counters, remove_oven=remove_oven):
+                game, oven, creature, private, foreign, bounce, _stifle, _copy = self.scene("Witch's Oven", mana={})
+                creature.counters["+1/+1"] = counters
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action, = (row for row in actions if row["id"].startswith(f"activate:{oven.ref}:"))
+                command = {"action_id": action["id"], "cost_objects": [creature.ref], "pay": "auto"}
+                self.reject(game, "A", {**command, "cost_objects": [foreign.ref]})
+                self.reject(game, "D", command)
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertTrue(game.state.cards[oven.object_id].tapped)
+                self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
+                self.assertFalse(game.state.cards[creature.object_id].counters)
+                if remove_oven:
+                    self.cast(game, "B", bounce, [oven.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[oven.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+                self.assertEqual(count, len(tokens))
+                for token in tokens:
+                    _, subtypes, _ = game.engine._type_parts(game.engine._effective_card_data(token.object_id)["type_line"])
+                    self.assertEqual(("A", False), (token.controller, token.tapped))
+                    self.assertIn("food", subtypes)
+                self.finish(game, private)
+
+    def test_witchs_oven_lowers_only_its_printed_paid_creature_toughness_food_result(self):
+        from quorune.compiler import activation_paid_sacrifice_results
+        from quorune.rules.activation.paid_characteristic_results import PAID_TOUGHNESS_FOOD_CAPABILITY, paid_toughness_food_effect
+
+        card = self.db.lookup("Witch's Oven", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((paid_toughness_food_effect(),), tuple(node.effects))
+        self.assertIn(PAID_TOUGHNESS_FOOD_CAPABILITY, node.capability_dependencies)
+        bad = replace(card, oracle_text=card.oracle_text.replace("4 or greater", "3 or greater"))
+        self.assertNotEqual("exact", compile_oracle_card(bad, **profile).status)
+        with patch.object(activation_paid_sacrifice_results, "_paid_toughness_food_activation_result", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(card, **profile).status)
 
     def test_pre_sacrifice_fact_omission_is_killed_by_real_diamond_valley_actions(self):
         with patch('quorune.rules.activation.paid_characteristic_results.capture_activation_paid_creature_fact', return_value=None):

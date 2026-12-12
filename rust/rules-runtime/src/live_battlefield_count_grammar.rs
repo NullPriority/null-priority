@@ -39,6 +39,9 @@ fn native_live_battlefield_quantity_alias(
         "unlocked doors among rooms you control" => "unlocked-doors",
         "modified creatures you control other than this creature" => "other-modified",
         "tapped artifacts and/or creatures you control" => "tapped-artifact-or-creature",
+        "tapped creature your opponents control" | "tapped creatures your opponents control" => {
+            "tapped-opponent-creature"
+        }
         "creature" | "creatures" | "artifact" | "artifacts" | "land" | "lands" | "permanent"
         | "permanents" => "bare",
         _ if !matched(regex, r"creatures? attacking you", text)?.is_none() => {
@@ -95,7 +98,131 @@ fn native_attack_treasure_damage_result(body: &str) -> Option<&'static str> {
     None
 }
 
+#[pyfunction]
+fn native_half_controlled_subtype_count_subject(
+    text: &str,
+    regex: &Object<'_>,
+) -> PyResult<Option<String>> {
+    let candidate = matched(
+        regex,
+        r"half the number of (?P<subject>[a-z]+ you control), rounded down\.?",
+        text.trim(),
+    )?;
+    if candidate.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(candidate.get_item("subject")?.extract()?))
+}
+
+#[pyfunction]
+fn half_battlefield_count_rounded_down(count: u64) -> u64 {
+    count / 2
+}
+
+#[pyfunction]
+fn is_battlefield_source_additional_land_text(text: &str) -> bool {
+    text.trim().replace('’', "'").eq_ignore_ascii_case(
+        "As long as this creature is on the battlefield, it's a land in addition to its other types.",
+    )
+}
+
+#[pyfunction]
+fn source_flying_knight_setting_type_first(text: &str) -> Option<&'static str> {
+    text.trim()
+        .trim_end_matches('.')
+        .eq_ignore_ascii_case(
+            "This permanent has flying and is a Knight in addition to its other types",
+        )
+        .then_some("This permanent is a Knight in addition to its other types and has flying.")
+}
+
+#[pyfunction]
+fn is_slime_counter_creature_settings_text(text: &str) -> bool {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(
+        "Non-Horror creatures with slime counters on them lose all abilities and have base power and toughness 2/2.",
+    )
+}
+
+#[pyfunction]
+fn is_slime_counter_entry_attack_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "Whenever this creature enters or attacks, put a slime counter on ",
+            "up to one other target creature."
+        ))
+}
+
+#[pyfunction]
+fn native_anthem_ward_clauses(material: &str) -> Option<(String, String)> {
+    let text = material.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.strip_suffix('.').unwrap_or(&text);
+    let normalized = text.to_ascii_lowercase();
+    let (grant_start, separator) = [" and has ward ", " and have ward "]
+        .into_iter()
+        .find_map(|word| normalized.rfind(word).map(|start| (start, word)))?;
+    let mana = text.get(grant_start + separator.len()..)?;
+    let price = mana.strip_prefix('{')?.strip_suffix('}')?;
+    if price.is_empty() || !price.bytes().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
+    let power_clause = text.get(..grant_start)?;
+    let power_normalized = normalized.get(..grant_start)?;
+    let subject_end = power_normalized
+        .rfind(" gets ")
+        .or_else(|| power_normalized.rfind(" get "))?;
+    let subject = power_clause.get(..subject_end)?;
+    let is_each_other = power_normalized.starts_with("each other ");
+    let (subject, power_result, verb) = if is_each_other {
+        if separator != " and has ward "
+            || !power_normalized.get(subject_end..)?.starts_with(" gets ")
+        {
+            return None;
+        }
+        let subject = subject.get(5..)?;
+        let stats = power_clause.get(subject_end + " gets ".len()..)?;
+        (subject, format!("{subject} get {stats}"), "have")
+    } else {
+        let verb = if separator == " and has ward " {
+            "has"
+        } else {
+            "have"
+        };
+        (subject, power_clause.to_owned(), verb)
+    };
+    Some((
+        format!("{power_result}."),
+        format!("{subject} {verb} Ward {mana}."),
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_anthem_ward_clauses, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        is_slime_counter_entry_attack_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        is_slime_counter_creature_settings_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        source_flying_knight_setting_type_first,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        is_battlefield_source_additional_land_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_half_controlled_subtype_count_subject,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        half_battlefield_count_rounded_down,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_live_battlefield_quantity_text,
         module

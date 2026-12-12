@@ -508,3 +508,149 @@ test("online guests can decline or accept a real host invitation", async ({ page
     await guestContext.close();
   }
 });
+
+test("Meridian keeps one availability switch and still delivers pending invitations", async ({ page }, info) => {
+  await browserIdentity(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const presence: { available: boolean; allow_private_profile: boolean }[] = [];
+  const invitation: PlayerInvitation = {
+    id: "9".repeat(32), host_name: "Practice host", format_profile: "commander_multiplayer",
+    kind: "seat", expires_at: "2099-01-01T00:00:00Z",
+  };
+  let sent = false;
+  let dismissed = false;
+  await page.route("**/api/v1/**", route => {
+    const request = route.request();
+    switch (new URL(request.url()).pathname) {
+      case "/api/v1/system": return route.fulfill({ json: system });
+      case "/api/v1/me": return route.fulfill({ json: { guest } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: sessionPreferences });
+      case "/api/v1/me/games": return route.fulfill({ json: { games: [] } });
+      case "/api/v1/auth/providers": return route.fulfill({ json: { discord: false } });
+      case "/api/v1/me/presence": {
+        const input = request.postDataJSON();
+        presence.push(input);
+        return route.fulfill({ json: { available: input.available,
+          invites: input.available && sent && !dismissed ? [invitation] : [] } });
+      }
+      case "/api/v1/me/invites/" + invitation.id:
+        expect(request.method()).toBe("DELETE");
+        dismissed = true;
+        return route.fulfill({ json: { dismissed: true } });
+      default: return route.fulfill({ status: 404, json: {} });
+    }
+  });
+
+  await page.goto("/tabletop");
+  const availability = page.getByRole("switch", { name: "Available for invites" });
+  const toast = page.getByRole("complementary", { name: "Table invitation notification" });
+  await expect(availability).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => presence[0]).toEqual({ available: true, allow_private_profile: false });
+  await expect(page.getByRole("region", { name: "Table invitations", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Ready for a pod" })).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
+  const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+  if (evidence) await page.screenshot({ path: evidence + "/invites-available.png", animations: "disabled" });
+
+  await availability.press("Space");
+  await expect(availability).toHaveAttribute("aria-checked", "false");
+  await expect.poll(() => presence.at(-1)?.available).toBe(false);
+  const previousRequests = presence.length;
+  await page.reload();
+  await expect(availability).toHaveAttribute("aria-checked", "false");
+  await expect.poll(() => presence.length).toBeGreaterThan(previousRequests);
+  expect(presence.at(-1)?.available).toBe(false);
+  if (evidence) await page.screenshot({ path: evidence + "/invites-off.png", animations: "disabled" });
+
+  sent = true;
+  await availability.click();
+  await expect(availability).toHaveAttribute("aria-checked", "true");
+  await expect(toast).toContainText("Practice host");
+  await toast.getByRole("button", { name: "Decline", exact: true }).click();
+  await expect.poll(() => dismissed).toBe(true);
+  await expect(toast).toHaveCount(0);
+});
+
+
+test("@browser-lifecycle @T21 Meridian lists joinable and watchable tables in the lobby and refreshes them", async ({ page }, info) => {
+  await browserIdentity(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.clock.install({ time: new Date("2026-11-28T15:00:00Z") });
+  const actions: string[] = [];
+  let published = false;
+  let leftWatchable = true;
+  const listing = { room_id: openId, format_profile: "commander_multiplayer", seat_count: 4, occupied: 4,
+    joinable: true, status: "open", visibility: "public", host_name: "Open host" };
+  const running = { game_id: gameId, status: "active", created_at: "2026-11-28T14:58:00Z", seat_count: 4,
+    format_profile: "commander_multiplayer", host: "Playing host", visibility: "public", can_rejoin: false };
+  await page.route("**/api/v1/**", route => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/system": return route.fulfill({ json: system });
+      case "/api/v1/me": return route.fulfill({ json: { guest } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: sessionPreferences });
+      case "/api/v1/me/games": return route.fulfill({ json: { games: [] } });
+      case "/api/v1/me/decks": return route.fulfill({ json: { decks: [] } });
+      case "/api/v1/me/presence": return route.fulfill({ json: { available: true, invites: [] } });
+      case "/api/v1/public/rooms":
+        return route.fulfill({ json: { rooms: published ? [listing,
+          { ...listing, room_id: closingId, host_name: "Full host", joinable: false },
+          { ...listing, room_id: gameRoomId, host_name: "Private host", visibility: "invite" },
+        ] : [] } });
+      case "/api/v1/public/games":
+        return route.fulfill({ json: { games: published ? [
+          ...(leftWatchable ? [running] : []),
+          { ...running, game_id: "f".repeat(32), host: "Private game", visibility: "invite" },
+        ] : [] } });
+      case "/api/v1/public/games/" + gameId + "/watch":
+        actions.push("watch");
+        leftWatchable = false;
+        return route.fulfill({ status: 409, json: { detail: "This game is no longer available." } });
+      case "/api/v1/public/rooms/" + openId + "/join":
+        actions.push("join");
+        return route.fulfill({ json: { room: room(openId, false, 4) } });
+      case "/api/v1/rooms/" + openId: return route.fulfill({ json: { room: room(openId, false, 4) } });
+      default: return route.fulfill({ status: 404, json: {} });
+    }
+  });
+  await page.goto("/tabletop");
+  const tableLink = page.getByRole("link", { name: "Tables", exact: true });
+  await expect(tableLink).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Public tables", exact: true })).toHaveCount(0);
+  const host = page.getByRole("region", { name: "Host a table", exact: true });
+  const join = page.getByRole("region", { name: "Join by invite", exact: true });
+  const directory = page.getByRole("region", { name: "Tables", exact: true });
+  await expect(directory.getByText("No open tables.")).toBeVisible();
+
+  const [hostRect, joinRect, tableRect] = await Promise.all([host.boundingBox(), join.boundingBox(), directory.boundingBox()]);
+  expect(hostRect!.x + hostRect!.width).toBeLessThan(tableRect!.x);
+  expect(Math.abs(joinRect!.x - hostRect!.x)).toBeLessThan(1);
+  expect(hostRect!.y + hostRect!.height).toBeLessThan(joinRect!.y);
+  expect(Math.abs(tableRect!.y - hostRect!.y)).toBeLessThan(1);
+  expect(tableRect!.y + tableRect!.height + 1).toBeGreaterThanOrEqual(joinRect!.y + joinRect!.height);
+  expect(tableRect!.width / hostRect!.width).toBeCloseTo(2, 1);
+
+  published = true;
+  await page.clock.runFor(8_300);
+  const joinTable = directory.getByRole("button", { name: "Join table hosted by Open host" });
+  const watch = directory.getByRole("button", { name: "Watch game" });
+  await expect(joinTable).toBeVisible();
+  await expect(watch).toBeVisible();
+  await expect(directory).not.toContainText("Private game");
+  await expect(directory).not.toContainText("Private host");
+  await expect(directory).not.toContainText("Full host");
+  const folder = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+  if (folder) await page.screenshot({ path: folder + "/" + info.project.name + "-meridian-tables.png", animations: "disabled" });
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    .toBeLessThanOrEqual(1);
+  const [narrowHost, narrowJoin] = await Promise.all([host.boundingBox(), join.boundingBox()]);
+  expect(narrowHost!.y + narrowHost!.height).toBeLessThan(narrowJoin!.y);
+  await page.setViewportSize({ width: 1366, height: 768 });
+
+  await watch.click();
+  await expect.poll(() => actions.slice()).toEqual(["watch"]);
+  await expect(watch).toHaveCount(0);
+  await joinTable.click();
+  await expect(page.getByTestId("seat-B")).toHaveClass(/mine/);
+  expect(actions).toEqual(["watch", "join"]);
+});

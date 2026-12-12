@@ -5,8 +5,9 @@ from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
 from quorune.errors import GameRuleError, StateInvariantError
+from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
-from quorune.turn_priority_model import PriorityGrantPlan, PriorityPassPlan
+from quorune.turn_priority_model import PriorityGrantPlan, PriorityPassPlan, PriorityWindowHolds
 from quorune.turn_step_owner import TURN_STEPS
 
 
@@ -124,7 +125,6 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
         return engine
 
     def test_resolution_rechecks_only_when_final_trigger_processing_can_change_state(self):
-        from quorune.model import StackItem
         from quorune.trigger_processing import enqueue_trigger_batch
 
         for count in (0, 1, 2):
@@ -157,6 +157,68 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
                     self.assertEqual(1 + count, check.call_count)
                     self.assertEqual("A", engine.state.priority_player)
                     self.assertEqual(count, len(engine.state.stack))
+
+    @staticmethod
+    def add_noop_stack_item(engine):
+        ref = engine._next_ref("S")
+        engine.state.stack.append(StackItem(
+            stack_id=engine._stable_runtime_id("stack", ref), ref=ref,
+            kind="activated_ability", controller="A", label="Finite ability",
+            visibility=list(engine.seats), context={"dynamic_effects": []},
+        ))
+
+    def test_automatic_pump_rejects_repeating_rounds_and_rolls_back(self):
+        for kind, expected_rounds in (("empty", 3), ("steady", 3), ("oscillating", 5)):
+            with self.subTest(kind=kind):
+                engine = self.make_engine(34721)
+                engine.state.config.auto_pass_empty_priority = True
+                if kind != "empty":
+                    self.add_noop_stack_item(engine)
+                engine._grant_priority("A")
+                before = authoritative_state_hash(engine.state)
+                events = tuple(event.to_dict() for event in engine.state.events)
+
+                def repeat_round():
+                    if kind == "oscillating":
+                        if len(engine.state.stack) == 1:
+                            self.add_noop_stack_item(engine)
+                        else:
+                            engine.state.stack.pop()
+                    engine._grant_priority("A")
+
+                method = "_advance_step" if kind == "empty" else "_prepare_stack_resolution"
+                with (
+                    patch("quorune.turn_priority_owner._DEFAULT_TRANSITION_LIMIT", 6),
+                    patch.object(engine, method, side_effect=repeat_round) as repeat,
+                    self.assertRaisesRegex(StateInvariantError, "Automatic transition limit exceeded"),
+                    engine.transaction(),
+                ):
+                    engine.pump()
+                self.assertEqual(expected_rounds, repeat.call_count)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+                self.assertEqual(events, tuple(event.to_dict() for event in engine.state.events))
+
+    def test_automatic_stack_round_preserves_a_hold_and_explicit_cap(self):
+        engine = self.make_engine(34721)
+        state = engine.state
+        state.phase, state.step = "precombat_main", "main"
+        state.config.auto_pass_empty_priority = state.config.manual_active_main_phase = True
+        self.add_noop_stack_item(engine)
+        engine._grant_priority("A")
+
+        with self.assertRaises(TypeError):
+            engine.pump(max_transitions=float("inf"))  # type: ignore[arg-type]
+        self.assertEqual([], state.priority_passes)
+        with self.assertRaisesRegex(StateInvariantError, "Automatic transition limit exceeded"), engine.transaction():
+            engine.pump(max_transitions=2)
+        state = engine.state
+        self.assertEqual(1, len(state.stack))
+        self.assertEqual([], state.priority_passes)
+        engine.turn_priority.window_holds = {"B": PriorityWindowHolds((), True)}
+        engine.pump()
+        self.assertEqual(("priority", ["B"]), (state.pending_decision.kind, state.pending_decision.actors))
+        self.assertEqual(["A"], state.priority_passes)
+        self.assertEqual(1, len(state.stack))
 
     def test_failed_native_final_pass_restores_state_and_event_tail(self):
         engine = self.make_engine(34721)

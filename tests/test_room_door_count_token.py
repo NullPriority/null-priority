@@ -32,6 +32,7 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
             fixtures / "room-door-count-token-cards.json",
+            fixtures / "mirror-room-fractured-realm-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -83,6 +84,40 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
         checked = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(checked["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:"+ROOM_DOOR_AMOUNT_CAPABILITY, checked["blockers"])
+
+    def test_fractured_realm_multiplies_mirror_rooms_own_trigger_only_when_unlocked(self):
+        for index, (first, other, count) in enumerate((
+            ("Mirror Room", "Fractured Realm", 1), ("Fractured Realm", "Mirror Room", 2),
+        )):
+            with self.subTest(first=first):
+                game = self.session(70962604 + index)
+                room = self.add(game.engine, "Mirror Room // Fractured Realm", zone="hand")
+                body = self.add(game.engine, "Generic Bound Body")
+                self.assert_closed(game, room)
+                self.prepare(game, mana={"C": 7, "U": 3})
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == first)
+                reserve = {"C": 5, "U": 2} if first == "Mirror Room" else {"C": 2, "U": 1}
+                result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto", "reserve": reserve})
+                self.assertTrue(result.ok, result.summary)
+                self.resolve_room_abilities(game, "pilot:A", target=body)
+                self.assertEqual(1 if first == "Mirror Room" else 0, len(self.new_tokens(game)))
+
+                room = game.state.cards[room.object_id]
+                unlock = self.room_unlock_offer(game, room, other)
+                result = game.act("pilot:A", {"action_id": unlock["id"], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                game = self.replay(game, load=True)
+                self.resolve_room_abilities(game, "pilot:A", target=body)
+                tokens = self.new_tokens(game)
+                self.assertEqual(count, len(tokens))
+                self.assertTrue(all(card.controller == "A" and "reflection" in {
+                    value.casefold() for value in game.engine._type_parts(
+                        game.engine._effective_card_data(card)["type_line"],
+                    )[1]
+                } for card in tokens))
+                self.replay(game, load=True)
 
     def test_counting_one_per_room_fails_the_native_token_witness(self):
         from quorune import card_program_faces

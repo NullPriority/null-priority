@@ -78,6 +78,11 @@ def continuous_resolution_covered_mechanics(supplied: set[str]) -> set[str]:
 
 
 def fixed_target_color_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (len(effects) == 1 and effects[0].get("op") == "choose_option"
+            and effects[0].get("prompt") == "Choose a color for the target."):
+        from .resolution_colors import target_color_choice_capabilities
+
+        return target_color_choice_capabilities(effects[0], target_schema, mechanic_ids)
     from ..resolution_color_model import TARGET_COLOR_VERSIONS
     if any(e.get('schema_version') in TARGET_COLOR_VERSIONS for e in effects):
         from .resolution_colors import resolution_color_node_capabilities
@@ -272,7 +277,47 @@ def _fixed_target_land_type_dependencies(
     return required
 
 
+def _derived_characteristic_capabilities(
+    spec: DerivedResolutionCharacteristicsSpec,
+    selection: str | ObjectQuerySpec,
+    effect: Mapping[str, Any],
+    target_schema: Any,
+    mechanics: set[str],
+    dependencies: set[str],
+) -> tuple[str, ...]:
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+    from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+
+    if spec.is_base_only:
+        if target_schema is not None:
+            return ()
+        return tuple(sorted({
+            *dependencies, DERIVED_CHARACTERISTIC_CAPABILITY, DECLARED_AMOUNT_CAPABILITY,
+            *object_query_capabilities(selection),
+        }))
+    if selection != "$target.0" or "cr-115-targets" not in mechanics:
+        return ()
+    if is_next_turn_artifact_animation(effect):
+        if (spec.quantity != RECIPIENT_MANA_VALUE or not isinstance(target_schema, Mapping)
+                or type(target_schema.get("up_to")) is not int or target_schema != next_turn_artifact_animation_schema()):
+            return ()
+        return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY,
+                             NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY, "target.revalidate_resolution"}))
+    if spec.quantity == RECIPIENT_MANA_VALUE:
+        expected = DirectPermanentTargetSpec(types_any=("artifact",), types_none=("creature",))
+    else:
+        expected = DirectPermanentTargetSpec(types_any=("creature",))
+        dependencies = {*dependencies, DECLARED_AMOUNT_CAPABILITY}
+    if target_schema != expected.to_target_schema():
+        return ()
+    return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY, "target.revalidate_resolution"}))
+
+
 def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema: Any, mechanic_ids: Any) -> tuple[str, ...]:
+    from ..resolution_characteristic_model import INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION
+
+    if any(effect.get("schema_version") == INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION for effect in effects):
+        return ()
     mechanics=set(mechanic_ids)
     from .granted_land_animation import MECHANIC as LAND_GRANT_MECHANIC, animation_target_schema, uses_granted_land_animation
 
@@ -320,6 +365,12 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
         if (not {TARGET_CARD_TYPE_ADDITION_MECHANIC, "cr-115-targets"} <= mechanics
                 or selection != "$target.0" or not direct_permanent_target_schema_is_closed(target_schema)):
             return ()
+        if spec.added_color is not None:
+            from ..compiler.direct_target import direct_permanent_target_spec
+
+            controlled_creature = direct_permanent_target_spec("target creature you control").to_target_schema()
+            if target_schema != controlled_creature or type(target_schema.get("count")) is not int:
+                return ()
         if ((spec.power or spec.toughness) and target_schema.get("types_any") != ["creature"]
                 and "creature" not in target_schema.get("types_all", ())):
             return ()
@@ -359,30 +410,20 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
               for capability in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword]),
         }))
     if isinstance(spec, DerivedResolutionCharacteristicsSpec):
-        from ..compiler.direct_target import DirectPermanentTargetSpec
-        from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
-
-        if selection != "$target.0" or "cr-115-targets" not in mechanics:
-            return ()
-        if is_next_turn_artifact_animation(effects[0]):
-            if (spec.quantity != RECIPIENT_MANA_VALUE or not isinstance(target_schema, Mapping)
-                    or type(target_schema.get("up_to")) is not int or target_schema != next_turn_artifact_animation_schema()):
-                return ()
-            return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY,
-                                 NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY, "target.revalidate_resolution"}))
-        if spec.quantity == RECIPIENT_MANA_VALUE:
-            expected = DirectPermanentTargetSpec(types_any=("artifact",), types_none=("creature",))
-        else:
-            expected = DirectPermanentTargetSpec(types_any=("creature",))
-            dependencies.add(DECLARED_AMOUNT_CAPABILITY)
-        if target_schema != expected.to_target_schema():
-            return ()
-        return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY, "target.revalidate_resolution"}))
+        return _derived_characteristic_capabilities(spec, selection, effects[0], target_schema, mechanics, dependencies)
     if isinstance(spec, FixedResolutionModifierSpec):
         all_creatures = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
         return tuple(sorted(dependencies)) if target_schema is None and selection == all_creatures else ()
     if not {keyword.casefold() for keyword in spec.keywords}<=mechanics:return ()
     if isinstance(spec, FixedResolutionSubtypeGrantSpec):
+        from ..resolution_characteristic_model import AVATAR_KEYWORD_GRANT_VERSION
+
+        if spec.schema_version == AVATAR_KEYWORD_GRANT_VERSION:
+            from ..compiler.direct_target import direct_permanent_target_spec
+
+            controlled_creature = direct_permanent_target_spec("target creature you control").to_target_schema()
+            if target_schema != controlled_creature or type(target_schema.get("count")) is not int:
+                return ()
         if spec.base_power_toughness is not None:
             if target_schema is not None or not isinstance(selection, ObjectQuerySpec):
                 return ()
@@ -451,7 +492,7 @@ def validate_derived_characteristic_program(program) -> tuple[str, ...]:
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
     if DERIVED_CHARACTERISTIC_CAPABILITY not in owners:
-        raise ValueError("Derived base stats require a complete animation and its exact target schema")
+        raise ValueError("Derived base stats require a complete characteristic effect and its exact recipients")
     if NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY in owners:
         from ..replacement.immutable import thaw_value
         from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
@@ -466,6 +507,11 @@ def validate_derived_characteristic_program(program) -> tuple[str, ...]:
                 or thaw_value(ability.target_schema) != thaw_value(program.target_schema)):
             raise ValueError("Next-turn artifact animation lost its catalog or optional target")
     spec, _selection = fixed_resolution_characteristic_instruction(program.effects[0])
+    if spec.is_base_only and (
+        program.active_zone != "stack" or program.handlers or program.event_condition is not None
+        or program.cost_schema is not None
+    ):
+        raise ValueError("Base-only X requires the original untargeted spell resolution")
     if spec.quantity != RECIPIENT_MANA_VALUE and (program.event != "resolve" or not program.ability_id.startswith("spell:")):
         raise ValueError("Announced X for base stats requires its spell's cast")
     return owners

@@ -154,7 +154,9 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     from ..delayed_object_model import CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY, CONTROLLED_DEATH_DELAYED_RETURN_EVENT
     from .source_death_delayed_hand_return import MULTICOLOR_DEATH_HAND_CAPABILITY, OTHER_DEATH_HAND_CAPABILITY
     from .linked_death_upkeep import CAPABILITY as LINKED_DEATH_UPKEEP_CAPABILITY
-    from .opposing_death_delayed_return import OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY
+    from .opposing_death_delayed_return import (
+        EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY, OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY,
+    )
     from .granted_death_role_return import GRANTED_DEATH_ROLE_RETURN_CAPABILITY, has_granted_self_death_return
     from .revival_return import CAPABILITY as REVIVAL_CAPABILITY, capture_revival_death_count
 
@@ -177,6 +179,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         ("creature.dies", LINKED_DEATH_TOKEN_COPY_CAPABILITY),
         ("creature.dies", DEATH_BATTLEFIELD_RETURN_CAPABILITY),
         ("creature.dies", OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY),
+        ("creature.dies", EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY),
         ("creature.dies", LINKED_DEATH_UPKEEP_CAPABILITY),
         ("creature.dies.self", GRANTED_DEATH_ROLE_RETURN_CAPABILITY),
     )

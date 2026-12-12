@@ -33,7 +33,8 @@ class OpponentTotalManaFreeCastTests(InheritedNativeFixture,unittest.TestCase):
             row(3,'Scan Five','Creature — Bear','{5}',5,power='5',toughness='5'),
             row(4,'Scan Six','Creature — Bear','{6}',6,power='6',toughness='6')))
         fixture=folder/'opponent-total-mana.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
-        database=folder/'opponent-total-mana.sqlite3';build_fixture_database([fixture],database)
+        database=folder/'opponent-total-mana.sqlite3'
+        build_fixture_database([fixture, ROOT/'tests/fixtures/tashas-hideous-laughter-cards.json'], database)
         cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Separate opponent scans',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
@@ -48,6 +49,60 @@ class OpponentTotalManaFreeCastTests(InheritedNativeFixture,unittest.TestCase):
         with patch('quorune.rules.opponent_total_free_cast.native_opponent_total_free_cast_body',return_value=False):
             self.assertNotEqual('exact',compile_oracle_card(source,**options).status)
         self.assertNotEqual('exact',compile_oracle_card(replace(source,oracle_text=TEXT.replace('5 or greater','4 or greater')),**options).status)
+
+    def test_tasha_locks_twenty_per_opponent_and_requires_its_native_exile_only_clause(self):
+        from quorune.rules.opponent_total_free_cast import EXILE_CAPABILITY, EXILE_SCOPE, instruction
+
+        source = self.db.lookup("Tasha's Hideous Laughter", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(EXILE_CAPABILITY, node.capability_dependencies)
+        self.assertEqual((instruction(scope=EXILE_SCOPE),), tuple(node.effects))
+        self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=source.oracle_text.replace("20", "19")), **options).status)
+        with patch("quorune.rules.opponent_total_free_cast.native_opponent_total_exile_only_body", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(source, **options).status)
+
+    def test_tasha_exiles_each_opponents_prefix_until_twenty_or_exhaustion_without_cast_permission(self):
+        game = self.session(921509)
+        source = self.add(game.engine, "Tasha's Hideous Laughter", zone="hand")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        for seat in "BCD":
+            for oid in tuple(game.state.players[seat].zones["library"]):
+                game.engine.move_card(oid, "outside", log=False)
+        untouched = [self._top(game, seat, "Scan Six", f"tasha-kept-{seat}") for seat in "BD"]
+        prefixes = {
+            "B": ("Generic Bound Plains", "Scan Six", "Scan Six", "Scan Six", "Scan Two"),
+            "C": ("Scan Two", "Scan Three"),
+            "D": ("Scan Six", "Scan Six", "Scan Six", "Scan Five"),
+        }
+        expected = [self._top(game, seat, card, f"tasha-top-{seat}-{index}")
+                    for seat, prefix in prefixes.items() for index, card in reversed(tuple(enumerate(prefix)))]
+        for card in (*untouched, *expected):
+            card.known_to = []
+            card.revealed_to = []
+        actor_library = tuple(game.state.players["A"].zones["library"])
+        self.prepare(game, mana={"C": 1, "U": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(actor_library, tuple(game.state.players["A"].zones["library"]))
+        self.assertEqual([], game.state.players["C"].zones["library"])
+        for card in untouched:
+            self.assertEqual([card.object_id], game.state.players[card.owner].zones["library"])
+        for card in expected:
+            current = game.state.cards[card.object_id]
+            self.assertEqual(("exile", card.owner, False), (current.zone, current.owner, current.face_down))
+            self.assertNotIn("temporary_play_permission", current.annotations)
+        for seat in "ABCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            for card in untouched:
+                self.assertNotIn(card.ref, packet)
+            for card in expected:
+                self.assertIn(game.state.cards[card.object_id].ref, packet)
+        self.replay(game, load=True)
 
     def test_each_opponent_scans_own_total_and_casts_only_committed_cards_free(self):
         from quorune.impulse_access import FREE_CAST_EXILE_INCARNATION, temporary_play_permission_is_current

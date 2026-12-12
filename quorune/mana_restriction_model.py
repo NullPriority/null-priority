@@ -24,6 +24,8 @@ def _token(value: str) -> str:
 
 
 def _spend_clause_is_supported(kind: str, axis: str) -> bool:
+    if axis in {"creature_subtypes_any", "planeswalker_subtypes_any"}:
+        return kind == "spell"
     if kind in {ROOM_UNLOCK_SPEND_KIND, 'class_level'}:
         return axis == "any"
     return kind in {"spell", "ability"} and axis in _CLAUSE_AXES
@@ -39,6 +41,13 @@ def canonical_mana_spend_restriction(
         if not _spend_clause_is_supported(kind, axis):
             raise ValueError("mana spend restriction clause is unsupported")
         values = tuple(sorted({_token(value) for value in raw_values if value}))
+        if axis == "creature_subtypes_any":
+            from .creature_subtypes import canonical_creature_subtype
+
+            if len(values) != 1 or canonical_creature_subtype(values[0]) != values[0]:
+                raise ValueError("A creature spell requirement needs one canonical subtype")
+        if axis == "planeswalker_subtypes_any" and values != ("chandra",):
+            raise ValueError("The planeswalker mana predicate requires its represented subtype")
         if axis == "any":
             if values not in {(), ("*",)}:
                 raise ValueError("unrestricted ability clause takes no values")

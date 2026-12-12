@@ -30,7 +30,15 @@ NONLAND_SCAN_CAPABILITY = 'library.exile_until_nonland.cast_without_mana'
 NONLAND_SCAN_MECHANIC = 'exile-until-nonland-cast'
 NONLAND_SCAN_OPERATION = 'exile_until_nonland_then_cast'
 NONLAND_SCAN_STEP_OPERATION = 'exile_until_nonland_step'
+SHUFFLED_NONLAND_REVEAL_VERSION = 3
+SHUFFLED_NONLAND_REVEAL_CAPABILITY = "library.reveal.shuffled_first_nonland_free_cast"
+SHUFFLED_NONLAND_REVEAL_DEPENDENCIES = (
+    SHUFFLED_NONLAND_REVEAL_CAPABILITY, NONLAND_SCAN_CAPABILITY, "library.shuffle.fixed_controller",
+    "library.select.fixed_controller", "library.select.reveal_until_controller",
+)
 NONLAND_SCAN_CAST_OPERATION = 'exile_until_nonland_cast_choice'
+CAPPED_NONLAND_SCAN_VERSION = 2
+CAPPED_NONLAND_SCAN_PROGRESS_VERSION = 10
 QUALIFIED_SCAN_CAPABILITY = 'library.exile_until_instant_or_sorcery.cast_and_return'
 QUALIFIED_SCAN_MECHANIC = 'exile-until-instant-or-sorcery-cast'
 QUALIFIED_SCAN_OPERATION = 'exile_until_instant_or_sorcery'
@@ -100,8 +108,16 @@ class ExileCastProgress:
     name_scan: StackSpellNameScan | None = None
     recorded_card: RecordedDiscoverCard | None = None
     exclusive_mana_value: int | float | None = None
+    nonland_cast_limit: int | None = None
 
     def __post_init__(self):
+        if self.nonland_cast_limit is not None:
+            ManaValueLimitSpec(self.nonland_cast_limit)
+            if any(value is not None for value in (
+                self.amount, self.supplier, self.fixed_top_payment, self.copy_parent_ref, self.private_search_parent,
+                self.name_scan, self.recorded_card, self.exclusive_mana_value,
+            )):
+                raise ValueError("A first-nonland cast limit must retain its own scan rule")
         if self.exclusive_mana_value is not None and (
             not valid_exclusive_mana_value(self.exclusive_mana_value) or not self.supplier
             or any(value is not None for value in (
@@ -234,6 +250,9 @@ class ExileCastProgress:
                 "supplier": self.supplier,
                 "exclusive_mana_value": self.exclusive_mana_value,
             }
+        if self.nonland_cast_limit is not None:
+            search = {"schema_version": CAPPED_NONLAND_SCAN_PROGRESS_VERSION, "scan": "first_nonland",
+                      "nonland_cast_limit": self.nonland_cast_limit}
         return {**search, 'exiled': [card.to_dict() for card in self.exiled], 'candidate_ref': self.candidate_ref}
 
     @classmethod
@@ -248,6 +267,7 @@ class ExileCastProgress:
         name_scan = None
         recorded_card = None
         exclusive_mana_value = None
+        nonland_cast_limit = None
         if value['schema_version'] == 1 and set(value) == common | {'amount'}:
             amount = value['amount']
             ManaValueLimitSpec(amount)
@@ -283,13 +303,17 @@ class ExileCastProgress:
         ):
             amount, supplier = None, value["supplier"]
             exclusive_mana_value = value["exclusive_mana_value"]
+        elif (value["schema_version"] == CAPPED_NONLAND_SCAN_PROGRESS_VERSION
+              and set(value) == common | {"scan", "nonland_cast_limit"} and value["scan"] == "first_nonland"):
+            amount, nonland_cast_limit = None, value["nonland_cast_limit"]
+            ManaValueLimitSpec(nonland_cast_limit)
         else:
             raise ValueError('Exile scan progress has a closed versioned shape')
         if not isinstance(value['exiled'], (list, tuple)):
             raise ValueError('Exile scan progress requires an ordered history')
         return cls(amount, tuple(LibrarySelectionObjectIdentity.from_dict(card) for card in value['exiled']),
                    value['candidate_ref'], supplier, payment, copy_parent_ref, private_search_parent, name_scan,
-                   recorded_card, exclusive_mana_value)
+                   recorded_card, exclusive_mana_value, nonland_cast_limit)
 
 
 DiscoverProgress = ExileCastProgress
@@ -340,6 +364,11 @@ def discover_payload_dependencies(value):
         return (DISCOVER_CAPABILITY,)
     if value.get('op') == NONLAND_SCAN_OPERATION:
         validate_nonland_scan_effect(value)
+        if value["schema_version"] == SHUFFLED_NONLAND_REVEAL_VERSION:
+            return SHUFFLED_NONLAND_REVEAL_DEPENDENCIES
+        if uses_capped_nonland_scan(value):
+            return (NONLAND_SCAN_CAPABILITY, "zone.single_owner_move.fixed_destination",
+                    "zone.change.destination_replacement")
         return (NONLAND_SCAN_CAPABILITY,)
     if value.get('op') == QUALIFIED_SCAN_OPERATION:
         validate_qualified_scan_effect(value)
@@ -347,10 +376,29 @@ def discover_payload_dependencies(value):
     return ()
 
 
+def uses_capped_nonland_scan(value):
+    return (isinstance(value, Mapping) and value.get("op") == NONLAND_SCAN_OPERATION
+            and value.get("schema_version") == CAPPED_NONLAND_SCAN_VERSION)
+
+
+def capped_nonland_scan_effect(limit):
+    ManaValueLimitSpec(limit)
+    return {"op": NONLAND_SCAN_OPERATION, "schema_version": CAPPED_NONLAND_SCAN_VERSION,
+            "player": "$controller", "nonland_cast_limit": limit}
+
+
 def validate_nonland_scan_effect(effect, *, resolved=False):
+    if uses_capped_nonland_scan(effect):
+        actor = effect.get("player")
+        if (type(effect["schema_version"]) is not int or type(actor) is not str or not actor
+                or (actor.startswith("$") if resolved else actor != "$controller")
+                or effect != {**capped_nonland_scan_effect(effect.get("nonland_cast_limit")), "player": actor}):
+            raise ValueError("The capped first-nonland scan needs its exact cast limit and controller")
+        return
     if (not isinstance(effect, Mapping) or set(effect) != {'op', 'schema_version', 'player'}
             or effect['op'] != NONLAND_SCAN_OPERATION or type(effect['schema_version']) is not int
-            or effect['schema_version'] != 1 or type(effect['player']) is not str or not effect['player']
+            or effect['schema_version'] not in {1, SHUFFLED_NONLAND_REVEAL_VERSION}
+            or type(effect['player']) is not str or not effect['player']
             or not resolved and effect['player'] != '$controller'):
         raise ValueError('The nonland scan requires its exact controller-bound instruction')
 

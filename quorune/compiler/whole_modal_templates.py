@@ -26,8 +26,13 @@ def _commander_cast_modal_spell_template(material_rows, *, compile_effect):
     draw_mill = tuple(row[1].casefold() for row in material_rows[1:]) == (
         "• target player draws x cards.", "• target player mills twice x cards.",
     )
+    from .target_land_count_counter_grant import target_land_count_counter_grant_template
+
+    def compile_mode(body):
+        return target_land_count_counter_grant_template(body, compile_effect=compile_effect) or compile_effect(body)
+
     template = fixed_nonrepeating_modal_template(
-        normalized, compile_effect=compile_effect, allow_announced_x=draw_mill,
+        normalized, compile_effect=compile_mode, allow_announced_x=draw_mill,
     )
     if template is None:
         return None

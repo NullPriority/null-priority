@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommandEnvelope, GameService, PROTOCOL_VERSION
 from quorune.abilities import CostChoice, parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
@@ -409,10 +410,10 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
             "Sacrifice eleven Goblins",
             "Exile a card from each graveyard",
             "Sacrifice a Goblin and an artifact",
-            "Sacrifice another creature or a Treasure",
-            "Sacrifice an artifact or another creature",
-            "Sacrifice another creature or token",
-            "Sacrifice another creature or Vehicle",
+            "Sacrifice another creature or a Clue",
+            "Sacrifice a land or another creature",
+            "Sacrifice another creature or creature token",
+            "Sacrifice another creature or tapped Vehicle",
             "Sacrifice a creature with defender or flying",
             "Sacrifice a modified creature",
         )
@@ -575,6 +576,129 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 assert_exact()
 
+
+class SourceRelativeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "sacrifice-alternatives.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "scoped-sacrifice-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Scoped sacrifices", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_activation_pair_requires_its_own_source_and_exact_second_subject(self):
+        from dataclasses import replace
+        from quorune.sacrifice_union_model import another_creature_or, SacrificePredicateUnion
+
+        for quality in ("treasure", "artifact", "enchantment", "token", "vehicle"):
+            with self.subTest(quality=quality):
+                pair = another_creature_or(quality)
+                self.assertEqual(pair, SacrificePredicateUnion.from_dict(pair.to_dict()))
+                with self.assertRaises(ValueError):
+                    pair.bound_predicates("A")
+                first, second = pair.bound_predicates("A", activation_source_ref="A7")
+                self.assertEqual("A7", first.exclude_ref)
+                self.assertEqual("A7" if quality in ("token", "vehicle") else None, second.exclude_ref)
+                for changed in (tuple(reversed(pair.predicates)),
+                                (replace(pair.predicates[0], exclude_ref=None), pair.predicates[1])):
+                    with self.assertRaises(ValueError):
+                        replace(pair, predicates=changed)
+                with self.assertRaises(ValueError):
+                    replace(pair, schema_version=2)
+
+    def select_action(self, game, source):
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next(row for row in rows if row["id"].startswith("activate:" + source.ref + ":ab1"))
+
+    def test_real_payments_preserve_both_branches_and_the_exact_activated_result(self):
+        for i, (name, alternative, mana, result) in enumerate((
+            ("Skullport Merchant", "Glittering Stockpile", {"C": 1, "B": 1}, "draw"),
+            ("Slaughter-Priest of Mogis", "Mana Flare", {"C": 2}, "first strike"),
+            ("Malevolent Noble", "Sol Ring", {"C": 2}, "counter"),
+            ("Mold Folk", "Sol Ring", {"C": 1}, "counter"),
+            ("Skophos Warleader", "Mana Flare", {"R": 1}, "menace"),
+            ("Elite Headhunter", "Sol Ring", {"R": 3}, "damage"),
+            ("Gas Guzzler", "Sky Skiff", {"B": 1}, "draw"),
+            ("Ice Cream Kitty", "Grizzly Bears", {"C": 2}, "draw"),
+        )):
+            for creature in (True, False):
+                with self.subTest(name=name, creature=creature):
+                    game = self.session(7011700 + i*2 + creature)
+                    source = self.add(game.engine, name)
+                    self.assert_closed(game, source)
+                    body = self.add(game.engine, "Grizzly Bears", ref="payer-body")
+                    other = self.add(game.engine, alternative, ref="payer-other")
+                    invalid = self.add(game.engine, "Swamp")
+                    victim = self.add(game.engine, "Grizzly Bears", seat="B", ref="opponent")
+                    if name == "Gas Guzzler":
+                        game.state.players["A"].stats["speed"] = 4
+                    self.prepare(game, mana=mana)
+                    self.checkpoint(game)
+                    ability, = [a for a in game.engine._activated_abilities(source)
+                                if a.choices and a.choices[0].predicate_union is not None]
+                    aid = "activate:" + source.ref + ":" + ability.ability_id
+                    row = next(r for r in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                               if r["id"] == aid)
+                    command = {"action_id": aid, "pay": "auto"}
+                    if result == "damage":
+                        command["targets"] = [victim.ref]
+                        command["cost_option"] = next(opt["id"] for opt in row["cost_options"]
+                                                      if opt["requirements"].get("R") == 3)
+                    before = authoritative_state_hash(game.state)
+                    for wrong in (invalid, victim, source):
+                        denied = game.act("pilot:A", {**command, "cost_objects": [wrong.ref]})
+                        self.assertFalse(denied.ok, denied.summary)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                    hand = len(game.state.players["A"].zones["hand"])
+                    payer, spare = (body, other) if creature else (other, body)
+                    paid = game.act("pilot:A", {**command, "cost_objects": [payer.ref]})
+                    self.assertTrue(paid.ok, paid.summary)
+                    self.assertEqual("graveyard", game.state.cards[payer.object_id].zone)
+                    self.assertEqual("battlefield", game.state.cards[spare.object_id].zone)
+                    self.assertIsNone(self.resolve(game))
+                    current = game.state.cards[source.object_id]
+                    if result == "draw":
+                        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+                    elif result == "counter":
+                        self.assertEqual(1, current.counters["+1/+1"])
+                    elif result == "damage":
+                        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                    else:
+                        self.assertIn(result, game.engine._combat_keywords(current))
+                    self.replay(game, load=True)
+
+    def test_artifact_branch_can_sacrifice_the_source_only_after_it_becomes_an_artifact(self):
+        game = self.session(7011751)
+        source = self.add(game.engine, "Malevolent Noble")
+        coating = self.add(game.engine, "Liquimetal Coating")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 2})
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        action = self.select_action(game, source)
+        denied = game.act("pilot:A", {"action_id": action["id"], "cost_cards": [source.ref], "pay": "auto"})
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": self.select_action(game, coating)["id"],
+                          "targets": [source.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        accepted = game.act("pilot:A", {"action_id": self.select_action(game, source)["id"],
+                            "cost_cards": [source.ref], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual({}, game.state.cards[source.object_id].counters)
+        self.replay(game, load=True)
 
 class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
     @classmethod

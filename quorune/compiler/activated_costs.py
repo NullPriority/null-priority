@@ -90,6 +90,20 @@ def _compile_fixed_activation_costs(ability, card_name):
     ability = _compile_source_equipment_unattach_cost(ability)
     ability = fixed_source_library_bottom_cost(ability)
     ability = fixed_source_hand_return_cost(ability, card_name)
+    if tuple(part.casefold() for part in ability.uncompiled_costs) == ("discard your hand",):
+        try:
+            return replace(ability, discard_hand=True, uncompiled_costs=())
+        except ValueError:
+            return ability
+    if len(ability.uncompiled_costs) == 1 and ability.uncompiled_costs[0].casefold().startswith("exert "):
+        from ..rules.source_references import SourceReferenceSpec
+
+        subject = ability.uncompiled_costs[0][6:]
+        if subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject):
+            try:
+                return replace(ability, exert_source=True, uncompiled_costs=())
+            except ValueError:
+                return ability
     return fixed_untap_creature_cost(fixed_library_top_exile_cost(ability))
 
 
@@ -145,7 +159,9 @@ def fixed_source_hand_return_cost(ability: ActivatedAbility, source_name: str) -
     from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
 
     source = f"{source_self_permanent_pattern()}|{SourceReferenceSpec(source_name).regex_pattern}"
-    if source_hand_return_mana_price(ability.cost_text, source_pattern=source) != dict(ability.mana):
+    if source_hand_return_mana_price(
+        ability.cost_text, source_pattern=source, tap_source=ability.tap_source,
+    ) != dict(ability.mana):
         return ability
     try:
         return replace(ability, source_hand_return=True, uncompiled_costs=())
@@ -338,6 +354,10 @@ def activated_ability_cost_capabilities(
         additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
     if ability.source_hand_return:
         additional.append(SOURCE_HAND_RETURN_CAPABILITY)
+    if ability.exert_source:
+        additional.append("untap.step.exert_player")
+    if ability.discard_hand:
+        additional.extend(("zone.discard.whole_hand", "zone.change.destination_replacement"))
     if ability.exile_library_top:
         from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_COUNTER_CAPABILITY
         additional.append(PAID_TOP_EXILE_COUNTER_CAPABILITY)
@@ -406,6 +426,10 @@ def activated_ability_cost(
         result[SOURCE_LIBRARY_BOTTOM_FIELD] = True
     if ability.source_hand_return:
         result[SOURCE_HAND_RETURN_FIELD] = True
+    if ability.exert_source:
+        result["exert_source"] = True
+    if ability.discard_hand:
+        result["discard_hand"] = True
     if ability.exile_library_top:
         result[TOP_LIBRARY_EXILE_FIELD] = True
     if ability.mill_library_cost:
@@ -441,6 +465,15 @@ _TAP_ONLY_COST = {
     "choices": [],
     "uncompiled_costs": [],
 }
+
+
+def one_generic_activation_price_is_closed(cost: Mapping | None) -> bool:
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    expected = {**_TAP_ONLY_COST, "text": "{1}", "tap_source": False,
+                "mana": {**_TAP_ONLY_COST["mana"], "GENERIC": 1}}
+    return isinstance(cost, Mapping) and stable_json(thaw_value(cost)) == stable_json(expected)
 
 
 def plain_tap_activation_price_is_closed(cost: Mapping | None) -> bool:

@@ -75,6 +75,10 @@ type TablePreferenceValues = {
   autoMana: boolean;
   autoPass: boolean;
   holdNewStack: boolean;
+  holdNewSpells?: boolean;
+  holdNewAbilities?: boolean;
+  holdTargetedCreatures: boolean;
+  holdOpponentAttacks: boolean;
   holdCounterableSpells: boolean;
   holdGraveyard: boolean;
   passWithOptionalActivations: boolean;
@@ -122,6 +126,8 @@ export const DEFAULT_TABLE_PREFERENCES: Readonly<TablePreferences> = {
   autoMana: true,
   autoPass: true,
   holdNewStack: false,
+  holdTargetedCreatures: false,
+  holdOpponentAttacks: false,
   holdCounterableSpells: false,
   holdGraveyard: false,
   passWithOptionalActivations: false,
@@ -214,6 +220,10 @@ function parseTablePreferenceValues(value: Record<string, unknown>): TablePrefer
     autoMana: typeof value.autoMana === "boolean" ? value.autoMana : DEFAULT_TABLE_PREFERENCES.autoMana,
     autoPass: typeof value.autoPass === "boolean" ? value.autoPass : DEFAULT_TABLE_PREFERENCES.autoPass,
     holdNewStack: typeof value.holdNewStack === "boolean" ? value.holdNewStack : DEFAULT_TABLE_PREFERENCES.holdNewStack,
+    ...(typeof value.holdNewSpells === "boolean" ? { holdNewSpells: value.holdNewSpells } : {}),
+    ...(typeof value.holdNewAbilities === "boolean" ? { holdNewAbilities: value.holdNewAbilities } : {}),
+    holdTargetedCreatures: value.holdTargetedCreatures === true,
+    holdOpponentAttacks: value.holdOpponentAttacks === true,
     holdCounterableSpells: value.holdCounterableSpells === true,
     holdGraveyard: value.holdGraveyard === true,
     passWithOptionalActivations: value.passWithOptionalActivations === true,
@@ -275,13 +285,16 @@ export function saveTablePreferences(value: TablePreferences): void {
   window.localStorage.removeItem(LEGACY_TABLE_PREFERENCES_KEY);
 }
 
-export function withoutPriorityStops(preferences: TablePreferences): TablePreferences {
+export function withoutPriorityActivityStops(preferences: TablePreferences, meridian = true): TablePreferences {
   return {
     ...preferences,
-    priorityStops: [],
-    seatPriorityStops: {},
     holdNewStack: false,
+    ...(meridian ? { holdNewSpells: false, holdNewAbilities: false, holdTargetedCreatures: false, holdOpponentAttacks: false } : {}),
     holdCounterableSpells: false,
     holdGraveyard: false,
   };
+}
+
+export function withoutPriorityStops(preferences: TablePreferences, meridian = true): TablePreferences {
+  return { ...withoutPriorityActivityStops(preferences, meridian), priorityStops: [], seatPriorityStops: {} };
 }

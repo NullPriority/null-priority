@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "479adf64-f42c-4cb6-bf25-648c044bca8b",
+      "name": "Sunspine Lynx",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature — Elemental Cat",
+      "oracle_text": "Players can't gain life.\nDamage can't be prevented.\nWhen this creature enters, it deals damage to each player equal to the number of nonbasic lands that player controls.",
+      "power": "5",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2024-08-02",
+      "cmc": 4.0,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "479adf64-f42c-4cb6-bf25-648c044bca8b",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "Protection prevents damage, so protection will be unable to prevent damage while Sunspine Lynx is on the battlefield. However, this won’t allow spells or abilities to target permanents they wouldn’t ordinarily be able to target because of protection, even if that spell or ability would deal damage to those permanents."
+    },
+    {
+      "oracle_id": "479adf64-f42c-4cb6-bf25-648c044bca8b",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "Spells and abilities that cause players to gain life still resolve while Sunspine Lynx is on the battlefield. No player will gain life, but any other effects of that spell or ability will happen."
+    },
+    {
+      "oracle_id": "479adf64-f42c-4cb6-bf25-648c044bca8b",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "Sunspine Lynx only stops damage from being prevented by effects that specifically use the word “prevent.”"
+    },
+    {
+      "oracle_id": "479adf64-f42c-4cb6-bf25-648c044bca8b",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "If an effect says to set a player’s life total to a number that’s higher than the player’s current life total while Sunspine Lynx is on the battlefield, the player’s life total doesn’t change."
+    }
+  ]
+}

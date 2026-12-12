@@ -386,6 +386,63 @@ pub(crate) struct ActivationPriceCompiler;
 
 #[pymethods]
 impl ActivationPriceCompiler {
+    /// CR 119.4 and 702.29a. A fixed life price never offers a mana alternative.
+    #[staticmethod]
+    fn fixed_life_cycling_price(line: &str) -> Option<u8> {
+        match line {
+            "Cycling—Pay 2 life."
+            | "Cycling—Pay 2 life. (Pay 2 life, Discard this card: Draw a card.)" => Some(2),
+            _ => None,
+        }
+    }
+
+    /// CR 107.4e and 702.29a. One colored hybrid symbol, with optional
+    /// matching reminder. The ordinary activation owner expands its two arms.
+    #[staticmethod]
+    fn hybrid_cycling_price(line: &str) -> Option<String> {
+        let body = line.strip_prefix("Cycling ")?;
+        let price = body.split_once(' ').map_or(body, |(price, _)| price);
+        let [b'{', first, b'/', second, b'}'] = price.as_bytes() else {
+            return None;
+        };
+        if first == second || !b"WUBRG".contains(first) || !b"WUBRG".contains(second) {
+            return None;
+        }
+        if body != price && body != format!("{price} ({price}, Discard this card: Draw a card.)") {
+            return None;
+        }
+        Some(price.to_owned())
+    }
+
+    #[staticmethod]
+    fn selected_any_counter_payer(clause: &str) -> Option<&'static str> {
+        let normalized = clause
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        let clause = normalized.strip_prefix("{t}, ").unwrap_or(&normalized);
+        match clause {
+            "remove a counter from a permanent you control" => Some("permanent"),
+            "remove a counter from a nonland permanent you control" => Some("nonland permanent"),
+            "remove a counter from a creature you control" => Some("creature"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
+    fn distributed_plus_counter_payer(clause: &str) -> Option<&'static str> {
+        let normalized = clause.to_ascii_lowercase();
+        let payer = normalized
+            .strip_prefix("remove two +1/+1 counters from among ")
+            .or_else(|| normalized.strip_prefix("remove 2 +1/+1 counters from among "))?;
+        match payer {
+            "creatures you control" => Some("creature"),
+            "artifacts you control" => Some("artifact"),
+            _ => None,
+        }
+    }
+
     #[staticmethod]
     fn modifier_subject<'py>(py: Python<'py>, head: &str) -> Optional<'py> {
         modifier_subject(py, head)

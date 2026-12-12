@@ -138,12 +138,41 @@ class OrdinaryCyclingCompilerTests(unittest.TestCase):
         no_reminder = self.compile("Cycling {2}{U}")
         self.assertEqual("exact", no_reminder.status)
 
+    def test_hybrid_cycling_requires_both_exact_payment_arms_and_self_discard(self):
+        from types import SimpleNamespace
+        from quorune.activation_mana_cost import activation_mana_option_runtime_dependencies
+
+        node, = self.compile("Cycling {W/U}").faces[0].nodes
+        self.assertTrue(node.exact)
+        self.assertIn("activation.mana_cost.fixed_complex", node.capability_dependencies)
+        self.assertTrue(node.cost["discard_source"])
+        arms = node.cost["mana_cost_options"]
+        self.assertCountEqual([{"W": 1}, {"U": 1}], [
+            {k: v for k, v in arm["requirements"].items() if v} for arm in arms
+        ])
+        for changed in ({"mana_cost_options": arms[:1]}, {"mana_cost_options": []}, {"discard_source": False}):
+            with self.assertRaises(ValueError):
+                activation_mana_option_runtime_dependencies(SimpleNamespace(
+                    event="activate", handlers=node.handlers, cost_schema={**node.cost, **changed},
+                ))
+        for price in ("{B/R}", "{0}", "Pay 2 life"):
+            with self.assertRaises(CyclingAbilityError):
+                OrdinaryCyclingAbilitySpec.from_dict({**node.handlers[0]["ability"], "cost_text": price})
+        self.assertIsNone(compile_ordinary_cycling_ability(
+            material_line="Cycling {W/U}", oracle_line="Cycling {W/U} ({G}, Discard this card: Draw a card.)",
+            line_index=0,
+        ))
+
     def test_unsupported_cycling_variants_remain_precise_residuals(self):
         for text in (
             "Cycling {X}{2}",
-            "Cycling {W/U}",
+            "Cycling {2/W}",
+            "Cycling {W/W}",
+            "Cycling {W/P}",
+            "Cycling {W/U}{1}",
             "Cycling—Sacrifice a land.",
-            "Cycling—Pay 2 life.",
+            "Cycling—Pay 3 life.",
+            "Cycling—Pay X life.",
         ):
             with self.subTest(text=text):
                 ir = self.compile(text)
@@ -524,6 +553,113 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
             session.packet("pilot:D", full=True), sort_keys=True
         )
         self.assertNotIn(drawn_object_id, opposing)
+
+
+class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 107.4e, 602.2, 702.29a. Either printed color pays, discard precedes draw."""
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import build_fixture_database
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "hybrid-cycling.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "hybrid-cycling-cards.json",
+            fixtures / "inherited-rule-composition-cards.json",
+            fixtures / "bound-effect-program-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Hybrid cycling", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def test_actual_life_cycling_requires_affordable_payment_and_discards_before_draw(self):
+        from types import SimpleNamespace
+        from quorune.activation_mana_cost import activation_mana_option_runtime_dependencies
+
+        card = self.db.lookup("Street Wraith", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        node, = (n for n in ir.faces[0].nodes if n.active_zone == "hand" and n.event == "activate")
+        self.assertEqual(2, node.cost["life_payment"])
+        self.assertNotIn("mana_cost_options", node.cost)
+        with self.assertRaises(CyclingAbilityError):
+            OrdinaryCyclingAbilitySpec.from_dict({**node.handlers[0]["ability"], "cost_text": "{0}"})
+        with self.assertRaises(ValueError):
+            activation_mana_option_runtime_dependencies(SimpleNamespace(
+                event="activate", handlers=node.handlers, cost_schema={**node.cost, "life_payment": 0},
+            ))
+        for life in (1, 2, 3):
+            with self.subTest(life=life):
+                game = self.session(7022908)
+                source = self.add(game.engine, card.name, zone="hand")
+                self.assert_closed(game, source)
+                game.state.players["A"].life = life
+                self.prepare(game, mana={"C": 2})
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offers = [a for a in actions if a["id"].startswith(f"activate:{source.ref}:")]
+                self.assertEqual(int(life >= 2), len(offers))
+                if life < 3:
+                    continue
+                command = {"action_id": offers[0]["id"]}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                library = list(game.state.players["A"].zones["library"])
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(1, game.state.players["A"].life)
+                self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+                self.assertEqual(library, game.state.players["A"].zones["library"])
+                self.assertEqual(["activated_ability"], [item.kind for item in game.state.stack])
+                self.resolve_top(game)
+                self.assertEqual(library[-1], game.state.players["A"].zones["hand"][-1])
+                self.assertEqual(library[:-1], game.state.players["A"].zones["library"])
+                self.replay(game)
+
+    def test_actual_hybrid_cyclers_pay_either_color_discard_then_draw_and_replay(self):
+        for name, colors in (
+            ("Monstrous Carabid", "BR"), ("Deadshot Minotaur", "RG"),
+            ("Sigil of the Nayan Gods", "GW"), ("Glassdust Hulk", "WU"),
+        ):
+            for color in colors + "C":
+                with self.subTest(name=name, color=color):
+                    game = self.session(7022907)
+                    card = self.add(game.engine, name, zone="hand")
+                    self.assert_closed(game, card)
+                    self.prepare(game, mana={color: 1})
+                    self.checkpoint(game)
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offers = [a for a in actions if a["id"].startswith(f"activate:{card.ref}:")]
+                    if color == "C":
+                        self.assertFalse(offers)
+                        continue
+                    offer, = offers
+                    option, = offer["cost_options"]
+                    self.assertEqual(1, option["requirements"][color])
+                    command = {"action_id": offer["id"], "cost_option": option["id"], "pay": "auto"}
+                    other = "complex-2" if option["id"] == "complex-1" else "complex-1"
+                    before = authoritative_state_hash(game.state)
+                    for seat, invalid in (("B", command), ("A", {**command, "cost_option": other})):
+                        self.assertFalse(game.act("pilot:" + seat, invalid).ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                    player = game.state.players["A"]
+                    library = list(player.zones["library"])
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                    self.assertEqual(0, game.state.players["A"].mana_pool[color])
+                    self.assertEqual(library, game.state.players["A"].zones["library"])
+                    self.assertEqual(["activated_ability"], [item.kind for item in game.state.stack])
+                    self.resolve_top(game)
+                    self.assertEqual(library[-1], game.state.players["A"].zones["hand"][-1])
+                    self.assertEqual(library[:-1], game.state.players["A"].zones["library"])
+                    self.replay(game)
 
 
 class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):

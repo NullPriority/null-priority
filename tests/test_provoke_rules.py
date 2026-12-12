@@ -69,6 +69,64 @@ class ProvokeTests(unittest.TestCase):
         result=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'});self.assertTrue(result.ok,result.summary)
         self.assertIsNone(self.resolve(session))
 
+    def test_fighter_class_binds_exactly_one_optional_blocker_to_the_declared_attacker(self):
+        from dataclasses import replace
+        from quorune.rules.blocking_requirements import attack_block_requirement_result
+
+        card = self.db.lookup('Fighter Class', fuzzy=False)
+        options = {'capability_registry': self.registry, 'capability_profile': 'commander_review'}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        attack, = (node for node in ir.faces[0].nodes if node.event == 'creature.attacks')
+        _, effects, targets, _ = attack_block_requirement_result()
+        self.assertEqual((effects, targets), (attack.effects, attack.target_schema))
+        self.assertIn('combat.block.requirement_this_combat', attack.capability_dependencies)
+        for original, changed in (('up to one', 'up to two'), ('attacks,', 'attacks alone,'),
+                                  ('this combat', 'next combat')):
+            with self.subTest(changed=changed):
+                variant = replace(card, oracle_text=card.oracle_text.replace(original, changed))
+                self.assertTrue(compile_oracle_card(variant, **options).material_residuals)
+
+    def test_fighter_class_level_three_requires_possible_block_without_untapping(self):
+        for index, (level, choice) in enumerate(((2, None), (3, None), (3, 'self'),
+                                                 (3, 'tapped'), (3, 'ready'))):
+            with self.subTest(level=level, choice=choice):
+                session = self.session(749150 + index)
+                source = self.add(session.engine, 'Fighter Class')
+                source.class_level = level
+                attacker = self.add(session.engine, 'Grizzly Bears', ref='class-declared-attacker')
+                attacker.acquired_control_turn_count = -1
+                blocker = self.add(session.engine, 'Grizzly Bears', seat='B', ref='class-chosen-blocker')
+                blocker.tapped = choice == 'tapped'
+                self.add(session.engine, 'Wind Drake', seat='B', ref='class-untargeted-blocker')
+                report = self.binding(session, source)
+                self.assertTrue(report['strict_capability_ready'], report['blockers'])
+                self.prepare(session)
+                self.checkpoint(session)
+                self.attack(session, {attacker.ref: 'B'})
+
+                if level == 3:
+                    self.assertEqual('semantic.target', session.state.pending_decision.kind)
+                    chosen = {'self': attacker.ref, 'tapped': blocker.ref, 'ready': blocker.ref}.get(choice)
+                    command = {'action_id': 'choose', 'targets': [chosen] if chosen else []}
+                    result = session.act('pilot:A', command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(session))
+                self.assertEqual(choice == 'tapped', session.state.cards[blocker.object_id].tapped)
+                if choice in {'tapped', 'ready'}:
+                    requirement, = session.state.combat.blocking_requirements
+                    self.assertEqual((attacker.object_id, blocker.object_id),
+                                     (requirement.attacker.object_id, requirement.blocker.object_id))
+                else:
+                    self.assertFalse(session.state.combat.blocking_requirements)
+                self.blockers(session)
+                if choice == 'ready':
+                    self.block(session, {}, valid=False)
+                    self.block(session, {blocker.ref: [attacker.ref]})
+                else:
+                    self.block(session, {})
+                self.replay(session, load=True)
+
     def test_declining_does_not_untap_or_require_a_block(self):
         session=self.session(749110);attacker=self.add(session.engine,'Goblin Grappler');attacker.acquired_control_turn_count=-1
         target=self.add(session.engine,'Grizzly Bears',seat='B');target.tapped=True

@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {"cmc":1.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":["Mill"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"legal","pioneer":"legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{U}","name":"Tome Scour","oracle_id":"446a9d7e-9c1a-4e83-8342-2ed5acae2eed","oracle_text":"Target player mills five cards.","power":null,"produced_mana":[],"released_at":"2013-07-19","toughness":null,"type_line":"Sorcery"},
+    {"cmc":3.0,"color_identity":["B"],"colors":["B"],"defense":null,"keywords":["Surveil","Investigate"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"not_legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{2}{B}","name":"Unshakable Tail","oracle_id":"3d28e89d-d5e2-46b1-8dd2-d808b78f08fe","oracle_text":"When this creature enters and at the beginning of your upkeep, surveil 1.\nWhenever one or more creature cards are put into your graveyard from your library, investigate. (Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")\n{2}, Sacrifice a Clue: Return this card from your graveyard to your hand.","power":"3","produced_mana":[],"released_at":"2024-02-09","toughness":"2","type_line":"Creature — Zombie Detective"},
+    {
+      "oracle_id": "3fad7072-21e3-446e-a28f-615038c8bfea",
+      "name": "Sidisi, Brood Tyrant",
+      "mana_cost": "{1}{B}{G}{U}",
+      "type_line": "Legendary Creature — Snake Shaman",
+      "oracle_text": "Whenever Sidisi enters or attacks, mill three cards.\nWhenever one or more creature cards are put into your graveyard from your library, create a 2/2 black Zombie creature token.",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2023-08-04",
+      "cmc": 4.0,
+      "colors": [
+        "B",
+        "G",
+        "U"
+      ],
+      "color_identity": [
+        "B",
+        "G",
+        "U"
+      ],
+      "keywords": [
+        "Mill"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "8e0cea9c-3110-4728-9378-76849e33bb90",
+      "name": "Fervor",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control have haste. (They can attack and {T} as soon as they come under your control.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2012-07-13",
+      "cmc": 3.0,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{W}",
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "oracle_text": "",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2020-07-17",
+      "toughness": "2",
+      "type_line": "Legendary Creature — Dog"
+    }
+  ],
+  "rulings": [
+    {"comment":"Clue is an artifact type. Even though it appears on some cards with other permanent types, it's never a creature type, a land type, or anything but an artifact type.","oracle_id":"3d28e89d-d5e2-46b1-8dd2-d808b78f08fe","published_at":"2024-02-02","source":"wotc"},
+    {"comment":"If an effect puts multiple cards from a library into a graveyard, all of those cards move at the same time. For example, when Aftermath Analyst's enters the battlefield triggered ability resolves, you'll mill three cards at once. If one or more of those cards are creature cards, Unshakable Tail's second ability will trigger.","oracle_id":"3d28e89d-d5e2-46b1-8dd2-d808b78f08fe","published_at":"2024-02-02","source":"wotc"},
+    {"comment":"If an effect refers to a Clue, it means any Clue artifact, not just a Clue artifact token. For example, you can sacrifice Wrench to pay for Alquist Proft, Master Sleuth's activated ability.","oracle_id":"3d28e89d-d5e2-46b1-8dd2-d808b78f08fe","published_at":"2024-02-02","source":"wotc"},
+    {"comment":"Some abilities trigger \"whenever you sacrifice a Clue\". Those abilities trigger whenever you sacrifice a Clue for any reason, not just to activate a Clue's activated ability.","oracle_id":"3d28e89d-d5e2-46b1-8dd2-d808b78f08fe","published_at":"2024-02-02","source":"wotc"},
+    {"comment":"Some spells and abilities that investigate may require targets. If each target chosen is an illegal target as that spell or ability tries to resolve, it won't resolve. You won't create any Clue tokens.","oracle_id":"3d28e89d-d5e2-46b1-8dd2-d808b78f08fe","published_at":"2024-02-02","source":"wotc"},
+    {"comment":"You can't sacrifice a Clue to pay multiple costs. For example, you can't sacrifice a Clue token to activate its own ability and also to activate Alquist Proft, Master Sleuth's ability.","oracle_id":"3d28e89d-d5e2-46b1-8dd2-d808b78f08fe","published_at":"2024-02-02","source":"wotc"},
+    {"comment":"If there are fewer than five cards in the targeted player’s library, that player puts all the cards from their library into their graveyard.","oracle_id":"446a9d7e-9c1a-4e83-8342-2ed5acae2eed","published_at":"2009-10-01","source":"wotc"},
+    {
+      "oracle_id": "3fad7072-21e3-446e-a28f-615038c8bfea",
+      "published_at": "2014-09-20",
+      "source": "wotc",
+      "comment": "Any instruction, including Sidisi's first ability, that tells you to put multiple cards from a library into a graveyard moves all the cards at the same time. For example, if Sidisi enters the battlefield and you put three creature cards into your graveyard, Sidisi's last ability will trigger once and you'll put one Zombie token onto the battlefield."
+    },
+    {
+      "oracle_id": "3fad7072-21e3-446e-a28f-615038c8bfea",
+      "published_at": "2014-09-20",
+      "source": "wotc",
+      "comment": "Sidisi's last ability triggers any time creature cards are put into your graveyard from anywhere in your library, not just from the top."
+    },
+    {
+      "oracle_id": "8e0cea9c-3110-4728-9378-76849e33bb90",
+      "published_at": "2012-07-01",
+      "source": "wotc",
+      "comment": "If an attacking creature loses haste, perhaps because Fervor leaves the battlefield after attackers have been declared, it won't be removed from combat."
+    }
+  ]
+}

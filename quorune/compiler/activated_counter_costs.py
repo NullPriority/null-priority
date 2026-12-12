@@ -37,18 +37,22 @@ def fixed_selected_counter_activation(ability):
             or ability.source_counter_removal_cost is not None or ability.choices
             or len(ability.uncompiled_costs) != 1):
         return ability
+    from _quorune_rules_native import ActivationPriceCompiler
+
     clause = ' '.join(ability.uncompiled_costs[0].strip(' .').split())
+    card_type = "creature"
     if re.fullmatch(r'Remove (?:a|one|1) \+1/\+1 counter from a creature you control', clause, re.I):
         kind = SELECTED_PLUS_COUNTER_COST_KIND
-    elif re.fullmatch(r'Remove (?:two|2) \+1/\+1 counters from among creatures you control', clause, re.I):
+    elif distributed := ActivationPriceCompiler.distributed_plus_counter_payer(clause):
         kind = DISTRIBUTED_PLUS_COUNTER_COST_KIND
+        card_type = distributed
     elif (ability.tap_source and not any(ability.mana.values())
-          and re.fullmatch(r'Remove a counter from a permanent you control', clause, re.I)):
+          and (permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))):
         kind = SELECTED_PERMANENT_COUNTER_COST_KIND
+        card_type = permanent
     else:
         return ability
-    choice = CostChoice(kind=kind, count=1, zone='battlefield',
-        card_type='permanent' if kind == SELECTED_PERMANENT_COUNTER_COST_KIND else 'creature')
+    choice = CostChoice(kind=kind, count=1, zone='battlefield', card_type=card_type)
     return replace(ability, choices=(choice,), uncompiled_costs=())
 
 
@@ -79,7 +83,7 @@ def fixed_blight_activation(ability):
     return replace(ability, choices=(choice,), uncompiled_costs=())
 
 
-def fixed_any_source_counter_activation(ability):
+def fixed_any_source_counter_activation(ability, *, source_name=None):
     if (ability.zones != ('battlefield',) or ability.mana_ability
             or ability.untap_source or ability.discard_source or ability.sacrifice_source
             or ability.exile_source or ability.life_payment or ability.energy_payment
@@ -88,9 +92,14 @@ def fixed_any_source_counter_activation(ability):
             or len(ability.uncompiled_costs) != 1):
         return ability
     clause = ' '.join(ability.uncompiled_costs[0].strip(' .').split())
-    match = re.fullmatch(r'Remove (?P<count>a|one|two|1|2) (?P<noun>counters?) from this creature', clause, re.I)
+    match = re.fullmatch(r'Remove (?P<count>a|one|two|1|2) (?P<noun>counters?) from (?P<source>.+)', clause, re.I)
     if match is None:
         return ability
+    if match["source"].casefold() != "this creature":
+        from ..rules.source_references import SourceReferenceSpec
+
+        if not source_name or not SourceReferenceSpec(source_name).matches(match["source"]):
+            return ability
     amount = 2 if match['count'].casefold() in {'two', '2'} else 1
     if match['noun'].casefold() != ('counter' if amount == 1 else 'counters'):
         return ability

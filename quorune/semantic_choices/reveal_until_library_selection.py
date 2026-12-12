@@ -7,7 +7,10 @@ from ..reveal_until_library_selection_model import (
     CHOSEN_NAME_REVEAL_VERSION, REVEAL_UNTIL_OPERATION, REVEAL_UNTIL_CAPABILITY,
     REVEAL_UNTIL_REFLEXIVE_VERSION, reveal_until_partition,
 )
-from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import (
+    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
+    SemanticChoiceRequest,
+)
 
 
 def _all_revealed_hand_intents(fixed,context):
@@ -39,6 +42,64 @@ def _prepare_reflexive_partition(effect, context, fixed, revealed):
     )
 
 
+def _prepare_equipped_death_reveal(effect, context):
+    from ..rules.equipped_death_reveal import bound_subtypes
+
+    bound_subtypes(effect, player=context.actor)
+    if not context.query.library_refs(context.actor, top_first=True):
+        return SemanticChoicePreparation(None, FrozenMap(effect),
+            auto_continue=AutoContinue("There are no cards to reveal."))
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt="Reveal cards until you find a creature card that shares a creature type?",
+            choice=ScalarChoice("choice", legal_values=("apply", "decline")),
+            public_context=FrozenMap({"operation": REVEAL_UNTIL_OPERATION}),
+        ),
+        continuation_effect=FrozenMap(effect),
+    )
+
+
+def _complete_equipped_death_reveal(continuation, response, query):
+    from ..reveal_until_library_selection_model import read_reveal_until_prefix
+    from ..rules.equipped_death_reveal import bound_subtypes
+    from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
+    from ..semantic_runtime.intents import LibrarySelectionIntent, RevealLibraryCardsIntent
+    from ..shared_creature_type_model import canonical_creature_types
+
+    actor = continuation.semantic_frame.controller
+    subtypes = bound_subtypes(continuation.effect, player=actor)
+    choice = response.get("choice")
+    if choice == "decline":
+        return SemanticChoiceCompletion()
+    if choice != "apply" or actor not in query.active_seats:
+        raise SemanticChoiceError("The resolving controller owns the reveal choice")
+
+    wanted = frozenset(subtypes)
+
+    def matches(row):
+        return bool(wanted) and "creature" in row.types and (
+            not wanted.isdisjoint(canonical_creature_types(row.subtypes))
+            or any(keyword.casefold() == "changeling" for keyword in row.keywords)
+        )
+
+    rows, matches_refs = read_reveal_until_prefix(query, player=actor, stop_count=1, matches_row=matches)
+    if not rows:
+        raise SemanticChoiceError("The resolving player's library is empty")
+    identities = tuple(LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref) for row in rows)
+    refs = tuple(row.ref for row in rows)
+    remainder = refs[:-1] if matches_refs else refs
+    arrangement = LibrarySelectionArrangement(
+        looked=identities, selected_refs=matches_refs, remainder_refs=remainder,
+        remainder_destination="library_bottom", remainder_order="random",
+    )
+    reason = continuation.note or "Equipped creature shared-type reveal"
+    return SemanticChoiceCompletion(intents=(
+        RevealLibraryCardsIntent(actor, actor, actor, refs, reason, public=True),
+        LibrarySelectionIntent(actor, actor, arrangement, reason, continuation.stack_ref,
+                               looked_are_public=True, selected_are_public=True),
+    ))
+
+
 @dataclass(frozen=True,slots=True)
 class RevealUntilLibrarySelectionHandler:
     operation: str = REVEAL_UNTIL_OPERATION
@@ -58,6 +119,12 @@ class RevealUntilLibrarySelectionHandler:
         if (effect.get('player')!=context.actor or context.stack_controller!=context.actor
                 or context.actor not in context.query.active_seats):
             raise SemanticChoiceError('Reveal-until requires the resolving live controller')
+        from ..rules.equipped_death_reveal import uses_instruction
+        if uses_instruction(effect):
+            try:
+                return _prepare_equipped_death_reveal(effect, context)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
         if effect.get("schema_version") == CHOSEN_NAME_REVEAL_VERSION:
             from .chosen_name_reveal import prepare_chosen_name_reveal
 
@@ -73,6 +140,12 @@ class RevealUntilLibrarySelectionHandler:
                 prepend_effects=(FrozenMap(fixed),) if fixed is not None and not all_revealed else ()))
 
     def complete(self,continuation,response,query):
+        from ..rules.equipped_death_reveal import uses_instruction
+        if continuation is not None and uses_instruction(continuation.effect):
+            try:
+                return _complete_equipped_death_reveal(continuation, response, query)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
         if continuation is not None and continuation.effect.get("schema_version") == CHOSEN_NAME_REVEAL_VERSION:
             from .chosen_name_reveal import complete_chosen_name
 

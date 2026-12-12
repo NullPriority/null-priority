@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from functools import partial
@@ -336,6 +337,88 @@ class CodexLobbyTests(TestCase):
         self.assertEqual("Host library draft", seat["deck"]["name"])
         self.assertNotEqual(owned, seat["deck"]["deck_id"])
         self.assertEqual(200, self.client.get("/api/v1/me/decks/" + owned, headers=self.host).status_code)
+
+    def test_vacancy_decks_validate_independently_and_an_arriving_player_keeps_the_seat(self):
+        room, invite = self.room(4, visibility="public")
+        store = self.app.state.runtime.store
+        host_id = self.client.get("/api/v1/me", headers=self.host).json()["guest"]["guest_id"]
+        options = {key: value for key, value in self.body.items() if key not in {"name", "decklist"}}
+
+        def saved(name):
+            deck = parse_deck_text(_DECK, name=name)
+            return store.save_library_deck(
+                host_id, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None,
+            )["id"]
+
+        slower, faster = saved("Slower review"), saved("Faster review")
+
+        def assign(seat, deck_id):
+            return self.client.put(room + "/codex-seats/" + seat, headers=self.host, json={
+                **options, "saved_deck_id": deck_id, "backfill": True,
+            })
+
+        self.assertEqual(403, assign("B", slower).status_code)
+        self.grant_host_codex_access()
+        slow_started, release_slow = Event(), Event()
+        original_review = self.app.state.runtime.room_rules.review_deck
+
+        def review(deck, **options):
+            if deck.name == "Slower review":
+                slow_started.set()
+                if not release_slow.wait(30):
+                    raise RuntimeError("The test did not release the pending review.")
+            return original_review(deck, **options)
+
+        with patch.object(self.app.state.runtime.room_rules, "review_deck", side_effect=review):
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                pending = workers.submit(assign, "B", slower)
+                try:
+                    self.assertTrue(slow_started.wait(6))
+                    completed = workers.submit(assign, "C", faster).result(timeout=25)
+                    self.assertEqual(200, completed.status_code, completed.text)
+                    self.assertTrue(completed.json()["room"]["seats"][2]["codex_replaceable"])
+                    self.assertFalse(pending.done())
+
+                    joined = self.client.post("/api/v1/rooms/join", headers=self.friend,
+                                              json={"invite_code": invite, "seat": "D"})
+                    self.assertEqual(200, joined.status_code, joined.text)
+                    self.assertTrue(joined.json()["room"]["seats"][1]["mine"])
+                finally:
+                    release_slow.set()
+                reserved = pending.result(timeout=25)
+
+        self.assertEqual(200, reserved.status_code, reserved.text)
+        self.assertEqual("Friend", reserved.json()["room"]["seats"][1]["display_name"])
+        self.assertFalse(reserved.json()["room"]["seats"][1].get("codex", False))
+
+        left = self.client.delete(room + "/membership", headers=self.friend)
+        self.assertEqual(200, left.status_code, left.text)
+        restored = self.client.get(room, headers=self.host).json()["room"]["seats"][1]
+        self.assertTrue(restored["ready"] and restored["codex_replaceable"])
+        self.assertEqual("Slower review", restored["deck"]["name"])
+        filled = assign("D", faster)
+        self.assertEqual(200, filled.status_code, filled.text)
+        directory = self.client.get("/api/v1/public/rooms", headers=self.friend).json()["rooms"]
+        listing = next(row for row in directory if row["room_id"] == room.rsplit("/", 1)[-1])
+        self.assertEqual(4, listing["occupied"])
+        self.assertTrue(listing["joinable"])
+
+        joined = self.client.post("/api/v1/public/rooms/" + room.rsplit("/", 1)[-1] + "/join",
+                                  headers={**self.friend, "Origin": "http://testserver"}, json={})
+        self.assertEqual(200, joined.status_code, joined.text)
+        self.assertTrue(joined.json()["room"]["seats"][1]["mine"])
+        self.assertFalse(joined.json()["room"]["seats"][1].get("codex", False))
+        with store._connection(write=True) as db:
+            self.assertEqual(["C", "D"], [row[0] for row in db.execute(
+                "SELECT seat FROM room_codex_seats WHERE room_id = ? ORDER BY seat",
+                (room.rsplit("/", 1)[-1],),
+            )])
+            db.execute("DELETE FROM access_grants WHERE guest_id = ?", (host_id,))
+        left = self.client.delete(room + "/membership", headers=self.friend)
+        self.assertEqual(200, left.status_code, left.text)
+        self.assertIsNone(self.client.get(room, headers=self.host).json()["room"]["seats"][1]["guest_id"])
+        self.assertFalse(self.client.get(room, headers=self.host).json()["room"]["seats"][1].get("codex", False))
+        self.assertEqual([], self.provider.calls)
 
     def test_host_watches_and_controls_a_native_game_with_four_codex_seats(self):
         room, invite = self.room(4, visibility="public")

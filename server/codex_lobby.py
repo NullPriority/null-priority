@@ -392,6 +392,7 @@ class _SeatRequest(StrictModel):
     source_url: str | None = Field(default=None, max_length=400)
     instructions: str = Field(default="", max_length=2000)
     replace_own_seat: bool = Field(default=False, strict=True)
+    backfill: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def validate_source(self) -> _SeatRequest:
@@ -400,6 +401,8 @@ class _SeatRequest(StrictModel):
             raise ValueError("Choose a saved deck, a pasted list, or a supported public link.")
         if self.saved_deck_id and (self.name.strip() or (self.commander or "").strip()):
             raise ValueError("Use the saved deck as it appears in your library.")
+        if self.backfill and (not self.saved_deck_id or self.replace_own_seat):
+            raise ValueError("Fill a vacant seat with an owned saved deck.")
         if not self.saved_deck_id and not self.name.strip():
             raise ValueError("Enter a deck name.")
         return self
@@ -475,7 +478,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
         guest_id = guest["guest_id"]
         room = await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
         lobby = runtime.codex_lobby
-        require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
+        await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
         lobby.require_provider()
         target = next((row for row in room["seats"] if row["seat"] == seat), None)
         if target is None:
@@ -498,15 +501,16 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
             deck = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
             preflight, prepared = await asyncio.to_thread(
                 runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
+                checked_revision=(guest_id, body.saved_deck_id) if body.saved_deck_id else None,
             )
             if has_integrity_blocker(preflight):
                 raise StoreConflict("This deck needs a card data review before Codex can use it.")
-            require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
+            await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
             deck_id = await asyncio.to_thread(
                 runtime.store.assign_codex_seat,
                 room_id, guest_id, seat, config, deck, fingerprint=deck_list_fingerprint(deck), preflight=preflight,
                 replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
-                token=_bearer(request) or "",
+                token=_bearer(request) or "", backfill=body.backfill,
             )
             runtime.room_rules.remember_deck(deck_id, prepared)
             return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}

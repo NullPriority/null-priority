@@ -105,8 +105,10 @@ def _mentions_first_source_attack(condition):
 
 def _first_source_attack_dependencies(program):
     from ..extra_combat_model import (
-        MOST_LIFE_ATTACK_COMBAT_CAPABILITY, ExtraCombatUntap, extra_combat_effect, extra_combat_effect_capabilities,
+        MOST_LIFE_ATTACK_COMBAT_CAPABILITY, ExtraCombatUntap, decode_extra_combat_effect,
+        extra_combat_effect, extra_combat_effect_capabilities,
     )
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .attacked_player_life import MOST_LIFE_ATTACK_COVERAGE, first_most_life_attack_condition
 
     condition = thaw_value(program.event_condition)
@@ -115,6 +117,11 @@ def _first_source_attack_dependencies(program):
                  or MOST_LIFE_ATTACK_COMBAT_CAPABILITY in getattr(program, "capability_dependencies", ()))
     expected = first_most_life_attack_condition() if most_life else first_source_attack_condition()
     mode = ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES if most_life else ExtraCombatUntap.CONTROLLED_CREATURES
+    effects = getattr(program, "effects", ())
+    if not most_life and len(effects) == 1 and decode_extra_combat_effect(effects[0]) is ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI:
+        if CURRENT_ABILITY_FRAGMENT_COVERAGE not in coverage:
+            raise ValueError("Samurai extra combat requires the current original attack ability")
+        mode = ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI
     effect = extra_combat_effect(mode)
     if (program.event != "creature.attacks" or getattr(program, "active_zone", None) != "battlefield"
             or condition != expected or condition["all"][1]["value"] is not True

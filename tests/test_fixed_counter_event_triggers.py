@@ -2687,7 +2687,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             "Whenever one or more creatures die, put a +1/+1 counter on each of them.",
             "Whenever another creature of the chosen type you control enters or dies, put a +1/+1 counter on this creature.",
             "Whenever another creature of the chosen type you control leaves the battlefield, put a +1/+1 counter on this creature.",
-            "Whenever another creature with a counter on it dies, put a +1/+1 counter on this creature.",
+            "Whenever another creature with a counter of the chosen kind on it dies, put a +1/+1 counter on this creature.",
             "Whenever another legendary Human you control enters, put a +1/+1 counter on this creature.",
         )
         for text in variants:
@@ -2701,6 +2701,21 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 )
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+
+    def test_another_dying_creature_needs_a_counter_and_excludes_the_original_source(self):
+        ir = self.compile("Whenever another creature with a counter on it dies, put a +1/+1 counter on this creature.",
+                          type_line="Creature — Fixture")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("creature.dies", node.event)
+        self.assertIn("trigger.event.counter_qualified_zone_change", node.capability_dependencies)
+        self.assertEqual({"all": [
+            {"all": [{"field": "types", "op": "contains_any", "value": ["creature"]},
+                     {"field": "card", "op": "ne", "value": "$source.ref"}]},
+            {"field": "counter_names", "op": "count_gte", "value": 1},
+        ]}, node.event_condition)
+        self.assertEqual(("$source.zone_object", "+1/+1", 1),
+                         tuple(node.effects[0][key] for key in ("card", "counter", "amount")))
 
     def test_public_counter_results_compose_with_paired_and_departure_events(self):
         cases = (

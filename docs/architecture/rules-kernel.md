@@ -743,6 +743,11 @@ using their copiable values. A control change retains the original entry
 turn.
 
 Preview and commitment use the same canonical copiable snapshot planner.
+The native copy-reference owner reads the original occurrence object's live
+copiable values while it is present. As that object phases out, the owner
+seals its copiable values immediately before phasing and uses that snapshot
+while the object is treated as absent. Targeted copy effects still require
+legal targets at resolution.
 The rules owner `token_copy_references.py` qualifies and seals the recipient of
 an optional attached-creature copy. It checks the current attachment or the source's
 departure attachment as the trigger resolves. The ability's original controller
@@ -2540,6 +2545,13 @@ After ordinary resolution, the turn owner can grant priority using the
 completed state-based scan. If that scan still has deathtouch markers to
 consume, triggers to place, or trigger targets to process, the follow-up
 check runs before priority is granted.
+
+The priority pump credits passes from a completed round against its default
+transition limit when resolving the top item reduces the stack depth. Empty
+rounds and rounds that replenish the stack spend the default allowance.
+Each seat still receives its normal priority window, and decisions and holds
+still interrupt automatic play. An explicit transition limit counts every
+pump iteration.
 
 Controller-relative win and loss restrictions read trusted abilities from the
 current battlefield after layer-six grants and removals. An attached grant

@@ -289,6 +289,29 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.private_replay(session,private)
 
 
+    def test_four_mana_filter_offers_all_and_only_exact_colored_distributions(self):
+        from itertools import product
+
+        session, source, _, _, private = self.filtering_fixture("Baxter Building", 71402039, mana={"C": 4})
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        priced, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")
+                   and "mana_output" in row.get("choice_schema", {})]
+        modes = priced["choice_schema"]["mana_output"]["options"]
+        expected = {counts for counts in product(range(5), repeat=5) if sum(counts) == 4}
+        self.assertEqual(len(expected), len(modes))
+        self.assertEqual(expected, {tuple(mode["value"].get(color, 0) for color in "WUBRG") for mode in modes})
+        command = {"action_id": priced["id"], "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        for invalid in ({"W": 4, "G": 1}, {"R": 3}, {"G": 3, "C": 1}, {"G": True, "W": 3}):
+            self.assertFalse(session.act("pilot:A", {**command, "mana_output": invalid}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        output = {"W": 1, "U": 2, "R": 1}
+        result = session.act("pilot:A", {**command, "mana_output": output})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(session.state.cards[source.object_id].tapped)
+        self.assertEqual(output, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
+        self.private_replay(session, private)
+
     def test_cataracts_offer_and_manual_payment_share_all_five_color_bundles(self):
         from itertools import product
 

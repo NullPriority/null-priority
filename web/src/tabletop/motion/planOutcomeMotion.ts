@@ -1,0 +1,192 @@
+import { list, record } from "../../choices.ts";
+import type { JsonValue } from "../../generated/protocol.ts";
+import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
+
+type Change = { name: string; delta: number };
+type Pile = "gy" | "ex" | "cmd";
+export type TransferEndpoint = { seat: string; zone: Pile | "bf" };
+type TransferCue = { kind: "transfer"; ref: string; from: TransferEndpoint; to: TransferEndpoint };
+
+export type OutcomeCue =
+  | { kind: "values"; seat: string; ref?: string; commander?: string; damage?: number; changes: Change[] }
+  | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile }
+  | { kind: "mill"; seat: string }
+  | TransferCue;
+
+function numberOf(value: JsonValue | undefined) {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
+}
+
+function stat(value: JsonValue | undefined) {
+  return numberOf(value) ?? (typeof value === "string" && /^-?[0-9]{1,9}$/.test(value) ? Number(value) : undefined);
+}
+
+function change(name: string, prior: JsonValue | undefined, after: JsonValue | undefined, defaultsToZero = false): Change[] {
+  const from = stat(prior) ?? (defaultsToZero && prior === undefined ? 0 : undefined);
+  const to = stat(after) ?? (defaultsToZero && after === undefined ? 0 : undefined);
+  return from !== undefined && to !== undefined && from !== to ? [{ name, delta: to - from }] : [];
+}
+
+function counters(prior: JsonValue | undefined, after: JsonValue | undefined) {
+  const old = record(prior), next = record(after);
+  return [...new Set([...Object.keys(old), ...Object.keys(next)])].flatMap(key =>
+    key.length <= 28 ? change(key.replaceAll("_", " "), old[key], next[key], true) : []);
+}
+
+function permanentRows(players: Record<string, JsonValue>) {
+  const rows = new Map<string, { seat: string; card: Record<string, JsonValue> }>();
+  for (const [seat, player] of Object.entries(players)) {
+    const state = record(player);
+    if (state.in === 0 || state.in === false) continue;
+    for (const item of list(state.bf)) {
+      const card = record(item);
+      if (typeof card.id === "string" && !card.fd && card.n !== "?" && !card.phased_out) rows.set(card.id, { seat, card });
+    }
+  }
+  return rows;
+}
+
+function commanders(value: JsonValue | undefined) {
+  return new Map(list(value).flatMap(entry => {
+    const row = record(entry);
+    return typeof row.cid === "string" && typeof row.amount === "number" ? [[row.cid, row.amount]] as const : [];
+  }));
+}
+
+function effectDamage(events: ReadonlyArray<Record<string, JsonValue>>) {
+  const totals = new Map<string, number>();
+  for (const event of events) {
+    const motion = record(event.motion);
+    const hits = list(motion.hits);
+    if (event.c !== "effect.damage" || motion.v !== 1 || motion.kind !== "effect_damage" || hits.length > 32) continue;
+    for (const entry of hits) {
+      const hit = record(entry), recipient = record(hit.recipient);
+      const amount = numberOf(hit.amount);
+      if (!amount || amount < 0 || typeof recipient.ref !== "string"
+        || (recipient.kind !== "seat" && recipient.kind !== "card")) continue;
+      const key = recipient.kind + ":" + recipient.ref;
+      totals.set(key, (totals.get(key) ?? 0) + amount);
+    }
+  }
+  return (kind: "seat" | "card", ref: string) => numberOf(totals.get(kind + ":" + ref));
+}
+
+export function transferEndpoint(value: JsonValue | undefined): TransferEndpoint | undefined {
+  const row = record(value);
+  if (typeof row.seat === "string" && (row.zone === "bf" || row.zone === "gy" || row.zone === "ex" || row.zone === "cmd")) {
+    return { seat: row.seat, zone: row.zone };
+  }
+}
+
+export function zoneShowsTransferCard(players: JsonValue | undefined, endpoint: TransferEndpoint, ref: string) {
+  const player = record(record(players)[endpoint.seat]);
+  return player.in !== 0 && player.in !== false && list(player[endpoint.zone]).some(value => {
+    const card = record(value);
+    return card.id === ref && typeof card.n === "string" && card.n !== "?" && !card.fd && !card.phased_out;
+  });
+}
+
+function planPublicTransfers(events: ReadonlyArray<Record<string, JsonValue>>,
+  before: Record<string, JsonValue>, after: Record<string, JsonValue>): TransferCue[] {
+  const candidates = new Map<string, TransferCue | null>();
+  for (const event of events) {
+    const motion = record(event.motion);
+    if (motion.v !== 1 || motion.kind !== "transfer" || typeof motion.ref !== "string"
+      || (event.c !== "zone.move" && event.c !== "state.commander_zone")) continue;
+    const { ref } = motion;
+    if (candidates.has(ref)) {
+      candidates.set(ref, null);
+      continue;
+    }
+    const from = transferEndpoint(motion.from), to = transferEndpoint(motion.to);
+    const commanderMove = event.c === "state.commander_zone";
+    if (!from || !to || from.zone === "bf" || from.zone === to.zone
+      || (commanderMove && (from.zone === "cmd" || to.zone !== "cmd" || from.seat !== to.seat || event.a !== to.seat))
+      || !zoneShowsTransferCard(before, from, ref) || !zoneShowsTransferCard(after, to, ref)
+      || zoneShowsTransferCard(before, to, ref) || zoneShowsTransferCard(after, from, ref)) continue;
+    candidates.set(ref, { kind: "transfer", ref, from, to });
+  }
+  return [...candidates.values()].filter((cue): cue is TransferCue => cue !== null);
+}
+
+export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): OutcomeCue[] {
+  if (!consecutiveMotion(previous, current)) return [];
+  const before = record(previous.view.state.players), after = record(current.view.state.players);
+  const oldBoard = permanentRows(before), newBoard = permanentRows(after);
+  const stillOnBoard = new Set(Object.values(after).flatMap(player =>
+    list(record(player).bf).flatMap(entry => {
+      const id = record(entry).id;
+      return typeof id === "string" ? [id] : [];
+    })));
+  const events = recentPublicEvents(previous, current);
+  const brokenContinuity = new Set(events.map(departedRef));
+  const damageFor = effectDamage(events);
+  const cues: OutcomeCue[] = [];
+  for (const [seat, player] of Object.entries(after)) {
+    const old = record(before[seat]), live = record(player);
+    if (!before[seat] || old.in === 0 || old.in === false || live.in === 0 || live.in === false) continue;
+    const values = [
+      ...change("life", old.life, live.life),
+      ...change("poison", old.poison, live.poison, true),
+      ...change("energy", old.energy, live.energy, true),
+      ...counters(old.counters, live.counters),
+    ];
+    const damage = damageFor("seat", seat);
+    if (values.length || damage) cues.push({ kind: "values", seat, changes: values, ...(damage ? { damage } : {}) });
+    const oldDamage = commanders(old.cmd_dmg);
+    const liveDamage = commanders(live.cmd_dmg);
+    for (const commander of new Set([...oldDamage.keys(), ...liveDamage.keys()])) {
+      const changes = change("commander damage", oldDamage.get(commander), liveDamage.get(commander), true);
+      if (changes.length) cues.push({ kind: "values", seat, commander, changes });
+    }
+  }
+  for (const [ref, { seat, card }] of newBoard) {
+    const old = oldBoard.get(ref);
+    if (!old || brokenContinuity.has(ref) || old.seat !== seat || old.card.cid !== card.cid || old.card.face !== card.face) continue;
+    const values = [
+      ...counters(old.card.ctr, card.ctr),
+      ...change("power", old.card.p, card.p),
+      ...change("toughness", old.card.q, card.q),
+      ...change("marked damage", old.card.dmg, card.dmg, true),
+    ];
+    const damage = damageFor("card", ref);
+    if (values.length || damage) cues.push({ kind: "values", seat, ref, changes: values, ...(damage ? { damage } : {}) });
+  }
+
+  const departures = new Map<string, OutcomeCue>();
+  const reversed = new Set<string>();
+  const milled = new Map<string, number>();
+  for (const event of events) {
+    const facts = record(event.motion);
+    if (facts.v !== 1) continue;
+    if (facts.kind === "mill" && event.c === "card.mill" && typeof facts.seat === "string"
+      && typeof facts.count === "number" && Number.isSafeInteger(facts.count) && facts.count > 0) {
+      const total = (milled.get(facts.seat) ?? 0) + facts.count;
+      milled.set(facts.seat, Number.isSafeInteger(total) ? total : Infinity);
+      continue;
+    }
+    const ref = departedRef(event);
+    if (!ref || !oldBoard.has(ref) || stillOnBoard.has(ref)) continue;
+    const priorSeat = oldBoard.get(ref)!.seat;
+    if (record(after[priorSeat]).in === 0 || record(after[priorSeat]).in === false) continue;
+    const kind = event.c === "permanent.destroyed" ? "destroy" : "leave";
+    const pile = facts.to === "gy" || facts.to === "ex" || facts.to === "cmd" ? facts.to : undefined;
+    const seat = typeof facts.seat === "string" ? facts.seat : undefined;
+    const visibleDestination = pile && seat && list(record(after[seat])[pile]).some(value => {
+      const row = record(value);
+      return row.id === ref && !row.fd && row.n !== "?";
+    });
+    if (kind === "leave" && !visibleDestination) continue;
+    if (departures.has(ref)) reversed.add(ref);
+    departures.set(ref, { ref, kind, ...(visibleDestination ? { seat, pile } : {}) });
+  }
+  for (const [ref, cue] of departures) if (!reversed.has(ref)) cues.push(cue);
+  cues.push(...planPublicTransfers(events, before, after));
+  for (const [seat, count] of milled) {
+    const old = record(before[seat]), live = record(after[seat]);
+    const oldLib = numberOf(old.lib_n), newLib = numberOf(live.lib_n);
+    if (oldLib !== undefined && newLib !== undefined && oldLib - newLib === count
+        && list(live.gy).length > list(old.gy).length) cues.push({ kind: "mill", seat });
+  }
+  return cues;
+}

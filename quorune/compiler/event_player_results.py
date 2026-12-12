@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from collections.abc import Mapping
+from ..native_rules import native
 from ..rules.event_subscriptions import FixedEventSubscriptionSet, LAND_PLAY_EVENT
 from ..rules.received_damage_events import is_creature_receiving_event
 from ..event_player_result_values import event_result_value_capabilities
@@ -17,11 +18,6 @@ EVENT_PLAYER_RESULT_CAPABILITY='resolution.event_player.fixed_result'
 EVENT_PLAYER_RESULT_MECHANIC='fixed-event-player-result'
 EVENT_PLAYER_DAMAGE_CAPABILITY='resolution.event_player.fixed_damage'
 EVENT_PLAYER_DAMAGE_MECHANIC='fixed-event-player-damage'
-
-
-def _damage_guarantees_player(condition):
-    return isinstance(condition,Mapping) and (condition=={'field':'target_kind','op':'eq','value':'player'}
-        or any(_damage_guarantees_player(child) for child in condition.get('all',())))
 
 
 def _event_player(binding,subject):
@@ -80,9 +76,8 @@ def _occurrence_player(event,condition,variant,subject):
     elif event=='creature.dies':player='$context.previous_controller'
     elif event in {LAND_PLAY_EVENT,'spell.cast','card.drawn','player.scried','player.surveilled'}:
         player='$context.player'
-    elif event in {'damage.dealt','damage.dealt.self'} and _damage_guarantees_player(condition):
-        player='$context.target'
-    else:return None
+    else:
+        player = native.DamageEventBindings.player_recipient(event, condition)
     return player
 
 
@@ -211,6 +206,13 @@ def optional_opponent_creature_entry_loss_result(binding, body):
 
 
 def fixed_event_player_result(binding,body,*,effect_template,card_name):
+    if binding.variant == "opponent_land":
+        effects = native.native_opponent_land_counter_effects(
+            binding.event.value, binding.active_zone, binding.variant, binding.event_condition, body,
+        )
+        if effects is not None:
+            return ("fixed-opponent-land-entry-life-source-counter-v1", effects, None,
+                    (EVENT_PLAYER_RESULT_MECHANIC,)), False
     from .artifact_mana_tap_control import artifact_mana_tap_control_result
 
     if entry_loss := optional_opponent_creature_entry_loss_result(binding, body):
@@ -243,6 +245,15 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
     spell_count = _spell_cast_count_life_result(binding, body)
     if spell_count is not None:
         return spell_count
+    if ((binding.event.value, binding.variant, binding.active_zone) ==
+            ("damage.dealt.self", "source_damage_player", "battlefield") and body == binding.body):
+        from ..rules.event_player_result_shapes import damaged_player_poison
+
+        count = {"that player gets a poison counter.": 1, "that player gets two poison counters.": 2}.get(
+            " ".join(body.casefold().split()))
+        if count:
+            return ("fixed-damaged-player-poison-v1", (damaged_player_poison(count),), None,
+                    (EVENT_PLAYER_RESULT_MECHANIC, "cr-122-counters")), False
     from ..unblocked_attacker_model import (
         UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_ATTACKER_VARIANT, UNBLOCKED_DEFENDER_POISON_MECHANIC,
         unblocked_defender_poison_effect,
@@ -374,6 +385,21 @@ def _equipped_combat_hand_count_results(binding, body):
 
 
 def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
+    if ((binding.event.value, binding.active_zone) == ("spell.cast", "battlefield")
+            and body == binding.body
+            and body.casefold() == "this creature deals damage equal to its power to that player."):
+        from ..creature_power_damage_model import CREATURE_POWER_DAMAGE_MECHANIC
+        from ..rules.creature_power_damage_capability_shapes import (
+            OPPONENT_CAST_POWER_DAMAGE_TEMPLATE,
+            opponent_cast_power_damage_effect,
+            opponent_noncreature_cast_condition,
+        )
+
+        if binding.event_condition == opponent_noncreature_cast_condition():
+            return (
+                OPPONENT_CAST_POWER_DAMAGE_TEMPLATE, (opponent_cast_power_damage_effect(),), None,
+                (CREATURE_POWER_DAMAGE_MECHANIC, EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC),
+            ), False
     if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
             and body == binding.body
             and body.casefold() == "it deals damage to defending player equal to the number of artifacts they control."):

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from quorune.turn_priority_model import PRIORITY_STOP_IDS
+from quorune.turn_priority_model import PRIORITY_STOP_IDS, PriorityWindowHolds
+
+if TYPE_CHECKING:
+    from .store import ServerStore
 
 
 Seat = Literal["A", "B", "C", "D"]
@@ -61,6 +64,10 @@ class TablePreferencesPatch(TableLayoutFields):
     autoMana: bool | None = None
     autoPass: bool | None = None
     holdNewStack: bool | None = None
+    holdNewSpells: bool | None = None
+    holdNewAbilities: bool | None = None
+    holdTargetedCreatures: bool | None = None
+    holdOpponentAttacks: bool | None = None
     holdCounterableSpells: bool | None = None
     holdGraveyard: bool | None = None
     passWithOptionalActivations: bool | None = None
@@ -152,3 +159,85 @@ def write_table_settings(
         ),
     )
     return {"guest_id": guest_id, "preferences": preferences, "colors": colors}
+
+
+def account_priority_defaults(preferences: dict[str, Any] | None) -> PriorityWindowHolds:
+    hold_keys = (
+        "holdNewStack", "holdNewSpells", "holdNewAbilities", "holdTargetedCreatures", "holdOpponentAttacks", "holdGraveyard",
+    )
+    keys = ("priorityStops", "seatPriorityStops", "autoPass", *hold_keys)
+    settings = preferences or {}
+    try:
+        validated = TablePreferencesPatch.model_validate({key: settings[key] for key in keys if key in settings})
+    except ValidationError:
+        return PriorityWindowHolds((), True)
+    return PriorityWindowHolds(
+        tuple(validated.priorityStops or ()),
+        validated.autoPass is False or any(getattr(validated, key) for key in hold_keys),
+        seat_steps=tuple((seat, tuple(steps)) for seat, steps in (validated.seatPriorityStops or {}).items()),
+    )
+
+
+class MatchPrioritySettings:
+    """Store negotiated phase holds independently from transient passing consent."""
+
+    def __init__(self, store: ServerStore) -> None:
+        self.store = store
+        with store._connection(write=True) as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS match_priority_settings (
+                    game_id TEXT NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
+                    seat TEXT NOT NULL,
+                    guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+                    timeline TEXT,
+                    holds_json TEXT NOT NULL,
+                    PRIMARY KEY (game_id, seat)
+                )
+            """)
+
+    def save(
+        self, game_id: str, seat: str, guest_id: str, timeline: str | None, holds: PriorityWindowHolds,
+        *, negotiated: bool,
+    ) -> None:
+        durable = PriorityWindowHolds(holds.steps, holds.preserve_empty, seat_steps=holds.seat_steps)
+        with self.store._connection(write=True) as connection:
+            if not negotiated and connection.execute("""
+                SELECT 1 FROM match_priority_settings WHERE game_id = ? AND seat = ? AND guest_id = ?
+            """, (game_id, seat, guest_id)).fetchone() is None:
+                return
+            saved = connection.execute("""
+                INSERT INTO match_priority_settings (game_id, seat, guest_id, timeline, holds_json)
+                SELECT g.game_id, s.seat, s.guest_id, ?, ? FROM games g
+                JOIN room_seats s ON s.room_id = g.room_id
+                WHERE g.game_id = ? AND s.seat = ? AND s.guest_id = ?
+                ON CONFLICT (game_id, seat) DO UPDATE SET
+                    guest_id = excluded.guest_id, timeline = excluded.timeline, holds_json = excluded.holds_json
+            """, (timeline, json.dumps(durable.to_dict()), game_id, seat, guest_id))
+            if saved.rowcount != 1:
+                from .store import StoreForbidden
+
+                raise StoreForbidden("The game seat changed")
+
+    def _saved_rows(self, game_id: str) -> list[sqlite3.Row]:
+        with self.store._connection() as connection:
+            return connection.execute("""
+                SELECT p.seat, p.guest_id, s.guest_id AS current_guest_id, p.timeline, p.holds_json
+                FROM match_priority_settings p
+                JOIN games g ON g.game_id = p.game_id
+                JOIN room_seats s ON s.room_id = g.room_id AND s.seat = p.seat
+                WHERE p.game_id = ?
+            """, (game_id,)).fetchall()
+
+    def restore(self, game_id: str, timeline: str | None) -> dict[str, PriorityWindowHolds]:
+        return {
+            row["seat"]: (PriorityWindowHolds.from_dict(json.loads(row["holds_json"]))
+                          if row["timeline"] == timeline and row["guest_id"] == row["current_guest_id"]
+                          else PriorityWindowHolds((), True))
+            for row in self._saved_rows(game_id)
+        }
+
+    def read(self, game_id: str, seat: str, guest_id: str, timeline: str | None) -> PriorityWindowHolds | None:
+        for row in self._saved_rows(game_id):
+            if row["seat"] == seat and row["guest_id"] == row["current_guest_id"] == guest_id and row["timeline"] == timeline:
+                return PriorityWindowHolds.from_dict(json.loads(row["holds_json"]))
+        return None

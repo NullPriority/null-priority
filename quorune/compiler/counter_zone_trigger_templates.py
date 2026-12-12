@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+"""Recognize closed battlefield entry and death trigger subjects."""
+
+from . import regex_working_set as re
+from .source_self_effect_templates import named_source_union_candidate
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+
+
+_ZONE_CHANGE_TRIGGER = re.compile(
+    r"^Whenever "
+    r"(?:this (?P<this_kind>artifact|creature|enchantment|permanent) or )?"
+    r"(?P<article>another|a|an) "
+    r"(?:(?P<token>nontoken|token) )?"
+    r"(?P<kind>artifact|creature|enchantment|permanent)"
+    r"(?: (?P<relation>you control|an opponent controls|you don't control))? "
+    r"(?P<transition>enters|dies), (?P<body>.+)$",
+    re.IGNORECASE,
+)
+
+
+def _zone_change_trigger_binding(
+    material_line: str,
+    *,
+    card_name: str | None = None,
+) -> FixedCounterTriggerBinding | None:
+    from .fixed_counter_trigger_nodes import (
+        FixedCounterTriggerBinding, FixedCounterTriggerEvent, FixedCounterZoneController,
+        FixedCounterZoneSubject, _SUBTYPE_ENTRY_TRIGGER, _ZONE_SUBJECT_TYPES,
+    )
+
+    normalized_line = material_line
+    if card_name and named_source_union_candidate(material_line):
+        named_source = re.match(
+            rf"^Whenever {re.escape(card_name)} or another "
+            r"(?P<subject>[A-Za-z][A-Za-z'-]*)\b",
+            material_line,
+            re.IGNORECASE,
+        )
+        if named_source is not None:
+            subject = named_source.group("subject")
+            source_kind = (
+                subject
+                if subject.casefold() in _ZONE_SUBJECT_TYPES - {"land"}
+                else "permanent"
+            )
+            normalized_line = (
+                f"Whenever this {source_kind} or another {subject}"
+                + material_line[named_source.end() :]
+            )
+    match = _ZONE_CHANGE_TRIGGER.fullmatch(normalized_line)
+    if match is None:
+        subtype_match = _SUBTYPE_ENTRY_TRIGGER.fullmatch(normalized_line)
+        if subtype_match is None:
+            return None
+        article = subtype_match.group("article").casefold()
+        subtype = subtype_match.group("subtype").casefold()
+        expected_article = "an" if subtype[0] in "aeiou" else "a"
+        if (
+            subtype in _ZONE_SUBJECT_TYPES
+            or article not in {"another", expected_article}
+        ):
+            return None
+        this_source = subtype_match.group("this_source")
+        if this_source is not None and article != "another":
+            return None
+        relation = str(subtype_match.group("relation") or "").casefold()
+        controller = {
+            "": FixedCounterZoneController.ANY,
+            "you control": FixedCounterZoneController.SOURCE,
+            "an opponent controls": FixedCounterZoneController.OPPONENT,
+            "you don't control": FixedCounterZoneController.OPPONENT,
+        }[relation]
+        subject = FixedCounterZoneSubject(
+            permanent_type="permanent",
+            controller=controller,
+            exclude_source=(article == "another" and this_source is None),
+            subtype=subtype,
+            include_source=this_source is not None,
+        )
+        return FixedCounterTriggerBinding(
+            event=FixedCounterTriggerEvent.PERMANENT_ENTER,
+            variant=subject.variant,
+            body=subtype_match.group("body"),
+            zone_subject=subject,
+        )
+    article = match.group("article").casefold()
+    kind = match.group("kind").casefold()
+    expected_article = (
+        "an" if kind in {"artifact", "enchantment"} else "a"
+    )
+    if article not in {"another", expected_article}:
+        return None
+    this_kind = match.group("this_kind")
+    if this_kind is not None and (
+        article != "another" or this_kind.casefold() != kind
+    ):
+        return None
+    transition = match.group("transition").casefold()
+    if transition == "dies" and kind != "creature":
+        return None
+    relation = str(match.group("relation") or "").casefold()
+    controller = {
+        "": FixedCounterZoneController.ANY,
+        "you control": FixedCounterZoneController.SOURCE,
+        "an opponent controls": FixedCounterZoneController.OPPONENT,
+        "you don't control": FixedCounterZoneController.OPPONENT,
+    }[relation]
+    token_text = match.group("token")
+    token = (
+        None
+        if token_text is None
+        else token_text.casefold() == "token"
+    )
+    subject = FixedCounterZoneSubject(
+        permanent_type=kind,
+        controller=controller,
+        exclude_source=article == "another" and this_kind is None,
+        token=token,
+    )
+    event = (
+        FixedCounterTriggerEvent.CREATURE_DIES
+        if transition == "dies"
+        else {
+            "permanent": FixedCounterTriggerEvent.PERMANENT_ENTER,
+            "artifact": FixedCounterTriggerEvent.ARTIFACT_ENTER,
+            "creature": FixedCounterTriggerEvent.CREATURE_ENTER,
+            "enchantment": FixedCounterTriggerEvent.ENCHANTMENT_ENTER,
+        }[kind]
+    )
+    return FixedCounterTriggerBinding(
+        event=event,
+        variant=subject.variant,
+        body=match.group("body"),
+        zone_subject=subject,
+    )

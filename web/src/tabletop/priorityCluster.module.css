@@ -1,0 +1,82 @@
+.cluster {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 1px solid #b2925a;
+  border-radius: 11px;
+  background: #0c1b24;
+  background-clip: padding-box;
+  overflow: hidden;
+}
+
+.secondary {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-block-end: 1px solid #8d7752;
+}
+
+.primary {
+  display: grid;
+}
+
+.cluster button {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  margin: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: #f0e8d7;
+  background: #1a2e3b;
+  font: 650 13px/1.2 system-ui, sans-serif;
+}
+
+.secondary button + button { border-inline-start: 1px solid #8d7752; }
+
+.primary button {
+  min-height: 39px;
+  color: #14202a;
+  background: #edc88b;
+  font-weight: 750;
+}
+
+.cluster[data-meridian-opening-actions] .secondary {
+  border-block-start: 1px solid #8d7752;
+  border-block-end: 0;
+}
+
+.cluster[data-meridian-opening-actions] button,
+.cluster[data-meridian-attack-actions] button {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.cluster[data-meridian-attack-actions] button { font-size: 12px; }
+
+.cluster .secondary button:hover:not(:disabled) { background: #294253; transform: none; }
+.cluster .primary button:hover:not(:disabled) { background: #ffe0a5; transform: none; }
+.cluster button:disabled { opacity: .55; cursor: default; }
+
+.cluster button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid #fff0cf;
+  outline-offset: -2px;
+}
+
+@media (max-width: 600px) {
+  .cluster button { min-height: 44px; }
+  .cluster .primary button { min-height: 56px; }
+}
+
+@media (forced-colors: active) {
+  .cluster, .secondary, .secondary button + button { border-color: ButtonText; }
+  .cluster button { forced-color-adjust: none; color: ButtonText; background: ButtonFace; }
+  .cluster .primary button { color: HighlightText; background: Highlight; }
+  .cluster button:focus-visible { outline: 2px solid ButtonText; outline-offset: -4px; }
+  .cluster .primary button:focus-visible { outline-color: HighlightText; }
+  .cluster button:disabled { color: GrayText; background: ButtonFace; }
+}

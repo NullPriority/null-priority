@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Mapping
 
 from .replacement.immutable import FrozenMap
 from .discard_effect_origin import DiscardEffectOrigin
@@ -105,25 +104,13 @@ def random_discard_node_capabilities(*, effects, target_schema, mechanic_ids, **
 
 
 def damage_player_random_discard_result(binding, body: str):
-    if binding.event.value not in {"damage.dealt", "damage.dealt.self"}:
-        return None
-    def guarantees_player(condition):
-        if not isinstance(condition, Mapping):
-            return False
-        if condition == {"field": "target_kind", "op": "eq", "value": "player"}:
-            return True
-        children = condition.get("all", ())
-        return isinstance(children, (list, tuple)) and any(guarantees_player(child) for child in children)
-    if not guarantees_player(binding.event_condition):
-        return None
-    match = re.fullmatch(r"(?:that player|they) discards? (?P<body>.+)", body, re.I)
-    if match is None:
-        return None
-    compiled = random_discard_effect_template("Discard " + match["body"])
-    if compiled is None:
-        return None
-    effect = {**compiled[1][0], "players": ["$context.target"]}
-    return ("fixed-damage-player-random-discard-v1", (effect,), None, compiled[3]), False
+    """Keep the recorded capability component callable for older trust pins."""
+    from .compiler.affected_player_discard_templates import damage_player_discard_result
+
+    result = damage_player_discard_result(binding, body)
+    if result is not None and result[0][0] == "fixed-damage-player-random-discard-v1":
+        return result
+    return None
 
 
 def blocked_defender_discard_recipient_has_left(host, raw_effect, effect):

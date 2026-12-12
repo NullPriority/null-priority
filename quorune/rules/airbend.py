@@ -20,6 +20,10 @@ FIELD = "airbend_other_creatures"
 TARGETED_FIELD = "airbend_selected_permanents"
 TARGETED_CREATURE_VERSION = 2
 OTHER_CREATURE_VERSION = 3
+SINGLE_NONLAND_DRAW_VERSION = 4
+MODAL_CONTROLLED_CREATURE_VERSION = 5
+MODAL_CONTROLLED_CREATURE_CAPABILITY = "keyword_action.airbend_modal_controlled_creature"
+MODAL_CONTROLLED_CREATURE_TEMPLATE = "airbend-required-modal-controlled-creature-v1"
 CAPABILITY = "keyword_action.airbend_creature_set"
 TARGETED_CAPABILITY = "keyword_action.airbend_targeted_permanent_set"
 SINGLE_CREATURE_CAPABILITY = "keyword_action.airbend_optional_creature_entry"
@@ -111,6 +115,26 @@ def airbend_other_creature_schema():
             "source_exclusion": True, "count": 1}
 
 
+def airbend_modal_controlled_creature_effect():
+    return {"op": "exile_all", TARGETED_FIELD: MODAL_CONTROLLED_CREATURE_VERSION, "cards": "$targets"}
+
+
+def airbend_modal_controlled_creature_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+            "controller_relation": "you", "count": 1}
+
+
+def airbend_nonland_draw_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"], "count": 1}
+
+
+def airbend_nonland_draw_effects():
+    return (
+        {"op": "exile_all", TARGETED_FIELD: SINGLE_NONLAND_DRAW_VERSION, "cards": "$targets"},
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+    )
+
+
 def uses_airbend_creature_set(effect):
     return isinstance(effect, Mapping) and (FIELD in effect or TARGETED_FIELD in effect)
 
@@ -124,6 +148,10 @@ def airbend_effect_payload_dependencies(effect):
         expected, capability = airbend_other_creature_effect(), OTHER_CREATURE_CAPABILITY
     elif targeted and effect[field] == TARGETED_CREATURE_VERSION:
         expected, capability = airbend_targeted_creature_effect(), SINGLE_CREATURE_CAPABILITY
+    elif targeted and effect[field] == MODAL_CONTROLLED_CREATURE_VERSION:
+        expected, capability = airbend_modal_controlled_creature_effect(), MODAL_CONTROLLED_CREATURE_CAPABILITY
+    elif targeted and effect[field] == SINGLE_NONLAND_DRAW_VERSION:
+        expected, capability = airbend_nonland_draw_effects()[0], TARGETED_CAPABILITY
     elif targeted:
         expected, capability = airbend_targeted_nonland_effect(), TARGETED_CAPABILITY
     else:
@@ -139,6 +167,15 @@ def _targeted_airbend_dependencies(effect, target_schema, cost_schema):
     if cost_schema is not None or not isinstance(target_schema, Mapping):
         return ()
     version = effect.get(TARGETED_FIELD)
+    if version == MODAL_CONTROLLED_CREATURE_VERSION:
+        if (type(target_schema.get("count")) is not int
+                or FrozenMap(target_schema) != FrozenMap(airbend_modal_controlled_creature_schema())):
+            return ()
+        try:
+            required = airbend_effect_payload_dependencies(effect)
+            return (*required, "target.revalidate_resolution", *direct_target_predicate_capabilities(target_schema))
+        except (TypeError, ValueError, KeyError):
+            return ()
     if version == OTHER_CREATURE_VERSION:
         if (type(target_schema.get("count")) is not int or target_schema.get("source_exclusion") is not True
                 or FrozenMap(target_schema) != FrozenMap(airbend_other_creature_schema())):
@@ -173,6 +210,21 @@ def _targeted_airbend_dependencies(effect, target_schema, cost_schema):
 def airbend_node_capabilities(effects, target_schema, cost_schema):
     if not any(uses_airbend_creature_set(effect) for effect in effects):
         return None
+    if any(effect.get(TARGETED_FIELD) == SINGLE_NONLAND_DRAW_VERSION for effect in effects):
+        from .node_capability_shapes import fixed_draw_node_capabilities
+        from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+        if (len(effects) != 2 or cost_schema is not None
+                or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+                or FrozenMap(target_schema) != FrozenMap(airbend_nonland_draw_schema())
+                or type(effects[0].get(TARGETED_FIELD)) is not int
+                or tuple(FrozenMap(effect) for effect in effects) != tuple(map(FrozenMap, airbend_nonland_draw_effects()))):
+            return ()
+        draw = fixed_draw_node_capabilities(
+            effects=effects[1:], target_schema=None, mechanic_ids=("cr-121-drawing-a-card",),
+        )
+        return (*airbend_effect_payload_dependencies(effects[0]), *draw, "target.revalidate_resolution",
+                *direct_target_predicate_capabilities(target_schema)) if draw else ()
     if any(TARGETED_FIELD in effect for effect in effects):
         return _targeted_airbend_dependencies(effects[0], target_schema, cost_schema) if len(effects) == 1 else ()
     if (len(effects) != 2 or cost_schema is not None
@@ -191,13 +243,42 @@ def airbend_node_capabilities(effects, target_schema, cost_schema):
     return (*body, "target.revalidate_resolution", *restriction) if restriction else ()
 
 
+def _modal_controlled_airbend_branch(program):
+    schema = program.target_schema or {}
+    modes = schema.get("modes")
+    if not isinstance(modes, Mapping):
+        return None
+    marked = [
+        (mode, row) for mode, row in modes.items() if isinstance(row, Mapping)
+        and any(effect.get(TARGETED_FIELD) == MODAL_CONTROLLED_CREATURE_VERSION
+                for effect in nested_effects(row.get("effects", ())))
+    ]
+    if not marked and MODAL_CONTROLLED_CREATURE_CAPABILITY not in program.capability_dependencies:
+        return None
+    if (len(marked) != 1 or set(schema) != {"mode_count", "modes"} or type(schema["mode_count"]) is not int
+            or schema["mode_count"] != 1 or len(modes) != 2
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.effects or program.handlers
+            or program.cost_schema is not None or program.event_condition is not None):
+        raise ValueError("Controlled modal Airbend requires one ordinary choose-one spell branch")
+    mode, branch = marked[0]
+    target = {key: value for key, value in branch.items() if key not in {"effects", "mechanics"}}
+    required = airbend_node_capabilities(branch["effects"], target, None)
+    if not required or tuple(branch["mechanics"]) != ("cr-115-targets",):
+        raise ValueError("Controlled modal Airbend requires the original creature target and exact result")
+    return mode, required
+
+
 def airbend_creature_set_program_dependencies(program):
+    if modal := _modal_controlled_airbend_branch(program):
+        return modal[1]
     if not any(uses_airbend_creature_set(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
     required = airbend_node_capabilities(program.effects, program.target_schema, program.cost_schema)
-    expected = (("permanent.enter.self", "battlefield")
-                if {TARGETED_CAPABILITY, SINGLE_CREATURE_CAPABILITY, OTHER_CREATURE_CAPABILITY}.intersection(required)
-                else ("resolve", "stack"))
+    targeted_entry = ({TARGETED_CAPABILITY, SINGLE_CREATURE_CAPABILITY, OTHER_CREATURE_CAPABILITY}
+                      .intersection(required)
+                      and program.effects[0].get(TARGETED_FIELD) != SINGLE_NONLAND_DRAW_VERSION)
+    expected = ("permanent.enter.self", "battlefield") if targeted_entry else ("resolve", "stack")
     if (not required or (program.event, program.active_zone) != expected
             or program.event_condition is not None or program.handlers):
         raise ValueError("Airbend requires the exact resolution kind and announced target shape")
@@ -230,8 +311,11 @@ def _excluded_incarnation(host, item, actor):
 
 
 def _targeted_airbend_cards(host, item, body, *, actor):
-    if item.kind != "triggered_ability" or item.context.get("targets_revalidated") is not True:
-        raise ValueError("Selected Airbend requires its resolving trigger and revalidated targets")
+    kinds = ({"spell", "spell_copy"} if body.get(TARGETED_FIELD) in {
+        SINGLE_NONLAND_DRAW_VERSION, MODAL_CONTROLLED_CREATURE_VERSION,
+    } else {"triggered_ability"})
+    if item.kind not in kinds or item.context.get("targets_revalidated") is not True:
+        raise ValueError("Selected Airbend requires its original resolving stack kind and revalidated targets")
     refs = tuple(target for target in item.targets if target is not None)
     if not isinstance(body.get("cards"), (tuple, list)) or tuple(body["cards"]) != refs:
         raise ValueError("Selected Airbend requires exactly its still-legal chosen objects")
@@ -253,7 +337,16 @@ def _airbend_resolution_cards(host, effect, *, actor):
             or not set(required) <= set(airbend_creature_set_program_dependencies(program))):
         raise ValueError("Airbend lost its original trusted resolving stack frame")
     if targeted:
-        return _targeted_airbend_cards(host, item, body, actor=actor)
+        if body[TARGETED_FIELD] == MODAL_CONTROLLED_CREATURE_VERSION:
+            modal = _modal_controlled_airbend_branch(program)
+            if modal is None or tuple(item.modes) != (modal[0],):
+                raise ValueError("Controlled Airbend requires the originally selected spell branch")
+        cards = _targeted_airbend_cards(host, item, body, actor=actor)
+        if body[TARGETED_FIELD] == MODAL_CONTROLLED_CREATURE_VERSION and (
+            len(cards) != 1 or cards[0].controller != actor
+        ):
+            raise ValueError("Controlled Airbend requires its original current creature you control")
+        return cards
     if item.kind not in {"spell", "spell_copy"} or len(item.targets) > 1:
         raise ValueError("Creature-set Airbend requires its resolving spell and one optional target")
     excluded = _excluded_incarnation(host, item, actor)

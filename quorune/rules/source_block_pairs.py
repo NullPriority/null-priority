@@ -52,7 +52,7 @@ def source_block_pair_runtime_dependencies(program):
 
 def apply_source_block_pair(host, effect, *, actor, reason):
     try:
-        SourceBlockPairSpec.from_dict(effect.get('restriction'))
+        spec = SourceBlockPairSpec.from_dict(effect.get('restriction'))
         if set(effect)-{'op', 'card', 'restriction', 'reason', '_runtime_source'} or effect.get('op') != 'grant_declaration_restriction_until_end_of_turn':
             raise ValueError('Source-specific blocking effect fields are closed')
         source = ResolutionEffectSource.from_effect(effect)
@@ -68,9 +68,10 @@ def apply_source_block_pair(host, effect, *, actor, reason):
         raise GameRuleError('Source-specific blocking target is phased out')
     rule = ResolvedSourceBlockPair(effect_id=host._next_ref('BP'), source_id=source.object_id,
         timestamp=host._next_zone_timestamp(), attacker=attacker,
-        blocker=ContinuousObjectIdentity(blocker.object_id, blocker.logical_object_id))
+        blocker=ContinuousObjectIdentity(blocker.object_id, blocker.logical_object_id), required=spec.required)
     commit_continuous_effect(host.state, rule)
-    host._log(actor, 'combat.source_block_pair', f'{reason}: source-specific blocking restriction.',
+    relation = 'requirement' if rule.required else 'restriction'
+    host._log(actor, 'combat.source_block_pair', f'{reason}: source-specific blocking {relation}.',
         {'blocker': blocker.ref, 'attacker': source.card_ref, 'continuous_effect': rule.effect_id},
         importance=1, changed_objects=[blocker.object_id])
     return blocker.ref
@@ -83,5 +84,16 @@ def pair_identity_matches(identity, card):
 def source_block_pair_prohibits(state, attacker, blocker):
     if any(card.zone != 'battlefield' or card.phased_out for card in (attacker, blocker)):
         return False
-    return any(isinstance(rule, ResolvedSourceBlockPair) and pair_identity_matches(rule.attacker, attacker)
+    return any(isinstance(rule, ResolvedSourceBlockPair) and not rule.required and pair_identity_matches(rule.attacker, attacker)
         and pair_identity_matches(rule.blocker, blocker) for rule in state.continuous_effects or ())
+
+
+def active_required_block_pairs(state):
+    for rule in state.continuous_effects or ():
+        if not isinstance(rule, ResolvedSourceBlockPair) or not rule.required:
+            continue
+        attacker, blocker = (state.cards.get(identity.object_id) for identity in (rule.attacker, rule.blocker))
+        if (attacker is not None and blocker is not None and attacker.object_id in state.combat.attackers
+                and all(card.zone == "battlefield" and not card.phased_out for card in (attacker, blocker))
+                and pair_identity_matches(rule.attacker, attacker) and pair_identity_matches(rule.blocker, blocker)):
+            yield rule.effect_id, attacker.ref, blocker.ref

@@ -2,11 +2,15 @@
 
 from . import regex_working_set as re
 from ..creature_subtypes import canonical_creature_subtype
+from ..native_rules import native
+from ..rules import combat_opponent_count_draw_discard
 from ..rules.controlled_subtype_damage_batch import (
     AMOUNT_REFERENCE, COMBAT_EVENT, COMBAT_MECHANIC, COMBAT_TEMPLATE, COMBAT_VARIANT,
     EVENT, MECHANIC, TEMPLATE, VARIANT, combat_subtype_hand_entry_effect,
     TRAMPLE_BODY, TRAMPLE_EVENT, TRAMPLE_MECHANIC, TRAMPLE_TEMPLATE, TRAMPLE_VARIANT,
     FLYING_EVENT, FLYING_MECHANIC, FLYING_TEMPLATE, FLYING_VARIANT,
+    DAMAGED_PLAYER_DESTROY_MECHANIC, DAMAGED_PLAYER_DESTROY_TEMPLATE, DAMAGED_PLAYER_DESTROY_VARIANT,
+    damaged_player_destroy_result,
     controlled_combat_player_condition, flying_damage_draw_effect, trample_damage_token_effect,
     controlled_subtype_combat_damage_condition, controlled_subtype_damage_condition,
 )
@@ -43,6 +47,15 @@ _FLYING_DRAW = re.compile(
 
 
 def _combat_binding_parts(material):
+    if native.DamageEventBindings.is_controlled_zombie_combat_opponents_draw_discard_text(material):
+        loot = combat_opponent_count_draw_discard
+        return loot.EVENT, loot.TEMPLATE, material.split(",", 1)[1].strip(), loot.TEMPLATE, loot.MECHANIC, loot.condition()
+    if material.casefold().startswith("whenever one or more cats you control"):
+        from _quorune_rules_native import EventPlayerTargets
+
+        if body := EventPlayerTargets.grouped_cat_damage_destroy_text(material):
+            return (COMBAT_EVENT, DAMAGED_PLAYER_DESTROY_VARIANT, body, DAMAGED_PLAYER_DESTROY_TEMPLATE,
+                    COMBAT_MECHANIC, controlled_subtype_combat_damage_condition("cat"))
     if flying := _FLYING_DRAW.fullmatch(material):
         return (FLYING_EVENT, FLYING_VARIANT, flying["body"], FLYING_TEMPLATE, FLYING_MECHANIC,
                 controlled_combat_player_condition())
@@ -69,6 +82,20 @@ def controlled_subtype_damage_binding_parts(text):
 
 
 def controlled_subtype_damage_result(binding, body):
+    loot = combat_opponent_count_draw_discard
+    if (binding.event.value, binding.variant, binding.active_zone, body) == (
+        loot.EVENT, loot.TEMPLATE, "battlefield", binding.body,
+    ):
+        return (loot.TEMPLATE, (loot.effect(),), None, (loot.MECHANIC,)), False
+    if (binding.event.value, binding.variant, binding.active_zone) == (COMBAT_EVENT, DAMAGED_PLAYER_DESTROY_VARIANT, "battlefield"):
+        if body != binding.body:
+            return None
+        from .fixed_homogeneous_target_sets import FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC
+
+        effect, target_schema = damaged_player_destroy_result()
+        return (DAMAGED_PLAYER_DESTROY_TEMPLATE, (effect,), target_schema,
+                (COMBAT_MECHANIC, DAMAGED_PLAYER_DESTROY_MECHANIC, FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
+                 "destroy", "cr-115-targets")), True
     if (binding.event.value, binding.variant, binding.active_zone) == (FLYING_EVENT, FLYING_VARIANT, "battlefield"):
         if body != binding.body:
             return None

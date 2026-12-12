@@ -549,6 +549,42 @@ class LandManaPotentialTests(unittest.TestCase):
 
 
 
+    def test_star_compass_enters_tapped_and_only_reads_controlled_basic_land_colors(self):
+        from dataclasses import replace
+
+        from quorune.oracle_ir import compile_oracle_card
+
+        game = self.session(106_700_026)
+        compass = self.add(game.engine, "Star Compass")
+        entering = self.add(game.engine, "Star Compass", zone="hand", ref="second-compass")
+        forest = self.add(game.engine, "Forest")
+        forest.tapped = True
+        self.add(game.engine, "Island")
+        self.add(game.engine, "Wastes")
+        self.add(game.engine, "Vivid Crag")
+        self.add(game.engine, "Vivid Crag", seat="B", ref="opposing-crag")
+        self.ready(game, compass, {"C": 2})
+        self.checkpoint(game)
+        self.act(game, "cast:" + entering.ref, pay="auto")
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[entering.object_id].tapped)
+        self.assertFalse(any(row["id"] == f"activate:{entering.ref}:ab2"
+                             for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]))
+        offer = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                     if row["id"] == f"activate:{compass.ref}:ab2")
+        self.assertEqual([{"U": 1}, {"G": 1}], self.output_options(offer))
+        self.reject(game, offer["id"], mana_choice="R")
+        self.reject(game, offer["id"], mana_choice="C")
+        self.act(game, offer["id"], mana_choice="G")
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.assertTrue(game.state.cards[compass.object_id].tapped)
+        self.assertTrue(game.state.cards[forest.object_id].tapped)
+        self.replay(game, load=True)
+
+        record = self.db.lookup("Star Compass", fuzzy=False)
+        variant = replace(record, oracle_text=record.oracle_text.replace("land you control", "land an opponent controls"))
+        self.assertNotEqual("exact", compile_oracle_card(variant, capability_registry=self.registry).status)
+
     def test_native_mirror_rejects_a_mutated_potential_and_recovers(self):
         from unittest.mock import patch
 

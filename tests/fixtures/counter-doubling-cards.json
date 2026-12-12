@@ -7,7 +7,7 @@
       "oracle_id": "7bd36106-04fe-481f-b16e-e076dcbb183b",
       "name": "Kalonian Hydra",
       "mana_cost": "{3}{G}{G}",
-      "type_line": "Creature \u2014 Hydra",
+      "type_line": "Creature — Hydra",
       "oracle_text": "Trample\nThis creature enters with four +1/+1 counters on it.\nWhenever this creature attacks, double the number of +1/+1 counters on each creature you control.",
       "power": "0",
       "toughness": "0",
@@ -58,7 +58,7 @@
       "oracle_id": "559903cd-5cba-47a5-8b5b-7067e393e76a",
       "name": "Hydra's Growth",
       "mana_cost": "{2}{G}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant creature\nWhen this Aura enters, put a +1/+1 counter on enchanted creature.\nAt the beginning of your upkeep, double the number of +1/+1 counters on enchanted creature.",
       "power": null,
       "toughness": null,
@@ -159,8 +159,8 @@
       "oracle_id": "84122d81-9634-4d3f-85a5-f6cf4303691a",
       "name": "Mossborn Hydra",
       "mana_cost": "{2}{G}",
-      "type_line": "Creature \u2014 Elemental Hydra",
-      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nThis creature enters with a +1/+1 counter on it.\nLandfall \u2014 Whenever a land you control enters, double the number of +1/+1 counters on this creature.",
+      "type_line": "Creature — Elemental Hydra",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nThis creature enters with a +1/+1 counter on it.\nLandfall — Whenever a land you control enters, double the number of +1/+1 counters on this creature.",
       "power": "0",
       "toughness": "0",
       "loyalty": null,
@@ -305,7 +305,7 @@
       "oracle_id": "4022e540-8fa0-4eee-bcf1-df5046289f2b",
       "name": "Solarion",
       "mana_cost": "{7}",
-      "type_line": "Artifact Creature \u2014 Construct",
+      "type_line": "Artifact Creature — Construct",
       "oracle_text": "Sunburst (This creature enters with a +1/+1 counter on it for each color of mana spent to cast it.)\n{T}: Double the number of +1/+1 counters on this creature.",
       "power": "0",
       "toughness": "0",
@@ -383,6 +383,53 @@
       "legalities": {
         "commander": "legal"
       }
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{X}{G}{G}",
+      "name": "Benevolent Hydra",
+      "oracle_id": "01dbf1bc-ca62-4fb6-959c-ef7c0dc03bb0",
+      "oracle_text": "This creature enters with X +1/+1 counters on it.\nIf one or more +1/+1 counters would be put on another creature you control, that many plus one +1/+1 counters are put on it instead.\n{T}, Remove a +1/+1 counter from this creature: Put a +1/+1 counter on another target creature you control.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2026-04-24",
+      "toughness": "1",
+      "type_line": "Creature — Hydra"
     }
   ],
   "rulings": [
@@ -432,7 +479,7 @@
       "oracle_id": "84122d81-9634-4d3f-85a5-f6cf4303691a",
       "published_at": "2024-11-08",
       "source": "wotc",
-      "comment": "Whenever a land you control enters, each landfall ability of the permanents you control will trigger. You can put them \u00a0\u00a0on the stack in any order. The last ability you put on the stack will be the first one to resolve (As a result, you can have those abilities resolve in the order of your choosing.)."
+      "comment": "Whenever a land you control enters, each landfall ability of the permanents you control will trigger. You can put them   on the stack in any order. The last ability you put on the stack will be the first one to resolve (As a result, you can have those abilities resolve in the order of your choosing.)."
     },
     {
       "oracle_id": "84122d81-9634-4d3f-85a5-f6cf4303691a",
@@ -474,7 +521,19 @@
       "oracle_id": "4022e540-8fa0-4eee-bcf1-df5046289f2b",
       "published_at": "2004-12-01",
       "source": "wotc",
-      "comment": "\u201cDouble\u201d has its normal English meaning. If Solarion had three +1/+1 counters on it, it would end up with six +1/+1 counters on it."
+      "comment": "“Double” has its normal English meaning. If Solarion had three +1/+1 counters on it, it would end up with six +1/+1 counters on it."
+    },
+    {
+      "oracle_id": "01dbf1bc-ca62-4fb6-959c-ef7c0dc03bb0",
+      "published_at": "2022-12-02",
+      "source": "wotc",
+      "comment": "\"Put on another creature you control\" includes creatures other than Benevolent Hydra that enter the battlefield with +1/+1 counters on them. If another creature would enter the battlefield with a number of +1/+1 counters on it while you control Benevolent Hydra, it enters with that many counters plus one."
+    },
+    {
+      "oracle_id": "01dbf1bc-ca62-4fb6-959c-ef7c0dc03bb0",
+      "published_at": "2022-12-02",
+      "source": "wotc",
+      "comment": "Each additional Benevolent Hydra you control will increase the number of +1/+1 counters placed on anther creature by one."
     }
   ]
 }

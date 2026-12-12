@@ -168,6 +168,9 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
         from .event_damage_sources import event_damage_departure_updates
         from ..event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
         dealer_updates = event_damage_departure_updates(host, frames, departing, phase_out=phase_out)
+        from .declared_attacks_damage import RECIPIENT_LKI, departure_updates as attack_recipient_departure_updates
+
+        attack_recipient_updates = attack_recipient_departure_updates(host, frames, departing)
         from .sorcerer_class_cast_damage import departure_updates as cast_damage_departure_updates,SNAPSHOT as CAST_DAMAGE_SNAPSHOT
         cast_updates=cast_damage_departure_updates(host,frames,departing)
         ordinary_frames = () if phase_out else frames
@@ -202,6 +205,9 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
                         item.setdefault('context', {})[SOURCE_DAMAGE_CONTEXT] = deepcopy(updates[item['ref']]); changed = True
                     if item['ref'] in dealer_updates:
                         item.setdefault('context', {})[EVENT_DAMAGE_SOURCE_CONTEXT] = deepcopy(dealer_updates[item['ref']]); changed = True
+                    if item['ref'] in attack_recipient_updates:
+                        item.setdefault('context', {})[RECIPIENT_LKI] = deepcopy(attack_recipient_updates[item['ref']])
+                        changed = True
             if changed:
                 pending.append((index, PendingTriggerBatch.from_dict(data)))
         for item in host.state.stack:
@@ -211,6 +217,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
                 item.context[SOURCE_DAMAGE_CONTEXT] = deepcopy(updates[item.ref])
             if item.ref in dealer_updates:
                 item.context[EVENT_DAMAGE_SOURCE_CONTEXT] = deepcopy(dealer_updates[item.ref])
+            if item.ref in attack_recipient_updates:
+                item.context[RECIPIENT_LKI] = deepcopy(attack_recipient_updates[item.ref])
         from ..trigger_processing import replace_pending_trigger_batch, replace_waiting_delayed_trigger
         for index, batch in pending:
             replace_pending_trigger_batch(host, index, batch)

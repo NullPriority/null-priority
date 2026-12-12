@@ -233,6 +233,14 @@ def any_number_target_node_capabilities(*, effects, target_schema, mechanic_ids)
         if len(effects) == 1:
             return owned
         followup = dict(effects=effects[1:], target_schema=None, mechanic_ids=mechanic_ids)
+        if "fixed-effect-clause-sequence" in mechanic_ids and effects[1].get("op") == "mana":
+            from ..native_rules import native
+            from .fixed_resolution_mana_shapes import fixed_resolution_mana_capabilities
+
+            if not native.OutcomeTemplates.unrestricted_mana_after_graveyard_shuffle(effects[0], effects[1]):
+                return ()
+            mana = fixed_resolution_mana_capabilities(**followup)
+            return (*owned, *mana) if mana else ()
         draw = fixed_draw_node_capabilities(**followup) or fixed_next_turn_draw_node_capabilities(**followup)
         return (*owned, *draw) if draw else ()
     if isinstance(target_schema,Mapping) and {'distinct_controllers','retain_controller'}.intersection(target_schema):

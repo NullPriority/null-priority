@@ -17,6 +17,7 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable
 
 from .lobby_lifecycle import lobby_is_active, lobby_time
+from .projection_text import projection_with_display_text
 
 if TYPE_CHECKING:
     from .store import ServerStore
@@ -321,7 +322,7 @@ class SpectatorDelay:
 
     async def serve(
         self, websocket: WebSocket, game_id: str, selected_protocol: str | None,
-        authorize: Callable[[], None],
+        authorize: Callable[[], None], *, display_text: bool = False,
     ) -> None:
         from .store import StoreForbidden, StoreNotFound
 
@@ -340,7 +341,9 @@ class SpectatorDelay:
                     next_auth = now + 15
                 if frame is not None and frame.sequence != sequence:
                     sequence = frame.sequence
-                    await websocket.send_json({"type": "projection", **frame.wire})
+                    await websocket.send_json(projection_with_display_text(
+                        {"type": "projection", **frame.wire}, display_text,
+                    ))
                 elif frame is None and sequence == 0 and not waiting:
                     waiting = True
                     await websocket.send_json({"type": "spectator_delay_waiting"})

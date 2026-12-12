@@ -49,6 +49,7 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
   const [colors, setColors] = useState(() => initial.draft.colors ?? initial.colors);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [problem, setProblem] = useState(false);
+  const [saving, setSaving] = useState(() => Object.keys(initial.draft).length > 0);
   const [refresh, setRefresh] = useState(0);
   const loadKey = JSON.stringify([guestId, roomScope, roomEntryGeneration, refresh]);
   const live = useRef(false);
@@ -61,6 +62,7 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
 
   const flush = useCallback(async () => {
     if (!live.current || !hydrated.current || inFlight.current) return;
+    if (Object.keys(queued.current).length) setSaving(true);
     while (live.current && hydrated.current && Object.keys(queued.current).length) {
       const sent = queued.current;
       queued.current = {};
@@ -79,6 +81,7 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
         break;
       }
     }
+    if (live.current) setSaving(false);
   }, [guestId]);
 
   useEffect(() => {
@@ -132,6 +135,7 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
     const read = activeRead.current;
     if (read) read.changes = mergeChanges(read.changes, changes);
     queued.current = mergeChanges(queued.current, changes);
+    setSaving(true);
     saveDraft(guestId, mergeChanges(inFlight.current ?? {}, queued.current));
     void flush();
   }
@@ -153,6 +157,6 @@ export function useAccountTableSettings(guestId: string, roomScope: string, room
     enqueue({ colors: next });
   }
 
-  return { preferences, updatePreferences, colors, updateColors, ready: loadedKey === loadKey, problem,
+  return { preferences, updatePreferences, colors, updateColors, ready: loadedKey === loadKey, problem, saving,
     retry: () => setRefresh((value) => value + 1) };
 }

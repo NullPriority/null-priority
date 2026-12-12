@@ -31,6 +31,7 @@ FIXTURES = (
     ROOT / "tests/fixtures/tap-for-mana-production-multipliers-cards.json",
     ROOT / "tests/fixtures/counter-doubling-cards.json",
     ROOT / "tests/fixtures/commander-entry-mana-cards.json",
+    ROOT / "tests/fixtures/biophagus-entry-mana-cards.json",
 )
 COMMANDERS = ("Thrasios, Triton Hero", "Vial Smasher the Fierce")
 
@@ -80,6 +81,61 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
             "action_id": offer["id"], "pay": "manual", MANA_POOL_PAYMENT_FIELD: payment,
         })
         self.assertTrue(result.ok, result.summary)
+
+    def test_biophagus_counts_the_actual_mana_units_spent_on_each_creature_cast(self):
+        from quorune.mana_spend_rules import CREATURE_ENTRY_COUNTER_MANA_RESTRICTION
+
+        for use_one_elsewhere in (False, True):
+            with self.subTest(use_one_elsewhere=use_one_elsewhere):
+                game = self.session(801730 + use_one_elsewhere)
+                biophagus = self.add(game.engine, "Biophagus")
+                biophagus.acquired_control_turn_count = -1
+                amplifier = self.add(game.engine, "Mana Reflection")
+                bear = self.add(game.engine, "Grizzly Bears", zone="hand")
+                growth = self.add(game.engine, "Generic Bound Growth", zone="hand") if use_one_elsewhere else None
+                scales = self.add(game.engine, "Hardened Scales") if not use_one_elsewhere else None
+                for card in (biophagus, amplifier, bear, growth or scales):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": int(use_one_elsewhere)})
+                self.checkpoint(game)
+                offer = self.activation(game, biophagus, paid=False)
+                result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "mana_output": {"G": 1}})
+                self.assertTrue(result.ok, result.summary)
+                lot, = mana_provenance_lots(game.state.players["A"])
+                self.assertEqual((CREATURE_ENTRY_COUNTER_MANA_RESTRICTION, (("G", 2),)), (lot.restriction, lot.bundle))
+                tagged = PoolManaUnit("G", restriction=lot.restriction).key
+                payment = {tagged: 2}
+                if growth is not None:
+                    offer = self.action(game, "A", growth)
+                    result = game.act("pilot:A", {"action_id": offer["id"], "targets": [biophagus.ref],
+                        "pay": "manual", MANA_POOL_PAYMENT_FIELD: {tagged: 1}})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(0, game.state.cards[biophagus.object_id].counters.get("+1/+1", 0))
+                    self.assertEqual((("G", 1),), mana_provenance_lots(game.state.players["A"])[0].bundle)
+                    payment = {tagged: 1, PoolManaUnit("C").key: 1}
+                self.cast_from_pool(game, bear, payment)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1 if use_one_elsewhere else 3, game.state.cards[bear.object_id].counters.get("+1/+1", 0))
+                self.assertFalse(mana_provenance_lots(game.state.players["A"]))
+                self.replay(game, load=True)
+
+    def test_biophagus_compiles_the_exact_unrestricted_mana_with_its_paid_creature_rider(self):
+        from quorune.mana_spend_rules import CREATURE_ENTRY_COUNTER_MANA_CAPABILITY
+
+        card = self.db.lookup("Biophagus", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        result = compile_oracle_card(card, **profile)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertIn(CREATURE_ENTRY_COUNTER_MANA_CAPABILITY, node.capability_dependencies)
+        bad = replace(card, oracle_text=card.oracle_text.replace("creature spell", "artifact spell"))
+        self.assertNotEqual("exact", compile_oracle_card(bad, **profile).status)
+        with patch("quorune.fixed_mana_spend_templates.native") as grammar:
+            grammar.is_creature_entry_counter_mana_tail.return_value = False
+            self.assertNotEqual("exact", compile_oracle_card(card, **profile).status)
 
     def test_commander_entry_mana_is_exact_and_withdrawal_fails_closed(self):
         original = self.db.lookup("Opal Palace", fuzzy=False)

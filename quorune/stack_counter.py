@@ -29,6 +29,12 @@ ANNOUNCED_X_COUNTER_FIELD = "counter_if_mana_value_equals_announced_x"
 CREATURE_COUNT_COUNTER_FIELD = "counter_if_controller_creature_count_greater_version"
 COUNTERED_ABILITY_SOURCE_LOSS_FIELD = "countered_ability_source_loss_version"
 COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD = "countered_ability_activation_lock_v1"
+PRINTED_X_SPELL_TARGET = "spell_with_printed_mana_cost_x"
+
+
+def printed_x_spell_schema():
+    return {"zones": ["stack"], "categories": ["spell"], "source_exclusion": True,
+            "count": 1, "predicate": PRINTED_X_SPELL_TARGET}
 
 
 class CounteredAbilityActivationLock(str, Enum):
@@ -350,7 +356,10 @@ def stack_item_can_be_countered(
     host: StackCounterHost,
     item: StackItem,
 ) -> bool:
-    if item.context.get("cant_be_countered") or announced_cast_is_protected(item) or paid_mana_protects_cast(item):
+    from .rules.announced_x_damage_protection import protects_spell_from_counter
+
+    if (item.context.get("cant_be_countered") or announced_cast_is_protected(item)
+            or paid_mana_protects_cast(item) or protects_spell_from_counter(host, item)):
         return False
     if static_stack_item_uncounterable(host, item) or _countered_by_restricted_spell(host, item):
         return False

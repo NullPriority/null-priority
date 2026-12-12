@@ -21,6 +21,27 @@ class FixedEnergyPaymentCompilerTests(unittest.TestCase):
         for cost in ('pay {E}{X}', 'pay {E} and 1 life', 'pay {E} any number of times'):
             self.assertIsNone(fixed_effect_payment_spec(cost))
 
+    def test_attack_boost_requires_fixed_energy_and_original_attacker(self):
+        text = 'Whenever this creature attacks, you may pay {E}. If you do, it gets +2/+0 until end of turn.'
+        registry = load_default_capability_registry()
+        def compile_text(line):
+            return compile_oracle_card(query_amount_record(line, suffix=365203014, type_line='Creature — Cat'),
+                                       capability_registry=registry)
+
+        ir = compile_text(text)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node = ir.faces[0].nodes[0]
+        self.assertEqual(text, node.text)
+        self.assertIn('cost.energy.fixed_resolution_payment', node.capability_dependencies)
+        self.assertIn('continuous.resolution.fixed_source_characteristics_until_end_of_turn',
+                      node.capability_dependencies)
+        result, = node.effects[0]['effects']
+        self.assertEqual(('$source.zone_object', 2, 0), (result['card'], result['power'], result['toughness']))
+        for old, new in (('{E}', '{E}{X}'), ('+2/+0', '+X/+0'), ('end of turn', 'your next turn'),
+                         ('it gets', 'it and another creature get')):
+            with self.subTest(new=new):
+                self.assertNotEqual('exact', compile_text(text.replace(old, new)).status)
+
     def test_fixed_energy_payment_binds_cost_before_source_result(self):
         text = 'Whenever this creature attacks, you may pay {E}{E}. If you do, put a +1/+1 counter on it.'
         ir = compile_oracle_card(query_amount_record(text, suffix=365203001, type_line='Creature — Rhino'),
@@ -115,6 +136,65 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
     attack = _live.LiveBattlefieldQuantityActionTests.attack
     action = _live.LiveBattlefieldQuantityActionTests.action
     register_fixture_cards_on_add = True
+
+    def test_entry_attack_and_artifact_damage_award_different_energy_batches(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+
+        session = self.session(365203040)
+        for name in ("Phyrexian Ironworks", "Automated Assembly Line"):
+            self.add(session.engine, name)
+        attackers = [self.add(session.engine, name) for name in ("Memnite", "Gingerbrute")]
+        siphoner = self.add(session.engine, "Glint-Sleeve Siphoner", zone="hand")
+        offer = self.ready(session, siphoner, {"C": 1, "B": 1})
+        self.checkpoint(session)
+        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(1, session.state.players["A"].energy)
+        self.attack(session, [*attackers, session.state.cards[siphoner.object_id]])
+        while session.state.pending_decision.kind == "trigger.order":
+            ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
+            ordered = session.act("pilot:A", {"action_id": "order", "triggers": [r["id"] for r in ctx["triggers"]]})
+            self.assertTrue(ordered.ok, ordered.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(3, session.state.players["A"].energy)
+        InheritedNativeFixture.until(self, session, lambda g: g.state.phase_index >= 9)
+        self.assertEqual(4, session.state.players["A"].energy)
+        self.assertEqual(0, session.state.players["B"].energy)
+        self.replay(session, load=True)
+
+    def test_attack_energy_choice_changes_only_the_attacker_until_end_of_turn(self):
+        from quorune.record import authoritative_state_hash
+        cases = (
+            ('Aetherstream Leopard', {'G': 1, 'C': 2}, 1, (2, 3), (4, 3)),
+            ('Riparian Tiger', {'G': 2, 'C': 3}, 2, (4, 4), (6, 6)),
+        )
+        for name, mana, energy, normal, boosted in cases:
+            for pay in (True, False):
+                with self.subTest(name=name, pay=pay):
+                    session = self.session(365203020 + 2 * energy + pay)
+                    source = self.add(session.engine, name, zone='hand')
+                    other = self.add(session.engine, name, ref='other')
+                    offer = self.ready(session, source, mana)
+                    self.checkpoint(session)
+                    cast = session.act('pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
+                    self.assertTrue(cast.ok, cast.summary)
+                    self.resolve(session)
+                    self.assertEqual(energy, session.state.players['A'].energy)
+                    self.attack(session, [session.state.cards[source.object_id]])
+                    self.assertEqual('semantic.choice', self.resolve(session).kind)
+                    session = self.replay(session, load=True)
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act('pilot:B', {'action_id': 'choose', 'pay': True}).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': pay})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.resolve(session)
+                    self.assertEqual(0 if pay else energy, session.state.players['A'].energy)
+                    for card, expected in ((source, boosted if pay else normal), (other, normal)):
+                        self.assertEqual(expected, tuple(session.engine._numeric_stat(card.object_id, field)
+                                                         for field in ('power', 'toughness')))
+                    self.replay(session)
 
     def test_original_thriving_rhino_cast_attack_payment_decline_and_pending_replay(self):
         from quorune.record import authoritative_state_hash

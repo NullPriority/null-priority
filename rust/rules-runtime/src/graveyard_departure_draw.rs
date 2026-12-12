@@ -156,7 +156,41 @@ fn native_grouped_graveyard_counter_subtype(effects: &Object<'_>) -> PyResult<Op
         .map(str::to_owned))
 }
 
+#[pyfunction]
+fn native_departure_plus_counter_mutagen_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "whenever a creature you control with a +1/+1 counter on it leaves the battlefield, ",
+            "create a mutagen token for each +1/+1 counter on it."
+        ))
+}
+
+#[pyfunction]
+fn native_departure_plus_counter_count<'py>(
+    snapshot: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Some(value) = snapshot.get_item("+1/+1")? else {
+        return Ok(0i64.into_pyobject(snapshot.py())?.into_any());
+    };
+    if !value.is_exact_instance_of::<PyInt>() || value.lt(1i64)? {
+        return Err(PyValueError::new_err(
+            "Departure counters require a positive exact count",
+        ));
+    }
+    Ok(value)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_departure_plus_counter_mutagen_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_departure_plus_counter_count,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_creature_graveyard_departure_condition,
         module

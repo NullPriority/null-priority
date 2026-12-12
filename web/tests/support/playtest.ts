@@ -4,9 +4,15 @@ import { startRoomGame } from "./startup";
 
 export type PlaytestDeck = { commander: string; cards: string };
 
-export async function clickMove(page: Page, control: Locator) {
+export async function clickMove(page: Page, control: Locator, options?: Parameters<Locator["click"]>[0]) {
   const revision = await viewRevision(page);
-  await control.click();
+  await control.click(options);
+  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
+}
+
+export async function pressMove(page: Page, control: Locator) {
+  const revision = await viewRevision(page);
+  await control.press("Enter");
   await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
 }
 
@@ -33,6 +39,9 @@ export async function startPlaytestPod(
   hostContext?: BrowserContext,
   onPage?: (page: Page) => void | Promise<void>,
   prepareHost?: (host: Page) => void | Promise<void>,
+  entryPaths?: readonly ("/" | "/tabletop")[],
+  beforeKeep?: (page: Page, index: number) => void | Promise<void>,
+  keep = clickMove,
 ): Promise<{ contexts: BrowserContext[]; pages: Page[] }> {
   const contexts = await Promise.all(decks.map((_, index) => index === 0 && hostContext
     ? hostContext : browser.newContext({ viewport })));
@@ -48,7 +57,7 @@ export async function startPlaytestPod(
       });
     });
     await Promise.all(pages.map(async (page, index) => {
-      await page.goto("/");
+      await page.goto(entryPaths?.[index] ?? "/");
       await page.getByTestId("display-name").fill(`Playtester ${"ABCD"[index]}`);
       await page.getByTestId("create-guest").click();
       await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
@@ -73,7 +82,10 @@ export async function startPlaytestPod(
       await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
     }));
     await startRoomGame(host);
-    for (const page of pages) await clickMove(page, page.getByTestId("action-keep"));
+    for (const [index, page] of pages.entries()) {
+      await beforeKeep?.(page, index);
+      await keep(page, page.getByTestId("action-keep"));
+    }
     return { contexts, pages };
   } catch (error) {
     await Promise.all(contexts.map((context) => context.close()));

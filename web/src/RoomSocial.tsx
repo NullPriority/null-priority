@@ -304,6 +304,19 @@ function PodReadinessForm({ social }: { social: Social }) {
   </form>;
 }
 
+export function InvitationAvailability() {
+  const social = useContext(SocialContext);
+  if (!social) return null;
+  return <div className="meridian-invite-availability">
+    <button type="button" role="switch" className="meridian-invite-switch" aria-checked={social.available}
+      onClick={() => social.setAvailable(!social.available)}>
+      <span className="meridian-invite-switch-track" aria-hidden="true" />
+      Available for invites
+    </button>
+    {social.presenceFailed && <small role="status">Couldn’t refresh invites. Trying again shortly.</small>}
+  </div>;
+}
+
 export function InvitationInbox() {
   const social = useContext(SocialContext);
   if (!social) return null;

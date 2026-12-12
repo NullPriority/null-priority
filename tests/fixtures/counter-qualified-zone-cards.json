@@ -4,6 +4,56 @@
   "source": "Pinned original named-counter zone triggers and contrasting action witnesses",
   "cards": [
     {
+      "oracle_id": "54b44499-398b-47ad-b790-bd5b5994d1a6",
+      "name": "Village Pillagers",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature — Goblin Warrior",
+      "oracle_text": "Wither (This deals damage to creatures in the form of -1/-1 counters.)\nWhen this creature enters, it deals 1 damage to each creature your opponents control.\nWhenever a creature an opponent controls with a counter on it dies, you create a tapped Treasure token.",
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "defense": null,
+      "cmc": 5.0,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Treasure",
+        "Wither"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-01-23",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "oracle_id": "4af61d45-7114-4eb4-a905-9e03caf87454",
       "name": "Avacyn, Angel of Horror",
       "mana_cost": "{5}{B}{B}{B}",
@@ -931,6 +981,12 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "54b44499-398b-47ad-b790-bd5b5994d1a6",
+      "comment": "Wither applies to any damage dealt to creatures by Village Pillagers. This includes combat damage as well as anything that causes it to deal noncombat damage, such as the effect of its second ability.",
+      "published_at": "2025-11-17",
+      "source": "wotc"
+    },
     {
       "oracle_id": "043ded41-2506-4dab-91c4-142d9287e7d7",
       "published_at": "2020-09-25",

@@ -49,6 +49,7 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
 
 
 def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
+    from .airbend_templates import airbend_nonland_draw_template
     from .counter_templates import is_intrinsically_uncounterable_spell
     from .multisentence_effect_components import grouped_destroy_draw_turn_clauses
     from .spell_self_exile import terminal_self_exile_body
@@ -56,10 +57,10 @@ def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
     if len(rows) not in (2, 3) or len(rows) == 3 and not is_intrinsically_uncounterable_spell(rows[0][1]):
         return rows
     (_, body, first), (_, terminal, last) = rows[-2:]
-    if grouped_destroy_draw_turn_clauses(body) is None:
-        return rows
     material = f"{body} {terminal}"
-    if terminal_self_exile_body(material, source_name=source_name) is None:
+    airbend_draw = len(rows) == 2 and airbend_nonland_draw_template(material) is not None
+    if not airbend_draw and (grouped_destroy_draw_turn_clauses(body) is None
+                             or terminal_self_exile_body(material, source_name=source_name) is None):
         return rows
     span = SourceSpan(first.start, last.end, first.line)
     original = oracle_text[span.start:span.end]

@@ -19,6 +19,7 @@ from ..rules.named_sacrifice_cost_model import (
 )
 from ..replacement.immutable import FrozenMap
 from ..sacrifice_union_model import (
+    ANOTHER_CREATURE_ALTERNATIVE_VERSION, another_creature_or,
     colored_or_artifact_creature_sacrifice, controlled_permanent_predicate,
 )
 from .spell_additional_cost_templates import (
@@ -69,6 +70,16 @@ def _activation_cost_clause(
 
 
 def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
+    pair = re.fullmatch(
+        r"Sacrifice (?:another creature or (?:an (artifact|enchantment)|a (Treasure)|(token|Vehicle))"
+        r"|an (artifact) or another creature)",
+        " ".join(cost_text.split()), re.I,
+    )
+    if pair:
+        quality = next(part for part in pair.groups() if part)
+        return {"operation": SACRIFICE_ONE_COST, "count": 1, "another": False,
+                "predicate": controlled_permanent_predicate().to_dict(),
+                "predicate_union": another_creature_or(quality.casefold()).to_dict()}
     cost_clause, another = _activation_cost_clause(cost_text)
     if cost_clause.casefold() == "sacrifice two other artifacts and/or creatures":
         predicate = replace(controlled_permanent_predicate(), types_any=("artifact", "creature"))
@@ -135,10 +146,13 @@ def fixed_activated_zone_change_cost(
     vehicle = recompile_cost(ability)
     if vehicle is not ability:
         return vehicle
+    mana_discard = (ability.mana_ability and len(ability.choices) == 1
+                    and ability.choices[0].kind == "discard"
+                    and "discard a card" in (clause.strip().casefold() for clause in ability.cost_text.split(",")))
     if (
         len(ability.choices) > 1
         or ability.discard_source
-        or ability.sacrifice_source
+        or (ability.sacrifice_source and not mana_discard)
         or ability.exile_source
     ):
         return ability
@@ -192,7 +206,8 @@ def fixed_activated_zone_change_cost(
         return ability
     operation = str(descriptor["operation"])
     if ability.mana_ability and (
-        operation != SACRIFICE_ONE_COST or descriptor.get("schema_version") == LAND_SUBTYPE_PAIR_VERSION
+        (operation != SACRIFICE_ONE_COST and not (mana_discard and operation == DISCARD_ONE_COST))
+        or descriptor.get("schema_version") == LAND_SUBTYPE_PAIR_VERSION
     ):
         return ability
     another = descriptor.get("another") is True
@@ -205,7 +220,10 @@ def fixed_activated_zone_change_cost(
     if union is not None:
         from .paid_sacrifice_amount_templates import has_paid_creature_mana_value_output
 
-        if not ability.mana_ability or not has_paid_creature_mana_value_output(ability.effect_text):
+        if union["schema_version"] == ANOTHER_CREATURE_ALTERNATIVE_VERSION:
+            if ability.mana_ability or ability.zones != ("battlefield",):
+                return ability
+        elif not ability.mana_ability or not has_paid_creature_mana_value_output(ability.effect_text):
             return ability
     if legacy_choice is not None and (
         legacy_choice.kind

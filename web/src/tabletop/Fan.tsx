@@ -1,0 +1,423 @@
+import {
+  useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
+  type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
+} from "react";
+import { overOwnBattlefield } from "./handDrop";
+import { layoutFan, pickFanSlot } from "./fanLayout";
+import { ManaText, spokenMana } from "../ManaText";
+import styles from "./fan.module.css";
+
+export interface FanEntry {
+  id: string;
+  name: string;
+  origin: string;
+  availability?: string;
+  dropHint?: string;
+  offered?: boolean;
+  offeredCost?: string;
+  playable?: boolean;
+  castable?: boolean;
+  manaCost?: string;
+}
+
+interface FanProps<Entry extends FanEntry> {
+  entries: readonly Entry[];
+  physicalCount: number;
+  selectedId?: string;
+  epoch?: string;
+  bottomInset?: number;
+  reducedMotion?: boolean;
+  highlightPlayable?: boolean;
+  showSummary?: boolean;
+  renderFace: (entry: Entry) => ReactNode;
+  onInspect?: (entry: Entry | null, source?: HTMLButtonElement) => void;
+  onActivate: (entry: Entry) => void;
+  onPin?: (entry: Entry) => void;
+  onDrop?: (entry: Entry, point: Readonly<{ x: number; y: number }>) => void;
+}
+
+type Drag = {
+  id: string;
+  epoch?: string;
+  pointer: number;
+  source: HTMLButtonElement;
+  x: number;
+  y: number;
+  started: number;
+  moved: boolean;
+};
+
+export function Fan<Entry extends FanEntry>({
+  entries, physicalCount, selectedId, epoch, bottomInset, reducedMotion, highlightPlayable, showSummary = true, renderFace,
+  onInspect, onActivate, onPin, onDrop,
+}: FanProps<Entry>) {
+  const root = useRef<HTMLDivElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const previousPositions = useRef(new Map<string, { x: number; top: number }>());
+  const pointer = useRef<{ x: number; y: number } | undefined>(undefined);
+  const drag = useRef<Drag | undefined>(undefined);
+  const requestedFocus = useRef<string | undefined>(undefined);
+  const [size, setSize] = useState<Parameters<typeof layoutFan>[0]>({ width: 0, height: 0, referenceHeight: 0 });
+  const [cursor, setCursor] = useState({ id: "", index: 0 });
+  const [start, setStart] = useState(0);
+  const [focused, setFocused] = useState<string>();
+  const [hovered, setHovered] = useState<string>();
+  const [offset, setOffset] = useState<{ x: number; y: number; ready: boolean }>();
+
+  const retained = entries.findIndex(entry => entry.id === cursor.id);
+  const activeIndex = retained < 0 ? Math.min(cursor.index, entries.length - 1) : retained;
+  const layout = layoutFan({ ...size, bottomInset }, entries.length, activeIndex, start);
+  const hot = offset ? drag.current?.id : hovered ?? focused;
+  const offerIndex = entries.findIndex(entry => entry.offered);
+  const crowdedNarrow = size.width < 760 && layout.capacity < entries.length;
+  const navigationBottom = (bottomInset ?? 0) + 8 + (!showSummary || crowdedNarrow ? Math.ceil(layout.height * 0.35) : 0);
+  const visibleEnd = layout.first + layout.slots.length;
+  const windowKey = layout.slots.map(slot => entries[slot.index].id).join("\n");
+
+  function moveTo(index: number, requestedStart = layout.first) {
+    const next = Math.max(0, Math.min(index, entries.length - 1));
+    const entry = entries[next];
+    if (!entry) return;
+    requestedFocus.current = entry.id;
+    setCursor({ id: entry.id, index: next });
+    setStart(requestedStart);
+    setHovered(undefined);
+  }
+
+  function stopDrag(restoreFocus: boolean) {
+    const gesture = drag.current;
+    if (!gesture) return;
+    drag.current = undefined;
+    setOffset(undefined);
+    setHovered(undefined);
+    if (gesture.source.hasPointerCapture(gesture.pointer)) {
+      gesture.source.releasePointerCapture(gesture.pointer);
+    }
+    if (restoreFocus && gesture.source.isConnected) {
+      const index = entries.findIndex(entry => entry.id === gesture.id);
+      if (index >= 0) moveTo(index);
+    }
+  }
+
+  const measure = useEffectEvent(() => {
+    const field = root.current;
+    if (!field) return;
+    const referenceHeight = field.ownerDocument.defaultView?.innerHeight ?? field.clientHeight;
+    const width = field.clientWidth;
+    const height = field.clientHeight;
+    const viewportWidth = field.ownerDocument.defaultView?.innerWidth;
+    const preferredCenter = showSummary || viewportWidth === undefined ? undefined : viewportWidth / 2 - field.getBoundingClientRect().left;
+    const maximumSlots = !showSummary && viewportWidth !== undefined && viewportWidth <= 1000 ? 7 : undefined;
+    if (width === size.width && height === size.height && referenceHeight === size.referenceHeight
+      && preferredCenter === size.preferredCenter && maximumSlots === size.maximumSlots) return;
+    if (drag.current?.moved) stopDrag(true);
+    if (!drag.current) setHovered(undefined);
+    setSize({ width, height, referenceHeight, preferredCenter, maximumSlots });
+  });
+
+  const handlePointerMove = useEffectEvent((event: PointerEvent) => {
+    if (!event.isPrimary) return;
+    const gesture = drag.current;
+    if (gesture) {
+      if (gesture.pointer !== event.pointerId) return;
+      if (!event.buttons) {
+        stopDrag(true);
+        return;
+      }
+      const x = event.clientX - gesture.x;
+      const y = event.clientY - gesture.y;
+      const touch = event.pointerType === "touch";
+      const beyondThreshold = Math.hypot(x, y) > (touch ? 12 : 7);
+      if (touch && beyondThreshold && event.timeStamp - gesture.started < 140) {
+        stopDrag(true);
+        return;
+      }
+      if (gesture.moved || beyondThreshold) {
+        gesture.moved = true;
+        const ready = Boolean(onDrop && highlightPlayable && entries.find(card => card.id === gesture.id)?.dropHint
+          && overOwnBattlefield(gesture.source.ownerDocument, event.clientX, event.clientY));
+        setOffset({ x, y, ready });
+      }
+      return;
+    }
+    if (event.pointerType === "touch") return;
+    const now = { x: event.clientX, y: event.clientY };
+    if (pointer.current?.x === now.x && pointer.current.y === now.y) return;
+    pointer.current = now;
+    const field = root.current;
+    if (!field) return;
+    setFocused(undefined);
+    if (event.target instanceof Element && event.target.closest("[data-fan-occluder], dialog[open]")) {
+      setHovered(undefined);
+      return;
+    }
+    const rect = field.getBoundingClientRect();
+    const previous = entries.findIndex(entry => entry.id === (hovered ?? focused));
+    const index = pickFanSlot(layout, { x: now.x - rect.left, y: now.y - rect.top }, previous);
+    setHovered(index == null ? undefined : entries[index]?.id);
+  });
+
+  const handleWheel = useEffectEvent((event: WheelEvent) => {
+    if (showSummary || drag.current || layout.capacity === 0 || layout.capacity >= entries.length
+        || !(event.target instanceof Element) || !event.target.closest("[data-fan-entry]")) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    const step = Math.max(1, Math.min(5, Math.round(Math.abs(delta) / 40)));
+    const nextStart = Math.max(0, Math.min(entries.length - layout.capacity, layout.first + Math.sign(delta) * step));
+    if (nextStart === layout.first) return;
+    event.preventDefault();
+    const offset = Math.max(0, activeIndex - layout.first);
+    const index = Math.min(entries.length - 1, nextStart + offset);
+    if (root.current?.contains(root.current.ownerDocument.activeElement)) requestedFocus.current = entries[index].id;
+    setCursor({ id: entries[index].id, index });
+    setStart(nextStart);
+    const rect = root.current?.getBoundingClientRect();
+    const point = rect && { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const nextLayout = layoutFan({ ...size, bottomInset }, entries.length, index, nextStart);
+    const picked = point && pickFanSlot(nextLayout, point, undefined);
+    setHovered(picked === undefined ? undefined : entries[picked]?.id);
+  });
+
+  const handleDocumentKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key !== "Escape" || !drag.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopDrag(true);
+  });
+
+  const clearPointer = useEffectEvent(() => {
+    stopDrag(false);
+    pointer.current = undefined;
+    setHovered(undefined);
+    setFocused(undefined);
+  });
+
+  useEffect(() => {
+    const field = root.current;
+    const doc = field?.ownerDocument;
+    const view = doc?.defaultView;
+    if (!field || !doc || !view) return;
+    const observer = new ResizeObserver(() => measure());
+    const move = (event: PointerEvent) => handlePointerMove(event);
+    const sweep = (event: WheelEvent) => handleWheel(event);
+    const leave = (event: PointerEvent) => {
+      if (!event.relatedTarget) clearPointer();
+    };
+    const key = (event: globalThis.KeyboardEvent) => handleDocumentKey(event);
+    const blur = () => clearPointer();
+    const resize = () => measure();
+    observer.observe(field);
+    measure();
+    doc.addEventListener("pointermove", move);
+    field.addEventListener("wheel", sweep, { passive: false });
+    doc.addEventListener("pointerout", leave);
+    doc.addEventListener("keydown", key, true);
+    view.addEventListener("blur", blur);
+    view.addEventListener("resize", resize);
+    return () => {
+      observer.disconnect();
+      doc.removeEventListener("pointermove", move);
+      field.removeEventListener("wheel", sweep);
+      doc.removeEventListener("pointerout", leave);
+      doc.removeEventListener("keydown", key, true);
+      view.removeEventListener("blur", blur);
+      view.removeEventListener("resize", resize);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const gesture = drag.current;
+    if (gesture && (gesture.epoch !== epoch || !buttons.current.has(gesture.id))) stopDrag(true);
+
+    const pending = requestedFocus.current;
+    if (pending) {
+      requestedFocus.current = undefined;
+      const button = buttons.current.get(pending);
+      button?.focus({ preventScroll: true });
+      if (button) setFocused(pending);
+    }
+  });
+
+  useLayoutEffect(() => {
+    const mediaMotion = root.current?.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const nextPositions = new Map<string, { x: number; top: number }>();
+    for (const slot of layout.slots) {
+      const { id } = entries[slot.index];
+      nextPositions.set(id, { x: slot.x, top: slot.top });
+      const before = previousPositions.current.get(id);
+      const surface = buttons.current.get(id)?.firstElementChild;
+      if (!surface?.animate) continue;
+      const oldAnimation = surface.getAnimations()[0];
+      const current = oldAnimation ? getComputedStyle(surface).translate : "none";
+      oldAnimation?.cancel();
+      if (reducedMotion || mediaMotion || offset) continue;
+      if (before && before.x === slot.x && before.top === slot.top) continue;
+      const prior = current === "none" ? [] : current.split(" ").map(value => Number.parseFloat(value));
+      const dx = before ? before.x - slot.x + (prior[0] || 0) : 0;
+      const dy = before ? before.top - slot.top + (prior[1] || 0) : 10;
+      surface.animate([
+        { translate: `${dx}px ${dy}px`, opacity: before ? 1 : 0.25 },
+        { translate: "0px 0px", opacity: 1 },
+      ], { duration: 140, easing: "cubic-bezier(.2,.82,.3,1)" });
+    }
+    previousPositions.current = nextPositions;
+    // Read visual coordinates only when slots moved, or when reduced motion changes.
+  }, [size, windowKey, bottomInset, reducedMotion]);
+
+  const inspected = entries.find(entry => entry.id === hot);
+  const reportInspection = useEffectEvent(() => {
+    onInspect?.(inspected ?? null, inspected && buttons.current.get(inspected.id));
+  });
+  useLayoutEffect(() => {
+    reportInspection();
+  }, [inspected?.id, onInspect]);
+
+  function keyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey) return;
+    if (event.key === "Alt" && !event.repeat && onPin) {
+      event.preventDefault();
+      onPin(entries[index]);
+      return;
+    }
+    if ((event.key === "Enter" || event.key === " ") && event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    const next = {
+      ArrowLeft: index - 1, ArrowRight: index + 1,
+      Home: 0, End: entries.length - 1,
+      PageUp: index - layout.capacity, PageDown: index + layout.capacity,
+    }[event.key];
+    if (next == null) return;
+    event.preventDefault();
+    moveTo(next);
+  }
+
+  function down(event: ReactPointerEvent<HTMLButtonElement>, entry: Entry, index: number) {
+    if (event.button !== 0 || !event.isPrimary || drag.current) return;
+    event.preventDefault();
+    setFocused(undefined);
+    setHovered(entry.id);
+    setCursor({ id: entry.id, index });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      id: entry.id, epoch, pointer: event.pointerId, source: event.currentTarget,
+      x: event.clientX, y: event.clientY, started: event.timeStamp, moved: false,
+    };
+  }
+
+  function up(event: ReactPointerEvent<HTMLButtonElement>) {
+    const gesture = drag.current;
+    if (!gesture || gesture.pointer !== event.pointerId) return;
+    const entry = entries.find(card => card.id === gesture.id);
+    const { clientX: x, clientY: y } = event;
+    const hit = event.currentTarget.ownerDocument.elementFromPoint(x, y);
+    stopDrag(gesture.moved);
+    if (!entry || gesture.epoch !== epoch) return;
+    if (gesture.moved) {
+      onDrop?.(entry, { x, y });
+    } else if (hit && hit.closest("[data-fan-entry]") === gesture.source &&
+        !hit.closest("[data-fan-occluder], dialog[open]")) {
+      setHovered(entry.id);
+      onActivate(entry);
+    }
+  }
+
+  return <div ref={root} className={styles.fan} data-live-hand={!showSummary || undefined} data-reduced-motion={reducedMotion || undefined}>
+    <div role="group" aria-label={showSummary ? "Hand and playable offers" : "Hand cards"} className={styles.slots} data-engaged={hot ? "true" : undefined}>
+      {layout.slots.map((slot, index) => {
+        const entry = entries[slot.index];
+        const raised = hot === entry.id;
+        const dragging = raised && !!offset;
+        const ready = dragging && highlightPlayable && offset.ready && entry.dropHint;
+        const selected = entry.id === selectedId;
+        const style = {
+          left: slot.hitLeft, width: slot.hitRight - slot.hitLeft,
+          top: Math.max(0, slot.hitTop), height: layout.bottom - Math.max(0, slot.hitTop),
+          zIndex: raised ? layout.slots.length + 1 : index + 1,
+          "--face-x": `${slot.x - slot.hitLeft}px`,
+          "--face-y": `${slot.top - Math.max(0, slot.hitTop)}px`,
+          "--face-width": `${layout.width}px`,
+          "--face-height": `${layout.height}px`,
+          "--shift-x": `${raised ? slot.liftX - slot.x + (offset?.x ?? 0) : 0}px`,
+          "--shift-y": `${raised ? slot.liftTop - slot.top + (offset?.y ?? 0) : hot ? -layout.engagedRise : 0}px`,
+          "--angle": `${raised ? 0 : slot.angle}deg`,
+          "--scale": raised ? slot.liftScale : 1,
+        } as CSSProperties;
+        return <button
+          key={entry.id}
+          ref={node => {
+            if (node) buttons.current.set(entry.id, node);
+            else buttons.current.delete(entry.id);
+          }}
+          type="button"
+          tabIndex={slot.index === activeIndex ? 0 : -1}
+          className={styles.slot}
+          style={style}
+          data-fan-entry={entry.id}
+          data-playable={highlightPlayable && entry.playable || undefined}
+          data-castable={highlightPlayable && entry.castable || undefined}
+          data-raised={raised || undefined}
+          data-dragging={dragging || undefined}
+          data-drop-ready={ready ? "true" : undefined}
+          aria-pressed={selected}
+          aria-label={[
+            entry.name, entry.origin, spokenMana(entry.offeredCost ?? entry.manaCost ?? ""),
+            entry.availability, `${slot.index + 1} of ${entries.length}`,
+          ].filter(Boolean).join(", ")}
+          onKeyDown={event => keyDown(event, slot.index)}
+          onFocus={() => {
+            setCursor({ id: entry.id, index: slot.index });
+            setHovered(undefined);
+            setFocused(entry.id);
+          }}
+          onBlur={() => setFocused(current => current === entry.id ? undefined : current)}
+          onClick={event => {
+            if (event.detail === 0 && !drag.current) onActivate(entry);
+          }}
+          onPointerDown={event => down(event, entry, slot.index)}
+          onPointerUp={up}
+          onPointerCancel={() => stopDrag(true)}
+          onLostPointerCapture={() => {
+            if (drag.current?.id === entry.id) stopDrag(true);
+          }}
+        >
+          <span className={styles.reflow} aria-hidden="true">
+            <span className={styles.face} data-fan-face={entry.id}>
+              {(entry.offered || entry.manaCost) && <span className={styles.faceTags}>
+                {showSummary && entry.offered && <span className={styles.origin}>{entry.origin}</span>}
+                {entry.offeredCost
+                  ? <span data-testid="card-offer-cost"><ManaText text={entry.offeredCost} className={styles.manaCost} /></span>
+                  : entry.manaCost && <ManaText text={entry.manaCost} className={styles.manaCost} />}
+              </span>}
+              {renderFace(entry)}
+              {ready && <span className={styles.release} aria-hidden="true"
+                data-above={layout.bottom - slot.liftTop - offset.y - layout.height * slot.liftScale < 30 * slot.liftScale || undefined}>
+                {ready}
+              </span>}
+            </span>
+          </span>
+        </button>;
+      })}
+    </div>
+    <div className={styles.navigation} style={{ bottom: navigationBottom }} data-fan-occluder data-fan-compact={!showSummary || undefined}
+      data-fan-navigation={layout.capacity > 0 && entries.length > layout.capacity ? "pages" : offerIndex >= 0 ? "offers" : "summary"}>
+      <div aria-hidden="true" className={showSummary ? undefined : styles.screenReaderOnly}>
+        {physicalCount} in hand{offerIndex >= 0 && ` + ${entries.length - offerIndex} offers`}
+      </div>
+      <span role="status" aria-atomic="true" className={styles.screenReaderOnly}>
+        {physicalCount} {physicalCount === 1 ? "card" : "cards"} in hand{offerIndex >= 0 && `, ${entries.length - offerIndex} offers`}.
+        {layout.capacity > 0 && entries.length > layout.capacity
+          && ` Showing ${layout.first + 1} through ${visibleEnd} of ${entries.length}.`}
+      </span>
+      {layout.capacity > 0 && entries.length > layout.capacity && <div className={styles.sectors}>
+        <button type="button" aria-label="Earlier fan" disabled={layout.first === 0}
+          onClick={() => moveTo(layout.first - layout.capacity, layout.first - layout.capacity)}>←</button>
+        <span aria-hidden="true" className={showSummary ? undefined : styles.screenReaderOnly}>{layout.first + 1}–{visibleEnd} / {entries.length}</span>
+        <button type="button" aria-label="Later fan" disabled={visibleEnd === entries.length}
+          onClick={() => moveTo(visibleEnd, visibleEnd)}>→</button>
+        {offerIndex >= 0 && <button type="button" onClick={() => moveTo(offerIndex, offerIndex)}>Jump to offers</button>}
+      </div>}
+    </div>
+  </div>;
+}

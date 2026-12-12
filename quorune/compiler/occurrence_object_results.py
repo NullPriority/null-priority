@@ -13,10 +13,6 @@ from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_COMBAT_DAMAG
 from .received_damage_bindings import RECEIVED_PERMANENT_VARIANTS
 
 OCCURRENCE_OBJECT='$event.permanent_object'
-_EVENT_NEXT_UNTAP = re.compile(
-    r"Tap that creature(?: and it|\. (?:That creature|It)) doesn['’]t untap during "
-    r"its controller['’]s next untap step\.", re.I,
-)
 _OCCURRENCE_POWER_DAMAGE = re.compile(r"(?:It|That creature) deals damage equal to its power to (?P<target>[^.]+)\.", re.I)
 
 
@@ -58,6 +54,11 @@ def occurrence_power_damage_result(binding, body):
 
 
 def entry_permanent_result(binding, body):
+    from ..rules.entry_explore import TEMPLATE as ENTRY_EXPLORE_TEMPLATE, entry_explore_condition, entry_explore_effect
+
+    if ((binding.event.value, binding.active_zone) == ("creature.enter", "battlefield")
+            and binding.event_condition == entry_explore_condition() and body.casefold() == "it explores."):
+        return (ENTRY_EXPLORE_TEMPLATE, (entry_explore_effect(),), None, ("explore",)), True
     from ..rules.paid_entrant_artifact_copy import TEMPLATE, VARIANT, payment_effect
     from .optional_payment_templates import FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC
 
@@ -95,7 +96,29 @@ def entry_permanent_result(binding, body):
         (ENTRY_PERMANENT_RESULT_MECHANIC,)), True
 
 
+def entry_aura_reattachment_binding(material_line):
+    from ..native_rules import native
+    from ..rules.attachment_actions import ENTRY_AURA_REATTACHMENT_TEMPLATE, ENTRY_AURA_REATTACHMENT_VARIANT
+    from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
+
+    body = native.native_entry_aura_reattachment_body(" ".join(material_line.split()))
+    if body is None:
+        return None
+    return FixedPublicEventBindingSpec(event="creature.enter", variant=ENTRY_AURA_REATTACHMENT_VARIANT,
+        body=body, template_id=ENTRY_AURA_REATTACHMENT_TEMPLATE, mechanic="trigger-event-normalized-zone-change")
+
+
 def entry_aura_attachment_result(binding, body):
+    from ..rules.attachment_actions import (
+        ENTRY_AURA_REATTACHMENT_VARIANT, ENTRY_AURA_REATTACHMENT_TEMPLATE, entry_aura_reattachment_effect,
+    )
+    if binding.variant == ENTRY_AURA_REATTACHMENT_VARIANT and body == binding.body:
+        from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+
+        return FixedOptionalEffectTemplate(
+            ENTRY_AURA_REATTACHMENT_TEMPLATE, (entry_aura_reattachment_effect(),), None,
+            (FIXED_OPTIONAL_EFFECT_MECHANIC, "cr-701-3-attach"),
+        ).compiled(), True
     from ..event_counter_reference import EVENT_ENTRY_OBJECT
     from ..rules.attachment_actions import (
         CREATE_AND_OFFER_ENTRY_AURA,
@@ -229,22 +252,34 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
         if binding.variant == "combat_damage_creature_destroy_token":
             mechanics = (*mechanics, "cr-111-tokens", "flying")
         return (DAMAGE_DEALER_RESULT_TEMPLATE, damage_dealer_result_effects(binding.variant), None, mechanics), True
-    if binding.variant == DAMAGE_PERMANENT_VARIANT and body.casefold() == "exile that creature.":
+    if binding.variant == DAMAGE_PERMANENT_VARIANT:
+        from _quorune_rules_native import DestructionCompiler
         from ..rules.damage_permanent_recipients import (
-            DAMAGED_CREATURE_EXILE_TEMPLATE, damaged_creature_exile_effect, is_source_combat_damage_to_creature,
+            DAMAGED_CREATURE_DESTROY_TEMPLATE, DAMAGED_CREATURE_EXILE_TEMPLATE,
+            damaged_creature_destroy_effect, damaged_creature_exile_effect, is_source_combat_damage_to_creature,
         )
 
-        if is_source_combat_damage_to_creature(binding.event_condition):
+        action = DestructionCompiler.combat_damaged_creature_immediate_action(body)
+        if action and is_source_combat_damage_to_creature(binding.event_condition):
+            if action == "destroy":
+                return (DAMAGED_CREATURE_DESTROY_TEMPLATE, (damaged_creature_destroy_effect(),), None, ("destroy",)), True
             return (DAMAGED_CREATURE_EXILE_TEMPLATE, (damaged_creature_exile_effect(),), None, ("exile",)), True
-    if body == binding.body and _EVENT_NEXT_UNTAP.fullmatch(body):
-        reference = {
-            DAMAGE_PERMANENT_VARIANT: DAMAGE_PERMANENT_OBJECT,
-            'source_block_pair_counterpart': BLOCK_COUNTERPART_OBJECT,
-        }.get(binding.variant)
-        if reference is not None:
+    if body == binding.body and binding.variant in {DAMAGE_PERMANENT_VARIANT, 'source_block_pair_counterpart'}:
+        from ..native_rules import native
+
+        action = native.DamageEventBindings.counterpart_next_untap_result(body)
+        if action == 'tap_and_prohibit':
+            reference = (
+                DAMAGE_PERMANENT_OBJECT if binding.variant == DAMAGE_PERMANENT_VARIANT
+                else BLOCK_COUNTERPART_OBJECT
+            )
             return ('tap-event-creature-next-controller-untap-v1', (
                 {'op': 'tap', 'card': reference},
                 {'op': 'prohibit_next_untap', 'card': reference},
+            ), None, ('tap-and-untap',)), False
+        if action == 'prohibit' and binding.variant == 'source_block_pair_counterpart':
+            return ('block-counterpart-next-controller-untap-v1', (
+                {'op': 'prohibit_next_untap', 'card': BLOCK_COUNTERPART_OBJECT},
             ), None, ('tap-and-untap',)), False
     if binding.variant == 'source_block_pair_counterpart':
         moved=re.fullmatch(r"(?P<destroy>Destroy that creature\.)(?P<prohibit> It can['’]t be regenerated\.)?|(?P<bounce>Return that creature to its owner's hand\.)",body,re.I)

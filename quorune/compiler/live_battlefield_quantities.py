@@ -8,7 +8,9 @@ from _quorune_rules_native import (
     native_live_numeric_creature_quantity, native_live_opponent_creature_color,
 )
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
-from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec, owned_opponent_battlefield_quantity
+from ..live_battlefield_quantity_model import (
+    HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, owned_opponent_battlefield_quantity,
+)
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
@@ -33,11 +35,28 @@ def _fixed_numeric_creature_query(text: str) -> tuple[str, ObjectQuerySpec, bool
 def resolution_quantity(value: str, *, source_name: str, complete_value: bool = False):
     from .query_characteristic_templates import query_characteristic_quantity, query_characteristic_value
 
+    if complete_value and value.lstrip()[:5].casefold() == "half ":
+        from _quorune_rules_native import native_half_controlled_subtype_count_subject
+
+        from .public_state_queries import fixed_battlefield_query_subject
+
+        subject = native_half_controlled_subtype_count_subject(value, re)
+        parsed = fixed_battlefield_query_subject(subject) if subject is not None else None
+        if parsed is None:
+            return None
+        try:
+            return LiveBattlefieldQuantitySpec(*parsed, schema_version=HALF_CONTROLLED_SUBTYPE_COUNT_VERSION)
+        except ValueError:
+            return None
     text = native_live_battlefield_quantity_text(value, complete_value, re)
     mode = native_live_battlefield_quantity_alias(text, re) if text is not None else None
     if mode == "tapped-artifact-or-creature":
         return LiveBattlefieldQuantitySpec('source_controller', ObjectQuerySpec(
             zones=('battlefield',), types_any=('artifact', 'creature'), tapped=True,
+        ))
+    if mode == "tapped-opponent-creature":
+        return LiveBattlefieldQuantitySpec("source_opponents", ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), tapped=True,
         ))
     quantity = (query_characteristic_value(value, source_name=source_name) if complete_value
         else query_characteristic_quantity(value, source_name=source_name, definition_extensions=True))

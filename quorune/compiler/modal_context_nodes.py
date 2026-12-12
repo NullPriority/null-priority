@@ -152,6 +152,84 @@ def _bind_bounded_counter_removal_modes(node, target_schema):
     return replace(node, runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))))
 
 
+def _tapped_land_entry_modal_node(*, node_id, rows, oracle_text, capability_registry, capability_profile):
+    from ..native_rules import native
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.entry_permanent_results import (
+        TAPPED_LAND_ENTRY_MODAL_TEMPLATE, tapped_land_entry_modal_condition,
+        tapped_land_entry_modal_dependencies, tapped_land_entry_modal_schema,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import append_residual
+
+    text_rows = [" ".join(row[1].split()) for row in rows]
+    if len(text_rows) != 3 or not native.native_tapped_land_entry_modal_text(*text_rows):
+        return None
+    span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
+    text = oracle_text[span.start:span.end]
+    gate = explicit_capabilities_gate(tapped_land_entry_modal_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile)
+    residuals: list[OracleResidual] = []
+    if gate.blockers:
+        append_residual(residuals, kind="dependency_contract", text=text, span=span,
+            reason="Tapped land entry modes require the committed land and both original tap-state branches",
+            blockers=gate.blockers)
+    closure = gate.closure
+    node = OracleNode(
+        node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
+        event="permanent.enter", event_condition=tapped_land_entry_modal_condition(),
+        template_id=TAPPED_LAND_ENTRY_MODAL_TEMPLATE, target_schema=tapped_land_entry_modal_schema(),
+        mechanics=("fixed-nonrepeating-modal", "fixed-entry-permanent-result",
+                   "tap-and-untap", "cr-115-targets", "cr-603-handling-triggered-abilities"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not residuals,
+        residual_ids=tuple(row.residual_id for row in residuals), capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+    return (node,), tuple(residuals)
+
+
+def _attack_or_opponent_spell_target_modal_node(*, node_id, rows, oracle_text, capability_registry, capability_profile):
+    from ..native_rules import native
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..fixed_top_exile import CHOSEN_IMPULSE_MECHANIC
+    from ..rules.target_announcements import (
+        ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_TEMPLATE, attack_or_opponent_spell_target_modal_condition,
+        attack_or_opponent_spell_target_modal_dependencies, attack_or_opponent_spell_target_modal_schema,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import append_residual
+
+    text_rows = [" ".join(row[1].split()) for row in rows]
+    if len(text_rows) != 3 or not native.native_attack_or_opponent_spell_target_modal_text(*text_rows):
+        return None
+    span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
+    text = oracle_text[span.start:span.end]
+    gate = explicit_capabilities_gate(attack_or_opponent_spell_target_modal_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile)
+    residuals: list[OracleResidual] = []
+    if gate.blockers:
+        append_residual(residuals, kind="dependency_contract", text=text, span=span,
+            reason="Both announcement events require the exact damage and chosen exile modes",
+            blockers=gate.blockers)
+    closure = gate.closure
+    node = OracleNode(
+        node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
+        event="creature.attacks", event_condition=attack_or_opponent_spell_target_modal_condition(),
+        template_id=ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_TEMPLATE,
+        target_schema=attack_or_opponent_spell_target_modal_schema(),
+        mechanics=("fixed-nonrepeating-modal", "cr-120-damage", CHOSEN_IMPULSE_MECHANIC,
+                   "cr-603-handling-triggered-abilities"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"),
+        lowerable=True, exact=not residuals, residual_ids=tuple(row.residual_id for row in residuals),
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+    return (node,), tuple(residuals)
+
+
 def _context_node(
     *,
     node_id: str,
@@ -169,19 +247,48 @@ def _context_node(
     activated_or_event_node: NodeCompiler,
     trigger_node: NodeCompiler,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
+    if tapped_land := _tapped_land_entry_modal_node(
+        node_id=node_id, rows=rows, oracle_text=oracle_text,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return tapped_land
+
+    if attack_or_target := _attack_or_opponent_spell_target_modal_node(
+        node_id=node_id, rows=rows, oracle_text=oracle_text,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return attack_or_target
+
     from .temporary_quoted_ability_nodes import temporary_land_mana_mode_nodes
     from .modal_token_branches import other_attacker_token_mode
     from .attack_event_results import vehicle_attack_first_strike_mode
-    from ..rules.other_attacker_token_modes import (
-        MECHANIC as OTHER_ATTACKERS_MECHANIC, validate_other_attacker_modal_schema,
-    )
+    from ..rules.other_attacker_token_modes import MECHANIC as OTHER_ATTACKERS_MECHANIC, validate_other_attacker_modal_schema
 
     binding = _equipped_attack_binding(rows[0][1], card_name=card_name)
     mode_rows = iter(rows[1:])
     granted_children: list[OracleNode] = []
+    role_children: tuple[OracleNode, ...] = ()
+    self_entry_modes = " ".join(rows[0][1].casefold().split()) in {
+        "when this creature enters, choose one —", "when this creature enters, choose one -",
+    }
 
     def compile_mode(body: str):
+        nonlocal role_children
         line, _material, span = next(mode_rows)
+        if self_entry_modes and not role_children and capability_registry is not None:
+            from .role_token_nodes import compiled_role_creation, role_creation_parts, role_definition_children
+
+            parsed = role_creation_parts(body)
+            if parsed is not None and parsed[2] is not None and parsed[2].get("count") == 1:
+                role, target_ref, target_schema = parsed
+                definition = role_definition_children(
+                    role=role, oracle_id=oracle_id, face_id=face_id, node_id=node_id,
+                    line=line, span=span, capability_registry=capability_registry,
+                    capability_profile=capability_profile,
+                )
+                if definition is not None:
+                    fragments, role_children = definition
+                    return compiled_role_creation(role, target_ref, target_schema, fragments)
         if vehicle := vehicle_attack_first_strike_mode(rows[0][1], body):
             return vehicle
         if attackers := other_attacker_token_mode(rows[0][1], body):
@@ -234,19 +341,9 @@ def _context_node(
         except (TypeError, ValueError):
             return None
 
-    def modal_effect_template(
-        body: str,
-        **kwargs: Any,
-    ) -> tuple[
-        str | None,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        if body == _MODAL_BODY_SENTINEL:
-            return template, effects, target_schema, mechanics
-        return effect_template(body, **kwargs)
-
+    modal_effect_template = _modal_context_effect_template(
+        template, effects, target_schema, mechanics, effect_template,
+    )
     synthetic_line = f"{modal.context_prefix}{_MODAL_BODY_SENTINEL}{timing}"
     span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
     scratch_residuals: list[OracleResidual] = []
@@ -276,6 +373,25 @@ def _context_node(
             residuals=scratch_residuals,
             effect_template=modal_effect_template,
         )
+    return _finish_modal_context_node(
+        node=node, target_schema=target_schema, mechanics=mechanics, timing=timing,
+        role_children=role_children, capability_registry=capability_registry, capability_profile=capability_profile,
+        modal=modal, oracle_text=oracle_text, span=span, granted_children=granted_children,
+        scratch_residuals=scratch_residuals, OTHER_ATTACKERS_MECHANIC=OTHER_ATTACKERS_MECHANIC,
+    )
+
+
+def _modal_context_effect_template(template, effects, target_schema, mechanics, effect_template):
+    def compile_effect(body: str, **kwargs: Any):
+        if body == _MODAL_BODY_SENTINEL:
+            return template, effects, target_schema, mechanics
+        return effect_template(body, **kwargs)
+
+    return compile_effect
+
+
+def _finish_modal_context_node(*, node, target_schema, mechanics, timing, role_children, capability_registry,
+        capability_profile, modal, oracle_text, span, granted_children, scratch_residuals, OTHER_ATTACKERS_MECHANIC):
     node = _bind_combat_recipient_modes(node, target_schema)
     node = _bind_distinct_graveyard_mode_occurrence(node, target_schema)
     node = _bind_bounded_counter_removal_modes(node, target_schema)
@@ -289,6 +405,17 @@ def _context_node(
         node=replace(node,runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage,CURRENT_ABILITY_FRAGMENT_COVERAGE))))
     if node is None or not node.lowerable or (timing and node.event != "activate"):
         return None
+    if role_children:
+        if (node.event, node.active_zone) != ("permanent.enter.self", "battlefield"):
+            return None
+        dependencies = tuple(sorted({*node.capability_dependencies, *(
+            cap for child in role_children for cap in child.capability_dependencies
+        )}))
+        closure = capability_registry.closure(dependencies, profile=capability_profile)
+        if not closure.trusted:
+            return None
+        node = replace(node, capability_dependencies=dependencies, capability_closure=closure.reachable,
+                       capability_profile=closure.profile, capability_fingerprint=closure.fingerprint)
     if modal.minimum_modes == 0:
         from ..rules.modal_selection import optional_trigger_mode_context_dependencies
 
@@ -304,7 +431,7 @@ def _context_node(
         return None
     block_text = oracle_text[span.start : span.end]
     return (
-        (replace(node, text=block_text, span=span), *granted_children),
+        (replace(node, text=block_text, span=span), *granted_children, *role_children),
         tuple(
             replace(residual, text=block_text, span=span)
             for residual in scratch_residuals

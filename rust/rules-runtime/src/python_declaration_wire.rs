@@ -1,8 +1,66 @@
-//! Ordered, detached wire values for compiled combat declarations.
+//! Compiled combat declaration wire values and stat comparisons.
 
-use pyo3::intern;
+use pyo3::basic::CompareOp;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple, PyType};
+use pyo3::{IntoPyObjectExt, intern};
+
+#[pyfunction]
+pub fn is_source_controller_hand_size_attack_text(line: &str) -> bool {
+    line == "creatures with power greater than the number of cards in your hand can't attack."
+}
+
+#[pyfunction]
+pub fn declaration_stat_matches<'py>(
+    comparison: &Bound<'py, PyAny>,
+    engine: &Bound<'py, PyAny>,
+    candidate: &Bound<'py, PyAny>,
+    source: &Bound<'py, PyAny>,
+) -> PyResult<bool> {
+    let stat = comparison.getattr("stat")?;
+    let operator_name = comparison.getattr("operator")?.extract::<String>()?;
+    let operator = match operator_name.as_str() {
+        "eq" => CompareOp::Eq,
+        "lt" => CompareOp::Lt,
+        "le" => CompareOp::Le,
+        "gt" => CompareOp::Gt,
+        "ge" => CompareOp::Ge,
+        _ => {
+            return Err(PyValueError::new_err(
+                "Unknown declaration comparison operator",
+            ));
+        }
+    };
+    let numeric = |card: &Bound<'py, PyAny>| {
+        engine.call_method1("_numeric_stat", (card.getattr("object_id")?, &stat))
+    };
+    let left = numeric(candidate)?;
+    let value = comparison.getattr("value")?;
+    let operand = comparison.getattr("operand")?.extract::<String>()?;
+    let right = match operand.as_str() {
+        "fixed" => value,
+        "source" => numeric(source)?,
+        "source_controller_hand_size"
+            if stat.eq("power")? && operator_name == "gt" && value.is_none() =>
+        {
+            // Read only the public cardinality of the current controller's hand.
+            let controller = source.getattr("controller")?;
+            let player = engine
+                .getattr("state")?
+                .getattr("players")?
+                .get_item(controller)?;
+            let count = player.getattr("zones")?.get_item("hand")?.len()?;
+            count.into_bound_py_any(engine.py())?
+        }
+        _ => {
+            return Err(PyValueError::new_err(
+                "Unknown declaration comparison operand",
+            ));
+        }
+    };
+    left.rich_compare(right, operator)?.is_truthy()
+}
 
 fn predicate_arrays<'py>(py: Python<'py>) -> [&'py Bound<'py, PyString>; 10] {
     [

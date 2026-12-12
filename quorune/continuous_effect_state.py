@@ -373,10 +373,12 @@ def matching_battlefield_objects(
 def _characteristic_effect_timing(host, effect, *, actor, source):
     from .resolution_characteristic_model import (
         INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
-        NEXT_TURN_TARGET_LAND_ANIMATION_VERSION,
+        INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION, NEXT_TURN_TARGET_LAND_ANIMATION_VERSION,
     )
 
-    if effect.get("schema_version") in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION}:
+    if effect.get("schema_version") in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {
+        INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION, INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION,
+    }:
         return ContinuousEffectDuration.ZONE_OBJECT, None, None
     if effect.get("schema_version") == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION:
         return ContinuousEffectDuration.UNTIL_END_OF_TURN, actor, None
@@ -409,10 +411,12 @@ def apply_fixed_resolution_characteristics(
         IndefiniteTargetArtifactAnimationSpec, IndefiniteTargetLandAnimationSpec,
         NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
         CountedTargetLandAnimationSpec, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
+        INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION,
     )
     from .target_land_type_model import FixedTargetLandTypeSpec
     from .errors import GameRuleError
     from .rules.granted_land_animation import GrantedLandAnimation, validate_animation_grant
+    from .rules.granted_match_protection import GrantedMatchProtection, validate_granted_match_protection
 
     instruction = {key: value for key, value in effect.items()
                    if key not in {'_runtime_source', RUNTIME_SOURCE_CONTINUITY_FIELD}}
@@ -461,10 +465,12 @@ def apply_fixed_resolution_characteristics(
         source = resolution_effect_source(host, effect, fallback_card=affected[0] if affected else None)
         timing = ((spec.duration, None, None) if isinstance(
             spec, (FixedResolutionCardTypeAdditionSpec, IndefiniteTargetArtifactAnimationSpec,
-                   IndefiniteTargetLandAnimationSpec, GrantedLandAnimation),
+                   IndefiniteTargetLandAnimationSpec, GrantedLandAnimation, GrantedMatchProtection),
         ) else _characteristic_effect_timing(host, effect, actor=actor, source=source))
         if isinstance(spec, GrantedLandAnimation):
             validate_animation_grant(host, spec)
+        if isinstance(spec, GrantedMatchProtection):
+            validate_granted_match_protection(host, spec, source, affected[0], actor)
         if isinstance(spec, FixedTargetLandTypeSpec):
             land, = affected
             if land.phased_out or "land" not in host._effective_type_parts(land)[0]:
@@ -506,6 +512,11 @@ def apply_fixed_resolution_characteristics(
 
             spec = spec.materialize(current_live_battlefield_count(host, actor, spec.quantity))
         components = tuple(ResolutionContinuousComponent(*value) for value in spec.layer_operations())
+        if version == INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION:
+            from .continuous_type_dependencies import CREATURE_SUBTYPE_BATTLEFIELD_QUERY
+
+            type_change, ability_grant = components
+            components = (replace(type_change, applies=CREATURE_SUBTYPE_BATTLEFIELD_QUERY), ability_grant)
         create_resolution_continuous_effect_components(
             host, source=source, targets=affected, components=components, duration=duration,
             expires_on_next_turn_of=expiry_player, duration_history=history,

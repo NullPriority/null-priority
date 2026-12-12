@@ -14,6 +14,13 @@ PROTECTED_TARGET_ANNOUNCEMENT_EVENT = 'object.became_player_or_permanent_target.
 PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY = 'trigger.event.controller_or_controlled_permanent_target'
 _PROTECTED_COPIED_KINDS = {'activated_ability_copy', 'triggered_ability_copy'}
 protected_target_announcement_condition = native_protected_target_condition
+TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY = "trigger.targeted_controlled_dragon_damage_announcing_player"
+TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD = "damage_target_announcing_player"
+TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES = (
+    TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY, TARGET_ANNOUNCEMENT_CAPABILITY,
+    "trigger.effect.fixed_event", "trigger.placement.apnap", "damage.amount.positive",
+    "damage.result.player_life", "damage.source.stack_current_or_lki",
+)
 SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT = 'source_attacks_or_spell_target'
 SOURCE_ATTACK_OR_SPELL_TARGET_TEMPLATE = 'fixed-counter-source-attack-or-spell-target-v1'
 SOURCE_ATTACK_OR_SPELL_TARGET_CAPABILITIES = (
@@ -22,11 +29,57 @@ SOURCE_ATTACK_OR_SPELL_TARGET_CAPABILITIES = (
 )
 
 
+ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_CAPABILITY = "trigger.combat.attack_or_opponent_spell_target_modal"
+ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_TEMPLATE = "attack-or-opponent-spell-target-modal-v1"
+
+
 def source_targeted_by_spell_condition():
     return {'all': [
         {'field': 'card', 'op': 'eq', 'value': '$source.ref'},
         {'field': 'stack_kind', 'op': 'in', 'value': ['spell', 'spell_copy']},
     ]}
+
+
+def controlled_dragon_opponent_target_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "subtypes", "op": "contains_any", "value": ["dragon"]},
+        {"field": "stack_controller", "op": "ne", "value": "$source.controller"},
+    ]}
+
+
+def target_announcing_player_damage_effect():
+    return {"op": "damage", "target": "$context.stack_controller", "source": "$source", "amount": 3,
+            TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD: 1}
+
+
+def target_announcing_player_damage_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+    from .effect_shape_walkers import nested_effects
+
+    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                   if TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD in effect)
+    if not marked and TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (len(marked) != 1 or marked != tuple(program.effects)
+            or type(marked[0][TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD]) is not int
+            or type(marked[0].get("amount")) is not int
+            or FrozenMap(marked[0]) != FrozenMap(target_announcing_player_damage_effect())
+            or (program.event, program.active_zone) != (TARGET_ANNOUNCEMENT_EVENT, "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(controlled_dragon_opponent_target_condition())
+            or program.cost_schema is not None or program.target_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Announcing-player damage needs the original nontargeted controlled Dragon trigger")
+    return TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES
+
+
+def is_closed_target_announcing_player_damage(program):
+    try:
+        required = target_announcing_player_damage_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
 def source_attack_or_spell_target_condition():
@@ -38,10 +91,56 @@ def source_attack_or_spell_target_condition():
     ))
 
 
+def attack_or_opponent_spell_target_modal_condition():
+    from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+    target = source_targeted_by_spell_condition()
+    target["all"].append({"field": "stack_controller", "op": "ne", "value": "$source.controller"})
+    return fixed_event_subscription_condition((
+        FixedEventSubscription("creature.attacks", {"field": "card", "op": "eq", "value": "$source.ref"}),
+        FixedEventSubscription(TARGET_ANNOUNCEMENT_EVENT, target),
+    ))
+
+
+def attack_or_opponent_spell_target_modal_schema():
+    from ..fixed_top_exile import CHOSEN_IMPULSE_MECHANIC, CHOSEN_IMPULSE_SCOPE, FIXED_TOP_EXILE_OPERATION
+    from ..impulse_access_model import ImpulseAccessDuration
+
+    return {"mode_count": 1, "min_modes": 1, "max_modes": 1, "modes": {
+        "mode_1": {"groups": [], "effects": [{"op": "damage_each_opponent", "source": "$source", "amount": 3}],
+                   "mechanics": ["cr-120-damage"]},
+        "mode_2": {"groups": [], "effects": [{"op": FIXED_TOP_EXILE_OPERATION, "schema_version": 2,
+                   "player": "$controller", "scope": CHOSEN_IMPULSE_SCOPE, "count": 2,
+                   "duration": ImpulseAccessDuration.END_OF_NEXT_TURN.value}],
+                   "mechanics": [CHOSEN_IMPULSE_MECHANIC]},
+    }}
+
+
+def attack_or_opponent_spell_target_modal_dependencies():
+    from .modal_node_capabilities import modal_schema_runtime_dependencies
+
+    return tuple(sorted({ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_CAPABILITY, "trigger.effect.fixed_event",
+                         "trigger.placement.apnap", *SOURCE_ATTACK_OR_SPELL_TARGET_CAPABILITIES,
+                         *modal_schema_runtime_dependencies(attack_or_opponent_spell_target_modal_schema())}))
+
+
 def source_attack_or_spell_target_runtime_dependencies(program):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..replacement.immutable import FrozenMap
     from .token_creation_capability_shapes import _fixed_token_effect_closure
+
+    schema, condition = program.target_schema, program.event_condition
+    if (ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_CAPABILITY in program.capability_dependencies
+            or program.provenance.get("template_id") == ATTACK_OR_OPPONENT_SPELL_TARGET_MODAL_TEMPLATE
+            or (program.event == "creature.attacks" and schema is not None
+                and FrozenMap(condition or {}) == FrozenMap(attack_or_opponent_spell_target_modal_condition()))):
+        if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or FrozenMap(condition or {}) != FrozenMap(attack_or_opponent_spell_target_modal_condition())
+                or FrozenMap(schema or {}) != FrozenMap(attack_or_opponent_spell_target_modal_schema())
+                or program.effects or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"} <= set(program.coverage)):
+            raise ValueError("Source attack and opponent spell modes require both original subscriptions and results")
+        return attack_or_opponent_spell_target_modal_dependencies()
 
     template = SOURCE_ATTACK_OR_SPELL_TARGET_TEMPLATE.replace('fixed-counter-', 'fixed-typed-effect-', 1)
     marked = template in str(program.provenance.get('template_id') or '').split('+')
@@ -118,8 +217,9 @@ def dispatch_target_announcements(
     protected = event_has_capability_subscriber(host, PROTECTED_TARGET_ANNOUNCEMENT_EVENT,
                                                PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY)
     copied_ability = item.kind in _PROTECTED_COPIED_KINDS
-    copied_bounty = copied_ability and event_has_capability_subscriber(
-        host, TARGET_ANNOUNCEMENT_EVENT, BOUNTY_TARGET_CAP,
+    copied_subscribed = copied_ability and any(
+        event_has_capability_subscriber(host, TARGET_ANNOUNCEMENT_EVENT, capability)
+        for capability in (BOUNTY_TARGET_CAP, TARGET_ANNOUNCING_PLAYER_DAMAGE_CAPABILITY)
     )
     previous = set(previous_targets)
     snapshots = item.context.get('target_snapshots', {})
@@ -140,7 +240,7 @@ def dispatch_target_announcements(
             _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch)
         if card is None:
             continue
-        if copied_ability and not copied_bounty:
+        if copied_ability and not copied_subscribed:
             if collect_ward:
                 announced.append(ref)
             continue

@@ -183,7 +183,8 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name)/'source-entry-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/source-self-entry-fixed-counter-cards.json'], path)
+            ROOT/'tests/fixtures/tapped-entry-variants.json',
+            ROOT/'tests/fixtures/source-self-entry-fixed-counter-cards.json', ROOT/'tests/fixtures/honored-dreyleader-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Source entry counters', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -194,6 +195,41 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         cls.db.close()
         cls.temp.cleanup()
 
+    def test_tapped_and_with_counters_is_one_entry(self):
+        for index, (name, counter) in enumerate((("Noble's Purse", "coin"), ("Sphere of the Suns", "charge"))):
+            with self.subTest(name=name):
+                game = self.session(614510 + index)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 2})
+                self.checkpoint(game)
+                self.cast(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual(("battlefield", True, {counter: 3}), (current.zone, current.tapped, current.counters))
+                self.replay(game, load=True)
+
+    def test_flash_entry_checks_the_turn_of_the_entering_controller(self):
+        # CR 614.12. Use the prospective controller's turn at entry, not the caster's priority window.
+        for index, name in enumerate(("Eddymurk Crab", "Horned Loch-Whale // Lagoon Breach")):
+            for active in ("A", "B"):
+                with self.subTest(name=name, active=active):
+                    game = self.session(614520 + index)
+                    source = self.add(game.engine, name, zone="hand")
+                    self.assert_closed(game, source)
+                    self.prepare(game, active=active, mana={"C": 5, "U": 2})
+                    self.checkpoint(game)
+                    self.cast(game, "A", source)
+                    choice = self.resolve(game)
+                    if choice is not None:
+                        self.assertEqual("semantic.target", choice.kind)
+                        response = game.act("pilot:A", {"action_id": "choose", "targets": []})
+                        self.assertTrue(response.ok, response.summary)
+                        self.assertIsNone(self.resolve(game))
+                    current = game.state.cards[source.object_id]
+                    self.assertEqual(("battlefield", active != "A"), (current.zone, current.tapped))
+                    self.replay(game, load=True)
+
     def activate(self, session, source):
         self.priority(session, 'A')
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -202,6 +238,51 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         self.reject(session, 'B', command)
         result = session.act('pilot:A', command)
         self.assertTrue(result.ok, result.summary)
+
+    def test_dreyleader_counts_the_controlled_food_or_squirrel_union_once_per_other_object(self):
+        for remove_another in (False, True):
+            with self.subTest(remove_another=remove_another):
+                game = self.session(12260358 + remove_another)
+                source = self.add(game.engine, "Honored Dreyleader", zone="hand")
+                nexus = self.add(game.engine, "Maskwood Nexus")
+                double_member = self.add(game.engine, "Gingerbrute", ref="dreyleader-squirrel-and-food")
+                squirrel = self.add(game.engine, "Grizzly Bears", ref="dreyleader-other-squirrel")
+                opposing_food = self.add(game.engine, "Gingerbrute", seat="B", ref="dreyleader-opposing-food")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand") if remove_another else None
+                for card in (source, nexus):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                game.state.players["B"].mana_pool["U"] = 1
+                self.prepare(game, mana={"C": 2, "G": 1})
+                self.checkpoint(game)
+                _, subtypes, _ = game.engine._type_parts(game.engine._effective_card_data(double_member.object_id)["type_line"])
+                self.assertTrue({"food", "squirrel"} <= subtypes)
+                self.cast(game, "A", source)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                if bounce is not None:
+                    self.cast(game, "B", bounce, [squirrel.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[squirrel.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1 if remove_another else 2, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+                self.assertEqual("battlefield", game.state.cards[opposing_food.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_dreyleader_uses_only_the_printed_other_subtype_union_at_self_entry(self):
+        from quorune.native_rules import native
+        from quorune.rules.entry_permanent_results import OTHER_SUBTYPE_ENTRY_COUNTER_CAPABILITY, other_subtype_entry_counter_effect
+
+        record = self.db.lookup("Honored Dreyleader", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, = (node for node in ir.faces[0].nodes if node.event == "permanent.enter.self")
+        self.assertEqual((other_subtype_entry_counter_effect(),), tuple(entry.effects))
+        self.assertIn(OTHER_SUBTYPE_ENTRY_COUNTER_CAPABILITY, entry.capability_dependencies)
+        with patch.object(native, "is_other_squirrel_or_food_entry_counters_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
 
     def test_actual_retrofitted_enters_tapped_with_counters_before_lethal_static_toughness(self):
         session = self.session(12260301)

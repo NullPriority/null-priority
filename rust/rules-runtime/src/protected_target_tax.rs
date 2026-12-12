@@ -231,7 +231,19 @@ fn native_protected_target_stack(
     Ok(stack_id)
 }
 
+#[pyfunction]
+fn native_target_announcing_player_damage_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Whenever a Dragon you control becomes the target of a spell or ability an opponent controls, ",
+        "this creature deals 3 damage to that player."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_target_announcing_player_damage_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_target_tax_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_protected_target_condition, module)?)?;
     module.add_function(wrap_pyfunction!(native_event_target_price, module)?)?;

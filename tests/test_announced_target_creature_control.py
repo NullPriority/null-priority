@@ -56,6 +56,59 @@ class AnnouncedTargetCreatureControlTests(InheritedNativeFixture, unittest.TestC
         row = game.engine._effective_card_data(self.current(game, card))
         return "haste" in {value.casefold() for value in row["keywords"]}
 
+    def test_captivating_vampire_keeps_control_and_type_on_the_same_incarnation(self):
+        # 602.2b, 608.2b/c and 611.2a/c: pay before resolution, recheck
+        # the single target, and keep both independent layers on its incarnation.
+        for remove_target in (False, True):
+            with self.subTest(remove_target=remove_target):
+                game = self.playing(61127309 + remove_target)
+                source = self.add(game.engine, "Captivating Vampire")
+                assistants = [self.add(game.engine, "Universal Automaton", ref=f"captivating-assistant-{index}")
+                              for index in range(4)]
+                target = self.add(game.engine, "Grizzly Bears", seat="B")
+                reply = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, actor="A", active="A")
+                game.state.players["B"].mana_pool["U"] = 1
+                self.checkpoint(game)
+                self.priority(game, "A")
+                ability, = game.engine._activated_abilities(source)
+                price = [card.ref for card in (source, *assistants)]
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offer, = (row for row in actions if row["id"] == f"activate:{source.ref}:{ability.ability_id}")
+                self.assertEqual(set(price), set(offer["cost_summary"]["choose_cost"][0]["legal_refs"]))
+                command = {"action_id": offer["id"], "targets": [target.ref], "cost_cards": price}
+                before = authoritative_state_hash(game.state)
+                invalid = {**command, "cost_cards": [*price[:-1], target.ref]}
+                self.assertFalse(game.act("pilot:A", invalid).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                activation = game.act("pilot:A", command)
+                self.assertTrue(activation.ok, activation.summary)
+                self.assertTrue(all(self.current(game, card).tapped for card in (source, *assistants)))
+                self.assertEqual("B", self.current(game, target).controller)
+                self.cast_for(game, "B", reply, [(target if remove_target else source).ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                recipient = self.current(game, target)
+                if remove_target:
+                    self.assertEqual(("hand", "B"), (recipient.zone, recipient.controller))
+                else:
+                    self.assertEqual(("battlefield", "A", "B"), (recipient.zone, recipient.controller, recipient.owner))
+                    data = game.engine._effective_card_data(recipient)
+                    self.assertEqual({"bear", "vampire"}, set(game.engine._type_parts(data["type_line"])[1]))
+                self.replay(game, load=True)
+
+    def test_indefinite_control_subtype_compiler_preserves_single_target_and_must_add(self):
+        record = self.db.lookup("Captivating Vampire", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        activation, = (node for node in ir.faces[0].nodes if node.kind == "activated_ability")
+        self.assertEqual(["gain_control", "add_subtype"], [value["op"] for value in activation.effects])
+        self.assertEqual(["$target.0", "$target.0"], [value["card"] for value in activation.effects])
+        replaced_type = replace(record, oracle_text=record.oracle_text.replace(" in addition to its other types", ""))
+        self.assertNotEqual("exact", compile_oracle_card(replaced_type, **options).status)
+
     def test_actual_strive_prices_the_announced_count_and_only_remaining_legal_targets_change(self):
         game = self.playing(61127284)
         spell = self.add(game.engine, HARNESS, zone="hand")

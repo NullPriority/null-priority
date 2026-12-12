@@ -65,11 +65,12 @@ def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3
                g.revoked_at IS NOT NULL AND g.is_system_account = 0 AS deleted,
                d.deck_id, d.name AS deck_name,
                d.deck_list_fingerprint, d.preflight_json, a.seat AS codex_seat,
-               a.ultrafast, a.ultrafast_available, m.joined_at, reentry.seat_token
+               a.ultrafast, a.ultrafast_available, b.bot_id = s.guest_id AS replaceable, m.joined_at, reentry.seat_token
         FROM room_seats s
         LEFT JOIN guest_sessions g ON g.guest_id = s.guest_id
         LEFT JOIN decks d ON d.deck_id = s.deck_id
         LEFT JOIN room_codex_seats a ON a.room_id = s.room_id AND a.seat = s.seat
+        LEFT JOIN room_codex_backfills b ON b.room_id = s.room_id AND b.seat = s.seat
         LEFT JOIN room_members m ON m.room_id = s.room_id AND m.guest_id = s.guest_id
         LEFT JOIN room_guest_admission reentry ON reentry.room_id = s.room_id AND reentry.guest_id = s.guest_id
         WHERE s.room_id = ? ORDER BY s.seat
@@ -123,6 +124,7 @@ def project_room(
                 **({"removal_token": removal_token(room_id, row["guest_id"], row["joined_at"], row["seat_token"])}
                    if requests is not None and row["guest_id"] is not None and not mine else {}),
                 **({"codex": True} if row["codex_seat"] else {}),
+                **({"codex_replaceable": True} if row["replaceable"] and room["status"] == "open" else {}),
                 **({"codex_speed": {
                     "ultrafast": bool(row["ultrafast"]),
                     "ultrafast_available": bool(row["ultrafast_available"]),

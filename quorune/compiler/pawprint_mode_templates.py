@@ -45,11 +45,17 @@ def fixed_pawprint_mode_template(material_rows, *, compile_effect):
 
 
 def fixed_repeatable_mode_template(material_rows, *, compile_effect):
-    if len(material_rows) != 4:
+    if not material_rows:
         return None
+    from ..native_rules import native
+
     raw, header, span = material_rows[0]
-    if header.casefold() != "choose three. you may choose the same mode more than once.":
+    budget = native.OutcomeTemplates.fixed_repeatable_modal_budget(header, len(material_rows) - 1)
+    if budget is None:
         return None
+    version, ids = budget
     rows = ((raw, "Choose one or more —", span), *material_rows[1:])
     body = fixed_nonrepeating_modal_template(rows, compile_effect=compile_effect)
-    return FixedRepeatableModalTemplate(body, FixedRepeatableModeChoices()) if body is not None and not body.context_prefix else None
+    if body is None or body.context_prefix:
+        return None
+    return FixedRepeatableModalTemplate(body, FixedRepeatableModeChoices(mode_ids=ids, schema_version=version))

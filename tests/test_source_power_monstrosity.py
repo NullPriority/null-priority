@@ -9,13 +9,20 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.card_programs.commands import execute_card_operation
+from quorune.card_programs.model import CardProgram, CardProgramError
 from quorune.carddb import CardDatabase
 from quorune.counter_placement_sets import SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
+from quorune.replacement.immutable import freeze_value
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.controlled_counter_monstrosity import CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY
+from quorune.rules.controlled_counter_monstrosity import (
+    CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY,
+    controlled_counter_monstrosity_effect,
+    controlled_counter_monstrosity_node_capabilities,
+)
 from scripts.build_test_database import build_fixture_database
 
 
@@ -60,6 +67,30 @@ class SourcePowerMonstrosityCompilerTests(TestCase):
         ):
             with self.subTest(owner=name), patch(name, return_value=()):
                 self.assertNotEqual("exact", self.compile(text).status)
+
+    def test_shape_validation_preserves_plain_and_frozen_scoped_amounts(self):
+        effect = controlled_counter_monstrosity_effect()
+        amount = effect["amount"]
+        canonical_binding = amount["binding_id"]
+        for binding, source, valid in (
+            (canonical_binding, "$source", True),
+            ("front:front:n2:" + canonical_binding, "$source", True),
+            ("front:front:n2:quantity:x:unrelated", "$source", False),
+            ("front:front:n2:" + canonical_binding, "$target", False),
+        ):
+            amount["binding_id"] = binding
+            effect["source"] = source
+            expected = freeze_value(effect)
+            for value in (effect, expected):
+                with self.subTest(binding=binding, source=source, representation=type(value)):
+                    dependencies = controlled_counter_monstrosity_node_capabilities((value,), None)
+                    if valid:
+                        self.assertIn(CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY, dependencies)
+                    else:
+                        self.assertEqual((), dependencies)
+                    self.assertEqual(expected, freeze_value(value))
+                    self.assertEqual(binding, value["amount"]["binding_id"])
+            self.assertIs(amount, effect["amount"])
 
 
 class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
@@ -212,3 +243,22 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
                 binding = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=PROFILE)
                 self.assertFalse(binding["strict"])
                 self.assertIn("capability:undeclared_runtime_dependency:" + capability, binding["blockers"])
+
+    def test_standalone_card_audit_preserves_the_scoped_monstrosity_binding(self):
+        options = {"db_path": self.db.path, "card": SOURCE, "profile": PROFILE}
+        audit = execute_card_operation("audit", **options)
+        self.assertTrue(audit["valid"])
+        self.assertTrue(audit["strict_capability_ready"])
+        payload = execute_card_operation("compile", **options)
+        self.assertEqual(payload, CardProgram.from_dict(payload).to_dict())
+        self.assertEqual(payload["fingerprint"], audit["fingerprint"])
+        effect, = (
+            effect for ability in payload["abilities"] for effect in ability["effect_nodes"]
+            if effect["op"] == "fixed_self_counter_keyword_action"
+        )
+        canonical_binding = controlled_counter_monstrosity_effect()["amount"]["binding_id"]
+        binding = effect["amount"]["binding_id"]
+        self.assertTrue(binding.endswith(":" + canonical_binding), binding)
+        effect["amount"]["binding_id"] = canonical_binding
+        with self.assertRaisesRegex(CardProgramError, "semantic_hash does not match"):
+            CardProgram.from_dict(payload)

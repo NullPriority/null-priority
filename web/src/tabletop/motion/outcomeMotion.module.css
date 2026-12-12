@@ -1,0 +1,59 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 7;
+}
+.values {
+  position: absolute;
+  translate: -50% -110%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 5px;
+  max-width: 188px;
+  padding: 2px 5px;
+  border: 1px solid #bca77a;
+  border-radius: 4px;
+  background: #10212b;
+  color: #f6deb0;
+  font: 650 11px/1.2 system-ui, sans-serif;
+  pointer-events: none;
+}
+.values span { white-space: nowrap; }
+.values [data-life-change="loss"] { color: #ffab93; }
+.values [data-life-change="gain"] { color: #a9efd1; }
+.fracture, .transfer, .pile {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+}
+.fracture {
+  border: 2px dashed #ffb57a;
+  box-shadow: 0 0 10px #f1865b99, inset 0 0 10px #f1865b44;
+}
+.fracture::before, .fracture::after {
+  position: absolute;
+  width: 30%;
+  height: 3px;
+  background: #ffad77;
+  content: "";
+}
+.fracture::before { left: -8%; top: 10%; transform: rotate(36deg); }
+.fracture::after { right: -8%; bottom: 12%; transform: rotate(36deg); }
+.transfer {
+  border: 1px solid #a7c9c8;
+  background: #70999d36;
+}
+.pile {
+  border: 2px solid #ddc697;
+  box-shadow: 0 0 7px #d4bb7566;
+}
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

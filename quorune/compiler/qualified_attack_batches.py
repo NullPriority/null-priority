@@ -84,6 +84,37 @@ def qualified_attack_batch_binding_spec(text):
 
 def source_commander_attack_node(*, node_id, line, material_line, span, card_name,
                                  capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+    from ..rules.source_references import SourceReferenceSpec
+
+    equipped = native.native_equipped_coattacker_draw_text(material_line)
+    subject = None if equipped else native.legendary_coattacker_draw_subject(" ".join(material_line.split()))
+    if equipped or subject and (subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject)):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from ..rules import source_attack_legendary_coattacker
+        from .dependency_gate import explicit_capabilities_gate
+        from .ir_model import OracleNode, append_residual
+
+        result = source_attack_legendary_coattacker
+        dependencies = result.EQUIPPED_DEPENDENCIES if equipped else result.DEPENDENCIES
+        condition = result.equipped_condition() if equipped else result.condition()
+        template = result.EQUIPPED_TEMPLATE if equipped else result.TEMPLATE
+        gate = explicit_capabilities_gate(dependencies,
+            capability_registry=capability_registry, capability_profile=capability_profile)
+        blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+            reason="The draw requires its exact declaring attacker and a qualifying coattacker",
+            blockers=gate.blockers),) if gate.blockers else ()
+        closure = gate.closure
+        return OracleNode(
+            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+            event=result.EVENT, event_condition=condition, effects=(result.effect(),),
+            lowerable=True, exact=not blocked, template_id=template,
+            mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blocked,
+            capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
     match = re.fullmatch(
         r"Whenever you attack with (?P<source>.+?) and/or your commander, (?P<body>.+)",
         material_line, re.I,
@@ -91,7 +122,6 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     if match is None:
         return None
 
-    from ..rules.source_references import SourceReferenceSpec
     if match["source"].casefold() != "this creature" and not SourceReferenceSpec(card_name).matches(match["source"]):
         return None
 

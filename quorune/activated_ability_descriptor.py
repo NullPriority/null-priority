@@ -47,17 +47,19 @@ def source_library_bottom_mana_price(text: str) -> dict[str, int] | None:
 
 
 def source_hand_return_mana_price(
-    text: str, *, source_pattern: str = r"[^\n{}:;]+",
+    text: str, *, tap_source: bool, source_pattern: str = r"[^\n{}:;]+",
 ) -> dict[str, int] | None:
-    """Read the ordinary mana-and-tap payment in a fixed source return."""
+    """Match the exact tap requirement and any fixed mana before a source return."""
+    mana_prefix = rf"(?P<mana>{ORDINARY_FIXED_MANA_PATTERN}), "
+    prefix = mana_prefix + r"\{T\}, " if tap_source else rf"(?:{mana_prefix})?"
     match = re.fullmatch(
-        rf"(?P<mana>{ORDINARY_FIXED_MANA_PATTERN}), \{{T\}}, return (?:{source_pattern}) to its owner's hand",
+        rf"{prefix}return (?:{source_pattern}) to its owner's hand",
         " ".join(text.replace("’", "'").split()), re.IGNORECASE,
     )
     if match is None:
         return None
-    mana, _ = mana_cost_to_vector(match["mana"])
-    return mana
+    mana, _ = mana_cost_to_vector(match["mana"] or "")
+    return mana if match["mana"] is None or any(mana.values()) else None
 
 
 def decode_source_counter_placement_cost(value: Any) -> CounterPlacementCostSpec:
@@ -102,7 +104,7 @@ ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
         "mana_spend_restriction",
     }
 )
-_OPTIONAL_DESCRIPTOR_FIELDS = frozenset(
+_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source", "discard_hand"}) | frozenset(
     {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_HAND_RETURN_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
 )
 
@@ -167,6 +169,10 @@ def validate_activated_ability_descriptor(value: Any) -> Mapping[str, Any]:
         raise ValueError('Optional random-discard cost must be an exact positive supported count')
     if TOP_LIBRARY_EXILE_FIELD in value and value[TOP_LIBRARY_EXILE_FIELD] is not True:
         raise ValueError("The optional library-top exile price must be true")
+    if "exert_source" in value and value["exert_source"] is not True:
+        raise ValueError("The optional exert price must be true")
+    if "discard_hand" in value and value["discard_hand"] is not True:
+        raise ValueError("The optional whole-hand price must be true")
     if "mill_library_cost" in value and (type(value["mill_library_cost"]) is not int or value["mill_library_cost"] != 1):
         raise ValueError("The optional library Mill cost must be exactly one")
     if any(not isinstance(value[field], list) for field in _SEQUENCE_FIELDS):

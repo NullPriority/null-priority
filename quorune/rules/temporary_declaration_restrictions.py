@@ -29,11 +29,15 @@ from ..characteristic_read_frames import characteristic_read_method
 
 
 TemporaryDeclarationRestrictionKind = Literal[
+    "block_this_turn",
+    "be_blocked_this_turn",
     "cant_attack",
     "cant_block",
     "cant_attack_or_block",
     "unblockable",
 ]
+
+LOCKED_BLOCK_REQUIREMENTS = ("block_this_turn", "be_blocked_this_turn")
 
 TEMPORARY_DECLARATION_RESTRICTION_KINDS = frozenset(
     {
@@ -116,6 +120,12 @@ def temporary_declaration_restriction(
         )
     if kind == "cant_attack_or_block":
         return ATTACK_BLOCK_PROHIBITION
+    from .source_blocked_combat import MUST_BLOCK_SOURCE_RULE
+
+    if kind == "block_this_turn":
+        return DeclarationRequirementTemplate("intrinsic-block-each-combat-if-able-v1", "block", "block_each_combat")
+    if kind in (MUST_BLOCK_SOURCE_RULE, "be_blocked_this_turn"):
+        return DeclarationRequirementTemplate("intrinsic-must-be-blocked-if-able-v1", "block", "must_be_blocked")
     if kind == "unblockable":
         return DeclarationRestrictionTemplate(
             template_id="intrinsic-unblockable-v1",

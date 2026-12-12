@@ -107,11 +107,14 @@ CLOSED_CARD_MECHANIC_DEPENDENCIES = {
     "cadet-then-controlled-creatures-haste": ("resolution.effect.cadet_then_controlled_haste",),
     "optional-hand-or-graveyard-land-entry": ("zone.move.optional_hand_or_graveyard_land",),
     "target-token-squirrel-doubled": ("token.copy.target_squirrel_doubled",),
+    "target-token-copies-by-current-spell-casts": ("token.creation.cast_history.copy_batch",),
     "opponent-artifact-enchantment-or-tapped-creature-exile": ("target.permanent.opponent_artifact_enchantment_tapped_creature",),
     "opponents-with-power-four-creature-treasure": ("token.creation.opponents_with_power_four_creature",),
     "combat-recipient-creature-goad": ("combat.goad.combat_damage_recipient_creatures",),
+    "self-or-equipped-combat-recipient-goad": ("combat.goad.self_or_equipped_combat_recipient",),
     "greater-source-power-exile-color-protection": ("zone.exile.greater_source_power_legendary_color_protection",),
     "countered-death-optional-land-entry": ("zone.battlefield.countered_death_optional_land_entry",),
+    "upkeep-dungeon-creature-untap": ("permanent.untap.opponent_upkeep_dungeon",),
     "controller-power-above-base-counters": ("counter.producer.controller_power_above_base",),
     "life-gained-target-reanimation": ("zone.reanimate.own_creature_mana_value_at_most_turn_life_gained",),
     "exile-distributed-copies": ("permanent.exile.distributed_other_player_copies",),
@@ -119,6 +122,7 @@ CLOSED_CARD_MECHANIC_DEPENDENCIES = {
     "affected-player-sacrifice-alternative": ("effect.choice.affected_player_sacrifice_alternative",),
     "announced-graveyard-set-animated-entry": ("zone.reanimate.announced_prospective_animation",),
     "cast-other-player-mana-value-damage": ("target.player.other_than_original_spell_caster",),
+    "controlled-cat-combat-player-destroy": ("trigger.event.controlled_cat_combat_player_destroy",),
     "source-aura-graveyard-attached-return-set": ("zone.reanimate.attached_owned_graveyard_set",),
     "unique-enchantment-copy-aura-followup": ("token.creation.unique_enchantment_copy_aura_followup",),
 }
@@ -260,6 +264,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         PUBLIC_EXILE_RESULT_CAPABILITY: PUBLIC_EXILE_RESULT_MECHANIC,
         EXILE_LAND_SEARCH_CAPABILITY: EXILE_LAND_SEARCH_MECHANIC,
         REVEAL_TOP_CAPABILITY: REVEAL_TOP_MECHANIC,
+        "zone.mill.required_land_from_current_owned_graveyard": "scoped-committed-controller-mill",
         'resolution.target_set.ordered_results':'shared-target-set-result-sequence',
         'zone.reanimate.entry_counters':'fixed-target-entry-counter-reanimation',
         'zone.reanimate.conditional_entry_counters':'conditional-target-entry-counter-reanimation',
@@ -305,6 +310,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         "continuous.resolution.chosen_land_count_target_modifier": "chosen-land-count-target-modifier",
         "continuous.resolution.chosen_color_target_grants": "chosen-color-temporary-target-grants",
         "continuous.resolution.source_keyword_choice": "temporary-source-keyword-choice",
+        "continuous.resolution.attached_stat_choice": "temporary-attached-stat-choice",
         'damage.batch.fixed_target_and_controller': 'fixed-target-controller-damage',
         "continuous.resolution.source_protection_choice": "temporary-source-protection-choice",
         "continuous.resolution.source_fixed_protection": "temporary-source-fixed-protection",
@@ -316,6 +322,8 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         "casting.fact.fixed_alternative_paid": "paid-alternative-cast-results",
     }
     covered: set[str] = set()
+    if "trigger.event.controlled_cat_combat_player_destroy" in supplied:
+        covered.add("controlled-subtype-combat-player-damage-batch")
     if "continuous.resolution.target_vehicle_animation" in supplied:
         covered.update({"fixed-targeted-vehicle-animation", "cr-115-targets", "cr-611-continuous-effects"})
     if "token.creation.fixed_vehicle_crew" in supplied:

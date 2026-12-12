@@ -50,10 +50,13 @@ def _placement_capabilities(base, *, effects, target_schema, mechanic_ids):
 
 def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechanic_ids):
     from ..reflexive_trigger_model import SOURCE_COUNTER_REFLEXIVE_FIELD, THIRD_SOURCE_TRIGGER_FIELD
+    from .equipped_death_counters import equipped_death_counter_node_dependencies, uses_equipped_death_counter_amount
     from .target_opponent_counter_choice import (
         is_opponent_counter_choice, target_opponent_counter_choice_node_capabilities,
     )
 
+    if len(effects) == 1 and uses_equipped_death_counter_amount(effects[0]):
+        return equipped_death_counter_node_dependencies(effects, target_schema)
     if len(effects) == 1 and effects[0].get("amount") == "$event.matched_arrival_count":
         from .aggregated_arrival_counters import matching_arrival_counter_capabilities
 
@@ -227,6 +230,10 @@ def _base_fixed_counter_placement_set_node_capabilities(
     state_capabilities = public_state_query_capabilities(
         spec.query.state_predicate
     )
+    if spec.query.any_of or spec.query.colors_none:
+        from ..object_predicate import object_query_capabilities
+
+        state_capabilities = tuple(dict.fromkeys((*state_capabilities, *object_query_capabilities(spec.query))))
     if spec.controller_relation is AffectedControllerRelation.TARGET_PLAYER:
         if (
             "cr-115-targets" not in mechanics

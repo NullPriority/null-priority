@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import _quorune_rules_native as _native
 
+from ..cast_lifecycles import FixedCastLifecycleKind, compile_fixed_cast_lifecycle
 from ..rules.overload_shapes import fixed_overload_program_is_closed
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.spell_self_exile import (
@@ -27,6 +28,13 @@ def _regex_fullmatch(pattern, text, flags):
 
 def _regex_escape(text):
     return re.escape(text)
+
+
+def _fixed_foretell_line(line):
+    spec = compile_fixed_cast_lifecycle(
+        material_line=without_parenthetical_reminder(line), oracle_line=line, line_index=1,
+    )
+    return spec is not None and spec.kind is FixedCastLifecycleKind.FORETELL
 
 
 def terminal_self_exile_body(text, *, source_name):

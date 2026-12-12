@@ -1,9 +1,12 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const apiPort = Number(process.env.MTG_E2E_SERVER_PORT ?? "8000");
 const webPort = Number(process.env.MTG_E2E_WEB_PORT ?? "5173");
+const designAssets = ["avatars.webp", "null-mark.svg"].map(asset =>
+  fileURLToPath(new URL("../docs/design/tabletop-ui-v2/" + asset, import.meta.url)));
 function sourceBuild(): string {
   try {
     const stamp = process.env.QUORUNE_BUILD_ID
@@ -33,6 +36,9 @@ export default defineConfig({
     port: webPort,
     strictPort: true,
     open: false,
+    fs: {
+      allow: [searchForWorkspaceRoot(fileURLToPath(new URL(".", import.meta.url))), ...designAssets],
+    },
     proxy: {
       "/api": {
         target: `http://127.0.0.1:${apiPort}`,

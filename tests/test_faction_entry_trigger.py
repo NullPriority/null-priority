@@ -51,11 +51,13 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         return self.commit_faction(game, card, faction, pending, siege=siege, entering_from=entering_from)
 
-    def commit_faction(self, game, card, faction, pending, *, siege, entering_from):
+    def commit_faction(self, game, card, faction, pending, *, siege, entering_from, expected=None):
         self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
         packet = game.packet("pilot:A", full=True)["decision"]
         offered = {row["id"].rsplit(":", 1)[-1]: row["id"] for row in packet["ctx"]["options"]}
-        self.assertEqual({"Jeskai", "Temur"} if siege else {"Brotherhood", "Enclave"}, set(offered))
+        self.assertEqual(expected if expected is not None else (
+            {"Jeskai", "Temur"} if siege else {"Brotherhood", "Enclave"}
+        ), set(offered))
         self.assertEqual(entering_from, game.state.cards[card.object_id].zone)
         command = {"action_id": "choose", "choices": {"replacement": offered[faction]}}
         before = authoritative_state_hash(game.state)
@@ -110,6 +112,78 @@ class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
         receipt = {"manifest_sha256": digest, "commands": len(game.commands),
                    "final_state_sha256": authoritative_state_hash(game.state)}
         destination.with_suffix(".receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+
+    def test_outpost_siege_requires_both_exact_original_faction_branches(self):
+        from quorune.rules.khans_dragons_faction import khans_dragons_runtime_dependencies
+
+        name = "Outpost Siege"
+        card = self.db.lookup(name, fuzzy=False)
+        report, semantics = register_card(self.db, self.registry, name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        programs = {program.event: program for program in semantics.programs_for_oracle(card.oracle_id)}
+        self.assertEqual({"zone.change", "step.begin", "permanent.leave"}, set(programs))
+        for key in ("step.begin", "permanent.leave"):
+            branch = programs[key]
+            self.assertTrue(khans_dragons_runtime_dependencies(branch))
+            with self.assertRaises(ValueError):
+                khans_dragons_runtime_dependencies(replace(branch, event_condition=None))
+        for exact, change in (("choose Khans or Dragons", "choose Dragons or Khans"),
+                              ("exile the top card", "exile the top two cards"),
+                              ("leaves the battlefield", "dies")):
+            with self.subTest(change=change):
+                altered = replace(card, oracle_text=card.oracle_text.replace(exact, change))
+                self.assertTrue(compile_oracle_card(altered, capability_registry=self.registry,
+                                                   capability_profile=PROFILE).material_residuals)
+
+    def test_outpost_siege_entry_choice_gates_upkeep_play_or_own_departure_damage(self):
+        for faction in ("Khans", "Dragons"):
+            with self.subTest(faction=faction):
+                game = self.session(30460731 + (faction == "Dragons"))
+                siege = self.add(game.engine, "Outpost Siege", zone="hand")
+                own_creature = self.add(game.engine, "Grizzly Bears", ref="outpost-own-creature")
+                foreign_creature = self.add(game.engine, "Grizzly Bears", seat="B", ref="outpost-foreign-creature")
+                replies = [self.add(game.engine, "Unsummon", seat="B", zone="hand", ref=f"outpost-bounce-{index}")
+                           for index in range(2)]
+                self.assert_closed(game, siege)
+                self.prepare(game, mana={"C": 3, "R": 1})
+                game.state.players["B"].mana_pool["U"] = 2
+                self.checkpoint(game)
+                self.cast_for(game, "A", siege)
+                pending = self.resolve(game)
+                self.commit_faction(game, siege, faction, pending, siege=False, entering_from="stack",
+                                    expected={"Khans", "Dragons"})
+
+                self.cast_for(game, "B", replies[0], [foreign_creature.ref])
+                self.resolve_top(game)
+                self.assertIsNone(self._trigger(game, siege, "permanent.leave"))
+                self.cast_for(game, "B", replies[1], [own_creature.ref])
+                self.resolve_top(game)
+                if faction == "Dragons":
+                    before = game.state.players["C"].life
+                    self.target(game, "A", ["C"])
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assertEqual(before - 1, game.state.players["C"].life)
+                else:
+                    self.assertIsNone(self._trigger(game, siege, "permanent.leave"))
+
+                self.advance_through_cleanup(game, lambda current: current.state.active_player == "A"
+                                             and current.state.step == "upkeep")
+                upkeep = self._trigger(game, siege, "step.begin")
+                if faction == "Khans":
+                    self.assertIsNotNone(upkeep)
+                    top_id = game.state.players["A"].zones["library"][-1]
+                    self.resolve_top(game)
+                    top = game.state.cards[top_id]
+                    self.assertEqual("exile", top.zone)
+                    self.advance_through_cleanup(game, lambda current: current.state.phase == "precombat_main")
+                    self.priority(game, "A")
+                    result = game.act("pilot:A", {"action_id": f"play-land:{top.ref}"})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual("battlefield", game.state.cards[top_id].zone)
+                else:
+                    self.assertIsNone(upkeep)
+                self.replay(game, load=True)
 
     def test_brotherhood_counts_actual_draws_across_replacement_and_resume(self):
         game = self.session(30460701)

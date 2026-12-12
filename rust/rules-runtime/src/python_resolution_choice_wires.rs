@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyInt, PyModule, PyString};
+use pyo3::types::{PyBool, PyBytes, PyInt, PyModule, PyString};
 
 use crate::c8_turn_results::native_library_edge_choice;
 use crate::python_scalar_bridge::{Value, exact_fields, exact_int, get, map, sequence};
@@ -342,22 +343,96 @@ fn native_ordered_result_roles(
 }
 
 #[pyfunction]
+#[pyo3(signature = (groups, prefix, limit=3))]
+fn native_bind_selected_graveyard_shuffle(
+    groups: &Value<'_>,
+    prefix: &str,
+    limit: usize,
+) -> PyResult<Option<(String, Vec<String>)>> {
+    if !map(groups)? {
+        return Err(PyValueError::new_err(
+            "The original target groups are unavailable",
+        ));
+    }
+    let players = get(groups, &format!("{prefix}player"))?;
+    let cards = get(groups, &format!("{prefix}cards"))?;
+    if !(2..=4).contains(&limit)
+        || !sequence(&players)
+        || players.len()? != 1
+        || !sequence(&cards)
+        || cards.len()? > limit
+    {
+        return Err(PyValueError::new_err(
+            "Target player or card cardinality changed",
+        ));
+    }
+    let player = players.get_item(0)?;
+    if player.is_none() {
+        return Ok(None);
+    }
+    let player =
+        text(&player)?.ok_or_else(|| PyValueError::new_err("The target player is malformed"))?;
+    let mut selected = Vec::new();
+    for card in cards.try_iter()? {
+        let card = card?;
+        if !card.is_none() {
+            let reference =
+                text(&card)?.ok_or_else(|| PyValueError::new_err("A target card is malformed"))?;
+            if selected.contains(&reference) {
+                return Err(PyValueError::new_err(
+                    "The target cards must remain distinct",
+                ));
+            }
+            selected.push(reference);
+        }
+    }
+    Ok(Some((player, selected)))
+}
+
+#[pyfunction]
 fn native_selected_graveyard_shuffle(
     effect: &Value<'_>,
     actor: &str,
     controller: &str,
 ) -> PyResult<Option<(String, Vec<String>)>> {
-    let fields = &["op", "schema_version", "actor", "player", "cards"];
-    if !wire(effect, "shuffle_target_player_selected_graveyard", fields)?
-        || !get(effect, "actor")?.eq(controller)?
-    {
+    let op = "shuffle_target_player_selected_graveyard";
+    let limit = if wire(
+        effect,
+        op,
+        &["op", "schema_version", "actor", "player", "cards"],
+    )? {
+        3
+    } else if wire(
+        effect,
+        op,
+        &[
+            "op",
+            "schema_version",
+            "actor",
+            "player",
+            "cards",
+            "card_limit",
+        ],
+    )? {
+        let value = get(effect, "card_limit")?;
+        if exact_int(&value, 2)? {
+            2
+        } else if exact_int(&value, 4)? {
+            4
+        } else {
+            return Ok(None);
+        }
+    } else {
+        return Ok(None);
+    };
+    if !get(effect, "actor")?.eq(controller)? {
         return Ok(None);
     }
     let Some(player) = text(&get(effect, "player")?)? else {
         return Ok(None);
     };
     let cards = get(effect, "cards")?;
-    if (actor != controller && actor != player) || !sequence(&cards) || cards.len()? > 3 {
+    if (actor != controller && actor != player) || !sequence(&cards) || cards.len()? > limit {
         return Ok(None);
     }
     let mut decoded = Vec::new();
@@ -518,6 +593,81 @@ fn decode_counted_reveal_partition(state: &Value<'_>) -> PyResult<Option<(String
     Ok(Some((phase, decoded)))
 }
 
+#[pyfunction]
+fn native_repeatable_blink_pair_is_closed(
+    effects: &Value<'_>,
+    group: &Value<'_>,
+    expected_group: &Value<'_>,
+    expected_spec: &Value<'_>,
+) -> PyResult<bool> {
+    if !sequence(effects) || effects.len()? != 2 || !group.eq(expected_group)? {
+        return Ok(false);
+    }
+    let exile = effects.get_item(0)?;
+    let returning = effects.get_item(1)?;
+    if !map(&exile)?
+        || !map(&returning)?
+        || !exact_fields(&exile, &["op", "phase", "binding_id", "spec", "cards"])?
+        || !exact_fields(&returning, &["op", "phase", "binding_id", "spec"])?
+        || !get(&exile, "op")?.eq("linked_exile_return")?
+        || !get(&returning, "op")?.eq("linked_exile_return")?
+        || !get(&exile, "phase")?.eq("exile")?
+        || !get(&returning, "phase")?.eq("return")?
+        || !get(&exile, "cards")?.eq("$targets")?
+        || !get(&exile, "spec")?.eq(expected_spec)?
+        || !get(&returning, "spec")?.eq(expected_spec)?
+        || !exact_int(&get(&get(&exile, "spec")?, "schema_version")?, 1)?
+        || !exact_int(&get(&get(&returning, "spec")?, "schema_version")?, 1)?
+        || !get(&get(&exile, "spec")?, "tapped")?.is(&PyBool::new(exile.py(), true))
+        || !get(&get(&returning, "spec")?, "tapped")?.is(&PyBool::new(returning.py(), true))
+    {
+        return Ok(false);
+    }
+    let Some(binding) = text(&get(&exile, "binding_id")?)? else {
+        return Ok(false);
+    };
+    Ok(binding.starts_with("blink:") && get(&returning, "binding_id")?.eq(binding)?)
+}
+
+#[pyfunction]
+fn native_repeatable_blink_binding(py: Python<'_>, alias: &str, binding: &str) -> PyResult<String> {
+    let contents = format!("{alias}:{binding}");
+    let digest: String = py
+        .import("hashlib")?
+        .call_method1("sha256", (PyBytes::new(py, contents.as_bytes()),))?
+        .call_method0("hexdigest")?
+        .extract()?;
+    Ok(format!("blink:{}", &digest[..24]))
+}
+
+#[pyfunction]
+fn native_repeatable_blink_current_targets(
+    host: &Value<'_>,
+    snapshots: &Value<'_>,
+    targets: Vec<Option<String>>,
+    matches_identity: &Value<'_>,
+) -> PyResult<Vec<String>> {
+    let mut current = Vec::new();
+    for reference in targets.into_iter().flatten() {
+        let snapshot = get(snapshots, &reference)?;
+        if !map(&snapshot)?
+            || get(&snapshot, "object_id")?.is_none()
+            || get(&snapshot, "zone_change_counter")?.is_none()
+        {
+            return Err(PyValueError::new_err(
+                "Repeatable blink lost its announced target identity",
+            ));
+        }
+        if matches_identity
+            .call1((host, &reference, snapshot))?
+            .extract::<bool>()?
+        {
+            current.push(reference);
+        }
+    }
+    Ok(current)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_discard_copy_choice, module)?)?;
     module.add_function(wrap_pyfunction!(native_discard_copy_answer, module)?)?;
@@ -528,9 +678,22 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_attack_pair_choice, module)?)?;
     module.add_function(wrap_pyfunction!(native_targeted_damage_choices, module)?)?;
     module.add_function(wrap_pyfunction!(native_ordered_result_roles, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_bind_selected_graveyard_shuffle,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_selected_graveyard_shuffle, module)?)?;
     module.add_function(wrap_pyfunction!(native_loot_discard_stage, module)?)?;
     module.add_function(wrap_pyfunction!(native_loot_discard_answer, module)?)?;
     module.add_function(wrap_pyfunction!(native_counted_reveal_state, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_repeatable_blink_pair_is_closed,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_repeatable_blink_binding, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_repeatable_blink_current_targets,
+        module
+    )?)?;
     Ok(())
 }

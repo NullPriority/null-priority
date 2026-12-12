@@ -424,6 +424,29 @@ fn count_condition<'py>(
     )
 }
 
+fn distinct_demon_condition(py: Python<'_>) -> PyResult<Value<'_>> {
+    let scope = attr(py, CHAR, "CharacteristicQuantityScope")?.getattr("CONTROLLER_ZONE")?;
+    let reduction =
+        attr(py, CHAR, "CharacteristicQuantityReduction")?.getattr("DISTINCT_PUBLIC_NAMES")?;
+    let quantity = call(
+        py,
+        CHAR,
+        "CharacteristicQuantitySpec",
+        (scope,),
+        Some(
+            &fields!(py, "query" => attr(py, CHAR, "DISTINCT_DEMON_NAMES_QUERY")?,
+            "schema_version" => 2, "reduction" => reduction),
+        ),
+    )?;
+    call(
+        py,
+        COND,
+        "FixedPublicStateConditionSpec",
+        (condition_kind(py, "QUERY_COUNT_AT_LEAST")?,),
+        Some(&fields!(py, "amount" => 4, "schema_version" => 2, "quantity" => quantity)),
+    )
+}
+
 fn treasure_condition(py: Python<'_>) -> PyResult<Value<'_>> {
     count_condition(
         py,
@@ -463,6 +486,7 @@ fn admitted_condition(condition: &Value<'_>) -> PyResult<bool> {
     if condition_is(condition, "CONTROLLER_LIFE_AT_LEAST")?
         || condition_is(condition, "SOURCE_COUNTER_AT_LEAST")?
         || condition.eq(treasure_condition(py)?)?
+        || condition.eq(distinct_demon_condition(py)?)?
     {
         return Ok(true);
     }
@@ -528,6 +552,8 @@ fn upkeep_condition_capabilities<'py>(condition: &Value<'py>) -> PyResult<Value<
         required.push(attr(py, RULES, "SOURCE_COUNTER_UPKEEP_WIN_CAPABILITY")?);
     } else if condition.eq(treasure_condition(py)?)? {
         required.push(attr(py, RULES, "UPKEEP_TREASURE_THRESHOLD_CAPABILITY")?);
+    } else if condition.eq(distinct_demon_condition(py)?)? {
+        required.push(attr(py, CHAR, "DISTINCT_PUBLIC_NAMES_CAPABILITY")?);
     }
     tuple(py, &required)
 }
@@ -751,6 +777,16 @@ impl VictoryScope {
         amount: &Value<'py>,
     ) -> PyResult<Value<'py>> {
         count_condition(amount.py(), zone, card_type, amount, false)
+    }
+    #[staticmethod]
+    fn distinct_demon_upkeep_win_condition<'py>(
+        py: Python<'py>,
+        text: &str,
+    ) -> PyResult<Option<Value<'py>>> {
+        if !text.eq_ignore_ascii_case("you control four or more Demons with different names") {
+            return Ok(None);
+        }
+        distinct_demon_condition(py).map(Some)
     }
     #[staticmethod]
     fn treasure_count_win_condition(py: Python<'_>) -> PyResult<Value<'_>> {

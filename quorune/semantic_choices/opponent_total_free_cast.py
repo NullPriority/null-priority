@@ -5,7 +5,9 @@ from ..discover_model import discover_zone_counter
 from ..mana_value_exile_model import ManaValueExileProgress
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.library_selection import LibrarySelectionObjectIdentity
-from ..rules.opponent_total_free_cast import SCOPE, VERSION, STEP_VERSION, GRANT_FIELD, instruction, validate_instruction
+from ..rules.opponent_total_free_cast import (
+    EXILE_CAPABILITY, EXILE_OPERATION, GRANT_FIELD, SCOPE, STEP_VERSION, VERSION, validate_scan_effect,
+)
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .mana_value_exile import _append_actual_exile
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
@@ -27,50 +29,47 @@ def _owners(context):
 
 def _step(effect,context):
     owners=_owners(context)
+    validate_scan_effect(effect, actor=context.actor)
     if effect.get('schema_version')==VERSION:
-        validate_instruction(effect,actor=context.actor)
-        return owners,0,ManaValueExileProgress(5),(),None
-    expected={'op','schema_version','player','scope','instruction','owners','index','progress','results','pending'}
-    if (set(effect)!=expected or type(effect['schema_version']) is not int or effect['schema_version']!=STEP_VERSION
-            or effect['op']!='opponent_total_mana_exile_scan' or effect['scope']!=SCOPE
-            or effect['player']!=context.actor or tuple(effect['owners'])!=owners
-            or type(effect['index']) is not int or not 0<=effect['index']<len(owners)
-            or not isinstance(effect['results'],(tuple,list))):
+        return owners,0,ManaValueExileProgress(effect['minimum_total']),(),None,effect
+    if tuple(effect['owners'])!=owners:
         raise SemanticChoiceError('Opponent scan lost its original owner order or cursor')
-    validate_instruction(effect['instruction'],actor=context.actor)
     progress=ManaValueExileProgress.from_dict(effect['progress'])
-    if progress.minimum_total!=5:raise SemanticChoiceError('Opponent scan threshold changed')
     pending=_identity(effect['pending'])
     results=tuple(effect['results'])
-    return owners,effect['index'],progress,results,pending
+    return owners,effect['index'],progress,results,pending,effect['instruction']
 
 
 def prepare_opponent_total_scan(effect,context):
     if context.actor!=context.stack_controller or context.actor not in context.query.active_seats:
         raise SemanticChoiceError('Opponent scan requires its original active spell controller')
-    owners,index,progress,results,pending=_step(effect,context)
+    owners,index,progress,results,pending,original=_step(effect,context)
+    threshold=original['minimum_total']
+    grants_access=original['scope']==SCOPE
     if pending is not None:
         owner=owners[index]
         previous = progress
         progress = _append_actual_exile(progress, pending, context.query, owner)
-        if progress is not previous:
+        if grants_access and progress is not previous:
             results = (*results, {"owner": owner, **progress.cards[-1].to_dict()})
     while index<len(owners):
         if progress.complete:
-            index+=1;progress=ManaValueExileProgress(5);continue
+            index+=1;progress=ManaValueExileProgress(threshold);continue
         refs=context.query.library_refs(owners[index],top_first=True)
         if not refs:
-            index+=1;progress=ManaValueExileProgress(5);continue
+            index+=1;progress=ManaValueExileProgress(threshold);continue
         row=context.query.object(refs[0],zones=('library',))
         if row is None or row.owner!=owners[index] or row.token:
             raise SemanticChoiceError('Opponent scan requires its next owned physical library top')
         pending=LibrarySelectionObjectIdentity(row.object_id,row.logical_object_id,row.ref)
         move=ZoneMoveIntent(context.actor,pending.ref,('library',),'exile','Exile through opponent total mana value',
             owned_only=False,expected_zone_change_counter=discover_zone_counter(pending))
-        next_step={'op':'opponent_total_mana_exile_scan','schema_version':STEP_VERSION,'player':context.actor,
-            'scope':SCOPE,'instruction':instruction(context.actor),'owners':list(owners),'index':index,
+        next_step={'op':original['op'],'schema_version':STEP_VERSION,'player':context.actor,
+            'scope':original['scope'],'instruction':original,'owners':list(owners),'index':index,
             'progress':progress.to_dict(),'results':list(results),'pending':pending.to_dict()}
         return _auto(effect,next_step,(move,))
+    if not grants_access:
+        return _auto(effect)
     return _auto(effect,{'op':'grant_cast_permission','player':context.actor,GRANT_FIELD:{
         'schema_version':1,'results':list(results)}})
 
@@ -96,3 +95,11 @@ class OpponentTotalFreeCastHandler:
 
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('Opponent total-mana scan accepts no direct choice')
+
+
+@dataclass(frozen=True, slots=True)
+class OpponentTotalExileOnlyHandler(OpponentTotalFreeCastHandler):
+    operation: str = EXILE_OPERATION
+    handler_id: str = "choice.library.opponent-total-mana-exile-only.v1"
+    capability_dependencies: tuple[str, ...] = (EXILE_CAPABILITY,)
+    mutation_path: tuple[str, ...] = ("ZoneMoveIntent",)

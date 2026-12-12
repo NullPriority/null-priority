@@ -1,0 +1,107 @@
+use pyo3::prelude::*;
+use pyo3::types::PyModule;
+
+struct CounterResult {
+    name: &'static str,
+    event_prefix: &'static str,
+    operation: &'static str,
+    output: &'static str,
+}
+
+const COUNTER_RESULTS: &[CounterResult] = &[
+    CounterResult {
+        name: "point",
+        event_prefix: "counter.place.mana",
+        operation: "place_mana_point_counter",
+        output: "Add {C}.",
+    },
+    CounterResult {
+        name: "nest",
+        event_prefix: "counter.place.mana.nest",
+        operation: "place_mana_nest_counter",
+        output: "Add one mana of any color.",
+    },
+    CounterResult {
+        name: "stash",
+        event_prefix: "counter.place.mana.stash",
+        operation: "place_mana_stash_counter",
+        output: "Add {R}.",
+    },
+];
+
+fn result_for_name(name: &str) -> Option<&'static CounterResult> {
+    COUNTER_RESULTS.iter().find(|result| result.name == name)
+}
+
+#[pyfunction]
+fn native_mana_counter_result_parts(text: &str) -> Option<(&'static str, String)> {
+    let text = text.trim().to_lowercase();
+    let (name, receiver) = text
+        .strip_prefix("put a ")?
+        .strip_suffix('.')?
+        .split_once(" counter on ")?;
+    let result = result_for_name(name)?;
+    Some((result.name, receiver.to_owned()))
+}
+
+#[pyfunction]
+fn native_mana_counter_output(name: &str) -> Option<&'static str> {
+    Some(result_for_name(name)?.output)
+}
+
+#[pyfunction]
+fn native_mana_counter_operation_name(operation: &str) -> Option<&'static str> {
+    COUNTER_RESULTS
+        .iter()
+        .find(|result| result.operation == operation)
+        .map(|result| result.name)
+}
+
+#[pyfunction]
+fn native_mana_counter_event_prefix(name: &str) -> Option<&'static str> {
+    Some(result_for_name(name)?.event_prefix)
+}
+
+#[pyfunction]
+#[pyo3(signature = (event_id, payment_id, name=None))]
+fn native_mana_counter_event_source(
+    event_id: &str,
+    payment_id: &str,
+    name: Option<&str>,
+) -> Option<String> {
+    if payment_id.is_empty() {
+        return None;
+    }
+    for result in COUNTER_RESULTS {
+        if name.is_some_and(|name| name != result.name) {
+            continue;
+        }
+        let prefix = format!("{}:{payment_id}:", result.event_prefix);
+        let Some((source, ordinal)) = event_id
+            .strip_prefix(prefix.as_str())
+            .and_then(|tail| tail.rsplit_once(':'))
+        else {
+            continue;
+        };
+        if !source.is_empty()
+            && !ordinal.is_empty()
+            && ordinal.bytes().all(|byte| byte.is_ascii_digit())
+            && (ordinal == "0" || !ordinal.starts_with('0'))
+        {
+            return Some(source.to_owned());
+        }
+    }
+    None
+}
+
+pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_mana_counter_result_parts, module)?)?;
+    module.add_function(wrap_pyfunction!(native_mana_counter_output, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_mana_counter_operation_name,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_mana_counter_event_prefix, module)?)?;
+    module.add_function(wrap_pyfunction!(native_mana_counter_event_source, module)?)?;
+    Ok(())
+}

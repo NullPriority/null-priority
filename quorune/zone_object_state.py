@@ -278,14 +278,17 @@ def mark_fixed_zone_cast_designation(
 def validate_face_down_library_entry(
     card: CardInstance, destination: str, manifest_entry: bool, cloak_entry: bool,
 ) -> None:
-    """Validate the represented ways a library card can enter face down."""
+    """Validate the represented source zones for a face-down entry."""
+    from .manifest import face_down_entry_source_zone
+
     if (
         type(manifest_entry) is not bool or type(cloak_entry) is not bool
         or manifest_entry and cloak_entry
         or (manifest_entry or cloak_entry)
-        and (card.zone != "library" or destination != "battlefield" or card.object_kind != "card")
+        and (not face_down_entry_source_zone(card.zone, cloaked=cloak_entry)
+             or destination != "battlefield" or card.object_kind != "card")
     ):
-        raise GameRuleError("Face-down entry requires one library card entering the battlefield")
+        raise GameRuleError("Face-down entry requires a card from an authorized source zone")
 
 
 def validate_library_face_down_exile_move(
@@ -350,6 +353,7 @@ def mark_library_card_exiled_face_down(
         card.annotations["temporary_play_permission"] = private_opponent_library_cast_permission(
             card, actor=viewer, source_stack_ref=cast_source.stack_ref if normal_play else cast_source,
             normal_play=normal_play,
+            spend_as_any_color=normal_play and cast_source.spend_as_any_color,
         )
     card.face_down = True
     card.known_to = [viewer] if viewer is not None else []

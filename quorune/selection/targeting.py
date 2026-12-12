@@ -168,6 +168,21 @@ def _target_group_combat_state_matches(
         return False
     if group.combat_state == "attacking":
         return attacking
+    if group.combat_state == "nonattacking":
+        return card is not None and not attacking
+    if group.combat_state == "attacking_alone":
+        return bool(attacking and combat is not None and set(combat.attackers) == {card.object_id})
+    if group.combat_state == "attacking_actor_or_planeswalker":
+        if not attacking or combat is None or combat.attackers.get(card.object_id) != card.attacking:
+            return False
+        if card.attacking == actor:
+            return True
+        context = combat.attack_target_context.get(card.object_id) or {}
+        return context.get("kind") == "planeswalker" and any(
+            candidate.ref == card.attacking and candidate.logical_object_id == context.get("logical_object_id")
+            and candidate.zone == "battlefield" and not candidate.phased_out and candidate.controller == actor
+            for candidate in cards.values()
+        )
     if group.combat_state == "attacking_or_tapped":
         return attacking or bool(card and card.tapped)
     if group.combat_state == "blocked_attacking":
@@ -179,11 +194,13 @@ def _target_group_combat_state_matches(
         return is_unblocked_attacker_after_declaration(combat, card)
     if group.combat_state == "blocking":
         return blocking
+    if group.combat_state == "blocking_or_tapped":
+        return blocking or bool(card and card.tapped)
     if group.combat_state == "attacking_or_blocking":
         return attacking or blocking
     if group.combat_state == "attacking_actor":
         return bool(card and card.attacking == actor)
-    if group.combat_state in {"blocking_source", "blocked_by_source"}:
+    if group.combat_state in {"blocking_source", "blocked_by_source", "blocking_or_blocked_by_source"}:
         source = next(
             (
                 candidate
@@ -194,11 +211,16 @@ def _target_group_combat_state_matches(
             ),
             None,
         )
-        if group.combat_state == "blocking_source":
-            return bool(source and card and (card.object_id in combat.blockers.get(source.object_id,())
-                        if combat is not None else card.blocking == source.object_id))
-        return bool(source and card and (source.object_id in combat.blockers.get(card.object_id,())
-                    if combat is not None else source.blocking == card.object_id))
+        if source is None or card is None:
+            return False
+
+        def blocks(blocker, attacker):
+            if combat is None:
+                return blocker.blocking == attacker.object_id
+            return blocker.object_id in combat.blockers.get(attacker.object_id, ())
+
+        return ((group.combat_state != "blocked_by_source" and blocks(card, source))
+                or (group.combat_state != "blocking_source" and blocks(source, card)))
     return True
 
 
@@ -391,9 +413,16 @@ class TargetSelectionOwnerMixin:
                     }
                 )
         if "stack" in group.zones:
+            from ..stack_counter import PRINTED_X_SPELL_TARGET
+
             for item in self.state.stack:
                 card = self.state.cards.get(item.card_object_id or "")
                 data = self._effective_card_data(card) if card else {}
+                if (group.predicate == PRINTED_X_SPELL_TARGET
+                        and not _quorune_rules_native.native_printed_x_spell_target(
+                            item.kind, str(data.get("mana_cost") or ""),
+                        )):
+                    continue
                 ability_source = self.state.cards.get(
                     item.source_object_id or ""
                 )

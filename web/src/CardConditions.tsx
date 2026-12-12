@@ -1,4 +1,7 @@
 import type { JsonValue } from "./generated/protocol";
+import { ManaText, OracleText } from "./ManaText";
+import { projectedKeywords } from "./tablePresentation";
+import { list, record } from "./choices";
 import "./card-conditions.css";
 
 type CounterInfo = { detail: string; glyph?: string };
@@ -32,27 +35,27 @@ const battlefieldKeywordGlyphs = new Set([
   "training", "undying", "ward",
 ]);
 
-type BattlefieldAbilityBadge = { keyword: string; glyph: string; label: string };
+export type BattlefieldAbilityBadge = { keyword: string; glyph?: string; label: string };
 
 function abilityGlyph(keyword: string): string | undefined {
   const qualified = /^(hexproof|protection) from (white|blue|black|red|green)$/.exec(keyword);
   if (qualified) return `${qualified[1]}-${qualified[2]}`;
   if (keyword.startsWith("hexproof from ")) return "hexproof";
   if (keyword.startsWith("protection from ")) return "protection";
-  const stem = keyword.replace(/^(annihilator|toxic) [0-9]+$/, "$1");
+  const stem = keyword.replace(/^(annihilator|toxic) [0-9]+$/, "$1").replace(/^ward(?:\s|—).+$/, "ward");
   const counter = Object.hasOwn(keywordCounters, stem) ? keywordCounters[stem] : undefined;
   const slug = stem.replaceAll(" ", "-");
   return counter?.glyph ?? (battlefieldKeywordGlyphs.has(slug) ? slug : undefined);
 }
 
-export function battlefieldAbilities(value: JsonValue | undefined): BattlefieldAbilityBadge[] {
+export function battlefieldAbilities(value: JsonValue | undefined, includeTextBadges = false): BattlefieldAbilityBadge[] {
   if (!Array.isArray(value)) return [];
   const keywords = new Set(value.filter((entry): entry is string => typeof entry === "string")
     .map((entry) => entry.trim().toLowerCase()));
   return [...keywords].sort().flatMap((keyword) => {
     const glyph = abilityGlyph(keyword);
     const label = keyword.charAt(0).toUpperCase() + keyword.slice(1);
-    return glyph ? [{ keyword, glyph, label }] : [];
+    return glyph || (includeTextBadges && Object.hasOwn(keywordCounters, keyword)) ? [{ keyword, glyph, label }] : [];
   });
 }
 
@@ -71,6 +74,88 @@ export function BattlefieldAbilityBadges({ abilities, id }: { abilities: Battlef
     </span>
     <span hidden id={id}>{labels.join(", ")}</span>
   </>;
+}
+
+function keywordLabels(keywords: readonly string[]) {
+  return keywords.map(keyword => keyword.charAt(0).toUpperCase() + keyword.slice(1)).join(" · ");
+}
+
+export function CurrentCardKeywords({ value, printed }: {
+  value: JsonValue | undefined;
+  printed?: JsonValue;
+}) {
+  const keywords = projectedKeywords(value);
+  const baseline = Array.isArray(value) && Array.isArray(printed) ? projectedKeywords(printed) : null;
+  const currentKeys = new Set(keywords.map(keyword => keyword.toLowerCase()));
+  const printedKeys = new Set(baseline?.map(keyword => keyword.toLowerCase()));
+  const gained = baseline ? keywords.filter(keyword => !printedKeys.has(keyword.toLowerCase())) : [];
+  const lost = baseline?.filter(keyword => !currentKeys.has(keyword.toLowerCase())) ?? [];
+  return <>
+    {keywords.length > 0 && <p className="token-current-abilities" aria-label="Current abilities">
+      <ManaText text={keywordLabels(keywords)} />
+    </p>}
+    {gained.length > 0 && <p className="inspector-keyword-change" aria-label="Gained abilities">
+      <strong>Gained</strong> <ManaText text={keywordLabels(gained)} />
+    </p>}
+    {lost.length > 0 && <p className="inspector-keyword-change" aria-label="Lost abilities">
+      <strong>Lost</strong> <ManaText text={keywordLabels(lost)} />
+    </p>}
+  </>;
+}
+
+export function printedKeywordBaseline(card: Record<string, JsonValue>, definition: Record<string, JsonValue> | undefined) {
+  // Card-wide keywords on a multi-face definition do not certify either face.
+  if (card.fd || card.tok || !definition || card.n !== definition.n || list(definition.faces).length) return undefined;
+  return definition.k ?? [];
+}
+
+export function effectiveCardKeywords(card: Record<string, JsonValue>, printed?: JsonValue): JsonValue | undefined {
+  return record(card.display_v1).keywords ?? card.k ?? (card.fd ? undefined : printed);
+}
+
+export function InspectionRules({ display, oracle, printed, loyalty, expandPrinted = false }: {
+  display: Record<string, JsonValue>; oracle: string; printed: string; loyalty: boolean; expandPrinted?: boolean;
+}) {
+  if (display.text_mode === "override" && typeof display.text === "string") return <>
+    <strong>Current rules</strong>
+    <OracleText text={display.text || "No current rules text."} loyalty={loyalty} label="Current rules text" />
+    {printed && printed !== display.text && <details open={expandPrinted || undefined} className="inspector-printed-oracle">
+      <summary>Printed Oracle text</summary>
+      <OracleText text={printed} loyalty={loyalty} label="Printed Oracle text" />
+    </details>}
+  </>;
+  if (display.text_mode === "unavailable") return <>
+    <small>Current rules text is incomplete.</small>
+    <OracleText text={printed || "Printed rules are unavailable."} loyalty={loyalty} label="Printed Oracle text" />
+  </>;
+  return <OracleText text={oracle} loyalty={loyalty} />;
+}
+
+export function projectedCounters(counters: Record<string, JsonValue>) {
+  return Object.entries(counters).filter((counter): counter is [string, number] =>
+    typeof counter[1] === "number" && Number.isInteger(counter[1]) && counter[1] > 0);
+}
+
+export function InspectorCardBadges({ keywords, counters, stats }: {
+  keywords: JsonValue | undefined; counters: Record<string, JsonValue>; stats: string;
+}) {
+  const badges = battlefieldAbilities(keywords, true);
+  const activeCounters = projectedCounters(counters);
+  const columnBreak = Math.max(3, Math.ceil(badges.length / 2));
+  return <div className="inspector-card-badges" aria-hidden="true">
+    {[badges.slice(0, columnBreak), badges.slice(columnBreak)].map((side, index) => side.length > 0 &&
+      <div key={index} className={index === 0 ? "inspector-keywords-left" : "inspector-keywords-right"}>
+        {side.slice(0, side.length > 5 ? 4 : 5).map(({ keyword, glyph, label }) => <span key={keyword} data-ability={keyword} title={label}>
+          {glyph ? <i className={`ms ms-ability-${glyph}`} /> : label}
+        </span>)}
+        {side.length > 5 && <span title={side.slice(4).map(({ label }) => label).join(", ")}>+{side.length - 4}</span>}
+      </div>)}
+    {activeCounters.length > 0 && <div className="inspector-print-counters">
+      {activeCounters.slice(0, 3).map(([name, count]) => <b key={name} data-printed-counter={name}>{count} × {name}</b>)}
+      {activeCounters.length > 3 && <b>+{activeCounters.length - 3}</b>}
+    </div>}
+    {stats && <strong className="inspector-print-stats">{stats}</strong>}
+  </div>;
 }
 
 const standardCounterDetails: Record<string, string> = {
@@ -104,20 +189,39 @@ function signedChange(value: JsonValue | undefined, stat: string): string | unde
   return `${value < 0 ? "−" : "+"}${Math.abs(value)} ${stat}`;
 }
 
-export function CardConditions({ stats, damage, tapped, counters, temporaryStats, compact }: {
+function statReason(value: JsonValue) {
+  const row = record(value);
+  const change = [signedChange(row.p, "power"), signedChange(row.q, "toughness")].filter(Boolean).join(", ");
+  const set = [typeof row.p === "number" ? `power to ${row.p}` : "", typeof row.q === "number" ? `toughness to ${row.q}` : ""]
+    .filter(Boolean).join(" and ");
+  const description = row.operation === "counters" ? `Counters: ${change}`
+    : row.operation === "set_power" || row.operation === "set_toughness" || row.operation === "set_power_toughness"
+      ? `Set ${set}`
+      : row.operation === "switch_power_toughness" ? "Switched power and toughness"
+        : row.operation === "set_power_toughness_to_mana_value" ? "Set power and toughness to mana value"
+          : row.operation === "copy_values" ? "Copied characteristics" : change || "Power and toughness effect";
+  const duration = row.duration === "until_end_of_turn" ? "until end of turn"
+    : row.duration === "until_unattached" ? "while attached" : undefined;
+  return [description, row.source && `from ${row.source}`, duration].filter(Boolean).join(" ");
+}
+
+export function CardConditions({ stats, damage, tapped, counters, temporaryStats, statDetails, compact }: {
   stats: string;
   damage: JsonValue | undefined;
   tapped: boolean;
   counters: Record<string, JsonValue>;
   temporaryStats: Record<string, JsonValue>;
+  statDetails?: JsonValue;
   compact: boolean;
 }) {
   const markedDamage = typeof damage === "number" && Number.isInteger(damage) && damage > 0 ? damage : 0;
   const temporary = [signedChange(temporaryStats.p, "power"), signedChange(temporaryStats.q, "toughness")]
     .filter(Boolean).join(", ");
-  const activeCounters = Object.entries(counters)
-    .filter((counter): counter is [string, number] => typeof counter[1] === "number" && Number.isInteger(counter[1]) && counter[1] > 0);
-  if (!stats && !markedDamage && !tapped && !activeCounters.length && !temporary) return null;
+  const activeCounters = projectedCounters(counters);
+  const statData = record(statDetails);
+  const base = list(statData.base);
+  const reasons = list(statData.reasons);
+  if (!stats && !markedDamage && !tapped && !activeCounters.length && !temporary && !statDetails) return null;
 
   return <section className="card-inspector-conditions" data-compact={compact || undefined} aria-label="Card condition">
     {(stats || markedDamage > 0 || tapped) && <div className="card-inspector-condition-summary">
@@ -127,7 +231,12 @@ export function CardConditions({ stats, damage, tapped, counters, temporaryStats
       </span>}
       {tapped && <span>Tapped</span>}
     </div>}
-    {temporary && <span className="card-inspector-temporary-stats">Temporary {temporary}</span>}
+    {statDetails ? <div className="card-inspector-stat-details" aria-label="Power and toughness changes">
+      {base.length === 2 && base.every(value => typeof value === "string" || typeof value === "number") &&
+        <strong>Printed {base.join("/")}</strong>}
+      {reasons.length > 0 ? <ul>{reasons.map((reason, index) => <li key={index}>{statReason(reason)}</li>)}</ul>
+        : <small>The effect source is unavailable.</small>}
+    </div> : temporary && <span className="card-inspector-temporary-stats">Temporary {temporary}</span>}
     {activeCounters.length > 0 && <>
       <strong className="card-inspector-counter-heading">Counters</strong>
       <ul className="card-inspector-counters" aria-label="Counters">

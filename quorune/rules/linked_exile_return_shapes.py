@@ -434,6 +434,10 @@ def linked_ability_exile_runtime_dependencies(program):
     from .linked_return_subtype_counter import linked_subtype_counter_runtime_dependencies
     from .linked_exile_owner_tokens import linked_exile_owner_token_dependencies
 
+    from .linked_return_subtype_draw import linked_subtype_draw_runtime_dependencies
+
+    if required := linked_subtype_draw_runtime_dependencies(program):
+        return required
     if required := linked_subtype_counter_runtime_dependencies(program):
         return required
     if required := linked_exile_owner_token_dependencies(program):
@@ -683,6 +687,7 @@ def is_owned_creature_end_step_return(spec, target_schema):
 
 SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY = "zone.linked_exile_return.saga_opponent_land_tap"
 SAGA_GRAVEYARD_CREATURES_RETURN_CAPABILITY = "zone.linked_exile_return.saga_graveyard_creatures"
+SAGA_BUDGETED_GRAVEYARD_RETURN_CAPABILITY = "zone.linked_exile_return.saga_budgeted_graveyard_creatures"
 _SAGA_TAP_MECHANICS = ("tap-and-untap", "fixed-public-tap-state-set")
 _SAGA_GRAVEYARD_RETURN_MECHANICS = ("fixed-public-zone-move", "fixed-public-zone-move-set")
 
@@ -731,6 +736,46 @@ def saga_graveyard_creatures_return_effects():
     )
 
 
+def saga_budgeted_graveyard_creatures_return():
+    from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
+    from .rolled_graveyard_reanimation import RESULT_VERSION
+    from ..target_cardinality import selected_target_count_descriptor
+
+    schema = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CREATURE_CARD, "you").to_target_schema()
+    schema.pop("count")
+    schema.update(
+        mana_value_total_max=6,
+        mana_value_total_scope="own_graveyard",
+        count_parameter=AnnouncedTargetCardinality("up_to", "any_number", 2).to_dict(),
+    )
+    reanimate = {
+        "op": "reanimate_targets", "schema_version": RESULT_VERSION, "cards": "$targets",
+        "maximum_targets": selected_target_count_descriptor(), "announced_target_count": True,
+        "battlefield_controller": "actor", "battlefield_tapped": False,
+    }
+    return (reanimate, *_saga_front_face_return_pair()), schema
+
+
+def saga_budgeted_graveyard_return_capabilities(effects, target_schema):
+    from .rolled_graveyard_reanimation import TARGET_CAPABILITY
+    from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
+    from ..replacement.immutable import FrozenMap
+
+    expected_effects, expected_schema = saga_budgeted_graveyard_creatures_return()
+    if (not isinstance(target_schema, Mapping)
+            or type(target_schema.get("mana_value_total_max")) is not int
+            or FrozenMap(target_schema) != FrozenMap(expected_schema)
+            or tuple(map(FrozenMap, effects)) != tuple(map(FrozenMap, expected_effects))):
+        return ()
+    pair = linked_exile_return_node_capabilities(effects=effects[1:], target_schema=None,
+                                                 mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,))
+    return (
+        SAGA_BUDGETED_GRAVEYARD_RETURN_CAPABILITY, TARGET_CAPABILITY, ANY_NUMBER_TARGET_CAPABILITY,
+        "target.revalidate_resolution", "resolution.effect.fixed_homogeneous_target_set",
+        "zone.reanimate.fixed_target", "zone.reanimate.fixed_target_set", *pair,
+    ) if pair else ()
+
+
 def saga_graveyard_creatures_return_capabilities(effects, target_schema):
     from .public_zone_move_capability_shapes import fixed_public_zone_move_set_node_capabilities
 
@@ -771,11 +816,13 @@ def _saga_front_face_return_runtime_dependencies(program):
                 isinstance(spec, Mapping) and spec.get("schema_version") == LINKED_FRONT_FACE_UP_RETURN_VERSION)
 
     declared = set(program.capability_dependencies)
-    if (not {SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, SAGA_GRAVEYARD_CREATURES_RETURN_CAPABILITY} & declared
+    if (not {SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, SAGA_GRAVEYARD_CREATURES_RETURN_CAPABILITY,
+             SAGA_BUDGETED_GRAVEYARD_RETURN_CAPABILITY} & declared
             and not any(uses_front_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
         return ()
     required = (saga_opponent_land_tap_return_capabilities(program.effects, program.target_schema)
-                or saga_graveyard_creatures_return_capabilities(program.effects, program.target_schema))
+                or saga_graveyard_creatures_return_capabilities(program.effects, program.target_schema)
+                or saga_budgeted_graveyard_return_capabilities(program.effects, program.target_schema))
     if (not required or (program.event, program.active_zone) != ("saga.chapter.3", "battlefield")
             or program.handlers or program.cost_schema is not None or program.event_condition is not None
             or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
@@ -804,6 +851,10 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         linked_subtype_counter_node_capabilities, uses_linked_subtype_counter,
     )
 
+    from .linked_return_subtype_draw import linked_subtype_draw_node_capabilities, uses_linked_subtype_draw
+
+    if any(uses_linked_subtype_draw(effect) for effect in effects):
+        return linked_subtype_draw_node_capabilities(effects, target_schema, mechanic_ids)
     if any(uses_linked_subtype_counter(effect) for effect in effects):
         return linked_subtype_counter_node_capabilities(effects, target_schema, mechanic_ids)
     if any(uses_controller_library_top_hand(effect) for effect in effects):

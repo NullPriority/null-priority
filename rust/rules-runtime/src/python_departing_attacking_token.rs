@@ -32,8 +32,23 @@ fn departed_creature_token_was_attacking(context: &Bound<'_, PyAny>) -> PyResult
     attacking.is_truthy()
 }
 
+#[pyfunction]
+fn native_attacking_hand_return_prefix(text: &str) -> Option<String> {
+    let (entry, rider) = text.rsplit_once(". ")?;
+    if !rider.eq_ignore_ascii_case(
+        "Return that creature to your hand at the beginning of the next end step.",
+    ) {
+        return None;
+    }
+    Some(format!("{entry}."))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(matches_departing_attacking_token, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_attacking_hand_return_prefix,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         departed_creature_token_was_attacking,
         module

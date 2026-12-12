@@ -7,13 +7,24 @@ from . import regex_working_set as re
 from ..abilities import _mana_spend_restriction
 from ..mana_spend_rules import NONCAST_MANA_PAYMENT_RESTRICTION
 
-FIXED_RESOLUTION_MANA_MECHANIC = 'fixed-resolution-mana'
+from ..resolution_conditions import FIXED_RESOLUTION_MANA_MECHANIC
 FIXED_RESOLUTION_MANA_CAPABILITY = 'mana.production.fixed_resolution'
 
 
 def fixed_resolution_mana_effect_template(text: str):
     from ..rules.turn_retained_resolution_mana import PRINTED_EFFECT, effect
 
+    restricted = re.fullmatch(
+        r"Add (two|four) mana in any combination of colors\. Spend this mana only to cast Dragon spells\.",
+        " ".join(text.split()), re.I,
+    )
+    if restricted:
+        from .fixed_numbers import fixed_number
+        from ..resolution_mana_model import DRAGON_SPELL_MANA, ResolutionManaChoiceSpec
+
+        spec = ResolutionManaChoiceSpec("combination", fixed_number(restricted[1].casefold()),
+                                        spend_restriction=DRAGON_SPELL_MANA)
+        return "fixed-restricted-resolution-mana-choice-v6", (spec.effect(),), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
     if " ".join(text.replace("’", "'").split()).casefold() == PRINTED_EFFECT:
         return "fixed-turn-retained-red-mana-v1", (effect(),), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
     choice=re.fullmatch(r'Add (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]*) mana (?P<selection>of any (?:one )?color|in any combination of colors)\.?',text.strip(),re.I)
@@ -52,6 +63,34 @@ def fixed_resolution_mana_effect_template(text: str):
         for color in 'WUBRGC' if counts[color]
     )
     return 'fixed-resolution-mana-bundle-v1', effects, None, (FIXED_RESOLUTION_MANA_MECHANIC,)
+
+
+def retained_event_mana_result(body, event, condition):
+    if "mana as steps and phases end" not in body.casefold():
+        return None
+    from ..rules.turn_retained_resolution_mana import retained_event_mana
+
+    printed = " ".join(body.replace("’", "'").split()).casefold()
+    if (printed == "add {c} for each artifact you control. this mana can't be spent to cast nonartifact spells. "
+                   "until end of turn, you don't lose this mana as steps and phases end."
+            and event == "step.begin" and (rule := retained_event_mana(event, condition))
+            and rule["player"] == "$controller"):
+        from ..rules.turn_retained_resolution_mana import artifact_upkeep_mana
+
+        return ("fixed-upkeep-retained-artifact-count-v1", (artifact_upkeep_mana(),), None,
+                ("public-quantity-mana", "public-query-effect-amount"))
+    bundle = {
+        "add {g}. until end of turn, you don't lose this mana as steps and phases end.": ("G", 1, "$controller"),
+        "that player adds {g}{g}{g}. until end of turn, they don't lose this mana as steps and phases end.":
+            ("G", 3, "$context.player"),
+        "add eight {c}. until end of turn, you don't lose this mana as steps and phases end.": ("C", 8, "$controller"),
+    }.get(printed)
+    if bundle is None:
+        return None
+    result = retained_event_mana(event, condition)
+    if result is None or (result["color"], result["amount"], result["player"]) != bundle:
+        return None
+    return "retained-upkeep-or-death-mana-v1", (result,), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
 
 
 def source_attack_turn_retained_mana_result(binding, body):

@@ -1,0 +1,47 @@
+.quantity-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem .55rem;
+  min-inline-size: 0;
+}
+
+.quantity-field.choice-field { flex-direction: column; align-items: flex-start; }
+.quantity-field > label { min-inline-size: 0; margin: 0; }
+.damage-source .quantity-field > label { display: block; }
+
+.quantity-stepper {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: .2rem;
+}
+
+.quantity-field .quantity-stepper input {
+  inline-size: 5ch;
+  min-inline-size: 3.4rem;
+  min-block-size: 1.9rem;
+  box-sizing: border-box;
+  padding: .2rem .27rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.quantity-stepper button {
+  display: grid;
+  place-content: center;
+  min-inline-size: 1.6rem;
+  min-block-size: 1.7rem;
+  padding: 0;
+  border-color: var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: .95rem;
+}
+
+.quantity-stepper button[aria-disabled="true"] { opacity: .55; }
+
+@media (pointer: coarse) {
+  .quantity-field .quantity-stepper input { min-block-size: 2.25rem; }
+  .quantity-stepper button { min-inline-size: 2.25rem; min-block-size: 2.25rem; }
+}

@@ -766,7 +766,8 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         expected = {'Geistblast', 'Reiterate', 'Dual Casting', 'Sigil Tracer', 'Naru Meha, Master Wizard',
             'Mirrorpool', 'Dualcaster Mage', 'Twincast', 'Uyo, Silent Prophet', 'Reverberate',
             'Nivix Guildmage', 'Flare of Duplication', 'Kitsa, Otterball Elite', 'Stella Lee, Wild Card',
-            'Fury Storm', 'Insidious Will', 'Lithoform Engine', 'Lutri, the Spellchaser', 'Twinning Staff'}
+            'Fury Storm', 'Insidious Will', 'Lithoform Engine', 'Lutri, the Spellchaser', 'Twinning Staff',
+            'Rootha, Mercurial Artist'}
         pattern = re.compile(r'Copy target instant or sorcery spell(?: you control)?\. You may choose new targets for the copy\.', re.I)
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']
                 if r['name'] != UNSUPPORTED_COPY_CONTROL and pattern.search(r.get('oracle_text') or '')]

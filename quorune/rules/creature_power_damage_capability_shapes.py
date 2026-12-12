@@ -39,6 +39,50 @@ _FIXED_POWER_DAMAGE_DEPENDENCIES = (
 )
 
 
+OPPONENT_CAST_POWER_DAMAGE_TEMPLATE = "opponent-noncreature-cast-source-power-damage-v1"
+
+
+def opponent_noncreature_cast_condition():
+    from ..compiler.spell_cast_predicates import (
+        FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject,
+    )
+
+    return FixedSpellCastSubject(
+        controller=FixedSpellCastController.OPPONENT,
+        quality=FixedSpellCastQuality.NONCREATURE,
+    ).event_condition
+
+
+def opponent_cast_power_damage_effect():
+    return {
+        "op": CREATURE_POWER_DAMAGE_OPERATION,
+        "kind": "bite",
+        "source": "$source",
+        "target": "$context.player",
+        "target_must_be_creature": False,
+        "source_lki": "$context." + CREATURE_POWER_DAMAGE_LKI_CONTEXT,
+    }
+
+
+def opponent_cast_power_damage_node_capabilities(effects, target_schema, mechanics):
+    from ..compiler.event_player_results import (
+        EVENT_PLAYER_DAMAGE_CAPABILITY, EVENT_PLAYER_DAMAGE_MECHANIC,
+        EVENT_PLAYER_RESULT_CAPABILITY, EVENT_PLAYER_RESULT_MECHANIC,
+    )
+
+    required_mechanics = {
+        CREATURE_POWER_DAMAGE_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC, EVENT_PLAYER_RESULT_MECHANIC,
+    }
+    if (target_schema is not None or not required_mechanics <= set(mechanics)
+            or tuple(effects) != (opponent_cast_power_damage_effect(),)):
+        return ()
+    return (
+        CREATURE_POWER_DAMAGE_CAPABILITY, EVENT_PLAYER_DAMAGE_CAPABILITY, EVENT_PLAYER_RESULT_CAPABILITY,
+        "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+        "trigger.effect.fixed_event", "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+    )
+
+
 _ATTACHED_CREATURE = {
     "kind": "source_attachment",
     "relation": "enchanted_object",
@@ -328,7 +372,10 @@ def fixed_creature_power_damage_node_capabilities(
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
     from ..creature_power_damage_model import uses_trample_bite
+    from ..excess_damage import BITE_EXCESS_ELF_FIELD, bite_excess_elf_capabilities
 
+    if any(BITE_EXCESS_ELF_FIELD in effect for effect in effects):
+        return bite_excess_elf_capabilities(effects, target_schema, mechanics)
     if any(uses_trample_bite(effect) for effect in effects):
         return _trample_bite_node_capabilities(effects, target_schema, mechanics)
     from .turn_retained_resolution_mana import fight_excess_red_node_dependencies, uses_fight_excess_red

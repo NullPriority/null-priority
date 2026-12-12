@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import activated_mana_nodes
 from quorune.compiler.activated_ability_catalog import (
@@ -75,6 +76,7 @@ def focused_card_database(directory: str) -> CardDatabase:
             / "fixtures"
             / "fixed-counter-keyword-activations.json",
             FIXTURE_PATH,
+            ROOT / "tests" / "fixtures" / "tyvar-pummeler-cards.json",
         ],
         database,
     )
@@ -174,6 +176,33 @@ class FixedActivationTapCostCompilerTests(unittest.TestCase):
                 self.assertIsNotNone(lowered.choices[0].fixed_tap_cost())
                 self.assertFalse(lowered.uncompiled_costs)
 
+    def test_compound_tap_choices_pin_count_axis_and_wire_version(self):
+        from dataclasses import replace
+        from quorune.abilities import CostChoice
+        from quorune.compiler.activated_tap_costs import fixed_tap_activation_cost_choice
+
+        for price, count, field, values in (
+            ("two untapped artifacts and/or creatures", 2, "types_any", ("artifact", "creature")),
+            ("three untapped artifact creatures", 3, "types_all", ("artifact", "creature")),
+            ("an untapped snow land", 1, "supertypes_all", ("snow",)),
+        ):
+            with self.subTest(price=price):
+                text = f"Tap {price} you control"
+                choice = fixed_tap_activation_cost_choice(text)
+                wire = choice.to_dict()
+                payment = CostChoice.from_dict(wire).fixed_tap_cost()
+                self.assertEqual((4, count, values), (payment.schema_version, payment.count,
+                                                       getattr(payment.predicate, field)))
+                for changes in ({"count": count + 1}, {"another": True},
+                                {"predicate": replace(payment.predicate, controller=None)}):
+                    with self.assertRaises(FixedTapActivationCostError):
+                        replace(payment, **changes)
+                with self.assertRaises(ValueError):
+                    CostChoice.from_dict({k: v for k, v in wire.items() if k != "tap_schema_version"})
+                ir = self.compile(fixture_card("Queried tap", text + ": Draw a card."))
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertIn(TAP_COST_CAPABILITY, ir.faces[0].nodes[0].capability_dependencies)
+
     def test_tap_cost_grammar_rejects_qualified_and_open_variants(self):
         promoted = fixture_card("Qualified White Tap Cost", "Tap an untapped white creature you control: Draw a card.")
         node = self.compile(promoted).faces[0].nodes[0]
@@ -186,10 +215,12 @@ class FixedActivationTapCostCompilerTests(unittest.TestCase):
         self.assertIn("activation.selected_tap.fixed_legendary", legendary.capability_dependencies)
         unsupported = (
             "Tap any number of untapped creatures you control",
-            "Tap two untapped artifacts and/or creatures you control",
+            "Tap three untapped artifacts and/or creatures you control",
+            "Tap three untapped artifact creatures and/or lands you control",
+            "Tap two untapped artifact creatures you control",
             "Tap an untapped creature you control with the chosen color",
             "Tap an untapped legendary artifact you control",
-            "Tap an untapped snow land you control",
+            "Tap an untapped snow permanent you control",
             "Tap an untapped nontoken artifact you control",
             "Tap an untapped creature you control with flying",
             "Tap target untapped creature you control",
@@ -256,6 +287,72 @@ class FixedActivationTapCostCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 assert_exact()
 
+
+class TypedTapSubjectTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "typed-tap.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/typed-tap-subjects.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Typed taps", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_distinct_payers_match_union_conjunction_supertype_and_desert(self):
+        for index, (name, payers, invalid) in enumerate((
+            ("Adaptive Gemguard", ("Sol Ring", "Grizzly Bears"), "Island"),
+            ("Sunshot Militia", ("Sol Ring", "Grizzly Bears"), "Island"),
+            ("Goldfury Strider", ("Grizzly Bears", "Memnite"), "Island"),
+            ("Collation Trimatrix", ("Memnite", "Ornithopter", "Memnite"), "Sol Ring"),
+            ("Karplusan Giant", ("Snow-Covered Island",), "Island"),
+            ("Dune Diviner", ("Desert",), "Island"),
+        )):
+            with self.subTest(name=name):
+                game = self.session(7082560 + index)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                selected = [self.add(game.engine, card, ref=f"payer-{i}") for i, card in enumerate(payers)]
+                wrong = self.add(game.engine, invalid, ref="wrong")
+                foreign = self.add(game.engine, payers[0], ref="foreign", seat="D")
+                self.prepare(game, mana={"C": 1})
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                row, = [r for r in actions if r["id"].startswith("activate:" + source.ref + ":")]
+                command = {"action_id": row["id"], "pay": "auto"}
+                if name == "Goldfury Strider":
+                    command["targets"] = [source.ref]
+                before = authoritative_state_hash(game.state)
+                refs = [card.ref for card in selected]
+                for first in (wrong.ref, foreign.ref, *refs[1:2]):
+                    result = game.act("pilot:A", {**command, "cost_cards": [first, *refs[1:]]})
+                    self.assertFalse(result.ok, result.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                hand = len(game.state.players["A"].zones["hand"])
+                power = game.engine._numeric_stat(source.object_id, "power")
+                result = game.act("pilot:A", {**command, "cost_cards": refs})
+                self.assertTrue(result.ok, result.summary)
+                self.assertTrue(all(game.state.cards[c.object_id].tapped for c in selected))
+                self.assertFalse(game.state.cards[wrong.object_id].tapped)
+                self.assertIsNone(self.resolve(game))
+                if index == 0:
+                    self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+                elif index == 1:
+                    self.assertEqual([40, 39, 39, 39], [game.state.players[s].life for s in "ABCD"])
+                elif index == 3:
+                    self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+                    self.assertEqual(39, game.state.players["A"].life)
+                elif index == 5:
+                    self.assertEqual(41, game.state.players["A"].life)
+                else:
+                    self.assertEqual(power + (2 if index == 2 else 1), game.engine._numeric_stat(source.object_id, "power"))
+                self.replay(game, load=True)
 
 class FixedActivationTapCostRuntimeTests(unittest.TestCase):
     @classmethod
@@ -378,6 +475,40 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
                 for choice in ability.choices
             )
         )
+
+    def test_tyvar_pays_with_another_creature_then_grants_indestructible_and_taps_itself(self):
+        session = self.session(7082506, players=4)
+        engine = session.engine
+        tyvar = self.add_card(session, seat="A", name="Tyvar, the Pummeler", ref="tyvar-source", register=True)
+        donor = self.add_card(session, seat="A", name="Vedalken Aethermage", ref="tyvar-local-donor")
+        foreign = self.add_card(session, seat="B", name="Vedalken Aethermage", ref="tyvar-foreign-donor")
+        self.prepare_priority(session)
+        ability = self.tap_ability(engine, tyvar)
+        action_id = f"activate:{tyvar.ref}:{ability.ability_id}"
+        action = self.action(session, action_id)
+        self.assertEqual({donor.ref}, set(action["cost_summary"]["choose_cost"][0]["legal_refs"]))
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        before = authoritative_state_hash(engine.state)
+        for invalid in [tyvar.ref, foreign.ref]:
+            self.assertFalse(session.act("pilot:A", {"action_id": action_id, "cost_cards": [invalid]}).ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        result = session.act("pilot:A", {"action_id": action_id, "cost_cards": [donor.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(engine.state.cards[donor.object_id].tapped)
+        self.assertFalse(engine.state.cards[tyvar.object_id].tapped)
+        self.assertNotIn("indestructible", engine._combat_keywords(engine.state.cards[tyvar.object_id]))
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertTrue(engine.state.cards[tyvar.object_id].tapped)
+        self.assertIn("indestructible", engine._combat_keywords(engine.state.cards[tyvar.object_id]))
+        self.assertFalse(engine.state.cards[foreign.object_id].tapped)
+        expected = authoritative_state_hash(engine.state)
+        with tempfile.TemporaryDirectory() as temporary:
+            game_dir = Path(temporary) / "tyvar-tap-replay"
+            session.save(game_dir)
+            replay = replay_record(game_dir, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(expected, replay["final_state_hash"])
 
     def test_offer_commit_and_replay_share_current_untapped_wizard_query(self):
         session = self.session(7082501, players=4)

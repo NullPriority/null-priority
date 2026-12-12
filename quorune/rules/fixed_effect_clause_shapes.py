@@ -486,6 +486,14 @@ def is_closed_optional_composed_effect_program(program):
     from .persistent_self_copy_trigger import is_closed_persistent_self_copy_trigger
     from .player_life_exchange import is_closed_optional_player_life_exchange_program
 
+    if "zone.reanimate.damaged_player_graveyard_target" in program.capability_dependencies:
+        from .event_player_targets import event_player_target_runtime_dependencies
+
+        try:
+            required = event_player_target_runtime_dependencies(program)
+        except (TypeError, ValueError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     return (is_closed_optional_as_unblocked_program(program) or is_closed_upkeep_refacing_program(program)
             or is_closed_retained_color_upkeep_program(program) or is_closed_persistent_self_copy_trigger(program)
             or is_closed_optional_player_life_exchange_program(program))
@@ -524,12 +532,29 @@ def fixed_optional_effect_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if FIXED_OPTIONAL_EFFECT_MECHANIC not in mechanics or len(effects) != 1:
         return ()
+    if isinstance(target_schema, Mapping) and target_schema.get("owner_seat") == "$context.target":
+        from _quorune_rules_native import EventPlayerTargets
+
+        return EventPlayerTargets.damage_return_node(effects, target_schema, mechanics)
     from .searched_library_pairs import searched_pair_node_capabilities
 
     pair = searched_pair_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
     if pair:
         return pair
+    from .committed_nonland_mill import optional_mill_token_node_capabilities
+
+    if mill_tokens := optional_mill_token_node_capabilities(effects, target_schema, mechanics):
+        return mill_tokens
     wrapper = effects[0]
+
+    from .noncombat_damage_impulse import FIELD as NONCOMBAT_IMPULSE_FIELD, node_dependencies as impulse_dependencies
+
+    if NONCOMBAT_IMPULSE_FIELD in wrapper:
+        return impulse_dependencies(effects, target_schema)
+    from .optional_death_exile_return import dependencies as death_exile_return_dependencies, uses_result as uses_death_exile_return
+
+    if uses_death_exile_return(wrapper):
+        return death_exile_return_dependencies(effects, target_schema)
     from .prevention_component_shapes import cycled_optional_prevention_capabilities, uses_cycled_optional_prevention
 
     if uses_cycled_optional_prevention(wrapper):
@@ -781,6 +806,16 @@ def fixed_effect_clause_sequence_node_capabilities(
         if target_components:
             return ()
     elif target_components == (0, 1):
+        if effects[1].get("restriction") == "be_blocked_this_turn":
+            grant = fixed_target_characteristics_node_capabilities(
+                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            rule = temporary_declaration_restriction_node_capabilities(
+                effects=(effects[1],), target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            if grant and rule:
+                return tuple(sorted({FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *grant, *rule}))
+            return ()
         return _shared_damage_attack_dependencies(effects, target_schema, mechanics)
     elif len(target_components) != 1:
         return ()
@@ -843,6 +878,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
     """Recognize an exact program of two independently closed printed clauses."""
     from ..compiler.fixed_effect_clause_sequences import (
         DAMAGE_ATTACK_REQUIREMENT_TEMPLATE, FIXED_PROLIFERATE_SEQUENCE_TEMPLATE, SOURCE_CHARACTERISTIC_TAP_TEMPLATE,
+        TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
     )
 
     from .temporary_ability_grant import LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE
@@ -857,7 +893,7 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
             required = validate(program)
         except (TypeError, ValueError):
             return False
-    elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE,
+    elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE,
                        LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE}:
         required = fixed_effect_clause_sequence_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
@@ -869,18 +905,23 @@ def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
 
 def source_characteristic_tap_runtime_dependencies(program):
     """Version only the new source/tap producer; retain historical source v1 binding."""
-    from ..compiler.fixed_effect_clause_sequences import SOURCE_CHARACTERISTIC_TAP_TEMPLATE
-    if program.provenance.get('template_id')!=SOURCE_CHARACTERISTIC_TAP_TEMPLATE:return ()
+    from ..compiler.fixed_effect_clause_sequences import SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE
+    template = program.provenance.get("template_id")
+    if template not in (SOURCE_CHARACTERISTIC_TAP_TEMPLATE, TAP_SOURCE_CHARACTERISTIC_TEMPLATE):
+        return ()
+    reverse = template == TAP_SOURCE_CHARACTERISTIC_TEMPLATE
+    effects = program.effects[::-1] if reverse else program.effects
     if (program.target_schema is not None or len(program.effects)!=2
-            or program.effects[0].get('op')!='apply_source_characteristics_until_end_of_turn'
-            or program.effects[1].get('op') not in {'tap','untap'}
+            or effects[0].get('op')!='apply_source_characteristics_until_end_of_turn'
+            or effects[1].get('op') not in {'tap','untap'}
+            or reverse and (effects[1]["op"] != "tap" or tuple(effects[0].get("keywords", ())) != ("Indestructible",))
             or any(effect.get('card')!='$source.zone_object' for effect in program.effects)):
         raise ValueError('Source characteristic/tap production lost its source and ordered result scope')
     required = fixed_effect_clause_sequence_node_capabilities(effects=program.effects,
         target_schema=None,mechanic_ids=program.coverage)
     if not required:raise ValueError('Source characteristic/tap production lacks complete leaf closure')
     from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
-    return tuple(sorted({*required,*(cap for keyword in program.effects[0].get('keywords',())
+    return tuple(sorted({*required,*(cap for keyword in effects[0].get('keywords',())
         for cap in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword])}))
 
 

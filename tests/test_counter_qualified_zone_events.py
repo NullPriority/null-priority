@@ -41,7 +41,8 @@ from test_zone_trigger_events import occurrence
 COUNTER_CAPABILITY = 'trigger.event.counter_qualified_zone_change'
 FIXTURES = [bound_witnesses.FIXTURE, ROOT/'tests/fixtures/counter-qualified-zone-cards.json',
             ROOT/'tests/fixtures/event-card-return.json', ROOT/'tests/fixtures/copied-self-entry-counter-cards.json',
-            ROOT/'tests/fixtures/qualified-zone-event-cards.json', ROOT/'tests/fixtures/linked-exile-return-cards.json']
+            ROOT/'tests/fixtures/qualified-zone-event-cards.json', ROOT/'tests/fixtures/linked-exile-return-cards.json',
+            ROOT/'tests/fixtures/blowfly-infestation-cards.json']
 
 
 class CounterQualifiedZoneCompilerTests(unittest.TestCase):
@@ -108,6 +109,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
             ('a creature you control with a +1/+1 counter on it', 'creature.dies'),
             ('another nontoken creature you control with a bounty counter on it', 'creature.dies'),
             ('a permanent an opponent controls with a slime counter on it', 'permanent.graveyard'),
+            ('a creature an opponent controls with a counter on it', 'creature.dies'),
         ):
             with self.subTest(subject=subject):
                 compiled = compile_oracle_card(query_record(f'Whenever {subject} dies, draw a card.'),
@@ -121,7 +123,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
             path = Path(directory)/'counter-programs.sqlite3'
             build_fixture_database(FIXTURES, path)
             with CardDatabase(path) as db:
-                for name in ('Skyclave Shadowcat', 'Meltstrider Eulogist', 'Tributary Instructor'):
+                for name in ('Skyclave Shadowcat', 'Meltstrider Eulogist', 'Tributary Instructor', 'Village Pillagers'):
                     row = db.lookup(name)
                     program = compile_best_available_card_program(db, row, semantic_registry=SemanticRegistry(),
                         capability_registry=registry, capability_profile='commander_review')
@@ -133,7 +135,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
 
     def test_counter_qualified_boundaries_and_missing_owner_fail_closed(self):
         registry = load_default_capability_registry()
-        for qualifier in ('with two +1/+1 counters on it', 'with a counter on it',
+        for qualifier in ('with two +1/+1 counters on it', 'with two counters on it',
                           'with no counters on it', 'with a counter of the chosen kind on it',
                           'that entered this turn', 'that was dealt damage this turn'):
             record = query_record(f'Whenever a creature you control {qualifier} dies, draw a card.')
@@ -160,6 +162,15 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
             with self.subTest(context=context), self.assertRaises(GameRuleError):
                 semantic_event_condition_matches(host, condition, source=source, context=context)
 
+    def test_counter_presence_uses_nonempty_sealed_facts(self):
+        condition = {'field': 'counter_names', 'op': 'count_gte', 'value': 1}
+        source = SimpleNamespace(controller='A', owner='A', ref='observer', object_id='observer')
+        host = SimpleNamespace(state=SimpleNamespace(active_player='A'))
+        self.assertFalse(semantic_event_condition_matches(host, condition, source=source, context={'counter_names': []}))
+        self.assertTrue(semantic_event_condition_matches(host, condition, source=source, context={'counter_names': ['stun']}))
+        with self.assertRaises(GameRuleError):
+            semantic_event_condition_matches(host, condition, source=source, context={})
+
 
 class CounterQualifiedZoneActionTests(unittest.TestCase):
     @classmethod
@@ -184,6 +195,36 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
     checkpoint = bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
     resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
+
+    def test_village_pillagers_reads_counters_and_controller_prior_to_simultaneous_death(self):
+        # CR 122.2, 603.6c, 603.10a, 700.4. Before departure, the opponent's
+        # creature carries a counter of any kind. The observer dies in the same
+        # batch, but still looks back to see it. Its controller makes the token.
+        session = self.session(281020)
+        engine = session.engine
+        observer = self.add(engine, 'Village Pillagers')
+        opponent_creature = self.add(engine, 'Generic Bound Body', ref='opponent-stunned')
+        engine.change_control(opponent_creature.object_id, 'B', reason='Counter death controller witness')
+        opponent_creature.counters['stun'] = 1
+        friendly = self.add(engine, 'Generic Bound Body', ref='friendly-countered')
+        friendly.counters['bounty'] = 1
+        self.add(engine, 'Generic Bound Body', seat='C', ref='opponent-no-counter')
+        trigger = next(p for p in engine.semantics.programs_for_oracle(observer.oracle_id) if p.event == 'creature.dies')
+        self.assertTrue(engine.semantic_program_is_current_trusted(trigger))
+
+        wipe = self.add(engine, 'Day of Judgment', zone='hand')
+        action = self.ready(session, wipe, {'W': 2, 'C': 2})
+        self.checkpoint(session)
+        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual('graveyard', session.state.cards[observer.object_id].zone)
+        self.assertEqual({}, session.state.cards[opponent_creature.object_id].counters)
+        treasure, = [card for card in session.state.cards.values()
+                     if card.zone == 'battlefield' and card.is_token and card.printed_name == 'Treasure Token']
+        self.assertEqual('A', treasure.controller)
+        self.assertTrue(treasure.tapped)
+        self.replay(session, load=True)
 
     def test_actual_sacrifice_uses_counter_lki_and_replays_private_draw(self):
         session = self.session(281001)
@@ -212,6 +253,42 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         for seat in 'BCD':
             self.assertNotIn(private_card.ref, json.dumps(session.packet('pilot:'+seat, full=True)))
         self.replay(session, load=True)
+
+    def test_blowfly_infestation_uses_the_departed_negative_counter_and_the_announced_creature(self):
+        for index, counter in enumerate(("-1/-1", "+1/+1")):
+            with self.subTest(counter=counter):
+                session = self.session(281010 + index)
+                engine = session.engine
+                observer = self.add(engine, "Blowfly Infestation")
+                feeder = self.add(engine, "Carrion Feeder")
+                victim = self.add(engine, "Generic Bound Body", ref="infestation-departing-creature")
+                target = self.add(engine, "Generic Bound Body", seat="B", ref="infestation-target")
+                victim.counters[counter] = 2
+                action = self.ready(session, feeder, {})
+                trigger, = engine.semantics.programs_for_oracle(observer.oracle_id)
+                self.assertTrue(engine.semantic_program_is_current_trusted(trigger))
+                self.checkpoint(session)
+
+                result = session.act("pilot:A", {"action_id": action["id"], "cost_cards": [victim.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", session.state.cards[victim.object_id].zone)
+                self.assertEqual({}, session.state.cards[victim.object_id].counters)
+                pending = self.resolve(session)
+                if counter == "-1/-1":
+                    self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+                    command = {"action_id": "choose", "targets": [target.ref]}
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act("pilot:B", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    session = self.replay(session, load=True)
+                    result = session.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(session))
+                    self.assertEqual({"-1/-1": 1}, session.state.cards[target.object_id].counters)
+                else:
+                    self.assertIsNone(pending)
+                    self.assertEqual({}, session.state.cards[target.object_id].counters)
+                self.replay(session, load=True)
 
     def test_zero_wrong_counter_and_previous_controller_do_not_qualify(self):
         session = self.session(281002)

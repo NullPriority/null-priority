@@ -489,14 +489,13 @@ class FixedEntryConditionReplacementHandler:
             {"types_all"},
             field="fixed entry-condition subject",
         )
-        if subject["types_all"] != ["land"]:
-            raise SemanticNodeError(
-                "Fixed entry conditions require a land subject"
-            )
         try:
-            return FixedEntryCondition.from_dict(descriptor["condition"])
+            condition = FixedEntryCondition.from_dict(descriptor["condition"])
         except FixedEntryConditionError as exc:
             raise SemanticNodeError(str(exc)) from exc
+        if subject["types_all"] != [condition.subject_type]:
+            raise SemanticNodeError("Fixed entry condition and subject must agree")
+        return condition
 
     def source_replacement_effect(
         self,
@@ -520,7 +519,7 @@ class FixedEntryConditionReplacementHandler:
         if (
             subject.destination != "battlefield"
             or subject.destination_controller is None
-            or "land" not in subject.object_types
+            or condition.subject_type not in subject.object_types
         ):
             return None
         try:
@@ -539,7 +538,7 @@ class FixedEntryConditionReplacementHandler:
             conditions={
                 "destination": {"eq": "battlefield"},
                 "object_ref": {"eq": subject.object_ref},
-                "object_types": {"contains_all": ["land"]},
+                "object_types": {"contains_all": [condition.subject_type]},
             },
             operations=(SetField("tapped", True),),
             label=f"{subject.object_ref}: enter tapped",

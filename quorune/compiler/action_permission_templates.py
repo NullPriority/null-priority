@@ -23,7 +23,7 @@ from ..semantic_runtime.action_permissions import (
     LIBRARY_TOP_LIFE_ACTION_CAPABILITY,
     LIBRARY_TOP_LIFE_ACTION_HANDLER_ID,
     LIBRARY_TOP_VISIBILITY_HANDLER_ID,
-    LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
+    LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID, FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
     OPENING_HAND_BATTLEFIELD_HANDLER_ID,
     OPENING_HAND_BATTLEFIELD_CAPABILITY,
     OPENING_HAND_LUCK_HANDLER_ID,
@@ -436,6 +436,15 @@ def static_action_permission_handler(
                 handler_id=LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
                 permission=ActionPermissionKind.LAND_PLAY_FROM_OWN_GRAVEYARD,
             ),
+            "land.play.from_own_graveyard",
+        )
+    from ..native_rules import native
+
+    if native.OutcomeTemplates.forest_play_from_own_graveyard_text(" ".join(normalized.split())):
+        return (
+            "forest-play-from-own-graveyard-permission-v1",
+            _descriptor(handler_id=FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
+                        permission=ActionPermissionKind.FOREST_PLAY_FROM_OWN_GRAVEYARD),
             "land.play.from_own_graveyard",
         )
     if _ACTIVATE_CREATURES_AS_HASTE.fullmatch(normalized) is not None:

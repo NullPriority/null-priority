@@ -296,7 +296,18 @@ def _optional_destroyed_creature_toughness(text, *, compile_literal):
 
 
 def destruction_followup_template(text, *, compile_literal):
+    from ..native_rules import native
+
     normalized = text.strip()
+    if native.DestructionCompiler.creature_destruction_controller_life_loss_text(normalized):
+        _, destroy, target_schema, mechanics = compile_literal("Destroy all creatures.")
+        if len(destroy) == 1 and destroy[0].get("op") == "destroy_all" and target_schema is None:
+            followup = DestructionFollowup.controller_life_loss()
+            return (
+                "destroy-creatures-committed-controller-life-loss-v1",
+                ({**destroy[0], "followup": followup.to_dict()},),
+                None, (*mechanics, DESTRUCTION_RESULT_MECHANIC, "cr-119-life"),
+            )
     if toughness := _optional_destroyed_creature_toughness(normalized, compile_literal=compile_literal):
         return toughness
     if life := affected_artifact_life_template(normalized):

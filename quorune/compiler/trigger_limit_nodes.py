@@ -14,7 +14,7 @@ from ..rules.trigger_limits import (TriggerLimitSpec,trigger_limit_capabilities,
     supported_optional_result_limit, supported_trigger_limit_subscriptions)
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..dungeon_progress import DUNGEON_VENTURE_FIELD
-from .dependency_gate import dependency_gate
+from .dependency_gate import dependency_gate, explicit_capabilities_gate
 from .ir_model import OracleNode, append_residual
 
 _LIMIT = re.compile(r"(?P<body>.+) This ability triggers only once each turn\.", re.IGNORECASE)
@@ -34,12 +34,80 @@ _CREATURE_CARD_GRAVEYARD_GROUP = re.compile(
 )
 
 
+def _limited_life_gain_counter_node(line, material_line, arguments):
+    normalized = " ".join(material_line.casefold().split())
+    if not normalized.startswith("whenever you gain life, you may put that many "):
+        return None
+    from _quorune_rules_native import native_optional_life_gain_counter_set_text
+    from ..rules.optional_life_counters import CONDITION, optional_life_counters_effect
+    from ..rules.trigger_limits import LIFE_GAIN_COUNTER_SET_LIMIT_VERSION
+
+    if not native_optional_life_gain_counter_set_text(normalized):
+        return None
+    limit = TriggerLimitSpec(LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, kind=OPTIONAL_RESULT_LIMIT_KIND).to_dict()
+    gate = explicit_capabilities_gate(trigger_limit_capabilities(limit),
+        capability_registry=arguments["capability_registry"], capability_profile=arguments["capability_profile"])
+    span = arguments["span"]
+    residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line, span=span,
+        reason="The optional counter result requires its life-gain amount and once-per-turn usage", blockers=gate.blockers),
+    ) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
+        active_zone="battlefield", event="life.gained", event_condition=CONDITION,
+        effects=(optional_life_counters_effect(),), trigger_limit=limit, lowerable=True, exact=not residual_ids,
+        template_id="fixed-optional-life-gain-counter-set-v1", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-life-gain", "cr-122-counters",
+                   "fixed-optional-effect-choice", "scalar-effect-amount"),
+        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+def _limited_mill_token_node(line, material_line, arguments):
+    from ..native_rules import native
+
+    if not native.OutcomeTemplates.committed_nonland_mill_optional_token_text(" ".join(material_line.split())):
+        return None
+    from ..rules.committed_nonland_mill import (
+        MILL_EVENT, MILL_MECHANIC, MILL_OPTIONAL_TOKEN_TEMPLATE,
+        committed_mill_optional_token_effect, committed_mill_trigger_condition,
+    )
+    from ..rules.trigger_limits import MILL_OPTIONAL_TOKEN_LIMIT_VERSION
+
+    limit = TriggerLimitSpec(MILL_OPTIONAL_TOKEN_LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND).to_dict()
+    gate = explicit_capabilities_gate(trigger_limit_capabilities(limit),
+        capability_registry=arguments["capability_registry"], capability_profile=arguments["capability_profile"])
+    span = arguments["span"]
+    pending = (append_residual(arguments["residuals"], kind="dependency_contract", text=line, span=span,
+        reason="The optional tokens require the sealed Mill total and once-per-turn result authority",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
+        active_zone="battlefield", event=MILL_EVENT, event_condition=committed_mill_trigger_condition(),
+        effects=(committed_mill_optional_token_effect(),), trigger_limit=limit, lowerable=True, exact=not pending,
+        template_id=MILL_OPTIONAL_TOKEN_TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", "fixed-token-production",
+                   "fixed-optional-effect-choice", MILL_MECHANIC),
+        residual_ids=pending, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callable[..., OracleNode | None],
                          arguments: Mapping[str, Any]) -> OracleNode | None:
     resolution_match = _RESOLUTION_LIMIT.fullmatch(material_line)
     match = resolution_match or _LIMIT.fullmatch(material_line)
     if match is None:
         return None
+    if resolution_match is not None:
+        if mill_tokens := _limited_mill_token_node(line, material_line, arguments):
+            return mill_tokens
+        if life_counters := _limited_life_gain_counter_node(line, material_line, arguments):
+            return life_counters
     if resolution_match is None:
         if departure_draw := _graveyard_departure_draw_node(line, match["body"], arguments):
             return departure_draw
@@ -51,6 +119,11 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
     material = match["body"]
     group = _SACRIFICE_GROUP.fullmatch(material) if resolution_match is None else None
     graveyard_group = _CREATURE_CARD_GRAVEYARD_GROUP.fullmatch(material) if resolution_match is None else None
+    own_turn_creature_arrival = None
+    if resolution_match is None and graveyard_group is None:
+        from ..native_rules import native
+
+        own_turn_creature_arrival = native.own_turn_creature_graveyard_arrival_body(material)
     if group is not None:
         plural = group["subject"].casefold()
         if not plural.endswith("s"):
@@ -58,8 +131,9 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
         subject = plural.removesuffix("s")
         article = "another" if group["other"] else "a"
         material = f"{group['head']} {article} {subject}{group['turn'] or ''}, {group['result']}"
-    if graveyard_group is not None:
-        material = f"Whenever a creature card is put into your graveyard from anywhere, {graveyard_group['result']}"
+    if graveyard_group is not None or own_turn_creature_arrival is not None:
+        result = graveyard_group["result"] if graveyard_group is not None else own_turn_creature_arrival
+        material = f"Whenever a creature card is put into your graveyard from anywhere, {result}"
     hand_return_group = _NONCREATURE_HAND_RETURN_GROUP.fullmatch(material) if resolution_match is None else None
     if hand_return_group is not None:
         material = f"Whenever a noncreature permanent is returned to hand, {hand_return_group['body']}"
@@ -86,6 +160,19 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
         if (node.event != "card.enter_graveyard" or node.target_schema is not None or len(node.effects) != 1
                 or node.effects[0].get("op") != "choose_option" or DUNGEON_VENTURE_FIELD not in node.effects[0]):
             return None
+    if own_turn_creature_arrival is not None:
+        from ..rules.token_creation_capability_shapes import token_definition_payload_dependencies
+
+        if (node.event != "card.enter_graveyard" or node.target_schema is not None or len(node.effects) != 1
+                or node.effects[0].get("op") != "create_token"
+                or "token.creation.fixed_definition" not in token_definition_payload_dependencies(node.effects[0])):
+            return None
+        # A fixed token result cannot observe the arrival count. The trigger's
+        # incarnation-scoped usage suppresses all later eligible arrivals.
+        node = replace(node, event_condition={"all": [
+            node.event_condition,
+            {"field": "source_controller_is_active_player", "op": "eq", "value": True},
+        ]})
     if hand_return_group is not None:
         from .qualified_zone_event_bindings import noncreature_hand_return_condition
 

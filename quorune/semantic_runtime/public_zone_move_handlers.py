@@ -143,6 +143,11 @@ class MovePublicZoneSetHandler:
             raise SemanticNodeError(str(exc)) from exc
         if isinstance(spec, PublicZoneMoveSetSpec) and spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER:
             context.query.require_active_seat(str(spec.target_seat or ""))
+        if isinstance(spec, PublicZoneMoveSetSpec) and spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYERS:
+            if not isinstance(spec.target_seats, tuple):
+                raise SemanticNodeError("Selected graveyard exile requires its revalidated player targets")
+            for seat in spec.target_seats:
+                context.query.require_active_seat(seat)
         source_ref = effect.get("source")
         if source_ref is not None and (
             type(source_ref) is not str or not source_ref

@@ -78,11 +78,16 @@ _RESULT_FIELDS = {
 }
 
 
-def _result_slot(operation: str, path: tuple[str, ...], *, cast_event_counter_targets: bool = False) -> bool:
+def _result_slot(operation: str, path: tuple[str, ...], *, cast_event_counter_targets: bool = False,
+                 announced_rad_batch: bool = False) -> bool:
     return path in tuple((field,) for field in _RESULT_FIELDS.get(operation, ())) or (
+        announced_rad_batch and operation == "place_player_counters" and path == ("amount",)
+    ) or (
         operation == "create_token" and path in {("characteristics", "power"), ("characteristics", "toughness")}
     ) or (
         operation == FIXED_DISTRIBUTED_TOKEN_OPERATION and path == ("token", "quantity")
+    ) or (
+        operation == "offer_draw" and path == ("token", "quantity")
     ) or (
         operation == "search" and counted_search_mana_value_slot(path)
     ) or (
@@ -208,13 +213,15 @@ def declared_effect_amount_template(
     binding_id = "x:" + hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:24]
     replaced = 0
 
-    def project(a: Any, b: Any, operation: str, path: tuple[str, ...]) -> Any:
+    def project(a: Any, b: Any, operation: str, path: tuple[str, ...], *, announced_rad_batch: bool) -> Any:
         nonlocal replaced
         if a == b and type(a) is type(b):
             return deepcopy(a)
         if isinstance(a, Mapping) and isinstance(b, Mapping) and set(a) == set(b):
-            return {key:project(a[key], b[key], operation, (*path, key)) for key in a}
-        if not _result_slot(operation, path, cast_event_counter_targets=cast_event_counter_targets):
+            return {key: project(a[key], b[key], operation, (*path, key), announced_rad_batch=announced_rad_batch)
+                    for key in a}
+        if not _result_slot(operation, path, cast_event_counter_targets=cast_event_counter_targets,
+                            announced_rad_batch=announced_rad_batch):
             raise PublicQueryAmountError("X changed something other than a result slot")
         if operation == "search" and quantity is not None:
             raise PublicQueryAmountError("Counted search bounds require announced or sealed entry X")
@@ -234,7 +241,12 @@ def declared_effect_amount_template(
         )
 
     try:
-        effects = tuple(project(a,b,str(a.get("op") or ""),()) for a,b in zip(first[1],second[1],strict=True))
+        from ..rad_counter_model import fixed_each_player_rad_batch
+
+        effects = tuple(project(
+            a, b, str(a.get("op") or ""), (),
+            announced_rad_batch=quantity is None and fixed_each_player_rad_batch(a) and fixed_each_player_rad_batch(b),
+        ) for a, b in zip(first[1], second[1], strict=True))
     except PublicQueryAmountError:
         return None
     if not replaced:
@@ -305,8 +317,20 @@ def _bargain_declaration_available(record, text):
 
 def _announced_x_spell_compiler(fallback):
     from .announced_x_draw_replacement import announced_x_draw_replacement_template
+    from .announced_x_token_threshold import announced_x_token_threshold_template
 
     def compile_announced_x(text, **context):
+        from _quorune_rules_native import native_announced_radiation_stat_projection
+
+        if projection := native_announced_radiation_stat_projection(text):
+            return fallback(projection, **context)
+        from ..native_rules import native
+        from ..rules.announced_x_control_copy import MECHANICS, TEMPLATE, announced_target_schema, control_then_copy_effect
+
+        if native.OutcomeTemplates.announced_x_control_copy_text(" ".join(text.split())):
+            return TEMPLATE, (control_then_copy_effect(),), announced_target_schema(), MECHANICS
+        if token_threshold := announced_x_token_threshold_template(text):
+            return token_threshold
         if draw_branch := announced_x_draw_replacement_template(text):
             return draw_branch
         if _ANNOUNCED_PLAYER_ROUNDS.fullmatch(" ".join(text.strip().split())) is not None:
@@ -350,12 +374,47 @@ def _cast_locked_draw_life_compiler(fallback):
     return compile_effect
 
 
+def _printed_inset_x(record, face_name, oracle_text):
+    """Read X only from the selected alternative spell, never its other face."""
+    if record.layout not in {"split", "adventure", "prepare"} or len(record.faces) != 2:
+        return False
+    face = record.faces[1]
+    if (not face_name or face.get("name") != face_name or face.get("oracle_text") != oracle_text
+            or not re.match(r"(?:Instant|Sorcery)\b", str(face.get("type_line", "")))):
+        return False
+    if not re.fullmatch(r"\{X\}(?:\{(?:[0-9]+|[WUBRGC])\})+", str(face.get("mana_cost", ""))):
+        return False
+    from .oracle_source_text import without_parenthetical_reminder
+
+    text = without_parenthetical_reminder(oracle_text).strip()
+    return bool(re.fullmatch(
+        r"(?:Aftermath\s+)?(?:Each opponent loses X life|Target player gains X life|"
+        r"Create X \d+/\d+ (?:white|blue|black|red|green) [A-Za-z-]+ creature tokens)\.", text, re.I,
+    ))
+
+
 def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
                                    compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
     """Compile the effect with the declarations available during casting."""
     from .public_library_pile_templates import public_library_piles_template
+    from ..rules.private_opponent_library_cast_shapes import private_opponent_top_two_play_template
     from .targeted_library_exile_templates import targeted_library_exile_life_spell_template
+    from ..rules.snow_mana_search_life import template as snow_mana_search_life_template
     from .paid_alternative_cast_results import has_paid_opponent_draw_exile_source, paid_opponent_draw_exile_spell_template
+
+    if is_spell and not record.faces and any(
+        private_opponent_top_two_play_template(line) is not None for line in oracle_text.splitlines()
+    ):
+        def compile_private_top_two(text, **context):
+            return private_opponent_top_two_play_template(text) or compile_effect(text, **context)
+
+        return compile_private_top_two
+
+    if is_spell and not record.faces and snow_mana_search_life_template(oracle_text) is not None:
+        def compile_snow_search(text, **context):
+            return snow_mana_search_life_template(text) or compile_effect(text, **context)
+
+        return compile_snow_search
 
     if is_spell and not record.faces and has_paid_opponent_draw_exile_source(oracle_text):
         def compile_paid_opponent_draw_exile(text, **context):
@@ -380,6 +439,8 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         return compile_piles
 
     _, symbols = mana_cost_to_vector(record.mana_cost)
+    if is_spell and record.faces and _printed_inset_x(record, face_name, oracle_text):
+        return _announced_x_spell_compiler(partial(compile_effect, cast_x_available=True, forbid_public_x=True))
     available = bool(is_spell and not record.faces and 'X' in symbols
         and all(symbol=='X' or re.fullmatch(r'[WUBRG]/[WUBRG]',symbol) for symbol in symbols))
     if not available and 'X' not in symbols and is_spell and not record.faces and re.search(r'\bX\b',oracle_text,re.I):
@@ -387,11 +448,31 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
     from .cast_x_search_templates import cast_x_zone_search_template
     from .announced_permanent_reveal_templates import announced_permanent_reveal_template
 
+    if available and symbols.count("X") == 1:
+        from ..rules.announced_x_damage_protection import compile_result as protected_damage_result
+
+        name = face_name or record.name
+        if protected_damage_result(oracle_text, name):
+            def compile_protected_damage(text, **context):
+                return protected_damage_result(text, name) or compile_effect(text, **context)
+
+            return compile_protected_damage
+
     if available and symbols.count("X") == 1 and announced_permanent_reveal_template(oracle_text):
         def compile_permanent_reveal(text, **context):
             return announced_permanent_reveal_template(text) or compile_effect(text, **context)
 
         return compile_permanent_reveal
+
+    if (available and symbols.count("X") == 1
+            and oracle_text.casefold().startswith(("tempting offer", "create x "))):
+        from .tempt_draw_token_templates import tempt_announced_token_template
+
+        if tempt_announced_token_template(oracle_text):
+            def compile_announced_tempt(text, **context):
+                return tempt_announced_token_template(text) or compile_effect(text, **context)
+
+            return compile_announced_tempt
 
     if available and symbols.count("X") == 1:
         repeated = re.fullmatch(
@@ -652,10 +733,10 @@ def declared_amount_shape_context(
         return fixed, mechanics - {DECLARED_EFFECT_AMOUNT_MECHANIC}
 
     count = 0
-    def project(value: Any, operation: str, path: tuple[str,...]) -> Any:
+    def project(value: Any, operation: str, path: tuple[str,...], *, announced_rad_batch: bool) -> Any:
         nonlocal count
         if isinstance(value, Mapping) and value.get("kind") in {CAST_X_AMOUNT_KIND, PUBLIC_QUERY_AMOUNT_KIND,ENTRY_X_AMOUNT_KIND}:
-            if not _result_slot(operation,path):
+            if not _result_slot(operation, path, announced_rad_batch=announced_rad_batch):
                 raise PublicQueryAmountError("Declared amount is outside a result slot")
             if value['kind']==ENTRY_X_AMOUNT_KIND:
                 spec=EntryXAmountSpec.from_dict(value)
@@ -675,7 +756,7 @@ def declared_amount_shape_context(
                     raise PublicQueryAmountError("A Room door amount requires its fixed token stats")
             if operation == "move_public_zone_set" and spec != CastXAmountSpec():
                 raise PublicQueryAmountError("The graveyard return ceiling requires the spell's announced X")
-            if operation == "place_counters_on_set" and spec != CastXAmountSpec():
+            if operation in {"place_counters_on_set", "place_player_counters"} and spec != CastXAmountSpec():
                 raise PublicQueryAmountError("An affected counter set requires its unscaled announced X")
             if bounded_hand_cast_amount_slot(operation, path) and spec != CastXAmountSpec():
                 raise PublicQueryAmountError("The hand cast ceiling requires one unscaled announced X")
@@ -683,7 +764,8 @@ def declared_amount_shape_context(
             result = 2 * spec.coefficient
             return str(result) if path in {("characteristics","power"),("characteristics","toughness")} else result
         if isinstance(value, Mapping):
-            return {key:project(child,operation,(*path,key)) for key,child in value.items()}
+            return {key: project(child, operation, (*path, key), announced_rad_batch=announced_rad_batch)
+                    for key, child in value.items()}
         if isinstance(value,(list,tuple)):
             if contains_declared_effect_amount(value):
                 raise PublicQueryAmountError("Nested effect programs require their own declaration scopes")
@@ -731,7 +813,10 @@ def declared_amount_shape_context(
         if has_announced_x_hand_cast_amount(effect):
             bounded_hand_cast_payload_dependencies(effect)
             return with_hand_cast_version(project(effect, "choose_objects", ()), 1)
-        return project(effect, str(effect.get("op") or ""), ())
+        from ..rad_counter_model import fixed_each_player_rad_batch
+
+        return project(effect, str(effect.get("op") or ""), (),
+                       announced_rad_batch=fixed_each_player_rad_batch(effect))
 
     try:
         if ENTRY_HALF_X_FOOD_CAPABILITY in entry_x_amount_dependencies(effects) and (

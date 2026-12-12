@@ -1,6 +1,7 @@
 import type { CommandEnvelope, CommandReceipt, JsonValue } from "./generated/protocol";
 import type { TableColors, TablePreferences } from "./tablePreferences";
 import type { EmptyPriorityHolds } from "./tableAutomation";
+import type { PriorityPolicyEdit } from "./table/session/priorityHoldPolicy";
 import type { TurnClockSnapshot } from "./TurnClock";
 import { nativeDisplayRule } from "./nativeBrowserRules.ts";
 
@@ -481,6 +482,7 @@ export interface Seat {
   seat: string;
   removal_token?: string;
   codex?: boolean;
+  codex_replaceable?: boolean;
   codex_speed?: Omit<CodexSeatSpeed, "seat">;
   guest_id: string | null;
   display_name: string | null;
@@ -560,6 +562,7 @@ export interface CodexSeatInput {
   source_url?: string;
   instructions?: string;
   replace_own_seat?: true;
+  backfill?: true;
 }
 
 export type PublicRoom = {
@@ -567,6 +570,7 @@ export type PublicRoom = {
   host_name: string;
   seat_count: number;
   occupied: number;
+  joinable?: boolean;
   status: string;
   format_profile: string;
   visibility: TableVisibility;
@@ -714,6 +718,12 @@ export type LoopResponse =
   | { id: string; cancel: true }
   | { release_hold: true };
 
+export type PublicActivitySource = {
+  v: 1;
+  kind: "spell" | "ability" | "copy" | "permanent" | "card";
+  label?: string;
+};
+
 export interface PublicGameEvent {
   id: number;
   code: string;
@@ -722,6 +732,7 @@ export interface PublicGameEvent {
   importance: number;
   cards?: JsonValue[];
   detail?: string;
+  source?: PublicActivitySource;
 }
 
 export interface PublicEventPage {
@@ -1074,6 +1085,10 @@ export const api = {
     requestJson<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/resume`, "POST", {}),
   priorityHolds: (gameId: string, holds: EmptyPriorityHolds) =>
     requestJson<{ holds: typeof holds }>(`/api/v1/games/${gameId}/priority-holds`, "PUT", holds),
+  readPriorityPolicy: (gameId: string) =>
+    request<unknown>(`/api/v1/games/${gameId}/priority-holds`, { cache: "no-store" }),
+  applyPriorityPolicy: (gameId: string, holds: EmptyPriorityHolds, policy: PriorityPolicyEdit) =>
+    requestJson<unknown>(`/api/v1/games/${gameId}/priority-holds`, "PUT", { ...holds, policy }),
   detectedLoop: (gameId: string, signal?: AbortSignal) =>
     request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, { cache: "no-store", signal }),
   respondToLoop: (gameId: string, response: LoopResponse) =>

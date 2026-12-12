@@ -33,9 +33,9 @@ def _unmanifested_cards(actor, refs, reason):
     )
 
 
-def _manifest_intent(ref, incarnation, actor, reason, *, cloaked=False):
-    return ZoneMoveIntent(actor=actor, object_ref=ref, expected_zones=('library',),
-        destination='battlefield', new_controller=actor, reason=reason,
+def _manifest_intent(ref, incarnation, actor, reason, *, cloaked=False, origin='library'):
+    return ZoneMoveIntent(actor=actor, object_ref=ref, expected_zones=(origin,),
+        destination='battlefield', new_controller=actor, reason=reason, owned_only=origin == 'hand',
         expected_zone_change_counter=int(incarnation.rsplit('@', 1)[1]), manifest_entry=not cloaked, cloak_entry=cloaked)
 
 
@@ -81,6 +81,53 @@ def _prepare_top_two(effect, context):
     )
 
 
+def _prepare_hand_manifest(effect, context):
+    if context.actor != context.stack_controller:
+        raise SemanticChoiceError("Manifest from hand requires its resolving controller")
+    rows = tuple(sorted(context.query.objects(zones=("hand",), owner=context.actor), key=lambda row: row.ref))
+    if not rows:
+        return SemanticChoicePreparation(
+            request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue(reason="An empty hand has no card to manifest."),
+        )
+    refs = tuple(row.ref for row in rows)
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt="Choose a card from your hand to manifest.",
+            choice=ObjectChoice(field_name="card", legal_refs=refs, zones=("hand",),
+                                minimum=1, maximum=1, visibility="actor_private"),
+            public_context=FrozenMap({"stack": context.stack_ref, "objects": [
+                {"id": row.ref, "name": row.printed_name} for row in rows
+            ]}),
+        ),
+        continuation_effect=FrozenMap({
+            **effect, "_choice_actor": context.actor, "_looked_refs": refs,
+            "_looked_incarnations": tuple(row.logical_object_id for row in rows),
+        }),
+    )
+
+
+def _complete_hand_manifest(continuation, response, query):
+    effect = continuation.effect
+    actor = effect["_choice_actor"]
+    refs = tuple(effect["_looked_refs"])
+    submitted = response.get("card")
+    if isinstance(submitted, (list, tuple)) and len(submitted) == 1:
+        submitted = submitted[0]
+    if actor != effect["player"] or submitted not in refs:
+        raise SemanticChoiceError("Manifest selection requires one original card from your hand")
+    selected = query.object(submitted, zones=("hand",))
+    if (selected is None or selected.owner != actor
+            or selected.logical_object_id != effect["_looked_incarnations"][refs.index(submitted)]):
+        raise SemanticChoiceError("The selected hand incarnation changed")
+    try:
+        entered = _manifest_intent(selected.ref, selected.logical_object_id, actor,
+                                   continuation.note or "Manifest from hand", origin="hand")
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return SemanticChoiceCompletion(intents=(entered,))
+
+
 @dataclass(frozen=True, slots=True)
 class ManifestChoiceHandler:
     operation: str = 'manifest_card'
@@ -92,7 +139,7 @@ class ManifestChoiceHandler:
         'player', 'mode', '_choice_actor', '_looked_refs', '_looked_incarnations',
         MANIFEST_ATTACHMENT_VERSION, '_equipment_incarnation', MANIFEST_COUNTERS_FIELD, '_manifest_top_entries',
     )
-    private_data: tuple[str, ...] = ('actor top library identities',)
+    private_data: tuple[str, ...] = ('actor top library and selected hand identities',)
     projected_fields: tuple[str, ...] = ('prompt', 'objects', 'legal_actions.choice_schema.legal_refs')
     mutation_path: tuple[str, ...] = ('RevealLibraryCardsIntent', 'ZoneMoveIntent manifested entry then remainder graveyard')
     replay_fixture: str = 'manifest-controller-private-choice'
@@ -105,6 +152,8 @@ class ManifestChoiceHandler:
             attaches = validate_manifest_instruction(effect, context.actor, resolved=True)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
+        if effect["mode"] == "hand":
+            return _prepare_hand_manifest(effect, context)
         refs = context.query.library_refs(context.actor, top_first=True)[:2 if effect['mode'] == 'dread' else 1]
         if not refs:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
@@ -138,6 +187,8 @@ class ManifestChoiceHandler:
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
+        if effect.get("mode") == "hand":
+            return _complete_hand_manifest(continuation, response, query)
         actor = str(effect['_choice_actor'])
         refs = tuple(effect['_looked_refs'])
         submitted = response.get('card')

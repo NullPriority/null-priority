@@ -27,6 +27,33 @@ from .fixed_all_damage_prevention import (
 from .effect_template_result import EffectTemplate
 
 
+def off_turn_cast_damage_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+
+    if not native.is_off_turn_cast_controller_damage_text(" ".join(material_line.split())):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.spell_cast_events import (
+        OFF_TURN_CAST_DAMAGE_DEPENDENCIES, OFF_TURN_CAST_DAMAGE_TEMPLATE, off_turn_cast_condition, off_turn_cast_damage_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(OFF_TURN_CAST_DAMAGE_DEPENDENCIES, capability_registry=capability_registry,
+                                    capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Off-turn caster damage needs the committed cast and original source damage", blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast", event_condition=off_turn_cast_condition(), effects=(off_turn_cast_damage_effect(),),
+        lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DAMAGE_TEMPLATE,
+        mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"), capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None)
+
+
 def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
     match = re.fullmatch(
         r"(?P<source>.+?) deals (?P<amount>[1-9][0-9]*) damage to each (?P<recipients>opponent|other player)"
@@ -47,6 +74,22 @@ def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
     effect = {"op": "damage_fixed_set", "source": "$source", "amount": int(match["amount"]),
               **group.to_dict(), DEALT_LIFE_GAIN_FIELD: 1}
     return "damage-fixed-set-dealt-life-v1", (effect,), None, ("cr-120-damage", "cr-119-life")
+
+
+def fixed_excess_permanent_treasure_template(text, *, source_name):
+    from _quorune_rules_native import DamageEventBindings
+    from ..excess_damage import PERMANENT_EXCESS_TREASURE_FIELD, PERMANENT_EXCESS_TREASURE_TEMPLATE
+
+    material = " ".join(text.split())
+    printed_source = DamageEventBindings.fixed_permanent_excess_treasure_source(material)
+    if printed_source is None or not SourceReferenceSpec(source_name).matches(printed_source):
+        return None
+    ordinary = fixed_damage_effect_template(f"{printed_source} deals 5 damage to any target.", card_name=source_name)
+    if ordinary is None:
+        return None
+    _, (effect,), schema, mechanics = ordinary.compiled()
+    return (PERMANENT_EXCESS_TREASURE_TEMPLATE, ({**effect, PERMANENT_EXCESS_TREASURE_FIELD: 1},),
+            schema, (*mechanics, "cr-111-tokens"))
 
 
 def excess_damage_tapped_treasure_template(text, *, source_name):
@@ -176,6 +219,8 @@ class FixedDamageRecipient(str, Enum):
     ANY_TARGET = "any_target"
     CREATURE = "creature"
     CREATURE_OR_PLANESWALKER = "creature_or_planeswalker"
+    OPTIONAL_CREATURE = "optional_creature"
+    OPTIONAL_CREATURE_OR_PLANESWALKER = "optional_creature_or_planeswalker"
     PLAYER = "player"
     OPPONENT = "opponent"
     PLAYER_OR_PLANESWALKER = "player_or_planeswalker"
@@ -304,6 +349,14 @@ class FixedDamageEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
                 "types_any": ["creature", "planeswalker"],
                 "count": 1,
             }
+        if self.recipient is FixedDamageRecipient.OPTIONAL_CREATURE:
+            from ..rules.damage_capability_shapes import optional_creature_damage_schema
+
+            return optional_creature_damage_schema()
+        if self.recipient is FixedDamageRecipient.OPTIONAL_CREATURE_OR_PLANESWALKER:
+            from ..rules.damage_capability_shapes import optional_creature_or_planeswalker_damage_schema
+
+            return optional_creature_or_planeswalker_damage_schema()
         if self.recipient in {
             FixedDamageRecipient.PLAYER_OR_PLANESWALKER,
             FixedDamageRecipient.OPPONENT_OR_PLANESWALKER,
@@ -500,10 +553,7 @@ def _damage_groups_from_target_spec(
     states = (spec.combat_state,)
     if spec.combat_state == "attacking_or_blocking":
         states = ("attacking", "blocking")
-    if any(
-        value in {"attacking_actor", "blocking_source", "blocked_by_source"}
-        for value in states
-    ):
+    if any(value not in {None, "attacking", "blocking"} for value in states):
         return None
     groups: list[PermanentDamageGroup] = []
     for combat_state in states:
@@ -745,6 +795,18 @@ def _fixed_damage_instruction_template(
     """Build one fixed-damage instruction from already-bounded grammar."""
 
     recipient_text = recipient_text.casefold()
+    from ..native_rules import native
+
+    if recipient_text.startswith("up to ") and native.DamageEventBindings.optional_creature_recipient(recipient_text):
+        return FixedDamageEffectTemplate(
+            amount=amount, recipient=FixedDamageRecipient.OPTIONAL_CREATURE, source_kind=source_kind,
+        )
+    if native.DamageEventBindings.optional_creature_or_planeswalker_recipient(recipient_text):
+        return FixedDamageEffectTemplate(
+            amount=amount,
+            recipient=FixedDamageRecipient.OPTIONAL_CREATURE_OR_PLANESWALKER,
+            source_kind=source_kind,
+        )
     fixed_set = _fixed_mass_damage_spec(recipient_text)
     if fixed_set is not None:
         spec, target_opponent, target_player = fixed_set
@@ -797,11 +859,9 @@ def fixed_damage_effect_template(
     )
     if source is None:
         return None
-    source_kind = re.fullmatch(
-        rf"this (?P<kind>{'|'.join(_FIXED_DAMAGE_SOURCE_KINDS)})",
-        source.group("source"),
-        re.IGNORECASE,
-    )
+    from _quorune_rules_native import OutcomeTemplates
+
+    source_kind = OutcomeTemplates.fixed_damage_source_kind(source.group("source"))
     if source_kind is None and not SourceReferenceSpec(card_name).matches(
         source.group("source")
     ):
@@ -809,11 +869,7 @@ def fixed_damage_effect_template(
     return _fixed_damage_instruction_template(
         amount=int(source.group("amount")),
         recipient_text=source.group("recipient"),
-        source_kind=(
-            source_kind.group("kind").casefold()
-            if source_kind is not None
-            else "named"
-        ),
+        source_kind=source_kind if source_kind is not None else "named",
     )
 
 
@@ -1193,6 +1249,24 @@ def static_damage_handler(
 
     if qualified := source_qualified_double_template(normalized):
         return qualified
+    from _quorune_rules_native import SourceQualifiedDamageDouble
+
+    if SourceQualifiedDamageDouble.attached_combat_match(normalized):
+        from ..semantic_runtime.damage_replacements import (
+            ATTACHED_COMBAT_DOUBLE_DEPENDENCIES, attached_combat_double_descriptor,
+        )
+
+        return ("attached-creature-combat-damage-double-v1", attached_combat_double_descriptor(),
+                ATTACHED_COMBAT_DOUBLE_DEPENDENCIES)
+    direction = SourceQualifiedDamageDouble.equipped_combat_match(normalized)
+    if direction is not None:
+        from ..semantic_runtime.damage_replacements import (
+            EQUIPPED_COMBAT_DOUBLE_DEPENDENCIES, EQUIPPED_COMBAT_DOUBLE_HANDLERS, attached_combat_double_descriptor,
+        )
+
+        return (f"equipped-creature-combat-damage-double-{direction}-v1",
+                attached_combat_double_descriptor(EQUIPPED_COMBAT_DOUBLE_HANDLERS[direction]),
+                EQUIPPED_COMBAT_DOUBLE_DEPENDENCIES)
     special_prevention = _special_static_prevention_handler(normalized)
     if special_prevention is not None:
         return special_prevention

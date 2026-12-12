@@ -37,7 +37,7 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
         program = dict(coverage=(SCHEDULED_PLAYER_MECHANIC, SCHEDULED_PLAYER_DEPARTURE_COVERAGE),
                        effects=node.effects, capability_dependencies=node.capability_dependencies,
                        target_schema=node.target_schema, event=node.event, event_condition=node.event_condition,
-                       active_zone="battlefield", handlers=(), cost_schema=None, trigger_limit=None)
+                       active_zone="battlefield", handlers=(), cost_schema=None, trigger_limit=None, provenance={})
         self.assertEqual((SCHEDULED_PLAYER_CAPABILITY,),
                          scheduled_player_departure_runtime_dependencies(SimpleNamespace(**program)))
         for change in (
@@ -49,6 +49,29 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, 'closed upkeep or draw result'):
                 scheduled_player_departure_runtime_dependencies(SimpleNamespace(**{**program, **change}))
+
+    def test_scheduled_sacrifice_reuses_the_artifact_creature_land_union(self):
+        registry = load_default_capability_registry()
+        oracle = (
+            "At the beginning of each player's upkeep, that player sacrifices "
+            "an artifact, creature, or land of their choice."
+        )
+        effects = []
+        for text in (oracle, oracle.replace("an artifact, creature", "a creature, artifact")):
+            ir = compile_oracle_card(query_record(text), capability_registry=registry)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertIsNone(node.target_schema)
+            self.assertEqual((0, len(text)), (node.span.start, node.span.end))
+            effect, = node.effects
+            self.assertEqual(["$context.player"], effect["players"])
+            self.assertEqual({"artifact", "creature", "land"}, set(effect["predicate"]["types_any"]))
+            effects.append(effect)
+        self.assertEqual(effects[0], effects[1])
+        unsupported = oracle.replace("creature, or land", "creature, or battle")
+        self.assertNotEqual("exact", compile_oracle_card(
+            query_record(unsupported), capability_registry=registry,
+        ).status)
 
     def test_additional_draw_step_missing_authority_stays_residual(self):
         from quorune.rules.capabilities import CapabilityRegistry
@@ -436,6 +459,41 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
             self.assertNotIn(private, str(packet))
             self.assertEqual({'A': 41, 'B': 40, 'C': 40, 'D': 40},
                 {seat: row['life'] for seat, row in packet['state']['players'].items()})
+        self.replay(session, load=True)
+
+    def test_braids_upkeep_chooser_can_sacrifice_one_eligible_controlled_permanent(self):
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+
+        session = self.session(800_403_204)
+        source = self.add(session.engine, "Braids, Cabal Minion")
+        body = self.add(session.engine, "Generic Bound Body", seat="B")
+        land = self.add(session.engine, "Generic Bound Plains", seat="B")
+        enchantment = self.add(session.engine, "Generic Bound Counter Adder", seat="B")
+        program = compile_best_available_card_program(
+            self.db, self.db.lookup(source.printed_name), semantic_registry=session.engine.semantics,
+            capability_registry=self.registry, capability_profile="commander_review",
+        )
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict_capability_ready"], binding)
+
+        self.enter_upkeep_from_untap(session, "B")
+        trigger, = (row for row in session.state.stack if row.source_object_id == source.object_id)
+        self.assertEqual(("A", "B"), (trigger.controller, trigger.context["player"]))
+        decision = self.resolve(session)
+        self.assertEqual("choice.apnap", decision.kind)
+        self.assertEqual(["B"], decision.actors)
+
+        before = authoritative_state_hash(session.state)
+        valid = {"action_id": "choose", "cards": [land.ref]}
+        self.assertFalse(session.act("pilot:A", valid).ok)
+        self.assertFalse(session.act("pilot:B", {**valid, "cards": [enchantment.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        accepted = session.act("pilot:B", valid)
+        self.assertTrue(accepted.ok, accepted.summary)
+        for card, zone in ((source, "battlefield"), (body, "battlefield"),
+                           (enchantment, "battlefield"), (land, "graveyard")):
+            self.assertEqual(zone, session.state.cards[card.object_id].zone)
         self.replay(session, load=True)
 
     def test_actual_seizan_upkeep_affects_active_player_not_source_controller(self):

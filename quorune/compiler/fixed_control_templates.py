@@ -48,6 +48,7 @@ class FixedControlTemplate:
     target: DirectPermanentTargetSpec
     duration: ContinuousEffectDuration
     untap_first: bool = False
+    additional_subtype: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.target, DirectPermanentTargetSpec):
@@ -63,6 +64,13 @@ class FixedControlTemplate:
             raise ValueError("Fixed control duration is unsupported")
         if type(self.untap_first) is not bool:
             raise ValueError("Fixed control instruction order must be explicit")
+        if self.additional_subtype is not None:
+            from ..creature_subtypes import canonical_creature_subtype
+
+            if (self.target != direct_permanent_target_spec("target creature") or self.untap_first
+                    or self.duration is not ContinuousEffectDuration.ZONE_OBJECT
+                    or canonical_creature_subtype(self.additional_subtype) != self.additional_subtype):
+                raise ValueError("Control followed by subtype addition requires the original creature target")
 
     def compiled(self) -> tuple[
         str, tuple[Mapping[str, Any], ...], Mapping[str, Any], tuple[str, ...]
@@ -76,6 +84,15 @@ class FixedControlTemplate:
             }
         if self.duration.source_bound:
             control["duration_source"] = "$source.zone_object"
+        if self.additional_subtype is not None:
+            from ..zone_object_subtype_grants import targeted_creature_subtype_effect
+
+            return (
+                "fixed-creature-control-then-add-typed-subtype-v1",
+                (control, targeted_creature_subtype_effect(self.additional_subtype)),
+                self.target.to_target_schema(),
+                (FIXED_CONTROL_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"),
+            )
         return (
             f"fixed-control-{self.duration.value}-{self.target.slug}"
             f"{'-untap-first' if self.untap_first else ''}-v1",
@@ -90,6 +107,17 @@ def fixed_control_effect_template(
     text: str, *, card_name: str = "source", source_is_permanent: bool | None = None,
     source_card_types: tuple[str, ...] = (),
 ) -> FixedControlTemplate | None:
+    normalized = " ".join(text.casefold().split())
+    if normalized.startswith("gain control of target creature. it becomes "):
+        from _quorune_rules_native import TargetAnimation
+
+        from ..creature_subtypes import canonical_creature_subtype
+
+        subtype_text = TargetAnimation.gain_control_creature_add_subtype(normalized)
+        if subtype_text is None or (subtype := canonical_creature_subtype(subtype_text)) is None:
+            return None
+        return FixedControlTemplate(direct_permanent_target_spec("target creature"),
+                                    ContinuousEffectDuration.ZONE_OBJECT, additional_subtype=subtype)
     match = _TAPPED_SOURCE_CONTROL.fullmatch(text.strip())
     tapped = match is not None
     if match is None:

@@ -33,6 +33,24 @@ import test_bound_effect_programs as witnesses
 
 
 class PublicQuantityManaCompilerTests(unittest.TestCase):
+    def test_other_creature_toughness_maximum_has_a_closed_source_excluding_shape(self):
+        from quorune.public_characteristic_aggregate_model import PublicCharacteristicAggregateSpec
+
+        body = "Add X mana of any one color, where X is the greatest toughness among other creatures you control."
+        output = public_quantity_mana_template(body, source_name="Arbor Adherent")
+        self.assertIsNotNone(output)
+        self.assertEqual("choose_one", output.selection)
+        aggregate = output.amount.aggregate
+        self.assertEqual((5, "toughness", "maximum", True), (
+            aggregate.schema_version, aggregate.characteristic, aggregate.reduction, aggregate.excludes_source,
+        ))
+        self.assertEqual(aggregate, PublicCharacteristicAggregateSpec.from_dict(aggregate.to_dict()))
+        for forged in ({"schema_version": True}, {"reduction": "sum"}, {"controller_relation": "any"}):
+            with self.subTest(forged=forged), self.assertRaises(ValueError):
+                PublicCharacteristicAggregateSpec.from_dict({**aggregate.to_dict(), **forged})
+        for text in (body.replace("toughness", "power"), body.replace("you control", "an opponent controls")):
+            self.assertIsNone(public_quantity_mana_template(text, source_name="Arbor Adherent"))
+
     def test_paid_sacrifice_output_keeps_the_typed_price_and_capability(self):
         from quorune.compiler.activated_zone_change_costs import fixed_activated_zone_change_cost
         from quorune.compiler.paid_sacrifice_amount_templates import paid_sacrifice_activation_mana_output
@@ -144,10 +162,52 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
                 self.assertEqual((0,len(text)),(node.span.start,node.span.end))
                 self.assertEqual(body,ability.effect_text)
 
+    def test_mixed_spell_spending_uses_independent_card_type_and_subtype_arms(self):
+        from quorune.mana_restrictions import (
+            ability_mana_spend_context, mana_restriction_allows, spell_mana_spend_context,
+        )
+
+        body = (
+            "Add X mana of any one color, where X is the number of soul counters on this artifact. "
+            "Spend this mana only to cast instant, sorcery, Demon, and Spirit spells."
+        )
+        output = public_quantity_mana_template(body, source_name="Mana witness")
+        self.assertEqual("choose_one", output.selection)
+        self.assertEqual(output, PublicQuantityManaOutput.from_dict(output.to_dict()))
+        for type_line in ("Instant", "Sorcery", "Creature — Demon", "Creature — Spirit", "Kindred Enchantment — Spirit"):
+            with self.subTest(type_line=type_line):
+                self.assertTrue(mana_restriction_allows(output.restriction, spell_mana_spend_context(type_line)))
+        for type_line in ("Artifact", "Creature — Human"):
+            with self.subTest(type_line=type_line):
+                self.assertFalse(mana_restriction_allows(output.restriction, spell_mana_spend_context(type_line)))
+        self.assertFalse(mana_restriction_allows(output.restriction, ability_mana_spend_context("Creature — Spirit")))
+        for text in (
+            body.replace("Demon, and Spirit", "Demon, and Artifact"),
+            body.replace("Demon, and Spirit", "Demon, and Demon"),
+            body.replace("Spirit spells", "Spirit spells from your graveyard"),
+            body + " Draw a card.",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(public_quantity_mana_template(text, source_name="Mana witness"))
+
     def test_quantity_mana_grammar_cost_and_codec_boundaries(self):
+        discard = '{T}, Discard a card: Add {G} for each creature you control.'
+        compiled = compile_oracle_card(replace(query_record(discard), type_line='Artifact'),
+                                       capability_registry=load_default_capability_registry())
+        self.assertEqual('exact', compiled.status)
+        node, = compiled.faces[0].nodes
+        self.assertIn('activation.selected_zone_change.fixed', node.capability_dependencies)
+        handler, = node.handlers
+        self.assertEqual('ability.activated.mana.public-quantity.v1', handler['handler_id'])
+        costs = handler['ability']['costs']
+        self.assertTrue(costs['tap_source'])
+        choice, = costs['choices']
+        self.assertEqual(('discard_one', 1, 'hand'), (choice['kind'], choice['count'], choice['zone']))
+        self.assertEqual(['creature'], handler['ability']['output']['amount']['query']['types_all'])
         for text in ('{T}: Add {G} for each card exiled with this artifact.',
                      '{T}: Add {G} for each creature you control. Draw a card.',
-                     '{T}, Discard a card: Add {G} for each creature you control.',
+                     discard.replace('a card', 'a historic card'),
+                     discard.replace('a card', 'two cards at random'),
                      '−2: Add {R} for each chosen land type you control.',
                      '{T}: Add {G} for each chosen creature type you control.'):
             with self.subTest(text=text):
@@ -236,6 +296,34 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
     priority = InheritedNativeFixture.priority
     cast = InheritedNativeFixture.cast
     assert_closed = InheritedNativeFixture.assert_closed
+
+    def test_arbor_adherent_uses_other_current_controlled_toughness_in_the_normal_mana_action(self):
+        session = self.session(283066)
+        engine = session.engine
+        arbor = self.add(engine, "Arbor Adherent")
+        arbor.acquired_control_turn_count = -1
+        self.add(engine, "Leafkin Druid")
+        self.add(engine, "Cradle Clearcutter", seat="B", ref="foreign-maximum-toughness")
+        self.assert_closed(session, arbor)
+        self.assertGreater(engine._numeric_stat(arbor.object_id, "toughness"), 3)
+        self.ready(session, arbor, {})
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        mana_actions = [row for row in actions if row.get("source") == arbor.ref
+                        and "mana_output" in (row.get("choice_schema") or {})]
+        self.assertEqual(2, len(mana_actions))
+        action, = (row for row in mana_actions if row["choice_schema"]["mana_output"].get("total") == 3)
+        self.checkpoint(session)
+        command = {"action_id": action["id"], "mana_output": {"U": 3}, "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:B", command).ok)
+        self.assertFalse(session.act("pilot:A", {**command, "mana_output": {"C": 3}}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(session.state.cards[arbor.object_id].tapped)
+        self.assertEqual(3, session.state.players["A"].mana_pool["U"])
+        self.assertFalse(session.state.stack)
+        self.replay(session, load=True)
 
     def browser_errors(self, action, allocation):
         node = shutil.which('node')
@@ -694,6 +782,38 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(ability.mana_spend_restriction)
         self.assertIn(ability.mana_spend_restriction,str(restricted.state.players['A'].stats))
         self.replay(restricted,load=True)
+
+    def test_actual_seance_board_mana_pays_for_a_spirit_and_rejects_a_human(self):
+        session = self.session(283068)
+        engine = session.engine
+        board = self.add(engine, "Séance Board")
+        board.counters["soul"] = 2
+        spirit = self.add(engine, "Kami of False Hope", zone="hand")
+        human = self.add(engine, "Generic Bound Body", zone="hand")
+        self.assert_closed(session, board)
+
+        action = self.ready(session, board, {})
+        self.assertEqual(2, action["choice_schema"]["mana_output"]["total"])
+        self.checkpoint(session)
+        before = authoritative_state_hash(session.state)
+        mixed = {"action_id": action["id"], "mana_output": {"W": 1, "B": 1}}
+        self.assertFalse(session.act("pilot:A", mixed).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+        accepted = session.act("pilot:A", {"action_id": action["id"], "mana_output": {"W": 2}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertTrue(session.state.cards[board.object_id].tapped)
+        self.assertFalse(session.state.stack)
+
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(row.get("card") == human.ref for row in actions))
+        spirit_cast, = (row for row in actions if row.get("card") == spirit.ref)
+        accepted = session.act("pilot:A", {"action_id": spirit_cast["id"], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.resolve(session)
+        self.assertEqual("battlefield", session.state.cards[spirit.object_id].zone)
+        self.assertEqual(1, session.state.players["A"].mana_pool["W"])
+        self.replay(session, load=True)
 
     def test_quantity_mana_pure_tap_producer_pays_real_cast(self):
         session=self.session(283012);engine=session.engine

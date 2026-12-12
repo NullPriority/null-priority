@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "87064156a17d55c979011cb9317bad7666095dc4419a0489028318861498131f"
+verified: "8e59c534cdfbe2e0691a2c20003d25c593bec9fcf897b0bf587831f5bae01792"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f77580d`
+Source fingerprint: `c4b40236aacdde7740034a1ed28239765bf951f233eb78a11f691a406258d236`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `239`
+- HTTP operations: `242`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -70,6 +70,8 @@ Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f7
 | `GET` | `/api/v1/games/{game_id}/artwork/preload` | `preload_api_v1_games__game_id__artwork_preload_get` |
 | `PUT` | `/api/v1/games/{game_id}/artwork/selection` | `select_api_v1_games__game_id__artwork_selection_put` |
 | `GET` | `/api/v1/games/{game_id}/artwork/status` | `status_api_v1_games__game_id__artwork_status_get` |
+| `GET` | `/api/v1/games/{game_id}/chat` | `read_chat_api_v1_games__game_id__chat_get` |
+| `POST` | `/api/v1/games/{game_id}/chat` | `send_chat_api_v1_games__game_id__chat_post` |
 | `PATCH` | `/api/v1/games/{game_id}/codex-seats/{seat}/speed` | `game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch` |
 | `POST` | `/api/v1/games/{game_id}/commands` | `submit_command_api_v1_games__game_id__commands_post` |
 | `POST` | `/api/v1/games/{game_id}/decision-bookmarks` | `bookmark_decision_api_v1_games__game_id__decision_bookmarks_post` |
@@ -81,6 +83,7 @@ Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f7
 | `GET` | `/api/v1/games/{game_id}/loop-shortcut` | `loop_shortcut_status_api_v1_games__game_id__loop_shortcut_get` |
 | `POST` | `/api/v1/games/{game_id}/loop-shortcut` | `respond_to_loop_shortcut_api_v1_games__game_id__loop_shortcut_post` |
 | `GET` | `/api/v1/games/{game_id}/my-deck` | `submitted_deck_api_v1_games__game_id__my_deck_get` |
+| `GET` | `/api/v1/games/{game_id}/priority-holds` | `read_priority_holds_api_v1_games__game_id__priority_holds_get` |
 | `PUT` | `/api/v1/games/{game_id}/priority-holds` | `update_priority_holds_api_v1_games__game_id__priority_holds_put` |
 | `GET` | `/api/v1/games/{game_id}/progress` | `game_progress_api_v1_games__game_id__progress_get` |
 | `GET` | `/api/v1/games/{game_id}/recap` | `read_recap_api_v1_games__game_id__recap_get` |

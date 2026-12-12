@@ -59,6 +59,9 @@ def validate_resolution_result_children(effect, effects, otherwise, context):
                 )
             elif child.get('op') == 'choose_cards_apnap' and effect.get('schema_version') in {3, 4, RESOLUTION_ALTERNATIVE_SCHEMA_VERSION}:
                 _closed_apnap_result(child, context.actor, mechanics)
+            elif (child.get('op') == 'choose_cards_apnap' and child.get('players') == 'opponents'
+                    and child.get('then') == 'discard' and effect.get('schema_version', 1) == 1):
+                _closed_apnap_result(child, context.actor, mechanics)
             elif child.get('op') == 'choose_cards_apnap' and effect.get('schema_version') == 2:
                 from ..rules.affected_player_discard_capability_shapes import fixed_affected_player_discard_node_capabilities
                 symbolic = {**dict(child), 'actor': '$controller'}

@@ -15,6 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.static_land_animation import static_land_animation_handler
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.reanimation_capability_shapes import attached_event_battlefield_return_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
@@ -100,6 +101,129 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
             ["Isamaru, Hound of Konda"],
         )
+
+    def test_angelic_destiny_returns_only_its_original_aura_incarnation_after_a_death(self):
+        for scenario in ("attached", "exiled", "before_entry"):
+            with self.subTest(scenario=scenario):
+                game = self.session(400714900 + len(scenario))
+                body = self.add(game.engine, "Grizzly Bears")
+                destiny = self.add(game.engine, "Angelic Destiny", zone="hand")
+                murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+                crypt = self.add(game.engine, "Tormod's Crypt", seat="B")
+                for card in (destiny, murder, crypt):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 2, "W": 2})
+                game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+                self.checkpoint(game)
+                self.cast(game, "A", destiny, [body.ref])
+                if scenario != "before_entry":
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(body.object_id, game.state.cards[destiny.object_id].attached_to)
+                    self.assertEqual(6, game.engine._numeric_stat(body.object_id, "power"))
+                self.cast(game, "B", murder, [body.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[body.object_id].zone)
+                if scenario == "before_entry":
+                    self.assertEqual(0, self.trigger_count(game, destiny))
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[destiny.object_id].zone)
+                    self.replay(game, load=True)
+                    continue
+                self.assertEqual(1, self.trigger_count(game, destiny))
+                self.assertEqual("graveyard", game.state.cards[destiny.object_id].zone)
+                if scenario == "exiled":
+                    self.priority(game, "B")
+                    actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    option, = (row for row in actions if row["id"].startswith(f"activate:{crypt.ref}:"))
+                    response = game.act("pilot:B", {"action_id": option["id"], "targets": ["A"], "pay": "auto"})
+                    self.assertTrue(response.ok, response.summary)
+                    self.resolve_top(game)
+                    self.assertEqual("exile", game.state.cards[destiny.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                expected = "exile" if scenario == "exiled" else "hand"
+                self.assertEqual(expected, game.state.cards[destiny.object_id].zone)
+                self.assertIn(destiny.object_id, game.state.players["A"].zones[expected])
+                self.replay(game, load=True)
+
+    def test_angelic_destiny_compiles_only_the_exact_nontargeting_owner_return(self):
+        from quorune.attachment_source_return_model import CAPABILITY, validate_attachment_source_return
+
+        source = self.db.lookup("Angelic Destiny", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = (node for face in ir.faces for node in face.nodes if node.event == "creature.dies")
+        self.assertTrue(validate_attachment_source_return(trigger.effects[0], compiled=True).returns_to_owner_hand)
+        self.assertIn(CAPABILITY, trigger.capability_dependencies)
+        self.assertIsNone(trigger.target_schema)
+        neighbor = replace(source, oracle_text=source.oracle_text.replace("to its owner's hand", "to your hand"))
+        self.assertNotEqual("exact", compile_oracle_card(neighbor, **options).status)
+
+    def test_blade_of_the_bloodchief_counts_any_creature_death_for_the_current_or_last_equipped_creature(self):
+        for case in ("ordinary", "vampire", "left", "unattached"):
+            with self.subTest(case=case):
+                game = self.session(400712511 + len(case))
+                blade = self.add(game.engine, "Blade of the Bloodchief", zone="hand")
+                recipient = self.add(game.engine, "Vampire Nighthawk" if case in {"vampire", "left"} else "Grizzly Bears")
+                victim = self.add(game.engine, "Grizzly Bears", seat="C", ref="opposing-creature-death")
+                murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+                shatter = self.add(game.engine, "Shatter", seat="B", zone="hand")
+                for card in (blade, recipient, murder, shatter):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 2})
+                game.state.players["B"].mana_pool.update({"C": 2, "B": 2, "R": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", blade)
+                self.assertIsNone(self.resolve(game))
+                if case != "unattached":
+                    self.priority(game, "A")
+                    equip, = (ability for ability in game.engine._activated_abilities(game.state.cards[blade.object_id])
+                              if ability.builtin_semantic_key == "builtin:equip")
+                    command = {"action_id": f"activate:{blade.ref}:{equip.ability_id}",
+                               "targets": [recipient.ref], "pay": "auto"}
+                    before = authoritative_state_hash(game.state)
+                    forged = game.act("pilot:A", {**command, "targets": [victim.ref]})
+                    self.assertFalse(forged.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    accepted = game.act("pilot:A", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertIsNone(self.resolve(game))
+                self.cast(game, "B", murder, [victim.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                self.assertEqual(1, self.trigger_count(game, blade))
+                self.assertFalse(game.state.stack[-1].targets)
+                if case == "left":
+                    self.cast(game, "B", shatter, [blade.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[blade.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                expected = {"ordinary": 1, "vampire": 2, "left": 2, "unattached": 0}[case]
+                self.assertEqual(expected, game.state.cards[recipient.object_id].counters.get("+1/+1", 0))
+                self.assertFalse(game.state.cards[blade.object_id].counters)
+                self.replay(game, load=True)
+
+    def test_blade_of_the_bloodchief_keeps_the_exact_current_subtype_condition_and_occurrence(self):
+        from unittest.mock import patch
+        from quorune.rules.equipped_death_counters import CAPABILITY, equipped_death_condition, equipped_death_counter_effect
+
+        source = self.db.lookup("Blade of the Bloodchief", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = (node for face in ir.faces for node in face.nodes if node.event == "creature.dies")
+        self.assertEqual(equipped_death_condition(), trigger.event_condition)
+        self.assertEqual((equipped_death_counter_effect(),), tuple(trigger.effects))
+        self.assertIn(CAPABILITY, trigger.capability_dependencies)
+        for old, nearby in (("is a Vampire", "is a Zombie"), ("Whenever a creature dies", "Whenever you sacrifice a creature")):
+            changed = replace(source, oracle_text=source.oracle_text.replace(old, nearby))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+        with patch("quorune.native_rules.native.native_equipped_death_counter_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(source, **options).status)
 
     def test_original_unholy_indenture_uses_apnap_and_the_winning_trigger_controller(self):
         session = self.session(400712206)

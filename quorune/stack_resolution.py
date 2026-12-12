@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 from .ability_resolution_ordinal import (
     ABILITY_RESOLVED_HISTORY, is_ability_resolution_ordinal, is_triggered_ability_resolution_ordinal,
-    is_second_ability_scry_replacement, validate_ability_resolution_ordinal,
+    is_second_ability_scry_replacement, is_second_ability_counter_replacement, validate_ability_resolution_ordinal,
 )
 from .aura import aura_resolution_move_kwargs
 from .cast_lifecycles import (
@@ -109,6 +109,11 @@ def bind_ability_resolution_ordinals(host, item, effects):
 
     prepared = [dict(effect) for effect in effects]
     from .rules.magecraft_rummage_ordinal import bind_magecraft_result
+    from .rules.token_entry_resolution_ordinal import bind_token_entry_ordinal
+
+    token_entry = bind_token_entry_ordinal(host, item, prepared, _record_ability_resolution_ordinal)
+    if token_entry is not None:
+        return token_entry
 
     magecraft = bind_magecraft_result(host,item,prepared,_record_ability_resolution_ordinal)
     if magecraft is not None:
@@ -120,11 +125,12 @@ def bind_ability_resolution_ordinals(host, item, effects):
     if not found:
         return prepared
     instruction = prepared[found[0]]
-    prefix_count = 0 if is_second_ability_scry_replacement(instruction) else 1
+    counter_replacement = is_second_ability_counter_replacement(instruction)
+    prefix_count = 0 if is_second_ability_scry_replacement(instruction) or counter_replacement else 1
     if len(prepared) != prefix_count + 1 or found != [prefix_count]:
         raise GameRuleError("An ability-resolution result requires its exact instruction sequence")
     expected_kind = "triggered_ability" if is_triggered_ability_resolution_ordinal(instruction) else "activated_ability"
-    if item.kind != expected_kind:
+    if item.kind != expected_kind and not (counter_replacement and item.kind == "triggered_ability_copy"):
         raise GameRuleError("An ability-resolution result requires its exact stack ability kind")
     try:
         validate_ability_resolution_ordinal(instruction)

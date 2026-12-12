@@ -25,6 +25,10 @@ def hand_library_instruction(effect):
 
 
 def hand_library_redraw_node_capabilities(*, effects, target_schema, mechanic_ids, **kwargs):
+    from .redraw_history_damage import redraw_damage_node_dependencies, uses_redraw_damage
+
+    if any(uses_redraw_damage(effect) for effect in effects):
+        return redraw_damage_node_dependencies(effects, target_schema, mechanic_ids, kwargs.get("cost_schema"))
     if target_schema is not None or len(effects) != 1 or MECHANIC not in mechanic_ids:
         return ()
     try:
@@ -45,6 +49,14 @@ def hand_library_redraw_payload_dependencies(value):
 
 
 def is_closed_hand_library_redraw_program(program):
+    from .redraw_history_damage import redraw_damage_program_dependencies
+
+    try:
+        combined = redraw_damage_program_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    if combined:
+        return set(combined) <= set(program.capability_dependencies)
     required = hand_library_redraw_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
     if not required or not set(required) <= set(program.capability_dependencies):

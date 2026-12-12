@@ -12,6 +12,7 @@ FORMER_ATTACHMENT_SACRIFICE_VERSION = 2
 CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION = 3
 REFLEXIVE_SEARCH_SACRIFICE_VERSION = 4
 ESCAPE_ENTRY_SACRIFICE_VERSION = 5
+PAID_ENTRY_SACRIFICE_VERSION = 6
 CAST_PARTICIPANT_FIELD = 'cast_participant'
 CAST_PARTICIPANT_BINDING = '$context.player'
 UNATTACHMENT_EVENT = 'attachment.unattached'
@@ -28,6 +29,15 @@ def fixed_source_sacrifice_effect():
 
 def sacrifice_unless_escaped_effect():
     return {**fixed_source_sacrifice_effect(), SOURCE_SACRIFICE_FIELD: ESCAPE_ENTRY_SACRIFICE_VERSION}
+
+
+def sacrifice_unless_paid_effect(color):
+    from .spell_mana_counts import MANA_TYPES
+
+    if type(color) is not str or len(color) != 1 or color not in MANA_TYPES:
+        raise ValueError("A sacrifice exception needs its original paid mana type")
+    return {**fixed_source_sacrifice_effect(), SOURCE_SACRIFICE_FIELD: PAID_ENTRY_SACRIFICE_VERSION,
+            "unless_paid": color}
 
 
 def former_attachment_sacrifice_effect():
@@ -69,6 +79,11 @@ def fixed_source_sacrifice_dependencies(effect, *, resolved=False):
     reflexive_dependencies = ()
     if escape_entry_guard:
         expected = sacrifice_unless_escaped_effect()
+    elif version == PAID_ENTRY_SACRIFICE_VERSION:
+        from .spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY
+
+        expected = sacrifice_unless_paid_effect(effect.get("unless_paid"))
+        reflexive_dependencies = (MANA_SPENT_COUNTS_CAPABILITY, "trigger.condition.source_entry_cast")
     elif from_unattachment:
         expected = former_attachment_sacrifice_effect()
     elif draw_after_cast:
@@ -120,11 +135,16 @@ class FixedSourceSacrificeIntent:
     cast_participant: str | None = None
     reflexive_child: FrozenMap | None = None
     escape_entry_guard: bool = False
+    unless_paid: str | None = None
 
     def __post_init__(self):
         if not all(map(_materialized_identity, (self.actor, self.source_stack_ref,
                 self.object_id, self.logical_object_id, self.card_ref, self.reason))):
             raise ValueError('Source sacrifice requires complete materialized source identities')
+        if self.unless_paid is not None:
+            sacrifice_unless_paid_effect(self.unless_paid)
+            if self.escape_entry_guard or self.cast_participant is not None or self.reflexive_child is not None:
+                raise ValueError("A paid entry cannot share a different sacrifice exception")
         if type(self.escape_entry_guard) is not bool or (
                 self.escape_entry_guard and (self.cast_participant is not None or self.reflexive_child is not None)):
             raise ValueError("Entry Escape sacrifice requires its sole original result")

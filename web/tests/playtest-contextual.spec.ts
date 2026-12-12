@@ -219,8 +219,9 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     { commander: yargle, cards: "1 Ornithopter\n1 Memnite\n97 Swamp" },
     { commander: mishra, cards: "1 Raging Goblin\n98 Mountain" },
     plainDeck, plainDeck,
-  ], 2064, undefined, await zoomContext(browser, info), observeCombatArrows);
-  const [host, attacker] = pages;
+  ], 2064, undefined, await zoomContext(browser, info), observeCombatArrows, undefined,
+  ["/", "/", "/tabletop", "/"]);
+  const [host, attacker, meridianObserver] = pages;
   try {
     await cast(pages, host, "Ornithopter", info);
     await cast(pages, host, "Memnite", info);
@@ -255,6 +256,13 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     expect(layoutCommands).toBe(0);
     await playLand(pages, attacker, "Mountain", info);
     await cast(pages, attacker, "Raging Goblin", info);
+    const stops = attacker.locator("details.priority-controls");
+    await stops.locator("summary").click();
+    const secondMain = stops.getByRole("button", { name: "Second main phase", exact: true });
+    await secondMain.click({ timeout: 10_000 });
+    await expect(secondMain).toHaveAttribute("aria-pressed", "true");
+    await expect(stops.getByText("Syncing priority stops…", { exact: true })).toHaveCount(0);
+    await stops.locator("summary").click();
     const attack = attacker.getByRole("form", { name: "Declare attackers" });
     const goblin = attacker.getByRole("button", { name: "Stage attacker Raging Goblin", exact: true });
     await driveTo(pages, goblin, info, "Reach the attacking seat's declaration");
@@ -328,41 +336,59 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "2");
     const flyer = boardCard(host, "Ornithopter");
     const marked = flyer.locator("span[hidden]").filter({ hasText: /\b1 damage marked\b/ });
-    let damageReadoutSeen = false;
-    await driveUntil(pages, async () => await marked.count() === 1, info, {
-      label: "Resolve the assigned combat damage",
-      advance: async () => {
-        const choice = attacker.locator('[data-testid="decision-panel"][data-decision-kind="combat.damage"]')
-          .getByTestId("contextual-decision");
-        const commit = choice.getByTestId("submit-choice");
-        if (!(await commit.isVisible()) || !(await commit.isEnabled({ timeout: 250 }).catch(() => false))) return false;
-        const source = choice.locator(".damage-source").filter({ hasText: "Raging Goblin" });
-        const assigned = source.getByRole("status");
-        const ornithopterDamage = source.getByRole("spinbutton", { name: "Ornithopter" });
-        const memniteDamage = source.getByRole("spinbutton", { name: "Memnite" });
-        await ornithopterDamage.fill("0");
-        await memniteDamage.fill("0");
-        await expect(assigned).toHaveText("0 assigned · 1 remaining");
-        await ornithopterDamage.fill("1");
-        await memniteDamage.fill("1");
-        await expect(assigned).toHaveText("2 assigned · 1 over the limit");
-        await memniteDamage.fill("0");
-        await expect(assigned).toHaveText("1 assigned · 0 remaining");
-        await evidence(attacker, info, "combat-damage-assigned-and-remaining");
-        damageReadoutSeen = true;
-        await clickMove(attacker, commit);
-        return true;
-      },
-    });
-    expect(damageReadoutSeen).toBe(true);
+    const choice = attacker.locator('[data-testid="decision-panel"][data-decision-kind="combat.damage"]')
+      .getByTestId("contextual-decision");
+    const commit = choice.getByTestId("submit-choice");
+    await expect(commit).toBeEnabled();
+    const source = choice.locator(".damage-source").filter({ hasText: "Raging Goblin" });
+    const assigned = source.getByRole("status");
+    const ornithopterDamage = source.getByRole("spinbutton", { name: "Ornithopter" });
+    const memniteDamage = source.getByRole("spinbutton", { name: "Memnite" });
+    await ornithopterDamage.fill("0");
+    await memniteDamage.fill("0");
+    await expect(assigned).toHaveText("0 assigned · 1 remaining");
+    await ornithopterDamage.fill("1");
+    await memniteDamage.fill("1");
+    await expect(assigned).toHaveText("2 assigned · 1 over the limit");
+    await memniteDamage.fill("0");
+    await expect(assigned).toHaveText("1 assigned · 0 remaining");
+    await evidence(attacker, info, "combat-damage-assigned-and-remaining");
+
+    const opposingFlyer = meridianObserver.getByTestId("battlefield-A")
+      .getByRole("button", { name: /^Inspect Ornithopter/ });
+    const meridianPreview = meridianObserver.getByTestId("hover-card-preview");
+    const meridianViewer = meridianObserver.getByTestId("card-inspector");
+    // In 3D, the visible scene owns pointer hits. The semantic overlay
+    // supplies the matching CSS-pixel bounds and the keyboard target.
+    const opposingBounds = await opposingFlyer.boundingBox({ timeout: 5_000 });
+    expect(opposingBounds).not.toBeNull();
+    await meridianObserver.mouse.move(opposingBounds!.x + opposingBounds!.width / 2,
+      opposingBounds!.y + opposingBounds!.height / 2);
+    await expect(meridianPreview).toContainText("Current 0/2");
+    await expect(meridianViewer).toContainText("Current 0/2");
+
+    // Observe the damage before passing the postcombat main and cleanup.
+    await clickMove(attacker, commit);
+    await expect(attacker.getByTestId("action-pass")).toBeEnabled();
+    const damageRevision = await viewRevision(attacker);
+    await expect(marked).toHaveCount(1);
     await expect(flyer).toHaveAccessibleDescription(/Current power and toughness 0\/2, 1 damage marked/);
     await expect(flyer.locator(".battlefield-card-footer")).toHaveText("0/2");
     await expect(flyer.getByTestId("card-current-stats")).toHaveText("0/2");
     await flyer.hover();
     await expect(host.getByTestId("hover-card-preview")).toContainText("Current 0/2");
     await expect(host.getByTestId("hover-card-preview")).toContainText("1 damage marked");
-    await evidence(host, info, "marked-damage-with-current-stats");
-    await driveUntil(pages, async () => await marked.count() === 0, info, { label: "Reach cleanup" });
+    await expect(opposingFlyer).toHaveAttribute("data-marked-damage", "1");
+    await expect(meridianPreview).toContainText("1 damage marked");
+    await expect(meridianViewer).toContainText("1 damage marked");
+    expect(await viewRevision(attacker)).toBe(damageRevision);
+    await evidence(meridianObserver, info, "meridian-marked-damage-with-current-stats");
+
+    await clickMove(attacker, attacker.getByTestId("action-pass"));
+    await expect(marked).toHaveCount(0);
+    await expect(meridianPreview).toContainText("Current 0/2");
+    await expect(meridianPreview.getByText("1 damage marked")).toHaveCount(0);
+    await expect(meridianViewer.getByText("1 damage marked")).toHaveCount(0);
     await expect(flyer.getByTestId("card-current-stats")).toHaveText("0/2");
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

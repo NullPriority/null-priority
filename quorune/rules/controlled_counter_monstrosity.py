@@ -50,11 +50,12 @@ def controlled_counter_monstrosity_node_capabilities(effects, target_schema):
     if len(effects) != 1 or target_schema is not None or not uses_controlled_counter_monstrosity(effects[0]):
         return ()
     actual = thaw_value(effects[0])
-    binding = actual["amount"].get("binding_id")
+    amount = actual["amount"]
+    binding = amount.get("binding_id")
     if type(binding) is not str or not (binding == _BINDING or binding.endswith(":" + _BINDING)):
         return ()
-    actual["amount"]["binding_id"] = _BINDING
-    if actual != controlled_counter_monstrosity_effect():
+    normalized = {**actual, "amount": {**amount, "binding_id": _BINDING}}
+    if normalized != controlled_counter_monstrosity_effect():
         return ()
     return (
         CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY, "keyword_action.monstrosity.fixed",

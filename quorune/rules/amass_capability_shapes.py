@@ -12,6 +12,43 @@ from ..replacement.immutable import FrozenMap
 CAST_AMASS_FIELD = "cast_amass_version"
 CAST_AMASS_RECEIPT = "_cast_amass_receipt"
 CAST_AMASS_CAPABILITY = "keyword_action.amass.committed_cast_mana_value"
+AMASS_THEN_HEXPROOF_TEMPLATE = "amass-then-controller-and-permanents-hexproof-v1"
+AMASS_HEXPROOF_MECHANICS = ("amass", "cr-111-tokens", "cr-122-counters", "hexproof", "cr-611-continuous-effects")
+
+
+def amass_then_hexproof_dependencies(effects, target_schema):
+    from .all_player_turn_rules import CONTROLLER_TURN_HEXPROOF_CAPABILITY, controller_and_permanents_turn_hexproof_effects
+    from .fixed_resolution_characteristic_shapes import FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY
+
+    if len(effects) != 3 or tuple(map(FrozenMap, effects[1:])) != tuple(
+            map(FrozenMap, controller_and_permanents_turn_hexproof_effects())):
+        return ()
+    if CAST_AMASS_FIELD in effects[0]:
+        return ()
+    amass = fixed_amass_node_capabilities(effects=effects[:1], target_schema=target_schema,
+                                         mechanic_ids=AMASS_HEXPROOF_MECHANICS)
+    if not amass:
+        return ()
+    return (*amass, CONTROLLER_TURN_HEXPROOF_CAPABILITY, FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY,
+            "target.protection.hexproof_permanent")
+
+
+def amass_then_hexproof_program_dependencies(program):
+    if program.provenance.get("template_id") != AMASS_THEN_HEXPROOF_TEMPLATE:
+        return ()
+    required = amass_then_hexproof_dependencies(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.cost_schema is not None or program.event_condition is not None or program.handlers):
+        raise ValueError("Amass and hexproof require the original ordered untargeted resolution")
+    return required
+
+
+def is_closed_amass_then_hexproof_program(program):
+    try:
+        required = amass_then_hexproof_program_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
 def cast_amass_condition():

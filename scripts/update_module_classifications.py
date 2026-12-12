@@ -90,6 +90,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/death_keyword_absence.py",
         "quorune/additional_beginning_model.py",
         "quorune/extra_combat_model.py",
+        "quorune/life_gain_watcher_model.py",
         "quorune/rules/main_phase_combat_model.py",
         "quorune/ability_resolution_ordinal.py",
         "quorune/other_spell_history_model.py",

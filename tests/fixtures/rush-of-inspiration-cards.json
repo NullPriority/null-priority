@@ -1,0 +1,126 @@
+{
+  "cards": [
+    {
+      "card_faces": [
+        {
+          "colors": [
+            "R",
+            "U"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{1}{U/R}{U/R}",
+          "name": "Rush of Inspiration",
+          "oracle_text": "Draw two cards. Then discard a card at random unless you pay {E}{E} (two energy counters).",
+          "power": null,
+          "toughness": null,
+          "type_line": "Instant"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Crackling Falls",
+          "oracle_text": "This land enters tapped.\n{T}: Add {U} or {R}.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Land"
+        }
+      ],
+      "cmc": 3.0,
+      "color_identity": [
+        "R",
+        "U"
+      ],
+      "colors": [],
+      "defense": null,
+      "keywords": [],
+      "layout": "modal_dfc",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{U/R}{U/R} // ",
+      "name": "Rush of Inspiration // Crackling Falls",
+      "oracle_id": "bbd569cc-bc21-46df-b8eb-5b5bcd8fe762",
+      "oracle_text": "Rush of Inspiration: Draw two cards. Then discard a card at random unless you pay {E}{E} (two energy counters).\n//\nCrackling Falls: This land enters tapped.\n{T}: Add {U} or {R}.",
+      "power": null,
+      "produced_mana": [
+        "R",
+        "U"
+      ],
+      "released_at": "2024-06-14",
+      "toughness": null,
+      "type_line": "Instant // Land"
+    },
+    {
+      "fixture_card": "Isamaru, Hound of Konda"
+    },
+    {
+      "fixture_card": "Plains"
+    }
+  ],
+  "rulings": [
+    {
+      "comment": "The mana value of a modal double-faced card is based on the characteristics of the face that's being considered. On the stack or the battlefield, consider whichever face is up. In all other zones, consider only the front face. This is different than how the mana value of a transforming double-faced card is determined.",
+      "oracle_id": "bbd569cc-bc21-46df-b8eb-5b5bcd8fe762",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect allows you to play a land or cast a spell from among a group of cards, you may play or cast a modal double-faced card with any face that fits the criteria of that effect. For example, if an effect allows you to play lands from your graveyard, you can play Garden of Freyalise, but you can't cast Disciple of Freyalise.",
+      "oracle_id": "bbd569cc-bc21-46df-b8eb-5b5bcd8fe762",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect allows you to play a specific modal double-faced card, you may cast it as a spell or play it as a land, as determined by which face you choose to play. If an effect allows you to cast (rather than \"play\") a specific modal double-faced card, you can't play it as a land.",
+      "oracle_id": "bbd569cc-bc21-46df-b8eb-5b5bcd8fe762",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine whether it is legal to play a modal double-faced card, consider only the characteristics of the face you're playing and ignore the other face's characteristics. For example, if an effect stops you from casting creature spells, you can't cast Disciple of Freyalise, but you can still play Garden of Freyalise.",
+      "oracle_id": "bbd569cc-bc21-46df-b8eb-5b5bcd8fe762",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect allows you to put a card with particular characteristics onto the battlefield without instructing you to play or cast it, you consider only the characteristics of a modal double-faced card's front face to see if that card qualifies. If it does, it enters the battlefield with its front face up. For example, if an effect allows you to put a creature card from your graveyard onto the battlefield, you can put Disciple of Freyalise onto the battlefield. However, an effect that lets you return a land card from your graveyard to your hand won't let you return Garden of Freyalise to your hand, as that card has only its front face's characteristics while in the graveyard.",
+      "oracle_id": "bbd569cc-bc21-46df-b8eb-5b5bcd8fe762",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "A modal double-faced card can't be transformed or be put onto the battlefield transformed. Ignore any instruction to transform a modal double-faced card or to put one onto the battlefield transformed.",
+      "oracle_id": "bbd569cc-bc21-46df-b8eb-5b5bcd8fe762",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for Rush of Inspiration and Crackling Falls"
+}

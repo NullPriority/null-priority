@@ -24,7 +24,7 @@ from ..next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, split_next_turn_effe
 from .same_name_creature_modifiers import (
     SAME_NAME_STAT_VERSION_FIELD, same_name_creature_stat_node_capabilities, same_name_creature_stat_runtime_dependencies,
 )
-from ..resolution_characteristic_model import (CHARACTERISTIC_OPERATION, TARGET_CARD_TYPE_ADDITION_VERSION,
+from ..resolution_characteristic_model import (CHARACTERISTIC_OPERATION, TARGET_CARD_TYPE_ADDITION_VERSIONS,
     TARGET_CARD_TYPE_ADDITION_CAPABILITY, TARGET_CARD_TYPE_ADDITION_MECHANIC)
 
 
@@ -136,6 +136,14 @@ def fixed_resolution_characteristic_set_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Own one fixed or chosen resolution-locked public characteristic result."""
+    from .attacking_target_ability_loss import FIELD as ATTACK_SUPPRESSION, node_dependencies as attack_suppression_deps
+
+    if any(ATTACK_SUPPRESSION in effect for effect in effects):
+        return attack_suppression_deps(effects, target_schema, mechanic_ids)
+    from .controller_hand_base_stats import FIELD as HAND_BASE_FIELD, node_dependencies as hand_base_dependencies
+
+    if any(HAND_BASE_FIELD in effect for effect in effects):
+        return hand_base_dependencies(effects, target_schema)
     if len(effects) == 1 and COMBAT_KEYWORD_SHARE_VERSION in effects[0]:
         return combat_keyword_share_result_dependencies(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
@@ -184,14 +192,15 @@ def fixed_resolution_characteristic_set_node_capabilities(
     if len(effects) == 1 and isinstance(effects[0], Mapping) and effects[0].get("op") == "choose_creature_type":
         from ..resolution_characteristic_model import (
             CHOSEN_CREATURE_TYPE_MODIFIER_FIELD, CHOSEN_CREATURE_TYPE_RESULT_FIELD,
-            chosen_creature_type_result_dependencies,
+            ChosenCreatureTypeResult, chosen_creature_type_result_dependencies,
         )
 
         if {CHOSEN_CREATURE_TYPE_RESULT_FIELD, CHOSEN_CREATURE_TYPE_MODIFIER_FIELD} & effects[0].keys():
-            if target_schema is not None:
-                return ()
             try:
-                return chosen_creature_type_result_dependencies(effects[0])
+                if CHOSEN_CREATURE_TYPE_RESULT_FIELD in effects[0]:
+                    result = ChosenCreatureTypeResult.from_effect(effects[0])
+                    return result.capability_dependencies if thaw_value(target_schema) == result.target_schema else ()
+                return chosen_creature_type_result_dependencies(effects[0]) if target_schema is None else ()
             except (TypeError, ValueError):
                 return ()
         from .resolution_characteristic_shapes import temporary_creature_type_node_capabilities
@@ -200,6 +209,14 @@ def fixed_resolution_characteristic_set_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
 
+    return _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_schema)
+
+
+def _source_excluded_subtype_group(query):
+    return query.exclude_ref == "$source.zone_object" and query.controller is None and bool(query.subtypes_all)
+
+
+def _ordinary_characteristic_set_dependencies(effects, mechanic_ids, target_schema):
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (
         "cr-611-continuous-effects" not in mechanics
@@ -241,6 +258,16 @@ def fixed_resolution_characteristic_set_node_capabilities(
         if target_schema is not None or has_keywords or next_turn or not (effect["power"] or effect["toughness"]):
             return ()
         return (CONTROLLED_FLYING_STATS_CAPABILITY, FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY)
+    if _source_excluded_subtype_group(query):
+        from ..creature_subtypes import canonical_creature_subtype
+
+        if (target_schema is not None or has_keywords or next_turn or each_color_protection
+                or not (effect["power"] or effect["toughness"]) or len(query.subtypes_all) != 1
+                or canonical_creature_subtype(query.subtypes_all[0]) != query.subtypes_all[0]
+                or query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                            subtypes_all=query.subtypes_all, exclude_ref="$source.zone_object")):
+            return ()
+        return tuple(sorted({FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY, *object_query_capabilities(query)}))
     if not fixed_resolution_characteristic_query_is_closed(query, target_schema=target_schema):
         return ()
     if has_keywords:
@@ -316,11 +343,29 @@ def _runtime_stat_amount(value):
 
 
 def _chosen_type_temporary_modifier_runtime_dependencies(program):
-    from ..resolution_characteristic_model import CHOSEN_CREATURE_TYPE_MODIFIER_FIELD, ChosenCreatureTypeModifier
+    from ..resolution_characteristic_model import (
+        CHOSEN_CREATURE_TYPE_MODIFIER_FIELD, CHOSEN_CREATURE_TYPE_RESULT_FIELD,
+        ChosenCreatureTypeModifier, ChosenCreatureTypeResult,
+    )
     from ..query_effect_amount_model import CastXAmountSpec
     from .effect_shape_walkers import nested_effects
 
     effects = (*program.effects, *program.handlers)
+    from collections.abc import Mapping
+
+    selected = ChosenCreatureTypeResult.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE
+    marked = any(
+        isinstance(effect.get(CHOSEN_CREATURE_TYPE_RESULT_FIELD), Mapping)
+        and effect[CHOSEN_CREATURE_TYPE_RESULT_FIELD].get("result") == selected.value
+        for effect in nested_effects(effects)
+    )
+    if marked:
+        if (tuple(program.effects) != (selected.choice_effect(),) or program.handlers
+                or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.event_condition is not None or program.target_schema is not None
+                or program.cost_schema is not None):
+            raise ValueError("Chosen-type power and indestructible require the complete untargeted spell")
+        return selected.capability_dependencies
     if not any(CHOSEN_CREATURE_TYPE_MODIFIER_FIELD in child for child in nested_effects(effects)):
         return ()
     if (len(program.effects) != 1 or CHOSEN_CREATURE_TYPE_MODIFIER_FIELD not in program.effects[0]
@@ -336,11 +381,37 @@ def _chosen_type_temporary_modifier_runtime_dependencies(program):
     raise ValueError("A chosen-type modifier requires its spell or fixed source face-up authority")
 
 
+def _targeted_chosen_type_result_runtime_dependencies(program):
+    from ..resolution_characteristic_model import CHOSEN_CREATURE_TYPE_RESULT_FIELD, ChosenCreatureTypeResult
+    from .effect_shape_walkers import nested_effects
+
+    scope = ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS
+    effects = (*program.effects, *program.handlers)
+    if not any(isinstance(child.get(CHOSEN_CREATURE_TYPE_RESULT_FIELD), Mapping)
+               and child[CHOSEN_CREATURE_TYPE_RESULT_FIELD].get("result") == scope.value
+               for child in nested_effects(effects)):
+        return ()
+    if ((program.event, program.active_zone) != ("resolve", "stack") or program.event_condition is not None
+            or len(program.effects) != 1 or thaw_value(program.target_schema) != scope.target_schema
+            or program.handlers or program.cost_schema is not None
+            or ChosenCreatureTypeResult.from_effect(program.effects[0]) is not scope):
+        raise ValueError("The chosen-type draw and life loss require their one original target player")
+    return scope.capability_dependencies
+
+
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
+    from .attacking_target_ability_loss import program_dependencies as attack_suppression_dependencies
+
+    if required := attack_suppression_dependencies(program):
+        return required
     from .attacker_cadet import ACTIVATION_MECHANIC as CADET_HASTE, runtime_dependencies as cadet_dependencies
     from .entry_death_shrink import entry_death_shrink_program_dependencies
     from .experience_team_attack import experience_team_attack_program_dependencies
+    from .controller_hand_base_stats import program_dependencies as hand_base_dependencies
+
+    if hand_base := hand_base_dependencies(program):
+        return hand_base
 
     if CADET_HASTE in program.coverage:
         return cadet_dependencies(program)
@@ -370,6 +441,8 @@ def fixed_resolution_characteristics_runtime_dependencies(program):
         return subtype_set
     if chosen_type := _chosen_type_temporary_modifier_runtime_dependencies(program):
         return chosen_type
+    if targeted_type := _targeted_chosen_type_result_runtime_dependencies(program):
+        return targeted_type
     from .attack_food_bonus import attack_food_stats_program_dependencies
     from .target_player_stat_untap import target_player_stat_untap_runtime_dependencies
 
@@ -481,7 +554,7 @@ def _fixed_characteristic_effect_dependencies(program):
             for effect in program.effects):
         families.append((FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY,'cr-611-continuous-effects'))
     if any(effect.get('op')==CHARACTERISTIC_OPERATION
-            and effect.get('schema_version')==TARGET_CARD_TYPE_ADDITION_VERSION for effect in program.effects):
+            and effect.get('schema_version') in TARGET_CARD_TYPE_ADDITION_VERSIONS for effect in program.effects):
         families.append((TARGET_CARD_TYPE_ADDITION_CAPABILITY,TARGET_CARD_TYPE_ADDITION_MECHANIC))
     composed_required=set()
     for capability,mechanic in families:
@@ -492,7 +565,7 @@ def _fixed_characteristic_effect_dependencies(program):
         if families:return tuple(sorted(composed_required))
     required = set()
     for effect in program.effects:
-        if effect.get("op") == CHARACTERISTIC_OPERATION and effect.get("schema_version") == TARGET_CARD_TYPE_ADDITION_VERSION:
+        if effect.get("op") == CHARACTERISTIC_OPERATION and effect.get("schema_version") in TARGET_CARD_TYPE_ADDITION_VERSIONS:
             from .resolution_characteristic_shapes import fixed_resolution_characteristic_capabilities
 
             owners = fixed_resolution_characteristic_capabilities(
@@ -517,6 +590,12 @@ def _fixed_characteristic_effect_dependencies(program):
             projected[stat], amount_owners = _runtime_stat_amount(effect.get(stat))
             required.update(amount_owners)
         query=ObjectQuerySpec.from_dict(projected['predicate'])
+        if _source_excluded_subtype_group(query) and (
+            (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or len(program.effects) != 1 or program.target_schema is not None or program.handlers
+            or any(type(effect.get(stat)) is not int for stat in ("power", "toughness"))
+        ):
+            raise ValueError("Other subtype groups require a single fixed, untargeted source entry effect")
         if query == CONTROLLED_FLYING_CREATURES_QUERY and any(
             type(effect.get(stat)) is not int for stat in ("power", "toughness")
         ):

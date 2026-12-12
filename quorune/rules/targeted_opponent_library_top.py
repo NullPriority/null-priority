@@ -10,6 +10,7 @@ from ..compiler.spell_cast_predicates import (
 from ..opponent_library_top_model import (
     OPPONENT_HALF_TOP_EXILE_CAPABILITY, OPPONENT_TOP_EXILE_CAPABILITY, OpponentLibraryTopSpec,
     is_opponent_half_top_exile, is_opponent_top_exile, validate_opponent_half_top_exile,
+    OPPONENT_NEXT_TURN_TOP_EXILE_CAPABILITY, is_opponent_next_turn_top_exile, validate_opponent_next_turn_top_exile,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
@@ -42,7 +43,10 @@ def opponent_top_exile_node_capabilities(*, effects, target_schema, mechanic_ids
     try:
         effect = effects[0]
         is_half = is_opponent_half_top_exile(effect)
-        if is_half:
+        is_next_turn = is_opponent_next_turn_top_exile(effect)
+        if is_next_turn:
+            validate_opponent_next_turn_top_exile(effect)
+        elif is_half:
             validate_opponent_half_top_exile(effect)
         else:
             spec = OpponentLibraryTopSpec.from_effect(effect)
@@ -50,10 +54,11 @@ def opponent_top_exile_node_capabilities(*, effects, target_schema, mechanic_ids
             return ()
     except (KeyError, TypeError, ValueError):
         return ()
-    capability = OPPONENT_HALF_TOP_EXILE_CAPABILITY if is_half else OPPONENT_TOP_EXILE_CAPABILITY
+    capability = (OPPONENT_NEXT_TURN_TOP_EXILE_CAPABILITY if is_next_turn else
+                  OPPONENT_HALF_TOP_EXILE_CAPABILITY if is_half else OPPONENT_TOP_EXILE_CAPABILITY)
     required = {capability, IMPULSE_ACCESS_CAPABILITY_ID,
                 "target.revalidate_resolution", "zone.change.destination_replacement"}
-    if is_half or not spec.allows_play:
+    if not is_next_turn and (is_half or not spec.allows_play):
         required.update(("trigger.event.normalized_spell_cast", "trigger.placement.apnap"))
     return tuple(sorted(required))
 
@@ -61,13 +66,18 @@ def opponent_top_exile_node_capabilities(*, effects, target_schema, mechanic_ids
 def opponent_top_exile_program_dependencies(program):
     effects = tuple(program.effects)
     marked = tuple(effect for effect in nested_effects((*effects, *program.handlers))
-                   if is_opponent_top_exile(effect) or is_opponent_half_top_exile(effect))
-    caps = {OPPONENT_TOP_EXILE_CAPABILITY, OPPONENT_HALF_TOP_EXILE_CAPABILITY}
+                   if is_opponent_top_exile(effect) or is_opponent_half_top_exile(effect) or is_opponent_next_turn_top_exile(effect))
+    caps = {OPPONENT_TOP_EXILE_CAPABILITY, OPPONENT_HALF_TOP_EXILE_CAPABILITY, OPPONENT_NEXT_TURN_TOP_EXILE_CAPABILITY}
     if not marked and not caps.intersection(program.capability_dependencies):
         return ()
     if len(marked) != 1 or effects != marked:
         raise ValueError("Opponent top exile requires the complete original single-target result")
-    if is_opponent_half_top_exile(effects[0]):
+    if is_opponent_next_turn_top_exile(effects[0]):
+        validate_opponent_next_turn_top_exile(effects[0])
+        if ((program.event, program.active_zone) != ("resolve", "stack")
+                or program.handlers or program.cost_schema is not None or program.event_condition is not None):
+            raise ValueError("Targeted next-turn access requires the original complete resolving spell")
+    elif is_opponent_half_top_exile(effects[0]):
         validate_opponent_half_top_exile(effects[0])
         if ((program.event, program.active_zone) != ("spell.cast", "stack")
                 or program.handlers or program.cost_schema is not None

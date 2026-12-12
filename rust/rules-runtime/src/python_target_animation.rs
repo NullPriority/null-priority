@@ -415,6 +415,16 @@ pub(crate) struct TargetAnimation;
 #[pymethods]
 impl TargetAnimation {
     #[staticmethod]
+    fn gain_control_creature_add_subtype(normalized: &str) -> Option<String> {
+        let result = normalized.strip_prefix("gain control of target creature. it becomes ")?;
+        result
+            .strip_prefix("a ")
+            .or_else(|| result.strip_prefix("an "))?
+            .strip_suffix(" in addition to its other types.")
+            .map(str::to_owned)
+    }
+
+    #[staticmethod]
     fn compiled<'py>(py: Python<'py>, stage: &str) -> PyResult<Value<'py>> {
         let name = match stage {
             INDEFINITE => "optional-indefinite-target-artifact-animation-and-counters-v1",

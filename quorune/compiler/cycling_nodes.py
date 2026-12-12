@@ -121,11 +121,11 @@ def ordinary_cycling_keyword_node(
             text=line,
             span=span,
             reason=(
-                "Cycling cost is outside the closed fixed ordinary mana grammar"
+                "Cycling cost is outside the supported price grammar"
             ),
             blockers=(
-                "variable and hybrid Cycling costs",
-                "nonmana Cycling costs",
+                "other variable and hybrid Cycling costs",
+                "nonmana Cycling costs other than a fixed two-life payment",
                 "unsupported Typecycling, modifiers, prohibitions, and "
                 "Cycling triggers",
             ),
@@ -145,8 +145,11 @@ def ordinary_cycling_keyword_node(
         )
     from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
 
+    activation = spec.to_activated_ability()
     variable = spec.announced_x_symbols is not None
     direct = ("activation.cycling.hand", "zone.draw.library_to_hand")
+    if activation.mana_cost_options:
+        direct = (*direct, "activation.mana_cost.fixed_complex")
     if variable:
         direct = (*direct, VARIABLE_CYCLING_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY)
     gate = explicit_capabilities_gate(
@@ -180,7 +183,7 @@ def ordinary_cycling_keyword_node(
         lowerable=True,
         exact=not residual_ids,
         template_id="ordinary-cycling-activation-v2" if variable else "ordinary-cycling-activation-v1",
-        cost=activated_ability_cost(spec.to_activated_ability()),
+        cost=activated_ability_cost(activation),
         effects=(
             {
                 "op": "draw",

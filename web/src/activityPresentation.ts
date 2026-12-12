@@ -1,8 +1,37 @@
 import type { JsonValue } from "./generated/protocol";
-import type { PublicGameEvent } from "./api";
+import type { PublicActivitySource, PublicGameEvent } from "./api";
 import type { ProjectedView } from "./protocol";
+import { publicEventSummary } from "./tablePresentation.ts";
 
 export type ActivityEvent = PublicGameEvent & { private?: boolean; replaces?: number };
+
+const activitySourceNames = {
+  spell: "Spell",
+  ability: "Ability",
+  copy: "Spell or ability copy",
+  permanent: "Permanent",
+  card: "Card",
+} satisfies Record<PublicActivitySource["kind"], string>;
+
+function activitySource(value: unknown): PublicActivitySource | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const { v, kind, label } = value as Record<string, unknown>;
+  if (v !== 1 || typeof kind !== "string" || !Object.hasOwn(activitySourceNames, kind)) return;
+  if (label !== undefined && (typeof label !== "string" || !label.trim())) return;
+  return { v: 1, kind: kind as PublicActivitySource["kind"], ...(typeof label === "string" ? { label } : {}) };
+}
+
+export function activitySourceLabel(event: ActivityEvent): string | undefined {
+  const source = event.private ? undefined : activitySource(event.source);
+  return source && (source.label ?? activitySourceNames[source.kind]);
+}
+
+export function recordedPublicEventSummary(event: PublicGameEvent) {
+  return publicEventSummary(event, ref => {
+    const card = event.cards?.find(value => value && typeof value === "object" && !Array.isArray(value) && value.id === ref);
+    if (card && typeof card === "object" && !Array.isArray(card) && typeof card.n === "string" && card.n !== "?") return card.n;
+  });
+}
 
 export function projectedActivityEvents(view: ProjectedView): ActivityEvent[] {
   return view.events.flatMap((row) => {
@@ -13,7 +42,8 @@ export function projectedActivityEvents(view: ProjectedView): ActivityEvent[] {
       summary: typeof row.s === "string" ? row.s : "", importance: 1, private: !isPublic,
       replaces: !isPublic && typeof row.replaces === "number" ? row.replaces : undefined,
       cards: isPublic && Array.isArray(row.cards) ? row.cards : undefined,
-      detail: isPublic && typeof row.detail === "string" ? row.detail : undefined }];
+      detail: isPublic && typeof row.detail === "string" ? row.detail : undefined,
+      source: isPublic ? activitySource(row.source) : undefined }];
   });
 }
 
@@ -64,7 +94,7 @@ export function activityAction(code: string): keyof typeof activityActions {
   if (/^(?:mana|cost\.mana)\./.test(code)) return "mana";
   if (/^(?:stack|cascade|suspend\.cast)\./.test(code)) return "spells";
   if (/^(?:effect\.(?:damage|life|life_gain|life_loss)(?:\.|$)|player\.|game\.)/.test(code)) return "outcomes";
-  if (/^(?:card|zone|land|library|hand)\.|^(?:permanent\.destroyed|state\.(?:creatures_died|commander_zone)|(?:cost|choice)\.sacrifice)$/.test(code)) {
+  if (/^(?:card|zone|land|library|hand|token)\.|^(?:permanent\.destroyed|state\.(?:creatures_died|commander_zone)|(?:cost|choice)\.sacrifice)$/.test(code)) {
     return "movement";
   }
   return "other";

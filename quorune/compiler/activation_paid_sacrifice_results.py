@@ -107,13 +107,54 @@ def _controlled_attachment_activation_result(ability, text, *, public_timing):
     )
 
 
+def _selected_graveyards_draw_activation_result(ability, text, *, public_timing):
+    from ..native_rules import native
+    from ..rules.public_zone_move_capability_shapes import (
+        SELECTED_GRAVEYARDS_DRAW_MECHANIC, SELECTED_GRAVEYARDS_DRAW_TEMPLATE, selected_graveyards_draw_cost_is_closed,
+        selected_graveyards_draw_effects, selected_graveyards_draw_target_schema,
+    )
+
+    if (public_timing is None and ability.zones == ("battlefield",) and not ability.mana_ability
+            and not ability.sorcery_speed and not ability.activation_conditions and ability.activation_limit is None
+            and native.GraveyardReturnChoiceCompiler.selected_player_graveyards_exile_and_draw_text(" ".join(text.split()))
+            and selected_graveyards_draw_cost_is_closed(activated_ability_cost(ability))):
+        return (SELECTED_GRAVEYARDS_DRAW_TEMPLATE, selected_graveyards_draw_effects(), selected_graveyards_draw_target_schema(),
+                (SELECTED_GRAVEYARDS_DRAW_MECHANIC, "cr-115-targets", "cr-121-drawing-a-card"))
+    return None
+
+
+def _paid_toughness_food_activation_result(ability, text, *, public_timing):
+    from ..native_rules import native
+    from ..rules.activation.paid_characteristic_results import (
+        PAID_TOUGHNESS_FOOD_MECHANIC, PAID_TOUGHNESS_FOOD_TEMPLATE, paid_toughness_food_cost_is_closed,
+        paid_toughness_food_effect,
+    )
+    from .oracle_source_text import without_parenthetical_reminder
+
+    material = " ".join(without_parenthetical_reminder(text).replace("’", "'").split())
+    if (public_timing is not None or ability.zones != ("battlefield",) or ability.mana_ability
+            or ability.sorcery_speed or ability.activation_conditions or ability.activation_limit is not None
+            or not native.ScalarEffectAmountCompiler.paid_creature_toughness_food_text(material)
+            or not paid_toughness_food_cost_is_closed(activated_ability_cost(ability))):
+        return None
+    return (PAID_TOUGHNESS_FOOD_TEMPLATE, (paid_toughness_food_effect(),), None,
+            (PAID_TOUGHNESS_FOOD_MECHANIC, ACTIVATION_PAID_STAT_MECHANIC, SCALAR_AMOUNT_MECHANIC, "cr-111-tokens"))
+
+
 def _early_activation_result(ability, text, *, source_name, public_timing):
+    from .source_blocked_combat import must_block_source_activation
     from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_template
     from .commander_entry_counter_riders import commander_entry_counter_activation
     from .experience_results import experience_defined_token_activation, experience_watched_death_activation
 
     from .tap_mill_turn_play import tap_mill_play_template
 
+    if paid_food := _paid_toughness_food_activation_result(ability, text, public_timing=public_timing):
+        return paid_food
+    if must_block := must_block_source_activation(ability, text, source_name=source_name, public_timing=public_timing):
+        return must_block
+    if selected_graveyards := _selected_graveyards_draw_activation_result(ability, text, public_timing=public_timing):
+        return selected_graveyards
     if mill := tap_mill_play_template(ability, text, public_timing=public_timing):
         return mill
     if graveyard := activated_owned_graveyard_turn_play_template(ability, text, public_timing=public_timing):
@@ -182,6 +223,10 @@ def _paid_artifact_search_activation_result(ability, text, *, public_timing):
 
 def compile_activation_result(ability, *, source_name, text, compile_fixed, public_timing=None):
     """Choose an owned activation quantity before the ordinary fixed result."""
+    from ..rules.graveyard_counter_batch import compile_activation_result as graveyard_counter_batch
+
+    if graveyard_result := graveyard_counter_batch(ability, text, public_timing):
+        return graveyard_result
     if early := _early_activation_result(ability, text, source_name=source_name, public_timing=public_timing):
         return early
     if ability.loyalty_delta is not None and ability.loyalty_delta < 0 and ability.zones == ("battlefield",):
@@ -327,6 +372,10 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
         return private_top
     if movement := fixed_counter_movement_activation_result(ability, text, source_name=source_name):
         return movement
+    return _compile_monstrosity_and_upkeep_activations(ability, compile_fixed, controlled_arrival_proliferate_activation_result, public_timing, source_name, text)
+
+
+def _compile_monstrosity_and_upkeep_activations(ability, compile_fixed, controlled_arrival_proliferate_activation_result, public_timing, source_name, text):
     if text.casefold().startswith("monstrosity x,"):
         from .self_counter_keyword_actions import controlled_counter_monstrosity_activation
 
@@ -375,6 +424,7 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
     from .target_artifact_animation import reviewed_target_artifact_animation
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_template
     from .depleted_pilot_tokens import depleted_pilot_token_result
+    from ..rules.landmark_counter_transform import compile_result as landmark_counter_transform_result
     from ..rules.linked_entry_vehicle_copy import compile_result as compile_linked_entry_vehicle_copy
     from ..rules.sacrificed_source_inheritance import template as sacrificed_source_inheritance_template
 
@@ -388,6 +438,7 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
         return graveyard_play
 
     return (reviewed_target_artifact_animation(text) or depleted_pilot_token_result(text)
+        or landmark_counter_transform_result(text)
         or compile_linked_entry_vehicle_copy(ability, text, public_timing=public_timing)
         or counter_artifact_hand_cast_template(text, source_name=source_name)
         or once_discard_graveyard_creature_template(ability, text)
@@ -483,6 +534,20 @@ def _combat_damaged_controller_destruction_gate(**scope):
 
 def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
+    from .source_blocked_combat import must_block_source_activation_gate
+
+    if must_block := must_block_source_activation_gate(**scope):
+        return must_block
+    from ..rules.public_zone_move_capability_shapes import SELECTED_GRAVEYARDS_DRAW_MECHANIC, selected_graveyards_draw_capabilities
+
+    if SELECTED_GRAVEYARDS_DRAW_MECHANIC in scope["mechanics"]:
+        required = selected_graveyards_draw_capabilities(**{
+            key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
+        })
+        if not required:
+            return DependencyGate(blockers=(f"mechanic:{SELECTED_GRAVEYARDS_DRAW_MECHANIC}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
     from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_gate
     from .tap_mill_turn_play import tap_mill_play_activation_gate
 
@@ -502,6 +567,15 @@ def activation_result_dependency_gate(**scope):
     from .commander_entry_counter_riders import commander_entry_counter_activation_gate
     from .experience_results import experience_watched_death_gate
     from ..rules.linked_entry_vehicle_copy import CAPABILITY as LINKED_VEHICLE_COPY, node_capabilities as vehicle_copy_capabilities, uses_instruction
+    from ..rules.landmark_counter_transform import node_dependencies as landmark_counter_dependencies
+
+    landmark = landmark_counter_dependencies(scope["effects"], scope["target_schema"], scope["cost_schema"])
+    if landmark is not None:
+        if not landmark or scope["active_zone"] != "battlefield":
+            return DependencyGate(blockers=("capability:resolution.effect.public_condition",))
+        return explicit_capabilities_gate(
+            landmark, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+        )
 
     if any(uses_instruction(effect) for effect in scope["effects"]):
         required = vehicle_copy_capabilities(effects=scope["effects"], target_schema=scope["target_schema"],
@@ -596,6 +670,10 @@ def activation_result_dependency_gate(**scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
+    return _remaining_paid_activation_dependency_gate(scope)
+
+
+def _remaining_paid_activation_dependency_gate(scope):
     from .die_roll_library_depth import die_library_depth_activation_gate
     from ..rules.chosen_damage_redirection import (
         CAPABILITY as CHOSEN_REDIRECTION_CAPABILITY, MECHANIC as CHOSEN_REDIRECTION_MECHANIC,
@@ -645,6 +723,16 @@ def activation_result_dependency_gate(**scope):
 
 
 def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
+    from ..rules.activation.paid_characteristic_results import PAID_TOUGHNESS_FOOD_MECHANIC, paid_toughness_food_node_capabilities
+
+    if PAID_TOUGHNESS_FOOD_MECHANIC in scope["mechanics"]:
+        required = paid_toughness_food_node_capabilities(**{
+            key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
+        })
+        if not required:
+            return DependencyGate(blockers=(f"mechanic:{PAID_TOUGHNESS_FOOD_MECHANIC}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
     from .delayed_object_templates import target_death_return_activation_gate
     from .impulse_access_templates import shuffled_top_free_play_activation_gate
     from .meld_pair_templates import meld_pair_activation_gate
@@ -1074,6 +1162,10 @@ def activation_paid_sacrifice_result(ability, *, source_name, text, compile_fixe
         text, cost_schema=cost, compile_fixed=compile_fixed, activation=True, source_name=source_name,
     ):
         return conditioned
+    from ..native_rules import native
+
+    if native.PaidSacrificeAmountCompiler.is_activation_power_draw_text(text):
+        text = "Draw X cards, where X is the sacrificed creature's power."
     compiled = _paid_sacrifice_stat_template(text, source_name=source_name, compile_fixed=compile_fixed)
     if compiled is None:
         return None

@@ -223,15 +223,39 @@ def _emblem_land_mana_nodes(body, *, record, face_id, node_id, slot, span, regis
     )
 
 
+def _opponent_draw_loss_emblem_child(body, *, node_id, span, registry, profile):
+    from ..emblem_program_model import (
+        OPPONENT_DRAW_LOSS_CHILD_CAPABILITIES, opponent_draw_loss_emblem_child_effect,
+    )
+
+    gate = explicit_capabilities_gate(
+        (*OPPONENT_DRAW_LOSS_CHILD_CAPABILITIES, EMBLEM_PROGRAM_CAPABILITY),
+        capability_registry=registry, capability_profile=profile,
+    )
+    if gate.blockers or gate.closure is None:
+        return None
+    return OracleNode(
+        node_id=node_id, kind="granted_triggered_ability", text=body, span=span,
+        active_zone="command", event="card.drawn", lowerable=True, exact=True,
+        template_id="command-opponent-draw-loss-v1", effects=(opponent_draw_loss_emblem_child_effect(),),
+        runtime_coverage=(EMBLEM_CHILD_COVERAGE,), capability_dependencies=gate.capabilities,
+        capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
+        capability_fingerprint=gate.closure.fingerprint,
+    )
+
+
 def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
                          effect_template, keywords, printed_card_types, source_attachment_relation,
                          trusted_mechanics, capability_registry, capability_profile,
                          compile_inner, trigger_node, grant_effect_templates):
-    match = re.search(r'You get an emblem with (?P<quote>"[^"]+"(?: and "[^"]+")?)'
+    match = re.search(r'(?:(?P<targeted>Target opponent gets)|You get) an emblem with (?P<quote>"[^"]+"(?: and "[^"]+")?)'
                       r'(?:\.?(?: (?P<following>Search .+))?)$', material_line)
     if match is None or capability_registry is None:
         return None
     instruction = match.group(0)
+    targeted = match["targeted"] is not None
+    if targeted and not native.OutcomeTemplates.target_opponent_draw_loss_emblem_text(" ".join(instruction.split())):
+        return None
     following = match["following"]
     if following is not None:
         from .library_search_templates import any_number_tapped_land_type_search_template
@@ -263,7 +287,12 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
     granted_abilities = []
     for slot, body in enumerate(bodies, 1):
         child_id = f"{node_id}:emblem-ability:{slot}"
-        if _EMBLEM_LAND_MANA.fullmatch(body):
+        if targeted:
+            child = _opponent_draw_loss_emblem_child(body, node_id=child_id, span=span,
+                                                     registry=capability_registry, profile=capability_profile)
+            if child is None:
+                return None
+        elif _EMBLEM_LAND_MANA.fullmatch(body):
             result = _emblem_land_mana_nodes(
                 body, record=record, face_id=face_id, node_id=child_id, slot=slot, span=span,
                 registry=capability_registry, profile=capability_profile, trusted_mechanics=trusted_mechanics,
@@ -288,6 +317,12 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
     spec = CompiledEmblemSpec(record.oracle_id, references)
     compiled = ('create-compiled-emblem-v1', ({'op': 'create_compiled_emblem', 'controller': '$controller',
         'emblem': spec.to_dict()},), None, ())
+    if targeted:
+        from ..emblem_program_model import OPPONENT_DRAW_LOSS_EMBLEM_FIELD, opponent_draw_loss_emblem_target_schema
+
+        effect = {**compiled[1][0], "controller": "$target.0", OPPONENT_DRAW_LOSS_EMBLEM_FIELD: 1}
+        compiled = ("loyalty-target-opponent-draw-loss-emblem-v1", (effect,),
+                    opponent_draw_loss_emblem_target_schema(), ("cr-115-targets",))
     if following is not None:
         compiled = ("emblem-then-tapped-land-type-search-v1", (*compiled[1], *continuation[1]), None,
                     (EMBLEM_THEN_LAND_SEARCH_MECHANIC, *continuation[3]))
@@ -333,6 +368,8 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
         return None
     closed = []
     for parent in parents:
+        if targeted and (parent.event != "activate" or (parent.cost or {}).get("loyalty_delta") != -8):
+            return None
         if following is not None:
             cost = (parent.cost or {}).get("loyalty_delta")
             if parent.event != "activate" or type(cost) is not int or cost >= 0:

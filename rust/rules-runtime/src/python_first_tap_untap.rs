@@ -45,7 +45,19 @@ fn first_committed_tap_occurrence(context: &Bound<'_, PyAny>, field: &str) -> Py
         && get("active_player")?.eq(get("controller")?)?)
 }
 
+#[pyfunction]
+fn native_granted_untap_counters_life_draw_body(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("put two +1/+1 counters on it, then you gain 2 life and draw a card.")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_granted_untap_counters_life_draw_body,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(matches_first_tap_untap, module)?)?;
     module.add_function(wrap_pyfunction!(native_validate_tapped_fact, module)?)?;
     module.add_function(wrap_pyfunction!(first_committed_tap_occurrence, module)?)?;

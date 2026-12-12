@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from ..ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_from_dict
+from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import FrozenMap, thaw_value
@@ -19,6 +20,7 @@ GRANT_OP = "apply_source_characteristics_until_end_of_turn"
 WINDOW_OP = "fixed_library_selection"
 GRANT_TEMPLATE = "blocked-creature-declared-x-damage-window-v1"
 TRIGGER_TEMPLATE = "granted-player-combat-damage-own-top-window-v1"
+EQUIPPED_WINDOW_TEMPLATE = "equipped-player-combat-damage-own-top-window-v1"
 DAMAGE_REFERENCE = "$context.amount"
 
 _WINDOW_DEPS = (
@@ -122,11 +124,20 @@ def program_dependencies(program):
         return required
     if not any(represents_window(effect) for effect in program.effects):
         return ()
-    if (len(program.effects) != 1 or (program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or not program.provenance.get("granted_only")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(damage_condition())):
-        raise ValueError("Private damage window requires its independent granted player damage trigger")
+    route = native.native_damage_window_route(
+        program.event or "", program.active_zone or "", bool(program.provenance.get("granted_only")),
+    )
+    if route == "equipped":
+        from .bounded_hand_cast import EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
+
+        expected_condition = EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
+    elif route == "granted":
+        expected_condition = FrozenMap(damage_condition())
+    else:
+        raise ValueError("Private damage window requires a supported player combat damage trigger")
+    if (len(program.effects) != 1 or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or FrozenMap(program.event_condition or {}) != expected_condition):
+        raise ValueError("Private damage window requires its exact player combat damage trigger")
     return window_dependencies(program.effects[0])
 
 

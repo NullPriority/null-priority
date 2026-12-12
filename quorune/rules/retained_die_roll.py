@@ -19,6 +19,8 @@ REPLACEMENT_EVENT = "random.dice.replace"
 RETAINED_EVENT = "random.dice.retained"
 HANDLER = "replacement.random.controller-extra-ignore-lowest.v1"
 TRIGGER_TEMPLATE = "controller-retained-dice-source-counter-v1"
+CLASS_DICE_TARGET_TEMPLATE = "class-retained-dice-controlled-target-menace-v1"
+CLASS_DICE_TARGET_MECHANICS = ("cr-115-targets", "cr-611-continuous-effects", "menace")
 SELECTION_FIELD = "retained_die_tie_selection"
 _SELECTION = ContextVar("retained_die_tie_response", default=None)
 
@@ -36,17 +38,49 @@ def source_counter_effect():
             "counter": "+1/+1", "amount": 1}
 
 
+def class_dice_target_result():
+    return (
+        {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+         "types_any": ["creature"], "controller_relation": "you"},
+        (
+            {"op": "modify_stats_until_end_of_turn", "card": "$target.0", "power": 2, "toughness": 0},
+            {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": "Menace"},
+        ),
+    )
+
+
+def class_dice_target_dependencies():
+    from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+    from .node_capability_shapes import fixed_target_characteristics_node_capabilities
+
+    schema, effects = class_dice_target_result()
+    required = fixed_target_characteristics_node_capabilities(
+        effects=effects, target_schema=schema, mechanic_ids=CLASS_DICE_TARGET_MECHANICS,
+    )
+    return (TRIGGER_CAPABILITY, "trigger.placement.apnap", *required,
+            *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Menace"])
+
+
 def retained_dice_runtime_dependencies(program):
     if program.event != RETAINED_EVENT and TRIGGER_CAPABILITY not in program.capability_dependencies:
         return ()
     if (program.event != RETAINED_EVENT or program.active_zone != "battlefield" or program.handlers
-            or program.target_schema is not None or program.cost_schema is not None or program.trigger_limit is not None
+            or program.cost_schema is not None or program.trigger_limit is not None
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or FrozenMap(program.event_condition or {}) != FrozenMap(source_counter_condition())
-            or len(program.effects) != 1 or FrozenMap(program.effects[0]) != FrozenMap(source_counter_effect())
-            or type(program.effects[0]["amount"]) is not int):
-        raise ValueError("The retained dice trigger requires its exact controller and source counter")
-    return (TRIGGER_CAPABILITY, "counter.producer.fixed_effect", "trigger.placement.apnap")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(source_counter_condition())):
+        raise ValueError("The retained dice trigger requires its exact controller and battlefield authority")
+    if (program.target_schema is None and len(program.effects) == 1
+            and FrozenMap(program.effects[0]) == FrozenMap(source_counter_effect())
+            and type(program.effects[0]["amount"]) is int):
+        return (TRIGGER_CAPABILITY, "counter.producer.fixed_effect", "trigger.placement.apnap")
+    schema, effects = class_dice_target_result()
+    if (isinstance(program.target_schema, Mapping) and type(program.target_schema.get("count")) is int
+            and FrozenMap(program.target_schema) == FrozenMap(schema)
+            and tuple(map(FrozenMap, program.effects)) == tuple(map(FrozenMap, effects))
+            and type(program.effects[0]["power"]) is int and type(program.effects[0]["toughness"]) is int
+            and "permanent.class.fixed_lifecycle" in program.capability_dependencies):
+        return class_dice_target_dependencies()
+    raise ValueError("The retained dice trigger requires one exact source counter or Class target result")
 
 
 @dataclass(frozen=True, slots=True)

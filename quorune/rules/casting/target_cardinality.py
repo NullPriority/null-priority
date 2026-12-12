@@ -36,9 +36,11 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
     *, has_mana_x: bool, has_declared_cost_x: bool=False, target_limit: int | None=None,
     hint: bool=False) -> dict[str, Any] | None:
     schema = getattr(program, "target_schema", None)
-    from .kicked_targets import bind_kicked_targets
-    try:option=bind_kicked_targets(program,option)
+    from .kicked_targets import bind_kicked_targets, has_unrestricted_kicked_replacement
+    try:option=bind_kicked_targets(program,option,target_limit=target_limit)
     except (TypeError,ValueError):return None
+    if has_unrestricted_kicked_replacement(program):
+        return option
     if uses_announced_x_modal(schema):
         if not has_mana_x or option.get("target_schema") is not None:
             return None

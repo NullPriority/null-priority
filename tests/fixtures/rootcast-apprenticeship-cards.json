@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "name": "Rootcast Apprenticeship",
+      "mana_cost": "{3}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose three. You may choose the same mode more than once.\n• Put two +1/+1 counters on target creature.\n• Create a token that's a copy of target token you control.\n• Target player creates a 1/1 green Squirrel creature token.\n• Target opponent sacrifices a nontoken artifact of their choice.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-08-02",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 4.0,
+      "card_faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "If the same mode is chosen more than once, you choose their relative order as you cast the spell. For example, if you choose the last mode of Rootcast Apprenticeship more than once, you choose the relative order in which the target opponents sacrifice nontoken artifacts."
+    },
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "No matter which combination of modes you choose, you always follow the instructions in the order they are written."
+    },
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "You can select a mode only if there's a legal target available for that mode. Ignore the targeting requirements for modes you don't choose. Each time you select that mode, you can choose a different target, or you can choose the same target."
+    },
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "If Rootcast Apprenticeship is copied, the effect that creates the copy will usually allow you to choose new targets, but you can't choose new modes."
+    },
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "If all targets for the chosen modes become illegal before Rootcast Apprenticeship resolves, the spell will be countered and none of its effects will happen. If at least one target is still legal, the spell will resolve but will have no effect on any illegal targets."
+    },
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "You choose the modes as you cast the spell. Once modes are chosen, they can't be changed."
+    },
+    {
+      "oracle_id": "ffe13100-99dd-41e3-82ba-eaead6fd0113",
+      "published_at": "2024-07-26",
+      "source": "wotc",
+      "comment": "No player can cast spells or activate abilities in between the modes of a resolving spell. Any abilities that trigger won't be put onto the stack until a spell is done resolving."
+    }
+  ]
+}

@@ -8,6 +8,7 @@ from ..commander_pairing import (
     partner_with_spec_for_material_line,
 )
 from ..landwalk import QUALIFIED_LANDWALK_KEYWORDS
+from ..cycling_abilities import FIXED_TYPECYCLING_KEYWORD as _TYPECYCLING
 from .qualified_hexproof_keywords import qualified_hexproof_keywords
 from ..rules.attachment_actions import fixed_equip_ability_spec
 
@@ -28,18 +29,15 @@ _KNOWN_BARE_KEYWORDS = frozenset(
     "flanking|hexproof|indestructible|infect|lifelink|menace|reach|shadow|shroud|"
     "trample|vigilance|wither|umbra armor|split second|extort|increment|demonstrate|gravestorm|aftermath|start your engines!|bargain".split("|")
 ) | frozenset(QUALIFIED_LANDWALK_KEYWORDS)
-_TYPECYCLING = re.compile(
-    r"^(?:basic land|plains|island|swamp|mountain|forest|artifact land|"
-    r"wizard|sliver)cycling\s+(?:\{[^{}]+\})+$",
-    re.IGNORECASE,
-)
 
 
 def printed_keyword_parts(material_line: str) -> tuple[str, ...]:
     """Keep commas belonging to a single represented printed keyword."""
     from .ward_cost_templates import is_qualified_ward_clause
 
-    if is_qualified_ward_clause(material_line):
+    if is_qualified_ward_clause(material_line) or (
+        ", " in material_line and qualified_hexproof_keywords(material_line)
+    ):
         return (material_line.strip().rstrip("."),)
     return tuple(part.strip() for part in re.split(
         r";|,(?!\s*(?:and\s+)?from\b)", material_line.rstrip("."), flags=re.I))
@@ -94,7 +92,9 @@ def keyword_mechanics(
         return ("evoke",)
     if "echo" in known and re.match(r"Echo\s*[—–-]", material, re.I):
         return ("echo",)
-    if "typecycling" in known and _TYPECYCLING.fullmatch(material):
+    if _TYPECYCLING.fullmatch(material) and (
+        "typecycling" in known or ("cycling" in known and material.split(" {", 1)[0].casefold() in known)
+    ):
         return ("cycling",)
     cycling_parts = [part.strip() for part in material.split(",")]
     if (

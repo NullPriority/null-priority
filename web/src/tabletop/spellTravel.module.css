@@ -1,0 +1,18 @@
+.spell {
+  position: fixed;
+  z-index: 18;
+  display: grid;
+  transform-origin: top left;
+  overflow: hidden;
+  pointer-events: none;
+  border: 1px solid #947751;
+  border-radius: 5px;
+  background: #172b3c;
+  box-shadow: 0 6px 18px #071018bb;
+}
+
+.spell img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

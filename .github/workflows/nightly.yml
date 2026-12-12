@@ -144,6 +144,12 @@ jobs:
       - name: Install headless Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
+      - name: Build production browser assets for the root route
+        if: matrix.group == 'lifecycle'
+        run: npm run build --prefix web
+      - name: Run production-root browser journey
+        if: matrix.group == 'lifecycle'
+        run: npm run e2e:production-root --prefix web
       - name: Run measured isolated headless group
         working-directory: web
         run: npx playwright test --grep "$MTG_BROWSER_GROUP_GREP"
@@ -154,6 +160,8 @@ jobs:
           name: nightly-browser-${{ matrix.group }}-${{ github.run_id }}
           path: |
             local/playwright-${{ matrix.group }}.json
+            local/playwright-production-root.json
+            local/playwright-production-root-results
             web/test-results
           if-no-files-found: warn
           retention-days: 14

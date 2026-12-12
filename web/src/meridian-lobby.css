@@ -1,0 +1,448 @@
+:root:has([data-meridian-lobby]) {
+  background: #0b161a;
+}
+
+body:has([data-meridian-lobby]) {
+  background: radial-gradient(ellipse at 46% 0%, #1c3030 0%, #101d22 37%, #0b161a 78%);
+}
+
+[data-meridian-lobby] {
+  --ink: #f4f0e6;
+  --muted: #a7b8b8;
+  --faint: #809696;
+  --surface: #14262b;
+  --surface-raised: #172c32;
+  --surface-soft: #243b40;
+  --line: #3c5356;
+  --line-strong: #617775;
+  --accent: #edc88b;
+  --accent-strong: #ffe0a8;
+  --accent-ink: #171e20;
+  color: var(--ink);
+}
+
+.page-shell[data-meridian-lobby] {
+  max-inline-size: 80rem;
+}
+
+[data-meridian-lobby] :is(h1, h2) {
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: normal;
+}
+
+[data-meridian-lobby] .lobby-header h1 {
+  font-size: clamp(2rem, 4vw, 3.35rem);
+}
+
+[data-meridian-lobby] :is(.lobby-brand, .meridian-room-title) {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.meridian-lobby-mark {
+  inline-size: 1.45rem;
+  block-size: 1.45rem;
+  flex: none;
+}
+
+.welcome-shell[data-meridian-lobby] .meridian-lobby-mark {
+  inline-size: 3rem;
+  block-size: 3rem;
+  margin-block-end: 1rem;
+}
+
+[data-meridian-lobby] .hero-card {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+[data-meridian-lobby] .lobby-tabs {
+  border-radius: var(--radius-sm);
+}
+
+[data-meridian-lobby] :focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.play-library.meridian-lobby-flow {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lobby-gap);
+  margin: 0;
+}
+
+[data-meridian-lobby] .meridian-lobby-flow .lobby-entry-panel {
+  padding: clamp(1.1rem, 3vw, 1.8rem);
+}
+
+[data-meridian-lobby] .meridian-resume {
+  border-color: #897653;
+}
+
+.meridian-room-seating {
+  display: grid;
+  gap: .85rem;
+  margin-block: 1.25rem;
+}
+
+.meridian-room-seating .seat-row {
+  margin: 0;
+}
+
+@media (min-width: 70rem) {
+  .meridian-room-seating:has(.room-rule-zero) {
+    grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+    align-items: start;
+  }
+
+  .meridian-room-seating:has(.room-rule-zero) .seat-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.seat-card[data-meridian-seat] {
+  min-height: 0;
+  padding: .7rem .85rem;
+  gap: .35rem .7rem;
+  border-radius: 9px;
+}
+
+.seat-card[data-meridian-seat].mine {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+.meridian-seat-portrait {
+  position: relative;
+  display: grid;
+  place-items: end start;
+  inline-size: 62px;
+  block-size: 70px;
+  background: url("../../docs/design/tabletop-ui-v2/avatars.webp") no-repeat var(--seat-image, 0%) center / 400% auto;
+}
+
+[data-meridian-seat="B"] { --seat-image: 33.333%; }
+[data-meridian-seat="C"] { --seat-image: 66.667%; }
+[data-meridian-seat="D"] { --seat-image: 100%; }
+
+[data-meridian-seat] .seat-letter {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-color: var(--line-strong);
+  border-radius: 4px;
+  background: #101e24;
+  font-size: .75rem;
+}
+
+[data-meridian-seat] .seat-state {
+  letter-spacing: .04em;
+}
+
+[data-meridian-lobby].room-shell {
+  padding-block-start: clamp(1.25rem, 3vw, 2.3rem);
+}
+
+[data-meridian-lobby] .room-header h1 {
+  font-size: clamp(2rem, 4vw, 3.4rem);
+}
+
+[data-meridian-lobby] .room-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  inline-size: min(100%, 33rem);
+}
+
+[data-meridian-lobby] .invite-chip {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+[data-meridian-lobby] .invite-chip > .invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+[data-meridian-lobby] .room-action-bar:has(.room-deck-submit),
+[data-meridian-lobby] .start-bar {
+  position: static;
+}
+
+[data-meridian-lobby] .start-bar {
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.meridian-room-seating .room-rule-zero {
+  padding: 1.1rem;
+}
+
+@media (forced-colors: active) {
+  body:has([data-meridian-lobby]),
+  [data-meridian-lobby] .hero-card {
+    color: CanvasText;
+    background: Canvas;
+  }
+
+  [data-meridian-lobby] :is(h1, h2) { color: CanvasText; }
+  [data-meridian-lobby] :focus-visible { outline-color: Highlight; }
+}
+
+/* The Meridian room keeps its entry controls in the header. */
+[data-meridian-lobby].room-shell {
+  padding-block-start: clamp(.85rem, 1.8vw, 1.5rem);
+}
+
+[data-meridian-lobby] .room-header {
+  gap: .65rem 1.25rem;
+  align-items: center;
+}
+
+[data-meridian-lobby] .room-header > div:first-child .eyebrow {
+  display: none;
+}
+
+[data-meridian-lobby] .room-header h1 {
+  margin-block-start: 0;
+  font-size: clamp(1.9rem, 3.3vw, 3.05rem);
+}
+
+[data-meridian-lobby] .room-header-actions {
+  inline-size: min(100%, 43rem);
+  gap: .35rem;
+}
+
+[data-meridian-lobby] .room-header-actions .invite-chip {
+  flex-basis: auto;
+  padding: .35rem .45rem;
+  gap: .35rem;
+}
+
+[data-meridian-lobby] .invite-chip > div {
+  min-inline-size: 0;
+  padding-inline-start: 0;
+}
+
+[data-meridian-lobby] .room-header-actions :is(button, select, summary) {
+  min-block-size: 2rem;
+  padding: .35rem .55rem;
+}
+
+[data-meridian-lobby] .room-header-actions :is(.room-player-invites, .codex-seat-setup) {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+[data-meridian-lobby] .room-header-actions :is(.room-player-invite-body, .codex-seat-setup-body) {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + .3rem);
+  inset-inline-end: 0;
+  inline-size: min(35rem, calc(100vw - 2rem));
+  max-block-size: min(68vh, 34rem);
+  overflow-y: auto;
+  padding: .7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: .5rem;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+}
+
+[data-meridian-lobby] .room-header-actions .codex-seat-setup-body {
+  max-block-size: min(35rem, calc(100dvh - 10rem));
+  gap: .55rem;
+}
+
+[data-meridian-lobby] .room-header-actions .codex-seat-editor fieldset {
+  gap: .6rem;
+}
+
+.room-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+[data-meridian-lobby] .meridian-room-seating {
+  margin-block: .75rem;
+  gap: .65rem;
+}
+
+[data-meridian-lobby] .seat-card[data-meridian-seat] {
+  padding-block: .45rem;
+}
+
+[data-meridian-lobby] .meridian-seat-portrait {
+  inline-size: 52px;
+  block-size: 55px;
+}
+
+[data-meridian-lobby] :is(.deck-ready-card, .start-bar) {
+  margin-block-start: .65rem;
+  padding-block: .7rem;
+}
+
+@media (max-width: 660px) {
+  [data-meridian-lobby] .room-header-actions {
+    justify-content: flex-start;
+  }
+
+  [data-meridian-lobby] .room-header-actions :is(.room-player-invites, .codex-seat-setup) {
+    position: static;
+  }
+
+  [data-meridian-lobby] .room-header-actions :is(.room-player-invite-body, .codex-seat-setup-body) {
+    position: static;
+    inline-size: min(35rem, calc(100vw - 2rem));
+  }
+}
+
+.meridian-invite-availability {
+  display: grid;
+  gap: .2rem;
+}
+
+.meridian-invite-availability > small {
+  max-inline-size: 16rem;
+  color: var(--warning);
+}
+
+.meridian-invite-switch {
+  display: inline-flex;
+  gap: .55rem;
+  align-items: center;
+  min-block-size: 2.5rem;
+  padding: .35rem .7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 100vw;
+  background: var(--surface);
+  color: var(--muted);
+  font: 700 .78rem/1.2 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.meridian-invite-switch[aria-checked="true"] {
+  border-color: #978462;
+  color: var(--accent-strong);
+  background: #211f19;
+}
+
+.meridian-invite-switch:hover {
+  border-color: var(--accent);
+}
+
+.meridian-invite-switch-track {
+  display: flex;
+  align-items: center;
+  inline-size: 1.8rem;
+  block-size: 1rem;
+  padding-inline: .14rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 100vw;
+  background: var(--surface-soft);
+}
+
+.meridian-invite-switch-track::before {
+  content: "";
+  inline-size: .62rem;
+  block-size: .62rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track {
+  justify-content: flex-end;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track::before {
+  background: var(--accent-ink);
+}
+
+@media (forced-colors: active) {
+  .meridian-invite-switch-track,
+  .meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track {
+    border-color: ButtonText;
+    background: ButtonFace;
+  }
+
+  .meridian-invite-switch-track::before,
+  .meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}
+
+.meridian-table-directory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--lobby-gap);
+}
+
+.meridian-table-actions {
+  min-inline-size: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--lobby-gap);
+}
+
+.meridian-table-actions .lobby-entry-panel .stack-form {
+  gap: .5rem .65rem;
+}
+
+.meridian-table-actions .meridian-invite-panel .stack-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.meridian-invite-panel .stack-form > :is([role="alert"], [role="status"], .lobby-entry-actions) {
+  grid-column: 1 / -1;
+}
+
+[data-meridian-lobby] .meridian-table-directory :is(.lobby-entry-panel, .meridian-tables-panel) {
+  padding: 1rem clamp(.8rem, 2vw, 1.4rem);
+}
+
+.meridian-table-directory .lobby-entry-actions {
+  margin-block-start: 0;
+}
+
+.meridian-tables-panel {
+  display: grid;
+  align-content: start;
+  min-block-size: min(34rem, 64vh);
+  gap: .9rem;
+}
+
+.meridian-directory-list h3 {
+  margin: 0 0 .35rem;
+  font-size: .85rem;
+}
+
+.meridian-directory-list > p {
+  margin: 0;
+  font-size: .82rem;
+}
+
+.meridian-directory-list .community-table-list {
+  max-block-size: min(24rem, 42vh);
+  margin-block-start: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 799px) {
+  .meridian-table-directory {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -231,7 +231,9 @@ def delayed_spell_cast_template(text):
     from .fixed_stack_spell_copy import next_cast_copy_template
     from .delayed_draw_templates import turn_creature_cast_draw_template
 
-    return next_cast_copy_template(text) or turn_creature_cast_draw_template(text)
+    from ..rules.same_turn_life_gain_loss import template as same_turn_life_gain_loss
+
+    return next_cast_copy_template(text) or turn_creature_cast_draw_template(text) or same_turn_life_gain_loss(text)
 
 
 def temporary_player_rule_template(text):

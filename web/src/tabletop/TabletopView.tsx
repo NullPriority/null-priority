@@ -1,0 +1,75 @@
+import { useCallback, useContext, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { asRecord, CardArtworkThumbnail, cardName } from "../CardSurface";
+import { ManaText } from "../ManaText";
+import type { ProjectedView } from "../protocol";
+import type { TableEpoch } from "../table/session/tablePort";
+import { InspectionContext } from "../table/inspection/InspectionProvider";
+import { Fan } from "./Fan";
+import { MeridianOfferRail, offerGroups } from "./MeridianOfferRail";
+import type { HandFanEntry } from "./selectHandFan";
+import styles from "./tabletop.module.css";
+
+export interface TabletopHandProps {
+  entries: readonly HandFanEntry[];
+  count: number;
+  seat: string;
+  selectedRef: string;
+  epoch: TableEpoch;
+  view: Pick<ProjectedView, "tokenArt">;
+  highlightPlayable?: boolean;
+  onActivate: (ref: string, epoch: TableEpoch) => void;
+  onDrop: (ref: string, epoch: TableEpoch, x: number, y: number) => boolean;
+}
+
+export default function TabletopHand({ entries, count, seat, selectedRef, epoch, view, highlightPlayable, onActivate, onDrop }: TabletopHandProps) {
+  const inspection = useContext(InspectionContext);
+  const handHover = useRef<symbol | undefined>(undefined);
+  const offerHover = useRef<{ anchor: HTMLButtonElement; token: symbol } | undefined>(undefined);
+  const inspectHand = useCallback((entry: HandFanEntry | null, anchor?: HTMLButtonElement) => {
+    if (handHover.current) inspection?.end(handHover.current);
+    handHover.current = entry && anchor ? inspection?.begin(entry.id, "hand", anchor) : undefined;
+  }, [inspection]);
+  const inspectOffer = useCallback((entry: HandFanEntry | null, anchor: HTMLButtonElement) => {
+    const previous = offerHover.current;
+    if (!entry && previous?.anchor !== anchor) return;
+    if (previous) inspection?.end(previous.token);
+    const token = entry ? inspection?.begin(entry.id, "offer", anchor) : undefined;
+    offerHover.current = token ? { anchor, token } : undefined;
+  }, [inspection]);
+  useLayoutEffect(() => () => {
+    if (handHover.current) inspection?.end(handHover.current);
+    if (offerHover.current) inspection?.end(offerHover.current.token);
+    handHover.current = undefined;
+    offerHover.current = undefined;
+  }, [inspection]);
+  const activate = useCallback((entry: HandFanEntry) => onActivate(entry.id, epoch), [epoch, onActivate]);
+  const drop = useCallback((entry: HandFanEntry, { x, y }: Readonly<{ x: number; y: number }>) =>
+    onDrop(entry.id, epoch, x, y), [epoch, onDrop]);
+  const cards = entries.filter(entry => !entry.zone);
+  const commandEntries = entries.filter(entry => entry.zone === "cmd");
+  const zoneEntries = entries.filter(entry => entry.zone && entry.zone !== "cmd");
+  const command = offerGroups(commandEntries, seat);
+  const zones = offerGroups(zoneEntries, seat);
+  const visibleWidth = (groups: typeof command) => groups.reduce((sum, group) => sum + (group.entries.length + 1) / 2, 0);
+  const rail = { view, enabled: Boolean(highlightPlayable), selectedRef, onActivate: activate, onInspect: inspectOffer,
+    onDrop: (entry: HandFanEntry, x: number, y: number) => drop(entry, { x, y }) };
+  return <div id="meridian-hand" tabIndex={-1} role="group" aria-label="Your hand"
+    className={styles.anchor} data-testid="tabletop-hand" data-hand-count={count}
+    data-command-offers={Boolean(command.length) || undefined} data-zone-offers={Boolean(zones.length) || undefined}
+    style={{ "--zone-card-count": visibleWidth(zones), "--commander-card-count": visibleWidth(command) } as CSSProperties}>
+    <div className={styles.hand}>
+      <Fan entries={cards} physicalCount={count} selectedId={selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
+      epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
+      renderFace={entry => <span className={styles.portrait}>
+        <span className={styles.fallback}>
+          <strong>{cardName(entry.card)}</strong>
+          <span>{String(asRecord(entry.card).t ?? "")}</span>
+          {entry.costs.length === 1 && <ManaText text={entry.costs[0]} />}
+        </span>
+        <CardArtworkThumbnail value={entry.card} view={view} size="normal" className={styles.image} />
+      </span>} />
+    </div>
+    <MeridianOfferRail groups={command} command {...rail} />
+    <MeridianOfferRail groups={zones} {...rail} />
+  </div>;
+}

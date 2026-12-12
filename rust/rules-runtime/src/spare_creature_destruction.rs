@@ -84,9 +84,32 @@ fn native_spare_destruction_scope(value: &Object<'_>) -> PyResult<(i64, Vec<&'st
     Ok((minimum, kinds.to_vec()))
 }
 
+#[pyfunction]
+fn native_controlled_creature_shield_counter_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case("put a shield counter on a creature you control.")
+}
+
+#[pyfunction]
+fn native_controlled_creature_fixed_counter(version: i64) -> Option<(&'static str, u8)> {
+    match version {
+        4 => Some(("vigilance", 1)),
+        5 => Some(("+1/+1", 2)),
+        6 => Some(("shield", 1)),
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_spare_destruction_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_spare_destruction_effect, module)?)?;
     module.add_function(wrap_pyfunction!(native_spare_destruction_scope, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_controlled_creature_shield_counter_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_controlled_creature_fixed_counter,
+        module
+    )?)?;
     Ok(())
 }

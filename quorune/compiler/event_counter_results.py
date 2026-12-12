@@ -16,6 +16,27 @@ PUBLIC_SOURCE_COUNTER_MECHANIC='fixed-public-event-source-counter'
 PUBLIC_TARGET_COUNTER_MECHANIC='fixed-public-event-target-counter'
 
 
+def source_counter_keyword_result(binding, body, *, card_name, effect_template):
+    if (binding.event.value, binding.active_zone, binding.variant) != (
+        "counter.put", "battlefield", "counter_placement_one_or_more",
+    ):
+        return None
+    if binding.event_condition != {"all": [
+        {"field": "counter", "op": "eq", "value": "+1/+1"},
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "amount", "op": "gte", "value": 1},
+    ]} or body != binding.body:
+        return None
+    from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation
+
+    normalized = normalized_source_result_body(body)
+    if normalized and normalized.casefold().startswith("this creature gains "):
+        compiled = effect_template(normalized, card_name=card_name)
+        if compiled[0] and compiled[2] is None:
+            return pin_source_result_incarnation(compiled), True
+    return None
+
+
 def counter_placement_blocking_result(binding, body):
     from ..counter_placement_event_model import COUNTER_PLACEMENT_EVENT
     from ..replacement.immutable import FrozenMap
@@ -158,6 +179,14 @@ def public_event_target_counter_result(binding, body, *, effect_template, card_n
     return (compiled[0], compiled[1], compiled[2], (*compiled[3], PUBLIC_TARGET_COUNTER_MECHANIC)), True
 
 
+def is_discard_batch_source_damage_body(body):
+    if "deals that much damage" not in body.casefold():
+        return False
+    from _quorune_rules_native import native_discard_batch_damage_text
+
+    return native_discard_batch_damage_text(body)
+
+
 def is_discard_batch_source_counter_body(body):
     return " ".join(body.casefold().split()) == "put that many +1/+1 counters on this creature."
 
@@ -166,6 +195,12 @@ def public_event_source_counter_result(binding, body, *, effect_template, card_n
     """Bind one printed fixed source result independently from the event object."""
     from ..discard_effect_origin import DISCARD_BATCH_EVENT
 
+    if binding.event.value == DISCARD_BATCH_EVENT and is_discard_batch_source_damage_body(body):
+        from ..rules.discarded_card_exile import controller_discard_condition, discard_batch_damage_effect
+
+        if binding.event_condition == controller_discard_condition():
+            return ("controller-discard-batch-source-damage-v1", (discard_batch_damage_effect(),),
+                    None, ("cr-120-damage",)), True
     if binding.event.value == DISCARD_BATCH_EVENT and is_discard_batch_source_counter_body(body):
         from ..rules.discarded_card_exile import controller_discard_condition, discard_batch_counter_effect
 
@@ -224,7 +259,8 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
     turn_up = binding.event.value == TURN_FACE_UP_EVENT and binding.variant in {
         "controller_turns_up_permanent", "controlled_permanent_turned_face_up",
     }
-    if not (entry or action or tap or transform or turn_up):return None
+    received = binding.event.value == "damage.received" and binding.variant == "received_controlled_creature"
+    if not (entry or action or tap or transform or turn_up or received):return None
     if binding.variant.startswith('one_or_more') or binding.variant in {'aggregated_zone_event','independent_dual_event'}:return None
     operation = r'Put .+? counters? on'
     if binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS:

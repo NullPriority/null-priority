@@ -31,8 +31,15 @@ class SourceExploreCompositionTests(fixtures.SourceExploreFixture, unittest.Test
             self.assertEqual(({'op': 'explore', 'player': '$source.controller', 'card': '$source'},), tuple(node.effects))
             self.assertIsNone(node.target_schema)
             self.assertIn('keyword_action.explore.single', node.capability_dependencies)
-        for text in ('Whenever a creature you control enters, it explores.',
-                     'Whenever another creature attacks, it explores.',
+        entrant_ir = compile_oracle_card(
+            query_record('Whenever a creature you control enters, it explores.'),
+            capability_registry=self.registry,
+        )
+        self.assertEqual('exact', entrant_ir.status, entrant_ir.material_residuals)
+        entrant, = entrant_ir.faces[0].nodes
+        self.assertEqual('$context.card', entrant.effects[0]['card'])
+        self.assertEqual(1, entrant.effects[0]['entry_explore_subject'])
+        for text in ('Whenever another creature attacks, it explores.',
                      'Whenever this creature attacks, it explores twice.',
                      'Whenever this creature attacks, it explores. Rewrite history.'):
             self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=self.registry).status)

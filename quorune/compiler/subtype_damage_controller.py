@@ -21,6 +21,8 @@ def subtype_damage_binding_parts(text):
         return None
     combat_token = match["combat"].casefold() != "damage"
     body = match["body"]
+    if combat_token and body.casefold() == "its controller may draw a card.":
+        return "subtype_combat_damage_controller_draw", body, subtype_damage_condition(subtype, combat_token=True)
     expected = (f"its controller may create a 1/1 colorless {subtype} creature token."
                 if combat_token else "its controller gains that much life.")
     if body.casefold() != expected:
@@ -31,6 +33,12 @@ def subtype_damage_binding_parts(text):
 
 
 def subtype_damage_result(binding, body):
+    if (binding.variant == "subtype_combat_damage_controller_draw" and body == binding.body
+            and body.casefold() == "its controller may draw a card." and binding.event.value == "damage.dealt"
+            and binding.active_zone == "battlefield"):
+        from .event_optional_draw_results import _damage_dealer_draw
+
+        return _damage_dealer_draw(binding, life=False)
     if binding.variant not in {TOKEN_VARIANT, LIFE_VARIANT} or body != binding.body:
         return None
     if binding.event.value != "damage.dealt" or binding.active_zone != "battlefield":

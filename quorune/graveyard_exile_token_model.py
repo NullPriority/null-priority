@@ -11,6 +11,7 @@ from .rules.committed_quantity_followups import fixed_quantity_effect
 GRAVEYARD_EXILE_TOKEN_OPERATION = 'exile_public_graveyard_card_for_token'
 GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY = "card.exile.public_graveyard_token_copy"
 GRAVEYARD_EXILE_COPY_TOKEN_FIELD = "graveyard_exile_token_copy_version"
+COMMITTED_COMBAT_COPY_VERSION = 3
 GRAVEYARD_EXILE_TOKEN_CAPABILITY = 'card.exile.public_graveyard_fixed_creature_token'
 GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES = (
     GRAVEYARD_EXILE_TOKEN_CAPABILITY,
@@ -86,15 +87,19 @@ class GraveyardExileCopyTokenSpec:
     schema_version: int = 2
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != 2:
-            raise ValueError("Graveyard exile copy token requires version two")
+        if type(self.schema_version) is not int or self.schema_version not in {2, COMMITTED_COMBAT_COPY_VERSION}:
+            raise ValueError("Graveyard exile copy token requires a supported copy recipe")
 
-    @staticmethod
-    def recipe():
+    @property
+    def requires_committed_exile(self):
+        return self.schema_version == COMMITTED_COMBAT_COPY_VERSION
+
+    def recipe(self):
         from .token_copy_recipes import TokenCopyExceptionSpec, TokenCopyRecipeSpec
 
+        subtype, stats = ("demon", 5) if self.requires_committed_exile else ("zombie", 4)
         return TokenCopyRecipeSpec("event_object", exception=TokenCopyExceptionSpec(
-            creature_subtypes=("zombie",), colors=("B",), power=4, toughness=4,
+            creature_subtypes=(subtype,), colors=("B",), power=stats, toughness=stats,
         ))
 
     def to_dict(self) -> dict:
@@ -102,10 +107,11 @@ class GraveyardExileCopyTokenSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> "GraveyardExileCopyTokenSpec":
-        spec = cls()
-        if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
-                or thaw_value(value) != spec.to_dict()):
-            raise ValueError("Graveyard exile copy requires its closed black Zombie copy exception")
+        if not isinstance(value, Mapping) or type(value.get("schema_version")) is not int:
+            raise ValueError("Graveyard exile copy requires a versioned copy exception")
+        spec = cls(value["schema_version"])
+        if thaw_value(value) != spec.to_dict():
+            raise ValueError("Graveyard exile copy requires its original copy exception")
         return spec
 
     def effect(self) -> dict:
@@ -113,10 +119,10 @@ class GraveyardExileCopyTokenSpec:
 
     def followup_effect(self) -> dict:
         return {"op": "create_token", "controller": "$controller", "quantity": 1,
-                "copy_spec": self.recipe().to_dict(), GRAVEYARD_EXILE_COPY_TOKEN_FIELD: 2}
+                "copy_spec": self.recipe().to_dict(), GRAVEYARD_EXILE_COPY_TOKEN_FIELD: self.schema_version}
 
 
 def graveyard_exile_token_result(value):
-    if isinstance(value, Mapping) and value.get("schema_version") == 2:
+    if isinstance(value, Mapping) and value.get("schema_version") in (2, COMMITTED_COMBAT_COPY_VERSION):
         return GraveyardExileCopyTokenSpec.from_dict(value)
     return GraveyardExileTokenSpec.from_dict(value)

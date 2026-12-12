@@ -14,6 +14,12 @@ GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard"
 GRAVEYARD_CAST_MECHANIC = "targeted-resolving-graveyard-cast"
 GRAVEYARD_CAST_FIELDS = frozenset({"op", "player", "card", "owner_relation", "exile_on_graveyard"})
 GRAVEYARD_CAST_MAXIMUM = "mana_value_maximum"
+OWNED_ENTRY_INSTANT_CAST_FIELD = "owned_entry_instant_cast_version"
+
+
+def owned_entry_instant_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+            "owner_relation": "you", "exile_on_graveyard": True, OWNED_ENTRY_INSTANT_CAST_FIELD: 1}
 EQUIPPED_PLAYER_COMBAT_DAMAGE = FrozenMap({"all": [
     {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
     {"field": "target_kind", "op": "eq", "value": "player"},
@@ -87,7 +93,14 @@ def validate_graveyard_cast_effect(effect, *, resolved=False):
     any_type = any_type_paid_graveyard_cast(effect)
     if paid and any_type:
         raise ValueError("Graveyard cast payment authorities cannot be combined")
+    owned_instant = OWNED_ENTRY_INSTANT_CAST_FIELD in effect
     fields = GRAVEYARD_CAST_FIELDS
+    if owned_instant:
+        fields |= {OWNED_ENTRY_INSTANT_CAST_FIELD}
+        marker = effect[OWNED_ENTRY_INSTANT_CAST_FIELD]
+        if (type(marker) is not int or marker != 1 or paid or any_type
+                or effect.get("owner_relation") != "you" or effect.get("exile_on_graveyard") is not True):
+            raise ValueError("The owned instant cast requires the original free cast and exile binding")
     if paid:
         fields |= {FIRST_PAID_GRAVEYARD_CAST_FIELD}
     if any_type:

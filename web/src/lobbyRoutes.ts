@@ -88,22 +88,6 @@ export function readInviteCode(input: string, origin: string): string | null {
   }
 }
 
-const DISCORD_RETURN_ROUTE = "quorune:discord-return-route";
-
-export function rememberLobbyRouteForDiscord(): void {
-  if (parseLobbyRoute(window.location.hash).kind !== "lobby") {
-    sessionStorage.setItem(DISCORD_RETURN_ROUTE, window.location.hash);
-  }
-}
-
-export function restoreLobbyRouteAfterDiscord(): void {
-  const saved = sessionStorage.getItem(DISCORD_RETURN_ROUTE);
-  sessionStorage.removeItem(DISCORD_RETURN_ROUTE);
-  if (!window.location.hash && saved && parseLobbyRoute(saved).kind !== "lobby") {
-    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + saved);
-  }
-}
-
 export function clearLobbyRoute(): void {
   if (parseLobbyRoute(window.location.hash).kind !== "lobby") {
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);

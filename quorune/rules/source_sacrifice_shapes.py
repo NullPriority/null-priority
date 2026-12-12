@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from ..source_sacrifice_model import (
     CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION, FORMER_ATTACHMENT_SACRIFICE_VERSION,
     ESCAPE_ENTRY_SACRIFICE_VERSION, sacrifice_unless_escaped_effect,
+    PAID_ENTRY_SACRIFICE_VERSION,
     REFLEXIVE_SEARCH_SACRIFICE_VERSION, SOURCE_SACRIFICE_FIELD, SOURCE_SACRIFICE_MECHANIC,
     UNATTACHMENT_EVENT, fixed_source_sacrifice_dependencies,
 )
@@ -104,6 +105,16 @@ def fixed_source_sacrifice_runtime_dependencies(program):
     visit((program.effects, program.handlers))
     if required and program.active_zone != 'battlefield':
         raise ValueError('Fixed source sacrifice requires its represented battlefield source')
+    from ..source_entry_cast_information import PAID_COLOR_SACRIFICE_MECHANIC
+
+    paid = PAID_ENTRY_SACRIFICE_VERSION in versions
+    if paid != (PAID_COLOR_SACRIFICE_MECHANIC in getattr(program, "coverage", ())):
+        raise ValueError("A mana-guarded sacrifice must keep its entry payment reader")
+    if paid and (program.event != "permanent.enter.self" or program.event_condition is not None
+                 or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                 or len(program.effects) != 1 or program.trigger_limit is not None
+                 or program.effects[0].get(SOURCE_SACRIFICE_FIELD) != PAID_ENTRY_SACRIFICE_VERSION):
+        raise ValueError("The sacrifice exception is checked on resolution of the unconditional entry trigger")
     if ESCAPE_ENTRY_SACRIFICE_VERSION in versions and (
         program.event != "permanent.enter.self" or program.event_condition is not None
         or program.target_schema is not None or getattr(program, "cost_schema", None) is not None

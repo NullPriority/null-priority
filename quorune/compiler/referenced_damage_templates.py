@@ -42,6 +42,13 @@ def attachment_fixed_damage_template(text,*,card_name,source_is_permanent,relati
 
 def event_fixed_damage_template(binding,text,*,card_name):
     if binding.active_zone!='battlefield':return None
+    first, _, followup = " ".join(text.split()).rpartition(". ")
+    if ((binding.event.value, binding.variant) == ("creature.enter", "creature:source_controller:other:any_object")
+            and followup.casefold() == "if a dinosaur is dealt damage this way, this creature gets +2/+0 until end of turn."
+            and _parts(first + ".", card_name) == (2, "it")):
+        from ..rules.referenced_damage_shapes import entry_dinosaur_damage_effect
+
+        return "entry-damage-dinosaur-source-power-v1", (entry_dinosaur_damage_effect(),), None, ("cr-120-damage",)
     parsed=_parts(text,card_name)
     if parsed is None or parsed[1]!='it':return None
     if binding.event.value=='creature.enter' and binding.variant=='creature:any:including_source:any_object':

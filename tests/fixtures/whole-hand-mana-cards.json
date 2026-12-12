@@ -1,5 +1,8 @@
 {
   "cards": [
+    {"fixture_card":"Grizzly Bears"},
+    {"cmc":4.0,"color_identity":[],"colors":[],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"not_legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{4}","name":"Null Brooch","oracle_id":"6f885041-3e57-4a69-84f2-fd207ff9f31b","oracle_text":"{2}, {T}, Discard your hand: Counter target noncreature spell.","power":null,"produced_mana":[],"released_at":"1998-06-15","toughness":null,"type_line":"Artifact"},
+    {"cmc":4.0,"color_identity":[],"colors":[],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"not_legal","predh":"legal","premodern":"legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{4}","name":"Slate of Ancestry","oracle_id":"a07483b4-c04f-42a4-b979-8b77c11fa8f5","oracle_text":"{4}, {T}, Discard your hand: Draw a card for each creature you control.","power":null,"produced_mana":[],"released_at":"2014-12-05","toughness":null,"type_line":"Artifact"},
     {
       "oracle_id": "ee6099b0-fb1f-42f1-b862-7708c6e36d05",
       "name": "Lion's Eye Diamond",
@@ -56,6 +59,7 @@
     {"fixture_card": "Leyline of the Void"}
   ],
   "rulings": [
+    {"comment":"A “creature spell” is any spell with the type Creature, even if it has other types such as Artifact or Enchantment. Older cards of type Summon are also Creature spells.","oracle_id":"6f885041-3e57-4a69-84f2-fd207ff9f31b","published_at":"2008-04-01","source":"wotc"},
     {
       "oracle_id": "ee6099b0-fb1f-42f1-b862-7708c6e36d05",
       "published_at": "2004-10-04",

@@ -113,6 +113,11 @@ def _candidate_partitions(text: str) -> tuple[tuple[str, ...], ...]:
     sentences = _sentence_partition(text)
     if sentences is not None:
         candidates.append(sentences)
+        if (len(sentences) == 2 and sentences[0].casefold().startswith("you draw ")
+                and sentences[1].casefold().startswith("each player loses ")):
+            paired = _partition(sentences[0], " and ")
+            if paired and len(paired) == 2 and paired[1].casefold().startswith("each opponent discards "):
+                candidates.append((*paired, sentences[1]))
     for separator in (", then ", " and "):
         clauses = _partition(text, separator)
         if clauses is not None:

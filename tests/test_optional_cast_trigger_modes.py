@@ -115,6 +115,42 @@ class OptionalCastTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
                 proof = bind_semantic_program_runtime(bad, capability_registry=self.registry, profile=PROFILE)
                 self.assertIn("capability:undeclared_runtime_dependency:" + capability, proof["blockers"])
 
+    def test_any_spell_or_creature_bounces_only_the_revalidated_target(self):
+        for mode in ("creature", "spell", "removed"):
+            with self.subTest(mode=mode):
+                game = self.session(27900+len(mode))
+                answer = self.add(game.engine, "Unsubstantiate", zone="hand")
+                enemy = self.add(game.engine, "Grizzly Bears", seat="B")
+                land = self.add(game.engine, "Plains", seat="B")
+                original = self.add(game.engine, "Volcanic Fallout", seat="B", zone="hand")
+                remove = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+                self.assert_closed(game, answer)
+                self.prepare(game, mana={"C": 1, "U": 1})
+                game.state.players["B"].mana_pool.update({"C": 1, "R": 2})
+                game.state.players["C"].mana_pool["U"] = 1
+                self.checkpoint(game)
+                if mode == "spell":
+                    self.cast(game, "B", original)
+                    self.assertFalse(game.engine._stack_item_can_be_countered(game.state.stack[-1]))
+                    self.priority(game, "A")
+                target = game.state.stack[-1].ref if mode == "spell" else enemy.ref
+                before = authoritative_state_hash(game.state)
+                invalid = game.act("pilot:A", {"action_id": "cast:" + answer.ref, "targets": [land.ref], "pay": "auto"})
+                self.assertFalse(invalid.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast(game, "A", answer, [target])
+                if mode == "removed":
+                    self.cast(game, "C", remove, [enemy.ref])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[answer.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+                self.assertEqual("hand", game.state.cards[original.object_id].zone)
+                self.assertEqual("battlefield" if mode == "spell" else "hand", game.state.cards[enemy.object_id].zone)
+                self.assertEqual(40, game.state.players["B"].life)
+                self.replay(game, load=True)
+
     def test_actual_spell_and_copy_return_without_countering_and_replay(self):
         for copy in (False, True):
             with self.subTest(copy=copy):

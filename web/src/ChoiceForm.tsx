@@ -1,12 +1,15 @@
-import { useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { useContext, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { ChoiceDockContext } from "./AdaptiveDecisionSurface";
 import { CardChoiceGrid, projectedChoiceCards } from "./CardChoiceGrid";
 import { CardArtworkThumbnail, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
 import { CombatAssignment } from "./CombatAssignment";
 import { ManaText, spokenMana } from "./ManaText";
+import { QuantityField } from "./QuantityField";
 import type { ChoiceForm, JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import { modeLabel, visibleObjectLabel } from "./tablePresentation";
 import { projectedCardSeat, SeatLabel, tableSeat } from "./SeatLabel";
+import { usesCardChoiceGrid } from "./table/inspection/choicePresentation";
 import {
   activeFields,
   activeVariants,
@@ -438,6 +441,7 @@ function ManaPoolPayment({ field, value, onValue }: {
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
 }) {
+  const { meridian } = useContext(ChoiceDockContext);
   const allocation = record(value);
   return (
     <details className="choice-field">
@@ -446,18 +450,15 @@ function ManaPoolPayment({ field, value, onValue }: {
       {list(field.rows).map(record).map((row) => {
         const id = text(row.id);
         return (
-          <label key={id} className="choice-option">
-            <input type="number" min={0} max={Number(row.maximum)} step={1}
-              value={Number(allocation[id] ?? 0)} aria-label={text(row.label)}
-              onChange={(event) => {
+          <QuantityField key={id} className="choice-option" meridian={meridian} min={0} max={Number(row.maximum)}
+            label={<span>{text(row.label)}</span>} accessibleName={text(row.label)} labelAfter
+            value={Number(allocation[id] ?? 0)} onValue={raw => {
                 const next = { ...allocation };
-                const amount = Number(event.target.value);
+                const amount = Number(raw);
                 if (amount === 0) delete next[id];
                 else next[id] = amount;
                 onValue(next);
-              }} />
-            <span>{text(row.label)}</span>
-          </label>
+            }} />
         );
       })}
     </details>
@@ -510,29 +511,29 @@ function ManaModes({
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
 }) {
+  const { meridian } = useContext(ChoiceDockContext);
   const selected = JSON.stringify(value ?? {});
   const allowed = list(field.allowed_colors).map(String);
   if (allowed.length) {
     const total = Number(field.total ?? 0);
     const allocation = record(value);
+    const assigned = Object.values(allocation).reduce<number>((sum, amount) => sum + Number(amount), 0);
     return (
       <fieldset className="choice-field mana-modes">
         <legend><FieldLabel field={field} /></legend>
         <p>Add {total} mana{field.single_color ? " of one color" : " in any combination"}.</p>
-        {allowed.map((color) => (
+        {meridian && !field.single_color && <p className="choice-help" role="status">{total - assigned} mana remaining</p>}
+        {allowed.map((color) => field.single_color ? (
           <label key={color} className="choice-option">
-            {field.single_color ? (
-              <input type="radio" name={text(field.name)}
-                checked={Number(allocation[color] ?? 0) === total && Object.keys(allocation).includes(color)}
-                onChange={() => onValue({ [color]: total })} />
-            ) : (
-              <input type="number" min={0} max={total} step={1}
-                value={Number(allocation[color] ?? 0)} aria-label={`${color} mana to add`}
-                onChange={(event) => onValue({ ...allocation, [color]: Number(event.target.value) })} />
-            )}
+            <input type="radio" name={text(field.name)}
+              checked={Number(allocation[color] ?? 0) === total && Object.keys(allocation).includes(color)}
+              onChange={() => onValue({ [color]: total })} />
             <span>{color}</span>
           </label>
-        ))}
+        ) : <QuantityField key={color} className="choice-option" meridian={meridian}
+          label={<span>{color}</span>} accessibleName={`${color} mana to add`} labelAfter
+          min={0} max={total} stepLimit={total - assigned + Number(allocation[color] ?? 0)}
+          value={Number(allocation[color] ?? 0)} onValue={raw => onValue({ ...allocation, [color]: Number(raw) })} />)}
       </fieldset>
     );
   }
@@ -591,6 +592,7 @@ export function TargetControl({
   const minimumModes = Number(schema.min_modes ?? schema.mode_count ?? 1);
   const maximumModes = Number(schema.max_modes ?? schema.mode_count ?? 1);
   const allocation = selectedTargetAllocation(field, values);
+  const { meridian } = useContext(ChoiceDockContext);
   function toggleMode(mode: string, checked: boolean) {
     const next = updateModalTargetSelection(
       schema,
@@ -687,24 +689,23 @@ export function TargetControl({
       {allocation && allocation.refs.length > 0 && (
         <fieldset className="choice-field">
           <legend>Divide {allocation.total} {allocation.counters ? "+1/+1 counters" : "damage"}</legend>
-          {allocation.refs.map((ref) => (
-            <label key={ref} className="choice-option">
-              <span>{labelFor(ref)}</span>
-              <input
-                type="number"
-                min={1}
-                max={allocation.total}
-                value={text(allocation.shares[ref])}
-                onChange={(event) => onChange({
+          {meridian && <p className="choice-help" role="status">
+            {allocation.total - allocation.refs.reduce((sum, ref) => sum + Number(allocation.shares[ref] ?? 0), 0)} remaining
+          </p>}
+          {allocation.refs.map((ref) => {
+            const reserved = allocation.refs.reduce((sum, other) => other === ref ? sum
+              : sum + Math.max(1, Number(allocation.shares[other] ?? 0)), 0);
+            return <QuantityField key={ref} className="choice-option" meridian={meridian}
+                label={<span>{labelFor(ref)}</span>} accessibleName={labelFor(ref)}
+                min={1} max={allocation.total} stepLimit={allocation.total - reserved} value={text(allocation.shares[ref])}
+                onValue={raw => onChange({
                   ...values,
                   [allocation.name]: {
                     ...allocation.shares,
-                    [ref]: event.target.value === "" ? "" : Number(event.target.value),
+                    [ref]: raw === "" ? "" : Number(raw),
                   },
-                })}
-              />
-            </label>
-          ))}
+                })} />;
+          })}
         </fieldset>
       )}
     </fieldset>
@@ -799,6 +800,7 @@ function DamageAssignments({
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
 }) {
+  const { meridian } = useContext(ChoiceDockContext);
   const sources = record(record(field.combat).damage_sources);
   const assignments = list(value).map(record);
   function amount(source: string, target: string): number {
@@ -830,18 +832,12 @@ function DamageAssignments({
             )}
             {list(sourceData.targets).map((rawTarget) => {
               const target = text(rawTarget);
-              return (
-                <label key={target}>
-                  {labelFor(target)}
-                  <input
-                    type="number"
-                    min={0}
-                    max={power}
-                    value={amount(source, target)}
-                    onChange={(event) => update(source, target, Number(event.target.value))}
-                  />
-                </label>
-              );
+              const current = amount(source, target);
+              const label = labelFor(target);
+              return <QuantityField key={target} label={label}
+                accessibleName={meridian ? `${labelFor(source)} damage to ${label}` : label} meridian={meridian}
+                min={0} max={power} stepLimit={remaining + current} value={current}
+                onValue={raw => update(source, target, Number(raw))} />;
             })}
           </div>
         );
@@ -856,30 +852,28 @@ function QuantityMap({ field, value, onValue, labelFor }: {
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
 }) {
+  const { meridian } = useContext(ChoiceDockContext);
   const amounts = record(value);
   const budget = Number(field.exact_total ?? field.maximum_total);
   const total = Object.values(amounts).reduce<number>((sum, amount) => sum + Number(amount), 0);
   return (
     <fieldset className="choice-field">
       <legend><FieldLabel field={field} /></legend>
-      <p>{total} of {budget} assigned</p>
+      <p role={meridian ? "status" : undefined}>{total} of {budget} assigned{meridian ? ` · ${budget - total} remaining` : ""}</p>
       {list(field.options).map((rawOption) => {
         const option = record(rawOption);
         const ref = text(option.value);
-        return (
-          <label key={ref} className="choice-option">
-            <input type="number" min={0} max={Number(field.maximum_each ?? budget)} step={1}
-              value={Number(amounts[ref] ?? 0)} aria-label={labelFor(ref)}
-              onChange={(event) => {
+        const current = Number(amounts[ref] ?? 0);
+        return <QuantityField key={ref} className="choice-option" meridian={meridian}
+            label={<span>{labelFor(ref)}</span>} accessibleName={labelFor(ref)} labelAfter
+            min={0} max={Number(field.maximum_each ?? budget)} stepLimit={budget - total + current}
+            value={current} onValue={raw => {
                 const next = { ...amounts };
-                const amount = Number(event.target.value);
+                const amount = Number(raw);
                 if (amount === 0) delete next[ref];
                 else next[ref] = amount;
                 onValue(next);
-              }} />
-            <span>{labelFor(ref)}</span>
-          </label>
-        );
+            }} />;
       })}
     </fieldset>
   );
@@ -1117,6 +1111,7 @@ function ChoiceControl({
   onInspect?: Props["onInspect"];
   onEndInspection?: Props["onEndInspection"];
 }) {
+  const { meridian } = useContext(ChoiceDockContext);
   const name = text(field.name);
   const control = text(field.control);
   const value = values[name];
@@ -1157,11 +1152,12 @@ function ChoiceControl({
     );
   }
   if (control === "integer") {
-    return (
-      <label className="choice-field"><FieldLabel field={field} />
-        <input data-testid={`choice-${name}`} name={name} type="number" min={Number(field.minimum ?? 0)} max={field.maximum === undefined ? undefined : Number(field.maximum)} value={Number(value ?? 0)} onChange={(event) => set(Number(event.target.value))} />
-      </label>
-    );
+    return <QuantityField className="choice-field" meridian={meridian} label={<FieldLabel field={field} />}
+      accessibleName={fieldTitle(field)} min={Number(field.minimum ?? 0)}
+      max={field.maximum === undefined ? undefined : Number(field.maximum)}
+      value={meridian ? text(value ?? 0) : Number(value ?? 0)}
+      inputProps={{ "data-testid": `choice-${name}`, name, required: meridian && Boolean(field.required) }}
+      onValue={raw => set(meridian && (raw === "" || raw === "-") ? "" : Number(raw))} />;
   }
   if (control === "text") {
     return (
@@ -1220,18 +1216,9 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
   const changeCost = (value: string) => onChange(choicesWithDefaults(form, { ...values, [selector]: value }));
   const fields = activeFields(form, values);
   const decisionKind = view?.decision?.kind;
+  const { meridian } = useContext(ChoiceDockContext);
   const entryTypes = record(view?.decision?.ctx.entry_creature_types);
-  const choosingHandCards = decisionKind === "mulligan.bottom" || decisionKind === "cleanup.discard";
-  const cardPicker = (field: ChoiceField) => {
-    if (decisionKind === "state.legend" && field.name === "card") {
-      return field.control === "ref" || field.control === "select" || field.control === "refs";
-    }
-    if (field.name === "search_card" || field.name === "search_cards") {
-      return field.control === "ref" || field.control === "select" || field.control === "refs";
-    }
-    return field.control === "refs" && (field.name === "cost_cards"
-      || (choosingHandCards && field.name === "cards"));
-  };
+  const cardPicker = (field: ChoiceField) => usesCardChoiceGrid(field, view?.decision, meridian);
   const needsCards = fields.some((field) => cardPicker(field) || field.control === "refs" || field.name === "aura_target");
   const cards = useMemo(() => view && needsCards ? projectedChoiceCards(view) : undefined, [view, needsCards]);
   return (

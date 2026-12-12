@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle for Pariah's Shield",
+  "cards": [
+    {
+      "oracle_id": "f2103ab8-a183-4db8-98dd-4146217b5125",
+      "name": "Pariah's Shield",
+      "mana_cost": "{5}",
+      "cmc": 5.0,
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "All damage that would be dealt to you is dealt to equipped creature instead.\nEquip {3}",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [],
+      "keywords": [
+        "Equip"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-01-12",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Shock"
+    },
+    {
+      "fixture_card": "Palisade Giant"
+    },
+    {
+      "fixture_card": "Word of Seizing"
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ]
+}

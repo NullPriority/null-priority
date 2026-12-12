@@ -15,6 +15,7 @@ from quorune.target_forms import TargetCharacteristicForm
 from quorune.targets import TargetGroup
 from test_fixed_direct_target_predicates import record
 from common import ROOT
+from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from scripts.build_test_database import build_fixture_database
@@ -22,6 +23,92 @@ import test_life_gain_prohibitions as native
 
 
 class MixedPermanentTargetModelTests(unittest.TestCase):
+    def test_equal_pair_requires_both_current_stats(self):
+        spec = direct_permanent_target_spec("target 1/1 creature")
+        wire = spec.to_target_schema()
+        self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(wire))
+        group = TargetGroup.from_mapping(wire)
+        for power, toughness in ((1, 1), (2, 1), (1, 2), (0, 1), (1, None), (None, 1)):
+            snapshot = TargetCharacteristicSnapshot(types=frozenset({"creature"}), power=power, toughness=toughness)
+            self.assertEqual((power, toughness) == (1, 1), snapshot.matches(group))
+        self.assertIsNone(direct_permanent_target_spec("target 1/2 creature"))
+        for field, value in (("comparison", "at_most"), ("characteristic", "power")):
+            changed = json.loads(json.dumps(wire))
+            changed["numeric_characteristic"][field] = value
+            with self.assertRaises(ValueError):
+                TargetGroup.from_mapping(changed)
+
+    def test_creature_color_does_not_leak_to_the_other_branch(self):
+        for subject, expected in (
+            ("land or nonblack creature", (True, True, False, True, False)),
+            ("artifact creature or black creature", (False, False, True, True, False)),
+        ):
+            spec = direct_permanent_target_spec("target " + subject)
+            wire = spec.to_target_schema()
+            self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(wire))
+            group = TargetGroup.from_mapping(wire)
+            for (types, colors), legal in zip((
+                (("land",), "B"), (("creature",), ""), (("creature",), "BG"),
+                (("artifact", "creature"), ""), (("artifact",), "B"),
+            ), expected, strict=True):
+                current = TargetCharacteristicSnapshot(types=frozenset(types), colors=frozenset(colors))
+                self.assertEqual(legal, current.matches(group))
+            leaf = next(form for form in wire["characteristic_forms_any"] if "black" in form)
+            for bad in (None, 0, "yes"):
+                with self.assertRaises(ValueError):
+                    TargetCharacteristicForm.from_mapping({**leaf, "black": bad})
+            leaf["black"] = not leaf["black"]
+            with self.assertRaises(ValueError):
+                DirectPermanentTargetSpec.from_target_schema(wire)
+
+    def test_minimum_power_applies_only_to_the_creature_alternative(self):
+        spec = direct_permanent_target_spec("target artifact, enchantment, or creature with power 4 or greater")
+        wire = spec.to_target_schema()
+        self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(wire))
+        group = TargetGroup.from_mapping(wire)
+        for types, power, legal in (
+            ({"artifact"}, None, True), ({"enchantment"}, None, True), ({"artifact", "creature"}, 1, True),
+            ({"creature"}, None, False), ({"creature"}, 3, False), ({"creature"}, 4, True), ({"land"}, 7, False),
+        ):
+            self.assertEqual(legal, TargetCharacteristicSnapshot(types=frozenset(types), power=power).matches(group))
+        for malformed in (True, -1, "4"):
+            mutation = json.loads(json.dumps(wire))
+            mutation["characteristic_forms_any"][1]["numeric_characteristic"]["value"] = malformed
+            with self.assertRaises(ValueError):
+                TargetGroup.from_mapping(mutation)
+
+    def test_color_pair_qualifies_both_types_and_flying_qualifies_only_creatures(self):
+        for phrase, colors in (("white or blue", {"W", "U"}), ("black or red", {"B", "R"}),
+                               ("green or blue", {"G", "U"}), ("green or white", {"G", "W"})):
+            spec = direct_permanent_target_spec("target creature or planeswalker that's " + phrase)
+            self.assertEqual(colors, set(spec.colors_any))
+            self.assertEqual(("creature", "planeswalker"), spec.types_any)
+            self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(spec.to_target_schema()))
+        for suffix in ("white or white", "red and green", "red or green or blue", "white or blue with flying"):
+            self.assertIsNone(direct_permanent_target_spec("target creature or planeswalker that's " + suffix))
+        subject = "target artifact, battle, enchantment, or creature with flying"
+        spec = direct_permanent_target_spec(subject)
+        group = TargetGroup.from_mapping(spec.to_target_schema())
+        for kind in ("artifact", "battle", "enchantment", "creature", "land"):
+            for flying in (True, False):
+                current = TargetCharacteristicSnapshot(
+                    types=frozenset({kind}), keywords=frozenset({"flying"} if flying else ()),
+                )
+                self.assertEqual(kind in ("artifact", "battle", "enchantment") or kind == "creature" and flying,
+                                 current.matches(group))
+
+    def test_enchanted_target_forms_keep_current_state_and_reject_compound_mutations(self):
+        from quorune.object_predicate import PermanentStatePredicateSpec
+
+        for subject, enchanted in (("target enchanted permanent", True),
+                                   ("target creature that isn't enchanted", False)):
+            spec = direct_permanent_target_spec(subject)
+            self.assertIs(spec.state_predicate.enchanted, enchanted)
+            self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(spec.to_target_schema()))
+            with self.assertRaises(ValueError):
+                replace(spec, state_predicate=PermanentStatePredicateSpec(enchanted=enchanted, tapped=True))
+        self.assertIsNone(direct_permanent_target_spec("target enchanted permanent you own"))
+
     def test_mixed_domains_keep_card_types_and_subtypes_as_alternatives(self):
         cases=(
             ('target creature or Vehicle',('Creature — Human','Artifact — Vehicle','Artifact Creature — Vehicle'),
@@ -147,7 +234,9 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'mixed-permanent-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/mixed-permanent-target-cards.json'],path)
+            ROOT/'tests/fixtures/mixed-permanent-target-cards.json',
+            ROOT/'tests/fixtures/spell-enchanted-target.json',
+            ROOT/'tests/fixtures/color-pair-removal.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mixed permanent target alternatives',[
             DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
@@ -193,6 +282,206 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.settle(s))
         self.assertIn('creature', s.engine._type_parts(s.engine._effective_card_data(
             s.state.cards[vehicle.object_id])['type_line'])[0])
+
+    def test_color_pair_removal_resolves_its_followup_only_with_a_legal_target(self):
+        # CR 115.1a and 608.2b. Check the color on either permanent type.
+        cases = (
+            ("Noxious Grasp", "Grizzly Bears", "B", "graveyard", None),
+            ("Terminal Criticism", "Nahiri, the Unforgiving", "B", "graveyard", None),
+            ("Devout Decree", "Fire Nation Engineer", "W", "exile", "bottom"),
+            ("Refute Destiny", "Grizzly Bears", "W", "exile", "graveyard"),
+            ("Atraxa's Fall", "Geist of the Moors", "G", "graveyard", None),
+        )
+        for index, (name, victim, color, zone, choice) in enumerate(cases):
+            with self.subTest(name=name):
+                s, spell, private = self.fixture(595390 + index, name)
+                target = self.add(s.engine, victim, seat="B")
+                if victim == "Nahiri, the Unforgiving":
+                    target.counters["loyalty"] = 5
+                wrong = self.add(s.engine, "Grizzly Bears" if color == "G" else "Sol Ring", seat="D")
+                payment = {"C": 1, color: 1}
+                self.prepare(s, mana=payment)
+                self.checkpoint(s)
+                life = s.state.players["A"].life
+                top = s.state.players["A"].zones["library"][-1]
+                self.reject(s, {"action_id": "cast:" + spell.ref, "targets": [wrong.ref], "pay": "auto"})
+                self.pay_cast(s, spell, [target.ref], payment=payment)
+                pending = self.settle(s)
+                if choice:
+                    self.assertEqual("semantic.choice", pending.kind)
+                    s = self.resume(s)
+                    for seat in ("B", "C", "D"):
+                        self.assertIsNone(s.packet("pilot:" + seat, full=True)["decision"])
+                    answer = s.act("pilot:A", {"action_id": "choose",
+                                               "cards": {"top": [], choice: [s.state.cards[top].ref]}})
+                    self.assertTrue(answer.ok, answer.summary)
+                    if choice == "bottom":
+                        self.assertEqual(top, s.state.players["A"].zones["library"][0])
+                    else:
+                        self.assertEqual("graveyard", s.state.cards[top].zone)
+                    pending = self.settle(s)
+                self.assertIsNone(pending)
+                self.assertEqual(zone, s.state.cards[target.object_id].zone)
+                self.assertEqual(life + int(color == "B"), s.state.players["A"].life)
+                self.private_replay(s, private)
+
+    def test_color_pair_illegal_target_stops_life_gain(self):
+        s, spell, private = self.fixture(595399, "Noxious Grasp")
+        target = self.add(s.engine, "Grizzly Bears", seat="B")
+        reply = self.add(s.engine, "Unsummon", seat="B", zone="hand")
+        self.prepare(s, mana={"C": 1, "B": 1})
+        s.state.players["B"].mana_pool["U"] = 1
+        self.checkpoint(s)
+        life = s.state.players["A"].life
+        self.pay_cast(s, spell, [target.ref], payment={"C": 1, "B": 1})
+        self.pay_cast(s, reply, [target.ref], payment={"U": 1}, seat="B")
+        self.assertIsNone(self.settle(s))
+        self.assertEqual("hand", s.state.cards[target.object_id].zone)
+        self.assertEqual(life, s.state.players["A"].life)
+        self.private_replay(s, private)
+
+    def test_loyalty_activations_require_the_printed_planeswalker_subtype(self):
+        for index, (name, color, planeswalker, other) in enumerate((
+            ("Gideon's Company", "W", "Gideon, Ally of Zendikar", "Jace Beleren"),
+            ("Jace's Projection", "U", "Jace Beleren", "Gideon, Ally of Zendikar"),
+        )):
+            with self.subTest(name=name):
+                game = self.session(595325 + index)
+                source = self.add(game.engine, name)
+                target = self.add(game.engine, planeswalker, seat="B")
+                wrong = self.add(game.engine, other)
+                target.counters["loyalty"] = wrong.counters["loyalty"] = 3
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                self.prepare(game, mana={"C": 3, color: 1})
+                self.checkpoint(game)
+                action, = [r for r in self.actions(game) if r["id"].startswith("activate:" + source.ref + ":")]
+                command = {"action_id": action["id"], "pay": "auto"}
+                self.reject(game, {**command, "targets": [wrong.ref]})
+                accepted = game.act("pilot:A", {**command, "targets": [target.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.settle(game))
+                self.assertEqual(4, game.state.cards[target.object_id].counters["loyalty"])
+                self.assertEqual(3, game.state.cards[wrong.object_id].counters["loyalty"])
+                self.replay(game, load=True)
+
+    def test_stat_pair_is_rechecked_after_response_changes_both_stats(self):
+        for index, first in enumerate(("Pendelhaven", "Aegis of the Meek")):
+            with self.subTest(first=first):
+                s = self.session(595330 + index)
+                target = self.add(s.engine, "Llanowar Elves", seat="B")
+                wrong = self.add(s.engine, "Grizzly Bears", seat="C")
+                sources = [self.add(s.engine, name) for name in ("Pendelhaven", "Aegis of the Meek")]
+                self.prepare(s, mana={"C": 1})
+                self.checkpoint(s)
+                for source in sorted(sources, key=lambda card: card.printed_name != first):
+                    self.assertTrue(self.binding(s, source)["strict_capability_ready"])
+                    self.priority(s, "A")
+                    offer, = [r for r in self.actions(s) if r["id"].startswith("activate:" + source.ref + ":")
+                              and r.get("target_schema")]
+                    command = {"action_id": offer["id"], "pay": "auto"}
+                    self.reject(s, {**command, "targets": [wrong.ref]})
+                    accepted = s.act("pilot:A", {**command, "targets": [target.ref]})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                s = self.resume(s)
+                self.assertIsNone(self.settle(s))
+                self.assertTrue(all(s.state.cards[c.object_id].tapped for c in sources))
+                self.assertEqual((2, 3), tuple(s.engine._numeric_stat(target.object_id, key)
+                                               for key in ("power", "toughness")))
+                self.replay(s)
+
+    def test_actual_color_alternatives_validate_targets_and_replay_destruction(self):
+        for index, (name, victim, wrong, payment) in enumerate((
+            ("Stream of Acid", "Forest", "Putrid Goblin", {"C": 2, "B": 2}),
+            ("Befoul", "Grizzly Bears", "Putrid Goblin", {"C": 2, "B": 2}),
+            ("Purge", "Putrid Goblin", "Sol Ring", {"C": 1, "W": 1}),
+            ("Purge", "Memnite", "Grizzly Bears", {"C": 1, "W": 1}),
+        )):
+            with self.subTest(name=name, victim=victim):
+                s, source, private = self.fixture(595320 + index, name)
+                target = self.add(s.engine, victim, seat="B")
+                if victim == "Putrid Goblin":
+                    target.counters["-1/-1"] = 1
+                illegal = self.add(s.engine, wrong, seat="D")
+                self.prepare(s, mana=payment)
+                self.checkpoint(s)
+                self.reject(s, {"action_id": "cast:" + source.ref, "targets": [illegal.ref], "pay": "auto"})
+                self.pay_cast(s, source, [target.ref], payment=payment)
+                s = self.resume(s)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual("graveyard", s.state.cards[target.object_id].zone)
+                self.assertEqual("battlefield", s.state.cards[illegal.object_id].zone)
+                self.private_replay(s, private)
+
+    def test_power_qualified_creature_union_handles_low_power_artifacts_and_current_power(self):
+        for index, (spell_name, cost, destination) in enumerate((
+            ("Exorcise", {"C": 1, "W": 1}, "exile"),
+            ("Make Your Move", {"C": 2, "W": 1}, "graveyard"),
+        )):
+            for valid in ("Sol Ring", "Grizzly Bears"):
+                with self.subTest(name=spell_name, valid=valid):
+                    s, source, private = self.fixture(595380 + index, spell_name)
+                    target = self.add(s.engine, valid, seat="D")
+                    if valid == "Grizzly Bears":
+                        target.counters["+1/+1"] = 2
+                    small = self.add(s.engine, "Grizzly Bears", ref="below-threshold", seat="B")
+                    small.counters["+1/+1"] = 1
+                    self.prepare(s, mana=cost)
+                    self.checkpoint(s)
+                    self.reject(s, {"action_id": "cast:" + source.ref, "targets": [small.ref], "pay": "auto"})
+                    self.pay_cast(s, source, [target.ref], payment=cost)
+                    s = self.resume(s)
+                    self.assertIsNone(self.settle(s))
+                    self.assertEqual(destination, s.state.cards[target.object_id].zone)
+                    self.assertEqual("battlefield", s.state.cards[small.object_id].zone)
+                    self.private_replay(s, private)
+
+    def test_actual_enchanted_target_spells_require_current_aura_status(self):
+        # CR 303.4b and 608.2b. An Aura enchants the object it is attached to.
+        for i, (name, cost, destination) in enumerate((
+            ("Cut the Earthly Bond", {"U": 1}, "hand"),
+            ("Venomous Vines", {"C": 2, "G": 2}, "graveyard"),
+            ("Brainspoil", {"C": 3, "B": 2}, "graveyard"),
+        )):
+            with self.subTest(name=name):
+                s, source, private = self.fixture(595370 + i, name)
+                attached = self.add(s.engine, "Grizzly Bears", seat="B", ref="enchanted-bear")
+                bare = self.add(s.engine, "Grizzly Bears", seat="B", ref="bare-bear")
+                aura = self.add(s.engine, "Pacifism")
+                attach_objects(s.state.cards, aura, attached, source_timestamp=s.engine._next_zone_timestamp())
+                target, other = (bare, attached) if name == "Brainspoil" else (attached, bare)
+                self.prepare(s, mana=cost)
+                self.checkpoint(s)
+                row = next(r for r in self.actions(s, "A") if r["id"] == "cast:" + source.ref)
+                self.assertIn(target.ref, row["target_schema"]["legal_refs"])
+                self.assertNotIn(other.ref, row["target_schema"]["legal_refs"])
+                self.reject(s, dict(action_id=row["id"], targets=[other.ref], pay="manual", payment=cost))
+                self.pay_cast(s, source, [target.ref], payment=cost)
+                s = self.resume(s)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual(destination, s.state.cards[target.object_id].zone)
+                self.assertEqual("battlefield", s.state.cards[other.object_id].zone)
+                self.assertEqual("battlefield" if name == "Brainspoil" else "graveyard",
+                                 s.state.cards[aura.object_id].zone)
+                self.private_replay(s, private)
+
+    def test_actual_enchanted_target_is_illegal_after_disenchant(self):
+        s, source, private = self.fixture(595374, "Cut the Earthly Bond")
+        target = self.add(s.engine, "Grizzly Bears", seat="B")
+        aura = self.add(s.engine, "Pacifism")
+        attach_objects(s.state.cards, aura, target, source_timestamp=s.engine._next_zone_timestamp())
+        reply = self.add(s.engine, "Disenchant", seat="B", zone="hand")
+        self.prepare(s, mana={"U": 1})
+        s.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(s)
+        self.pay_cast(s, source, [target.ref], payment={"U": 1})
+        self.pay_cast(s, reply, [aura.ref], payment={"C": 1, "W": 1}, seat="B")
+        s = self.resume(s)
+        self.assertIsNone(self.settle(s))
+        self.assertEqual("graveyard", s.state.cards[aura.object_id].zone)
+        self.assertEqual("battlefield", s.state.cards[target.object_id].zone)
+        self.assertTrue(any(e.code == "target.illegal" and e.details.get("target") == target.ref
+                            for e in s.state.events))
+        self.private_replay(s, private)
 
     def test_paid_destruction_and_exile_originals_keep_each_branch_and_reject_plain_artifacts(self):
         cases=(('Daring Demolition','Sky Skiff',{'C':2,'B':2},'graveyard'),

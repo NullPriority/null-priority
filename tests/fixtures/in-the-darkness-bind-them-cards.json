@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "name": "In the Darkness Bind Them",
+      "mana_cost": "{2}{U}{B}{R}",
+      "type_line": "Enchantment — Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI, II, III — Create a 3/3 black Wraith creature token with menace. The Ring tempts you.\nIV — For each opponent, gain control of up to one target creature that player controls until end of turn. Untap those creatures. They gain haste until end of turn. The Ring tempts you.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B",
+        "R",
+        "U"
+      ],
+      "color_identity": [
+        "B",
+        "R",
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "saga",
+      "released_at": "2023-06-23",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 5.0,
+      "card_faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "Each time the Ring tempts you, you must choose a creature if you control one."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "When In the Darkness Bind Them's final chapter ability triggers, you can choose to target no creatures just so that the Ring tempts you. However, if you do choose at least one target, and all of those targets are illegal at the time the ability tries to resolve, the ability won't resolve and none of its effects will happen. The Ring won't tempt you."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "If a creature targeted by In the Darkness Bind Them's final chapter ability changes controllers before the ability resolves, that creature is no longer a legal target."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "While resolving In the Darkness Bind Them's first three chapter abilities, you can choose the Wraith token you just created to be your Ring-bearer as the Ring tempts you."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "The Ring gains its abilities in order from top to bottom. Once it gains an ability, it has that ability for the rest of the game."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "If the creature you choose as your Ring-bearer was already your Ring-bearer, that still counts as choosing that creature as your Ring-bearer for the purpose of abilities that trigger \"whenever you choose a creature as your Ring-bearer\" or abilities that care about which creature was chosen as your Ring-bearer."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "Each player can have only one emblem named The Ring and only one Ring-bearer at a time."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "The Ring can tempt you even if you don't control a creature. In this case, abilities that trigger \"whenever the Ring tempts you\" will still trigger."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "As the Ring tempts you, you get an emblem named The Ring if you don't have one. Then your emblem gains its next ability and you choose a creature you control to become (or remain) your Ring-bearer."
+    },
+    {
+      "oracle_id": "c8689a83-cefa-4ef3-8ec1-58b4c64e332b",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "Some spells and abilities that cause the Ring to tempt you may require targets. If each target chosen is an illegal target as that spell or ability tries to resolve, it won't resolve. The Ring won't tempt you."
+    }
+  ]
+}

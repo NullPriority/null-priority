@@ -17,10 +17,61 @@ TAPPED_ENTRY_UNTAP_OPERATION = "untap"
 TAPPED_ENTRY_UNTAP_CAPABILITY = "trigger.event.tapped_entry_untap"
 TAPPED_ENTRY_VARIANT = "controlled_permanent_entered_tapped"
 TAPPED_ENTRY_FIELD = "entered_tapped"
+TAPPED_LAND_ENTRY_MODAL_CAPABILITY = "trigger.entry.tapped_land_tap_state_modes"
+TAPPED_LAND_ENTRY_MODAL_TEMPLATE = "tapped-land-entry-tap-state-modes-v1"
 UNTAPPED_ENTRY_TAP_VARIANT = "opponent_artifact_or_creature_enters_untapped"
 UNTAPPED_ENTRY_TAP_TEMPLATE = "untapped-opponent-entry-tap-or-token-v1"
 UNTAPPED_ENTRY_TAP_FIELD = "untapped_entry_tap_or_token_version"
 UNTAPPED_ENTRY_TAP_CAPABILITY = "resolution.choice.untapped_opponent_entry_tap_or_token"
+OTHER_SUBTYPE_ENTRY_COUNTER_CAPABILITY = "counter.producer.own_entry_other_subtype_union"
+OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE = "self-entry-other-squirrel-or-food-count-v1"
+
+
+def other_subtype_entry_counter_effect():
+    from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+
+    quantity = LiveBattlefieldQuantitySpec(controller_relation="source_controller", exclude_source=True,
+        query=ObjectQuerySpec(zones=("battlefield",), subtypes_any=("food", "squirrel")))
+    return {"op": "place_counters", "source": "$source", "card": "$source.zone_object", "counter": "+1/+1",
+            "amount": PublicQueryAmountSpec(quantity).to_dict()}
+
+
+def other_subtype_entry_counter_dependencies():
+    from ..object_predicate import object_query_capabilities
+    from ..query_effect_amount_model import PublicQueryAmountSpec, public_query_amount_runtime_dependencies
+
+    amount = other_subtype_entry_counter_effect()["amount"]
+    quantity = PublicQueryAmountSpec.from_dict(amount).quantity
+    return (OTHER_SUBTYPE_ENTRY_COUNTER_CAPABILITY, "counter.producer.fixed_effect",
+            "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            *public_query_amount_runtime_dependencies(amount), *quantity.capability_dependencies,
+            *object_query_capabilities(quantity.query))
+
+
+def other_subtype_entry_counter_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    expected = FrozenMap(other_subtype_entry_counter_effect())
+    if (OTHER_SUBTYPE_ENTRY_COUNTER_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE
+            and not any(FrozenMap(effect) == expected for effect in program.effects)):
+        return ()
+    if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield") or len(program.effects) != 1
+            or FrozenMap(program.effects[0]) != expected or program.event_condition is not None
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("The subtype union counter amount requires the original untargeted self-entry trigger")
+    return other_subtype_entry_counter_dependencies()
+
+
+def is_closed_other_subtype_entry_counter(program):
+    try:
+        required = other_subtype_entry_counter_runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
 def untapped_opponent_entry_condition():
@@ -133,6 +184,56 @@ def tapped_entry_untap_condition():
         {"field": "controller", "op": "eq", "value": "$source.controller"},
         {"field": TAPPED_ENTRY_FIELD, "op": "eq", "value": True},
     ]}
+
+
+def tapped_land_entry_modal_condition():
+    return {"all": [
+        *tapped_entry_untap_condition()["all"],
+        {"field": "types", "op": "contains_any", "value": ["land"]},
+    ]}
+
+
+def tapped_land_entry_modal_schema():
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+    from ..compiler.tap_state_templates import TapStateAction, TargetedTapStateEffectTemplate
+
+    target = DirectPermanentTargetSpec(types_none=("land",), controller_relation="opponent")
+    tap = TargetedTapStateEffectTemplate(TapStateAction.TAP, target)
+    return {"mode_count": 1, "min_modes": 1, "max_modes": 1, "modes": {
+        "mode_1": {"groups": [], "effects": [entry_permanent_result_effect(TAPPED_ENTRY_UNTAP_OPERATION)],
+                   "mechanics": [ENTRY_PERMANENT_RESULT_MECHANIC]},
+        "mode_2": {"groups": [{"id": "mode_2_target_1", **tap.target_schema}], "effects": list(tap.effects),
+                   "mechanics": list(tap.mechanics)},
+    }}
+
+
+def tapped_land_entry_modal_dependencies():
+    from .modal_node_capabilities import modal_schema_runtime_dependencies
+
+    return tuple(sorted({TAPPED_LAND_ENTRY_MODAL_CAPABILITY, "trigger.effect.fixed_event",
+                         *modal_schema_runtime_dependencies(tapped_land_entry_modal_schema())}))
+
+
+def tapped_land_entry_modal_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import nested_effects
+
+    schema = program.target_schema
+    condition = program.event_condition
+    marked = (TAPPED_LAND_ENTRY_MODAL_CAPABILITY in program.capability_dependencies
+              or program.provenance.get("template_id") == TAPPED_LAND_ENTRY_MODAL_TEMPLATE
+              or any(effect.get("op") == TAPPED_ENTRY_UNTAP_OPERATION
+                     and effect.get("card") == EVENT_ENTRY_OBJECT for effect in nested_effects(schema)))
+    if not marked:
+        return ()
+    if ((program.event, program.active_zone) != ("permanent.enter", "battlefield")
+            or not program.ability_id.startswith("trigger:") or program.effects or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or FrozenMap(condition or {}) != FrozenMap(tapped_land_entry_modal_condition())
+            or FrozenMap(schema or {}) != FrozenMap(tapped_land_entry_modal_schema())
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Tapped-entry modes require one controlled tapped land and its original two modes")
+    return tapped_land_entry_modal_dependencies()
 
 
 def capture_tapped_entry_fact(host, context, card, occurrence):

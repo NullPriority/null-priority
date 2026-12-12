@@ -25,6 +25,8 @@ static browser assets. Account, community, and replay clip routes use the same
 request authentication and CSRF dependencies. Transport dependencies do not enter
 `quorune/`.
 
+Card image requests share an in-flight WebP conversion for the same source and width. On filesystems with hard links, publishing a preview leaves another server process's complete cache file available to its readers.
+
 ## Trace an offered action
 
 The browser's `useDecisionInteraction.act` resolves the current offer and

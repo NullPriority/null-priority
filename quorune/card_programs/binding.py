@@ -165,6 +165,7 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.voyage_exile import program_dependencies as voyage_exile_dependencies
 
     from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
+    from ..rules.optional_whole_hand_redraw import table_damage_redraw_program_dependencies
 
     from ..rules.attack_token_count_damage import program_dependencies as attack_token_damage_dependencies
 
@@ -187,6 +188,7 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.current_base_power_counters import current_base_power_runtime_dependencies
     from ..rules.relative_exile_protection import relative_exile_protection_runtime_dependencies
     from ..rules.death_toughness_return import death_toughness_runtime_dependencies
+    from ..rules.lesser_mana_value_death_return import runtime_dependencies as lesser_death_mana_dependencies
     from ..rules.exile_distributed_copy import runtime_dependencies as exile_distributed_copy_runtime_dependencies
     from ..rules.life_gained_target_reanimation import life_gained_reanimation_runtime_dependencies
     from ..rules.depleted_pilot_tokens import program_dependencies as depleted_pilot_dependencies
@@ -196,10 +198,11 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.linked_entry_vehicle_copy import program_dependencies as linked_entry_vehicle_copy_dependencies
 
     for resolver in (vehicle_damage_access_dependencies, voyage_exile_dependencies, creature_draw_wipe_dependencies,
+                     table_damage_redraw_program_dependencies,
                      attack_token_damage_dependencies, upkeep_subtype_dependencies, artifact_animation_dependencies,
                      vehicle_dwarf_equipment_dependencies, counter_artifact_hand_cast_runtime_dependencies,
                      source_power_legendary_search_dependencies,
-                     death_toughness_runtime_dependencies, exile_distributed_copy_runtime_dependencies,
+                     death_toughness_runtime_dependencies, lesser_death_mana_dependencies, exile_distributed_copy_runtime_dependencies,
                      departing_attacking_token_dependencies, first_combat_outcome_dependencies,
                      first_tap_untap_dependencies, opposing_token_copy_dependencies,
                      sacrifice_source_power_dependencies, first_controller_cast_cascade_dependencies,
@@ -416,7 +419,7 @@ def bind_card_program_runtime(
 ) -> dict[str, Any]:
     from ..rules.temporary_ability_grant import (
         validate_life_loss_self_death_grant_child, validate_temporary_combat_draw_unblockable_child,
-        validate_power_bounded_combat_draw_child,
+        validate_power_bounded_combat_draw_child, validate_indestructible_damage_counter_child,
     )
     from ..rules.equipped_planeswalker import validate_equipped_planeswalker_child
     from ..rules.token_creation_reflexive import validate_empower_jace_children
@@ -447,6 +450,10 @@ def bind_card_program_runtime(
     blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
+        try:
+            validate_indestructible_damage_counter_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_indestructible_damage_counter_child:invalid:{exc}")
         try:
             validate_empower_jace_children(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:
@@ -533,6 +540,10 @@ def bind_card_program_runtime(
     )
     if basis in {"legacy_reviewed", "mixed"} and not compatibility:
         blockers.add("compatibility_provenance:missing")
+    return _runtime_binding_report(ability_bindings, basis, blockers, card_program, compatibility, profile)
+
+
+def _runtime_binding_report(ability_bindings, basis, blockers, card_program, compatibility, profile):
     result = {
         "card_program_fingerprint": card_program.fingerprint,
         "oracle_id": card_program.oracle_id,

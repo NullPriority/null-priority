@@ -1,0 +1,22 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 5;
+}
+.card {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border-radius: 5px;
+  object-fit: fill;
+  box-shadow: 0 4px 12px #000a;
+}
+.screenReader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+:global([data-fan-face][data-dealing]) { opacity: 0; }

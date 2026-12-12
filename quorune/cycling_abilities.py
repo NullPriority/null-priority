@@ -2,15 +2,19 @@ from __future__ import annotations
 
 """Typed Cycling and Typecycling activation descriptors.
 
-The represented grammar covers ordinary fixed mana and reviewed variable
-self-discard prices. Other variable, hybrid, Phyrexian, snow, and nonmana
-prices remain outside these descriptors.
+The represented grammar covers ordinary fixed mana, one colored hybrid
+symbol, a fixed two-life payment and reviewed variable self-discard prices.
+Other hybrid, variable, Phyrexian, snow, and nonmana prices remain outside
+these descriptors.
 """
 
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
+from _quorune_rules_native import ActivationPriceCompiler
+
+from .activation_mana_cost import fixed_complex_activation_mana_options
 from .fixed_mana_abilities import MANA_COST_KEYS
 from .replacement.immutable import FrozenMap, thaw_value
 from .util import mana_cost_to_vector
@@ -62,9 +66,13 @@ _TYPECYCLING_LABELS: dict[str, tuple[str, dict[str, list[str]]]] = {
     ),
     "wizard": ("Wizard", {"subtypes_any": ["wizard"]}),
     "sliver": ("Sliver", {"subtypes_any": ["sliver"]}),
+    "halfling": ("Halfling", {"subtypes_any": ["halfling"]}),
 }
 _TYPECYCLING_LABEL_PATTERN = "|".join(re.escape(value) for value in _TYPECYCLING_LABELS)
 PRINTED_CYCLING_KEYWORD_PATTERN = re.compile(rf"\b(?:{_TYPECYCLING_LABEL_PATTERN})?cycling\b", re.IGNORECASE)
+FIXED_TYPECYCLING_KEYWORD = re.compile(
+    rf"^(?:{_TYPECYCLING_LABEL_PATTERN})cycling\s+(?:\{{[^{{}}]+\}})+$", re.I,
+)
 _TYPECYCLING = re.compile(
     rf"^(?P<label>{_TYPECYCLING_LABEL_PATTERN})"
     rf"cycling\s+(?P<cost>{_ORDINARY_COST})\.?$",
@@ -147,11 +155,22 @@ class OrdinaryCyclingAbilitySpec:
 
     def __post_init__(self) -> None:
         fixed_price = self.cost_text
+        if not isinstance(self.oracle_line, str) or not isinstance(self.cost_text, str):
+            raise CyclingAbilityError("Cycling requires the printed line and its price")
+        life = ActivationPriceCompiler.fixed_life_cycling_price(self.oracle_line)
+        hybrid = ActivationPriceCompiler.hybrid_cycling_price(self.oracle_line)
+        if (life is not None) != (self.cost_text == "Pay 2 life") or (
+            hybrid != (self.cost_text if "/" in self.cost_text else None)
+        ):
+            raise CyclingAbilityError("Cycling price must match its printed life or hybrid cost")
         if self.announced_x_symbols is not None:
             if (type(self.announced_x_symbols) is not int or self.announced_x_symbols != 1
                     or self.cost_text not in VARIABLE_CYCLING_PRICES):
                 raise CyclingAbilityError("Variable Cycling requires its exact ordinary X and fixed mana")
             fixed_price = self.cost_text.removeprefix("{X}")
+        elif life is not None or hybrid is not None:
+            # The fixed ordinary mana portion is empty for both composite prices.
+            fixed_price = "{0}"
         frozen = _validate_fixed_mana_fields(
             ability_id=self.ability_id,
             line_index=self.line_index,
@@ -210,6 +229,11 @@ class OrdinaryCyclingAbilitySpec:
     def to_activated_ability(self) -> Any:
         from .abilities import ActivatedAbility
 
+        options = ()
+        if "/" in self.cost_text:
+            options = fixed_complex_activation_mana_options(self.mana_cost, (self.cost_text[1:-1],))
+            if len(options) != 2:
+                raise CyclingAbilityError("Hybrid Cycling requires both mana options")
         cost_text = self.cost_text
         if self.announced_x_symbols is not None:
             cost_text += ", Discard this card"
@@ -223,6 +247,8 @@ class OrdinaryCyclingAbilitySpec:
             mana=thaw_value(self.mana_cost),
             discard_source=True,
             announced_x_symbols=self.announced_x_symbols,
+            mana_cost_options=options,
+            life_payment=2 if self.cost_text == "Pay 2 life" else 0,
         )
 
 
@@ -349,10 +375,19 @@ def compile_ordinary_cycling_ability(
 
     variable = _VARIABLE_CYCLING.fullmatch(material_line.strip())
     match = variable or _ORDINARY_CYCLING.fullmatch(material_line.strip())
-    if match is None:
-        return None
-    cost_text = match.group("cost").upper()
-    fixed_price = cost_text.removeprefix("{X}") if variable else cost_text
+    if match is None and ActivationPriceCompiler.fixed_life_cycling_price(oracle_line) == 2:
+        if material_line.strip() != "Cycling—Pay 2 life.":
+            return None
+        cost_text = "Pay 2 life"
+        fixed_price = "{0}"
+    elif match is None:
+        cost_text = ActivationPriceCompiler.hybrid_cycling_price(oracle_line)
+        if cost_text is None or material_line.strip() != f"Cycling {cost_text}":
+            return None
+        fixed_price = "{0}"
+    else:
+        cost_text = match.group("cost").upper()
+        fixed_price = cost_text.removeprefix("{X}") if variable else cost_text
     mana_cost, complex_symbols = mana_cost_to_vector(fixed_price)
     if complex_symbols:
         return None

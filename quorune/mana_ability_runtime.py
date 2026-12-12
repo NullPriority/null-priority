@@ -16,7 +16,8 @@ from .land_mana_potential import LandManaPotential, land_mana_potential_output
 from .land_play_mana_model import land_play_mana_output
 from .mana import ManaMode, ManaModePrice
 from .mana_spend_rules import (
-    CommanderEntryCounterMana, CommanderScryMana, bind_mana_spend_rule, is_source_bound_cast_mana,
+    DRAGON_LIFE_GAIN_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana, DragonLifeGainMana,
+    bind_mana_spend_rule, is_source_bound_cast_mana,
 )
 from .object_query import object_query_result, query_objects
 from .turn_history import land_played_this_turn
@@ -167,6 +168,8 @@ def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, control
         return CommanderScryMana(controller, source.object_id, source.logical_object_id).encode()
     if spec is not None and spec.commander_entry_counters:
         return CommanderEntryCounterMana(controller, source.object_id, source.logical_object_id).encode()
+    if ability.mana_spend_restriction == DRAGON_LIFE_GAIN_MANA_RESTRICTION:
+        return DragonLifeGainMana(controller, source.object_id, source.logical_object_id).encode()
     return bind_mana_spend_rule(ability.mana_spend_restriction, source)
 
 
@@ -274,7 +277,7 @@ def _land_ability_colors(host, seat, land, ability):
         return set()
     return {color for mode in modes for color, amount in mode.bundle.items() if color in 'WUBRG' and amount}
 
-def _independent_land_mana_types(host, seat, land, ability, *, legacy):
+def _independent_land_mana_types(host, seat, land, ability, *, legacy, production=None):
     if legacy:
         return _land_ability_colors(host, seat, land, ability)
     quantity = public_quantity_output(ability)
@@ -284,46 +287,69 @@ def _independent_land_mana_types(host, seat, land, ability, *, legacy):
 
             return {color for color in quantity.colors if current_devotion(host, seat, (color,))}
     modes = mana_modes_for_ability(host, seat, land, ability)
-    return {color for mode in modes for color, amount in mode.bundle.items() if amount}
+    if production is None or not production[1]:
+        return {color for mode in modes for color, amount in mode.bundle.items() if amount}
+    factors, replacements = production
+    return {
+        color for mode in modes for bundle in land_mana_outputs(mode.bundle, factors, replacements)
+        for color, amount in bundle.items() if amount
+    }
 
 
-def _land_mana_types_by_controller(host: ManaAbilityRuntimeHost, *, legacy: bool) -> dict[str, set[str]]:
-    """Read positive outputs ignoring prices, then propagate across opponent mirrors."""
-    outputs = {seat: set() for seat in host.active_seats}
-    opponent_mirrors = set()
-    for seat, types in outputs.items():
+def _land_mana_types_by_controller(host: ManaAbilityRuntimeHost, *, legacy: bool,
+                                   basic_only: bool = False) -> dict[str, list[str]]:
+    """Collect each typed land's live potential before following mirror dependencies."""
+    from .native_rules import native
+    from .semantic_runtime.mana_spending import has_tap_mana_multiplier_program
+    from .triggered_mana import tap_mana_source
+
+    evaluate_replacements = basic_only and has_tap_mana_multiplier_program(host)
+    rows = []
+    mirrors = []
+    for seat in host.active_seats:
+        types, basic_types = set(), set()
         for object_id in host.state.players[seat].zones["battlefield"]:
             land = host.state.cards[object_id]
             if land.controller != seat or land.phased_out:
                 continue
             data = host._effective_card_data(land)
-            if "land" not in host._type_parts(str(data.get("type_line") or ""))[0]:
+            card_types, _, supertypes = host._type_parts(str(data.get("type_line") or ""))
+            if "land" not in card_types:
                 continue
+            is_basic = "basic" in supertypes
             for ability in host._activated_abilities(land):
                 if not ability.mana_ability or land.zone not in ability.zones:
                     continue
                 output = land_mana_potential_output(ability)
-                if ability.dynamic_mana_output == "opponent_land_colors" or output is LandManaPotential.OPPONENT_COLORS:
-                    opponent_mirrors.add(seat)
-                elif output is None:
-                    types.update(_independent_land_mana_types(host, seat, land, ability, legacy=legacy))
-    # Pool takes the union already available under its own controller. Only an
-    # opponent mirror can add a type to that controller's union.
-    changed = True
-    while changed:
-        changed = False
-        for seat in sorted(opponent_mirrors):
-            opponent_colors = {color for other, types in outputs.items()
-                               if other != seat for color in types if color != "C"}
-            if not opponent_colors.issubset(outputs[seat]):
-                outputs[seat].update(opponent_colors)
-                changed = True
-    return outputs
+                if ability.dynamic_mana_output == "opponent_land_colors":
+                    output = LandManaPotential.OPPONENT_COLORS
+                factors, replacements = (), 0
+                if evaluate_replacements and ability.tap_source:
+                    snapshot = tap_mana_source(host, land, tap_source=True)
+                    replacements = len(tap_mana_replacement_providers(host, seat, snapshot))
+                    if replacements:
+                        factors = tuple(factor for _, factor in _current_tap_mana_multipliers(
+                            host, seat, snapshot, current_source=False,
+                        ))
+                if output is not None:
+                    mirrors.append((seat, is_basic, output.value, output.amount(land.counters),
+                                    factors.count(2), factors.count(3), replacements))
+                    continue
+                contribution = _independent_land_mana_types(
+                    host, seat, land, ability, legacy=legacy, production=(factors, replacements),
+                )
+                types.update(contribution)
+                if is_basic:
+                    basic_types.update(contribution)
+        rows.append((seat, sorted(types), sorted(basic_types)))
+    return native.land_mana_potential_by_controller(rows, mirrors, basic_only)
 
 
 def _land_potential_types(host: ManaAbilityRuntimeHost, seat: str, potential: LandManaPotential,
                           *, legacy: bool = False) -> tuple[str, ...]:
-    outputs = _land_mana_types_by_controller(host, legacy=legacy)
+    outputs = _land_mana_types_by_controller(
+        host, legacy=legacy, basic_only=potential is LandManaPotential.CONTROLLED_BASIC_COLORS,
+    )
     if potential is not LandManaPotential.OPPONENT_COLORS:
         types = outputs.get(seat, set())
     else:

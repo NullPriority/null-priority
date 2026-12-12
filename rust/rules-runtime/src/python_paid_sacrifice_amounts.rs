@@ -518,6 +518,13 @@ impl PaidSacrificeAmountCompiler {
     }
 
     #[staticmethod]
+    fn is_activation_power_draw_text(text: &str) -> bool {
+        text.trim()
+            .replace('’', "'")
+            .eq_ignore_ascii_case("Draw X cards, where X is that creature's power.")
+    }
+
+    #[staticmethod]
     fn paid_sacrifice_stat_template<'py>(
         py: Python<'py>,
         source: &str,

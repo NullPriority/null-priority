@@ -78,7 +78,12 @@ class SupportIntegrationRetentionModelTests(unittest.TestCase):
     def test_resolution_union_adoption_keeps_mixed_and_branch_qualified_sets_closed(self):
         from quorune.compiler.fixed_resolution_characteristic_queries import fixed_resolution_characteristic_query_is_closed
         from quorune.compiler.public_state_queries import fixed_characteristic_battlefield_query_subject
-        for subject in ('Treefolk and Forests you control','Skeletons you control and other Zombies you control',
+        treefolk_and_forests = fixed_characteristic_battlefield_query_subject('Treefolk and Forests you control')
+        self.assertIsNotNone(treefolk_and_forests)
+        self.assertTrue(fixed_resolution_characteristic_query_is_closed(
+            replace(treefolk_and_forests[1], controller='$controller'), target_schema=None,
+        ))
+        for subject in ('Skeletons you control and other Zombies you control',
                 'Green creatures and white creatures you control'):
             parsed=fixed_characteristic_battlefield_query_subject(subject);self.assertIsNotNone(parsed,subject)
             query=replace(parsed[1],controller='$controller')

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { arrivalStyles, type ArrivalStyle } from "./tabletop/arrivalAppearance";
+import type { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
 import {
   BATTLEFIELD_LANES,
   CARD_SIZE_ZONES,
@@ -45,6 +47,8 @@ export function TableSettings({
   onReset,
   onApplyLayout,
   opponentSeats = [],
+  arrivalAppearance,
+  meridianOptions,
 }: {
   ownerName: string;
   value: TablePreferences;
@@ -54,6 +58,8 @@ export function TableSettings({
   onReset: () => void;
   onApplyLayout: (layout: TableLayout) => void;
   opponentSeats?: readonly Exclude<TablePreferences["opponentView"], "all">[];
+  arrivalAppearance?: { style: ArrivalStyle; select: (style: ArrivalStyle) => void };
+  meridianOptions?: ReturnType<typeof useMeridianDeviceOptions>;
 }) {
   const firstPanel = value.rightRailOrder[0];
   const [sizeZone, setSizeZone] = useState<CardSizeZone>("battlefield");
@@ -69,6 +75,37 @@ export function TableSettings({
         <p>Your layout and colors follow this sign-in across games on this server.</p>
       </section>
       <div className="table-settings-grid">
+        {meridianOptions && <>
+          <label className="check-setting"><input type="checkbox" checked={meridianOptions.scene}
+            disabled={!meridianOptions.sceneAvailable}
+            onChange={event => meridianOptions.update("scene", event.target.checked)} /> 3D battlefield</label>
+          <label className="check-setting"><input type="checkbox" checked={meridianOptions.motion}
+            disabled={!meridianOptions.motionAvailable}
+            onChange={event => meridianOptions.update("motion", event.target.checked)} /> Board animations</label>
+          <label className="check-setting"><input type="checkbox" checked={meridianOptions.globalShortcuts}
+            onChange={event => meridianOptions.update("globalShortcuts", event.target.checked)} /> Global table shortcuts</label>
+          <label>Hover preview
+            <select value={meridianOptions.hoverPreview.mode} onChange={event => {
+              const mode = event.target.value;
+              if (mode === "card-and-text" || mode === "text-first" || mode === "off") {
+                meridianOptions.update("hoverPreview", { ...meridianOptions.hoverPreview, mode });
+              }
+            }}>
+              <option value="card-and-text">Card + text</option><option value="text-first">Text first</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+          <CardSizeSlider label="Hover preview size" value={meridianOptions.hoverPreview.scale}
+            onChange={scale => meridianOptions.update("hoverPreview", { ...meridianOptions.hoverPreview, scale })} />
+        </>}
+        {arrivalAppearance && <label>Arrival effect
+          <select value={arrivalAppearance.style} onChange={(event) => {
+            const style = arrivalStyles.find(option => option === event.target.value);
+            if (style) arrivalAppearance.select(style);
+          }}>
+            <option value="neutral">Neutral</option><option value="shatter">Shatter</option><option value="frost">Frost</option>
+          </select>
+        </label>}
         <div className="compact-table-size">
           <CardSizeSlider label="Table card size" value={value.cardScale} onChange={(next) => onChange("cardScale", next)} />
         </div>

@@ -31,13 +31,20 @@ GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY = "trigger.event.normalized_anywhere_graveya
 GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE = "fixed-counter-source-graveyard-arrival-shuffle-v1"
 GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE = "fixed-counter-source-graveyard-arrival-owner-shuffle-v1"
 GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT = "source_graveyard_arrival_owner_shuffle"
+GRAVEYARD_SOURCE_LIBRARY_OWNER_SHUFFLE_TEMPLATE = "fixed-counter-source-library-graveyard-owner-shuffle-v1"
 
 
-def graveyard_source_arrival_condition():
+def is_library_graveyard_shuffle(program) -> bool:
+    template = GRAVEYARD_SOURCE_LIBRARY_OWNER_SHUFFLE_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1)
+    return template in str(program.provenance.get("template_id") or "").split("+")
+
+
+def graveyard_source_arrival_condition(*, from_library=False):
     return {"all": [
         {"field": "card", "op": "eq", "value": "$source.ref"},
         {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
         {"field": "owner", "op": "eq", "value": "$source.owner"},
+        *([{"field": "from", "op": "eq", "value": "library"}] if from_library else []),
     ]}
 
 
@@ -52,13 +59,20 @@ def dispatch_graveyard_source_arrival(host, occurrence, card, *, trigger_batch):
 
     if not event_has_capability_subscriber(host, GRAVEYARD_SOURCE_ARRIVAL_EVENT, GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY):
         return
-    host._dispatch_semantic_event(GRAVEYARD_SOURCE_ARRIVAL_EVENT, {
+    facts = {
         "card": occurrence.card_ref,
         "card_object_identity": occurrence.current_logical_object_id,
         "card_zone_change_counter": occurrence.zone_change_counter,
         "owner": occurrence.owner,
         "to": occurrence.destination,
-    }, sources=(card,), trigger_batch=trigger_batch)
+    }
+    # Historical anywhere-arrival programs retain their original event receipt.
+    if occurrence.origin == "library" and any(
+        program.event == GRAVEYARD_SOURCE_ARRIVAL_EVENT and is_library_graveyard_shuffle(program)
+        for program in host.semantics.programs_for_oracle(card.oracle_id)
+    ):
+        facts["from"] = occurrence.origin
+    host._dispatch_semantic_event(GRAVEYARD_SOURCE_ARRIVAL_EVENT, facts, sources=(card,), trigger_batch=trigger_batch)
 
 
 def event_library_departure_condition(scope: str) -> dict[str, Any]:
@@ -258,7 +272,9 @@ def _graveyard_source_shuffle_dependencies(program, *, whole_graveyard=False):
         or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, FIXED_OWNER_ZONE_MOVE_MECHANIC} <= set(program.coverage)
         or "one_or_more_event_batch" in program.coverage
         or not isinstance(program.event_condition, Mapping)
-        or FrozenMap(program.event_condition) != FrozenMap(graveyard_source_arrival_condition())
+        or FrozenMap(program.event_condition) != FrozenMap(graveyard_source_arrival_condition(
+            from_library=whole_graveyard and is_library_graveyard_shuffle(program),
+        ))
         or len(program.effects) != 1 or FrozenMap(program.effects[0]) != FrozenMap(expected)
     ):
         raise ValueError("An arrival shuffle requires the current graveyard source and its sealed owner")
@@ -291,7 +307,8 @@ def event_library_move_runtime_dependencies(program) -> tuple[str, ...]:
 
     templates = str(program.provenance.get("template_id") or "").split("+")
     whole_template = GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1)
-    if ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY in program.capability_dependencies or whole_template in templates:
+    if (ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY in program.capability_dependencies
+            or whole_template in templates or is_library_graveyard_shuffle(program)):
         return _graveyard_source_shuffle_dependencies(program, whole_graveyard=True)
     arrival_template = GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1)
     if program.event == GRAVEYARD_SOURCE_ARRIVAL_EVENT or arrival_template in templates:
@@ -528,9 +545,12 @@ DEATH_LAND_EXILE_CAPABILITY = "zone.move.fixed_death_source_exile_after_land_typ
 DEATH_LAND_EXILE_MECHANIC = "fixed-death-land-type-and-exile"
 DEATH_EXILE_THEN_RETURN_CAPABILITY = "zone.move.fixed_death_source_exile_before_graveyard_return"
 DEATH_EXILE_THEN_REANIMATE_CAPABILITY = "zone.reanimate.after_source_death_exile"
+OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY = "zone.move.opponent_death_exile_then_subtype_counters"
 DEATH_SOURCE_RETURN_TARGET_FIELD = "death_source_return_target_version"
+DEATH_OPTIONAL_EXILE_RETURN_CAPABILITY = "zone.move.optional_death_exile_then_owned_return"
 DEATH_EXILE_ARRIVAL_CAPABILITIES = frozenset({
     DEATH_LAND_EXILE_CAPABILITY, DEATH_EXILE_THEN_RETURN_CAPABILITY, DEATH_EXILE_THEN_REANIMATE_CAPABILITY,
+    DEATH_OPTIONAL_EXILE_RETURN_CAPABILITY, OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY,
 })
 DEATH_EXILE_ARRIVALS = "death_exile_arrivals"
 DEATH_EXILE_VERSION = "death_exile_version"
@@ -635,7 +655,14 @@ def death_exile_then_return_node_capabilities(effects, target_schema):
 def death_land_exile_runtime_dependencies(program):
     from .replacement.immutable import FrozenMap
     from .rules.effect_shape_walkers import nested_effects
+    from .rules.optional_death_exile_return import program_dependencies
 
+    if dependencies := program_dependencies(program):
+        return dependencies
+    from .rules.opponent_death_exile_counters import program_dependencies as opponent_death_exile_counters
+
+    if required := opponent_death_exile_counters(program):
+        return required
     if not any(has_death_source_exile(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
     if (program.event != "creature.dies" or program.active_zone != "battlefield"

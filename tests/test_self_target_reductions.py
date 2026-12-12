@@ -92,6 +92,30 @@ class SelfTargetReductionCompilerTests(unittest.TestCase):
                 'creature card with mana value X or less','spell with the chosen color'):
             self.assertIsNone(_self_reduction_target_schema(unsupported),unsupported)
 
+    def test_power_seven_nested_target_quote_keeps_legality_and_discount_predicates_distinct(self):
+        from quorune.stack_spell_targeting import StackSpellTargetPredicate
+
+        text = ("Counter target spell or ability that targets a permanent you control.\n"
+                "This spell costs {7} less to cast if it targets a spell or ability that targets "
+                "a creature you control with power 7 or greater.")
+        capabilities = load_default_capability_registry()
+        options = {"capability_registry": capabilities, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record(text, "Instant"), **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        counter, reduction = ir.faces[0].nodes
+        self.assertEqual(StackSpellTargetPredicate.STACK_CONTROLLED_PERMANENT.target_schema(), counter.target_schema)
+        spec = TargetedSpellCostSpec.from_dict(reduction.handlers[0]["modifier"])
+        self.assertEqual(-7, spec.generic)
+        self.assertEqual(FrozenMap(StackSpellTargetPredicate.STACK_CONTROLLED_POWER_SEVEN.target_schema()), spec.target_schema)
+        for old, nearby in (("power 7 or greater", "power 7 or less"),
+                            ("a creature you control with power", "a creature an opponent controls with power")):
+            with self.subTest(nearby=nearby):
+                altered = compile_oracle_card(record(text.replace(old, nearby), "Instant"), **options)
+                self.assertNotEqual("exact", altered.status)
+        malformed = {**spec.to_dict()["target_schema"], "source_exclusion": False}
+        with self.assertRaises(ValueError):
+            TargetedSpellCostSpec.from_dict({**spec.to_dict(), "target_schema": malformed})
+
 
 class SelfTargetReductionRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True

@@ -662,8 +662,10 @@ fn apply_types<'py>(original: &Bound<'py, PyDict>, exception: &Value<'py>) -> Py
             "battle",
             "creature",
             "enchantment",
+            "instant",
             "land",
             "planeswalker",
+            "sorcery",
         ] {
             if types.contains(field)? {
                 lhs.push(string(py, field).call_method0("title")?.extract()?);

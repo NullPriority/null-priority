@@ -30,6 +30,7 @@ THIRD_SOURCE_TRIGGER_FIELD = 'third_source_resolution_reflexive'
 ENTRANT_X_COUNTER_MARKER = 'reflexive_entrant_paid_x_counter'
 DEPARTURE_X_PLAYER_DAMAGE_OPERATION = "offer_departure_x_player_damage"
 ROLLED_GRAVEYARD_RETURN_FIELD = "combat_d20_reflexive_reanimation"
+ROLLED_COMBAT_COUNTER_FIELD = "combat_d20_reflexive_counters"
 
 
 def _values(value):
@@ -46,7 +47,7 @@ def uses_die_graveyard_reanimation(value):
 
 def bound_reflexive_has_targets(effects):
     for effect in effects:
-        if uses_die_graveyard_reanimation(effect):
+        if uses_die_graveyard_reanimation(effect) or ROLLED_COMBAT_COUNTER_FIELD in effect:
             return True
         operation = effect.get('op')
         if operation == DEPARTURE_X_PAYMENT_OPERATION:

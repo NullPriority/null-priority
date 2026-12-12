@@ -1,5 +1,5 @@
-import { useId, useRef, useState } from "react";
-import { asList, asRecord } from "./CardSurface";
+import { type RefObject, useId, useRef, useState } from "react";
+import { asList, asRecord, CardArtworkThumbnail } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
 import { ChoiceFormView, TargetControl } from "./ChoiceForm";
 import {
@@ -86,13 +86,15 @@ export function stageTableObject(step: Step, ref: string, values: ChoiceValues):
 }
 
 export function PublicActionDraft({
-  action, values, steps, activeStep, view, onStage, onValues, onCancel, onSubmit, onPayManually, labelFor, errors, disabled, commitBlocked,
+  action, values, steps, activeStep, view, onStage, onValues, onCancel, onSubmit, onPayManually, labelFor, errors, disabled, commitBlocked, dockTargetList, formRef,
 }: {
   action: LegalAction; values: ChoiceValues; steps: Step[]; activeStep: string; view: ProjectedView;
   onStage: (step: string) => void; onValues: (values: ChoiceValues) => void;
   onCancel: () => void; onSubmit: () => void; labelFor: (ref: string) => string;
+  formRef?: RefObject<HTMLFormElement | null>;
   onPayManually?: () => void;
   errors: string[]; disabled: boolean; commitBlocked: boolean;
+  dockTargetList?: Readonly<{ open: boolean; change: (open: boolean) => void }>;
 }) {
   const form = action.form!;
   const targetDialog = useRef<HTMLDialogElement>(null);
@@ -110,11 +112,13 @@ export function PublicActionDraft({
   const optionalTargetStep = action.action === "cast" && groups.length === 1 && !hasModes
     ? steps.find((step) => step.group && !step.maximumFromX && step.minimum === 0 && step.maximum > 0)
     : undefined;
-  const pickerStep = xTargetStep ?? optionalTargetStep;
+  const pickerStep = xTargetStep ?? optionalTargetStep
+    ?? (dockTargetList ? steps.find(step => step.group && step.id === activeStep) : undefined);
   const pickerGroup = groups.find((group) => String(group.id ?? "target") === pickerStep?.group);
   const modeLabels = record(schema.mode_labels);
   const sourceRef = String(action.card ?? action.source ?? "");
-  const source = modes.some((mode) => !modeLabels[mode]) ? asRecord(projectedChoiceCards(view).get(sourceRef)) : {};
+  const sourceCard = dockTargetList || modes.some(mode => !modeLabels[mode]) ? projectedChoiceCards(view).get(sourceRef) : undefined;
+  const source = asRecord(sourceCard);
   const definition = view.definitions[String(source.cid ?? "")];
   const face = action.face ? asList(definition?.faces).map(asRecord).find((entry) => entry.n === action.face) : undefined;
   const spellText = face?.o ?? source.o ?? definition?.o;
@@ -145,7 +149,8 @@ export function PublicActionDraft({
     || list(activeVariants(remaining, values).options).length > 1;
   const cost = cardActionCost([action]);
   const content = <>
-    <header data-action-source={sourceRef}>
+    <header data-action-source={sourceRef} className={dockTargetList ? "meridian-draft-source" : undefined}>
+      {dockTargetList && sourceCard && <CardArtworkThumbnail value={sourceCard} view={view} size="small" />}
       <SeatLabel seat={view.decision?.actor} />
       <h2><ManaText text={actionTitle(action)} /></h2>{(quotedPrice || cost) && <p aria-live="polite"><ManaText text={quotedPrice || cost} /></p>}
     </header>
@@ -169,19 +174,29 @@ export function PublicActionDraft({
     </div>}
     {errors.length > 0 && <p className="choice-warning" role="alert">{errors.join(" ")}</p>}
   </>;
+  const pendingTarget = dockTargetList && steps.find(step => step.group && step.selected.length < step.minimum);
+  const boardPrompt = pendingTarget && (pendingTarget.minimum === 1 && /^target creature$/i.test(pendingTarget.label)
+    ? "Target 1 creature" : "Choose targets");
   const actions = <>
     {onPayManually && <button type="button" className="secondary-button" onClick={onPayManually} disabled={disabled}>Use manual mana</button>}
     <button type="button" className="secondary-button" onClick={onCancel} disabled={disabled}>Cancel</button>
     <button type="submit" data-testid="submit-choice"
       disabled={disabled || commitBlocked || !modesReady || !targetsReady || steps.some((step) => step.selected.length < step.minimum)}>
-      {action.action === "activate" ? "Pay and activate"
-        : castsWithNoTargets(form, values) ? "Cast with no targets" : "Cast spell"}
+      {boardPrompt || (action.action === "activate" ? "Pay and activate"
+        : castsWithNoTargets(form, values) ? "Cast with no targets" : "Cast spell")}
     </button>
   </>;
   return <>
-    <form className={`public-action-draft${pickerStep ? " x-target-draft" : ""}`} data-testid="public-action-draft"
+    <form ref={formRef} className={`public-action-draft${pickerStep ? " x-target-draft" : ""}`} data-testid="public-action-draft"
       aria-label="Prepare action" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}
       onKeyDown={(event) => {
+        if (formRef && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+          return;
+        }
+        if (event.repeat || event.nativeEvent.isComposing) return;
         if (xTargetStep && event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.name === "x") {
           event.preventDefault();
           targetListButton.current?.focus();
@@ -191,21 +206,29 @@ export function PublicActionDraft({
       {pickerStep ? <footer>
         <div className="x-target-summary">
           <p role="status" data-testid={xTargetStep ? "x-target-status" : "optional-target-status"}>{pickerStep.maximum > 0
-            ? <><strong>Choose up to {pickerStep.maximum} {pickerStep.maximum === 1 ? "target" : "targets"}</strong>
+            ? <><strong>{pickerStep.minimum === pickerStep.maximum ? "Choose " : "Choose up to "}{pickerStep.maximum} {pickerStep.maximum === 1 ? "target" : "targets"}</strong>
               <span>{pickerStep.selected.length} selected</span></>
             : pickerStep.selected.length > 0 ? "Clear selected targets for X = 0" : "Set X above 0 to select targets"}</p>
           {pickerGroup && (pickerStep.maximum > 0 || pickerStep.selected.length > 0) &&
-            <button ref={targetListButton} type="button" className="secondary-button" aria-haspopup="dialog" disabled={disabled}
+            <button ref={targetListButton} type="button" className="secondary-button" data-keyboard-choice
+              aria-haspopup={dockTargetList ? undefined : "dialog"} aria-expanded={dockTargetList?.open} disabled={disabled}
               onClick={() => {
                 onStage(pickerStep.id);
-                targetDialog.current?.showModal();
-                setTargetPickerOpen(true);
-              }}>Choose from list</button>}
+                if (dockTargetList) dockTargetList.change(!dockTargetList.open);
+                else {
+                  targetDialog.current?.showModal();
+                  setTargetPickerOpen(true);
+                }
+              }}>{dockTargetList?.open ? "Choose on battlefield" : "Choose from list"}</button>}
         </div>
         <div className="x-target-actions">{actions}</div>
       </footer> : <footer>{actions}</footer>}
     </form>
-    {target && pickerGroup && <dialog ref={targetDialog} className="choice-dialog x-target-dialog"
+    {dockTargetList?.open && target && pickerGroup && <section className="meridian-target-list" aria-label="Eligible targets">
+      <TargetControl field={{ ...target, label: "Eligible targets", required: false, schema: { groups: [pickerGroup] } }}
+        values={values} onChange={onValues} labelFor={labelFor} view={view} />
+    </section>}
+    {!dockTargetList && target && pickerGroup && <dialog ref={targetDialog} className="choice-dialog x-target-dialog"
       aria-labelledby={targetDialogTitle} onClose={() => setTargetPickerOpen(false)}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
       <header>

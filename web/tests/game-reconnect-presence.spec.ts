@@ -1,8 +1,20 @@
-import { expect, test } from "@playwright/test";
-import { projectedPacket, startPlaytestPod } from "./support/playtest";
+import { expect, test, type Browser } from "@playwright/test";
+import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest";
 import { openGameMenu } from "./support/startup";
 
 test("@browser-lifecycle an authenticated seat reconnects after a dropped browser tab", async ({ browser }) => {
+  test.skip(process.env.VITE_TABLETOP_ENABLED !== "0" && process.env.VITE_TABLETOP_DUAL_RENDERER === "0",
+    "Meridian-only build");
+  await exerciseReconnect(browser, "/", false);
+});
+
+test("@browser-lifecycle Meridian shows remote reconnect presence on the affected seat", async ({ browser }) => {
+  test.skip(process.env.VITE_TABLETOP_ENABLED === "0", "Classic-only build");
+  const path = process.env.VITE_TABLETOP_DUAL_RENDERER === "0" ? "/" : "/tabletop";
+  await exerciseReconnect(browser, path, true);
+});
+
+async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meridian: boolean) {
   test.setTimeout(120_000);
   const { contexts, pages: [host, player] } = await startPlaytestPod(browser, [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
@@ -16,12 +28,26 @@ test("@browser-lifecycle an authenticated seat reconnects after a dropped browse
       const { guest_id: guest } = await api.tableSettings();
       await api.updateTableSettings(guest, { preferences: { autoPass: false } });
     });
-  });
+  }, [path, path]);
   try {
+    const board = host.getByTestId("meridian-field");
+    if (meridian) {
+      await expect(board).toBeVisible();
+      for (const page of [host, player]) {
+        const hold = page.getByTestId("hold-priority-toggle");
+        if (await hold.getAttribute("aria-pressed") === "false") await hold.click();
+        await expect(hold).toHaveAttribute("aria-pressed", "true");
+      }
+      if (await host.getByTestId("action-pass").isEnabled({ timeout: 1_000 }).catch(() => false)) {
+        await clickMove(host, host.getByTestId("action-pass"));
+      }
+      await expect(player.getByTestId("action-pass")).toBeEnabled();
+    }
     const gameId = (await host.locator(".game-shell").getAttribute("data-game-id"))!;
     const seat = host.getByTestId("player-B");
-    const badge = seat.getByText("Reconnecting", { exact: true });
+    const badge = seat.getByRole("status").filter({ hasText: /^Reconnecting$/ });
     const initial = await projectedPacket(player);
+    const hostInitial = await projectedPacket(host);
     expect(initial.principal).toBe("pilot:B");
     const credentials = await player.evaluate(async () => {
       const module = "/src/api.ts";
@@ -32,20 +58,53 @@ test("@browser-lifecycle an authenticated seat reconnects after a dropped browse
       if (!tab || !room) throw new Error("The seated browser tab did not retain its session scope");
       return { tab, room, guestId: guest.guest_id };
     });
-    await expect(badge).toHaveCount(0);
-    await player.close();
-    await expect(badge).toBeVisible();
 
-    const returned = await contexts[1].newPage();
-    await returned.addInitScript(({ tab, room }) => {
-      sessionStorage.setItem("commander-browser-tab", tab);
-      sessionStorage.setItem("commander-room", room);
-    }, credentials);
-    const connected = returned.waitForEvent("websocket", (stream) => new URL(stream.url()).pathname.endsWith("/stream"));
-    await returned.goto("/");
-    const socket = await connected;
-    await expect(returned.getByTestId("connection-label")).toHaveText("Connected");
-    await expect(returned.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+    async function reopenSeat() {
+      const page = await contexts[1].newPage();
+      await page.addInitScript(({ tab, room }) => {
+        sessionStorage.setItem("commander-browser-tab", tab);
+        sessionStorage.setItem("commander-room", room);
+      }, credentials);
+      const connected = page.waitForEvent("websocket", (stream) => new URL(stream.url()).pathname.endsWith("/stream"));
+      await page.goto(path);
+      const socket = await connected;
+      await expect(page.getByTestId("connection-label")).toHaveText("Connected");
+      await expect(page.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+      return { page, socket };
+    }
+
+    await expect(badge).toHaveCount(0);
+    if (meridian) {
+      const { page: secondTab } = await reopenSeat();
+      expect((await projectedPacket(secondTab)).principal).toBe("pilot:B");
+      await secondTab.close();
+      await expect(player.getByTestId("connection-label")).toHaveText("Connected");
+      await expect(badge).toHaveCount(0);
+    }
+    await player.close();
+    await expect(badge).toBeVisible({ timeout: 10_000 });
+    if (meridian) {
+      await expect(badge).toHaveAccessibleName("Seat B connection");
+      await host.setViewportSize({ width: 390, height: 844 });
+      const frame = host.locator('[data-meridian-frame="live"]');
+      await expect(frame).toHaveAttribute("data-compact-table", "true");
+      await expect(seat.getByRole("button", { name: /^Seat B,.*Priority$/ })).toBeVisible();
+      await expect(badge).toBeInViewport({ ratio: 1 });
+      for (const name of ["Show stack", "Collapse hand"]) {
+        const control = board.getByRole("button", { name, exact: true });
+        await control.click({ trial: true });
+        const [status, button] = await Promise.all([badge.boundingBox(), control.boundingBox()]);
+        if (!status || !button) throw new Error(`Missing layout bounds for Reconnecting or ${name}`);
+        const overlaps = status.x < button.x + button.width && button.x < status.x + status.width &&
+          status.y < button.y + button.height && button.y < status.y + status.height;
+        expect(overlaps, `Reconnecting overlaps ${name}`).toBe(false);
+      }
+    }
+    await expect(host.getByTestId("player-A").getByText("Reconnecting", { exact: true })).toHaveCount(0);
+    await expect(host.getByTestId("connection-label")).toHaveText("Connected");
+    expect((await projectedPacket(host)).decision?.id).toBe(hostInitial.decision?.id);
+
+    const { page: returned, socket } = await reopenSeat();
     expect(await returned.evaluate(async () => {
       const module = "/src/api.ts";
       const { api } = await import(module);
@@ -54,6 +113,8 @@ test("@browser-lifecycle an authenticated seat reconnects after a dropped browse
     const restored = await projectedPacket(returned);
     expect(restored.principal).toBe("pilot:B");
     expect(restored.view_revision).toBe(initial.view_revision);
+    expect(restored.decision?.id).toBe(initial.decision?.id);
+    await expect(returned.getByTestId("player-B").getByText("Reconnecting", { exact: true })).toHaveCount(0);
     await expect(badge).toHaveCount(0);
 
     await openGameMenu(returned);
@@ -66,9 +127,9 @@ test("@browser-lifecycle an authenticated seat reconnects after a dropped browse
     const unchanged = await projectedPacket(host);
     expect(unchanged.state.players.B.in).toBe(1);
     expect(unchanged.view_revision).toBe(initial.view_revision);
-    await returned.getByRole("link", { name: "Games", exact: true }).click();
-    await expect(returned.getByRole("button", { name: "Rejoin game", exact: true })).toBeVisible();
+    await returned.getByRole("link", { name: meridian ? "Tables" : "Games", exact: true }).click({ timeout: 10_000 });
+    await expect(returned.getByRole("button", { name: meridian ? "Resume game" : "Rejoin game", exact: true })).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
-});
+}

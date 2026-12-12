@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "775ca51690f27a3e2fc37452cc3947315fa998c9ad281f2f3f1f4564081035cd"
+verified: "1e11d95638f0213ad2ff4e42952166c7377d915025b51165980880b5757f26eb"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -14,6 +14,7 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Card | Score | Pieces | Systems | Abilities | Blockers | Rulings | Status |
 |---|---:|---:|---:|---:|---:|---:|---|
 | Esper Origins // Summon: Esper Maduin | 232 | 28 | 7 | 5 | 10 | 20 | `blocked` |
+| Blacksmith's Talent | 224 | 40 | 6 | 10 | 0 | 8 | `exact` |
 | Kytheon, Hero of Akros // Gideon, Battle-Forged | 223 | 32 | 5 | 5 | 11 | 18 | `blocked` |
 | Ral, Monsoon Mage // Ral, Leyline Prodigy | 222 | 48 | 4 | 6 | 0 | 17 | `exact` |
 | Starscream, Power Hungry // Starscream, Seeker Leader | 222 | 30 | 7 | 8 | 2 | 19 | `blocked` |
@@ -24,9 +25,8 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Urabrask // The Great Work | 213 | 37 | 6 | 6 | 8 | 4 | `blocked` |
 | Sorcerer Class | 208 | 41 | 4 | 9 | 0 | 10 | `exact` |
 | The Kami War // O-Kagachi Made Manifest | 207 | 44 | 6 | 6 | 0 | 6 | `exact` |
-| Blacksmith's Talent | 206 | 35 | 5 | 10 | 1 | 8 | `blocked` |
+| Charming Scoundrel | 206 | 42 | 6 | 4 | 0 | 8 | `exact` |
 | Toggo, Goblin Weaponsmith | 205 | 36 | 6 | 5 | 0 | 11 | `exact` |
-| Gwen Stacy // Ghost-Spider | 203 | 38 | 5 | 5 | 5 | 13 | `blocked` |
 | Garruk Relentless // Garruk, the Veil-Cursed | 202 | 30 | 6 | 6 | 11 | 6 | `blocked` |
 | Does Machines | 201 | 39 | 4 | 8 | 4 | 12 | `blocked` |
 | Gossip's Talent | 201 | 36 | 6 | 8 | 0 | 11 | `exact` |
@@ -35,14 +35,15 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Rowan Kenrith | 199 | 30 | 4 | 6 | 4 | 21 | `blocked` |
 | Tamiyo, Inquisitive Student // Tamiyo, Seasoned Scholar | 199 | 29 | 6 | 6 | 11 | 10 | `blocked` |
 | The Legend of Kyoshi // Avatar Kyoshi | 198 | 28 | 7 | 5 | 3 | 14 | `blocked` |
+| Origin of Captain America | 197 | 43 | 6 | 5 | 0 | 0 | `exact` |
 | Tovolar, Dire Overlord // Tovolar, the Midnight Scourge | 197 | 34 | 6 | 6 | 4 | 12 | `blocked` |
+| Gwen Stacy // Ghost-Spider | 196 | 37 | 5 | 5 | 3 | 13 | `blocked` |
 | Invasion of Fiora // Marchesa, Resolute Monarch | 196 | 28 | 6 | 6 | 4 | 17 | `blocked` |
 | Twisted Fealty | 196 | 38 | 6 | 4 | 0 | 9 | `exact` |
 | Hunter's Talent | 195 | 36 | 6 | 8 | 0 | 8 | `exact` |
-| Origin of Captain America | 194 | 36 | 7 | 5 | 3 | 0 | `blocked` |
+| Summon: Kujata | 192 | 30 | 7 | 4 | 3 | 10 | `blocked` |
 | Valki, God of Lies // Tibalt, Cosmic Impostor | 192 | 30 | 5 | 6 | 0 | 22 | `exact` |
 | Conceited Witch // Price of Beauty | 191 | 29 | 6 | 4 | 0 | 20 | `exact` |
-| Minsc & Boo, Timeless Heroes | 191 | 35 | 5 | 4 | 13 | 2 | `blocked` |
 | Druid Class | 190 | 32 | 5 | 9 | 0 | 12 | `exact` |
 | Extus, Oriq Overlord // Awaken the Blood Avatar | 190 | 43 | 5 | 4 | 0 | 10 | `exact` |
 | Jace, Vryn's Prodigy // Jace, Telepath Unbound | 187 | 36 | 4 | 5 | 0 | 15 | `exact` |
@@ -60,7 +61,6 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Megatron, Tyrant // Megatron, Destructive Force | 183 | 20 | 5 | 5 | 9 | 18 | `blocked` |
 | Optimus Prime, Hero // Optimus Prime, Autobot Leader | 183 | 25 | 5 | 6 | 5 | 16 | `blocked` |
 | Thornbite Staff | 183 | 36 | 5 | 5 | 0 | 6 | `exact` |
+| Athreos, Shroud-Veiled | 182 | 28 | 5 | 4 | 0 | 24 | `exact` |
 | Commodore Guff | 182 | 38 | 6 | 5 | 0 | 1 | `exact` |
-| Kumano Faces Kakkazan // Etching of Kumano | 182 | 23 | 7 | 5 | 6 | 6 | `blocked` |
-| Tergrid, God of Fright // Tergrid's Lantern | 182 | 34 | 5 | 4 | 0 | 15 | `exact` |
 | Animate Dead | 118 | 18 | 4 | 4 | 0 | 5 | `exact` |

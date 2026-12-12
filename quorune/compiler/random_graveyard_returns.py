@@ -6,6 +6,7 @@ from . import regex_working_set as re
 from ..creature_subtypes import canonical_creature_subtype
 from ..rules.random_graveyard_returns import (
     OPERATION, MECHANIC, EXILE_CAST_MECHANIC, EXILE_CAST_TEMPLATE, RandomGraveyardReturnSpec, random_exile_cast_instruction,
+    random_creature_branch_instruction,
 )
 
 
@@ -26,6 +27,11 @@ def random_graveyard_exile_cast_template(text):
 
 
 def random_graveyard_return_template(text):
+    if text.casefold().startswith("choose a card at random"):
+        from _quorune_rules_native import GraveyardReturnChoiceCompiler
+
+        if GraveyardReturnChoiceCompiler.random_creature_branch_text(text):
+            return ("random-own-graveyard-creature-branch-v1", (random_creature_branch_instruction(),), None, (MECHANIC,))
     match=re.fullmatch(r'Return (?P<count>an?|one|two|three|four|\d+) (?P<subject>.+?) at random from your graveyard to your hand\.?',text.strip(),re.I)
     if match is None:return None
     count={'a':1,'an':1,'one':1,'two':2,'three':3,'four':4}.get(match['count'].casefold())

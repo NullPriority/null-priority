@@ -116,7 +116,7 @@ class DeclaredEffectAmountCompilerTests(unittest.TestCase):
     def test_undefined_x_dynamic_targets_and_open_definitions_remain_residual(self):
         for record in (
             generic_spell("Draw X cards.", mana_cost="{2}{G}"),
-            generic_spell("Destroy target creature with mana value X."),
+            generic_spell("Destroy target creature with mana value X.", mana_cost="{2}{B}"),
             generic_spell("Return target creature card with mana value X or less from your graveyard to the battlefield.",
                           mana_cost="{2}{G}"),
             generic_spell("Draw X cards, where X is the number of creatures you control plus the chosen number.", mana_cost="{2}{G}"),

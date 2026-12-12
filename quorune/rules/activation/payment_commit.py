@@ -43,6 +43,9 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
                 host, proposal, source, ability, response,
             )
     from ..token_tap_mana import is_ability as is_token_tap_mana, pay as pay_token_tap_mana
+    if ability.discard_hand:
+        from .whole_hand_mana_costs import commit_whole_hand_mana_cost
+        commit_whole_hand_mana_cost(host, proposal.seat, source, ability, response)
     if is_token_tap_mana(ability):
         paid_objects = [*paid_objects, *pay_token_tap_mana(host, proposal.seat, source,
             thaw_json(proposal.details).get('token_tap_mana_payment'), response)]

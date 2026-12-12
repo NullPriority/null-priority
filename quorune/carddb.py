@@ -656,6 +656,7 @@ class CardDatabase:
         self._connections: list[sqlite3.Connection] = []
         self._connections_lock = threading.Lock()
         self._thread_local = threading.local()
+        self._projection_prefix_ambiguity: dict[str, bool] = {}
 
     @property
     def connection(self) -> sqlite3.Connection:
@@ -851,6 +852,24 @@ class CardDatabase:
             )
         return row.program_source
 
+    def ambiguous_projection_prefixes(self, prefixes: set[str]) -> set[str]:
+        """Find short definition collisions with bounded seeks on the catalog key."""
+        cached = self._projection_prefix_ambiguity
+        ambiguous = set()
+        for prefix in prefixes:
+            collision = cached.get(prefix)
+            if collision is None:
+                row = self.connection.execute(
+                    "SELECT oracle_id FROM cards WHERE oracle_id >= ? ORDER BY oracle_id LIMIT 1 OFFSET 1",
+                    (prefix,),
+                ).fetchone()
+                collision = row is not None and row[0][:8] == prefix
+                if len(cached) < 1024:
+                    cached[prefix] = collision
+            if collision:
+                ambiguous.add(prefix)
+        return ambiguous
+
     def image_uris(self, oracle_id_or_prefix: str) -> tuple[dict[str, Any], ...]:
         """Return Scryfall CDN image references captured by the bulk import.
 
@@ -968,19 +987,49 @@ class CardDatabase:
         for row in cursor:
             yield self._row_to_card(row)
 
-    def lookup(self, name: str, *, fuzzy: bool = True, nameable_only: bool = False) -> CardRecord:
+    def lookup(
+        self,
+        name: str,
+        *,
+        fuzzy: bool = True,
+        nameable_only: bool = False,
+        prefer_deck_cards: bool = True,
+    ) -> CardRecord:
+        """Resolve an alias using starting-deck card precedence by default.
+
+        In-game name choices and older rules lookups use the existing alias
+        order. The fuzzy flag enables suggestions on a miss.
+        """
         normalized = normalize_card_name(name)
+        # The compact catalog omits printing flags for playtest variants. Among
+        # equally strong card aliases, recognize formats collectively, including
+        # bans and restrictions. The caller validates the submitted format.
         row = self.connection.execute(
             """
             SELECT c.*
             FROM aliases a
             JOIN cards c ON c.oracle_id = a.oracle_id
-            WHERE a.normalized_alias = ?
-              AND (? = 0 OR c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series'))
-            ORDER BY (c.layout = 'art_series') ASC, a.priority DESC, c.released_at DESC
+            WHERE a.normalized_alias = :name
+              AND (:nameable_only = 0 OR c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series'))
+            ORDER BY CASE WHEN :prefer_deck_cards THEN c.layout IN (
+                         'token', 'double_faced_token', 'emblem', 'art_series',
+                         'front_card', 'planar', 'scheme', 'vanguard'
+                     ) END,
+                     (c.layout = 'art_series') ASC,
+                     a.priority DESC,
+                     CASE WHEN :prefer_deck_cards THEN EXISTS (
+                         SELECT 1 FROM json_each(c.legalities_json)
+                         WHERE value IN ('legal', 'banned', 'restricted')
+                     ) END DESC,
+                     c.released_at DESC,
+                     CASE WHEN :prefer_deck_cards THEN c.oracle_id END
             LIMIT 1
             """,
-            (normalized, int(nameable_only)),
+            {
+                "name": normalized,
+                "nameable_only": int(nameable_only),
+                "prefer_deck_cards": int(prefer_deck_cards and not nameable_only),
+            },
         ).fetchone()
         if row is not None:
             return self._row_to_card(row)

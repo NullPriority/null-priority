@@ -296,6 +296,8 @@ def _target_boolean_fields(raw: Mapping[str, Any]) -> dict[str, Any]:
 _TARGET_COMBAT_STATES = frozenset({
     "attacking", "unblocked_attacking", "blocked_attacking", "blocking", "attacking_or_blocking",
     "attacking_actor", "blocking_source", "blocked_by_source", "attacking_or_tapped",
+    "attacking_actor_or_planeswalker", "blocking_or_blocked_by_source", "blocking_or_tapped",
+    "nonattacking", "attacking_alone",
 })
 
 
@@ -405,6 +407,7 @@ _TARGET_GROUP_FIELDS = frozenset(
         "retain_controller",
         "distinct_mana_values",
         "mana_value_total_max",
+        "mana_value_total_scope",
     }
 )
 
@@ -464,6 +467,7 @@ class TargetGroup:
     retain_controller: bool = False
     distinct_mana_values: bool = False
     mana_value_total_max: int | None = None
+    mana_value_total_scope: str | None = None
     different_from_groups: tuple[str, ...] = ()
     predicate: str = ""
     resolution_condition: dict[str, Any] = field(default_factory=dict)
@@ -531,10 +535,15 @@ class TargetGroup:
             )
         ):
             raise ValueError("Distinct mana value requires a typed own-graveyard creature group")
+        if self.mana_value_total_scope is not None and (
+            self.mana_value_total_scope != "own_graveyard" or self.mana_value_total_max is None
+        ):
+            raise ValueError("A scoped mana-value budget requires the supported graveyard scope and a limit")
+        budget_owner = "you" if self.mana_value_total_scope == "own_graveyard" else "any"
         if self.mana_value_total_max is not None and (
             type(self.mana_value_total_max) is not int or self.mana_value_total_max < 0
-            or (self.zones, self.categories, self.owner_relation, self.types_any)
-            != (("graveyard",), ("card",), "any", ("creature",))
+            or (self.zones, self.categories, self.types_any) != (("graveyard",), ("card",), ("creature",))
+            or self.owner_relation != budget_owner
             or self.min_targets != 0 or self.allow_reuse or not self.distinct
         ):
             raise ValueError("A mana-value budget requires an optional group of distinct public graveyard creatures")
@@ -618,6 +627,8 @@ class TargetGroup:
         subtypes: Iterable[str],
         supertypes: Iterable[str],
         keywords: Iterable[str] = (),
+        power: int | None = None,
+        colors: Iterable[str] | None = None,
     ) -> bool:
         """Evaluate shared type filters and the typed alternatives."""
 
@@ -629,12 +640,15 @@ class TargetGroup:
         types_none = {value.casefold() for value in self.types_none}
         if self.characteristic_forms_any:
             actual_keywords = keyword_type_terms(keywords)
+            actual_colors = None if colors is None else frozenset(str(color).upper() for color in colors)
             if not any(
                 form.matches(
                     types=actual_types,
                     subtypes=actual_subtypes,
                     supertypes=actual_supertypes,
                     keywords=actual_keywords,
+                    power=power,
+                    colors=actual_colors,
                 )
                 for form in self.characteristic_forms_any
             ):
@@ -739,6 +753,7 @@ class TargetGroup:
             "retain_controller": raw.get('retain_controller',False),
             "distinct_mana_values": raw.get("distinct_mana_values", False),
             "mana_value_total_max": raw.get("mana_value_total_max"),
+            "mana_value_total_scope": raw.get("mana_value_total_scope"),
             "different_from_groups": _strings(raw.get("different_from_groups")),
             "predicate": predicate,
             "resolution_condition": _target_resolution_condition(
@@ -1009,7 +1024,7 @@ def mode_effects(
                 rebased = rebase_pawprint_controller_reference(
                     rebased, target_offset, count, live_controller=schema.get(REPEATABLE_MODE_SELECTION_FIELD) is True,
                 )
-            if has_scoped_modal_targets(schema):
+            if has_scoped_modal_targets(schema) or schema.get(REPEATABLE_MODE_SELECTION_FIELD) is True:
                 from .token_copy_recipes import executable_copy_effects
                 for copy in executable_copy_effects((rebased,)):
                     if copy['copy_spec'].get('origin')=='target':

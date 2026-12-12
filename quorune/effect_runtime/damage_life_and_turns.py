@@ -46,10 +46,18 @@ def _apply_creature_power_damage(
 ) -> Any:
     if operation != "creature_power_damage":
         raise GameRuleError("Creature-power damage operation is unsupported")
+    from ..excess_damage import BITE_EXCESS_ELF_FIELD, bite_excess_elf_followup, bite_excess_elf_target_identity
     from ..rules.fight_excess_mana import FIGHT_EXCESS_MANA_FIELD
 
     excess_fight = FIGHT_EXCESS_MANA_FIELD in effect
+    excess_elf = BITE_EXCESS_ELF_FIELD in effect
     target_identity = None
+    if excess_elf:
+        try:
+            target_identity = bite_excess_elf_target_identity(host, effect, actor)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        effect = {key: value for key, value in effect.items() if key != BITE_EXCESS_ELF_FIELD}
     if excess_fight:
         if type(effect[FIGHT_EXCESS_MANA_FIELD]) is not int or effect[FIGHT_EXCESS_MANA_FIELD] != 1 or effect.get("kind") != "fight":
             raise GameRuleError("Excess mana requires one fixed fight result")
@@ -62,11 +70,11 @@ def _apply_creature_power_damage(
             effect,
             actor=actor,
             reason=reason,
-            collect_excess=excess_fight,
+            collect_excess=excess_fight or excess_elf,
         )
     except CreaturePowerDamageError as exc:
         raise GameRuleError(str(exc)) from exc
-    dealt, excess = result if excess_fight and result else (result, ())
+    dealt, excess = result if (excess_fight or excess_elf) and result else (result, ())
     host._log(
         actor,
         "effect.creature_power_damage",
@@ -79,6 +87,8 @@ def _apply_creature_power_damage(
         },
         importance=2,
     )
+    if excess_elf:
+        return bite_excess_elf_followup(excess, target_identity)
     if excess_fight:
         from ..replacement.immutable import FrozenMap
         from ..rules.committed_quantity_followups import CommittedQuantityFollowup
@@ -112,12 +122,19 @@ def _apply_damage(
     reason: str,
 ) -> Any:
     from ..life_gain_permission import has_dealt_damage_life_gain_prohibition
-    from ..semantic_runtime.life_prohibitions import (
-        commit_dealt_damage_life_gain_prohibition, dealt_damage_life_prohibition_source,
-    )
+    from ..semantic_runtime.life_prohibitions import dealt_damage_life_prohibition_source
     from ..turn_match_outcome_model import TURN_OUTCOME_FIELD
-    from ..excess_damage import EXCESS_TRAMPLE_FIELD, excess_trample_followup
+    from ..excess_damage import (
+        EXCESS_TRAMPLE_FIELD, PERMANENT_EXCESS_TREASURE_FIELD, excess_trample_followup,
+        require_permanent_excess_treasure_authority,
+    )
+    from ..rules.referenced_damage_shapes import ENTRY_DINOSAUR_DAMAGE_FIELD
 
+    grant_dinosaur_power = ENTRY_DINOSAUR_DAMAGE_FIELD in effect
+    if grant_dinosaur_power and (
+        type(effect[ENTRY_DINOSAUR_DAMAGE_FIELD]) is not int or effect[ENTRY_DINOSAUR_DAMAGE_FIELD] != 1
+    ):
+        raise GameRuleError("The committed Dinosaur damage result has a malformed version")
     try:
         prohibit_gain = has_dealt_damage_life_gain_prohibition(effect)
     except ValueError as exc:
@@ -132,10 +149,16 @@ def _apply_damage(
 
         return apply_turn_match_outcome_protection(host, actor, effect)
     from ..rules.excess_damage_treasure import (
-        EXCESS_TREASURE_FIELD, committed_creature_lethal_threshold, excess_treasure_after_damage, excess_treasure_recipe,
+        EXCESS_TREASURE_FIELD, committed_creature_lethal_threshold, excess_treasure_recipe,
     )
     from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
+    permanent_excess_treasures = PERMANENT_EXCESS_TREASURE_FIELD in effect
+    if permanent_excess_treasures:
+        try:
+            require_permanent_excess_treasure_authority(host, effect, actor)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
     recipe = (excess_treasure_recipe(effect[EXCESS_TREASURE_FIELD], actor=actor)
               if EXCESS_TREASURE_FIELD in effect else None)
     gain_life = DEALT_LIFE_GAIN_FIELD in effect
@@ -155,7 +178,16 @@ def _apply_damage(
         from ..semantic_runtime.damage_permissions import apply_temporary_damage_prevention_prohibition
 
         return apply_temporary_damage_prevention_prohibition(host, actor, effect)
+    from ..rules.announced_x_damage_protection import protects_resolving_damage
+
+    protected_amount = protects_resolving_damage(host, effect, actor)
     target = str(effect["target"])
+    from ..rules.spell_cast_events import OFF_TURN_CAST_DAMAGE_FIELD
+    from ..rules.target_announcements import TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD
+
+    if ((TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD in effect or OFF_TURN_CAST_DAMAGE_FIELD in effect)
+            and target in host.state.players and target not in host.active_seats):
+        return 0
     amount = int(effect.get("amount", 0))
     if amount < 0:
         raise GameRuleError("Damage cannot be negative")
@@ -208,7 +240,7 @@ def _apply_damage(
             amount=amount,
             combat=False,
             reason=reason,
-            unpreventable=bool(effect.get("unpreventable", False)),
+            unpreventable=protected_amount or bool(effect.get("unpreventable", False)),
             source_override=pinned_source,
         )
         lethal_threshold = committed_creature_lethal_threshold(host, proposal) if recipe is not None else None
@@ -218,19 +250,38 @@ def _apply_damage(
             replacement_selections=tuple(
                 effect.get("_replacement_selections") or ()
             ),
-            collect_excess=grant_trample,
+            collect_excess=grant_trample or permanent_excess_treasures,
         )
     except DamageError as exc:
         raise GameRuleError(str(exc)) from exc
+    return _commit_damage_followups(
+        host=host, scope=scope, proposal=proposal, result=result, actor=actor, reason=reason,
+        grant_dinosaur_power=grant_dinosaur_power, recipe=recipe, lethal_threshold=lethal_threshold,
+        prohibition_source=prohibition_source, permanent_excess_treasures=permanent_excess_treasures,
+        grant_trample=grant_trample, gain_life=gain_life,
+    )
+
+
+def _commit_damage_followups(*, host, scope, proposal, result, actor, reason, grant_dinosaur_power, recipe,
+        lethal_threshold, prohibition_source, permanent_excess_treasures, grant_trample, gain_life):
+    from ..rules.referenced_damage_shapes import entry_dinosaur_damage_followup
+    from ..excess_damage import excess_trample_followup, permanent_excess_treasure_followup
+    from ..rules.excess_damage_treasure import excess_treasure_after_damage
+    from ..semantic_runtime.life_prohibitions import commit_dealt_damage_life_gain_prohibition
+
     if scope is not None:
         commit_damage_death_exile(host, scope=scope, source_ref=proposal.source.ref,
                                  events=result.events, original_target=proposal.recipient)
     for event in result.events:
         _log_damage_effect_event(host, actor, reason, event, result)
+    if grant_dinosaur_power:
+        return entry_dinosaur_damage_followup(result.events)
     if recipe is not None:
         return excess_treasure_after_damage(recipe, proposal, result, lethal_threshold=lethal_threshold)
     if prohibition_source is not None:
         commit_dealt_damage_life_gain_prohibition(host, actor, source=prohibition_source, events=result.events)
+    if permanent_excess_treasures:
+        return permanent_excess_treasure_followup(result.excess)
     if grant_trample:
         return excess_trample_followup(actor, sum(row.amount for row in result.excess))
     return damage_dealt_life_followup(result.dealt_amount) if gain_life else result.dealt_amount

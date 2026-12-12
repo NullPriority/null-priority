@@ -88,6 +88,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([
             ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/damage-death-exile-cards.json',
+            ROOT / 'tests/fixtures/spikefield-hazard-cards.json',
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -103,6 +104,73 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                                             'targets': [creature.ref], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.resolve_top(session)
+
+    def test_spikefield_exiles_only_the_permanent_actually_damaged_and_keeps_its_land_face(self):
+        name = "Spikefield Hazard // Spikefield Cave"
+        for index, scene in enumerate(("planeswalker", "player", "prevented", "land")):
+            with self.subTest(scene=scene):
+                game = self.session(705614690 + index)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                game.state.config.semantic_policy = "trusted_only"
+                target = "B"
+                if scene == "planeswalker":
+                    walker = self.add(game.engine, "Jace Beleren", seat="B")
+                    walker.counters["loyalty"] = 1
+                    walker.annotations["loyalty_initialized"] = True
+                    target = walker.ref
+                if scene == "prevented":
+                    bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                    salve = self.add(game.engine, "Healing Salve", seat="B", zone="hand")
+                    kill = self.add(game.engine, "Doom Blade", zone="hand")
+                    self.add(game.engine, "Plains", seat="B")
+                    self.assert_closed(game, salve)
+                    self.assert_closed(game, kill)
+                    target = bear.ref
+                self.prepare(game, mana={"R": 1, "C": 1, "B": 1})
+                self.checkpoint(game)
+                if scene == "land":
+                    played = game.act("pilot:A", {"action_id": f"play-land:{source.ref}"})
+                    self.assertTrue(played.ok, played.summary)
+                    land = game.state.cards[source.object_id]
+                    self.assertEqual(("battlefield", "Spikefield Cave", True),
+                                     (land.zone, land.active_face, land.tapped))
+                    self.replay(game, load=True)
+                    continue
+                self.cast(game, "A", source, [target])
+                if scene == "prevented":
+                    self.prevent(game, "B", salve, bear)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                if scene == "planeswalker":
+                    self.assertEqual("exile", game.state.cards[walker.object_id].zone)
+                else:
+                    self.assertFalse(any(isinstance(rule, ResolvedDamageDeathExile)
+                                         for rule in game.state.continuous_effects or ()))
+                if scene == "player":
+                    self.assertEqual(39, game.state.players["B"].life)
+                if scene == "prevented":
+                    self.cast(game, "A", kill, [game.state.cards[bear.object_id].ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_spikefield_front_binds_the_permanent_rider_and_back_remains_a_land(self):
+        from quorune.compiler import damage_death_exile_templates
+        from types import SimpleNamespace
+
+        card = self.db.lookup("Spikefield Hazard // Spikefield Cave", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        front, back = ir.faces
+        damage, = (node for node in front.nodes if node.kind == "spell_ability")
+        self.assertEqual(DamageDeathExileScope.DEALT_PERMANENTS.value, damage.effects[0][DAMAGE_DEATH_EXILE_FIELD])
+        self.assertEqual("Spikefield Cave", back.face_name)
+        native_without_rider = SimpleNamespace(DestructionShapes=SimpleNamespace(dealt_permanent_death_exile_text=lambda _: False))
+        with patch.object(damage_death_exile_templates, "native", native_without_rider):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def _cast_hell_to_pay(self, game, spell, target, amount):
         action = self.action(game, "A", spell)

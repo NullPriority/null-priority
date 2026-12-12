@@ -8,7 +8,7 @@ from .ripple_resolution_model import RIPPLE_STATE_FIELD,RippleResolutionState
 from .casting.face_queries import current_printed_cast_mana_cost, offered_cast_methods, prospective_cast_card
 from .revealed_library_cast import (
     ATTACK_POWER_LOOK_EVENT, MANA_VALUE_CAST_CONTEXT, MANA_VALUE_CAST_FIELD,
-    uses_attacking_power_library_look,
+    uses_attacking_power_library_look, uses_energy_library_look,
 )
 from .casting.proposal import build_cast_offer
 from .resolving_cast_payments import commit_resolving_cast
@@ -17,9 +17,10 @@ from .resolving_cast_payments import commit_resolving_cast
 def _live_item(host,actor,stack_ref,state):
     item=next((i for i in host.state.stack if i.ref==stack_ref),None)
     context_field = MANA_VALUE_CAST_CONTEXT if state.casts_once else RIPPLE_CAST_CONTEXT
+    kinds = ({"activated_ability", "activated_ability_copy"} if state.energy_look else
+             {"triggered_ability", "triggered_ability_copy"} if state.private_look else {"triggered_ability"})
     if (item is None or actor not in host.active_seats or item.controller != actor
-            or (state.casts_once and item.kind != "triggered_ability"
-                and not (state.private_look and item.kind == "triggered_ability_copy"))
+            or (state.casts_once and item.kind not in kinds)
             or not item.context.get('currently_resolving')
             or state.stack_ref != stack_ref or state.actor != actor
             or (not state.private_look and item.context.get(context_field) != state.source.to_dict())):
@@ -28,7 +29,9 @@ def _live_item(host,actor,stack_ref,state):
     if program is None or not host.semantic_program_is_current_trusted(program) or not ripple_program_dependencies(program):
         raise GameRuleError("The revealed-library cast permission is no longer current and trusted")
     effect, = program.effects
-    if state.private_look:
+    if state.energy_look:
+        correct_scope = uses_energy_library_look(effect)
+    elif state.private_look:
         correct_scope = (uses_attacking_power_library_look(effect)
                          and item.context.get("event") == ATTACK_POWER_LOOK_EVENT)
     elif state.casts_once:
@@ -77,7 +80,8 @@ def _option_pairs(host,actor,state):
     maximum = state.reveal_count
     if state.private_look:
         _require_original_private_prefix(host, state)
-        maximum = current_attacking_power_maximum(host, actor)
+        if not state.energy_look:
+            maximum = current_attacking_power_maximum(host, actor)
     pairs=[]
     for identity in state.looked:
         card=host.state.cards.get(identity.object_id)
@@ -97,7 +101,7 @@ def _option_pairs(host,actor,state):
             continue
         for method,face in offered_cast_methods(host,card):
             if state.casts_once:
-                if method is not None or not _qualifies_mana_value(host, card, record, face, maximum):
+                if method is not None or (not state.energy_look and not _qualifies_mana_value(host, card, record, face, maximum)):
                     continue
             elif method not in (None,'fuse'):
                 continue

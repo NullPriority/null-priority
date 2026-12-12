@@ -177,6 +177,11 @@ fn native_scouring_swarm_body(text: &str) -> bool {
         == "create a tapped token that's a copy of this creature if seven or more land cards are in your graveyard. otherwise, create a tapped 1/1 black insect creature token with flying."
 }
 #[pyfunction]
+fn native_controller_discard_tapped_zombies_body(text: &str) -> bool {
+    text.eq_ignore_ascii_case("create that many tapped 2/2 black Zombie creature tokens.")
+}
+
+#[pyfunction]
 fn native_discard_creature_paid_zombie(text: &str) -> bool {
     text.to_lowercase()
         == "whenever you discard a creature card, you may pay {2}{u}. if you do, create a tapped token that's a copy of that card, except it's a 4/4 black zombie."
@@ -187,6 +192,13 @@ fn native_owner_library_mixed_text(text: &str) -> bool {
         == "the owner of target spell, nonland permanent, or card in a graveyard puts it on their choice of the top or bottom of their library."
 }
 #[pyfunction]
+fn native_entry_spell_owner_library_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "When this creature enters, choose up to one target creature spell or planeswalker spell. ",
+        "Its owner puts it on their choice of the top or bottom of their library."
+    ))
+}
+#[pyfunction]
 fn native_owner_library_mixed_target(zone: &str, category: &str, is_land: bool) -> bool {
     matches!((zone, category), ("stack", "spell") | ("graveyard", "card"))
         || (zone == "battlefield" && category == "permanent" && !is_land)
@@ -195,6 +207,16 @@ fn native_owner_library_mixed_target(zone: &str, category: &str, is_land: bool) 
 pub(super) fn native_library_edge_choice(value: &str) -> bool {
     matches!(value, "top" | "bottom")
 }
+/// Parse the closed list combining instant/sorcery types with two creature subtypes.
+/// The caller validates both subtype terms against the pinned subtype vocabulary.
+#[pyfunction]
+fn native_instant_sorcery_subtype_spend_terms(tail: &str) -> Option<(&str, &str)> {
+    let terms = tail
+        .strip_prefix("cast instant, sorcery, ")?
+        .strip_suffix(" spells")?;
+    terms.split_once(", and ")
+}
+
 #[pyfunction]
 fn native_sorcerer_mana_restriction(text: &str) -> bool {
     text.to_lowercase()
@@ -315,9 +337,90 @@ fn native_controller_instant_sorcery_cast_count(
         })
         .count()
 }
+#[pyfunction]
+fn native_opponent_discard_then_mill_clauses(text: &str) -> Option<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = text.to_ascii_lowercase();
+    let suffix = concat!(
+        " deals 1 damage to each opponent. each opponent discards a card, ",
+        "then mills a card. you gain 1 life."
+    );
+    let source_length = lower.strip_suffix(suffix)?.len();
+    let source = text.get(..source_length)?;
+    if source.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{source} deals 1 damage to each opponent. Each opponent discards a card. \
+         Each opponent mills a card. You gain 1 life."
+    ))
+}
+
+#[pyfunction]
+fn native_sacrifice_then_planeswalker_discard_subtype(text: &str) -> Option<String> {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .strip_prefix("each opponent sacrifices a creature of their choice. if you control a ")?
+        .strip_suffix(" planeswalker, each opponent also discards a card.")
+        .filter(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_lowercase()))
+        .map(str::to_owned)
+}
+
+#[pyfunction]
+fn native_joined_sacrifice_return_clauses(text: &str) -> Option<(&'static str, &'static str)> {
+    text.eq_ignore_ascii_case(concat!(
+        "each opponent sacrifices a creature of their choice and you return ",
+        "up to one target creature card from your graveyard to your hand."
+    ))
+    .then_some((
+        "Each opponent sacrifices a creature of their choice.",
+        "Return up to one target creature card from your graveyard to your hand.",
+    ))
+}
+
+#[pyfunction]
+fn native_subtype_pump_cantrip_text(text: &str) -> Option<String> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let condition = normalized.strip_prefix(concat!(
+        "target creature gains trample until end of turn. ",
+        "it also gets +1/+0 until end of turn if you control "
+    ))?;
+    let subtype = condition
+        .strip_prefix("a ")
+        .or_else(|| condition.strip_prefix("an "))?
+        .strip_suffix(". draw a card.")?;
+    if subtype.is_empty()
+        || !subtype
+            .bytes()
+            .all(|b| b.is_ascii_alphabetic() || b" -'".contains(&b))
+    {
+        return None;
+    }
+    Some(subtype.to_owned())
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_subtype_pump_cantrip_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_closed_turn_result, module)?)?;
     module.add_function(wrap_pyfunction!(native_turn_result_fields, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_joined_sacrifice_return_clauses,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_opponent_discard_then_mill_clauses,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_sacrifice_then_planeswalker_discard_subtype,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_tymna_postcombat, module)?)?;
     module.add_function(wrap_pyfunction!(native_distinct_damaged_opponents, module)?)?;
     module.add_function(wrap_pyfunction!(
@@ -335,12 +438,24 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_karazikar_recipients, module)?)?;
     module.add_function(wrap_pyfunction!(native_scouring_swarm_body, module)?)?;
     module.add_function(wrap_pyfunction!(
+        native_controller_discard_tapped_zombies_body,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         native_discard_creature_paid_zombie,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_owner_library_mixed_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_owner_library_mixed_target, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_entry_spell_owner_library_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_library_edge_choice, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_instant_sorcery_subtype_spend_terms,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_restriction, module)?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_allowed, module)?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_effect, module)?)?;

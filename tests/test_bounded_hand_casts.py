@@ -965,7 +965,10 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "equipped-damage-hand-cast.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/combat-damage-bounded-hand-cast-cards.json"], path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/combat-damage-bounded-hand-cast-cards.json",
+            ROOT / "tests/fixtures/glamdring-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         commander = "Isamaru, Hound of Konda"
@@ -1118,6 +1121,65 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(compile_oracle_card(
                 card, capability_registry=self.registry, capability_profile=profile,
             ).material_residuals)
+
+
+    def test_glamdring_offers_only_instant_or_sorcery_faces_within_the_committed_damage(self):
+        from quorune.attachments import attach_objects
+        from quorune.bounded_hand_cast_model import (
+            EQUIPPED_DAMAGE_HAND_CAST_VERSION, BoundedHandCastSpec,
+        )
+        from quorune.errors import GameRuleError
+        from quorune.mana_value_limit import ManaValueLimitSpec
+        from quorune.rules.bounded_hand_cast import bounded_hand_cast_options
+
+        game = self.session(510_203)
+        sword = self.add(game.engine, "Glamdring")
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        spell = self.add(game.engine, "Lightning Bolt", zone="hand", ref="glamdring-bolt")
+        creature = self.add(game.engine, "Grizzly Bears", zone="hand", ref="glamdring-creature")
+        split = self.add(game.engine, "Wear // Tear", zone="hand", ref="glamdring-split")
+        foreign = self.add(game.engine, "Lightning Bolt", seat="D", zone="hand", ref="glamdring-foreign")
+        self.assert_closed(game, sword)
+        game.state.config.semantic_policy = "trusted_only"
+        attach_objects(game.state.cards, sword, attacker, source_timestamp=sword.zone_timestamp,
+                       players=game.state.players)
+        self.prepare(game)
+        self.checkpoint(game)
+        draws = len(game.state.players["A"].draw_history)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda current: self.trigger_count(current, sword) == 1)
+        self.assertEqual(2, game.state.stack[-1].context["amount"])
+        options = self.hand_options(game)
+        self.assertEqual(draws, len(game.state.players["A"].draw_history))
+        bolt, = (option for option in options if option["card"] == spell.ref)
+        wear, = (option for option in options if option["card"] == split.ref)
+        self.assertEqual("Wear", wear["face"])
+        self.assertFalse(any(option["card"] in {creature.ref, foreign.ref} for option in options))
+        forbidden = BoundedHandCastSpec(ManaValueLimitSpec(2), EQUIPPED_DAMAGE_HAND_CAST_VERSION)
+        with self.assertRaises(GameRuleError):
+            bounded_hand_cast_options(
+                game.engine, item=game.state.stack[-1], actor="A",
+                effect={**forbidden.effect(), "player": "A"},
+            )
+        command = self.choose(bolt, targets=["C"])
+        self.denied(game, "D", command)
+        replayed = self.replay(game, load=True)
+        result = replayed.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(replayed))
+        self.assertEqual(37, replayed.state.players["C"].life)
+        self.replay(replayed, load=True)
+
+    def test_glamdring_rejects_a_neighbor_with_a_different_cast_origin(self):
+        from dataclasses import replace
+
+        record = self.db.lookup("Glamdring", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        changed = replace(record, oracle_text=record.oracle_text.replace("from your hand", "from your graveyard"))
+        self.assertTrue(compile_oracle_card(changed, **options).material_residuals)
 
 
 class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase):

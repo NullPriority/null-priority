@@ -73,10 +73,15 @@ def fixed_target_reanimation_covered_mechanics(
 
     if ORDERED_GRAVEYARD_REANIMATION_CAPABILITY in supplied:
         covered = (*covered, ORDERED_GRAVEYARD_REANIMATION_MECHANIC)
-    from .enchanted_departure_return import ENCHANTED_DEPARTURE_RETURN_CAPABILITY, ENCHANTED_DEPARTURE_RETURN_MECHANIC
+    from .enchanted_departure_return import (
+        ENCHANTED_DEPARTURE_RETURN_CAPABILITY, ENCHANTED_DEPARTURE_RETURN_MECHANIC,
+        COIN_DEPARTURE_RETURN_CAPABILITY, COIN_DEPARTURE_RETURN_MECHANIC,
+    )
 
     if ENCHANTED_DEPARTURE_RETURN_CAPABILITY in supplied:
         covered = (*covered, ENCHANTED_DEPARTURE_RETURN_MECHANIC)
+    if COIN_DEPARTURE_RETURN_CAPABILITY in supplied:
+        covered = (*covered, COIN_DEPARTURE_RETURN_MECHANIC)
     from .opposing_death_delayed_return import (
         OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY, OPPOSING_DEATH_DELAYED_RETURN_MECHANIC,
     )
@@ -127,15 +132,19 @@ def fixed_target_reanimation_node_capabilities(
 
     if ORDERED_GRAVEYARD_REANIMATION_MECHANIC in mechanics:
         return ordered_graveyard_reanimation_node_capabilities(effects, target_schema)
-    from .enchanted_departure_return import ENCHANTED_DEPARTURE_RETURN_MECHANIC
+    from .enchanted_departure_return import ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC
     from .enchanted_departure_events import enchanted_departure_return_node_capabilities
 
-    if ENCHANTED_DEPARTURE_RETURN_MECHANIC in mechanics:
+    if {ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC}.intersection(mechanics):
         return enchanted_departure_return_node_capabilities(effects, target_schema)
     from .opposing_death_delayed_return import (
-        OPPOSING_DEATH_DELAYED_RETURN_MECHANIC, opposing_death_delayed_return_node_capabilities,
+        EQUIPPED_DEATH_DELAYED_RETURN_VERSION, OPPOSING_DEATH_DELAYED_RETURN_MECHANIC,
+        equipped_death_delayed_return_node_capabilities, opposing_death_delayed_return_node_capabilities,
     )
 
+    if any(effect.get("op") == "reanimate" and effect.get("schema_version") == EQUIPPED_DEATH_DELAYED_RETURN_VERSION
+           for effect in effects):
+        return equipped_death_delayed_return_node_capabilities(effects, target_schema)
     if OPPOSING_DEATH_DELAYED_RETURN_MECHANIC in mechanics:
         return opposing_death_delayed_return_node_capabilities(effects, target_schema)
     from .sacrifice_battlefield_return import (
@@ -213,6 +222,10 @@ def _ordinary_target_reanimation_capabilities(effects, target_schema, mechanics)
         or not isinstance(target_schema, Mapping)
     ):
         return ()
+    from .milled_land_return import PREDICATE as MILLED_LAND, node_dependencies as milled_land_dependencies
+
+    if target_schema.get("predicate") == MILLED_LAND:
+        return milled_land_dependencies(effects, target_schema)
     if target_schema.get("predicate") in MANA_VALUE_POWER_PREDICATES:
         return ()
     effect = effects[0]
@@ -377,6 +390,10 @@ def event_battlefield_return_runtime_dependencies(program):
 
 
 def source_power_reanimation_runtime_dependencies(program):
+    from .milled_land_return import runtime_dependencies as milled_land_dependencies
+
+    if required := milled_land_dependencies(program):
+        return required
     schema = program.target_schema
     claimed = RELATIVE_TARGET_REANIMATION_MECHANIC in program.coverage
     if not claimed and not (

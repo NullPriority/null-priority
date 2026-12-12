@@ -13,6 +13,7 @@ from ..semantic_runtime.static_cast_rules import (
     STATIC_CAST_LIMIT_HANDLER_ID,
     STATIC_CAST_PROHIBITION_HANDLER_ID,
     OPPONENT_SORCERY_TIMING_DEPENDENCIES,
+    FIRST_CREATURE_TIMING_COST_DEPENDENCIES, FIRST_CREATURE_TIMING_COST_QUERY,
     STATIC_CAST_RULE_EVENT,
     STATIC_CAST_TIMING_HANDLER_ID,
     STATIC_UNCOUNTERABLE_HANDLER_ID,
@@ -482,6 +483,18 @@ def _cast_prohibition_or_limit_rule(
     return None
 
 
+def minimum_mana_value_uncounterable_handler():
+    return (
+        "controller-cast-mana-value-five-uncounterable-v1",
+        _descriptor(
+            handler_id=STATIC_UNCOUNTERABLE_HANDLER_ID, kind=StaticCastRuleKind.UNCOUNTERABLE,
+            scope=StaticCastPlayerScope.SOURCE_CONTROLLER, queries=(_query(),),
+            condition=StaticCastCondition.OWN_CAST_MANA_VALUE_AT_LEAST_FIVE,
+        ),
+        ("stack.counter.prohibition.fixed_query_static", "trigger.event.normalized_spell_cast"),
+    )
+
+
 def _uncounterable_rule(
     normalized: str,
 ) -> StaticCastRuleTemplate | None:
@@ -545,6 +558,18 @@ def static_cast_rule_handler(
     """Lower one closed static cast-timing, prohibition, or counter rule."""
 
     normalized = _without_exact_reminder(text)
+    if normalized.casefold().startswith("the first creature spell you cast each turn"):
+        from _quorune_rules_native import native_first_creature_timing_cost_text
+
+        if native_first_creature_timing_cost_text(" ".join(normalized.split())):
+            return (
+                "static-first-creature-flash-and-reduction-v1",
+                _descriptor(handler_id=STATIC_CAST_TIMING_HANDLER_ID, kind=StaticCastRuleKind.TIMING_PERMISSION,
+                            scope=StaticCastPlayerScope.SOURCE_CONTROLLER,
+                            queries=(FIRST_CREATURE_TIMING_COST_QUERY.to_dict(),),
+                            condition=StaticCastCondition.FIRST_CREATURE_THIS_TURN),
+                FIRST_CREATURE_TIMING_COST_DEPENDENCIES,
+            )
     return (
         _timing_rule(normalized, source_name=source_name)
         or _opponent_sorcery_timing_rule(normalized)

@@ -6,6 +6,11 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
+from .event_log_projection import (
+    EntryHistoryBoundary, PublicSpellPosition, PublicZonePosition, attach_permanent_entries,
+    attach_public_zone_transfers, attach_stack_arrivals, entry_history_boundary,
+    public_spell_positions, public_zone_positions,
+)
 from .protocol import PROTOCOL_VERSION, detach_projection, snapshot_json_patch, view_hash
 
 
@@ -24,6 +29,9 @@ class ProjectionCursor:
     view_hash: str | None = None
     observation_epoch: object | None = field(default=None, repr=False)
     observation_principal: str | None = field(default=None, repr=False)
+    public_zone_positions: dict[str, PublicZonePosition] = field(default_factory=dict, repr=False)
+    public_spell_positions: dict[str, PublicSpellPosition] = field(default_factory=dict, repr=False)
+    entry_history: EntryHistoryBoundary | None = field(default=None, repr=False)
 
 
 class ProjectionPacketOwner:
@@ -47,7 +55,7 @@ class ProjectionPacketOwner:
         identity = (id(self.state), self.state.revision, self.state.event_sequence)
         if epoch is not self._snapshot_epoch or identity != self._snapshot_identity:
             self._principal_snapshots.clear()
-            self._oracle_prefix_index.clear()
+            self._oracle_prefix_index = None
             self._definition_snapshot.clear()
             self._display_characteristics.clear()
             self._land_play_snapshot.clear()
@@ -121,19 +129,47 @@ class ProjectionPacketOwner:
         decision = payload["decision"]
         previews = decision["ctx"].get("preview_cards", []) if decision is not None else []
         events = self._events(principal, 0 if principal_changed else cursor.event_id)
+        positions = cursor.public_zone_positions
+        spells = cursor.public_spell_positions
+        entry_history = cursor.entry_history
+        if not cached:
+            positions = public_zone_positions(self.state, self._event_card_public)
+            spells = public_spell_positions(self.state, self._event_card_public)
+            entry_history = entry_history_boundary(self.state)
+            if (not full and cursor.observation_principal == principal and cursor.snapshot is not None
+                    and cursor.snapshot["rev"] + 1 == snapshot["rev"]):
+                attach_public_zone_transfers(self.state, events, cursor.public_zone_positions, positions)
+                attach_stack_arrivals(self.state, events, cursor.public_spell_positions, positions)
+                attach_permanent_entries(self.state, events, cursor.entry_history, cursor.public_zone_positions, positions)
         activity_cards = [card for row in events for card in row.get("cards", ())]
-        read_oracles = self._observation_oracles if observation_epoch is not None else self._visible_oracles
-        visible = read_oracles(previews, activity_cards) if cached else read_oracles(snapshot, previews, activity_cards)
+        views = (previews, activity_cards) if cached and not full else (snapshot, previews, activity_cards)
+        visible, ambiguous = self._visible_oracles(*views)
         seen_oracles = set() if principal_changed else cursor.seen_oracles
-        new_oracles = sorted(visible - seen_oracles)
-        if new_oracles:
+        # Existing clients merge definition rows, including across a full
+        # reconnect. An identity-only row replaces any stale fallback text.
+        newly_visible = visible - seen_oracles
+        definitions = [{"cid": prefix} for prefix in ambiguous]
+        if newly_visible:
+            previous_keys = {oracle_id[:8] for oracle_id in seen_oracles}
             read_definition = self._observation_definition if observation_epoch is not None else self._definition
-            payload["defs"] = [read_definition(oracle_id) for oracle_id in new_oracles]
+            for oracle_id in sorted(newly_visible):
+                prefix = oracle_id[:8]
+                if prefix in ambiguous:
+                    continue
+                if prefix in previous_keys:
+                    definitions.append({"cid": prefix})
+                else:
+                    definitions.append(read_definition(oracle_id))
+        if definitions:
+            payload["defs"] = sorted(definitions, key=lambda definition: definition["cid"])
         if events:
             payload["events"] = events
 
         if not cached:
             cursor.snapshot = detach_projection(snapshot)
+            cursor.public_zone_positions = positions
+            cursor.public_spell_positions = spells
+            cursor.entry_history = entry_history
         cursor.observation_epoch = observation_epoch
         cursor.observation_principal = principal
         cursor.view_hash = current_view_hash

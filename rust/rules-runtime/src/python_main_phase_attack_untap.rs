@@ -57,6 +57,59 @@ fn original_main_phase_combat_program(
 }
 
 #[pyfunction]
+fn entry_untap_main_combat_program(program: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let event = program.getattr("event")?;
+    Ok(
+        (event.eq("permanent.enter.self")? || event.eq("enchantment.enter.self")?)
+            && program.getattr("active_zone")?.eq("battlefield")?
+            && program
+                .getattr("ability_id")?
+                .extract::<String>()?
+                .starts_with("trigger:")
+            && program.getattr("event_condition")?.is_none()
+            && program.getattr("trigger_limit")?.is_none()
+            && !program.getattr("handlers")?.is_truthy()?
+            && !program.getattr("requires_arbiter")?.is_truthy()?,
+    )
+}
+
+#[pyfunction]
+fn entry_untap_original_item(
+    item: &Bound<'_, PyAny>,
+    source: &Bound<'_, PyAny>,
+    actor: &str,
+) -> PyResult<bool> {
+    if item.is_none() {
+        return Ok(false);
+    }
+    let context = item.getattr("context")?;
+    let kind = item.getattr("kind")?;
+    let event = context.call_method1("get", ("event",))?;
+    let resolving = context.call_method1("get", ("currently_resolving",))?;
+    Ok(item.getattr("ref")?.eq(source.getattr("stack_ref")?)?
+        && item.getattr("controller")?.eq(actor)?
+        && !item.getattr("targets")?.is_truthy()?
+        && resolving.is_exact_instance_of::<PyBool>()
+        && resolving.is_truthy()?
+        && (kind.eq("triggered_ability")?
+            || (kind.eq("triggered_ability_copy")?
+                && context
+                    .call_method1("get", ("copied_from_stack",))?
+                    .is_truthy()?))
+        && (event.eq("permanent.enter")? || event.eq("enchantment.enter")?)
+        && context.call_method1("get", ("to",))?.eq("battlefield")?)
+}
+
+#[pyfunction]
+fn entry_untap_own_main_holds(state: &Bound<'_, PyAny>, controller: &str) -> PyResult<bool> {
+    let phase = state.getattr("phase")?;
+    Ok(state.getattr("active_player")?.eq(controller)?
+        && !state.getattr("current_turn")?.is_none()
+        && state.getattr("step")?.eq("main")?
+        && (phase.eq("precombat_main")? || phase.eq("postcombat_main")?))
+}
+
+#[pyfunction]
 fn original_main_phase_combat_item(
     item: &Bound<'_, PyAny>,
     source: &Bound<'_, PyAny>,
@@ -252,6 +305,9 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(original_main_phase_combat_item, module)?)?;
+    module.add_function(wrap_pyfunction!(entry_untap_main_combat_program, module)?)?;
+    module.add_function(wrap_pyfunction!(entry_untap_original_item, module)?)?;
+    module.add_function(wrap_pyfunction!(entry_untap_own_main_holds, module)?)?;
     module.add_function(wrap_pyfunction!(
         next_attack_original_source_identity,
         module

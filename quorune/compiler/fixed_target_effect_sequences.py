@@ -697,15 +697,18 @@ def fixed_target_zone_object_keyword_sequence_template(
     )
 
 
-def _controlled_creature_keyword_clause(clause, *, effects, schema):
-    if (schema is None or schema.get("controller_relation") != "you"
-            or tuple(schema.get("types_any", ())) != ("creature",)
-            or len(effects) != 1 or effects[0].get("op") != "place_counters"):
+def _counter_then_keyword_clause(clause, *, effects, schema):
+    from _quorune_rules_native import fixed_counter_keyword_sequence_width
+
+    if len(effects) != 1:
+        return None
+    width = fixed_counter_keyword_sequence_width(schema, effects[0])
+    if width is None:
         return None
     grant = fixed_target_characteristics_effect_template(
-        clause, existing_target=True, extended=True, maximum_keywords=4,
+        clause, existing_target=True, extended=True, maximum_keywords=width,
     )
-    if (grant is None or grant.power is not None or len(grant.keywords) != 4
+    if (grant is None or grant.power is not None or len(grant.keywords) != width
             or any(keyword not in FIXED_CHARACTERISTIC_KEYWORDS for keyword in grant.keywords)):
         return None
     return grant
@@ -742,7 +745,7 @@ def fixed_target_effect_sequence_template(
         if compiled is None and target_schema is not None:
             compiled = existing_target_counter_placement_effect_template(clause)
         if compiled is None and len(clauses) == 2:
-            compiled = _controlled_creature_keyword_clause(clause, effects=effects, schema=target_schema)
+            compiled = _counter_then_keyword_clause(clause, effects=effects, schema=target_schema)
         if compiled is None:
             return None
         _template_id, clause_effects, clause_schema, mechanics = compiled.compiled()

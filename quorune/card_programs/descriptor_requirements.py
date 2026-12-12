@@ -10,7 +10,7 @@ from ..permanent_designations import HARNESS_OPERATION
 from ..fixed_top_exile import CHOSEN_IMPULSE_GRANT_FIELD
 from ..resolution_characteristic_model import (
     CHARACTERISTIC_OPERATION, DERIVED_CHARACTERISTIC_CAPABILITY, DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION,
-    INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS, TARGET_CARD_TYPE_ADDITION_VERSION, fixed_resolution_characteristic_instruction,
+    INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS, TARGET_CARD_TYPE_ADDITION_VERSIONS, fixed_resolution_characteristic_instruction,
     GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
 )
 
@@ -172,7 +172,7 @@ def _fixed_characteristic_payload_dependencies(value, version):
     if value.get("op") != CHARACTERISTIC_OPERATION:
         return ()
     from ..resolution_characteristic_model import (
-        ALL_CREATURE_ABILITY_LOSS_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
+        ALL_CREATURE_ABILITY_LOSS_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION, GRANTED_MATCH_PROTECTION_VERSION,
         PERMANENT_CHARACTERISTIC_MECHANIC,
     )
     if type(version) is int and version == ALL_CREATURE_ABILITY_LOSS_VERSION:
@@ -192,8 +192,8 @@ def _fixed_characteristic_payload_dependencies(value, version):
         return DEPENDENCIES
     if (type(version) is int
             and version in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {
-                TARGET_CARD_TYPE_ADDITION_VERSION, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
-                GRANTED_LAND_ANIMATION_VERSION,
+                *TARGET_CARD_TYPE_ADDITION_VERSIONS, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
+                GRANTED_LAND_ANIMATION_VERSION, GRANTED_MATCH_PROTECTION_VERSION,
             }):
         spec, _selection = fixed_resolution_characteristic_instruction(value)
         return spec.capability_dependencies
@@ -608,150 +608,157 @@ def typed_result_amount_runtime_dependencies(value: Any, *, mechanics: tuple[str
 
 def _scan_typed_result_amount(value: Any, *, mechanics: tuple[str, ...]) -> tuple[str, ...]:
     if isinstance(value, Mapping):
-        from ..rules.announced_x_draw_replacement import announced_x_draw_replacement_payload_dependencies
-        if announced_draw := announced_x_draw_replacement_payload_dependencies(value):
-            return announced_draw
-        from ..rules.optional_draw_discard import source_shared_type_draw_discard_dependencies
-        if shared_source := source_shared_type_draw_discard_dependencies(value):
-            return shared_source
-        affected_quantity = _affected_quantity_payload_dependencies(value, mechanics=mechanics)
-        if player_query := _player_query_amount_runtime_dependencies(value):return player_query
-        if affected_quantity is not None:
-            return affected_quantity
-        from ..entry_x_amount_model import entry_x_amount_dependencies
-        if value.get('kind')=='source_entry_x_amount':return entry_x_amount_dependencies(value)
-        from ..rules.graveyard_self_return import graveyard_self_return_dependencies
-        returned=graveyard_self_return_dependencies(value)
-        if returned:return returned
-        if destruction_result := _destruction_regeneration_payload_dependencies(value):
-            return destruction_result
-        action_result = _owned_operation_payload_dependencies(value)
-        if action_result:
-            return action_result
-        from ..alternative_discard_model import alternative_discard_runtime_dependencies
-        alternative=alternative_discard_runtime_dependencies(value)
-        if alternative:return tuple(sorted({*alternative,*(cap for child in value.values()
-            for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-        if value.get('op') == 'creature_power_damage':
-            from ..creature_power_damage_model import creature_power_damage_runtime_dependencies
-            if power_damage := creature_power_damage_runtime_dependencies(value):
-                return power_damage
-        if value.get('op') == 'apply_if_public_condition' and value.get('schema_version') == 12:
-            from ..declared_cost_conditions import validate_declared_cost_instruction
-            from ..declared_cast_cost_model import DECLARED_CAST_COST_CAPABILITY
-            validate_declared_cost_instruction(value)
-            return tuple(sorted({DECLARED_CAST_COST_CAPABILITY, 'resolution.effect.public_condition',
-                *(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child, mechanics=mechanics))}))
-        from ..discard_result_model import DISCARD_RESULT_OPERATION, DISCARD_RESULT_CAPABILITY, validate_discard_draw
-        if value.get('op') == DISCARD_RESULT_OPERATION:
-            validate_discard_draw(value)
-            return (DISCARD_RESULT_CAPABILITY,)
-        from ..rules.untargeted_untap_shapes import untargeted_untap_payload_dependencies
-        untap = untargeted_untap_payload_dependencies(value)
-        if untap:return untap
-        from ..rules.library_order_shapes import library_order_payload_dependencies
-        library_order=library_order_payload_dependencies(value)
-        if library_order:return library_order
-        from ..public_history_query_model import public_history_query_dependencies
-        from ..spell_history_ordinal_model import qualified_spell_ordinal_dependencies,QUALIFIED_SPELL_ORDINAL_FIELD
-        from ..public_history_query_model import TOKEN_CREATION_FACT
-        history = public_history_query_dependencies(value) if (
-            'history_query' in value or value.get('kind') in {'history_count_at_least', 'history_count_at_most'}
-            or value.get('fact') == TOKEN_CREATION_FACT
-        ) else ()
-        if value.get('field')==QUALIFIED_SPELL_ORDINAL_FIELD:history=(*history,*qualified_spell_ordinal_dependencies(value))
-        if history:
-            return tuple(sorted({*history,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-        from ..rules.modal_node_capabilities import modal_schema_runtime_dependencies
-        from ..pawprint_modes import PAWPRINT_MECHANIC
-        modal = modal_schema_runtime_dependencies(value, allow_pawprint_draw=PAWPRINT_MECHANIC in mechanics)
-        if modal:
-            return tuple(sorted({*modal,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-        from ..rules.all_kind_counter_shapes import all_kind_counter_payload_dependencies
-        all_kinds=all_kind_counter_payload_dependencies(value)
-        if all_kinds:
-            return tuple(sorted({*all_kinds,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-        from ..rules.counter_target_set_shapes import quantified_counter_payload_dependencies
-        counter_targets=quantified_counter_payload_dependencies(value)
-        if counter_targets:
-            return tuple(sorted({*counter_targets,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
-        from ..target_count_cost_model import TARGET_COUNT_COST_HANDLER, TARGET_COUNT_COST_CAPABILITY, FixedManaPerTargetCostSpec
-        if value.get('handler_id') == TARGET_COUNT_COST_HANDLER:
-            FixedManaPerTargetCostSpec.from_dict(value['target_cost'])
-            return (TARGET_COUNT_COST_CAPABILITY,)
-        from ..target_cardinality import SELECTED_TARGET_COUNT_KIND, ANY_NUMBER_TARGET_CAPABILITY, validate_selected_target_count
-        if value.get('kind') == SELECTED_TARGET_COUNT_KIND:
-            validate_selected_target_count(value)
-            return (ANY_NUMBER_TARGET_CAPABILITY,)
-        from ..static_player_restriction_model import static_player_restriction_capabilities
-        own = static_player_restriction_capabilities(value) if 'player_restriction' in value else ()
-        from ..life_gain_permission import life_gain_prohibition_payload_dependencies
-        own = (*own,*life_gain_prohibition_payload_dependencies(value,coverage=mechanics))
-        own = (*own, *_counter_payload_dependencies(value, mechanics))
-        own = (*own, *_damage_payload_dependencies(value, mechanics))
-        if value.get('kind') == 'legend_rule_exemption':
-            from ..legend_rule_model import legend_rule_payload_dependencies
-            own = (*own, *legend_rule_payload_dependencies(value))
-        from ..rules.casting_additional_cost_groups import selected_zone_cost_payload_dependencies
-        own = (*own, *selected_zone_cost_payload_dependencies(value))
-        from ..fixed_effect_payment import fixed_payment_payload_dependencies
-        own = (*own, *fixed_payment_payload_dependencies(value))
-        from ..resolution_mana_model import resolution_mana_choice_dependencies
-        own = (*own, *resolution_mana_choice_dependencies(value))
-        from ..rules.commander_keyword_grants import commander_permanent_query_dependencies
-        own = (*own, *commander_permanent_query_dependencies(value))
-        own = (*own, *_token_creation_payload_dependencies(value,mechanics))
-        from ..discover_model import discover_payload_dependencies
-        own = (*own,*discover_payload_dependencies(value))
-        own = (*own, *_zone_choice_payload_dependencies(value))
-        from ..library_battlefield_model import library_battlefield_payload_dependencies
-        own = (*own,*library_battlefield_payload_dependencies(value))
-        from ..public_zone_quantity_model import public_zone_quantity_dependencies
-        own = (*own, *public_zone_quantity_dependencies(value))
-        from ..prevention_recipient_sets import prevention_recipient_set_dependencies
-        own = (*own, *prevention_recipient_set_dependencies(value))
-        from ..attached_prevention_model import attached_prevention_dependencies
-        own = (*own, *attached_prevention_dependencies(value))
-        from ..attachment_references import attachment_information_payload_dependencies
-        own = (*own, *attachment_information_payload_dependencies(value))
-        from ..ability_source_information import ability_source_filter_dependencies
-        own = (*own, *ability_source_filter_dependencies(value))
-        from ..designation_prevention import designation_predicate_dependencies
-        own = (*own, *designation_predicate_dependencies(value))
-        from ..rules.attacking_token_results import attacking_token_payload_dependencies
-        own = (*own, *attacking_token_payload_dependencies(value))
-        from ..rules.created_token_cleanup_shapes import created_token_cleanup_payload_dependencies
-        own = (*own, *created_token_cleanup_payload_dependencies(value))
-        from ..source_prevention import source_prevention_dependencies
-        from ..rules.target_controller_prevention import targeted_controller_prevention_dependencies
-        own=(*own,*targeted_controller_prevention_dependencies(value))
-        own = (*own, *source_prevention_dependencies(value))
-        from ..conditional_recipient_model import conditional_recipient_capabilities
-        own = (*own, *conditional_recipient_capabilities(value))
-        from ..public_zone_condition_model import public_zone_condition_capabilities
-        own = (*own, *public_zone_condition_capabilities(value))
-        from ..untap_step import conditional_untap_scope_dependencies
-        own = (*own, *conditional_untap_scope_dependencies(value))
-        own = (*own, *_fixed_alternative_price_dependencies(value))
-        from ..semantic_runtime.quantified_anthems import (
-            dual_zone_subtype_anthem_dependencies, recipient_attack_anthem_dependencies,
-        )
-
-        own = (*own, *recipient_attack_anthem_dependencies(value), *dual_zone_subtype_anthem_dependencies(value))
-        from ..land_entry_condition_model import land_entry_condition_capabilities
-        own = (*own, *land_entry_condition_capabilities(value))
-        from ..nonmana_kicker import NONMANA_KICKER_HANDLER,FixedNonmanaKickerSpec,nonmana_kicker_dependencies
-        if value.get('handler_id')==NONMANA_KICKER_HANDLER:
-            own=(*own,*nonmana_kicker_dependencies(FixedNonmanaKickerSpec.from_dict(value['kicker'])))
-        if value.get('kind') == 'public_quantity_mana':
-            from ..public_quantity_mana_model import PublicQuantityManaOutput
-            return PublicQuantityManaOutput.from_dict(value).capability_dependencies
-        from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, public_query_amount_runtime_dependencies
-        if value.get('kind') == PUBLIC_QUERY_AMOUNT_KIND:
-            return tuple(sorted({*own, *public_query_amount_runtime_dependencies(value)}))
-        if value.get('kind') == 'scalar_effect_amount':
-            return _scalar_amount_payload_dependencies(value)
-        return tuple(sorted({*own, *(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
+        return _scan_typed_result_mapping(value, mechanics=mechanics)
     if isinstance(value, (list, tuple)):
         return tuple(sorted({cap for child in value for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics)}))
     return ()
+
+
+def _scan_typed_result_mapping(value: Mapping, *, mechanics: tuple[str, ...]) -> tuple[str, ...]:
+    from ..rules.announced_x_draw_replacement import announced_x_draw_replacement_payload_dependencies
+    if announced_draw := announced_x_draw_replacement_payload_dependencies(value):
+        return announced_draw
+    from ..rules.announced_x_token_threshold import announced_x_token_threshold_payload_dependencies
+    if announced_tokens := announced_x_token_threshold_payload_dependencies(value):
+        return announced_tokens
+    from ..rules.optional_draw_discard import source_shared_type_draw_discard_dependencies
+    if shared_source := source_shared_type_draw_discard_dependencies(value):
+        return shared_source
+    affected_quantity = _affected_quantity_payload_dependencies(value, mechanics=mechanics)
+    if player_query := _player_query_amount_runtime_dependencies(value):return player_query
+    if affected_quantity is not None:
+        return affected_quantity
+    from ..entry_x_amount_model import entry_x_amount_dependencies
+    if value.get('kind')=='source_entry_x_amount':return entry_x_amount_dependencies(value)
+    from ..rules.graveyard_self_return import graveyard_self_return_dependencies
+    returned=graveyard_self_return_dependencies(value)
+    if returned:return returned
+    if destruction_result := _destruction_regeneration_payload_dependencies(value):
+        return destruction_result
+    action_result = _owned_operation_payload_dependencies(value)
+    if action_result:
+        return action_result
+    from ..alternative_discard_model import alternative_discard_runtime_dependencies
+    alternative=alternative_discard_runtime_dependencies(value)
+    if alternative:return tuple(sorted({*alternative,*(cap for child in value.values()
+        for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
+    if value.get('op') == 'creature_power_damage':
+        from ..creature_power_damage_model import creature_power_damage_runtime_dependencies
+        if power_damage := creature_power_damage_runtime_dependencies(value):
+            return power_damage
+    if value.get('op') == 'apply_if_public_condition' and value.get('schema_version') == 12:
+        from ..declared_cost_conditions import validate_declared_cost_instruction
+        from ..declared_cast_cost_model import DECLARED_CAST_COST_CAPABILITY
+        validate_declared_cost_instruction(value)
+        return tuple(sorted({DECLARED_CAST_COST_CAPABILITY, 'resolution.effect.public_condition',
+            *(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child, mechanics=mechanics))}))
+    from ..discard_result_model import DISCARD_RESULT_OPERATION, DISCARD_RESULT_CAPABILITY, validate_discard_draw
+    if value.get('op') == DISCARD_RESULT_OPERATION:
+        validate_discard_draw(value)
+        return (DISCARD_RESULT_CAPABILITY,)
+    from ..rules.untargeted_untap_shapes import untargeted_untap_payload_dependencies
+    untap = untargeted_untap_payload_dependencies(value)
+    if untap:return untap
+    from ..rules.library_order_shapes import library_order_payload_dependencies
+    library_order=library_order_payload_dependencies(value)
+    if library_order:return library_order
+    from ..public_history_query_model import public_history_query_dependencies
+    from ..spell_history_ordinal_model import qualified_spell_ordinal_dependencies,QUALIFIED_SPELL_ORDINAL_FIELD
+    from ..public_history_query_model import TOKEN_CREATION_FACT
+    history = public_history_query_dependencies(value) if (
+        'history_query' in value or value.get('kind') in {'history_count_at_least', 'history_count_at_most'}
+        or value.get('fact') == TOKEN_CREATION_FACT
+    ) else ()
+    if value.get('field')==QUALIFIED_SPELL_ORDINAL_FIELD:history=(*history,*qualified_spell_ordinal_dependencies(value))
+    if history:
+        return tuple(sorted({*history,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
+    from ..rules.modal_node_capabilities import modal_schema_runtime_dependencies
+    from ..pawprint_modes import PAWPRINT_MECHANIC
+    modal = modal_schema_runtime_dependencies(value, allow_pawprint_draw=PAWPRINT_MECHANIC in mechanics)
+    if modal:
+        return tuple(sorted({*modal,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
+    from ..rules.all_kind_counter_shapes import all_kind_counter_payload_dependencies
+    all_kinds=all_kind_counter_payload_dependencies(value)
+    if all_kinds:
+        return tuple(sorted({*all_kinds,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
+    from ..rules.counter_target_set_shapes import quantified_counter_payload_dependencies
+    counter_targets=quantified_counter_payload_dependencies(value)
+    if counter_targets:
+        return tuple(sorted({*counter_targets,*(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))
+    from ..target_count_cost_model import TARGET_COUNT_COST_HANDLER, TARGET_COUNT_COST_CAPABILITY, FixedManaPerTargetCostSpec
+    if value.get('handler_id') == TARGET_COUNT_COST_HANDLER:
+        FixedManaPerTargetCostSpec.from_dict(value['target_cost'])
+        return (TARGET_COUNT_COST_CAPABILITY,)
+    from ..target_cardinality import SELECTED_TARGET_COUNT_KIND, ANY_NUMBER_TARGET_CAPABILITY, validate_selected_target_count
+    if value.get('kind') == SELECTED_TARGET_COUNT_KIND:
+        validate_selected_target_count(value)
+        return (ANY_NUMBER_TARGET_CAPABILITY,)
+    from ..static_player_restriction_model import static_player_restriction_capabilities
+    own = static_player_restriction_capabilities(value) if 'player_restriction' in value else ()
+    from ..life_gain_permission import life_gain_prohibition_payload_dependencies
+    own = (*own,*life_gain_prohibition_payload_dependencies(value,coverage=mechanics))
+    own = (*own, *_counter_payload_dependencies(value, mechanics))
+    own = (*own, *_damage_payload_dependencies(value, mechanics))
+    if value.get('kind') == 'legend_rule_exemption':
+        from ..legend_rule_model import legend_rule_payload_dependencies
+        own = (*own, *legend_rule_payload_dependencies(value))
+    from ..rules.casting_additional_cost_groups import selected_zone_cost_payload_dependencies
+    own = (*own, *selected_zone_cost_payload_dependencies(value))
+    from ..fixed_effect_payment import fixed_payment_payload_dependencies
+    own = (*own, *fixed_payment_payload_dependencies(value))
+    from ..resolution_mana_model import resolution_mana_choice_dependencies
+    own = (*own, *resolution_mana_choice_dependencies(value))
+    from ..rules.commander_keyword_grants import commander_permanent_query_dependencies
+    own = (*own, *commander_permanent_query_dependencies(value))
+    own = (*own, *_token_creation_payload_dependencies(value,mechanics))
+    from ..discover_model import discover_payload_dependencies
+    own = (*own,*discover_payload_dependencies(value))
+    own = (*own, *_zone_choice_payload_dependencies(value))
+    from ..library_battlefield_model import library_battlefield_payload_dependencies
+    own = (*own,*library_battlefield_payload_dependencies(value))
+    from ..public_zone_quantity_model import public_zone_quantity_dependencies
+    own = (*own, *public_zone_quantity_dependencies(value))
+    from ..prevention_recipient_sets import prevention_recipient_set_dependencies
+    own = (*own, *prevention_recipient_set_dependencies(value))
+    from ..attached_prevention_model import attached_prevention_dependencies
+    own = (*own, *attached_prevention_dependencies(value))
+    from ..attachment_references import attachment_information_payload_dependencies
+    own = (*own, *attachment_information_payload_dependencies(value))
+    from ..ability_source_information import ability_source_filter_dependencies
+    own = (*own, *ability_source_filter_dependencies(value))
+    from ..designation_prevention import designation_predicate_dependencies
+    own = (*own, *designation_predicate_dependencies(value))
+    from ..rules.attacking_token_results import attacking_token_payload_dependencies
+    own = (*own, *attacking_token_payload_dependencies(value))
+    from ..rules.created_token_cleanup_shapes import created_token_cleanup_payload_dependencies
+    own = (*own, *created_token_cleanup_payload_dependencies(value))
+    from ..source_prevention import source_prevention_dependencies
+    from ..rules.target_controller_prevention import targeted_controller_prevention_dependencies
+    own=(*own,*targeted_controller_prevention_dependencies(value))
+    own = (*own, *source_prevention_dependencies(value))
+    from ..conditional_recipient_model import conditional_recipient_capabilities
+    own = (*own, *conditional_recipient_capabilities(value))
+    from ..public_zone_condition_model import public_zone_condition_capabilities
+    own = (*own, *public_zone_condition_capabilities(value))
+    from ..untap_step import conditional_untap_scope_dependencies
+    own = (*own, *conditional_untap_scope_dependencies(value))
+    own = (*own, *_fixed_alternative_price_dependencies(value))
+    from ..semantic_runtime.quantified_anthems import (
+        dual_zone_subtype_anthem_dependencies, recipient_attack_anthem_dependencies,
+    )
+
+    own = (*own, *recipient_attack_anthem_dependencies(value), *dual_zone_subtype_anthem_dependencies(value))
+    from ..land_entry_condition_model import land_entry_condition_capabilities
+    own = (*own, *land_entry_condition_capabilities(value))
+    from ..nonmana_kicker import NONMANA_KICKER_HANDLER,FixedNonmanaKickerSpec,nonmana_kicker_dependencies
+    if value.get('handler_id')==NONMANA_KICKER_HANDLER:
+        own=(*own,*nonmana_kicker_dependencies(FixedNonmanaKickerSpec.from_dict(value['kicker'])))
+    if value.get('kind') == 'public_quantity_mana':
+        from ..public_quantity_mana_model import PublicQuantityManaOutput
+        return PublicQuantityManaOutput.from_dict(value).capability_dependencies
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, public_query_amount_runtime_dependencies
+    if value.get('kind') == PUBLIC_QUERY_AMOUNT_KIND:
+        return tuple(sorted({*own, *public_query_amount_runtime_dependencies(value)}))
+    if value.get('kind') == 'scalar_effect_amount':
+        return _scalar_amount_payload_dependencies(value)
+    return tuple(sorted({*own, *(cap for child in value.values() for cap in typed_result_amount_runtime_dependencies(child,mechanics=mechanics))}))

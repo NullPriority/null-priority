@@ -365,7 +365,9 @@ def mana_restriction_allows(
     if rule is not None:
         from .mana_spend_rules import ManaSpendRuleKind
 
-        colors = _spell_context_colors(spend_context) if rule.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL else ()
+        colors = _spell_context_colors(spend_context) if rule.kind in {
+            ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL, ManaSpendRuleKind.MULTICOLORED_SPELL,
+        } else ()
         return rule.allows(kind, types, subtypes, supertypes,
                            battlefield_creature_ability=battlefield_creature_ability, colors=colors,
                            spell_from_exile=spell_from_exile)
@@ -394,6 +396,10 @@ def mana_restriction_allows(
             continue
         if axis == "any":
             return True
+        if axis in {"creature_subtypes_any", "planeswalker_subtypes_any"}:
+            if axis.removesuffix("_subtypes_any") in types and subtypes.intersection(values):
+                return True
+            continue
         observed = {
             "types_any": types,
             "types_none": types,

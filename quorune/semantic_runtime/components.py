@@ -71,6 +71,7 @@ from .token_replacements import (
 from .untap_steps import default_untap_step_component_registry
 from .zone_replacements import default_zone_change_replacement_registry
 from .entry_admission import default_entry_admission_registry
+from .face_up_admission import default_face_up_admission_registry
 from .spell_copy_components import default_spell_copy_replacement_components
 
 
@@ -92,6 +93,7 @@ def _runtime_component_registries() -> tuple[Any, ...]:
         default_cast_permission_registry(),
         default_static_cast_rule_registry(),
         default_entry_admission_registry(),
+        default_face_up_admission_registry(),
         default_goad_prohibition_registry(),
         default_loyalty_cost_modifier_registry(),
         default_self_zone_cast_permission_registry(),

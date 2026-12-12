@@ -26,13 +26,15 @@ export function libraryLookOperation(operation: JsonValue | undefined, form: Cho
 }
 
 export function LibraryLookDecision({
-  operation, form, view, disabled, submitting, labelFor, onInspect, onSubmit,
+  operation, form, view, disabled, submitting, labelFor, onInspect, onSubmit, docked, hidden,
 }: {
   operation: LibraryLook;
   form: ChoiceForm;
   view: ProjectedView;
   disabled: boolean;
   submitting: boolean;
+  docked?: boolean;
+  hidden?: boolean;
   labelFor: (ref: string) => string;
   onInspect?: (card: JsonValue) => void;
   onSubmit: (choices: ChoiceValues) => void;
@@ -58,6 +60,7 @@ export function LibraryLookDecision({
   const visibleErrors = compatibility.length ? compatibility : errors;
 
   useEffect(() => {
+    if (docked) return;
     if (minimized) {
       showRef.current?.focus();
       return;
@@ -66,7 +69,7 @@ export function LibraryLookDecision({
     dialog.showModal();
     headingRef.current?.focus();
     return () => dialog.close();
-  }, [minimized]);
+  }, [minimized, docked]);
 
   function commit(next: ChoiceValues) {
     if (disabled || minimized) return;
@@ -76,15 +79,16 @@ export function LibraryLookDecision({
   }
 
   if (minimized) return <form className="contextual-decision compact-decision" data-testid="contextual-decision" aria-label={title}
+    hidden={hidden || undefined} inert={hidden || undefined} style={hidden ? { display: "none" } : undefined}
     onSubmit={(event) => event.preventDefault()}>
     <header><h2>{title} pending</h2></header>
     <footer><button ref={showRef} type="button" className="secondary-button" aria-expanded="false"
       onClick={() => setMinimized(false)}>Show choice</button></footer>
   </form>;
 
-  return <dialog className="library-look-dialog" aria-labelledby={titleId} ref={dialogRef}
-    onCancel={(event) => { event.preventDefault(); if (!submitting) setMinimized(true); }}>
+  const formBody = (
     <form className="library-look-form" data-testid="contextual-decision" aria-label={title}
+      hidden={hidden || undefined} inert={hidden || undefined} style={hidden ? { display: "none" } : undefined}
       onSubmit={(event) => { event.preventDefault(); if (!oneCard) commit(values); }}>
       <header>
         <div className="decision-context"><SeatLabel seat={decision.actor} />
@@ -109,10 +113,12 @@ export function LibraryLookDecision({
         </button>) : <button type="submit" data-testid="submit-choice" disabled={disabled || compatibility.length > 0}>
           {submitting ? "Submitting…" : "Confirm order"}
         </button>}
-        <button type="button" className="secondary-button" aria-expanded="true" disabled={submitting}
-          onClick={() => setMinimized(true)}>Minimize choice</button>
+        {!docked && <button type="button" className="secondary-button" aria-expanded="true" disabled={submitting}
+          onClick={() => setMinimized(true)}>Minimize choice</button>}
         {oneCard && submitting && <small role="status">Submitting…</small>}
       </footer>
     </form>
-  </dialog>;
+  );
+  return docked ? formBody : <dialog className="library-look-dialog" aria-labelledby={titleId} ref={dialogRef}
+    onCancel={(event) => { event.preventDefault(); if (!submitting) setMinimized(true); }}>{formBody}</dialog>;
 }

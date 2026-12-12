@@ -6,12 +6,40 @@ from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Mapping
 
+from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 from ..keyword_counters import keyword_counter_mechanic
 from ..rules.source_references import SourceReferenceSpec
 from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
 
 MECHANIC = "temporary-source-keyword-choice"
 CAPABILITY = "continuous.resolution.source_keyword_choice"
+ATTACHED_STAT_CHOICE_CAPABILITY = "continuous.resolution.attached_stat_choice"
+ATTACHED_STAT_CHOICE_MECHANIC = "temporary-attached-stat-choice"
+
+
+def attached_stat_choice_effect(deltas):
+    reference = AttachmentReferenceSpec(AttachmentReferenceKind.ENCHANTED, "permanent", schema_version=2)
+    branches = {
+        f"{power:+d}/{toughness:+d}": [{
+            "op": "modify_stats_until_end_of_turn", "card": reference.to_dict(),
+            "power": power, "toughness": toughness,
+        }]
+        for power, toughness in deltas
+    }
+    return {"op": "choose_option", "player": "$controller", "prompt": "Choose a temporary stat change.",
+            "target": reference.to_dict(), "options": [{"id": key, "label": key} for key in branches], "then_by_choice": branches}
+
+
+def attached_stat_choice_template(text, *, source_attachment_relation):
+    if source_attachment_relation is not AttachmentReferenceKind.ENCHANTED or " or " not in text.casefold():
+        return None
+    from _quorune_rules_native import TemporaryInteractionCompiler
+
+    deltas = TemporaryInteractionCompiler.attached_stat_choice(" ".join(text.casefold().split()))
+    if deltas is None:
+        return None
+    return ("temporary-attached-stat-choice-v1", (attached_stat_choice_effect(deltas),), None,
+            (ATTACHED_STAT_CHOICE_MECHANIC, "cr-611-continuous-effects"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +63,35 @@ class SourceKeywordChoiceTemplate:
                                 for word, branch in zip(words, self.branches)}},
         )
         return "temporary-source-keyword-choice-v1", effects, None, mechanics
+
+
+def target_keyword_choice_template(text):
+    from .direct_target import direct_permanent_target_spec
+    from .fixed_target_effect_sequences import FixedTargetCharacteristicsTemplate
+
+    match = re.fullmatch(
+        r"(target (?:artifact creature|creature you control|[a-z]+ you control)) gains your choice of "
+        r"([a-z ]+(?:, [a-z ]+,)? or [a-z ]+) until end of turn\.", " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    target = direct_permanent_target_spec(match[1])
+    if target is None:
+        return None
+    words = re.split(r", or |, | or ", match[2].title(), flags=re.I)
+    if len(words) not in (2, 3) or len(set(words)) != len(words):
+        return None
+    try:
+        grants = [FixedTargetCharacteristicsTemplate(None, None, (word,), target.controller_relation, target)
+                  for word in words]
+    except ValueError:
+        return None
+    effect = {"op": "choose_option", "player": "$controller", "prompt": "Choose a temporary keyword.",
+              "options": [{"id": word, "label": word} for word in words],
+              "then_by_choice": {word: list(grant.effects) for word, grant in zip(words, grants)}}
+    return ("temporary-target-keyword-choice-v1", (effect,), target.to_target_schema(),
+            (MECHANIC, "cr-115-targets", "cr-611-continuous-effects",
+             *(keyword_counter_mechanic(word) or word.casefold() for word in words)))
 
 
 def source_keyword_choice_template(

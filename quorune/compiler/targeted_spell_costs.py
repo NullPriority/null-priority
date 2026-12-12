@@ -3,6 +3,8 @@ from __future__ import annotations
 """Closed spell taxes and source-face fixed generic target reductions."""
 
 from . import regex_working_set as re
+from ..native_rules import native
+from ..stack_spell_targeting import StackSpellTargetPredicate
 from ..targeted_spell_costs import TargetedSpellCostSpec,TargetedCostSubject,TARGETED_SPELL_COST_HANDLER,TARGETED_SPELL_COST_EVENT,TARGETED_SPELL_COST_CAPABILITY
 from ..rules.source_references import SourceReferenceSpec
 from ..targeted_spell_costs import SELF_TARGET_REDUCTION_CAPABILITY
@@ -13,6 +15,8 @@ from .direct_target import direct_permanent_target_spec,stack_target_schema
 
 def _self_reduction_target_schema(subject):
     subject=' '.join(subject.casefold().split())
+    if predicate := native.native_stack_power_reduction_predicate(subject):
+        return StackSpellTargetPredicate(predicate).target_schema()
     if subject == 'attacking or tapped creature':
         creature = direct_permanent_target_spec('target creature')
         return {**creature.to_target_schema(), 'combat_state': 'attacking_or_tapped'}

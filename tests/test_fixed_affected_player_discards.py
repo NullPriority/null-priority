@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.affected_player_discard_templates import (
     FIXED_AFFECTED_PLAYER_DISCARD_CAPABILITY,
@@ -298,9 +299,25 @@ class FixedAffectedPlayerDiscardCompilerTests(unittest.TestCase):
                      "Whenever this creature deals combat damage to a player, that player discards a creature card at random."):
             self.assertNotEqual("exact", self.compile(text, type_line="Creature — Test").status, text)
         text="Whenever this creature deals combat damage to a player, that player discards a card at random."
-        ir=self.compile(text,type_line="Creature — Test")
+        from quorune.native_rules import native
+        from quorune.replacement.immutable import FrozenMap
+
+        with patch.object(native, "DamageEventBindings", wraps=native.DamageEventBindings) as bindings:
+            ir = self.compile(text, type_line="Creature — Test")
+            self.assertTrue(bindings.player_recipient.called)
+            bindings.player_recipient.return_value = None
+            self.assertNotEqual("exact", self.compile(text, type_line="Creature — Test").status)
         self.assertEqual("exact",ir.status,ir.material_residuals)
         self.assertEqual("discard_random_cards",ir.faces[0].nodes[0].effects[0]["op"])
+        player = {"field": "target_kind", "op": "eq", "value": "player"}
+        permanent = {**player, "value": "permanent"}
+        recipient = native.DamageEventBindings.player_recipient
+        self.assertEqual("$context.target", recipient("damage.dealt.self", FrozenMap({"all": [
+            {"all": [player]}, {"field": "combat", "op": "truthy", "value": True},
+        ]})))
+        self.assertIsNone(recipient("damage.dealt", {"any": [player, permanent]}))
+        self.assertIsNone(recipient("damage.dealt", {"all": True}))
+        self.assertIsNone(recipient("damage.received", player))
         text = "Whenever this creature deals combat damage to a player, that player discards two cards."
         with patch("quorune.compiler.affected_player_discard_templates.damage_player_discard_result", return_value=None):
             self.assertNotEqual("exact", self.compile(text, type_line="Creature — Test").status)
@@ -949,6 +966,10 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
 
 
 class ContextDiscardRuntimeTests(unittest.TestCase):
+    until = InheritedNativeFixture.until
+    trigger_count = InheritedNativeFixture.trigger_count
+    attack = InheritedNativeFixture.attack
+    prepare = InheritedNativeFixture.prepare
     @classmethod
     def setUpClass(cls):
         from quorune.deck import DeckDefinition, DeckEntry
@@ -1011,6 +1032,48 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         self.resolve(session)
         self.assertTrue(all(next(card for card in session.state.cards.values() if card.ref == ref).zone == "graveyard" for ref in refs))
         self.replay(session, load=True)
+
+    def test_source_damage_keeps_the_recipient_through_discard_and_poison_resolution(self):
+        for i, (name, poison, discard) in enumerate((
+            ("Nicol Bolas", 0, "whole"), ("Zhang Liao, Hero of Hefei", 0, "one"),
+            ("Fungal Shambler", 0, "one"),
+            ("Pit Scorpion", 1, None), ("Marsh Viper", 2, None),
+        )):
+            with self.subTest(name=name):
+                game = self.session(331030 + i)
+                source = self.add(game.engine, name)
+                self.add(game.engine, "Ivory Mask", seat="B")
+                source.acquired_control_turn_count = -1
+                self.assert_whole_admission(game, source.printed_name)
+                initial = {s: set(game.state.players[s].zones["hand"]) for s in "ABCD"}
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda s: self.trigger_count(s, source) == 1)
+                self.assertEqual(0, game.state.players["B"].poison)
+                game = self.replay(game, load=True)
+                choice = self.resolve(game)
+                self.assertEqual(len(initial["A"]) + int(name == "Fungal Shambler"),
+                                 len(game.state.players["A"].zones["hand"]))
+                if discard == "one":
+                    self.assertEqual(["B"], choice.actors)
+                    ref = game.state.cards[sorted(initial["B"])[0]].ref
+                    command = {"action_id": "choose", "cards": [ref]}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:C", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    accepted = game.act("pilot:B", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertIsNone(choice)
+                for seat in "CD":
+                    self.assertEqual(initial[seat], set(game.state.players[seat].zones["hand"]))
+                    self.assertEqual(0, game.state.players[seat].poison)
+                expected = 0 if discard == "whole" else len(initial["B"]) - int(discard == "one")
+                self.assertEqual(expected, len(game.state.players["B"].zones["hand"]))
+                self.assertEqual(poison, game.state.players["B"].poison)
+                self.replay(game, load=True)
 
     def test_original_specter_combat_discard_ignores_player_shroud_and_replays(self):
         from quorune.model import CombatState
@@ -1135,6 +1198,79 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
         self.assertEqual((41, 40), (session.state.players["A"].life, session.state.players["B"].life))
         self.assertEqual("graveyard", next(card for card in session.state.cards.values() if card.ref == ref).zone)
         self.replay(session, load=True)
+
+
+class OppressionNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "oppression.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "oppression-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Casting-player discard", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_oppression_makes_both_its_controller_and_the_opposing_caster_choose_a_private_discard(self):
+        game = self.session(65123120)
+        oppression = self.add(game.engine, "Oppression")
+        bear = self.add(game.engine, "Grizzly Bears", zone="hand", ref="oppression-cast-a")
+        murder = self.add(game.engine, "Murder", seat="B", zone="hand", ref="oppression-cast-b")
+        private_a = self.add(game.engine, "Murder", zone="hand", ref="oppression-private-a")
+        private_b = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand", ref="oppression-private-b")
+        private_d = self.add(game.engine, "Murder", seat="D", zone="hand", ref="oppression-unrelated-private")
+        for card in (oppression, bear, murder):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+        self.prepare(game, mana={"C": 1, "G": 1})
+        self.checkpoint(game)
+        for seat, spell, targets, chosen in (("A", bear, (), private_a), ("B", murder, (bear.ref,), private_b)):
+            self.cast(game, seat, spell, list(targets))
+            item, trigger = game.state.stack
+            self.assertEqual((oppression.object_id, "A", item.ref, seat),
+                             (trigger.source_object_id, trigger.controller, trigger.context["stack"], trigger.context["controller"]))
+            self.assertEqual("choice.apnap", self.resolve(game).kind)
+            self.assertEqual(["pilot:" + seat], game.pending_principals())
+            for observer in set("ABCD") - {seat}:
+                packet = game.packet("pilot:" + observer, full=True)
+                self.assertNotIn(chosen.ref, json.dumps(packet))
+            self.assertNotIn(private_d.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+            command = {"action_id": "choose", "cards": [chosen.ref]}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:D", command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            game = self.replay(game, load=True)
+            do_discard = game.act("pilot:" + seat, command)
+            self.assertTrue(do_discard.ok, do_discard.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("graveyard", game.state.cards[chosen.object_id].zone)
+            self.assertEqual("hand", game.state.cards[private_d.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_oppression_closes_only_the_unqualified_cast_and_private_caster_role(self):
+        from quorune.native_rules import native
+        from quorune.rules.affected_player_discard_capability_shapes import (
+            CASTING_PLAYER_DISCARD_CAPABILITY, casting_player_discard_effect,
+        )
+
+        record = self.db.lookup("Oppression", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIsNone(node.event_condition)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual((casting_player_discard_effect(),), tuple(node.effects))
+        self.assertIn(CASTING_PLAYER_DISCARD_CAPABILITY, node.capability_dependencies)
+        with patch.object(native, "is_casting_player_mandatory_discard_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
 
 
 if __name__ == "__main__":

@@ -207,7 +207,7 @@ class TemporaryTargetInteractionCompilerTests(unittest.TestCase):
             "Target creature gains protection from the card type of your choice until end of turn.",
             "Target creature gains your choice of flying or bands with other green creatures until end of turn.",
             "Target creature gets +2/+2 until end of turn. If you attacked this turn, it also gains trample until end of turn.",
-            "Target creature gets +2/+2 until end of turn and must be blocked this turn if able.",
+            "Target creature gets +2/+2 until end of turn and must be blocked by two creatures this turn if able.",
             "Target creature gains forestwalk until the end of your next turn.",
             "Target creature gains forestwalk until end of turn. Sacrifice it.",
             "Target creature gains flying,, trample until end of turn.",
@@ -221,6 +221,9 @@ class TemporaryTargetInteractionCompilerTests(unittest.TestCase):
                 ir = self.compile(text, type_line="Artifact" if ":" in text else "Creature — Test" if text.startswith("When") else "Instant")
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+        paired = self.compile("Target creature gets +2/+2 until end of turn and must be blocked this turn if able.")
+        self.assertEqual("exact", paired.status, paired.material_residuals)
+        self.assertEqual(["$target.0", "$target.0"], [step["card"] for step in paired.faces[0].nodes[0].effects])
         template = temporary_target_interaction_effect_template(
             "Target creature you control gains protection from the color of your choice until end of turn."
         )

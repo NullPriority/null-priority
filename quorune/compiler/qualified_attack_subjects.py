@@ -65,6 +65,8 @@ def _attack_subject_query(text):
     subject = match['subject']; other = match['article'].casefold() == 'another'
     if subject.casefold() == "vehicle you control":
         return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), subtypes_all=("vehicle",)), other
+    if subject.casefold() == "commander you control":
+        return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), commander=True), other
     token_power = _CONTROLLED_TOKEN_MIN_POWER.fullmatch(subject)
     if token_power is not None:
         subtype = canonical_creature_subtype(token_power['subtype'])
@@ -196,7 +198,8 @@ def attack_food_stats_body_matches(body: str) -> bool:
 
 _FIRST_ATTACK_EXTRA_COMBAT = re.compile(
     r"Whenever (?P<source>.+?) attacks for the first time each turn, "
-    r"(?P<body>untap all creatures you control\. After this phase, there is an additional combat phase\.)", re.I,
+    r"(?P<body>untap (?:all creatures you control|it and all Samurai you control)\. "
+    r"After this phase, there is an additional combat phase\.)", re.I,
 )
 
 

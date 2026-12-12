@@ -311,6 +311,7 @@ class CharacteristicEvaluationHostMixin:
         modified: bool = False,
         _enforce_static_component_applicability: bool = True,
         temporary_pt: dict[str, int | None] | None = None,
+        display_effects: list[ContinuousEffect] | None = None,
         _retain_unlayered_library: bool = False,
         _retain_activated_models: bool = False,
     ) -> dict[str, Any] | DetachedLibraryEvaluation:
@@ -349,6 +350,8 @@ class CharacteristicEvaluationHostMixin:
                 evaluate, _retain_unlayered_library=_retain_unlayered_library,
                 _retain_activated_models=_retain_activated_models,
             )
+        if display_effects is not None:
+            evaluate = partial(evaluate, display_effects=display_effects)
         evaluated = evaluate(
             card,
             base,
@@ -962,10 +965,13 @@ class CharacteristicEvaluationHostMixin:
         _selection: tuple[str | tuple[str, ...], Any] | None = None,
         _library_fields: tuple[str, ...] | None = None,
         _retain_activated_models: bool = False,
+        _include_display: bool = False,
     ) -> Any:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         key = ('card', id(card), printed_entry_characteristics, ignore_face_down,
             maximum_layer, include_base_power, _enforce_static_component_applicability)
+        if _include_display:
+            key += ("inspection",)
         if _selection is not None:
             selection, default = _selection
             cached = cached_characteristic_selection(self, key, selection, default)
@@ -974,11 +980,12 @@ class CharacteristicEvaluationHostMixin:
 
         def read():
             evaluate = self._read_effective_card_data
-            if ((_retain_activated_models or _selection is not None)
+            if ((_retain_activated_models or _selection is not None or _include_display)
                     and _stock_bound_read(evaluate, _STANDARD_READ_EFFECTIVE_CARD_DATA)):
                 evaluate = partial(
                     evaluate, _retain_unlayered_library=_library_fields is not None,
                     _retain_activated_models=True,
+                    _include_display=_include_display,
                 )
             elif _library_fields is not None:
                 evaluate = partial(evaluate, _retain_unlayered_library=True)
@@ -1068,6 +1075,7 @@ class CharacteristicEvaluationHostMixin:
         ignore_face_down: bool = False, maximum_layer: Layer | None = None,
         include_base_power: bool = False, _enforce_static_component_applicability: bool = True,
         _retain_unlayered_library: bool = False, _retain_activated_models: bool = False,
+        _include_display: bool = False,
     ) -> tuple[dict[str, Any], dict[str, int | None] | None] | DetachedLibraryEvaluation:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         read = self._read_live_compiled_base
@@ -1143,15 +1151,20 @@ class CharacteristicEvaluationHostMixin:
             else (False, False, False)
         )
         apply_layers = self._apply_layered_characteristic_annotations
+        display_effects: list[ContinuousEffect] | None = None
         if not _stock_layer_reader(apply_layers):
             base = _compiled_base_wire(base, None)
             _retain_activated_models = False
+        elif _include_display:
+            display_effects = []
         if _retain_activated_models:
             apply_layers = partial(
                 apply_layers, _retain_unlayered_library=_retain_unlayered_library, _retain_activated_models=True,
             )
         elif _retain_unlayered_library:
             apply_layers = partial(apply_layers, _retain_unlayered_library=True)
+        if display_effects is not None:
+            apply_layers = partial(apply_layers, display_effects=display_effects)
         base = apply_layers(
             card,
             base,
@@ -1173,6 +1186,8 @@ class CharacteristicEvaluationHostMixin:
             return base
         if maximum_layer is None:
             base = apply_dynamic_characteristic_fragments(self, card, base)
+        if display_effects:
+            base["_display_effects"] = tuple(display_effects)
         if (
             card.zone == "battlefield"
             and not printed_entry_characteristics

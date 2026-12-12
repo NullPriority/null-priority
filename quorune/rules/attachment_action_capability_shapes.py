@@ -21,7 +21,7 @@ from .attachment_actions import (
     validate_targeted_equipment_attachment,
     validate_created_entry_aura_attachment,
     validate_created_token_attachment,
-    entry_equipment_attachment_capabilities,
+    entry_attachment_capabilities,
 )
 from ..creature_subtypes import canonical_creature_subtype
 from ..event_counter_reference import EVENT_ENTRY_OBJECT
@@ -252,7 +252,7 @@ def fixed_attachment_action_node_capabilities(
         )
     if ENTRY_ATTACHMENT_VERSION in effect:
         try:
-            return entry_equipment_attachment_capabilities(effect, target_schema)
+            return entry_attachment_capabilities(effect, target_schema)
         except (TypeError, ValueError):
             return ()
     if effect.get("op") == CREATE_AND_OFFER_ENTRY_AURA:

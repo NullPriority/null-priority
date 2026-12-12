@@ -264,12 +264,10 @@ def event_recipient_mill_result(binding,body,*,compile_fixed,source_name):
     elif subject == 'defending player':
         from .event_player_results import _event_player
         player=_event_player(binding,'defending player')
-    elif binding.event.value in {'damage.dealt','damage.dealt.self'}:
-        def guarantees_player(condition):
-            return isinstance(condition,Mapping) and (condition=={'field':'target_kind','op':'eq','value':'player'}
-                or any(guarantees_player(child) for child in condition.get('all',())))
-        if guarantees_player(binding.event_condition):player='$context.target'
     elif binding.event.value=='spell.cast':player='$context.player'
+    else:
+        from ..native_rules import native
+        player = native.DamageEventBindings.player_recipient(binding.event.value, binding.event_condition)
     if player is None:return None
     amount = match["body"]
     if re.match(r"^half\b", amount, re.IGNORECASE):

@@ -4,17 +4,46 @@ import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 
 export type CombatLink = { from: string; to: string; kind: "attack" | "block"; staged?: boolean };
-export type CombatAim = { source: string; destinations: readonly string[] };
+export type CombatAim = { source: string; destinations: readonly string[]; kind?: CombatLink["kind"] };
 
 function references(value: JsonValue | undefined): string[] {
   const rows = Array.isArray(value) ? value : [value];
   return rows.filter((item): item is string => typeof item === "string" && item !== "");
 }
 
+export function combatAssignmentRows(value: JsonValue | undefined) {
+  return asList(value).map(asRecord).map(row => ({
+    ref: String(row.value),
+    options: asList(row.options).map(option => String(asRecord(option).value)),
+    capacity: Number(row.maximum ?? 1),
+  }));
+}
+
+export function toggleCombatAssignment(
+  row: ReturnType<typeof combatAssignmentRows>[number] | undefined,
+  selected: Record<string, JsonValue>,
+  target: string,
+) {
+  if (!row?.options.includes(target)) return undefined;
+  const existing = references(selected[row.ref]);
+  const next = { ...selected };
+  if (existing.includes(target)) {
+    const retained = existing.filter(ref => ref !== target);
+    if (retained.length) next[row.ref] = retained;
+    else delete next[row.ref];
+  } else if (row.capacity === 1) {
+    next[row.ref] = target;
+  } else if (existing.length < row.capacity) {
+    next[row.ref] = [...existing, target];
+  } else return undefined;
+  return next;
+}
+
 export function combatLinks(
   projectedCombat: JsonValue | undefined,
   attackDraft: Record<string, string> = {},
   blockDraft?: JsonValue,
+  replaceBlocked = false,
 ): CombatLink[] {
   const combat = asRecord(projectedCombat);
   const pairs = new Map<string, CombatLink>();
@@ -33,7 +62,11 @@ export function combatLinks(
   for (const [blocker, attackers] of Object.entries(asRecord(blockDraft))) {
     for (const attacker of references(attackers)) add(blocker, attacker, "block", true);
   }
-  return [...pairs.values()];
+  const links = [...pairs.values()];
+  if (!replaceBlocked) return links;
+  const blocked = new Set(Object.keys(asRecord(combat.blk)));
+  for (const link of links) if (link.kind === "block") blocked.add(link.to);
+  return links.filter(link => link.kind !== "attack" || !blocked.has(link.from));
 }
 
 export function combatKeywords(
@@ -52,10 +85,7 @@ export function combatKeywords(
   ];
 }
 
-export function isEliminatedSeat(player: JsonValue | undefined): boolean {
-  const inGame = asRecord(player).in;
-  return inGame === 0 || inGame === false;
-}
+export { isEliminatedSeat } from "./table/session/tablePort";
 
 export function arrowEndpoints(players: readonly (readonly [string, JsonValue])[], stack: readonly JsonValue[]) {
   const seats = new Map<string, string>();

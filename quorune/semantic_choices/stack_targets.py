@@ -157,7 +157,8 @@ class StackTargetChoiceHandler:
                 permanent_copy = PermanentSpellCopySpec.from_dict(effect[PERMANENT_SPELL_COPY_FIELD])
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            if self.mode != "copy" or (effect.get("retain_targets_only") is True) != (permanent_copy.kind != "exile_cast_grant"):
+            retain_only = permanent_copy.kind not in {"exile_cast_grant", "second_cast_nonlegendary"}
+            if self.mode != "copy" or (effect.get("retain_targets_only") is True) != retain_only:
                 raise SemanticChoiceError("Permanent spell copy must use its original target choice policy")
         copies = effect.get(FIXED_PERMANENT_SPELL_COPY_COUNT_FIELD, 1)
         if FIXED_PERMANENT_SPELL_COPY_COUNT_FIELD in effect and (
@@ -211,6 +212,10 @@ class StackTargetChoiceHandler:
         if permanent_copy is not None:
             if permanent_copy.kind == "artifact" and target.copy_source is None:
                 raise SemanticChoiceError("Artifact spell copy requires its retained cast source")
+            if permanent_copy.kind == "second_cast_nonlegendary" and (
+                target.copy_source is None or target.kind != "spell"
+            ):
+                raise SemanticChoiceError("A second-cast copy requires its committed original spell")
             if permanent_copy.kind == "nonlegendary" and (
                 target.controller != context.actor or target.copy_source is not None
             ):
@@ -352,8 +357,10 @@ class StackTargetChoiceHandler:
                     permanent_copy = PermanentSpellCopySpec.from_dict(effect[PERMANENT_SPELL_COPY_FIELD])
                 except (TypeError, ValueError) as exc:
                     raise SemanticChoiceError(str(exc)) from exc
-                if permanent_copy.kind != "exile_cast_grant" or target.copy_source is None:
-                    raise SemanticChoiceError("The copy choice lost its original spell grant")
+                if permanent_copy.kind not in {"exile_cast_grant", "second_cast_nonlegendary"} or target.copy_source is None:
+                    raise SemanticChoiceError("The copy choice lost its original cast source")
+                if permanent_copy.kind == "second_cast_nonlegendary" and target.kind != "spell":
+                    raise SemanticChoiceError("A second-cast copy requires its committed original spell")
             intent: Any = CopyStackItemIntent(
                 actor=actor,
                 controller=actor,

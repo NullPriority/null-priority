@@ -21,6 +21,7 @@ from ..ability_fragments import (
     CombatKeywordTriggerSpec,
     GrantedActivatedAbilitySpec,
     GrantedTriggeredAbilitySpec,
+    ProtectionSpec,
     QueryCharacteristicModifierSpec,
     QueryPowerToughnessDefinitionSpec,
     SpellCastKeywordTriggerKind,
@@ -132,16 +133,27 @@ def created_token_haste_closure(effect):
         created_token_keyword_grant, temporary_haste_lifelink_goblin_effect,
     )
     from ..replacement.immutable import FrozenMap
-    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD
+    from ..temporary_attack_requirement_model import (
+        CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION,
+    )
 
-    if not isinstance(effect, Mapping) or type(effect.get(CREATED_TOKEN_HASTE_FIELD)) is not int:
+    if not isinstance(effect, Mapping):
         raise ValueError("Created-token haste requires its explicit instruction version")
-    keywords = created_token_keyword_grant(effect[CREATED_TOKEN_HASTE_FIELD])
     combat_attack = CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect
-    if combat_attack and (type(effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD]) is not int
-                          or effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] != 1
-                          or effect[CREATED_TOKEN_HASTE_FIELD] != 1 or effect.get("quantity") != 1):
-        raise ValueError("A current combat attack requires one fixed token and its haste grant")
+    attack_only = (type(effect.get(CREATED_TOKEN_COMBAT_ATTACK_FIELD)) is int
+                   and effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] == CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION)
+    if attack_only:
+        if CREATED_TOKEN_HASTE_FIELD in effect or effect.get("quantity") != 1:
+            raise ValueError("A current combat attack requires its original single token definition")
+        keywords = ()
+    else:
+        if type(effect.get(CREATED_TOKEN_HASTE_FIELD)) is not int:
+            raise ValueError("Created-token haste requires its explicit instruction version")
+        keywords = created_token_keyword_grant(effect[CREATED_TOKEN_HASTE_FIELD])
+        if combat_attack and (type(effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD]) is not int
+                              or effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] != 1
+                              or effect[CREATED_TOKEN_HASTE_FIELD] != 1 or effect.get("quantity") != 1):
+            raise ValueError("A current combat attack requires one fixed token and its haste grant")
     base = {key: value for key, value in effect.items()
             if key not in {CREATED_TOKEN_HASTE_FIELD, CREATED_TOKEN_COMBAT_ATTACK_FIELD}}
     if not fixed_token_effect_shape_is_closed(base) or (
@@ -152,10 +164,12 @@ def created_token_haste_closure(effect):
     if creation is None:
         raise ValueError("Created-token haste requires a closed creature token definition")
     required, mechanics = creation
-    capability = CREATED_TOKEN_HASTE_CAPABILITY if len(keywords) == 1 else CREATED_TOKEN_HASTE_LIFELINK_CAPABILITY
     combat_requirements = (
         (CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, "combat.declaration.typed_components") if combat_attack else ()
     )
+    if attack_only:
+        return (*required, *combat_requirements), mechanics
+    capability = CREATED_TOKEN_HASTE_CAPABILITY if len(keywords) == 1 else CREATED_TOKEN_HASTE_LIFELINK_CAPABILITY
     return (*required, capability, "continuous.resolution.fixed_keyword_zone_object", *combat_requirements), mechanics
 
 
@@ -230,7 +244,9 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
 
         return linked_exile_owner_token_payload_dependencies(value)
 
-    if isinstance(value, Mapping) and CREATED_TOKEN_HASTE_FIELD in value:
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+
+    if isinstance(value, Mapping) and (CREATED_TOKEN_HASTE_FIELD in value or CREATED_TOKEN_COMBAT_ATTACK_FIELD in value):
         if "token_cleanup" in value:
             from .created_token_cleanup_shapes import created_token_cleanup_closure
 
@@ -240,8 +256,6 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
             from ..cast_event_amounts import CAST_MANA_VALUE_MECHANIC
             from ..compiler.scalar_effect_amounts import is_scoped_cast_mana_value_haste_amount
             from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
-            from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
-
             if (CREATED_TOKEN_COMBAT_ATTACK_FIELD not in value
                     and {CAST_MANA_VALUE_MECHANIC, SCALAR_AMOUNT_MECHANIC} <= set(mechanics)
                     and is_scoped_cast_mana_value_haste_amount(value["quantity"])):
@@ -549,6 +563,18 @@ def _fixed_creature_definition_fields_are_closed(
     return True
 
 
+def _add_fixed_token_color_protection(
+    fragment: ProtectionSpec, capabilities: set[str], mechanics: set[str],
+) -> bool:
+    from ..native_rules import native
+
+    if "protection" in mechanics or not native.ProtectionFragments.is_fixed_token_color_protection(fragment):
+        return False
+    capabilities.add("protection.typed.debt")
+    mechanics.add("protection")
+    return True
+
+
 def _fixed_creature_effect_closure(
     effect: Mapping[str, Any],
 ) -> tuple[tuple[str, ...], set[str]] | None:
@@ -618,7 +644,11 @@ def _fixed_creature_effect_closure(
     typed_ability_fragment = False
     decayed_trigger, decayed_restriction = decayed_ability_fragments()
     for fragment in fragments:
-        if isinstance(fragment, ToxicSpec):
+        if isinstance(fragment, ProtectionSpec):
+            if not _add_fixed_token_color_protection(fragment, capabilities, mechanics):
+                return None
+            typed_ability_definition = typed_ability_fragment = True
+        elif isinstance(fragment, ToxicSpec):
             capabilities.add("damage.result.toxic")
         elif isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec):
             if "Changeling" not in keywords:
@@ -653,8 +683,11 @@ def _fixed_creature_effect_closure(
             mechanics.update(fragment.mechanics)
             typed_ability_fragment = True
         elif isinstance(fragment, QueryCharacteristicModifierSpec):
+            from ..characteristic_fragments import characteristic_quantity_capabilities
+
             typed_ability_definition = True
             capabilities.add("continuous.characteristics.query_count_modifier")
+            capabilities.update(characteristic_quantity_capabilities(fragment.to_dict()))
             typed_ability_fragment = True
         elif isinstance(fragment, CrewPowerBonusSpec):
             typed_ability_definition = True
@@ -693,6 +726,33 @@ def _fixed_creature_effect_closure(
             return None
         capabilities.add(TYPED_TOKEN_ABILITY_CAPABILITY_ID)
     return tuple(sorted(capabilities)), mechanics
+
+
+def _fixed_named_departure_artifact_token_closure(effect):
+    from ..replacement.immutable import FrozenMap, thaw_value
+
+    definition = thaw_value(FrozenMap(effect["characteristics"]))
+    name_version = definition.get("literal_token_name_version")
+    fragments = definition.pop("ability_fragments", None)
+    if (effect["quantity"] != 1 or effect.get("tapped")
+            or re.fullmatch(r"[A-Z][A-Za-z' -]*", effect["name"]) is None
+            or type(name_version) is not int or definition != {
+                "type_line": "Token Artifact", "colors": [], "keywords": [], "literal_token_name_version": 1,
+            }):
+        return None
+    mechanics = {_TOKEN_MECHANIC, "fixed-named-token"}
+    base = ("token.creation.fixed_definition",)
+    if fragments is None:
+        return base, mechanics
+    try:
+        trigger, = canonical_ability_fragments(fragments)
+    except (AbilityFragmentError, TypeError, ValueError):
+        return None
+    if (len(fragments) != 1 or not isinstance(trigger, GrantedTriggeredAbilitySpec)
+            or trigger.event != "permanent.leave.self" or ":token:" not in trigger.ability_id
+            or not trigger.semantic_key.endswith(f":{trigger.ability_id}")):
+        return None
+    return (*base, TYPED_TOKEN_ABILITY_CAPABILITY_ID), mechanics
 
 
 def _fixed_token_effect_closure(
@@ -737,6 +797,8 @@ def _fixed_token_effect_closure(
         return predefined
     if effect["characteristics"].get("type_line") == "Token Artifact — Vehicle":
         return _fixed_vehicle_token_closure(effect)
+    if effect["characteristics"].get("type_line") == "Token Artifact":
+        return _fixed_named_departure_artifact_token_closure(effect)
     from .equipment_token_shapes import fixed_equipment_token_closure
     equipment = fixed_equipment_token_closure(effect)
     if equipment is not None:
@@ -1073,8 +1135,9 @@ def _fixed_token_definition_node_capabilities(
     """Validate one ordinary token definition and any selected creator."""
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD
     from ..reflexive_trigger_model import TOKEN_CREATION_REFLEXIVE_FIELD
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
 
-    if CREATED_TOKEN_HASTE_FIELD in effect:
+    if CREATED_TOKEN_HASTE_FIELD in effect or CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect:
         if target_schema is not None:
             return ()
         try:
@@ -1296,6 +1359,12 @@ def fixed_token_creation_node_capabilities(
             else ()
         )
     if effect.get("op") == "create_token":
+        from ..discard_effect_origin import DISCARD_BATCH_TOKEN_QUANTITY
+
+        if effect.get("quantity") == DISCARD_BATCH_TOKEN_QUANTITY:
+            from .discarded_card_exile import discard_batch_token_capabilities
+
+            return discard_batch_token_capabilities(effects, target_schema, mechanics)
         return _fixed_token_definition_node_capabilities(effect, target_schema, mechanics)
     if effect.get("op") == FIXED_DISTRIBUTED_TOKEN_OPERATION:
         return _fixed_distributed_token_node_capabilities(effect, target_schema, mechanics)
@@ -1480,8 +1549,14 @@ def token_creation_component_mechanics(effects, parent_mechanics):
     if (effect.get('op') == 'create_token'
             and isinstance(characteristics, Mapping)
             and (characteristics.get('ability_fragments')
+                 or "fixed-named-token" in parent_mechanics
                  or characteristics.get('activated_ability_profile') == RED_GREEN_PROFILE)):
-        closure = _fixed_token_effect_closure(effect)
+        fixed_effect = effect
+        if effect.get("target") == "$target.0" and "controller" not in effect:
+            fixed_effect = dict(effect)
+            del fixed_effect["target"]
+            fixed_effect["controller"] = "$controller"
+        closure = _fixed_token_effect_closure(fixed_effect)
         if closure is not None:
             # A validated definition supplies canonical names for numeric keywords.
             mechanics = set(closure[1]) - {TYPED_TOKEN_ABILITY_MECHANIC_ID}

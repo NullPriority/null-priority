@@ -12,7 +12,9 @@ import { CodexSeatForm } from "./CodexSeatForm";
 import { CodexSpeedControls } from "./CodexSpeedControls";
 import { RoomPlayerInvites } from "./RoomSocialViews";
 import { RoomRules } from "./RoomRuleZero";
+import { savedDeckOptionLabel } from "./deckOptionLabel";
 import "./room-deck-picker.css";
+import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
 const ROOM_DECK_FORM = "room-deck-form";
 const DEFAULT_DECK_NAME = "My Commander deck";
@@ -36,7 +38,9 @@ export function RoomView({
   onRoom,
   onLeave,
   initialSavedDeck,
+  meridian = false,
 }: {
+  meridian?: boolean;
   guest: Guest;
   initial: Room;
   invite: string;
@@ -74,7 +78,11 @@ export function RoomView({
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
   const [roomBusy, setBusy] = useState(false);
   const [codexSetupBusy, setCodexSetupBusy] = useState(false);
-  const busy = roomBusy || codexSetupBusy;
+  const [checkingDeck, setCheckingDeck] = useState(false);
+  const deckSubmission = useRef(false);
+  const busy = roomBusy;
+  const deckBusy = roomBusy || checkingDeck;
+  const startBusy = deckBusy || codexSetupBusy;
   const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
@@ -83,7 +91,7 @@ export function RoomView({
   const mine = room.seats.find((seat) => seat.mine);
   const owner = room.owner_guest_id === guest.guest_id;
   const occupiedSeats = room.seats.filter((seat) => seat.codex || seat.guest_id !== null);
-  const hasOpenSeat = occupiedSeats.length < room.seat_count;
+  const hasOpenSeat = occupiedSeats.length < room.seat_count || occupiedSeats.some(seat => seat.codex_replaceable);
   const allowsSpectators = room.visibility === "public";
   const canCloseLobby = owner && room.status === "open" && !room.game_id
     && occupiedSeats.every((seat) => seat.mine || seat.codex);
@@ -120,7 +128,9 @@ export function RoomView({
     }
 
     async function loadSavedDecks() {
-      await automaticSubmission.current;
+      // Submit the exact revision selected in the workspace before refreshing
+      // the library. A slow list request must not race the room's first PUT.
+      if (automaticSubmission.current) await automaticSubmission.current;
       if (stopped) return;
       const [owned, followed] = await Promise.allSettled([api.savedDecks(), api.followedDecks()]);
       if (stopped) return;
@@ -357,7 +367,9 @@ export function RoomView({
   }
 
   async function submitDeck(legalityConfirmation?: string, selectedRevision?: SavedDeckSelection) {
-    setBusy(true);
+    if (deckSubmission.current) return;
+    deckSubmission.current = true;
+    setCheckingDeck(true);
     if (!legalityConfirmation) setLegalityReview(null);
     const submittedFollow = selectedRevision?.followed ? selectedRevision.id : followedDeckId;
     const savedSource = submittedFollow ? undefined : selectedRevision?.id ?? (savedDeckId || undefined);
@@ -405,13 +417,14 @@ export function RoomView({
       setMessageKind("error");
       setMessage(caught instanceof Error ? caught.message : String(caught));
     } finally {
-      setBusy(false);
+      deckSubmission.current = false;
+      setCheckingDeck(false);
     }
   }
 
   async function upload(event: FormEvent) {
     event.preventDefault();
-    if (!busy && canSubmitDeck) await submitDeck();
+    if (!deckBusy && canSubmitDeck) await submitDeck();
   }
 
   async function unready() {
@@ -468,12 +481,60 @@ export function RoomView({
     }
   }
 
+  const canInvite = !room.spectator && Boolean(mine) && room.status === "open" && !room.game_id
+    && (hasOpenSeat || allowsSpectators);
+  const invitePlayers = canInvite && <RoomPlayerInvites roomId={room.room_id} watchOnly={!hasOpenSeat}
+    allowWatch={allowsSpectators} unified={meridian} />;
+
+  const codexSetup = owner && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || ownCodexSeat || hasCodex) && (
+        <CodexSeatForm key={room.room_id} roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
+          canSetUpCodexTable={Boolean(ownCodexSeat) && room.seats.every((seat) => seat.mine || seat.codex || !seat.guest_id)}
+          savedDecks={savedDecks} disabled={busy} refreshConnection={codexConnectionRefresh} backfillVacancies={meridian}
+          onPendingChange={setCodexSetupBusy}
+          onAdded={(updated, seats) => {
+            setRoom(updated);
+            if (!seats.length) return;
+            setMessageKind("success");
+            const hasReservation = meridian && seats.some(seat => !updated.seats.some(row => row.seat === seat && row.codex));
+            if (hasReservation) setMessage("Codex is ready to fill the selected seats when vacant.");
+            else setMessage(seats.length === 1 ? `Codex was added to seat ${seats[0]}.`
+              : `Codex was added to seats ${seats.join(", ")}.`);
+          }} />
+      );
+
+  const seating = <>
+    <section aria-label={meridian ? "Table seats" : undefined} className={`seat-row seats-${room.seat_count}`}>
+      {room.seats.map((seat) => (
+        <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`} data-meridian-seat={meridian ? seat.seat : undefined}>
+          {meridian ? <div className="meridian-seat-portrait"><span className="seat-letter">{seat.seat}</span></div>
+            : <div className="seat-letter">{seat.seat}</div>}
+          <div>
+            <strong>{seat.display_name ?? (seat.codex ? "Codex" : "Open seat")}</strong>
+            {seat.codex && <span className="codex-seat-badge">Codex player</span>}
+            <small>{seat.deck?.name ?? "No deck submitted"}</small>
+          </div>
+          <span className={`seat-state ${seat.ready ? "ready" : "waiting"}`}><i aria-hidden="true" />
+            {seat.ready ? "Deck submitted" : seat.deck ? "Deck needs review" : seat.guest_id || seat.codex ? "Choosing a deck" : "Open"}
+          </span>
+          {owner && (seat.guest_id || seat.codex) && !seat.mine && (
+            <button type="button" className="seat-remove" data-testid={`remove-seat-${seat.seat}`} disabled={busy} onClick={() => void removeSeat(seat.seat, seat.removal_token)}>Remove</button>
+          )}
+        </article>
+      ))}
+    </section>
+    {room.status === "open" && !room.game_id && (owner || mine) && <RoomRules value={room.rule_zero}
+      disabled={busy} onSave={owner ? saveRuleZero : undefined} />}
+  </>;
+
   return (
-    <main className="page-shell room-shell">
+    <main className="page-shell room-shell" data-meridian-lobby={meridian || undefined}>
       <header className="room-header">
         <div>
           <div className="eyebrow">{room.seat_count === 2 ? "COMMANDER DUEL" : "COMMANDER MULTIPLAYER"}</div>
-          <h1>{room.seat_count === 2 ? "Commander duel" : "Commander table"}</h1>
+          <h1 className={meridian ? "meridian-room-title" : undefined}>
+            {meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}
+            {room.seat_count === 2 ? "Commander duel" : "Commander table"}
+          </h1>
           <p className="room-visibility">{room.visibility === "public" ? "Public lobby and spectators" : "Invite only"}</p>
         </div>
         <div className="room-header-actions">
@@ -510,28 +571,11 @@ export function RoomView({
           ) : (
             <button type="button" className="quiet-button" data-testid="leave-room" disabled={busy} onClick={leaveRoom}>Leave room</button>
           )}
+          {meridian && invitePlayers}
+          {meridian && codexSetup}
         </div>
       </header>
-      <section className={`seat-row seats-${room.seat_count}`}>
-        {room.seats.map((seat) => (
-          <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`}>
-            <div className="seat-letter">{seat.seat}</div>
-            <div>
-              <strong>{seat.display_name ?? (seat.codex ? "Codex" : "Open seat")}</strong>
-              {seat.codex && <span className="codex-seat-badge">Codex player</span>}
-              <small>{seat.deck?.name ?? "No deck submitted"}</small>
-            </div>
-            <span className={`seat-state ${seat.ready ? "ready" : "waiting"}`}><i aria-hidden="true" />
-              {seat.ready ? "Deck submitted" : seat.deck ? "Deck needs review" : seat.guest_id || seat.codex ? "Choosing a deck" : "Open"}
-            </span>
-            {owner && (seat.guest_id || seat.codex) && !seat.mine && (
-              <button type="button" className="seat-remove" data-testid={`remove-seat-${seat.seat}`} disabled={busy} onClick={() => void removeSeat(seat.seat, seat.removal_token)}>Remove</button>
-            )}
-          </article>
-        ))}
-      </section>
-      {room.status === "open" && !room.game_id && (owner || mine) && <RoomRules value={room.rule_zero}
-        disabled={busy} onSave={owner ? saveRuleZero : undefined} />}
+      {meridian ? <div className="meridian-room-seating">{seating}</div> : seating}
       {owner && room.status === "open" && !room.game_id && Boolean(room.join_requests?.length) && (
         <section className="panel community-tables" aria-labelledby="room-join-requests">
           <h2 id="room-join-requests">Join requests</h2>
@@ -548,25 +592,12 @@ export function RoomView({
           </li>)}</ul>
         </section>
       )}
-      {owner && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || ownCodexSeat || hasCodex) && (
-        <CodexSeatForm key={room.room_id} roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
-          canSetUpCodexTable={Boolean(ownCodexSeat) && room.seats.every((seat) => seat.mine || seat.codex || !seat.guest_id)}
-          savedDecks={savedDecks} disabled={busy} refreshConnection={codexConnectionRefresh}
-          onPendingChange={setCodexSetupBusy}
-          onAdded={(updated, seats) => {
-            setRoom(updated);
-            if (!seats.length) return;
-            setMessageKind("success");
-            setMessage(seats.length === 1 ? `Codex was added to seat ${seats[0]}.`
-              : `Codex was added to seats ${seats.join(", ")}.`);
-          }} />
-      )}
+      {!meridian && codexSetup}
       {room.status === "open" && !room.game_id && codexSpeeds.length > 0 && <details className="codex-room-speed">
         <summary>Codex seat speeds</summary>
         <CodexSpeedControls seats={codexSpeeds} disabled={busy} onChange={changeCodexSpeed} />
       </details>}
-      {!room.spectator && mine && room.status === "open" && !room.game_id && (hasOpenSeat || allowsSpectators) &&
-        <RoomPlayerInvites roomId={room.room_id} watchOnly={!hasOpenSeat} allowWatch={allowsSpectators} />}
+      {!meridian && invitePlayers}
       {room.spectator && (
         <section className="watch-room-card" data-testid="watch-mode">
           <div>
@@ -598,13 +629,13 @@ export function RoomView({
           </div>
           <form id={ROOM_DECK_FORM} onSubmit={upload} className="deck-form">
             <label className="wide">Select saved deck
-              <select value={savedDeckId} disabled={busy || (!savedDecks.length && !hasFollowedDecks)}
+              <select value={savedDeckId} disabled={deckBusy || (!savedDecks.length && !hasFollowedDecks)}
                 onChange={(event) => chooseSavedDeck(event.target.value)}>
                 <option value="">{savedDecks.length || hasFollowedDecks ? "Choose a saved deck" : "No saved decks"}</option>
-                {savedDecks.map((deck) => <option key={deck.id} value={deck.id}>{deck.name}</option>)}
+                {savedDecks.map((deck) => <option key={deck.id} value={deck.id}>{meridian ? savedDeckOptionLabel(deck) : deck.name}</option>)}
                 {hasFollowedDecks && <optgroup label="Followed decks">
                   {followedDecks.map((follow) => follow.deck && <option key={follow.id} value={FOLLOWED_DECK_PREFIX + follow.id}>
-                    {follow.deck.name}
+                    {meridian ? savedDeckOptionLabel(follow.deck) : follow.deck.name}
                   </option>)}
                 </optgroup>}
               </select>
@@ -623,7 +654,7 @@ export function RoomView({
               }}>Edit as text</button>
             </> : <>
               <label className="wide">Public deck URL<input data-testid="deck-source-url" value={sourceUrl}
-                autoComplete="off" inputMode="url" disabled={busy}
+                autoComplete="off" inputMode="url" disabled={deckBusy}
                 onChange={(event) => { setEditor(undefined); setSourceUrl(event.target.value); }}
                 placeholder="Moxfield, Archidekt, or TappedOut" /></label>
               {hasLink && <button type="button" className="secondary-button" disabled={busy}
@@ -671,7 +702,7 @@ export function RoomView({
           <button
             type="button"
             data-testid="confirm-preview-legality"
-            disabled={busy}
+            disabled={deckBusy}
             onClick={() => void submitDeck(legalityReview.confirmation)}
           >
             {busy ? "Confirming…" : "I understand — use this preview list"}
@@ -680,8 +711,8 @@ export function RoomView({
       )}
       <div className="room-action-bar" data-testid="room-action-bar">
       {showDeckPicker && <div className="room-deck-submit">
-        <button data-testid="submit-deck" form={ROOM_DECK_FORM} disabled={busy || !canSubmitDeck} type="submit">
-          {busy ? "Checking deck…" : "Check and use this deck"}
+        <button data-testid="submit-deck" form={ROOM_DECK_FORM} disabled={deckBusy || !canSubmitDeck} type="submit">
+          {checkingDeck ? "Checking deck…" : "Check and use this deck"}
         </button>
       </div>}
       {owner && (
@@ -701,7 +732,7 @@ export function RoomView({
                 {occupiedSeats.map((seat) => <option key={seat.seat} value={seat.seat}>Seat {seat.seat} · {seat.display_name}</option>)}
               </select>
             </label>
-            <button data-testid="start-game" disabled={busy || invalidStartingLife || !allReady} onClick={() => void start()}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
+            <button data-testid="start-game" disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void start()}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
           </div>
           <details className="advanced-start-settings">
             <summary>Advanced settings</summary>

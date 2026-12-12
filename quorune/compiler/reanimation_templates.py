@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..effect_contracts import REANIMATE_OPERATION
+from ..native_rules import native
 from ..relative_power_target import MANA_VALUE_LE_POWER
 from ..rules.source_references import matches_source_power_reference
 from ..targets import TargetGroup
@@ -125,6 +126,10 @@ def _quality_fields(value: str) -> dict[str, Any] | None:
     }.get(text)
     if fields is not None:
         return fields
+    if " or " in text:
+        subtypes = native.GraveyardReturnChoiceCompiler.qualified_creature_subtype_pair(text)
+        if subtypes is not None:
+            return {"types_any": ["creature"], "subtypes_any": subtypes}
     subtype = re.fullmatch(
         r"(?P<subtype>[A-Za-z][A-Za-z'’-]*) (?P<domain>creature|permanent)",
         value.strip(),
@@ -266,7 +271,14 @@ def fixed_target_reanimation_effect_template(
 ) -> FixedTargetReanimationTemplate | None:
     """Parse one target permanent-card move from a public graveyard."""
 
-    match = _REANIMATION.fullmatch(" ".join(text.strip().split()))
+    from ..native_rules import native
+
+    normalized = " ".join(text.strip().split())
+    if native.ScopedCommittedMill.is_milled_land_tapped_return_text(normalized):
+        from ..rules.milled_land_return import target_schema
+
+        return FixedTargetReanimationTemplate(target_schema=target_schema(), tapped=True, owner_controls=False)
+    match = _REANIMATION.fullmatch(normalized)
     if match is None:
         return None
     if (
@@ -317,6 +329,18 @@ def fixed_target_reanimation_effect_template(
         tapped=bool(match.group("tapped")),
         owner_controls=controller == "its owner's",
     )
+
+
+def bounded_other_creature_death_return_template(text):
+    from ..native_rules import native
+
+    if not native.GraveyardReturnChoiceCompiler.is_bounded_other_creature_death_return_text(" ".join(text.split())):
+        return None
+    return FixedTargetReanimationTemplate(
+        target_schema={"zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+                       "types_any": ["creature"], "mana_value_max": 3, "source_exclusion": True, "count": 1},
+        tapped=False, owner_controls=False,
+    ).compiled()
 
 
 def returned_creature_counters_template(text):

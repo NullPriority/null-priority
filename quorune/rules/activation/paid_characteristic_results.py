@@ -1,4 +1,5 @@
 """Capture the paid creature immediately before the selected sacrifice owner."""
+from collections.abc import Mapping
 from dataclasses import replace
 
 from ...activation_cost_choice import CostChoice
@@ -23,6 +24,51 @@ from .paid_characteristic_price import (
 )
 
 SOURCE_SACRIFICE_POWER_LIFE_MECHANIC = "source-sacrifice-power-life"
+PAID_TOUGHNESS_FOOD_CAPABILITY = "resolution.effect.paid_creature_toughness_food"
+PAID_TOUGHNESS_FOOD_MECHANIC = "paid-creature-toughness-food"
+PAID_TOUGHNESS_FOOD_TEMPLATE = f"{PAID_TOUGHNESS_FOOD_MECHANIC}-v1"
+PAID_TOUGHNESS_FOOD_AMOUNT_KIND = "paid_creature_toughness_food_quantity"
+
+
+def paid_toughness_food_quantity():
+    return {"kind": PAID_TOUGHNESS_FOOD_AMOUNT_KIND, "schema_version": 1, "toughness": ScalarEffectAmountSpec(
+        ScalarAmountOrigin.PAID_ACTIVATION_CREATURE, characteristic="toughness", schema_version=13,
+    ).to_dict()}
+
+
+def paid_toughness_food_effect():
+    from ...fixed_token_production import food_token_effect
+
+    return {**food_token_effect(1), "quantity": paid_toughness_food_quantity()}
+
+
+def paid_toughness_food_cost_is_closed(cost_schema):
+    choice = activation_creature_sacrifice_choice(cost_schema)
+    expected = ObjectQuerySpec(zones=("battlefield",), controller="$actor", types_any=("creature",), known_to_actor=True)
+    return (choice is not None and not choice.another and choice.fixed_zone_change_cost().predicate == expected
+            and cost_schema["tap_source"] is True and not any(cost_schema["mana"].values()))
+
+
+def paid_toughness_food_node_capabilities(*, effects, target_schema, mechanics, active_zone, cost_schema):
+    from ...replacement.immutable import FrozenMap
+
+    if (active_zone != "battlefield" or target_schema is not None or PAID_TOUGHNESS_FOOD_MECHANIC not in mechanics
+            or len(effects) != 1 or FrozenMap(effects[0]) != FrozenMap(paid_toughness_food_effect())
+            or not paid_toughness_food_cost_is_closed(cost_schema)):
+        return ()
+    return (PAID_TOUGHNESS_FOOD_CAPABILITY, ACTIVATION_PAID_STAT_CAPABILITY, SCALAR_AMOUNT_CAPABILITY,
+            "activation.selected_zone_change.fixed", "token.creation.fixed_definition", "token.creation.quantity_replacement")
+
+
+def resolve_paid_toughness_food_quantity(host, value, item):
+    from ...replacement.immutable import FrozenMap
+    from ...scalar_effect_amounts import resolve_scalar_effect_amount
+
+    if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
+            or FrozenMap(value) != FrozenMap(paid_toughness_food_quantity())):
+        raise ValueError("The Food quantity requires the original paid creature toughness descriptor")
+    toughness = resolve_scalar_effect_amount(host, value["toughness"], item)
+    return 2 if toughness >= 4 else 1
 SOURCE_SACRIFICE_POWER_LIFE_TEMPLATE = "source-sacrifice-power-life-v1"
 
 
@@ -185,6 +231,10 @@ def activation_paid_stat_program_is_closed(program):
             return False
         if not _activation_price_matches(ability, program, choice):
             return False
+    if PAID_TOUGHNESS_FOOD_MECHANIC in program.coverage:
+        required = paid_toughness_food_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+            mechanics=program.coverage, active_zone=program.active_zone, cost_schema=program.cost_schema)
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     from ...compiler.public_query_effect_amounts import public_query_amount_program_is_closed
     return public_query_amount_program_is_closed(program,
         required_dependencies=(SCALAR_AMOUNT_CAPABILITY, ACTIVATION_PAID_STAT_CAPABILITY))

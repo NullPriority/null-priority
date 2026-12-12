@@ -19,7 +19,7 @@ from ..fixed_token_production import (
     GOLD_TOKEN_CHARACTERISTICS,
     POWERSTONE_TOKEN_CHARACTERISTICS,
     TREASURE_TOKEN_CHARACTERISTICS,
-    TOKEN_LITERAL_NAME_VERSION_FIELD,
+    fixed_creature_token_characteristics,
     FixedTokenCreationTemplate,
     fixed_ordinary_token_name,
     predefined_token_identity,
@@ -351,13 +351,9 @@ def _single_fixed_token_creation_effect_template(
         "Creature",
         *(("Enchantment",) if "enchantment" in card_types else ()),
     )
-    characteristics: dict[str, Any] = {
-        "type_line": f"Token {' '.join(ordered_types)} — {subtypes}",
-        TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
-        "colors": colors,
-        "power": creature.group("power"),
-        "toughness": creature.group("toughness"),
-    }
+    characteristics = fixed_creature_token_characteristics(
+        ordered_types, subtypes, colors, creature.group("power"), creature.group("toughness"),
+    )
     if keywords:
         characteristics["keywords"] = [
             keyword.title() for keyword in keywords
@@ -500,13 +496,15 @@ def _fixed_token_batch_creation_effect_template(
 
 
 def _created_token_haste_template(text):
-    match = re.fullmatch(
-        r"(?P<creation>Create .+?)\. (?P<subject>It gains|That token gains|They gain) haste until end of turn\.",
-        " ".join(text.split()), re.I,
-    )
-    if match is None:
+    if "haste until end of turn" not in text.casefold():
         return None
-    base = _single_fixed_token_creation_effect_template(match["creation"] + ".")
+    from _quorune_rules_native import native_created_token_haste_prefix
+
+    parsed = native_created_token_haste_prefix(text)
+    if parsed is None:
+        return None
+    creation, singular_subject = parsed
+    base = _single_fixed_token_creation_effect_template(creation)
     if base is None or base.target_schema is not None:
         return None
     from ..rules.token_creation_capability_shapes import created_token_haste_closure
@@ -516,7 +514,6 @@ def _created_token_haste_template(text):
         created_token_haste_closure(effect)
     except (TypeError, ValueError):
         return None
-    singular_subject = match["subject"].casefold() != "they gain"
     if (base.effect["quantity"] == 1) != singular_subject:
         return None
     return FixedTokenCreationTemplate(base.template_id + "-then-haste-v1", effect, base.mechanics)

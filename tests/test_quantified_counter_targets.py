@@ -38,7 +38,11 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'counter-targets.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/quantified-counter-target-cards.json'],path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/quantified-counter-target-cards.json",
+            ROOT / "tests/fixtures/counter-qualified-zone-cards.json",
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Counter sets',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
@@ -115,6 +119,61 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
         self.assertEqual(2,s.state.cards[body.object_id].counters['+1/+1'])
         self.assertEqual(0,sum(s.state.players['A'].mana_pool.values()));self.assertEqual('graveyard',s.state.cards[source.object_id].zone)
         self.private_replay(s,private)
+
+    def test_other_creatures_uses_scalar_exclusion_with_bounded_targets(self):
+        text = "Put a +1/+1 counter on each of up to three other target creatures you control."
+        _, (effect,), schema, _ = quantified_counter_target_template(text)
+        self.assertEqual((3, 1, "+1/+1"), (effect["maximum_targets"], effect["amount"], effect["counter"]))
+        self.assertEqual({
+            "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+            "source_exclusion": True, "controller_relation": "you", "up_to": 3,
+        }, schema)
+        ordinary = quantified_counter_target_template(text.replace("other ", ""))
+        self.assertNotIn("source_exclusion", ordinary[2])
+        for invalid in (
+            text.replace("up to three", "up to X"),
+            text.replace("other target", "other"),
+            text.replace("you control", "that entered last turn"),
+            text + " Draw a card.",
+        ):
+            self.assertIsNone(quantified_counter_target_template(invalid), invalid)
+
+    def test_original_entry_counters_exclude_source_and_require_distinct_legal_creatures(self):
+        cases = (
+            ("Angelic Quartermaster", {"W": 2, "C": 3}, False, 2),
+            ("Alharu, Solemn Ritualist", {"W": 1, "C": 4}, False, 2),
+            ("Basri's Acolyte", {"W": 2, "C": 2}, True, 2),
+            ("Felidar Savior", {"W": 1, "C": 3}, True, 1),
+            ("Felidar Savior", {"W": 1, "C": 3}, True, 0),
+        )
+        for index, (name, mana, controlled, count) in enumerate(cases):
+            with self.subTest(card=name, count=count):
+                game = self.session(795300 + index)
+                source = self.add(game.engine, name, zone="hand")
+                own = [self.add(game.engine, "Generic Bound Body", ref=f"own-{n}") for n in range(3)]
+                foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign")
+                private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+                binding = self.binding(game, source)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                self.cast(game, "A", source)
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                for invalid in ([source.ref], [own[0].ref] * 2, [body.ref for body in own]):
+                    self.reject(game, {"action_id": "choose", "targets": invalid})
+                if controlled:
+                    self.reject(game, {"action_id": "choose", "targets": [foreign.ref]})
+                targets = [own[0].ref, own[1].ref if controlled else foreign.ref][:count]
+                command = {"action_id": "choose", "targets": targets}
+                self.reject(game, command, "pilot:B")
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                for card in (source, *own, foreign):
+                    counters = game.state.cards[card.object_id].counters
+                    self.assertEqual(int(card.ref in targets), counters.get("+1/+1", 0), card.ref)
+                self.private_replay(game, private)
 
     def test_original_vineshaper_preserves_own_merfolk_target_domain(self):
         s=self.session(795040);source=self.add(s.engine,'Vineshaper Mystic',zone='hand')

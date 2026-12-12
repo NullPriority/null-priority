@@ -6,6 +6,7 @@ from typing import Any,Mapping,Sequence
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
 from ..keyword_counters import keyword_counter_mechanic
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..resolution_characteristic_wire import CHARACTERISTIC_OPERATION as OPERATION
 from ..target_forms import TargetCharacteristicForm
 from ..next_turn_effect import NEXT_TURN_EFFECT_FIELD, next_turn_effect_dependencies, split_next_turn_effect
 from ..source_tap_effect import SOURCE_TAP_EFFECT_FIELD, source_tap_effect_dependencies, split_source_tap_effect
@@ -18,7 +19,6 @@ from .fixed_stat_multipliers import (
 )
 
 TARGET_CHARACTERISTIC_SET_CAPABILITY='continuous.resolution.fixed_target_characteristic_set'
-OPERATION='apply_source_characteristics_until_end_of_turn'
 RESOLUTION_STAT_MECHANIC_CAPABILITIES = {
     SWITCH_MECHANIC: (SWITCH_CAPABILITY,),
     STAT_MULTIPLIER_MECHANIC: (STAT_MULTIPLIER_CAPABILITY,),

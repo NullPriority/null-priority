@@ -27,6 +27,12 @@ ENTRY_NEXT_ATTACK_UNTAP_DEPENDENCIES = (
 )
 
 
+ENTRY_IMMEDIATE_UNTAP_DEPENDENCIES = (
+    "turn.phase.extra_combat_after_own_main", "permanent.tap_state.fixed_set",
+    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+)
+
+
 def main_phase_combat_payload_dependencies(effect):
     if MAIN_COMBAT_FIELD in effect:
         instruction = main_phase_combat_instruction(effect)
@@ -36,6 +42,8 @@ def main_phase_combat_payload_dependencies(effect):
             return CONTROLLED_ATTACKERS_DEPENDENCIES
         if instruction is MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP:
             return ENTRY_NEXT_ATTACK_UNTAP_DEPENDENCIES
+        if instruction is MainPhaseCombatInstruction.ENTRY_UNTAP_AND_OWN_MAIN_COMBAT:
+            return ENTRY_IMMEDIATE_UNTAP_DEPENDENCIES
         return DEPENDENCIES
     if ATTACK_UNTAP_FIELD in effect:
         raise ValueError("Turn-attacker untap is only executable as the actual delayed result")
@@ -58,6 +66,10 @@ def main_phase_combat_program_dependencies(program):
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
     required = main_phase_combat_node_capabilities(program.effects, program.target_schema, program.cost_schema)
+    if required == ENTRY_IMMEDIATE_UNTAP_DEPENDENCIES:
+        if not native.entry_untap_main_combat_program(program):
+            raise ValueError("Untap and conditional combat require an ordinary source-entry trigger")
+        return required
     entry = ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY in required if required else False
     if not required or not native.original_main_phase_combat_program(program, entry):
         raise ValueError("The main-phase combat schedule requires its complete untargeted instruction")

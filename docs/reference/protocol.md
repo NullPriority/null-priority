@@ -47,6 +47,18 @@ The server uses that tab's session cookie. Clients that omit a tab selector
 can use the legacy session cookie. Malformed or competing tab selectors end
 the stream with `game_access_lost` and close code `4401`.
 
+A client that also offers `commander.display-text.v1` may receive a
+`display_texts_v1` array on a projection frame. The capability does not
+replace the tab selector or change authorization. The array interns
+identical long values of authorized `display_v1.text` overrides and existing
+card rules text in `o` within that frame. A compressed value contains only `text_ref`,
+a zero-based index into that array. Full state and the values carried by
+delta operations may use these references. Clients expand them before
+applying the packet or verifying its view hash. Indices cannot be reused
+across frames. A new connection still starts with a full baseline. Frames
+without the capability, HTTP projections, and replay keep ordinary text
+and the same packet format and checks.
+
 `GET /api/v1/me` reports whether the authenticated player has linked Discord.
 `POST /api/v1/auth/logout` revokes the credential presented by the request and
 clears its matching browser cookies. Cookie-authenticated callers submit the
@@ -85,6 +97,17 @@ same-origin and CSRF checks. Acceptable fields are `bracket` from 1 to 5,
 from 1 to 720, and trimmed `house_rules` up to 500 characters. An empty
 checklist clears the optional `room.rule_zero` property. The property is
 visible to the host and seated players while the lobby is open.
+
+A host with a live `match.codex` grant may set `backfill: true` on
+`PUT /api/v1/rooms/{room_id}/codex-seats/{seat}` with an owned, saved deck ID.
+That marks the prepared pilot as replaceable while the lobby is open. An
+admitted player claims the lowest available seat in such a room. The seat
+opens with no submitted deck. The prepared Codex roster entry is kept outside
+the active roster until the player leaves and the host still holds the grant.
+Ordinary manual Codex seats remain reserved for their configured pilot. The
+room projects `codex_replaceable` for an active replaceable pilot. Separate
+seat requests can review decks independently. Start verifies the current
+roster transactionally.
 
 `GET /api/v1/me/profile` preserves the recent seats and their counts. Its
 lifetime counts use the authenticated player's seats and recorded completed
@@ -445,7 +468,17 @@ An issued priority pass can carry a current turn sequence and the IDs of
 optional, non-mana activations the pilot explicitly ignored for that pass. The
 server validates the turn and the offered IDs before recording the command.
 Each subsequent pass requires its own current capability. The existing yield
-policy uses its own declared choice field.
+policy uses its own declared choice field. A projected priority decision with
+`ctx.manual_main_priority` reserves the active seat's main-phase window.
+The field is visible to the pilot with the current pass capability, including a
+pilot controlling that turn. This projection leaves the recorded decision and
+its authorization intact.
+
+Priority decision context can include `counterable_spells` and
+`counterable_abilities`. Each optional list contains current stack references
+covered by a payable, typed counter offer for that pilot. The lists describe
+available responses and leave costs, target validation, and command authority
+on the issued action.
 
 An authenticated pilot may update their own priority holds with
 `PUT /api/v1/games/{game_id}/priority-holds`. The body has `steps` for selected
@@ -464,6 +497,33 @@ The server records approved offer digests as part of replay input.
 The pilot can set `concede_on_return` with their Pass Turn scope to confirm a
 deferred concession. The server applies it at that pilot's first priority
 window on their next turn. Required decisions still use the usual capabilities.
+
+Clients can opt in to revision-checked edits by reading
+`GET /api/v1/games/{game_id}/priority-holds` and including
+`policy: {version, expected_revision, request_id}` in the existing PUT body.
+Version 1 uses opaque 32-character hexadecimal revision and request IDs.
+The actor serializes edits for the authenticated seat. A retry of the latest
+identical request returns its original acknowledgement. A changed revision or a
+reused request ID with different content returns HTTP 409. Fetch the current
+policy before applying another edit.
+
+The private acknowledgement reports the revision, authenticated seat and
+empty-window scope. Its `applies_after` boundary contains the authoritative
+state revision and turn sequence at admission and includes a pending decision ID
+when the requester has its capability for that seat. The next eligible window
+uses the admitted settings. A GET returns the current seat's negotiated holds
+or `holds: null` if the seat has no admitted policy on the current timeline.
+It also returns the authenticated guest's validated account `defaults` separately
+from the current match override. Applying a match override leaves account defaults
+intact. A legacy PUT returns
+the original response shape and invalidates the previous negotiation revision.
+Actor replacement invalidates old revision tokens. Clients fetch the match
+policy again after recovery. The server restores durable phase holds for the
+same seat occupant and timeline before accepting another command. Temporary
+passing or concession consent does not restore from the negotiated policy.
+When the persisted occupant or timeline differs, the server preserves empty
+priority windows until the policy is applied again. If the settings write
+fails, the request returns HTTP 503 and the prior policy stays in effect.
 
 Browser clients can add `X-NP-Decision-Timing` to command requests for
 performance capture. The header carries a mode (`a` for automated or `m`
@@ -594,6 +654,65 @@ Use ordinary `p` and `q` for the current values.
 Public battlefield objects include compact `regen` only while one or more
 regeneration shields exist. The omitted value means zero. It is projection of
 authoritative logical-object state, not a client-side effect prediction.
+
+### Damage cues
+
+A public live `combat.damage` row may contain a `motion` object with
+`v: 1`, `kind: "hits"`, the event's turn sequence, the damage-step ordinal,
+the first-strike flag and an ordered array of hits. Each hit carries a positive
+dealt `amount` and a `recipient` with `kind: "seat"` or `kind: "card"` and a
+projected `ref`. A `source` appears only when the source still has an
+authorized battlefield anchor. Card recipients require the current public
+battlefield incarnation recorded on the committed hit. Player recipients
+must belong to the affected seats in the committed event.
+
+The projection omits private recipients and batches of more than 32 results.
+Prevention and declared assignments produce no damage cue. The public history
+endpoint, recorded event and state hashes keep their existing contracts.
+Clients ignore unknown motion versions and treat a full projection as a new
+presentation baseline.
+
+A public live `effect.damage` row may carry `v: 1`, `kind: "effect_damage"`
+and a bounded `hits` array with the same recipient and amount shape.
+The projection accepts only committed noncombat damage, omits zero amounts
+and includes no effect source. Meridian can show the dealt amount even when
+other changes cancel the final life difference. The label stays at the authorized
+recipient without travel or contact.
+
+### Public zone transfers
+
+A live delta may add `motion` with `v: 1`, `kind: "transfer"`, a public
+card `ref` and `from` and `to` endpoints shaped as `{seat, zone}`. The
+source is a visible graveyard, exile or command card (`gy`, `ex`, `cmd`).
+The destination is a different public zone, which may also be the
+battlefield (`bf`). Both views must contain the named, face-up card in
+the corresponding zone, and the accepted event must match exactly one
+incarnation change on the same cursor. The cursor keeps that counter
+server-side. New baselines, hidden ends, unobserved revisions and indirect
+moves leave the card in its final position.
+
+### Stack arrivals
+
+A live `stack.resolve` or `stack.counter` row with `motion.kind: "stack"`
+may include `arrival` with the physical card`s public `ref`, destination
+`seat` and public `zone`. This requires the same delivered face-up physical
+spell and its confirmed move into the observed destination. The engine
+preserves the spell's incarnation on battlefield entry and increments it
+once for a pile. Coalesced visits, copies and concealed cards settle
+without a transfer. The field remains absent from history and full views.
+If all targets became illegal, the terminal stack row sets
+`did_not_resolve: true`, including when the arrival itself is unavailable.
+
+### Permanent entry cues
+
+A consecutive live delta may include `entry_cues` on an existing public
+move, token, land or resolution row. Version 1 carries `cards`, a list of
+at most 64 currently visible face-up battlefield entries with a public
+`ref` and `seat`. The projector compares the current turn`s committed
+entry history to the earlier delivery boundary. The row hosts presentation
+evidence for the update. Its activity source keeps its original meaning.
+Hidden cards, already observed entries and full snapshots omit the cue.
+Incarnations, cosmetic style, and geometry remain outside player data.
 
 ## Actions and choice forms
 
@@ -787,6 +906,31 @@ returns spectator-filtered event descriptions and, when available, compact
 card references for their publicly visible subjects. Card references use the
 same spectator visibility check as the summary. The log excludes raw details,
 checkpoints, private events, capabilities, record paths, and analyst artifacts.
+
+### Activity attribution
+
+Public history rows and the live packet's compact public event rows can
+include an optional `source` object with `v: 1`, a `kind` of `spell`,
+`ability`, `copy`, `permanent`, or `card`, and an optional display
+`label`. Its presence identifies the represented spell, ability, damage
+dealer, or object undergoing the recorded action. The actor field keeps its
+existing seat attribution and can differ from the source's controller. When
+a spell forces an opponent to discard, the row shows the spell and the
+discarding seat. Readers ignore unknown source versions and use the
+ordinary summary and actor when the source is absent.
+
+The projector emits attribution for spectator-safe rows, including when
+they are delivered to a player or analyst. A source name requires a
+recorded public stack entry, public source snapshot, or exact join to an
+authorized visible object. Supported effect rows can use a recorded stack
+reference or a recorded reason corroborated by both a public stack entry
+and the matching resolution. The outcome uses committed results, such as
+life gained or lost after replacement and counters actually placed. Search
+outcomes can include the source, named public results, and their committed
+destination when the exact public card incarnation is still provable. When a
+name is unavailable, an entry can still carry a source kind. The projected
+attribution is outside the projected-state hash, authoritative state hash,
+and Game Record v3 journal.
 
 ## Versioned schema ownership
 

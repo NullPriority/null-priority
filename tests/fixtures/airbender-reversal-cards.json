@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Airbender's Reversal Oracle",
+  "cards": [
+    {
+      "oracle_id": "64e3791b-de99-4eed-af49-cbec218c28aa",
+      "name": "Airbender's Reversal",
+      "mana_cost": "{1}{W}",
+      "cmc": 2.0,
+      "type_line": "Instant — Lesson",
+      "oracle_text": "Choose one —\n• Destroy target attacking creature.\n• Airbend target creature you control. (Exile it. While it's exiled, its owner may cast it for {2} rather than its mana cost.)",
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Airbend"
+      ],
+      "layout": "normal",
+      "released_at": "2025-11-21",
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "fixture_card": "Act of Treason"
+    }
+  ]
+}

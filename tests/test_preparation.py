@@ -39,7 +39,8 @@ class PreparationModelCompilerTests(unittest.TestCase):
 
     def test_missing_alternative_unknown_preparation_and_malformed_links_remain_closed(self):
         card=preparation_record()
-        for row in (replace(card,layout='normal',faces=()),preparation_record('This creature enters prepared twice.')):
+        for row in (replace(card,layout='normal',faces=()),preparation_record('This creature enters prepared twice.'),
+                    preparation_record("Another creature enters prepared."), preparation_record("Someone Else enters prepared.")):
             self.assertNotEqual('exact',compile_oracle_card(row,capability_registry=self.registry).status)
         from quorune.semantic_runtime.preparation import PreparationEntryHandler
         spec=PrepareSpellSpec('id','Inset','{U}',1,'Instant',('U',))
@@ -186,6 +187,22 @@ class PreparationRuntimeTests(unittest.TestCase):
         self.assertIn(PREPARED_FIELD,session.state.cards[source.object_id].annotations)
         designation=PreparedDesignation.from_dict(session.state.cards[source.object_id].annotations[PREPARED_FIELD])
         return session.state.cards[designation.copy_id]
+
+    def test_shortened_names_prepare_only_their_own_inset_on_entry(self):
+        for index, (front, inset, mana) in enumerate((
+            ("Sanar, Unfinished Genius", "Wild Idea", {"U": 1, "R": 1}),
+            ("Lluwen, Exchange Student", "Pest Friend", {"C": 2, "B": 1, "G": 1}),
+        )):
+            with self.subTest(front=front):
+                session = self.session(72300 + index)
+                source = self.cast_prepared_creature(session, front, mana=mana)
+                self.assert_closed(session, source)
+                session = self.replay(session, load=True)
+                copy = self.prepare_copy(session, source)
+                self.assertEqual(inset, session.engine.display_name(copy.object_id))
+                self.assertEqual("exile", copy.zone)
+                self.assertTrue(copy.is_card_copy)
+                self.assertEqual(1, sum(c.is_card_copy and c.zone == "exile" for c in session.state.cards.values()))
 
     def test_actual_entry_creates_public_persistent_inset_copy_and_native_cast_unprepares_once(self):
         session=self.session(7223);source=self.cast_prepared_creature(session,'Adventurous Eater',mana={'B':1,'C':2})

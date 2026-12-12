@@ -199,6 +199,7 @@ def static_runtime_node(
             dependency_reason='Static unpreventable damage requires its typed permission owner',
             capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
     from .life_templates import (
+        static_all_life_gain_zero_handler,
         static_life_gain_prohibition_handler,
         static_opponent_life_gain_to_loss_handler,
     )
@@ -210,15 +211,15 @@ def static_runtime_node(
             kind='static_ability',event=LIFE_GAIN_PROHIBITION_EVENT,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             dependency_reason='Static life-change permission requires its typed rules owner',
             capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    life_conversion = (
-        static_opponent_life_gain_to_loss_handler(material_line)
+    life_gain_replacement = (
+        (static_opponent_life_gain_to_loss_handler(material_line) or static_all_life_gain_zero_handler(material_line))
         if not source_is_class and card_types.intersection(permanent_card_types) else None
     )
-    if life_conversion is not None:
+    if life_gain_replacement is not None:
         return runtime_handler_node(
-            node_id=node_id, line=line, span=span, compiled=life_conversion,
+            node_id=node_id, line=line, span=span, compiled=life_gain_replacement,
             kind="replacement_effect", event="life.change", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Opposing life-gain conversion requires its typed current replacement owner",
+            dependency_reason="Life-gain replacement requires its typed current replacement owner",
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         )
     devotion = (fixed_devotion_increase_handler(material_line)

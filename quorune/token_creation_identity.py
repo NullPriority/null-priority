@@ -148,7 +148,7 @@ def _new_token_definition(
         del values[TOKEN_LITERAL_NAME_VERSION_FIELD]
     elif DEFINED_TOKEN_FACES_FIELD not in values:
         try:
-            record = host.card_db.lookup(name)
+            record = host.card_db.lookup(name, prefer_deck_cards=False)
         except KeyError:
             pass
         else:

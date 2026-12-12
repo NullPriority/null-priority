@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from ..library_battlefield_model import (
     LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION,
+    PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
     PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
     PRIVATE_TOP_LAND_OR_GOBLIN_VERSION, PRIVATE_TOP_LAND_OR_HAND_VERSION, PRIVATE_TOP_LAND_VERSIONS,
     RANDOM_REVEALED_CREATURE_ENTRY_VERSION, REVEALED_CREATURE_AND_LAND_ENTRY_VERSION, RevealedCreatureEntryFollowup,
@@ -16,6 +17,7 @@ from ..hideaway_model import uses_hideaway_selection, validate_hideaway_selectio
 from ..linked_library_imprint_model import uses_library_imprint_selection, validate_library_imprint_selection
 from ..private_opponent_library_cast_model import (
     uses_damage_library_cast_selection, uses_private_opponent_library_cast_selection, validate_private_opponent_library_cast_selection,
+    uses_private_opponent_top_two_play,
 )
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import object_matches_query
@@ -24,7 +26,8 @@ from ..rules.library_selection_capability_shapes import (
     is_private_land_or_double_faced_selection, uses_double_faced_library_predicate,
     RESOLVED_TOP_RANDOM_BOTTOM_VERSION, TOP_RANDOM_BOTTOM_VERSIONS, FIXED_UP_TO_TWO_HAND_SELECTION_VERSION,
     PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_VERSION, REVEALED_TOP_HAND_LIFE_VERSION,
-    REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION,
+    REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION, REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION,
+    validate_revealed_top_creature_or_graveyard_effect,
     PRIVATE_ONE_HAND_ORDERED_BOTTOM_VERSION, private_one_hand_ordered_bottom_shape,
     validate_chosen_type_library_selection, validate_chosen_type_top_selection,
     validate_private_fixed_top_take_or_graveyard,
@@ -218,6 +221,66 @@ def _current_library_top(query, actor):
     if row is None or row.owner != actor:
         raise SemanticChoiceError("The actor's private top card is unavailable")
     return row
+
+
+def _public_top_destination_intent(actor, row, *, reason, stack_ref, take):
+    arrangement = LibrarySelectionArrangement(
+        looked=(_identity(row),), selected_refs=(row.ref,) if take else (),
+        remainder_refs=() if take else (row.ref,), remainder_destination="graveyard",
+        remainder_order="chosen", selected_destination="hand",
+    )
+    return LibrarySelectionIntent(actor, actor, arrangement, reason, stack_ref, True, True)
+
+
+def _prepare_revealed_top_creature_or_graveyard(effect, context):
+    actor = context.actor
+    if actor != context.stack_controller:
+        raise SemanticChoiceError("The public top procedure belongs to the resolving controller")
+    try:
+        validate_revealed_top_creature_or_graveyard_effect(effect, player=actor)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    top = _current_library_top(context.query, actor)
+    if top is None:
+        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("The library is empty."))
+    reveal = RevealLibraryCardsIntent(
+        actor, actor, actor, (top.ref,), context.stack_label, public=True,
+        announce_public_top=True, retain_public_top_visibility=True,
+    )
+    if "creature" in top.types:
+        take = _public_top_destination_intent(actor, top, reason=context.stack_label, stack_ref=context.stack_ref, take=True)
+        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(reveal, take),
+            auto_continue=AutoContinue("Put the revealed creature card into your hand."))
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt="Put the revealed card into your graveyard or leave it on top?",
+            choice=ScalarChoice("choice", legal_values=("graveyard", "keep")),
+            public_context=FrozenMap({"stack": context.stack_ref, "card": {"id": top.ref, "name": top.printed_name}}),
+        ),
+        continuation_effect=FrozenMap({**effect, "_original_top": _identity(top).to_dict(), "_reason": context.stack_label}),
+        preparation_intents=(reveal,),
+    )
+
+
+def _complete_revealed_top_creature_or_graveyard(continuation, response, query):
+    saved = thaw_value(continuation.effect)
+    actor = continuation.semantic_frame.controller
+    try:
+        identity = LibrarySelectionObjectIdentity.from_dict(saved.pop("_original_top"))
+        reason = saved.pop("_reason")
+        validate_revealed_top_creature_or_graveyard_effect(saved, player=actor)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    top = _current_library_top(query, actor)
+    choice = response.get("choice")
+    if (top is None or _identity(top) != identity or "creature" in top.types
+            or choice not in ("graveyard", "keep") or type(reason) is not str or not reason):
+        raise SemanticChoiceError("The optional graveyard destination requires the originally revealed noncreature")
+    if choice == "keep":
+        return SemanticChoiceCompletion()
+    return SemanticChoiceCompletion(intents=(_public_top_destination_intent(
+        actor, top, reason=reason, stack_ref=continuation.stack_ref, take=False,
+    ),))
 
 
 def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
@@ -577,6 +640,7 @@ class FixedLibrarySelectionChoiceHandler:
             3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, LAND_COUNT_CREATURE_ENTRY_VERSION,
             PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
             REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
+            PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
         ):
             from ..library_battlefield_model import validate_library_battlefield_effect,fixed_selection_without_entry_fields
             try:validate_library_battlefield_effect(effect)
@@ -661,6 +725,8 @@ class FixedLibrarySelectionChoiceHandler:
             from .revealed_legendary_graveyard_treasure import prepare_legendary_treasure_commit
 
             return prepare_legendary_treasure_commit(effect, context)
+        if effect.get("schema_version") == REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION:
+            return _prepare_revealed_top_creature_or_graveyard(effect, context)
         if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
             return _prepare_revealed_top_hand_life(effect, context)
         if effect.get("schema_version") == REVEALED_TOP_HAND_LIFE_VERSION:
@@ -743,6 +809,7 @@ class FixedLibrarySelectionChoiceHandler:
                 or effect.get("schema_version") in {
                     LAND_COUNT_CREATURE_ENTRY_VERSION,
                     LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
+                    PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
                     CHOSEN_TYPE_LIBRARY_SELECTION_VERSION,
                 }
             )
@@ -814,6 +881,8 @@ class FixedLibrarySelectionChoiceHandler:
             return SemanticChoiceRequest(
                 prompt=("Choose one card to exile face down. The rest go to their owner's graveyard."
                         if uses_damage_library_cast_selection(effect) else
+                        "Choose one card to exile face down. The other goes to the bottom."
+                        if uses_private_opponent_top_two_play(effect) else
                         "Choose one card to exile face down. The rest go to the bottom in a random order."),
                 choice=ObjectChoice(
                     field_name="cards", legal_refs=legal_refs, zones=("library",),
@@ -968,6 +1037,8 @@ class FixedLibrarySelectionChoiceHandler:
         from .private_look_land_or_hand import complete_private_land_hand
 
         effect = continuation.effect
+        if effect.get("schema_version") == REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION:
+            return _complete_revealed_top_creature_or_graveyard(continuation, response, query)
         if REPEAT_TOP_HAND_LIFE_FIELD in effect:
             return complete_repeat_top_hand_life(continuation, response, query)
         if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:
@@ -982,6 +1053,10 @@ class FixedLibrarySelectionChoiceHandler:
             return complete_damage_library_graveyard_order(continuation, response, query)
         if effect.get("schema_version") in _PRIVATE_SINGLETON_SELECTION_VERSIONS:
             return _complete_private_library_top(continuation, response, query)
+        return self._complete_ordered_library_selection(effect, DAMAGE_SELECTED, continuation, query, response)
+
+
+    def _complete_ordered_library_selection(self, effect, DAMAGE_SELECTED, continuation, query, response):
         try:
             looked = tuple(
                 LibrarySelectionObjectIdentity.from_dict(value)

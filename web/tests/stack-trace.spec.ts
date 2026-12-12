@@ -56,7 +56,7 @@ function sendStack(socket: WebSocketRoute, revision: number, returned = false, r
   }));
 }
 
-test("@browser-lifecycle a spectator can trace one stack row and clear its exact source highlight", async ({ page }) => {
+test("@browser-lifecycle @T09 a spectator can trace one stack row and clear its exact source highlight", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript((id) => sessionStorage.setItem("commander-room", id), roomId);
   await page.route("**/api/v1/**", (route) => {

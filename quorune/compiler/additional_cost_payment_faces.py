@@ -22,16 +22,14 @@ def _has_fixed_discard_with_mana_flashback(rows):
     return flashback is not None and flashback.life_payment is None
 
 
-def _nonland_sacrifice_flashback_face(
+def _sacrifice_flashback_face(
     *, record, face_id, face_name, oracle_text, material_rows, effect_template,
     trusted_mechanics, capability_registry, capability_profile, residuals,
 ):
-    from ..flashback import FLASHBACK_MECHANIC_ID, compile_fixed_mana_flashback
+    from ..native_rules import native
     from .flashback_nodes import ordinary_fixed_mana_flashback_keyword_node
 
-    if len(material_rows) != 3 or material_rows[0][1].strip().casefold() != (
-        "as an additional cost to cast this spell, sacrifice a nonland permanent."
-    ):
+    if len(material_rows) != 3 or not native.native_sacrifice_with_mana_flashback_price(material_rows[0][1]):
         return None
 
     line, material, span = material_rows[-1]
@@ -79,7 +77,7 @@ def compile_additional_cost_payment_face(*,record,face_id,face_name,oracle_text,
         payments = [row for row in material_rows if row[1].strip().rstrip('.').casefold() in lowerers]
         remaining = [row for row in material_rows if row not in payments]
     if not payments:
-        return _nonland_sacrifice_flashback_face(
+        return _sacrifice_flashback_face(
             record=record, face_id=face_id, face_name=face_name, oracle_text=oracle_text,
             material_rows=material_rows, effect_template=effect_template,
             trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,

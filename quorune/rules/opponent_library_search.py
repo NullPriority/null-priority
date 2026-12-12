@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 
 from ..library_search_model import COMMITTED_LIBRARY_SEARCH_VERSION
+from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .event_subscriptions import event_has_capability_subscriber
 
@@ -13,6 +14,12 @@ OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY = "trigger.result.opponent_own_library_sear
 OPPONENT_SEARCH_LIFE_DRAW_DEPENDENCIES = (
     OPPONENT_OWN_LIBRARY_SEARCH_CAPABILITY, OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY,
     "life.change.effect", "zone.draw.library_to_hand",
+)
+OPPONENT_SEARCH_SACRIFICE_LIFE_CAPABILITY = "trigger.result.opponent_own_library_search_sacrifice_life"
+OPPONENT_SEARCH_SACRIFICE_LIFE_DEPENDENCIES = (
+    OPPONENT_OWN_LIBRARY_SEARCH_CAPABILITY, OPPONENT_SEARCH_SACRIFICE_LIFE_CAPABILITY,
+    "choice.affected_player.fixed_sacrifice", "resolution.event_player.fixed_sacrifice",
+    "life.change.effect", "trigger.placement.apnap", "zone.change.destination_replacement",
 )
 OPPONENT_OWN_LIBRARY_SEARCH_CONDITION = FrozenMap(
     {"field": "player", "op": "ne", "value": "$source.controller"}
@@ -38,11 +45,26 @@ def opponent_library_search_life_draw_effects():
     )
 
 
+def opponent_library_search_sacrifice_life_effects():
+    return (
+        {"op": "choose_cards_apnap", "actor": "$controller", "players": ["$context.player"],
+         "zone": "battlefield", "predicate": ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict(),
+         "count": 1, "then": "sacrifice", "prompt": "Choose a creature to sacrifice."},
+        {"op": "life", "player": "$context.player", "delta": -10},
+    )
+
+
+def is_searcher_creature_sacrifice(effect):
+    return (effect.get("op") == "choose_cards_apnap" and type(effect.get("count")) is int
+            and FrozenMap(effect) == FrozenMap(opponent_library_search_sacrifice_life_effects()[0]))
+
+
 def opponent_library_search_runtime_dependencies(program):
     declared = program.capability_dependencies
     if (program.event != LIBRARY_SEARCHED_EVENT
             and OPPONENT_OWN_LIBRARY_SEARCH_CAPABILITY not in declared
-            and OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY not in declared):
+            and OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY not in declared
+            and OPPONENT_SEARCH_SACRIFICE_LIFE_CAPABILITY not in declared):
         return ()
     if ((program.event, program.active_zone) != (LIBRARY_SEARCHED_EVENT, "battlefield")
             or not program.ability_id.startswith("trigger:") or program.target_schema is not None
@@ -51,12 +73,18 @@ def opponent_library_search_runtime_dependencies(program):
         raise ValueError("An opponent search observer requires its original own-library event and result")
     effects = thaw_value(program.effects)
     if (effects == list(opponent_library_search_counter_draw_effects())
-            and OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY not in declared):
+            and OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY not in declared
+            and OPPONENT_SEARCH_SACRIFICE_LIFE_CAPABILITY not in declared):
         return (OPPONENT_OWN_LIBRARY_SEARCH_CAPABILITY,)
     if (effects == list(opponent_library_search_life_draw_effects())
+            and OPPONENT_SEARCH_SACRIFICE_LIFE_CAPABILITY not in declared
             and type(effects[0]["delta"]) is int and type(effects[1]["count"]) is int
             and type(effects[1]["private"]) is bool):
         return OPPONENT_SEARCH_LIFE_DRAW_DEPENDENCIES
+    if (effects == list(opponent_library_search_sacrifice_life_effects())
+            and OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY not in declared
+            and is_searcher_creature_sacrifice(effects[0]) and type(effects[1]["delta"]) is int):
+        return OPPONENT_SEARCH_SACRIFICE_LIFE_DEPENDENCIES
     raise ValueError("An opponent search observer requires its original own-library event and result")
 
 

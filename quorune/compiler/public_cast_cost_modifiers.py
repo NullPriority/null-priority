@@ -360,7 +360,7 @@ def _fixed_v2_cost_modifier(normalized: str) -> PublicCastCostModifierV2Spec | N
         )
     minimum_mana_value = None
     bounded = re.fullmatch(
-        r"(?P<base>.+? spells you cast) with mana value "
+        r"(?P<base>(?:.+? )?spells you cast) with mana value "
         r"(?P<minimum>[1-9][0-9]*) or greater",
         raw_subject,
         re.IGNORECASE,

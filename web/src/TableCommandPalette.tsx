@@ -19,11 +19,13 @@ export type TableCommand = {
 const groups: readonly CommandGroup[] = ["Actions", "Panels", "Cards"];
 const resultsPerGroup = 18;
 
-export function TableCommandPalette({ getCommands, open, onOpenChange, blocked }: {
+export function TableCommandPalette({ getCommands, open, onOpenChange, blocked, hideTrigger = false, shortcutsEnabled = true }: {
   getCommands: () => TableCommand[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   blocked: boolean;
+  hideTrigger?: boolean;
+  shortcutsEnabled?: boolean;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -62,6 +64,7 @@ export function TableCommandPalette({ getCommands, open, onOpenChange, blocked }
   }
 
   useEffect(() => {
+    if (!shortcutsEnabled) return;
     function shortcut(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey
         || (!event.ctrlKey && !event.metaKey) || event.key.toLowerCase() !== "k") return;
@@ -71,7 +74,7 @@ export function TableCommandPalette({ getCommands, open, onOpenChange, blocked }
     }
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
-  }, [blocked, onOpenChange]);
+  }, [blocked, onOpenChange, shortcutsEnabled]);
 
   function close(restoreFocus: boolean) {
     dialog.current?.close();
@@ -103,9 +106,9 @@ export function TableCommandPalette({ getCommands, open, onOpenChange, blocked }
   }
 
   return <>
-    <button type="button" ref={trigger} className="table-control-toggle" data-testid="open-table-command-palette"
+    {!hideTrigger && <button type="button" ref={trigger} className="table-control-toggle" data-testid="open-table-command-palette"
       aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Command palette (Ctrl or ⌘ + K)"
-      disabled={blocked} onClick={(event) => launch(event.currentTarget)}>Commands</button>
+      disabled={blocked} onClick={(event) => launch(event.currentTarget)}>Commands</button>}
     <dialog ref={dialog} className="table-command-palette" aria-labelledby={titleId} data-testid="table-command-palette"
       onKeyDown={handleKeyDown} onCancel={(event) => { event.preventDefault(); close(true); }}>
       <header>

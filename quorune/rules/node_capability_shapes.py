@@ -39,6 +39,7 @@ from ..compiler.fixed_source_effect_sequences import (
 from ..keyword_counters import keyword_counter_mechanic
 from .temporary_declaration_restrictions import (
     TEMPORARY_DECLARATION_RESTRICTION_KINDS,
+    LOCKED_BLOCK_REQUIREMENTS,
     single_target_schema_from_declaration_group,
     temporary_declaration_restriction,
 )
@@ -328,6 +329,10 @@ def single_explore_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if "explore" not in mechanics or len(effects) != 1:
         return ()
+    from .entry_explore import entry_explore_node_capabilities
+
+    if entry := entry_explore_node_capabilities(effects, target_schema):
+        return entry
     effect = effects[0]
     if (
         set(effect) != {"op", "player", "card"}
@@ -515,6 +520,10 @@ def targeted_return_to_hand_node_capabilities(
     ):
         return ()
     effect = effects[0]
+    from .return_controlled_draw import FIELD, return_controlled_draw_node_dependencies
+
+    if FIELD in effect:
+        return return_controlled_draw_node_dependencies(effect, target_schema)
     if (
         set(effect) != {"op", "card"}
         or effect.get("op") != "bounce"
@@ -709,6 +718,10 @@ def fixed_counter_placement_batch_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Return ownership for one closed fixed multi-kind counter batch."""
+    from .graveyard_counter_batch import FIELD as GRAVEYARD_BATCH, node_dependencies as graveyard_batch_dependencies
+
+    if any(GRAVEYARD_BATCH in effect for effect in effects):
+        return graveyard_batch_dependencies(effects, target_schema)
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if "cr-122-counters" not in mechanics or len(effects) != 1:
@@ -909,6 +922,27 @@ def fixed_target_characteristics_node_capabilities(
     )
 
 
+def _source_color_choice_dependencies(effects, target_schema, mechanic_ids):
+    from ..compiler.source_protection_choices import source_color_choice
+    from ..replacement.immutable import thaw_value
+
+    choice = thaw_value(effects[0])
+    if target_schema is not None or choice not in (source_color_choice(0), source_color_choice(1)):
+        return ()
+    mechanics = tuple(mechanic_ids)
+    dependencies = set()
+    for branch in choice["then_by_choice"].values():
+        if any(type(branch[0][key]) is not int for key in ("power", "toughness")):
+            return ()
+        required = fixed_source_characteristics_node_capabilities(
+            effects=branch, target_schema=None, mechanic_ids=mechanics,
+        )
+        if not required:
+            return ()
+        dependencies.update(required)
+    return tuple(sorted(dependencies))
+
+
 def fixed_source_characteristics_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -917,6 +951,8 @@ def fixed_source_characteristics_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership for one closed source-bound characteristic effect."""
 
+    if len(effects) == 1 and effects[0].get("op") == "choose_option" and effects[0].get("prompt") == "Choose a color.":
+        return _source_color_choice_dependencies(effects, target_schema, mechanic_ids)
     if len(effects) == 1 and isinstance(effects[0].get("card"), Mapping):
         from .fixed_resolution_characteristic_shapes import (
             fixed_attached_characteristic_node_capabilities, is_attached_characteristic_effect,
@@ -956,8 +992,10 @@ def fixed_source_characteristics_node_capabilities(
     if any(is_temporary_defender_permission(effect) for effect in effects):
         from .defender_permission_effect import temporary_defender_permission_capabilities
         return temporary_defender_permission_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
-    if any(effect.get('op') == CHARACTERISTIC_OPERATION
-           and effect.get('schema_version') in {FIXED_TARGET_COLOR_VERSION,22,23} for effect in effects):
+    if any((effect.get('op') == CHARACTERISTIC_OPERATION
+            and effect.get('schema_version') in {FIXED_TARGET_COLOR_VERSION,22,23})
+           or (effect.get("op") == "choose_option" and effect.get("prompt") == "Choose a color for the target.")
+           for effect in effects):
         from .resolution_characteristic_shapes import fixed_target_color_node_capabilities
         return fixed_target_color_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     from .creature_subtype_set_results import is_creature_subtype_set_result
@@ -997,6 +1035,15 @@ def fixed_source_characteristics_node_capabilities(
         or effect.get("card") != SOURCE_ZONE_OBJECT
     ):
         return ()
+    from ..cast_event_amounts import is_colorless_cast_source_growth_effect
+
+    if is_colorless_cast_source_growth_effect(effect):
+        from ..cast_event_amounts import cast_mana_value_amount_dependencies
+        from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+
+        required = cast_mana_value_amount_dependencies(effects, mechanics)
+        return ("continuous.resolution.fixed_characteristics_until_end_of_turn", FIXED_SOURCE_CHARACTERISTIC_CAPABILITY,
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Trample"], *required)
     set_card_types = effect.get("set_card_types")
     set_subtypes = effect.get("set_subtypes")
     set_colors = effect.get("set_colors")
@@ -1049,6 +1096,10 @@ def fixed_source_characteristics_node_capabilities(
         or len(keywords) > 2
     ):
         return ()
+    return _source_type_setting_dependencies(base_power, power, set_card_types, set_subtypes, toughness)
+
+
+def _source_type_setting_dependencies(base_power, power, set_card_types, set_subtypes, toughness):
     if (
         (set_card_types is None) is not (set_subtypes is None)
         or (set_card_types is None) is not (base_power is None)
@@ -1080,6 +1131,8 @@ def temporary_declaration_restriction_node_capabilities(
     if effect.get("restriction") in LIVE_OPPONENT_ATTACK_RULES:
         return live_opponent_attack_node_capabilities(effect, target_schema, mechanic_ids)
     if NEXT_TURN_EFFECT_FIELD in effect:
+        if effect.get("restriction") in LOCKED_BLOCK_REQUIREMENTS:
+            return ()
         try:
             original, _ = split_next_turn_effect(effect)
         except ValueError:
@@ -1149,11 +1202,17 @@ def temporary_declaration_restriction_node_capabilities(
         or effect.get("op")
         != "grant_declaration_restriction_until_end_of_turn"
         or effect.get("card") not in {"$source", SOURCE_ZONE_OBJECT, "$target.0"}
-        or kind not in TEMPORARY_DECLARATION_RESTRICTION_KINDS
+        or kind not in TEMPORARY_DECLARATION_RESTRICTION_KINDS and kind not in LOCKED_BLOCK_REQUIREMENTS
     ):
         return ()
     schema = dict(target_schema or {})
     target_subject = effect.get("card") == "$target.0"
+    if kind in LOCKED_BLOCK_REQUIREMENTS:
+        if target_subject and schema != {"zones": ["battlefield"], "categories": ["permanent"],
+                                         "types_any": ["creature"], "count": 1}:
+            return ()
+        if not target_subject and (kind != "be_blocked_this_turn" or effect.get("card") != SOURCE_ZONE_OBJECT):
+            return ()
     if (target_subject and not direct_permanent_target_schema_is_closed(target_schema)) or (not target_subject and schema):
         return ()
     required_mechanics = {
@@ -1293,7 +1352,18 @@ def fixed_counter_placement_target_set_node_capabilities(
             "counter.producer.support",
             "counter.producer.fixed_permanent_target_set_effect",
         )
-    if "source_exclusion" in schema:
+    if "source_exclusion" in schema and not (
+        effect.get("counter") == "slime"
+        and effect.get("amount") == 1
+        and schema
+        == {
+            "zones": ["battlefield"],
+            "categories": ["permanent"],
+            "types_any": ["creature"],
+            "source_exclusion": True,
+            "up_to": 1,
+        }
+    ):
         return ()
     if "support_source_context" in schema:
         return ()

@@ -1,7 +1,7 @@
 """Use ordinary cast prices to offer supported public Gift declarations."""
 
 from ...gift_card_model import GIFT_CARD_PROMISE_FIELD, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise
-from ..gift_card_spells import gift_card_runtime_dependencies
+from ..gift_card_spells import GIFT_DESTRUCTION_COST_FIELD, gift_card_runtime_dependencies, gift_destruction_target_schema
 from ..gift_fish_spells import gift_fish_runtime_dependencies, gift_fish_target_schema_for_program
 from ..gift_counter_spells import gift_counter_runtime_dependencies, gift_counter_target_schema
 
@@ -16,6 +16,8 @@ def _gift_variant(program):
     if gift_counter_runtime_dependencies(program):
         return "counter"
     if program is not None and gift_card_runtime_dependencies(program):
+        if GIFT_DESTRUCTION_COST_FIELD in program.cost_schema:
+            return "destruction"
         return "extra_turn" if GIFT_EXTRA_TURN_COST_FIELD in program.cost_schema else "card"
     return None
 
@@ -29,6 +31,8 @@ def _gift_target_branch(program, variant, promised):
         return target_schema_for_program(program, promised)
     if variant == "counter":
         return gift_counter_target_schema(promised)
+    if variant == "destruction":
+        return gift_destruction_target_schema(promised)
     return None
 
 

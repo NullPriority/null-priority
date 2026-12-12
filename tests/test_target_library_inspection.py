@@ -24,9 +24,9 @@ import test_attachment_followup_bindings as attachment_controls
 
 FIXTURE = ROOT / "tests/fixtures/target-library-inspection-cards.json"
 CANDIDATES = ("Merfolk Observer", "Dewdrop Spy", "Saheeli's Silverwing", "Orcish Spy", "Rootwater Mystic",
-    "Draugr Thought-Thief", "Eye Spy", "Lurking Informant", "Wu Spy", "Mishra's Bauble", "Thoughtpicker Witch", "Moonring Island")
+    "Draugr Thought-Thief", "Eye Spy", "Lurking Informant", "Wu Spy", "Mishra's Bauble", "Thoughtpicker Witch", "Moonring Island", "Siphon Insight")
 EXCLUDED = ("Architects of Will", "Elemental Augury", "Natural Selection", "Dimir Charm",
-    "Dimir Machinations", "Precognition", "Jace, the Mind Sculptor", "Siphon Insight", "Petty Larceny", "Wand of Denial")
+    "Dimir Machinations", "Precognition", "Jace, the Mind Sculptor", "Petty Larceny", "Wand of Denial")
 
 
 class TargetLibraryInspectionModelTests(unittest.TestCase):

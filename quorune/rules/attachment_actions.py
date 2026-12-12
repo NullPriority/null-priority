@@ -21,6 +21,10 @@ _TARGETED_EQUIPMENT_RECIPIENTS = (TARGETED_EQUIPMENT_RECIPIENT, "$source.zone_ob
 ENTRY_ATTACHMENT_CAPABILITY = "attachment.action.entry_equipment"
 ENTERING_EQUIPMENT_TARGET_CAPABILITY = "attachment.action.entering_equipment_to_target"
 ENTRY_ATTACHMENT_VERSION = "entry_attachment_version"
+ENTRY_AURA_REATTACHMENT_CAPABILITY = "attachment.action.optional_entry_aura_reattachment"
+ENTRY_AURA_REATTACHMENT_TEMPLATE = "optional-source-aura-reattachment-on-creature-entry-v1"
+ENTRY_AURA_REATTACHMENT_VARIANT = "any_creature_entry_source_aura_reattachment"
+ENTRY_AURA_REATTACHMENT_VERSION = 3
 ENTRY_ATTACHMENT_EVENTS = frozenset({"permanent.enter", "creature.enter"})
 FIXED_RESTRICTED_EQUIP_CAPABILITY = "attachment.equip.fixed_restricted"
 PLANESWALKER_EQUIP_CAPABILITY = "attachment.equip.planeswalker"
@@ -33,6 +37,10 @@ FOR_MIRRODIN_CAPABILITY = "trigger.keyword.for_mirrodin"
 JOB_SELECT_CAPABILITY = "trigger.keyword.job_select"
 CREATE_AND_ATTACH = "create_token_then_attach_source"
 ATTACH_CREATED_TOKEN = "attach_source_to_created_token"
+OPTIONAL_CREATED_TOKEN_ATTACHMENT_VERSION = 2
+OPTIONAL_CREATED_TOKEN_ATTACHMENT_CAPABILITY = "attachment.action.optional_second_cast_created_token"
+OPTIONAL_CREATED_TOKEN_ATTACHMENT_TEMPLATE = "second-cast-prowess-token-optional-attachment-v1"
+OPTIONAL_CREATED_TOKEN_TEXT = "Create a 1/1 white Monk creature token with prowess."
 CREATED_TOKEN_ATTACHMENT_DEPENDENCIES = (
     "token.creation.fixed_definition",
     FIXED_SOURCE_ATTACHMENT_CAPABILITY,
@@ -90,9 +98,40 @@ def validate_created_entry_aura_attachment(effect: Mapping[str, Any], *, resolve
     )))
 
 
+def optional_created_token_attachment_effect():
+    from ..compiler.fixed_attachment_templates import created_token_attachment_effect
+
+    effect = created_token_attachment_effect(OPTIONAL_CREATED_TOKEN_TEXT)
+    if effect is None:
+        return None
+    return {**effect, "schema_version": OPTIONAL_CREATED_TOKEN_ATTACHMENT_VERSION}
+
+
+def is_optional_created_token_attachment(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == CREATE_AND_ATTACH
+            and effect.get("schema_version") == OPTIONAL_CREATED_TOKEN_ATTACHMENT_VERSION)
+
+
+def optional_created_token_attachment_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+    from .cast_spell_suspend import second_controller_cast_condition
+
+    if (len(program.effects) != 1 or not is_optional_created_token_attachment(program.effects[0])
+            or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(second_controller_cast_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Optional token attachment requires the original controller's second cast")
+    return validate_created_token_attachment(program.effects[0])
+
+
 def created_entry_aura_attachment_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
+    if (OPTIONAL_CREATED_TOKEN_ATTACHMENT_CAPABILITY in program.capability_dependencies
+            or any(is_optional_created_token_attachment(effect) for effect in nested_effects(program.effects))):
+        return optional_created_token_attachment_runtime_dependencies(program)
     if not any(effect.get("op") == CREATE_AND_OFFER_ENTRY_AURA for effect in nested_effects(program.effects)):
         return ()
     if (
@@ -111,7 +150,8 @@ def validate_created_token_attachment(effect: Mapping[str, Any], *, resolved: bo
     fields = {"op", "schema_version", "controller", "source", "token", "token_mechanics"}
     if (
         set(effect) != fields or effect.get("op") != CREATE_AND_ATTACH
-        or type(effect.get("schema_version")) is not int or effect["schema_version"] != 1
+        or type(effect.get("schema_version")) is not int
+        or effect["schema_version"] not in {1, OPTIONAL_CREATED_TOKEN_ATTACHMENT_VERSION}
     ):
         raise ValueError("Attached-token creation has a closed schema")
     controller, source = effect["controller"], effect["source"]
@@ -128,7 +168,19 @@ def validate_created_token_attachment(effect: Mapping[str, Any], *, resolved: bo
     characteristics = token.get("characteristics")
     if not isinstance(characteristics, Mapping) or not {"power", "toughness"} <= set(characteristics):
         raise ValueError("Attached-token creation requires a fixed creature definition")
-    return tuple(dict.fromkeys((*CREATED_TOKEN_ATTACHMENT_DEPENDENCIES, *validate_single_created_token(effect))))
+    required = (*CREATED_TOKEN_ATTACHMENT_DEPENDENCIES, *validate_single_created_token(effect))
+    if is_optional_created_token_attachment(effect):
+        from ..replacement.immutable import FrozenMap
+
+        expected = optional_created_token_attachment_effect()
+        if resolved and expected is not None:
+            expected = {**expected, "controller": controller, "source": source,
+                        "token": {**expected["token"], "controller": controller}}
+        if expected is None or FrozenMap(effect) != FrozenMap(expected):
+            raise ValueError("Optional attachment requires exactly the original prowess token")
+        required = (*required, OPTIONAL_CREATED_TOKEN_ATTACHMENT_CAPABILITY, "effect.choice.optional_fixed",
+                    "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event", "trigger.placement.apnap")
+    return tuple(dict.fromkeys(required))
 
 
 def created_token_attachment_payload_dependencies(value: Any) -> tuple[str, ...]:
@@ -147,6 +199,13 @@ def entry_equipment_attachment_effect():
     return {
         "op": "attach", "attachment_kind": "equipment", "source": "$source.zone_object",
         "target": EVENT_ENTRY_OBJECT, ENTRY_ATTACHMENT_VERSION: 1,
+    }
+
+
+def entry_aura_reattachment_effect():
+    return {
+        **entry_equipment_attachment_effect(), "attachment_kind": "aura",
+        ENTRY_ATTACHMENT_VERSION: ENTRY_AURA_REATTACHMENT_VERSION,
     }
 
 
@@ -250,14 +309,16 @@ def resolve_targeted_equipment_attachment(host, effect, *, actor):
     return validate_targeted_equipment_attachment(effect, resolved=True)
 
 
-def validate_entry_equipment_attachment(effect: Mapping[str, Any], *, resolved: bool = False) -> tuple[str, ...]:
+def validate_entry_attachment(effect: Mapping[str, Any], *, resolved: bool = False) -> tuple[str, ...]:
     version = effect.get(ENTRY_ATTACHMENT_VERSION)
-    if type(version) is not int or version not in (1, 2):
-        raise ValueError("Entry Equipment attachment requires a supported version")
-    expected = entering_equipment_attachment_effect() if version == 2 else entry_equipment_attachment_effect()
+    constructors = {1: entry_equipment_attachment_effect, 2: entering_equipment_attachment_effect,
+                    ENTRY_AURA_REATTACHMENT_VERSION: entry_aura_reattachment_effect}
+    if type(version) is not int or version not in constructors:
+        raise ValueError("Entry attachment requires a supported version")
+    expected = constructors[version]()
     fields = set(effect) - ({"_runtime_source"} if resolved else set())
     if fields != set(expected) or any(effect.get(key) != expected[key] for key in ("op", "attachment_kind")):
-        raise ValueError("Entry equipment attachment has a closed schema")
+        raise ValueError("Entry attachment has a closed schema")
     for field in ("source", "target"):
         value = effect[field]
         if resolved:
@@ -268,23 +329,26 @@ def validate_entry_equipment_attachment(effect: Mapping[str, Any], *, resolved: 
     if version == 2:
         return (ENTERING_EQUIPMENT_TARGET_CAPABILITY, FIXED_SOURCE_ATTACHMENT_CAPABILITY,
                 "target.revalidate_resolution")
+    if version == ENTRY_AURA_REATTACHMENT_VERSION:
+        return (ENTRY_AURA_REATTACHMENT_CAPABILITY, FIXED_SOURCE_ATTACHMENT_CAPABILITY,
+                "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap")
     return (ENTRY_ATTACHMENT_CAPABILITY, FIXED_SOURCE_ATTACHMENT_CAPABILITY)
 
 
-def entry_equipment_attachment_capabilities(effect, target_schema):
+def entry_attachment_capabilities(effect, target_schema):
     from ..replacement.immutable import thaw_value
 
-    required = validate_entry_equipment_attachment(effect)
-    if effect[ENTRY_ATTACHMENT_VERSION] == 1:
+    required = validate_entry_attachment(effect)
+    if effect[ENTRY_ATTACHMENT_VERSION] in (1, ENTRY_AURA_REATTACHMENT_VERSION):
         if target_schema is not None:
-            raise ValueError("Attaching the source Equipment to an entrant is untargeted")
+            raise ValueError("Attaching the source to an entrant is untargeted")
     elif (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
             or thaw_value(target_schema) != entering_equipment_target_schema()):
         raise ValueError("Attaching entering Equipment requires its single controlled creature target")
     return required
 
 
-def entry_equipment_attachment_runtime_dependencies(program):
+def entry_attachment_runtime_dependencies(program):
     def uses_entry_attachment(value):
         if isinstance(value, Mapping):
             return (ENTRY_ATTACHMENT_VERSION in value
@@ -294,16 +358,18 @@ def entry_equipment_attachment_runtime_dependencies(program):
         return isinstance(value, (list, tuple)) and any(uses_entry_attachment(child) for child in value)
 
     declares_entering_equipment = ENTERING_EQUIPMENT_TARGET_CAPABILITY in program.capability_dependencies
-    if not declares_entering_equipment and not uses_entry_attachment(program.effects):
+    declares_entry_aura = ENTRY_AURA_REATTACHMENT_CAPABILITY in program.capability_dependencies
+    if not (declares_entering_equipment or declares_entry_aura or uses_entry_attachment(program.effects)):
         return ()
     if (program.event not in ENTRY_ATTACHMENT_EVENTS or program.active_zone != "battlefield"
             or len(program.effects) != 1 or "cr-701-3-attach" not in program.coverage):
         raise ValueError("Entry attachment requires one closed battlefield entry result")
     effect, = program.effects
     if effect.get("op") != "offer_optional_effect":
-        required = entry_equipment_attachment_capabilities(effect, program.target_schema)
-        if declares_entering_equipment or ENTERING_EQUIPMENT_TARGET_CAPABILITY in required:
-            raise ValueError("The entering Equipment result must preserve its optional attachment")
+        required = entry_attachment_capabilities(effect, program.target_schema)
+        if (declares_entering_equipment or declares_entry_aura
+                or {ENTERING_EQUIPMENT_TARGET_CAPABILITY, ENTRY_AURA_REATTACHMENT_CAPABILITY}.intersection(required)):
+            raise ValueError("The entry result must preserve its optional attachment")
         return required
     children = effect.get("effects")
     if (set(effect) != {"op", "player", "effects"} or effect.get("player") != "$controller"
@@ -312,7 +378,7 @@ def entry_equipment_attachment_runtime_dependencies(program):
         raise ValueError("Optional entry attachment requires one controller choice")
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
-    required = entry_equipment_attachment_capabilities(children[0], program.target_schema)
+    required = entry_attachment_capabilities(children[0], program.target_schema)
     if declares_entering_equipment and ENTERING_EQUIPMENT_TARGET_CAPABILITY not in required:
         raise ValueError("The declared entering Equipment capability requires its versioned attachment payload")
     if ENTERING_EQUIPMENT_TARGET_CAPABILITY in required and (
@@ -322,7 +388,39 @@ def entry_equipment_attachment_runtime_dependencies(program):
         or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
     ):
         raise ValueError("The optional attachment requires each original controlled Equipment entry")
+    if declares_entry_aura and ENTRY_AURA_REATTACHMENT_CAPABILITY not in required:
+        raise ValueError("The declared entry Aura must keep its versioned attachment payload")
+    if ENTRY_AURA_REATTACHMENT_CAPABILITY in required and (
+        program.event != "creature.enter" or program.event_condition is not None
+        or not program.ability_id.startswith("trigger:") or program.cost_schema is not None
+        or program.handlers or program.trigger_limit is not None or "one_or_more_event_batch" in program.coverage
+        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+    ):
+        raise ValueError("The optional Aura attachment requires each committed creature entry")
     return (*required, "effect.choice.optional_fixed")
+
+
+def aura_attachment_is_legal(host, attachment, creature) -> bool:
+    from ..aura import legal_aura_target_refs
+    from ..characteristic_read_frames import read_characteristic_field
+
+    attachment_types, attachment_subtypes, _ = host._type_parts(
+        str(read_characteristic_field(host, attachment, "type_line") or "")
+    )
+    creature_types, _, _ = host._type_parts(
+        str(read_characteristic_field(host, creature, "type_line") or "")
+    )
+    if "creature" not in creature_types:
+        return False
+    enchant_spec = host._compiled_enchant_spec(attachment)
+    return bool(
+        "enchantment" in attachment_types
+        and "aura" in attachment_subtypes
+        and enchant_spec is not None
+        and creature.ref in legal_aura_target_refs(
+            host, attachment, enchant_spec, controller=attachment.controller, as_target=False,
+        )
+    )
 
 
 def equipment_attachment_is_legal(host, equipment, creature, *, recipient_type="creature") -> bool:
@@ -339,7 +437,7 @@ def equipment_attachment_is_legal(host, equipment, creature, *, recipient_type="
             and protection_verdict_for_ref(host, recipient, equipment.ref) is ProtectionVerdict.ALLOWED)
 
 
-def unavailable_optional_equipment_attachment(host, raw_effect, effect) -> bool:
+def unavailable_optional_attachment(host, raw_effect, effect) -> bool:
     children = raw_effect.get("effects")
     if (not isinstance(children, (list, tuple)) or len(children) != 1
             or not isinstance(children[0], Mapping)):
@@ -353,12 +451,16 @@ def unavailable_optional_equipment_attachment(host, raw_effect, effect) -> bool:
         validate_targeted_equipment_attachment(child)
         equipment_ref, creature_ref = validate_targeted_equipment_attachment(resolved, resolved=True)
     else:
-        validate_entry_equipment_attachment(child)
-        validate_entry_equipment_attachment(resolved, resolved=True)
+        validate_entry_attachment(child)
+        validate_entry_attachment(resolved, resolved=True)
         equipment_ref, creature_ref = resolved["source"], resolved["target"]
     cards = {card.ref: card for card in host.state.cards.values() if card.zone == "battlefield" and not card.phased_out}
-    equipment, creature = cards.get(equipment_ref), cards.get(creature_ref)
-    return equipment is None or creature is None or not equipment_attachment_is_legal(host, equipment, creature)
+    attachment, creature = cards.get(equipment_ref), cards.get(creature_ref)
+    if attachment is None or creature is None:
+        return True
+    if child.get(ENTRY_ATTACHMENT_VERSION) == ENTRY_AURA_REATTACHMENT_VERSION:
+        return not aura_attachment_is_legal(host, attachment, creature)
+    return not equipment_attachment_is_legal(host, attachment, creature)
 
 
 _FIXED_MANA = r"(?:\{(?:\d+|[WUBRGC](?:/[WUBRG]|/P)?|[WUBRG]/[WUBRG]/P|2/[WUBRG])\})+"
@@ -424,10 +526,20 @@ def fixed_equip_ability_spec(text: str) -> FixedEquipAbilitySpec | None:
     nonmana = _NONMANA_EQUIP.fullmatch(normalized)
     match = nonmana or _EQUIP.fullmatch(normalized)
     if match is None:
-        return None
-    restriction = None if nonmana else match.group("restriction")
+        if not normalized.casefold().startswith(("equip—", "equip-")):
+            return None
+        from ..native_rules import native
+
+        cost = native.AttachmentReassignment.fixed_mixed_mana_life_equip_price(normalized)
+        if cost is None:
+            return None
+        restriction, once, has_nonmana_cost = None, False, True
+    else:
+        cost = match.group("cost")
+        restriction = None if nonmana else match.group("restriction")
+        once, has_nonmana_cost = match.group("once") is not None, nonmana is not None
     planeswalker = restriction == "planeswalker"
-    if planeswalker and (local_cost_text or not re.fullmatch(r"(?:\{(?:\d+|[WUBRGC])\})+", match.group("cost"))):
+    if planeswalker and (local_cost_text or not re.fullmatch(r"(?:\{(?:\d+|[WUBRGC])\})+", cost)):
         return None
     schema: dict[str, Any] = {
         "zones": ["battlefield"],
@@ -453,11 +565,11 @@ def fixed_equip_ability_spec(text: str) -> FixedEquipAbilitySpec | None:
                 return None
             schema["subtypes_any"] = list(subtypes)
     return FixedEquipAbilitySpec(
-        cost_text=match.group("cost"),
+        cost_text=cost,
         target_schema=schema,
         restricted=restriction is not None,
-        once_per_turn=match.group("once") is not None,
-        nonmana=nonmana is not None,
+        once_per_turn=once,
+        nonmana=has_nonmana_cost,
         local_cost_text=local_cost_text,
         planeswalker=planeswalker,
     )

@@ -42,6 +42,7 @@ from ..public_zone_moves import (
     PublicZoneDestination,
     PublicZoneMoveSetSpec,
     PublicZoneOrigin,
+    PublicZoneRelationAxis,
     PublicZoneSeatRelation,
     stack_spell_exile_node_capabilities,
 )
@@ -54,6 +55,76 @@ from .graveyard_card_targets import (
     OwnGraveyardCardTargetSpec,
 )
 from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities
+
+
+SELECTED_GRAVEYARDS_DRAW_CAPABILITY = "resolution.effect.selected_player_graveyards_exile_draw"
+SELECTED_GRAVEYARDS_DRAW_MECHANIC = "selected-player-graveyards-exile-draw"
+SELECTED_GRAVEYARDS_DRAW_TEMPLATE = f"{SELECTED_GRAVEYARDS_DRAW_MECHANIC}-v1"
+
+
+def selected_graveyards_draw_target_schema():
+    from ..target_cardinality import AnnouncedTargetCardinality
+
+    return {"zones": ["player"], "categories": ["player"], "player_relation": "any",
+            "count_parameter": AnnouncedTargetCardinality("up_to", "any_number", schema_version=2).to_dict()}
+
+
+def selected_graveyards_draw_effects():
+    moves = PublicZoneMoveSetSpec(
+        query=ObjectQuerySpec(zones=("graveyard",)), origin=PublicZoneOrigin.GRAVEYARD,
+        destination=PublicZoneDestination.EXILE, relation_axis=PublicZoneRelationAxis.OWNER,
+        seat_relation=PublicZoneSeatRelation.TARGET_PLAYERS, target_seats="$targets",
+    )
+    return ({"op": "move_public_zone_set", "source": "$source", "set": moves.to_dict()},
+            {"op": "draw", "player": "$controller", "count": 1, "private": True})
+
+
+def selected_graveyards_draw_cost_is_closed(cost_schema):
+    from .activation.paid_characteristic_price import source_tap_sacrifice_price_is_closed
+
+    return (source_tap_sacrifice_price_is_closed(cost_schema, with_mana=True)
+            and cost_schema["mana"]["GENERIC"] == 2 and sum(cost_schema["mana"].values()) == 2)
+
+
+def selected_graveyards_draw_capabilities(*, effects, target_schema, mechanics, active_zone, cost_schema):
+    from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
+
+    if (SELECTED_GRAVEYARDS_DRAW_MECHANIC not in mechanics or active_zone != "battlefield"
+            or not selected_graveyards_draw_cost_is_closed(cost_schema)
+            or thaw_value(target_schema) != selected_graveyards_draw_target_schema()
+            or tuple(thaw_value(effects)) != selected_graveyards_draw_effects()
+            or type(effects[1].get("count")) is not int or effects[1].get("private") is not True):
+        return ()
+    return (SELECTED_GRAVEYARDS_DRAW_CAPABILITY, ANY_NUMBER_TARGET_CAPABILITY, "target.revalidate_resolution",
+            "zone.move.fixed_public_set", "zone.change.destination_replacement", "zone.draw.library_to_hand",
+            "activation.source_zone_change.fixed")
+
+
+def selected_graveyards_draw_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    effects = tuple(nested_effects((program.effects, program.handlers)))
+    if (SELECTED_GRAVEYARDS_DRAW_CAPABILITY not in program.capability_dependencies
+            and SELECTED_GRAVEYARDS_DRAW_MECHANIC not in program.coverage
+            and not any(isinstance(effect.get("set"), Mapping)
+                        and effect["set"].get("seat_relation") == PublicZoneSeatRelation.TARGET_PLAYERS.value for effect in effects)):
+        return ()
+    required = selected_graveyards_draw_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanics=program.coverage,
+        active_zone=program.active_zone, cost_schema=program.cost_schema,
+    )
+    if (not required or program.event != "activate" or program.event_condition is not None
+            or tuple(handler.get("handler_id") for handler in program.handlers) != ("activation.catalog.pinned.v1",)):
+        raise ValueError("Selected-player graveyard exile and draw require the original paid battlefield activation")
+    return required
+
+
+def is_closed_selected_graveyards_draw(program):
+    try:
+        required = selected_graveyards_draw_runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
 _PLAYER_TARGETS = (
@@ -158,7 +229,12 @@ def fixed_owner_zone_move_covered_mechanics(
 ) -> tuple[str, ...]:
     supplied = set(capability_ids)
     covered: set[str] = set()
-    from .public_exile_result_model import ATTACKING_EXILE_SEARCH_CAPABILITY, ATTACKING_EXILE_SEARCH_MECHANIC
+    from .public_exile_result_model import (
+        ATTACKING_EXILE_SEARCH_CAPABILITY, ATTACKING_EXILE_SEARCH_MECHANIC,
+        CREATURE_EXILE_INCUBATE_CAPABILITY, CREATURE_EXILE_INCUBATE_MECHANIC,
+    )
+    if CREATURE_EXILE_INCUBATE_CAPABILITY in supplied:
+        covered.add(CREATURE_EXILE_INCUBATE_MECHANIC)
 
     from ..event_card_return import EVENT_HAND_RETURN_CAPABILITY, EVENT_HAND_RETURN_MECHANIC
 
@@ -183,6 +259,15 @@ def fixed_owner_zone_move_covered_mechanics(
     if "permanent.tap_state.fixed_set" in supplied:
         covered.update({"fixed-public-tap-state-set", "tap-and-untap"})
     return tuple(sorted(covered))
+
+
+def artifact_enchantment_owner_shuffle_is_closed(effect, target_schema):
+    return (dict(effect) == {"op": "shuffle_into_library", "card": "$target.0"}
+            and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
+            and thaw_value(target_schema) == {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["artifact", "enchantment"],
+            })
 
 
 def face_up_exile_owner_shuffle_is_closed(effect, target_schema):
@@ -366,7 +451,7 @@ def fixed_owner_zone_move_node_capabilities(
 
         face_up_exile_target = face_up_exile_owner_shuffle_is_closed(effect, target_schema)
         if set(effect) != {"op", "card"} or not (
-            attached or face_up_exile_target
+            attached or face_up_exile_target or artifact_enchantment_owner_shuffle_is_closed(effect, target_schema)
             or targeted and target_recipient_prefix_is_closed(effect, target_schema, "owner")
         ):
             return ()
@@ -557,6 +642,10 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
 
 def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Do not retroactively add payload dependencies to historical set versions."""
+    from .island_toughness_return import FIELD as ISLAND_TOUGHNESS, payload_dependencies as island_dependencies
+
+    if ISLAND_TOUGHNESS in value:
+        return island_dependencies(value)
     raw = value["set"]
     from ..public_zone_moves import is_mixed_zone_exile_spec
 
@@ -786,6 +875,13 @@ def fixed_public_zone_move_set_node_capabilities(
     }.issubset(mechanics) or len(effects) != 1:
         return ()
     effect = effects[0]
+    from .island_toughness_return import FIELD as ISLAND_TOUGHNESS, payload_dependencies as island_dependencies
+
+    if ISLAND_TOUGHNESS in effect:
+        try:
+            return island_dependencies(effect) if target_schema is None else ()
+        except (TypeError, ValueError):
+            return ()
     if effect.get("op") == "choose_option":
         color_return = chosen_color_permanent_return_capabilities(effect, target_schema, mechanics)
         if color_return:
@@ -805,12 +901,18 @@ def fixed_public_zone_move_set_node_capabilities(
             return own_graveyard_type_return_dependencies(effect)
         except (TypeError, ValueError):
             return ()
-    from .public_exile_result_model import ATTACKING_EXILE_SEARCH_MECHANIC, PUBLIC_EXILE_RESULT_MECHANIC, PublicExileFollowup
+    from .public_exile_result_model import (
+        ATTACKING_EXILE_SEARCH_MECHANIC, CREATURE_EXILE_INCUBATE_MECHANIC, PUBLIC_EXILE_RESULT_MECHANIC,
+        PublicExileFollowup,
+    )
 
     from .affected_library_search_batch import EXILE_LAND_SEARCH_MECHANIC
 
     has_followup = "followup" in effect
-    supplied_followup = {PUBLIC_EXILE_RESULT_MECHANIC, ATTACKING_EXILE_SEARCH_MECHANIC, EXILE_LAND_SEARCH_MECHANIC} & mechanics
+    supplied_followup = {
+        PUBLIC_EXILE_RESULT_MECHANIC, ATTACKING_EXILE_SEARCH_MECHANIC,
+        EXILE_LAND_SEARCH_MECHANIC, CREATURE_EXILE_INCUBATE_MECHANIC,
+    } & mechanics
     if len(supplied_followup) != int(has_followup):
         return ()
     expected = {"op", "source", "set"} | ({"followup"} if has_followup else set())
@@ -831,6 +933,9 @@ def fixed_public_zone_move_set_node_capabilities(
                     return ()
             elif followup.schema_version == 3:
                 if supplied_followup != {EXILE_LAND_SEARCH_MECHANIC} or target_schema is not None:
+                    return ()
+            elif followup.schema_version == 4:
+                if supplied_followup != {CREATURE_EXILE_INCUBATE_MECHANIC} or target_schema is not None:
                     return ()
             elif supplied_followup != {PUBLIC_EXILE_RESULT_MECHANIC}:
                 return ()
@@ -855,7 +960,7 @@ def fixed_public_zone_move_set_node_capabilities(
 
         if (
             spec.target_refs != "$targets" or "cr-115-targets" not in mechanics
-            or thaw_value(FrozenMap(target_schema or {})) != targeted_same_turn_graveyard_return_schema()
+            or thaw_value(FrozenMap(target_schema or {})) != targeted_same_turn_graveyard_return_schema(spec)
             or type(target_schema.get(GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD)) is not bool
         ):
             return ()
@@ -884,7 +989,10 @@ def fixed_private_hand_entry_node_capabilities(
         HAND_ENTRY_DRAW_REPEAT_DEPENDENCIES, HAND_ENTRY_FOLLOWUP_CAPABILITY, HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES,
         VERSIONED_HAND_ENTRY_FIELDS, HandEntryDrawRepeat, HandEntrySubtypeLife, decode_hand_entry_followup,
     )
-    from .attacking_card_entry import ATTACKING_CARD_ENTRY_CAPABILITY, decode_hand_attacking_entry
+    from .attacking_card_entry import (
+        ATTACKING_CARD_ENTRY_CAPABILITY, ATTACKING_HAND_RETURN_DEPENDENCIES, DelayedAttackingHandReturn,
+        decode_hand_attacking_entry,
+    )
     from .reanimation_followup import battlefield_entry_followup_capabilities
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
@@ -913,7 +1021,8 @@ def fixed_private_hand_entry_node_capabilities(
         return ()
     base = ("zone.move.fixed_private_hand_choice", "zone.change.destination_replacement", *hand_entry_query_capabilities(effect["query"]))
     if attacking:
-        return (*base, ATTACKING_CARD_ENTRY_CAPABILITY)
+        return_caps = ATTACKING_HAND_RETURN_DEPENDENCIES if isinstance(followup, DelayedAttackingHandReturn) else ()
+        return tuple(dict.fromkeys((*base, ATTACKING_CARD_ENTRY_CAPABILITY, *return_caps)))
     if followup is None:
         return base
     if isinstance(followup, HandEntrySubtypeLife):

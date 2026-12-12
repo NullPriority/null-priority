@@ -14,7 +14,7 @@ from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from .object_predicate import ObjectQuerySpec
 from .query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from .replacement.immutable import thaw_value, FrozenMap
-from .resolution_characteristic_wire import DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, RECIPIENT_MANA_VALUE
+from .resolution_characteristic_wire import CHARACTERISTIC_OPERATION, DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, RECIPIENT_MANA_VALUE
 from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_effect
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
@@ -27,12 +27,13 @@ PERMANENT_CHARACTERISTIC_MECHANIC = "fixed-source-characteristics-until-end-of-t
 PERMANENT_CHARACTERISTIC_CAPABILITY = (
     "continuous.resolution.fixed_source_characteristics_until_end_of_turn"
 )
-CHARACTERISTIC_OPERATION = "apply_source_characteristics_until_end_of_turn"
 FIXED_TARGET_COLOR_VERSION = 14
 FIXED_TARGET_COLOR_MECHANIC = "fixed-target-color-setting"
 FIXED_TARGET_COLOR_CAPABILITY = "zone.object.fixed_resolution_color"
 FIXED_TARGET_COLOR_ZONES = ("battlefield", "stack")
 SUBTYPE_GRANT_INSTRUCTION_VERSION = 12
+AVATAR_KEYWORD_GRANT_VERSION = 4
+AVATAR_GRANTED_KEYWORDS = ("Flying", "First Strike", "Lifelink", "Hexproof")
 FIXED_SUBTYPE_BASE_CAPABILITY = "continuous.resolution.fixed_base_with_added_creature_type"
 CHOSEN_SUBTYPE_SETTING_VERSION = 15
 CHOSEN_SUBTYPE_CHOICE_VERSION = 2
@@ -43,11 +44,16 @@ INDEFINITE_ENCHANTMENT_FORM_VERSION = 18
 INDEFINITE_ENCHANTMENT_FORM_MECHANIC = "indefinite-enchantment-form"
 INDEFINITE_ENCHANTMENT_FORM_CAPABILITY = "continuous.resolution.indefinite_enchantment_form"
 TARGET_CARD_TYPE_ADDITION_VERSION = 20
+TARGET_CARD_TYPE_COLOR_ADDITION_VERSION = 42
+TARGET_CARD_TYPE_ADDITION_VERSIONS = frozenset({
+    TARGET_CARD_TYPE_ADDITION_VERSION, TARGET_CARD_TYPE_COLOR_ADDITION_VERSION,
+})
 TARGET_CARD_TYPE_ADDITION_MECHANIC = "fixed-target-card-type-addition"
 TARGET_CARD_TYPE_ADDITION_CAPABILITY = "continuous.resolution.fixed_target_card_type_addition"
 INDEFINITE_TARGET_LAND_ANIMATION_VERSION = 21
 LOYALTY_TARGET_LAND_ANIMATION_VERSION = 38
 INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION = 39
+INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION = 43
 TARGET_PLAYER_CREATURE_OVERWRITE_VERSION = 31
 TARGET_CREATURE_ABILITY_LOSS_VERSION = 32
 ALL_CREATURE_ABILITY_LOSS_VERSION = 40
@@ -61,6 +67,7 @@ NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS = (
 COUNTED_TARGET_LAND_ANIMATION_VERSION = 35
 INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION = 36
 GRANTED_LAND_ANIMATION_VERSION = 37
+GRANTED_MATCH_PROTECTION_VERSION = 41
 COUNTED_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.enchantment_count_land_animation"
 INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC = "indefinite-target-land-animation"
 INDEFINITE_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.indefinite_target_land_animation"
@@ -70,13 +77,14 @@ INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS = frozenset({
 DERIVED_CHARACTERISTIC_CAPABILITY = "continuous.resolution.derived_base_power_toughness"
 FIXED_CHARACTERISTIC_INSTRUCTION_VERSIONS = frozenset({
     2, SUBTYPE_GRANT_INSTRUCTION_VERSION, SOURCE_TAP_MODIFIER_VERSION, CHOSEN_SUBTYPE_SETTING_VERSION,
-    DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, TARGET_CARD_TYPE_ADDITION_VERSION,
+    DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, *TARGET_CARD_TYPE_ADDITION_VERSIONS,
     INDEFINITE_TARGET_LAND_ANIMATION_VERSION, FIXED_TARGET_LAND_TYPE_VERSION,
     TARGET_PLAYER_CREATURE_OVERWRITE_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION,
     ALL_CREATURE_ABILITY_LOSS_VERSION,
     NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
     COUNTED_TARGET_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION,
-    GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
+    GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION, GRANTED_MATCH_PROTECTION_VERSION,
+    INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION,
     *INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS,
 })
 # CR 205.3g-k/q, pinned with the repository's 2026-08-07 rules index.
@@ -233,7 +241,8 @@ class IndefiniteSourceAnimationSpec:
         settings = self.settings
         if (not isinstance(settings, FixedResolutionCharacteristicsSpec)
                 or settings.card_types != ("Creature",) or not settings.creature_subtypes
-                or settings.retain_types or settings.remove_all_abilities or settings.colors is not None):
+                or settings.retain_types != settings.retain_creature_subtypes
+                or settings.remove_all_abilities or settings.colors is not None):
             raise ValueError("Indefinite source animation requires a closed creature form")
         if self.protection_color is not None and (
             type(self.protection_color) is not str or self.protection_color not in tuple("WUBRG")
@@ -356,9 +365,13 @@ class IndefiniteEnchantmentFormSpec:
         )),)
 
 
+def controlled_creature_base_query(controller: str = "$controller") -> ObjectQuerySpec:
+    return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), controller=controller)
+
+
 @dataclass(frozen=True, slots=True)
 class DerivedResolutionCharacteristicsSpec:
-    """One resolved quantity supplies both base stats of a selected object."""
+    """One resolved quantity supplies both base stats of the selected objects."""
 
     settings: FixedResolutionCharacteristicsSpec
     quantity: Any
@@ -368,10 +381,15 @@ class DerivedResolutionCharacteristicsSpec:
         from .query_effect_amount_model import CastXAmountSpec
 
         if (not isinstance(self.settings, FixedResolutionCharacteristicsSpec)
-                or self.settings.card_types is None or self.settings.base_power or self.settings.base_toughness
+                or self.settings.base_power or self.settings.base_toughness
                 or self.settings.keywords or self.settings.remove_all_abilities
                 or type(self.offset) is not int or self.offset not in (0, 1)):
-            raise ValueError("Derived base stats require closed animation settings")
+            raise ValueError("Derived base stats require closed characteristic settings")
+        if self.settings.card_types is None and (
+            self.settings != FixedResolutionCharacteristicsSpec()
+            or self.offset or self.quantity == RECIPIENT_MANA_VALUE
+        ):
+            raise ValueError("Base-only settings require an unmodified announced X")
         if self.quantity == RECIPIENT_MANA_VALUE:
             if self.offset or self.settings != FixedResolutionCharacteristicsSpec(
                     card_types=("Artifact", "Creature"), retain_types=True, retain_creature_subtypes=True):
@@ -404,6 +422,10 @@ class DerivedResolutionCharacteristicsSpec:
                 quantity = CastXAmountSpec.from_dict(quantity)
         settings = FixedResolutionCharacteristicsSpec.from_dict({**value["settings"], "base_power": 0, "base_toughness": 0})
         return cls(settings, quantity, value["offset"])
+
+    @property
+    def is_base_only(self) -> bool:
+        return self.settings.card_types is None
 
     def materialize(self, amount: int) -> FixedResolutionCharacteristicsSpec:
         base = amount + self.offset
@@ -445,8 +467,13 @@ class FixedResolutionSubtypeGrantSpec:
     base_power_toughness: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != 3:
-            raise ValueError("Fixed subtype grants require version 3")
+        if type(self.schema_version) is not int or self.schema_version not in (3, AVATAR_KEYWORD_GRANT_VERSION):
+            raise ValueError("Fixed subtype grants require an existing result version")
+        if self.schema_version == AVATAR_KEYWORD_GRANT_VERSION:
+            if (self.subtype != "Avatar" or self.keywords != AVATAR_GRANTED_KEYWORDS
+                    or self.base_power_toughness is not None):
+                raise ValueError("The Avatar result requires its original four keyword grants")
+            return
         if type(self.subtype) is not str:
             raise ValueError("Fixed subtype grants require a canonical creature subtype")
         subtype = canonical_creature_subtype(self.subtype)
@@ -482,6 +509,20 @@ class FixedResolutionSubtypeGrantSpec:
         return cls(value["subtype"], tuple(value["keywords"]), value["schema_version"],
                    tuple(base) if base is not None else None)
 
+    @classmethod
+    def _from_indefinite_keyword_instruction(
+        cls, value: Mapping[str, Any], *, resolved: bool,
+    ) -> tuple[FixedResolutionSubtypeGrantSpec, str]:
+        expected = {"op", "schema_version", "characteristics", "card"}
+        if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected:
+            raise ValueError("An indefinite subtype and keyword need one exact target")
+        card = value["card"]
+        spec = cls.from_dict(value["characteristics"])
+        if (type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0")
+                or spec.schema_version != 3 or len(spec.keywords) != 1 or spec.base_power_toughness is not None):
+            raise ValueError("An indefinite subtype and keyword require their original target and layers")
+        return spec, card
+
     def layer_operations(self) -> tuple[tuple[Layer, str, tuple[ContinuousOperation, ...]], ...]:
         additions = (ContinuousOperation("add_types", (self.subtype,), field="subtypes"),)
         abilities = tuple(ContinuousOperation("add_ability", keyword) for keyword in self.keywords)
@@ -508,6 +549,7 @@ class FixedResolutionCardTypeAdditionSpec:
     duration: ContinuousEffectDuration
     power: int = 0
     toughness: int = 0
+    added_color: str | None = None
 
     def __post_init__(self) -> None:
         if (type(self.card_type) is not str or self.card_type != self.card_type.title()
@@ -517,24 +559,42 @@ class FixedResolutionCardTypeAdditionSpec:
                 or self.duration not in {ContinuousEffectDuration.UNTIL_END_OF_TURN, ContinuousEffectDuration.ZONE_OBJECT}
                 or type(self.power) is not int or type(self.toughness) is not int):
             raise ValueError("Card type additions require a closed duration and fixed stat deltas")
+        if self.added_color is not None and (
+            self.added_color != "U" or self.card_type != "Artifact" or self.power or self.toughness
+            or self.duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN
+        ):
+            raise ValueError("The combined addition requires the exact temporary blue artifact result")
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
         return (TARGET_CARD_TYPE_ADDITION_CAPABILITY, "target.revalidate_resolution")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"card_type": self.card_type, "duration": self.duration.value, "power": self.power,
-                "toughness": self.toughness}
+        result = {"card_type": self.card_type, "duration": self.duration.value, "power": self.power,
+                  "toughness": self.toughness}
+        if self.added_color is not None:
+            result["added_color"] = self.added_color
+        return result
 
     @classmethod
-    def from_dict(cls, value: Mapping[str, Any]) -> FixedResolutionCardTypeAdditionSpec:
-        if not isinstance(value, Mapping) or set(value) != {"card_type", "duration", "power", "toughness"}:
+    def from_dict(
+        cls, value: Mapping[str, Any], *, with_color: bool = False,
+    ) -> FixedResolutionCardTypeAdditionSpec:
+        fields = {"card_type", "duration", "power", "toughness"}
+        if with_color:
+            fields.add("added_color")
+        if (not isinstance(value, Mapping) or set(value) != fields
+                or with_color and value["added_color"] != "U"):
             raise ValueError("Card type addition has a closed schema")
-        return cls(value["card_type"], ContinuousEffectDuration(value["duration"]), value["power"], value["toughness"])
+        return cls(value["card_type"], ContinuousEffectDuration(value["duration"]),
+                   value["power"], value["toughness"], value.get("added_color"))
 
     def layer_operations(self) -> tuple[tuple[Layer, str, tuple[ContinuousOperation, ...]], ...]:
         types = ContinuousOperation("add_types", (self.card_type,), field="card_types")
         result = ((Layer.TYPE, "4", (types,)),)
+        if self.added_color is not None:
+            color = ContinuousOperation("add_colors", (self.added_color,))
+            return (*result, (Layer.COLOR, "5", (color,)))
         if self.power or self.toughness:
             modifier = FixedResolutionModifierSpec(self.power, self.toughness)
             return (*result, *modifier.layer_operations())
@@ -650,36 +710,50 @@ def target_player_creature_overwrite_query(controller="$target.0"):
 CHOSEN_CREATURE_TYPE_RESULT_FIELD = "chosen_creature_type_result"
 CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY = "choice.creature_type.fixed_battlefield_result"
 CHOSEN_CREATURE_TYPE_GRAVEYARD_RETURN_CAPABILITY = "choice.creature_type.own_graveyard_creature_return"
+CHOSEN_CREATURE_TYPE_TREASURE_CAPABILITY = "choice.creature_type.controlled_creature_treasure"
 CHOSEN_CREATURE_TYPE_MODIFIER_FIELD = "chosen_creature_type_modifier"
 
 
 class ChosenCreatureTypeResult(str, Enum):
     CONTROLLED_PERMANENT_DRAW = "controlled_permanent_draw"
+    CONTROLLED_CREATURE_TREASURE = "controlled_creature_treasure"
+    TARGET_PLAYER_CREATURE_DRAW_AND_LOSS = "target_player_creature_draw_and_loss"
     NONMATCHING_CREATURE_STATS = "nonmatching_creature_stats"
     NONMATCHING_CREATURE_RETURN = "nonmatching_creature_return"
     OWN_GRAVEYARD_CREATURE_RETURN = "own_graveyard_creature_return"
     REVEAL_UNTIL_ENTRY = "reveal_until_entry"
     OTHER_CONTROLLED_PERMANENT_PROTECTION = "other_controlled_permanent_protection"
+    CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE = "controlled_creature_power_indestructible"
 
     @property
     def schema_version(self):
+        if self is self.CONTROLLED_CREATURE_TREASURE:
+            return 4
+        if self is self.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
+            return 3
+        if self is self.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE:
+            return 5
         return 2 if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION else 1
+
+    @property
+    def target_schema(self):
+        return target_player_creature_overwrite_schema() if self is self.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS else None
 
     def choice_effect(self) -> dict[str, Any]:
         return {
             "op": "choose_creature_type",
             CHOSEN_CREATURE_TYPE_RESULT_FIELD: {"schema_version": self.schema_version, "result": self.value},
+            **({"target_player": "$target.0"} if self.target_schema is not None else {}),
         }
 
     @classmethod
-    def from_effect(cls, effect: Mapping[str, Any]) -> ChosenCreatureTypeResult:
+    def from_effect(cls, effect: Mapping[str, Any], *, resolved=False) -> ChosenCreatureTypeResult:
         if (
             not isinstance(effect, Mapping)
-            or set(effect) != {"op", CHOSEN_CREATURE_TYPE_RESULT_FIELD}
-            or effect["op"] != "choose_creature_type"
+            or effect.get("op") != "choose_creature_type"
         ):
             raise ValueError("Chosen creature type result requires its exact choice envelope")
-        result = effect[CHOSEN_CREATURE_TYPE_RESULT_FIELD]
+        result = effect.get(CHOSEN_CREATURE_TYPE_RESULT_FIELD)
         if (
             not isinstance(result, Mapping)
             or set(result) != {"schema_version", "result"}
@@ -690,10 +764,25 @@ class ChosenCreatureTypeResult(str, Enum):
         scope = cls(result["result"])
         if result["schema_version"] != scope.schema_version:
             raise ValueError("Chosen creature type result has a closed versioned outcome")
+        expected_fields = {"op", CHOSEN_CREATURE_TYPE_RESULT_FIELD}
+        if scope.target_schema is not None:
+            expected_fields.add("target_player")
+            player = effect.get("target_player")
+            if (not resolved and player != "$target.0"
+                    or resolved and (type(player) is not str or not player or player.startswith("$"))):
+                raise ValueError("The chosen-type draw and life loss must share its one target player")
+        if set(effect) != expected_fields:
+            raise ValueError("Chosen creature type result requires its exact choice envelope")
         return scope
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self is self.CONTROLLED_CREATURE_TREASURE:
+            return (CHOSEN_CREATURE_TYPE_TREASURE_CAPABILITY, CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY,
+                    "token.creation.fixed_definition", "mana.activated.fixed_output")
+        if self is self.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
+            return (CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY, "target.revalidate_resolution",
+                    "zone.draw.library_to_hand", "life.change.effect")
         if self is self.OWN_GRAVEYARD_CREATURE_RETURN:
             return (
                 CHOSEN_CREATURE_TYPE_GRAVEYARD_RETURN_CAPABILITY,
@@ -705,6 +794,12 @@ class ChosenCreatureTypeResult(str, Enum):
             from .rules.chosen_type_library_entry import CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY
             return (CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY, "library.select.reveal_until_controller",
                     "library.select.battlefield_controller", "library.shuffle.fixed_controller")
+        if self is self.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE:
+            return (
+                CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY,
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Indestructible"],
+            )
         if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION:
             return (
                 CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY,
@@ -727,8 +822,14 @@ class ChosenCreatureTypeResult(str, Enum):
         if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION:
             return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,),
                                    exclude_ref=exclude_source)
+        if self is self.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE:
+            return ObjectQuerySpec(zones=("battlefield",), controller=actor, types_all=("creature",), subtypes_all=(subtype,))
         if self is self.CONTROLLED_PERMANENT_DRAW:
             return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,))
+        if self is self.CONTROLLED_CREATURE_TREASURE:
+            return ObjectQuerySpec(zones=("battlefield",), controller=actor, types_all=("creature",), subtypes_all=(subtype,))
+        if self is self.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
+            return ObjectQuerySpec(zones=("battlefield",), controller=actor, types_all=("creature",), subtypes_all=(subtype,))
         return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_subtypes=(subtype,))
 
 
@@ -856,6 +957,8 @@ def fixed_resolution_characteristic_instruction(
         from .rules.loyalty_creature_overwrite import decode_fixed_creature_overwrite
 
         return decode_fixed_creature_overwrite(value, resolved=resolved)
+    if type(version) is int and version == INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION:
+        return FixedResolutionSubtypeGrantSpec._from_indefinite_keyword_instruction(value, resolved=resolved)
     if type(version) is int and version == LOYALTY_TARGET_LAND_ANIMATION_VERSION:
         return _decode_loyalty_land_animation_instruction(value, resolved=resolved)
     if type(version) is int and version == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION:
@@ -867,6 +970,15 @@ def fixed_resolution_characteristic_instruction(
                 or settings != next_turn_target_land_animation_settings()):
             raise ValueError("Next-turn land animation requires the original target and retaining form")
         return settings, card
+    if type(version) is int and version == GRANTED_MATCH_PROTECTION_VERSION:
+        from .rules.granted_match_protection import GrantedMatchProtection
+
+        if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
+            raise ValueError("Granted outcome protection needs one exact result")
+        card = value["card"]
+        if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
+            raise ValueError("Granted outcome protection requires the original legal target")
+        return GrantedMatchProtection.from_dict(value["characteristics"]), card
     if type(version) is int and version == GRANTED_LAND_ANIMATION_VERSION:
         from .rules.granted_land_animation import GrantedLandAnimation
 
@@ -931,13 +1043,15 @@ def fixed_resolution_characteristic_instruction(
                 re.fullmatch(r'\$target(?:\.[0-9]+|_group\.[A-Za-z0-9_:-]+\.[0-9]+)',card) is None)):
             raise ValueError('Indefinite target land animation requires its bound target')
         return IndefiniteTargetLandAnimationSpec.from_dict(value['characteristics']),card
-    if type(version) is int and version == TARGET_CARD_TYPE_ADDITION_VERSION:
+    if type(version) is int and version in TARGET_CARD_TYPE_ADDITION_VERSIONS:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
             raise ValueError("Target card type addition requires one closed instruction")
         card = value["card"]
         if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
             raise ValueError("Target card type addition requires the declared battlefield object")
-        return FixedResolutionCardTypeAdditionSpec.from_dict(value["characteristics"]), card
+        return FixedResolutionCardTypeAdditionSpec.from_dict(
+            value["characteristics"], with_color=version == TARGET_CARD_TYPE_COLOR_ADDITION_VERSION,
+        ), card
     if type(version) is int and version in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
             raise ValueError("Indefinite characteristics require a closed versioned instruction")
@@ -973,15 +1087,40 @@ def fixed_resolution_characteristic_instruction(
     elif version == CHOSEN_SUBTYPE_SETTING_VERSION:
         spec = FixedResolutionSubtypeSettingSpec.from_dict(value["characteristics"])
     elif version == DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION:
-        if "card" not in value or not resolved and value["card"] != "$target.0":
-            raise ValueError("Derived base stats require one declared target")
-        spec = DerivedResolutionCharacteristicsSpec.from_dict(value["characteristics"], resolved=resolved)
+        return _decode_derived_characteristic_instruction(
+            value, resolved=resolved, source_tapped=source_tapped, has_next_turn=has_next_turn,
+        )
     else:
         spec = FixedResolutionCharacteristicsSpec.from_dict(value["characteristics"])
     if "card" in value:
         if type(value["card"]) is not str or not value["card"]:
             raise ValueError("Fixed characteristic target reference is malformed")
         return spec, value["card"]
+    return _validate_selected_characteristic_predicate(has_next_turn, resolved, source_tapped, spec, value)
+
+
+def _decode_derived_characteristic_instruction(
+    value: Mapping[str, Any], *, resolved: bool, source_tapped: bool, has_next_turn: bool,
+) -> tuple[DerivedResolutionCharacteristicsSpec, str | ObjectQuerySpec]:
+    spec = DerivedResolutionCharacteristicsSpec.from_dict(value["characteristics"], resolved=resolved)
+    if spec.is_base_only:
+        predicate = value.get("predicate")
+        controller = predicate.get("controller") if isinstance(predicate, Mapping) else None
+        if (type(controller) is not str or not controller
+                or (controller.startswith("$") if resolved else controller != "$controller")
+                or dict(predicate) != controlled_creature_base_query(controller).to_dict()
+                or source_tapped or has_next_turn):
+            raise ValueError("Base-only X requires exactly the resolving controller's creatures until end of turn")
+        return _validate_selected_characteristic_predicate(has_next_turn, resolved, source_tapped, spec, value)
+    if "card" not in value or not resolved and value["card"] != "$target.0":
+        raise ValueError("Derived animation requires one declared target")
+    card = value["card"]
+    if type(card) is not str or not card:
+        raise ValueError("Fixed characteristic target reference is malformed")
+    return spec, card
+
+
+def _validate_selected_characteristic_predicate(has_next_turn, resolved, source_tapped, spec, value):
     predicate = ObjectQuerySpec.from_dict(value["predicate"])
     if predicate.to_dict() != dict(value["predicate"]):
         raise ValueError("Fixed characteristic predicate is not canonical")

@@ -11,7 +11,8 @@ from .characteristic_fragments import (
 )
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, PermanentStatePredicateSpec
 from .live_battlefield_quantity_model import (
-    LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
+    HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND,
+    OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
 )
 from .shared_type_doors import (
     RoomDoorQuantity, ROOM_DOOR_AMOUNT_KIND, ROOM_DOOR_AMOUNT_CAPABILITY, ROOM_UNLOCKED_COUNT_CAPABILITY,
@@ -271,7 +272,9 @@ def public_query_amount_runtime_dependencies(value: Mapping[str, Any]) -> tuple[
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, ROOM_DOOR_AMOUNT_CAPABILITY,
                 ROOM_UNLOCKED_COUNT_CAPABILITY, *declaration)
     if (isinstance(spec.quantity, LiveBattlefieldQuantitySpec)
-            and spec.quantity.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION):
+            and spec.quantity.schema_version in {
+                OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION, HALF_CONTROLLED_SUBTYPE_COUNT_VERSION,
+            }):
         declaration = (DECLARED_AMOUNT_CAPABILITY,) if spec.schema_version == 2 else ()
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, *spec.quantity.capability_dependencies, *declaration)
     if spec.schema_version == 2:
@@ -404,7 +407,18 @@ def query_bound_search_amount_from_dict(value):
     return PublicQueryAmountSpec.from_dict(value)
 
 
+SOURCE_DEATH_POWER_SEARCH_CAPABILITY = "library.search.basic_lands_source_death_power"
+
+
+def source_death_power_search_amount():
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    return ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, "power")
+
+
 def validate_query_bound_search_amount(amount, *, tapped_battlefield):
+    if not tapped_battlefield and amount == source_death_power_search_amount():
+        return
     if tapped_battlefield and amount == controlled_creature_power_search_amount():
         return
     if (not isinstance(amount, PublicQueryAmountSpec) or amount.schema_version != 1
@@ -444,5 +458,6 @@ def query_bound_search_amount_capabilities(amount):
     from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarEffectAmountSpec
 
     if isinstance(amount, ScalarEffectAmountSpec):
-        return (SCALAR_AMOUNT_CAPABILITY, *amount.referenced_quantity_capabilities)
+        source_death = (SOURCE_DEATH_POWER_SEARCH_CAPABILITY,) if amount == source_death_power_search_amount() else ()
+        return (SCALAR_AMOUNT_CAPABILITY, *amount.referenced_quantity_capabilities, *source_death)
     return (PUBLIC_QUERY_AMOUNT_CAPABILITY, *characteristic_quantity_capabilities(amount.to_dict()))

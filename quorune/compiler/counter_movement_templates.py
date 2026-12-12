@@ -45,6 +45,22 @@ _ALL_SOURCE_MOVEMENT_LINE = re.compile(
 )
 _DEPARTURE_LKI = "controlled_creature_departure_lki_counter_copy"
 _ALL_COMBAT = "controller_combat_optional_all_source_counter_movement"
+_DEPARTURE_MUTAGEN_VARIANT = "controlled_creature_departure_plus_counter_tokens"
+_DEPARTURE_MUTAGEN_BODY = "create a Mutagen token for each +1/+1 counter on it."
+
+
+def departure_counter_token_binding(text, *, binding_type, event_type):
+    from _quorune_rules_native import native_departure_plus_counter_mutagen_text
+    from ..rules.departure_counter_copy import departure_counter_mutagen_condition
+
+    if not native_departure_plus_counter_mutagen_text(text):
+        return None
+    return binding_type(
+        event=event_type("permanent.leave"), variant=_DEPARTURE_MUTAGEN_VARIANT, body=_DEPARTURE_MUTAGEN_BODY,
+        public_condition=departure_counter_mutagen_condition(),
+        public_mechanic="trigger-event-normalized-zone-change",
+        public_template_id="controlled-creature-departure-counter-mutagen-v1",
+    )
 
 
 def source_counter_trigger_binding(text, *, card_name, binding_type, event_type):
@@ -72,6 +88,15 @@ def source_counter_trigger_binding(text, *, card_name, binding_type, event_type)
 def source_counter_trigger_result(binding, body):
     if binding.body != body:
         return None
+    if binding.variant == _DEPARTURE_MUTAGEN_VARIANT:
+        from ..rules.departure_counter_copy import (
+            DEPARTURE_MUTAGEN_TEMPLATE, departure_counter_mutagen_condition, departure_counter_mutagen_effect,
+        )
+
+        if (binding.event.value, binding.active_zone, binding.event_condition) == (
+            "permanent.leave", "battlefield", departure_counter_mutagen_condition(),
+        ):
+            return (DEPARTURE_MUTAGEN_TEMPLATE, (departure_counter_mutagen_effect(),), None, ("cr-111-tokens",))
     if binding.variant == _DEPARTURE_LKI:
         return ("controlled-departure-lki-counter-copy-v1", (departure_counter_copy_effect(),),
                 None, (DEPARTURE_COUNTER_COPY_MECHANIC,))

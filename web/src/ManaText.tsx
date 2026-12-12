@@ -38,18 +38,36 @@ export function ManaText({ text, className = "" }: { text: string; className?: s
   </span>;
 }
 
-export function OracleText({ text, loyalty }: { text: string; loyalty: boolean }) {
+export type LoyaltyCost = number | "-X" | "+X";
+
+export function loyaltyRule(line: string): { cost: LoyaltyCost; text: string } | undefined {
+  const match = /^([+−-]?)(0|[1-9]\d*|X):[ \t]*(.*)$/.exec(line);
+  if (!match || (!match[1] && match[2] !== "0")) return;
+  const sign = match[1] === "+" ? 1 : -1;
+  return { cost: match[2] === "X" ? (sign === 1 ? "+X" : "-X") : Number(match[2]) * sign, text: match[3] };
+}
+
+export function LoyaltyIcon({ value, current = false }: { value: LoyaltyCost; current?: boolean }) {
+  const negative = value === "-X" || typeof value === "number" && value < 0;
+  const amount = typeof value === "number" ? Math.abs(value) : "X";
+  const direction = current ? "start" : negative ? "down" : amount === 0 ? "zero" : "up";
+  const label = current ? `${amount} loyalty` : negative ? `Minus ${amount} loyalty` : amount === 0 ? "Zero loyalty" : `Plus ${amount} loyalty`;
+  const glyph = amount === "X" || amount <= 20 || amount === 25;
+  return <span className="loyalty-icon" aria-label={label} role="img">
+    <i aria-hidden="true" className={`ms ms-loyalty-${direction}${glyph ? " ms-loyalty-" + String(amount).toLowerCase() : ""}`} />
+    {!glyph && <small aria-hidden="true">{amount}</small>}
+  </span>;
+}
+
+export function OracleText({ text, loyalty, label = "Oracle text" }: { text: string; loyalty: boolean; label?: string }) {
   const paragraphs = text.split(/\r?\n| \/ /).map((line) => line.trim()).filter(Boolean);
-  return <section className="oracle-rules" aria-label="Oracle text">
+  return <section className="oracle-rules" aria-label={label}>
     {paragraphs.map((line, index) => {
-      const cost = loyalty ? /^([+−-]?)(0|[1-9]|1[0-9]|20|25|X):[ \t]*(.*)$/.exec(line) : null;
-      if (!cost || (!cost[1] && cost[2] !== "0")) return <p key={index}><ManaText text={line} /></p>;
-      const [, sign, amount, rule] = cost;
-      const direction = !sign ? "zero" : sign === "+" ? "up" : "down";
-      const label = sign === "+" ? `Plus ${amount} loyalty` : sign ? `Minus ${amount} loyalty` : "Zero loyalty";
+      const cost = loyalty ? loyaltyRule(line) : undefined;
+      if (!cost) return <p key={index}><ManaText text={line} /></p>;
       return <p key={index} className="oracle-loyalty-ability">
-        <i className={`ms ms-loyalty-${direction} ms-loyalty-${amount.toLowerCase()}`} role="img" aria-label={label} />
-        <ManaText text={rule} />
+        <LoyaltyIcon value={cost.cost} />
+        <ManaText text={cost.text} />
       </p>;
     })}
   </section>;

@@ -46,7 +46,33 @@ fn native_ordered_upkeep_power_thresholds(
     )
 }
 
+#[pyfunction]
+fn native_surveil_graveyard_transform_subject(text: &str) -> Option<String> {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let prefix =
+        "surveil 1. then if you have seven or more cards in your graveyard, you may transform ";
+    let head = normalized.get(..prefix.len())?;
+    if !head.eq_ignore_ascii_case(prefix) {
+        return None;
+    }
+    let subject = normalized[prefix.len()..].strip_suffix('.')?;
+    (!subject.is_empty()).then(|| subject.to_owned())
+}
+
+#[pyfunction]
+fn native_surveil_graveyard_transform_ready(graveyard_count: usize) -> bool {
+    graveyard_count >= 7
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_surveil_graveyard_transform_subject,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_surveil_graveyard_transform_ready,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_ordered_power_thresholds_valid,
         module

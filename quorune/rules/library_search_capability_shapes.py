@@ -58,6 +58,7 @@ _FIXED_TYPECYCLING_SELECTORS = (
     {"types": ["artifact", "land"]},
     {"subtypes_any": ["wizard"]},
     {"subtypes_any": ["sliver"]},
+    {"subtypes_any": ["halfling"]},
 )
 
 
@@ -118,6 +119,10 @@ def fixed_counted_library_search_node_capabilities(
 
     if BOUND_FIELD in effects[0]:
         return black_devotion_search_capabilities(effects[0], target_schema)
+    from .controlled_land_mana_value_search import FIELD as CONTROLLED_LAND_CAP, controlled_land_mana_value_capabilities
+
+    if CONTROLLED_LAND_CAP in effects[0]:
+        return controlled_land_mana_value_capabilities(effects[0], target_schema)
     if effects[0].get("schema_version") == TARGET_NAME_LIBRARY_SEARCH_VERSION:
         try:
             spec = TargetNameLibrarySearchSpec.from_effect(effects[0])
@@ -196,9 +201,7 @@ def fixed_counted_library_search_node_capabilities(
 
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SHARED_LAND_TYPE_SEARCH_CAPABILITY)
     if template.different_names:
-        from ..library_search_model import DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY
-
-        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY)
+        return counted_search_bound_dependencies(effects[0])
     return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,)
 
 
@@ -456,7 +459,10 @@ def fixed_library_search_node_capabilities(
     from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_node_capabilities
 
     from .targeted_search_round import target_pair_search_node_capabilities, target_player_search_node_capabilities
+    from .snow_mana_search_life import node_dependencies as snow_search_life_dependencies
 
+    if snow_search_life := snow_search_life_dependencies(effects, target_schema, mechanic_ids):
+        return snow_search_life
     if target_player := target_player_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):

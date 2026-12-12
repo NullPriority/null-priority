@@ -26,10 +26,13 @@ _KICKED_DESTRUCTION = re.compile(
 def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
     """Route closed source entry and scheduled trigger productions."""
     from .opponent_discard_nodes import opponent_discard_node
+    from ..rules.mixed_owner_library_choice import entry_trigger_node
     fixed_args = {
         name: value for name, value in kwargs.items()
         if name not in {"effect_template", "trusted_mechanics"}
     }
+    if (owner_library_choice := entry_trigger_node(**fixed_args)) is not None:
+        return owner_library_choice
     from ..rules.graveyard_attached_return import attached_graveyard_return_compiler_node
 
     attached_graveyard = attached_graveyard_return_compiler_node(**fixed_args)

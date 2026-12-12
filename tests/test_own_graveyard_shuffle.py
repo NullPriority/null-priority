@@ -29,7 +29,8 @@ class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "own-graveyard-shuffle.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE,
+                                ROOT / "tests/fixtures/spell-creature-graveyard-shuffle.json"], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Own graveyard targets", [
@@ -81,6 +82,65 @@ class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
 
     def shuffle_count(self, game):
         return game.state.players["A"].stats.get("shuffle_count", 0)
+
+    def test_creature_shuffle_excludes_other_types_owners_and_edges(self):
+        from quorune.compiler.fixed_top_order_templates import _graveyard_library_order_template
+
+        text = "Shuffle any number of target creature cards from your graveyard into your library."
+        _, effects, schema, _ = _graveyard_library_order_template(text)
+        self.assertEqual("shuffle", effects[0]["position"])
+        self.assertEqual("own", effects[0]["scope"])
+        self.assertEqual("any_number", schema["count_parameter"]["parameter"])
+        for invalid in (text.replace("creature", "artifact"), text.replace("your graveyard", "a graveyard"),
+                        text.replace("any number of", "up to two"), text + " Draw a card."):
+            self.assertIsNone(_graveyard_library_order_template(invalid))
+
+    def test_actual_creature_shuffle_revalidates_only_owned_creature_cards(self):
+        # CR 115.3 and 608.2b. A legal survivor still moves when a second target leaves.
+        for name in ("Renewing Touch", "Piper's Melody"):
+            with self.subTest(name=name):
+                game = self.session(7012407)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, name, zone="hand")
+                keeper = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="kept-bear")
+                stale = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="exiled-bear")
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="foreign-bear")
+                land = self.add(game.engine, "Forest", zone="graveyard")
+                exile = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                self.assert_closed(game, source)
+                self.assert_closed(game, exile)
+                self.prepare(game, mana={"G": 1})
+                game.state.players["B"].mana_pool["B"] = 1
+                self.checkpoint(game)
+                command = {"action_id": self.action(game, "A", source)["id"], "pay": "auto"}
+                for bad in ([foreign.ref], [land.ref], [keeper.ref, keeper.ref]):
+                    self.reject(game, "A", {**command, "targets": bad})
+                before = self.shuffle_count(game)
+                self.cast_for(game, "A", source, [keeper.ref, stale.ref])
+                self.cast_for(game, "B", exile, [stale.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before + 1, self.shuffle_count(game))
+                self.assertIn(keeper.object_id, game.state.players["A"].zones["library"])
+                self.assertEqual("exile", game.state.cards[stale.object_id].zone)
+                for card in (land, foreign):
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                self.assertNotIn(keeper.ref, json.dumps(game.packet("pilot:C", full=True)["state"]))
+                self.replay(game, load=True)
+
+    def test_actual_creature_shuffle_accepts_an_empty_announcement(self):
+        game = self.session(7012408)
+        source = self.add(game.engine, "Renewing Touch", zone="hand")
+        self.prepare(game, mana={"G": 1})
+        self.checkpoint(game)
+        before = self.shuffle_count(game)
+        original = tuple(game.state.players["A"].zones["library"])
+        self.cast_for(game, "A", source, [])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 1, self.shuffle_count(game))
+        self.assertCountEqual(original, game.state.players["A"].zones["library"])
+        self.replay(game, load=True)
 
     def test_native_mill_and_mixed_stale_and_live_targets_shuffle_once(self):
         game, source = self.world(7012401)

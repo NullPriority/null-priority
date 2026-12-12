@@ -372,7 +372,13 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
                                       source_is_permanent: bool | None = None,
                                       allow_owner_transform: bool = False) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     normalized = " ".join(text.strip().removeprefix("• ").split())
+    from _quorune_rules_native import DestructionCompiler
     from ..rules.linked_return_subtype_counter import linked_subtype_counter_effects, linked_subtype_counter_target
+
+    if source_is_permanent is not True and DestructionCompiler.linked_return_subtype_draw_text(normalized):
+        from ..rules.linked_return_subtype_draw import MECHANICS, TEMPLATE, linked_subtype_draw_effects, linked_subtype_draw_target
+
+        return TEMPLATE, linked_subtype_draw_effects(), linked_subtype_draw_target(), MECHANICS
 
     if source_is_permanent is not True and normalized.casefold() == (
         "exile target creature you control, then return that card to the battlefield under its owner's control. "
@@ -394,7 +400,9 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
         if inner is None:
             return None
         template, effects, schema, mechanics = inner
-        if template == "linked-return-subtype-counter-v1":
+        from ..rules.linked_return_subtype_draw import TEMPLATE as SUBTYPE_DRAW_TEMPLATE
+
+        if template in {"linked-return-subtype-counter-v1", SUBTYPE_DRAW_TEMPLATE}:
             return None
         # Both phases belong to one optional instruction, not two decisions.
         wrapper = {"op": "offer_optional_effect", "player": "$controller",

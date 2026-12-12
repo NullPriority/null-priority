@@ -81,12 +81,24 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertEqual(json.dumps(fallback), json.dumps(projector._effective(card)))
         self.assertEqual(["Printed"], calls)
 
+    def test_token_display_keeps_rules_without_duplicating_complete_wire_text(self):
+        from quorune.card_inspection_projection import build_card_inspection
+
+        token = CardInstance("token", "ref", "custom-token:fixture", "Clue", "A", "A", "battlefield", is_token=True)
+        current = "{2}, Sacrifice this token: Draw a card."
+        effective = {"k": [], "o": current}
+        self.assertEqual(
+            {"text_mode": "override", "text": current},
+            build_card_inspection(token, effective, {}, lambda _: None),
+        )
+        self.assertEqual({}, build_card_inspection(token, effective, {"o": current}, lambda _: None))
+
     def test_packet_detaches_a_cached_view_and_keeps_principal_and_capability_boundaries(self):
         from copy import deepcopy
         from quorune.protocol import apply_json_patch
 
         card = SimpleNamespace(oracle_id="aaaaaaaa-private")
-        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card})
+        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card}, players={}, stack=[], turn_history=None)
         projector = StateProjector(None, state)
         visible = {"cid": "aaaaaaaa", "labels": ["private"]}
         projector._snapshot = lambda principal: {
@@ -130,7 +142,7 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertIsNone(public["decision"])
         self.assertNotIn("defs", public)
 
-    def test_visible_definition_scan_resolves_each_prefix_once_in_registry_order(self):
+    def test_visible_definition_scan_rejects_collisions_and_reuses_observation_index(self):
         class CardRegistry(dict):
             scans = 0
 
@@ -138,17 +150,120 @@ class ProjectionCollectionTests(unittest.TestCase):
                 self.scans += 1
                 return super().values()
 
-        oracles = ("00000000-hidden", "aaaaaaaa-first", "aaaaaaaa-later", "bbbbbbbb-selected")
-        cards = CardRegistry({oid: SimpleNamespace(oracle_id=oid) for oid in oracles})
-        projector = StateProjector(None, SimpleNamespace(cards=cards))
+        oracles = ("00000000-hidden", "aaaaaaaa-first", "aaaaaaaa-later", "bbbbbbbb-selected",
+                   "bbbbbbbb-selected", "cccccccc-only-instance")
+        cards = CardRegistry({index: SimpleNamespace(oracle_id=oid) for index, oid in enumerate(oracles)})
+        catalog = SimpleNamespace(ambiguous_projection_prefixes=lambda keys: keys & {"cccccccc"})
+        projector = StateProjector(catalog, SimpleNamespace(cards=cards))
         snapshot = {"rows": [{"cid": "aaaaaaaa"}] * 800}
-        previews = [{"cid": "bbbbbbbb-selected"}, {"n": "?"}]
-        self.assertEqual(
-            {"aaaaaaaa-first", "bbbbbbbb-selected"},
-            projector._visible_oracles(snapshot, previews),
-        )
+        previews = [{"cid": "bbbbbbbb"}, {"cid": "cccccccc"}, {"n": "?"}]
+        expected = ({"bbbbbbbb-selected"}, {"aaaaaaaa", "cccccccc"})
+        self.assertEqual(expected, projector._visible_oracles(snapshot, previews))
         self.assertEqual(1, cards.scans)
+        projector._sharing_observation_inputs = True
+        self.assertEqual(expected, projector._visible_oracles(snapshot, previews))
+        self.assertEqual(expected, projector._visible_oracles(snapshot, previews))
+        self.assertEqual(2, cards.scans)
 
+    def test_ambiguous_definition_clears_cached_metadata_in_delta_and_reconnect(self):
+        visible = SimpleNamespace(oracle_id="aaaaaaaa-public")
+        other = SimpleNamespace(oracle_id="aaaaaaaa-other")
+        state = SimpleNamespace(
+            revision=1, event_sequence=0, cards={"public": visible}, players={}, stack=[], turn_history=None,
+        )
+        projector = StateProjector(None, state)
+        projector._snapshot = lambda _: {
+            "rev": state.revision, "event": state.event_sequence,
+            "rows": [{"id": key, "cid": "aaaaaaaa"} for key in sorted(state.cards)],
+        }
+        projector._decision = lambda _: None
+        projector._events = lambda *_: []
+        projector._definition = lambda oracle_id: {"cid": oracle_id[:8], "o": oracle_id}
+        client = ProjectedClientView("spectator")
+        cursor = ProjectionCursor()
+        first = projector.packet("spectator", cursor, observation_epoch=object())
+        client.ingest(first)
+        self.assertEqual("aaaaaaaa-public", client.definitions["aaaaaaaa"]["o"])
+
+        state.cards["other"] = other
+        state.revision += 1
+        epoch = object()
+        delta = projector.packet("spectator", cursor, observation_epoch=epoch)
+        self.assertEqual("delta", delta["mode"])
+        self.assertEqual([{"cid": "aaaaaaaa"}], delta["defs"])
+        client.ingest(delta)
+        self.assertEqual({"cid": "aaaaaaaa"}, client.definitions["aaaaaaaa"])
+        self.assertNotIn("defs", projector.packet("spectator", cursor, observation_epoch=epoch))
+        reconnected = projector.packet("spectator", ProjectionCursor())
+        self.assertEqual(delta["defs"], reconnected["defs"])
+        self.assertEqual(delta["view"], reconnected["view"])
+        client.ingest(first)
+        client.ingest(reconnected)
+        self.assertEqual({"cid": "aaaaaaaa"}, client.definitions["aaaaaaaa"])
+
+    def test_live_combat_motion_projects_only_authorized_committed_endpoints(self):
+        attacker = CardInstance("source-object", "A10", "source-oracle", "Visible attacker", "A", "A", "battlefield")
+        hidden = CardInstance("hidden-object", "A11", "hidden-oracle", "Hidden source", "A", "A", "battlefield", face_down=True)
+        blocker = CardInstance("target-object", "B10", "target-oracle", "Visible blocker", "B", "B", "battlefield")
+        concealed = CardInstance("concealed-object", "B11", "concealed-oracle", "Hidden recipient", "B", "B", "battlefield", face_down=True)
+        cards = {card.object_id: card for card in (attacker, hidden, blocker, concealed)}
+
+        def hit(source, target, amount, *, step=2):
+            seat = isinstance(target, str)
+            return {
+                "source": source.ref, "source_object_id": source.object_id,
+                "source_logical_object_id": source.logical_object_id, "source_zone": "battlefield",
+                "target": target if seat else target.ref, "target_kind": "player" if seat else "permanent",
+                "target_object_id": None if seat else target.object_id,
+                "target_logical_object_id": None if seat else target.logical_object_id,
+                "player": target if seat else None, "amount": amount, "combat": True,
+                "damage_step": step, "first_strike_step": step == 1,
+            }
+
+        def event(index, rows, *, step=2, code="combat.damage", visibility=None):
+            return Event(index, 7, 3, "A", "combat", "combat_damage", None, code, "Damage batch.",
+                         {"damage_step": step, "first_strike_step": step == 1, "damage_events": rows},
+                         importance=2, changed_players=["B"], changed_objects=[blocker.object_id, concealed.object_id],
+                         visibility=visibility or [])
+
+        rows = [
+            hit(attacker, blocker, 1), hit(attacker, "B", 3), hit(hidden, "B", 2), hit(attacker, concealed, 1),
+            hit(attacker, "B", 0), {**hit(attacker, "B", 8), "target": "A", "player": "A"},
+            {**hit(attacker, blocker, 5), "target_object_id": "stale-target"},
+        ]
+        events = [
+            event(1, [hit(attacker, "B", 1, step=1)], step=1), event(2, rows),
+            event(3, [hit(attacker, "B", 1)], code="effect.damage"),
+            event(4, [hit(attacker, "B", 1)], visibility=["A", "analyst"]),
+            event(5, [hit(attacker, "B", 0)]), event(6, [hit(attacker, "B", 1)] * 33),
+            event(7, [hit(attacker, "B", 1, step=1)]),
+        ]
+        state = GameState("motion-fixture", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          cards, {}, {}, list("AB"), None, None, events=events, event_sequence=7)
+        projector = StateProjector(None, state)
+        before = authoritative_state_hash(state)
+        seat_b = {"kind": "seat", "ref": "B"}
+        source_a = {"kind": "card", "ref": "A10"}
+        expected = {
+            1: {"v": 1, "kind": "hits", "turn": 3, "step": 1, "firstStrike": True,
+                "hits": [{"source": source_a, "recipient": seat_b, "amount": 1}]},
+            2: {"v": 1, "kind": "hits", "turn": 3, "step": 2, "firstStrike": False, "hits": [
+                {"source": source_a, "recipient": {"kind": "card", "ref": "B10"}, "amount": 1},
+                {"source": source_a, "recipient": seat_b, "amount": 3},
+                {"recipient": seat_b, "amount": 2},
+            ]},
+        }
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = projector._events(principal, 0)
+                self.assertEqual(expected, {row["id"]: row["motion"] for row in live if "motion" in row})
+                self.assertTrue(all("d" not in row for row in live))
+                self.assertTrue(all("motion" not in row for row in projector.event_page(principal)["events"]))
+        self.assertEqual(before, authoritative_state_hash(state))
+        hidden.zone = "library"
+        del state.cards[blocker.object_id]
+        (row,) = [row for row in projector._events("spectator", 0) if row["id"] == 2]
+        self.assertEqual(expected[2]["hits"][1:], row["motion"]["hits"])
 
     def test_zone_activity_uses_public_causes_and_conceals_hidden_combat_sources(self):
         def card(ref, name, zone, *, face_down=False):
@@ -206,6 +321,43 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertEqual([3, 2, 1], [entry["id"] for entry in older["events"]])
         self.assertFalse(older["has_more"])
         self.assertIsNone(projector.event_page("spectator", newest=True, before=1)["next_before"])
+
+    def test_activity_describes_committed_block_assignments_and_mana_production(self):
+        goblin = CardInstance("attacker", "A1", "goblin", "Raging Goblin", "A", "A", "battlefield")
+        drake = CardInstance("attacker-2", "A2", "drake", "Wind Drake", "A", "A", "battlefield")
+        flyer = CardInstance("blocker", "B1", "flying", "Ornithopter", "B", "B", "battlefield")
+        hidden = CardInstance("blocker-2", "B2", "hidden", "Hidden blocker", "B", "B", "battlefield", face_down=True)
+
+        def row(index, actor, code, summary, details):
+            return Event(index, 6, 2, "A", "combat", "declare_blockers", actor, code, summary, details)
+
+        journal = [
+            row(1, "A", "combat.attack", "Declared 1 attacker.", {"attackers": {"A1": "B"}}),
+            row(2, "B", "combat.block", "Declared 2 blockers.", {"blocks": {"B1": "A1", "B2": "A1"}}),
+            row(3, "B", "combat.block", "Declared 1 blocker.", {"blocks": {"B1": ["A1", "A2"]}}),
+            row(4, "B", "combat.block", "Declared 0 blockers.", {"blocks": {}}),
+            row(5, "B", "mana.produce", "B activated B1 for a bundle.", {"source": "B1", "bundle": {"C": 1, "U": 2}}),
+            row(6, "B", "mana.undo", "B undid B1's mana activation.", {"source": "B1", "bundle": {"C": 1, "U": 2}}),
+        ]
+        cards = {card.object_id: card for card in (goblin, drake, flyer, hidden)}
+        state = GameState("activity-events", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          cards, {}, {}, list("AB"), None, None, events=journal, event_sequence=len(journal))
+        projector = StateProjector(None, state)
+        history = projector.event_page("spectator")["events"]
+        expected = [
+            "Raging Goblin attacked Seat B.",
+            "Ornithopter and an object blocked Raging Goblin.",
+            "Blocked 2 attacking creatures.",
+            "Declared no blockers.",
+            "Activated Ornithopter for 2 blue and 1 colorless mana.",
+            "Undid mana from Ornithopter.",
+        ]
+        self.assertEqual(expected, [event["summary"] for event in history])
+        self.assertEqual(["Ornithopter", "Raging Goblin"], [card["n"] for card in history[1]["cards"]])
+        self.assertEqual("Ornithopter blocked Raging Goblin.\nOrnithopter blocked Wind Drake.", history[2]["detail"])
+        self.assertNotIn("Hidden blocker", json.dumps(history))
+        live = projector._events("spectator", 0)
+        self.assertEqual(expected, [event["s"] for event in live])
 
     def test_activity_shows_library_placement_counts_without_exposing_looked_at_cards(self):
         def event(event_id, code, actor, details, visibility):
@@ -275,14 +427,512 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertNotIn(8, history)
         self.assertEqual("A changed the targets of Marker to Exposed spell.", history[9]["summary"])
 
+    def test_effect_damage_motion_exports_dealt_amounts_without_sources_or_combat(self):
+        def permanent(obj, ref, **kwargs):
+            return CardInstance(obj, ref, "11" * 16, obj, "A", "A", "battlefield",
+                                zone_change_counter=2, **kwargs)
+
+        walker, hidden = permanent("walker", "A11"), permanent("concealed", "A12", face_down=True)
+        seat = {"target": "B", "player": "B", "target_kind": "player"}
+        card = {"target": walker.ref, "target_object_id": walker.object_id, "target_kind": "permanent",
+                "target_logical_object_id": walker.logical_object_id}
+        hidden_target = {**card, "target": hidden.ref, "target_object_id": hidden.object_id,
+                         "target_logical_object_id": hidden.logical_object_id}
+
+        def hit(recipient, **kwargs):
+            return {"combat": False, "damage_step": None, "first_strike_step": False,
+                    "amount": 2, "assigned_amount": 4, "source": "secret-origin", **recipient, **kwargs}
+
+        def event(index, details, code="effect.damage", visibility=("A", "B", "spectator")):
+            return Event(index, 5, 2, "A", "combat", "declare_blockers", "A", code, "Damage",
+                         details, changed_players=["B"], changed_objects=[walker.object_id, hidden.object_id],
+                         visibility=list(visibility), importance=2)
+
+        events = [
+            event(1, {"damage_event": hit(seat)}),
+            event(2, {"damage_events": [hit(seat, amount=0), hit(card, amount=1), hit(hidden_target),
+                                         hit(card, target_logical_object_id="walker@1")]}),
+            event(3, {"damage_event": hit(seat, amount=0)}, "effect.damage.prevented"),
+            event(4, {"damage_event": hit(seat, combat=True)}),
+            event(5, {"damage_event": hit(seat)}, visibility=("A", "analyst")),
+            event(6, {"damage_events": [hit(seat)] * 33}),
+            event(7, {"damage_event": hit({**seat, "target": "A", "player": "A"})}),
+        ]
+        state = GameState("effect-cues", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {card.object_id: card for card in (walker, hidden)}, {}, {}, list("AB"),
+                          None, None, events=events, event_sequence=7, turn_sequence=2)
+        before = authoritative_state_hash(state)
+        projector = StateProjector(None, state)
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = projector._events(principal, 0)
+                motion = {row["id"]: row["motion"] for row in live if "motion" in row}
+                self.assertEqual({
+                    1: {"v": 1, "kind": "effect_damage", "hits": [{"recipient": {"kind": "seat", "ref": "B"}, "amount": 2}]},
+                    2: {"v": 1, "kind": "effect_damage", "hits": [{"recipient": {"kind": "card", "ref": "A11"}, "amount": 1}]},
+                }, motion)
+                self.assertNotIn("secret-origin", json.dumps(live))
+                self.assertNotIn("motion", json.dumps(projector.event_page("spectator")))
+        self.assertEqual(before, authoritative_state_hash(state))
+
+    def test_entry_cues_use_only_fresh_committed_battlefield_history(self):
+        from quorune.model import TurnHistory, TurnHistoryEvent
+
+        db, _, _ = load_assets()
+        print_record = db.lookup("Memnite", fuzzy=False)
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+        history = TurnHistory(turn_sequence=2)
+        state = GameState("entry-cues", GameConfig(), players, {}, {}, {}, list(players),
+                          None, None, turn_sequence=2, revision=5, turn_history=history)
+
+        def fixture_permanent(ref, zone, **kwargs):
+            obj = CardInstance("physical-" + ref, ref, print_record.oracle_id, print_record.name, "A", "A",
+                               zone, zone_change_counter=2, **kwargs)
+            state.cards[obj.object_id] = obj
+            players["A"].zones[zone].append(obj.object_id)
+            return obj
+
+        def mark(obj, kind="permanent_entered"):
+            history.events.append(TurnHistoryEvent(kind, actor="A", object_incarnation=obj.logical_object_id,
+                                                  types=("artifact",)))
+
+        old = fixture_permanent("A01", "battlefield")
+        phased = fixture_permanent("A02", "battlefield", phased_out=True)
+        concealed = fixture_permanent("A03", "battlefield", face_down=True)
+        blink = fixture_permanent("A04", "battlefield")
+        stale = fixture_permanent("A05", "battlefield")
+        found = fixture_permanent("A06", "library")
+        hidden_entry = fixture_permanent("A07", "library", face_down=True)
+        for prior in (old, phased, concealed, blink, stale):
+            mark(prior)
+        projector = StateProjector(db, state)
+        cursors = {principal: ProjectionCursor() for principal in ("pilot:A", "pilot:B", "spectator")}
+        for principal, cursor in cursors.items():
+            self.assertNotIn("entry_cues", json.dumps(projector.packet(principal, cursor)))
+
+        state.revision = 6
+        phased.phased_out = False
+        concealed.face_down = False
+        mark(blink, "permanent_left")
+        blink.zone_change_counter += 2
+        mark(blink)
+        stale.zone_change_counter += 2
+        mark(stale)  # Its earlier battlefield departure is unproved.
+        for obj in (found, hidden_entry):
+            players["A"].zones[obj.zone].remove(obj.object_id)
+            obj.zone, obj.zone_change_counter = "battlefield", 3
+            players["A"].zones[obj.zone].append(obj.object_id)
+            mark(obj)
+        token = fixture_permanent("T01", "battlefield", is_token=True, object_kind="token")
+        mark(token)
+        state.events.extend([
+            Event(1, 6, 2, "A", "precombat_main", "main", "A", "zone.move", "Entered battlefield",
+                  {"object": found.ref, "from": "library", "to": "battlefield"},
+                  changed_objects=[found.object_id], changed_players=["A"], visibility=["A", "B", "spectator"]),
+            Event(2, 6, 2, "A", "precombat_main", "main", "A", "token.create", "A created 1 token",
+                  {"objects": [token.ref], "count": 1}, changed_objects=[token.object_id],
+                  changed_players=["A"], visibility=["A", "B", "spectator"]),
+        ])
+        state.event_sequence = 2
+        stable = authoritative_state_hash(state)
+        for principal, cursor in cursors.items():
+            with self.subTest(principal=principal):
+                live = projector.packet(principal, cursor)
+                self.assertEqual(
+                    [{"v": 1, "cards": [{"ref": ref, "seat": "A"} for ref in ("A04", "A06", "T01")]}],
+                    [row["entry_cues"] for row in live["events"] if "entry_cues" in row],
+                )
+                self.assertNotIn("physical-", json.dumps(live))
+                self.assertNotIn("entry_cues", json.dumps(projector.packet(principal, cursor)))
+        self.assertNotIn("entry_cues", json.dumps(projector.packet("spectator", ProjectionCursor())))
+        self.assertNotIn("entry_cues", json.dumps(projector.event_page("spectator")))
+        self.assertEqual(stable, authoritative_state_hash(state))
+
+    def test_stack_arrivals_require_a_public_physical_spell_and_its_exact_destination(self):
+        db, _, _ = load_assets()
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+        state = GameState("stack-arrivals", GameConfig(), players, {}, {}, {}, list(players),
+                          None, None, turn_sequence=2, revision=5)
+        audience = ["A", "B", "spectator"]
+
+        def spell(index, *, face_down=False, kind="spell", visibility=audience):
+            definition = db.lookup("Sol Ring", fuzzy=False)
+            card = CardInstance(f"physical-{index}", f"A{index:02}", definition.oracle_id, definition.name,
+                                "A", "A", "stack", zone_change_counter=2, face_down=face_down)
+            item = StackItem(f"item-{index}", f"S{index}", kind, "A", definition.name,
+                             card_object_id=card.object_id, visibility=visibility)
+            state.cards[card.object_id] = card
+            state.stack.append(item)
+            add_event(item, "stack.copy" if kind == "spell_copy" else "stack.cast", visibility=visibility)
+            return card, item
+
+        def add_event(item, code, *, actor="A", visibility=audience, **details):
+            index = state.event_sequence + 1
+            key = "copy_stack" if code == "stack.copy" else "stack"
+            state.events.append(Event(index, state.revision, 2, "A", "precombat_main", "main",
+                                      actor, code, code, {key: item.ref, **details},
+                                      changed_players=[actor], visibility=list(visibility), importance=2))
+            state.event_sequence = index
+
+        def move(pair, destination, *, code="stack.resolve", changes=None, actor="A", **details):
+            card, item = pair
+            state.stack.remove(item)
+            card.zone, card.face_down = destination, False
+            card.zone_change_counter += (destination != "battlefield") if changes is None else changes
+            players["A"].zones[destination].append(card.object_id)
+            add_event(item, code, actor=actor, **details)
+
+        resolved = spell(1)
+        countered = spell(2)
+        illegal = spell(3)
+        hidden = spell(4, face_down=True)
+        jumped = spell(5)
+        copy = spell(6, kind="spell_copy")
+        private = spell(7, visibility=["A", "analyst"])
+        shuffled = spell(8)
+        shifted_control = spell(9)
+        projector = StateProjector(db, state)
+        cursors = {principal: ProjectionCursor() for principal in ("pilot:A", "pilot:B", "spectator")}
+        for principal, cursor in cursors.items():
+            full = projector.packet(principal, cursor)
+            self.assertNotIn("physical-1", json.dumps(full))
+            self.assertEqual(set("S" + str(value) for value in (1, 2, 3, 5, 8, 9)),
+                             set(cursor.public_spell_positions))
+
+        state.revision = 6
+        move(resolved, "battlefield")
+        move(countered, "exile", code="stack.counter", actor="B")
+        move(illegal, "graveyard", code="stack.counter", reason="all targets illegal on resolution")
+        move(hidden, "battlefield")
+        move(jumped, "battlefield", changes=3)
+        move(copy, "graveyard")
+        move(private, "graveyard")
+        move(shuffled, "library")
+        move(shifted_control, "battlefield", actor="B")
+        move(spell(10), "graveyard")  # The full stack visit was between two deliveries.
+        before = authoritative_state_hash(state)
+        for principal, cursor in cursors.items():
+            with self.subTest(principal=principal):
+                packet = projector.packet(principal, cursor)
+                rows = {row["motion"]["ref"]: row["motion"] for row in packet["events"] if "motion" in row}
+                self.assertEqual({
+                    "S1": {"ref": "A01", "seat": "A", "zone": "bf"},
+                    "S2": {"ref": "A02", "seat": "A", "zone": "ex"},
+                    "S3": {"ref": "A03", "seat": "A", "zone": "gy"},
+                }, {ref: motion["arrival"] for ref, motion in rows.items() if "arrival" in motion})
+                self.assertTrue(rows["S3"]["did_not_resolve"])
+                self.assertNotIn("did_not_resolve", rows["S2"])
+                self.assertNotIn("physical-", json.dumps(packet))
+                self.assertNotIn("events", projector.packet(principal, cursor))
+        new_view = projector.packet("spectator", ProjectionCursor())
+        self.assertFalse(any("arrival" in row.get("motion", {}) for row in new_view["events"]))
+        self.assertNotIn('"arrival"', json.dumps(projector.event_page("spectator")))
+        self.assertEqual(before, authoritative_state_hash(state))
+
+    def test_public_transfers_require_one_visible_incarnation_change_and_an_exact_delta(self):
+        db, _, _ = load_assets()
+        def transfer_fixture_card(object_id, ref, name, zone, **kwargs):
+            definition = db.lookup(name, fuzzy=False)
+            return CardInstance(object_id, ref, definition.oracle_id, name, "A", "A", zone,
+                                zone_change_counter=2, **kwargs)
+
+        restored = transfer_fixture_card("object-restored", "A11", "Memnite", "graveyard")
+        commander = transfer_fixture_card("object-commander", "A12", "Mishra, Eminent One", "graveyard", is_commander=True)
+        known = transfer_fixture_card("object-known", "A13", "Memnite", "exile")
+        hidden = transfer_fixture_card("object-hidden", "A14", "Memnite", "exile", face_down=True)
+        bounced = transfer_fixture_card("object-bounced", "A15", "Memnite", "graveyard")
+        stale = transfer_fixture_card("object-stale", "A16", "Memnite", "graveyard")
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+        cards = (restored, commander, known, hidden, bounced, stale)
+        state = GameState("transfer-cues", GameConfig(), players, {item.object_id: item for item in cards},
+                          {}, {}, list(players), None, None, turn_sequence=2, revision=5)
+        for item in cards:
+            players[item.owner].zones[item.zone].append(item.object_id)
+
+        projector = StateProjector(db, state)
+        cursors = {principal: ProjectionCursor() for principal in ("pilot:A", "pilot:B", "spectator")}
+        initial = {principal: projector.packet(principal, cursor) for principal, cursor in cursors.items()}
+        self.assertNotIn(hidden.object_id, cursors["pilot:A"].public_zone_positions)
+        self.assertNotIn("public_zone_positions", json.dumps(initial))
+
+        def move(item, destination, *, code="zone.move", controller="A", changes=1, log_ref=None):
+            from_zone = item.zone
+            players[item.controller].zones[from_zone].remove(item.object_id)
+            item.zone, item.controller, item.face_down = destination, controller, False
+            item.zone_change_counter += changes
+            players[controller].zones[destination].append(item.object_id)
+            index = state.event_sequence + 1
+            details = ({"choice": "command", "commander": item.ref, "origin": from_zone, "destination": destination}
+                       if code == "state.commander_zone"
+                       else {"object": log_ref or item.ref, "from": from_zone, "to": destination})
+            state.events.append(Event(index, state.revision, 2, "A", "precombat_main", "main", "A", code,
+                                      code, details, changed_objects=[item.object_id], changed_players=["A", controller],
+                                      visibility=["A", "B", "spectator"], importance=2))
+            state.event_sequence = index
+
+        state.revision = 6
+        move(restored, "battlefield", controller="B")
+        move(commander, "command", code="state.commander_zone")
+        move(known, "graveyard")
+        move(hidden, "battlefield")
+        move(bounced, "battlefield", changes=3)
+        move(stale, "battlefield", log_ref=restored.ref)
+        before = authoritative_state_hash(state)
+        for principal, cursor in cursors.items():
+            with self.subTest(principal=principal):
+                packet = projector.packet(principal, cursor)
+                self.assertEqual("delta", packet["mode"])
+                self.assertEqual({
+                    1: {"v": 1, "kind": "transfer", "ref": "A11", "from": {"seat": "A", "zone": "gy"},
+                        "to": {"seat": "B", "zone": "bf"}},
+                    2: {"v": 1, "kind": "transfer", "ref": "A12", "from": {"seat": "A", "zone": "gy"},
+                        "to": {"seat": "A", "zone": "cmd"}},
+                    3: {"v": 1, "kind": "transfer", "ref": "A13", "from": {"seat": "A", "zone": "ex"},
+                        "to": {"seat": "A", "zone": "gy"}},
+                }, {row["id"]: row["motion"] for row in packet["events"] if "motion" in row})
+                self.assertNotIn("object-hidden", json.dumps(packet))
+                self.assertNotIn("events", projector.packet(principal, cursor))
+        self.assertFalse(any("motion" in row for row in projector.packet("spectator", ProjectionCursor())["events"]))
+        self.assertNotIn('"motion"', json.dumps(projector.event_page("spectator")))
+        self.assertFalse(any("motion" in row for row in projector.packet("spectator", ProjectionCursor(
+            snapshot=initial["spectator"]["state"], view_hash=initial["spectator"]["view"], packet_no=1,
+            observation_principal="pilot:A"))["events"]))
+        self.assertEqual(before, authoritative_state_hash(state))
+
+        state.revision = 8
+        move(known, "exile")
+        skipped = projector.packet("spectator", cursors["spectator"])
+        self.assertFalse(any("motion" in row for row in skipped["events"]))
+
+    def test_live_departure_motion_corroborates_visible_destinations_and_omits_hidden_ones(self):
+        gone = CardInstance("moved", "A11", "11111111-moved", "Relic", "A", "A", "graveyard",
+                            zone_change_counter=2)
+        exiled = CardInstance("exiled", "A12", "22222222-exiled", "Exiled Relic", "B", "B", "exile",
+                              zone_change_counter=3)
+        hidden = CardInstance("hidden", "A13", "33333333-hidden", "Concealed Relic", "A", "A", "exile",
+                              zone_change_counter=4, face_down=True)
+        stale = CardInstance("stale", "A14", "44444444-stale", "Stale Relic", "A", "A", "graveyard",
+                             zone_change_counter=4)
+        returned = CardInstance("returned", "A16", "55555555-returned", "Returned Relic", "A", "A", "battlefield",
+                                zone_change_counter=3)
+
+        def event(index, code, details, subject=None):
+            return Event(index, 6, 2, "A", "precombat_main", "main", "B", code, code, details,
+                         changed_objects=[subject] if subject else [],
+                         changed_players=["A", "B"], visibility=["A", "B", "spectator"], importance=2)
+
+        events = [
+            event(1, "permanent.destroyed", {"object": "A11", "destination": "graveyard"}, "moved"),
+            event(2, "zone.move", {"object": "A12", "from": "battlefield", "to": "exile"}, "exiled"),
+            event(3, "permanent.destroyed", {"object": "A13", "destination": "exile"}, "hidden"),
+            event(4, "permanent.destroyed", {"object": "A14", "destination": "graveyard"}, "stale"),
+            event(5, "permanent.destroyed", {"object": "A15", "destination": "graveyard"}, "former-token"),
+            event(6, "permanent.destroy.regenerated", {"object": "A11"}, "moved"),
+            event(7, "zone.move", {"from": "battlefield", "to": "exile"}, "hidden"),
+            event(8, "card.mill", {"player": "A", "count": 2, "objects": ["A11", "A13"]}),
+            event(9, "zone.move", {"object": "A16", "from": "battlefield", "to": "exile"}, "returned"),
+        ]
+        from quorune.model import TurnHistory, TurnHistoryEvent
+
+        history = TurnHistory(turn_sequence=2, departure_history_version=1, events=[
+            TurnHistoryEvent("permanent_left", actor="A", types=("artifact",), object_incarnation=ref)
+            for ref in ("moved@1", "exiled@2", "hidden@3", "stale@1", "former-token@1", "returned@1")
+        ])
+        state = GameState("departure-cues", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {card.object_id: card for card in (gone, exiled, hidden, stale, returned)}, {}, {}, list("AB"),
+                          None, None, events=events, event_sequence=9, turn_sequence=2, turn_history=history)
+        before = authoritative_state_hash(state)
+        projector = StateProjector(None, state)
+        for principal in ("pilot:A", "pilot:B", "spectator"):
+            with self.subTest(principal=principal):
+                motion = {row["id"]: row["motion"] for row in projector._events(principal, 0) if "motion" in row}
+                self.assertEqual({
+                    1: {"v": 1, "kind": "depart", "ref": "A11", "to": "gy", "seat": "A"},
+                    2: {"v": 1, "kind": "depart", "ref": "A12", "to": "ex", "seat": "B"},
+                    3: {"v": 1, "kind": "depart", "ref": "A13"},
+                    5: {"v": 1, "kind": "depart", "ref": "A15"},
+                    8: {"v": 1, "kind": "mill", "count": 2, "seat": "A"},
+                    9: {"v": 1, "kind": "depart", "ref": "A16"},
+                }, motion)
+        self.assertEqual(before, authoritative_state_hash(state))
+
+    def test_live_draw_and_land_motion_reduce_proof_to_per_viewer_card_refs(self):
+        drawn = CardInstance("drawn", "A11", "11111111-drawn", "Private draw", "A", "A", "hand")
+        land = CardInstance("land", "A12", "11111111-land", "Public land", "A", "A", "battlefield")
+        returned = CardInstance("returned", "A13", "11111111-returned", "Returned land", "A", "A", "battlefield",
+                                zone_change_counter=3)
+
+        def event(index, code, details, obj=None, *, audience=("A", "B", "spectator"), importance=2, actor="A"):
+            return Event(index, 5, 2, "A", "precombat_main", "main", actor, code, code, details,
+                         changed_objects=[obj] if obj else [], visibility=list(audience), importance=importance)
+
+        events = [
+            event(1, "card.draw", {"count": 1}),
+            event(2, "card.draw.private", {"objects": ["A11"], "cards": ["Private draw"]}, "drawn",
+                  audience=("A", "analyst"), importance=0),
+            event(3, "card.draw", {"count": 1}),
+            event(4, "card.draw.private", {"objects": ["A13"], "cards": ["returned"]}, "returned",
+                  audience=("A", "analyst"), importance=0),
+            event(5, "land.play", {"object": "A12"}, "land"),
+            event(6, "land.play", {"object": "A13"}, "returned"),
+            event(7, "card.draw", {"count": 1}, actor="B"),
+        ]
+        from quorune.model import TurnHistory, TurnHistoryEvent
+
+        state = GameState("motion-zones", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {card.object_id: card for card in (drawn, land, returned)}, {}, {}, list("AB"),
+                          None, None, events=events, event_sequence=7, turn_sequence=2,
+                          turn_history=TurnHistory(turn_sequence=2, draw_identity_history_version=1,
+                                                   land_play_history_version=1, events=[
+                              TurnHistoryEvent("card_drawn", actor="A", object_incarnation=drawn.logical_object_id),
+                              TurnHistoryEvent("land_played", actor="A", object_incarnation=land.logical_object_id),
+                              TurnHistoryEvent("land_played", actor="A", object_incarnation="returned@1"),
+                          ]))
+        projector = StateProjector(None, state)
+        before = authoritative_state_hash(state)
+        common = {1: {"v": 1, "kind": "draw", "count": 1}, 3: {"v": 1, "kind": "draw", "count": 1},
+                  5: {"v": 1, "kind": "land", "ref": "A12"}, 7: {"v": 1, "kind": "draw", "count": 1}}
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = projector._events(principal, 0)
+                expected = {**common, 1: {**common[1], "ref": "A11"}} if principal == "pilot:A" else common
+                self.assertEqual(expected, {row["id"]: row["motion"] for row in live if "motion" in row})
+                self.assertFalse(any(row["c"] == "card.draw.private" for row in live))
+                self.assertNotIn("Private draw", json.dumps(live))
+        self.assertEqual(before, authoritative_state_hash(state))
+
+    def test_live_stack_motion_uses_committed_public_stack_refs_without_exporting_private_details(self):
+        public = CardInstance("visible", "A11", "11111111-public", "Public spell", "A", "A", "stack")
+        hidden = CardInstance("concealed", "A12", "22222222-hidden", "Hidden spell", "A", "A", "stack",
+                              face_down=True)
+        stack = [
+            StackItem("cast", "S1", "spell", "A", public.printed_name, card_object_id=public.object_id),
+            StackItem("hidden", "S2", "spell", "A", hidden.printed_name, card_object_id=hidden.object_id),
+            StackItem("trigger", "S3", "triggered_ability", "A", "Trigger"),
+            StackItem("copy", "S4", "spell_copy", "A", "Copy"),
+            StackItem("private", "S9", "triggered_ability", "A", "Private", visibility=["A"]),
+            StackItem("activation", "S10", "activated_ability", "A", "Activated ability"),
+        ]
+
+        def event(index, code, ref, *, audience=("A", "B", "spectator"), actor="A"):
+            key = "copy_stack" if code == "stack.copy" else "stack"
+            return Event(index, 5, 2, "A", "precombat_main", "main", actor, code, code,
+                         {key: ref, "private_proof": "never-send"}, visibility=list(audience), importance=2)
+
+        events = [
+            event(1, "stack.cast", "S1"),
+            event(2, "stack.cast", "S2"),
+            event(3, "stack.trigger", "S3"),
+            event(4, "stack.copy", "S4"),
+            event(5, "stack.activate", "S5"),
+            event(6, "stack.resolve", "S5"),
+            event(7, "stack.cast", "S6"),
+            event(8, "stack.counter", "S6", actor="B"),
+            event(9, "stack.trigger", "S7", audience=("A", "analyst")),
+            event(10, "stack.resolve", "S7"),
+            event(11, "stack.counter", "S1", actor="B"),  # The same public item is still on the stack.
+            event(12, "stack.resolve", "S8"),             # No public commit.
+            event(13, "stack.trigger", "S9"),             # The live item has a restricted audience.
+            event(14, "stack.activate", "S10"),
+            event(15, "stack.retarget", "S1"),            # Still the same stack item.
+        ]
+        state = GameState("stack-motion", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {card.object_id: card for card in (public, hidden)}, {}, {}, list("AB"), None, None,
+                          stack=stack, events=events, event_sequence=15)
+        projector = StateProjector(None, state)
+        before = authoritative_state_hash(state)
+        journal = [row.to_dict() for row in events]
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                rows = projector._events(principal, 0)
+                motion = {row["id"]: row["motion"] for row in rows if "motion" in row}
+                self.assertEqual({event_id: {"v": 1, "kind": "stack", "ref": ref} for event_id, ref in
+                                  ((1, "S1"), (3, "S3"), (4, "S4"), (6, "S5"), (8, "S6"), (14, "S10"))}, motion)
+                self.assertNotIn("never-send", json.dumps(rows))
+        self.assertFalse(any("motion" in row for row in projector.event_page("spectator")["events"]))
+        self.assertEqual(before, authoritative_state_hash(state))
+        self.assertEqual(journal, [row.to_dict() for row in events])
+
+    def test_damage_activity_names_only_one_proven_public_source_in_both_feeds(self):
+        attacker = CardInstance("dealer", "A10", "dealer-oracle", "Raging Goblin", "A", "A", "battlefield")
+        other = CardInstance("other", "A11", "other-oracle", "Other Goblin", "A", "A", "battlefield")
+        hidden = CardInstance("secret", "A12", "private-oracle", "Concealed source", "A", "A", "battlefield", face_down=True)
+        spell = CardInstance("spell", "A13", "spell-oracle", "Lightning Bolt", "A", "A", "graveyard")
+
+        def hit(card, target="B", amount=1, **fields):
+            return {"source": card.ref, "source_zone": "battlefield", "source_object_id": card.object_id,
+                    "source_logical_object_id": card.logical_object_id, "target": target, "amount": amount, **fields}
+
+        def event(number, *hits, code="combat.damage", private=False):
+            return Event(number, 4, 2, "A", "combat", "combat_damage", None, code, code,
+                         {"damage_events": list(hits)}, importance=2, visibility=["A"] if private else [])
+
+        cast = Event(9, 3, 2, "A", "combat", "combat_damage", "A", "stack.cast", "A cast S1 Lightning Bolt.",
+                     {"stack": "S1", "object": spell.ref}, changed_objects=[spell.object_id], importance=2)
+        resolved = Event(11, 4, 2, "A", "combat", "combat_damage", "A", "stack.resolve", "Resolved S1 Lightning Bolt.",
+                         {"stack": "S1"}, importance=2)
+        events = [
+            event(1, hit(attacker), hit(attacker, "C", 2), hit(other, amount=0)),
+            event(2, hit(attacker), hit(other)),
+            event(3, hit(hidden, source_oracle_id=hidden.oracle_id)),
+            event(4, hit(attacker, source_logical_object_id="dealer@99")),
+            event(5, hit(attacker), hit(attacker, source_object_id=other.object_id)),
+            event(6, hit(attacker, amount=0)),
+            event(7, hit(attacker), private=True),
+            event(8, hit(attacker), code="effect.damage"),
+            cast, event(10, hit(spell, source_zone="stack"), code="effect.damage"), resolved,
+            event(12, hit(spell, source_zone="stack"), code="effect.damage"),
+        ]
+        state = GameState("source-activity", GameConfig(), {seat: PlayerState(seat, seat) for seat in "ABC"},
+                          {card.object_id: card for card in (attacker, other, hidden, spell)}, {}, {}, list("ABC"),
+                          None, None, events=events, event_sequence=len(events))
+        projector = StateProjector(None, state)
+        before = authoritative_state_hash(state)
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            for feed in (projector._events(principal, 0), projector.event_page(principal)["events"]):
+                with self.subTest(principal=principal, history="code" in feed[0]):
+                    rows = {row["id"]: row for row in feed}
+                    for index in (1, 8):
+                        self.assertEqual({"v": 1, "kind": "permanent", "label": "Raging Goblin"}, rows[index]["source"])
+                    self.assertEqual({"v": 1, "kind": "spell", "label": "Lightning Bolt"}, rows[10]["source"])
+                    self.assertEqual({"v": 1, "kind": "spell"}, rows[12]["source"])
+                    self.assertNotIn("source", rows[2])
+                    self.assertNotIn("source", rows[6])
+                    self.assertNotIn("source", rows.get(7, {}))
+                    for index in (3, 4, 5):
+                        self.assertEqual({"v": 1, "kind": "permanent"}, rows[index]["source"])
+                    self.assertNotIn(hidden.printed_name, json.dumps(feed))
+                    self.assertNotIn(hidden.oracle_id, json.dumps(feed))
+        self.assertEqual(before, authoritative_state_hash(state))
+
+        from quorune.record import event_for_trace, event_from_record
+
+        for level in ("standard", "minimal"):
+            with self.subTest(trace=level):
+                state.events = [event_from_record(event_for_trace(row, level)) for row in events]
+                recorded = StateProjector(None, state).event_page("spectator")["events"]
+                self.assertEqual("Raging Goblin", recorded[0]["source"]["label"])
+                self.assertEqual("Lightning Bolt", next(row for row in recorded if row["id"] == 10)["source"]["label"])
+        for field, value in (("source_object_id", "another-card"), ("source", attacker.ref),
+                             ("source_logical_object_id", ""), ("amount", False)):
+            with self.subTest(mismatched_field=field):
+                invalid = hit(spell, source_zone="stack")
+                invalid[field] = value
+                state.events = [cast, event(10, invalid, code="effect.damage"), resolved]
+                entry = StateProjector(None, state).event_page("spectator")["events"][1]
+                self.assertNotIn("label", entry.get("source", {}))
+        state.events = events
+        attacker.zone_change_counter += 1
+        self.assertNotIn("label", projector.event_page("spectator")["events"][0]["source"])
+
     def test_nontargeted_damage_activity_names_the_source_and_each_actual_recipient(self):
         commander = CardInstance("source", "D16", "7e5a7a1d-source", "Commodore Guff", "D", "D", "battlefield")
         events = [
             Event(1, 5, 2, "D", "precombat_main", "main", "D", "effect.damage", "Each opponent was dealt damage.",
                   {"damage_events": [
-                      {"source": "D16", "target": "A", "amount": 3, "assigned_amount": 3},
-                      {"source": "D16", "target": "B", "amount": 0, "assigned_amount": 3},
-                      {"source": "D16", "target": "C", "amount": 3, "assigned_amount": 3},
+                      {"source": "D16", "source_zone": "battlefield", "target": "A", "amount": 3, "assigned_amount": 3},
+                      {"source": "D16", "source_zone": "battlefield", "target": "B", "amount": 0, "assigned_amount": 3},
+                      {"source": "D16", "source_zone": "battlefield", "target": "C", "amount": 3, "assigned_amount": 3},
                   ]}, visibility=[*list("ABCD"), "spectator"], importance=2),
             Event(2, 5, 2, "D", "precombat_main", "main", "D", "effect.damage", "Each opponent was dealt damage.",
                   {"damage_events": [], "dealt_amount": 0}, visibility=[*list("ABCD"), "spectator"], importance=2),
@@ -294,8 +944,111 @@ class ProjectionCollectionTests(unittest.TestCase):
         hit, prevented = projector.event_page("spectator")["events"]
         self.assertEqual("Commodore Guff dealt 3 damage each to Seat A and Seat C.", hit["summary"])
         self.assertEqual(["Commodore Guff"], [card["n"] for card in hit["cards"]])
+        self.assertEqual({"v": 1, "kind": "permanent"}, hit["source"])
         self.assertEqual("No damage was dealt.", prevented["summary"])
+        self.assertNotIn("source", prevented)
         self.assertEqual(hit["summary"], projector._events("pilot:A", 0)[0]["s"])
+
+    def test_activity_attribution_uses_typed_public_evidence_and_withholds_hidden_names(self):
+        visible = CardInstance("visible-spell", "A1", "11111111-visible", "Visible spell", "A", "A", "stack")
+        hidden = CardInstance("hidden-card", "A2", "22222222-hidden", "Hidden spell", "A", "A", "stack", face_down=True)
+        land = CardInstance("played-land", "A3", "33333333-land", "Played land", "A", "A", "battlefield")
+        stack = [
+            StackItem("public", "S1", "spell", "A", visible.printed_name, card_object_id=visible.object_id),
+            StackItem("hidden", "S2", "spell", "A", hidden.printed_name, card_object_id=hidden.object_id),
+        ]
+
+        def event(index, code, details, *, audience=("A", "B", "spectator"), changed=()):
+            return Event(index, 5, 2, "A", "precombat_main", "main", None if code == "zone.move" else "A",
+                         code, code, details, visibility=list(audience), changed_objects=list(changed), importance=2)
+
+        events = [
+            event(1, "stack.cast", {"stack": "S1", "object": visible.ref}, changed=(visible.object_id,)),
+            event(2, "stack.cast", {"stack": "S2", "object": hidden.ref}, changed=(hidden.object_id,)),
+            event(3, "stack.activate", {"stack": "S3", "source": hidden.ref}),
+            event(4, "stack.resolve", {"stack": "S3"}),
+            event(5, "stack.trigger", {"stack": "S4", "source": hidden.ref}, audience=("A", "analyst")),
+            event(6, "stack.resolve", {"stack": "S4"}),
+            event(7, "zone.move", {"from": "hand", "to": "battlefield", "object": land.ref}, changed=(land.object_id,)),
+            event(8, "zone.move", {"from": "library", "to": "exile"}, changed=(hidden.object_id,)),
+            event(9, "hand.reveal", {"player": "B", "source_event": {
+                "schema_version": 999, "stack_ref": "S2", "kind": "spell", "controller": "A",
+                "name": hidden.printed_name, "card": {"ref": hidden.ref, "name": hidden.printed_name,
+                                                     "oracle_id": hidden.oracle_id},
+            }}),
+        ]
+        state = GameState("activity-source", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {card.object_id: card for card in (visible, hidden, land)}, {}, {}, list("AB"), None, None,
+                          stack=stack, events=events, event_sequence=len(events))
+        projector = StateProjector(None, state)
+        before = authoritative_state_hash(state)
+        journal = [event.to_dict() for event in state.events]
+        history = {row["id"]: row for row in projector.event_page("spectator", newest=True)["events"]}
+        expected = {1: {"v": 1, "kind": "spell", "label": visible.printed_name},
+                    2: {"v": 1, "kind": "spell"}, 3: {"v": 1, "kind": "ability"},
+                    4: {"v": 1, "kind": "ability"}, 7: {"v": 1, "kind": "permanent", "label": land.printed_name}}
+        self.assertEqual(expected, {key: row["source"] for key, row in history.items() if "source" in row})
+        self.assertEqual(authoritative_state_hash(state), before)
+        self.assertEqual(journal, [event.to_dict() for event in state.events])
+        self.assertNotIn(5, history)
+        self.assertNotIn(hidden.printed_name, json.dumps(history))
+        self.assertNotIn(hidden.oracle_id, json.dumps(history))
+        self.assertEqual("Cast Visible spell.", history[1]["summary"])
+        self.assertEqual("Cast a spell.", history[2]["summary"])
+        self.assertEqual("Activated an ability.", history[3]["summary"])
+        self.assertEqual("Resolved a spell or ability.", history[4]["summary"])
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = {row["id"]: row for row in projector._events(principal, 0)}
+                self.assertEqual(expected, {key: row["source"] for key, row in live.items() if "source" in row})
+                self.assertEqual(principal in {"pilot:A", "analyst"}, 5 in live)
+
+    def test_activity_reports_committed_outcomes_and_public_causes_in_both_feeds(self):
+        creature = CardInstance("creature", "A1", "public-oracle", "Carrion Feeder", "A", "A", "battlefield")
+
+        def event(index, code, summary, *, actor="A", revision=11, private=False, **details):
+            return Event(index, revision, 2, "A", "precombat_main", "main", actor, code, summary, details,
+                         visibility=["A", "analyst"] if private else ["A", "B", "spectator"], importance=2)
+
+        events = [
+            event(1, "stack.cast", "A cast S1 Lightning Helix.", stack="S1"),
+            event(2, "effect.life", "Life changed for the selected players.", cause="Lightning Helix", life_players=[
+                {"player": "A", "requested_gain": 3, "resolved_gain": 6, "resolved_loss": 0},
+                {"player": "B", "requested_loss": 2, "resolved_gain": 0, "resolved_loss": 2},
+            ]),
+            event(3, "stack.resolve", "Resolved S1 Lightning Helix.", stack="S1"),
+            event(4, "stack.activate", "A activated S2: Carrion Feeder.", stack="S2", source=creature.ref),
+            event(5, "counter.add", "Put counters on A1.", object=creature.ref, counter="+1/+1", placed=2,
+                  requested=1, source="S2"),
+            event(6, "stack.resolve", "Resolved S2 Carrion Feeder.", stack="S2"),
+            event(7, "stack.cast", "A cast S3 a face-down spell.", stack="S3"),
+            event(8, "card.draw", "A drew 1 card(s).", count=1, reason="Concealed Name"),
+            event(9, "card.draw.private", "A drew Concealed Name.", private=True),
+            event(10, "stack.resolve", "Resolved S3 a face-down spell.", stack="S3"),
+            event(11, "effect.life", "Life changed.", revision=12, cause="Lightning Helix", life_players=[
+                {"player": "A", "requested_gain": 3, "resolved_gain": 0, "resolved_loss": 0},
+            ]),
+        ]
+        state = GameState("outcome-activity", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {creature.object_id: creature}, {}, {}, list("AB"), None, None,
+                          events=events, event_sequence=len(events))
+        projector = StateProjector(None, state)
+        history = {row["id"]: row for row in projector.event_page("spectator")["events"]}
+        live = {row["id"]: row for row in projector._events("pilot:B", 0)}
+        self.assertEqual("Seat A gained 6 life. Seat B lost 2 life.", history[2]["summary"])
+        self.assertEqual("Put 2 +1/+1 counters on Carrion Feeder.", history[5]["summary"])
+        self.assertEqual("No life changed.", history[11]["summary"])
+        self.assertEqual({"v": 1, "kind": "spell", "label": "Lightning Helix"}, history[2]["source"])
+        self.assertEqual({"v": 1, "kind": "ability", "label": "Carrion Feeder"}, history[5]["source"])
+        self.assertNotIn("source", history[8])
+        self.assertNotIn("source", history[11])
+        for index in (1, 2, 3, 4, 5, 6, 7, 8, 10, 11):
+            self.assertEqual(history[index]["summary"], live[index]["s"])
+            self.assertEqual(history[index].get("source"), live[index].get("source"))
+        self.assertNotIn("Concealed Name", json.dumps(history))
+        self.assertNotIn("Concealed Name", json.dumps(live))
+        self.assertNotIn(9, history)
+        self.assertNotIn(9, live)
 
     def test_state_based_activity_names_tokens_from_public_creation_evidence(self):
         def event(index, code, details, *, public=True, changed=(), summary="Generic event.", actor=None):
@@ -307,25 +1060,32 @@ class ProjectionCollectionTests(unittest.TestCase):
         hidden = CardInstance("hidden", "T6", "custom-token", "Hidden Token", "A", "A", "outside",
                               is_token=True, known_to=["A", "B"])
         events = [
-            event(1, "token.create", {"base_name": wizard.printed_name, "objects": ["T5"]}, changed=["wizard"]),
-            event(2, "token.create", {"base_name": hidden.printed_name, "objects": ["T6"]}, public=False, changed=["hidden"]),
+            event(1, "token.create", {"base_name": wizard.printed_name, "objects": ["T5"],
+                                    "base_quantity": 1, "replacement_count": 0}, changed=["wizard"]),
+            event(2, "token.create", {"base_name": hidden.printed_name, "objects": ["T6"],
+                                    "base_quantity": 1, "replacement_count": 0}, public=False, changed=["hidden"]),
             event(3, "permanent.characteristics", {"objects": ["T5"]}, changed=["wizard"],
                   summary="Fixed characteristics changed until your next turn.", actor="A"),
             event(4, "state.creatures_died", {"objects": ["T5"], "put_in_graveyard": ["T5"]}, changed=["wizard"]),
             event(5, "state.objects_ceased", {"objects": [{"object": "T5", "kind": "token", "zone": "graveyard"}]}, changed=["wizard"]),
             event(6, "state.creatures_died", {"objects": ["T6"], "put_in_graveyard": ["T6"]}, changed=["hidden"]),
             event(7, "state.objects_ceased", {"objects": [{"object": "T6", "kind": "token", "zone": "exile"}]}, changed=["hidden"]),
+            event(8, "token.create", {"base_name": "Treasure Token", "objects": ["T7", "T8", "T9"], "base_quantity": 1,
+                                    "replacement_count": 2, "replacement_components": [{"operation": "replace"}]},
+                  summary="Created 3 tokens."),
         ]
         state = GameState("ceased-log", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
                           {"wizard": wizard, "hidden": hidden}, {}, {}, list("AB"), None, None,
-                          events=events, event_sequence=7)
+                          events=events, event_sequence=8)
         projector = StateProjector(None, state)
         history = {row["id"]: row["summary"] for row in projector.event_page("spectator")["events"]}
+        self.assertEqual("Created 1 Wizard token.", history[1])
         self.assertEqual("Wizard Token changed characteristics until Seat A's next turn.", history[3])
         self.assertEqual("Wizard Token went to the graveyard as a state-based action.", history[4])
         self.assertEqual("Wizard Token ceased to exist.", history[5])
         self.assertEqual("State-based actions applied to an object.", history[6])
         self.assertEqual("A token ceased to exist.", history[7])
+        self.assertEqual("Created 3 tokens.", history[8])
         self.assertNotIn("Hidden Token", json.dumps(history))
 
     def test_elimination_activity_explains_public_loss_facts(self):
@@ -543,6 +1303,11 @@ class PermissionProjectionTests(unittest.TestCase):
             )
 
     def test_public_battlefield_stats_include_counters_and_report_damage_separately(self):
+        from quorune.continuous_effect_model import ContinuousOperation, Layer
+        from quorune.continuous_effect_state import (
+            create_resolution_continuous_effect, expire_end_of_turn_continuous_effects, resolution_effect_source,
+        )
+
         session = make_session(self.db, self.mishra, self.zimone, seed=232)
         commander = next(
             card for card in session.state.cards.values()
@@ -554,14 +1319,70 @@ class PermissionProjectionTests(unittest.TestCase):
         session.state.players["A"].zones["battlefield"].append(commander.object_id)
         commander.counters["+1/+1"] = 1
         commander.marked_damage = 2
+        source = resolution_effect_source(session.engine, {}, fallback_card=commander)
+        unshown = session.state.cards[session.state.players["B"].zones["hand"][0]]
+        private_source = resolution_effect_source(session.engine, {}, fallback_card=unshown)
+        create_resolution_continuous_effect(
+            session.engine, source=source, targets=(commander,), layer=Layer.POWER_TOUGHNESS,
+            sublayer="7c", operations=(ContinuousOperation("modify_power_toughness", (2, 3)),),
+        )
+        create_resolution_continuous_effect(
+            session.engine, source=private_source, targets=(commander,), layer=Layer.POWER_TOUGHNESS,
+            sublayer="7c", operations=(ContinuousOperation("modify_power_toughness", (0, 1)),),
+        )
+        printed = self.db.by_oracle_id(commander.oracle_id).oracle_text
+        original_word = "artifact"
+        self.assertIn(original_word, printed)
+        replacement = "enchantment" + "\nThis sentence must remain readable in the card viewer." * 12
+        create_resolution_continuous_effect(
+            session.engine, source=source, targets=(commander,), layer=Layer.TEXT,
+            sublayer="3", operations=(ContinuousOperation("replace_text", {"from": original_word, "to": replacement}),),
+        )
+        long_rules = printed.replace(original_word, replacement)
+        self.assertGreater(len(long_rules), 520)
+        client = ProjectedClientView("spectator")
+        before_inspection = authoritative_state_hash(session.state)
+        full = session.packet("spectator", full=True, cursor_key="display-proof")
+        changed, = client.ingest(full)["players"]["A"]["bf"]
+        self.assertEqual(("override", long_rules), (changed["display_v1"]["text_mode"], changed["display_v1"]["text"]))
+        self.assertLessEqual(len(changed["o"]), 520)
+        self.assertEqual(before_inspection, authoritative_state_hash(session.state))
+        create_resolution_continuous_effect(
+            session.engine, source=source, targets=(commander,), layer=Layer.ABILITY,
+            sublayer="6", operations=(ContinuousOperation("remove_all_abilities"),),
+        )
 
         for principal in ("pilot:A", "pilot:B", "spectator"):
             with self.subTest(principal=principal):
                 packet = session.packet(principal, full=True)
                 projected, = packet["state"]["players"]["A"]["bf"]
                 self.assertEqual(commander.ref, projected["id"])
-                self.assertEqual((6, 5), (projected["p"], projected["q"]))
+                self.assertEqual((8, 9), (projected["p"], projected["q"]))
                 self.assertEqual(2, projected["dmg"])
+                display = projected["display_v1"]
+                self.assertEqual(("override", "", []), (display["text_mode"], display["text"], display["keywords"]))
+                self.assertEqual(["5", "4"], display["stats"]["base"])
+                self.assertIn({
+                    "operation": "modify_power_toughness", "p": 2, "q": 3,
+                    "duration": "until_end_of_turn", "source": commander.printed_name,
+                }, display["stats"]["reasons"])
+                self.assertIn({
+                    "operation": "modify_power_toughness", "p": 0, "q": 1, "duration": "until_end_of_turn",
+                }, display["stats"]["reasons"])
+                self.assertIn({"operation": "counters", "p": 1, "q": 1}, display["stats"]["reasons"])
+
+        removed = session.packet("spectator", cursor_key="display-proof")
+        blank, = client.ingest(removed)["players"]["A"]["bf"]
+        self.assertEqual(("delta", full["view"]), (removed["mode"], removed["base"]))
+        self.assertEqual(([], ""), (blank["display_v1"]["keywords"], blank["display_v1"]["text"]))
+        self.assertEqual(4, expire_end_of_turn_continuous_effects(session.state))
+        expired = session.packet("spectator", cursor_key="display-proof")
+        restored, = client.ingest(expired)["players"]["A"]["bf"]
+        self.assertEqual(expired["view"], client.current_hash)
+        self.assertEqual((6, 5), (restored["p"], restored["q"]))
+        self.assertNotIn("text_mode", restored["display_v1"])
+        self.assertNotIn("keywords", restored["display_v1"])
+        self.assertEqual([{"operation": "counters", "p": 1, "q": 1}], restored["display_v1"]["stats"]["reasons"])
 
     def test_public_spell_on_stack_includes_visible_card_definition(self):
         from quorune.model import StackItem

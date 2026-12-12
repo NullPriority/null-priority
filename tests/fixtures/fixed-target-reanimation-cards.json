@@ -4,6 +4,56 @@
   "source": "Synthetic exact grammar witnesses for fixed target reanimation",
   "cards": [
     {
+      "oracle_id": "bce7e45d-b2c5-43aa-91a6-3a3c24f30850",
+      "name": "Bruna, the Fading Light",
+      "mana_cost": "{5}{W}{W}",
+      "cmc": 7.0,
+      "type_line": "Legendary Creature \u2014 Angel Horror",
+      "oracle_text": "When you cast this spell, you may return target Angel or Human creature card from your graveyard to the battlefield.\nFlying, vigilance\n(Melds with Gisela, the Broken Blade.)",
+      "power": "5",
+      "toughness": "7",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "produced_mana": [],
+      "layout": "meld",
+      "released_at": "2025-01-24",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "oracle_id": "00000000-0000-4000-8000-000000000396",
       "name": "Fixed Reanimate",
       "mana_cost": "{2}{B}",
@@ -745,6 +795,12 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "bce7e45d-b2c5-43aa-91a6-3a3c24f30850",
+      "published_at": "2016-07-13",
+      "source": "wotc",
+      "comment": "For more information on meld cards, see the Eldritch Moon mechanics article (https://magic.wizards.com/en/articles/archive/feature/eldritch-moon-mechanics-2016-06-27)."
+    },
     {
       "oracle_id": "17ce2c17-b69b-4ebf-9c3c-c64e771af101",
       "published_at": "2024-11-08",

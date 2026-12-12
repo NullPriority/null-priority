@@ -1,0 +1,50 @@
+import { list, record } from "../../choices.ts";
+import type { JsonValue } from "../../generated/protocol.ts";
+import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
+
+export const tapDuration = 135;
+
+type TapState = { seat: string; face: string; tapped: boolean };
+export type TapPose = { x: number; z: number; yaw: number };
+
+function battlefieldTaps(players: JsonValue | undefined) {
+  const cards = new Map<string, TapState>();
+  for (const [seat, entry] of Object.entries(record(players))) {
+    const player = record(entry);
+    if (player.in === 0 || player.in === false) continue;
+    for (const permanent of list(player.bf)) {
+      const card = record(permanent);
+      if (typeof card.id !== "string" || card.phased_out) continue;
+      // A public face-down object can tap without revealing its print.
+      const face = card.fd || card.n === "?" ? "back" : JSON.stringify([card.cid, card.face ?? 0]);
+      cards.set(card.id, { seat, face, tapped: card.tap === 1 || card.tap === true });
+    }
+  }
+  return cards;
+}
+
+export function changedBattlefieldTaps(previous: BoardMotion, current: BoardMotion) {
+  const changed = new Map<string, boolean>();
+  if (!consecutiveMotion(previous, current)) return changed;
+  const before = battlefieldTaps(previous.view.state.players);
+  const departed = new Set(recentPublicEvents(previous, current).map(departedRef));
+  for (const [id, card] of battlefieldTaps(current.view.state.players)) {
+    const old = before.get(id);
+    if (old && !departed.has(id) && old.seat === card.seat && old.face === card.face && old.tapped !== card.tapped) {
+      changed.set(id, card.tapped);
+    }
+  }
+  return changed;
+}
+
+export function sampleTapPose(from: TapPose, to: TapPose, elapsed: number): TapPose {
+  if (elapsed <= 0) return from;
+  if (elapsed >= tapDuration) return to;
+  const t = elapsed / tapDuration;
+  const ease = t * t * (3 - 2 * t);
+  return {
+    x: from.x + (to.x - from.x) * ease,
+    z: from.z + (to.z - from.z) * ease,
+    yaw: from.yaw + (to.yaw - from.yaw) * ease,
+  };
+}

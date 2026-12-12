@@ -114,8 +114,12 @@ bound to a recorded command. See
 filtering and reuse, and [test_server_app.py](../../tests/test_server_app.py)
 for the live spectator log and restart.
 
-Projected cards carry only the short identity needed for presentation. The
-same-origin image route resolves it against local metadata. Because opposing
+Projected cards carry only the short identity needed for presentation. An
+ambiguous or unresolved short Oracle key receives a definition row containing
+only the key.
+This clears any cached definition for that key on the client. Catalog
+ambiguity is independent of deck contents and visibility. The same-origin
+image route resolves short identities against local metadata. Because opposing
 hidden cards never enter a view, they also never enter another seat's DOM or
 image-request working set.
 

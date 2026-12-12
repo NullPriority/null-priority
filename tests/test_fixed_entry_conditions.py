@@ -198,7 +198,7 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
     def test_fixed_entry_condition_shapes_and_unsupported_grammar_fail_closed(self):
         unsupported = (
             "This land enters tapped unless it's your first, second, or fourth turn of the game.",
-            "This creature enters tapped unless it's your turn.",
+            "This creature enters tapped unless it's your second turn.",
             "This land enters tapped unless an opponent controls two creatures.",
             "This land enters tapped unless you control X other lands.",
             "This land enters tapped unless you control two or more artifacts.",

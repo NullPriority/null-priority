@@ -87,8 +87,11 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
     { id: 2, c: "card.draw", a: "B", s: "B drew 1 card(s).", pub: true },
     { id: 3, c: "hand.reveal", a: "B", s: "Seat B revealed their hand (Ash Barrens).", pub: true, cards: [revealed] },
     { id: 4, c: "card.discard", a: "B", s: "Seat B discarded Ash Barrens into exile because of Wit's End controlled by Seat A.",
-      pub: true, cards: [discarded, cause] },
-    { id: 5, c: "hand.look", a: "A", s: "Seat A looked privately at Seat B’s hand." },
+      pub: true, cards: [discarded, cause], source: { v: 1, kind: "spell", label: "Wit's End" } },
+    { id: 5, c: "hand.look", a: "A", s: "Seat A looked privately at Seat B’s hand.",
+      source: { v: 1, kind: "card", label: "PRIVATE-SOURCE" } },
+    { id: 6, c: "combat.damage", a: null, s: "Seat A took 2 combat damage.",
+      pub: true, source: { v: 2, kind: "permanent", label: "UNKNOWN-VERSION-SOURCE" } },
   ];
   const card = { id: "S1", cid: "30997b43", n: "Raging Goblin", kind: "spell", ctl: "B", targets: [] };
   const game = (revision: number): GameLifecycle => ({
@@ -127,7 +130,7 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
       case "/api/v1/games/" + gameId + "/events":
       case "/api/v1/games/" + gameId + "/events/history": return route.fulfill({ json: {
         events: events.filter((event) => event.pub).map((event) => ({ id: event.id, code: event.c, actor: event.a,
-          summary: event.s, importance: 1, cards: event.cards })), next_after: 4, next_before: 1, has_more: false,
+          summary: event.s, importance: 1, cards: event.cards, source: event.source })), next_after: 6, next_before: 1, has_more: false,
       } });
       default: return route.fulfill({ status: 404, body: "Fixture route unavailable." });
     }
@@ -150,6 +153,12 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   const discardRow = recent.getByRole("listitem").filter({ hasText: "Discarded Ash Barrens" });
   await expect(discardRow).toContainText("into exile");
   await expect(discardRow.getByRole("button", { name: "Wit's End" })).toBeVisible();
+  await expect(discardRow.locator(".activity-source")).toHaveText("Wit's End");
+  await expect(discardRow.locator(".activity-attribution")).toContainText("Seat B");
+  const neutral = recent.getByRole("listitem").filter({ hasText: "Seat A took 2 combat damage." });
+  await expect(neutral).toBeVisible();
+  await expect(neutral.locator(".activity-attribution")).toHaveCount(0);
+  await expect(recent).not.toContainText(/PRIVATE-SOURCE|UNKNOWN-VERSION-SOURCE/);
   await expect(recent.getByRole("listitem").filter({ hasText: "Revealed their hand" })
     .getByRole("button", { name: "Ash Barrens" })).toBeVisible();
   await expect(side.getByRole("separator", { name: "Resize recent activity" })).toBeVisible();
@@ -165,6 +174,7 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   await expect(full.getByRole("button", { name: "Back to table" })).toBeFocused();
   await expect(full.getByTestId("activity-fullscreen-stack")).toHaveCount(0);
   await fullFilters.click();
+  await expect(full.getByRole("combobox", { name: "Seat" }).getByRole("option", { name: "No seat" })).toBeAttached();
   await expect(full.getByRole("combobox", { name: "Seat" })).toHaveValue("B");
   await expect(activity).toContainText(/drew 1 card/i);
   await activity.getByRole("button", { name: "Ash Barrens", exact: true }).first().hover();
@@ -209,6 +219,7 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   await menuEntry.click();
   await expect(full.getByRole("button", { name: "Full log", exact: true })).toHaveCount(0);
   const durableLog = full;
+  await expect(durableLog.locator(".activity-source")).toHaveText("Wit's End");
   await expect(durableLog.getByRole("button", { name: "Wit's End" })).toBeVisible();
   await expect(durableLog.getByRole("button", { name: "Ash Barrens" })).toHaveCount(2);
   await expect(durableLog).not.toContainText("looked privately");

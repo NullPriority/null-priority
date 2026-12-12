@@ -85,6 +85,19 @@ class PublicResolutionConditionHandler:
 
     def prepare(self, effect: Mapping[str, Any], context: SemanticChoiceContext) -> SemanticChoicePreparation:
         from ..rules.conditional_artifact_results import resolve_artifact_target_branch, uses_artifact_target_branch
+        from ..rules.landmark_counter_transform import FIELD as LANDMARK_COUNTER_TRANSFORM, bound_results
+
+        if LANDMARK_COUNTER_TRANSFORM in effect:
+            if context.actor != context.stack_controller:
+                raise SemanticChoiceError("Landmark threshold requires its resolving ability controller")
+            try:
+                results = bound_results(effect, context.actor)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("Check the source's landmark counters.", prepend_effects=results),
+            )
 
         if uses_artifact_target_branch(effect):
             try:
@@ -105,6 +118,30 @@ class PublicResolutionConditionHandler:
             return SemanticChoicePreparation(
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("Choose the branch using announced X.", prepend_effects=children),
+            )
+        from ..rules.announced_x_token_threshold import (
+            bound_announced_x_token_threshold_branch, uses_announced_x_token_threshold,
+        )
+
+        if uses_announced_x_token_threshold(effect):
+            try:
+                children = bound_announced_x_token_threshold_branch(effect, context.actor, context.stack_controller)
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("Use announced X for the creation threshold.", prepend_effects=children),
+            )
+        from ..rules.announced_x_control_copy import resolve_branch as control_copy_branch, uses as uses_control_copy
+
+        if uses_control_copy(effect):
+            try:
+                children = control_copy_branch(effect, context.actor, context.stack_controller)
+            except (TypeError, ValueError, IndexError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("Use announced X for the creature copy.", prepend_effects=children),
             )
         from ..rules.named_cast_win import uses_named_cast_win
         if uses_named_cast_win(effect):

@@ -52,12 +52,44 @@ def _uses_event_discard_result(effect):
             and any(isinstance(player, str) and player in DISCARD_RESULT_EVENT_PLAYER_REFERENCES for player in players))
 
 
+def has_exact_opponent_damage_event(program):
+    from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
+    from ..replacement.immutable import FrozenMap
+
+    expected = {"all": [
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "target", "op": "ne", "value": "$source.controller"},
+        source_damage_incarnation_condition(),
+    ]}
+    return ((program.event, program.active_zone) == ("damage.dealt.self", "battlefield")
+            and not program.handlers and program.cost_schema is None and program.trigger_limit is None
+            and FrozenMap(program.event_condition or {}) == FrozenMap(expected))
+
+
 def event_player_discard_result_runtime_dependencies(program):
     from .affected_player_discard_capability_shapes import equipped_damage_discard_untap_runtime_dependencies
 
     if equipped := equipped_damage_discard_untap_runtime_dependencies(program):
         return equipped
     nodes = tuple(nested_effects((program.effects, getattr(program, 'handlers', ()))))
+    from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION
+
+    whole = any(e.get("op") == WHOLE_HAND_DISCARD_OPERATION
+                and DAMAGE_RECIPIENT_REFERENCE in (e.get("players") or ()) for e in nodes)
+    if whole or (any(e.get("op") == "draw" for e in nodes)
+                 and any(e.get("op") == "choose_cards_apnap" and e.get("then") == "discard"
+                         and DAMAGE_RECIPIENT_REFERENCE in (e.get("players") or ())
+                         for e in nodes)):
+        from .affected_player_discard_capability_shapes import fixed_context_player_discard_node_capabilities
+        from .whole_hand_discard_shapes import whole_hand_discard_node_capabilities
+
+        check = whole_hand_discard_node_capabilities if whole else fixed_context_player_discard_node_capabilities
+        required = check(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if not required or not has_exact_opponent_damage_event(program):
+            raise ValueError("A damage discard trigger requires its original opposing player")
+        return (*required, "trigger.event.normalized_damage", "trigger.placement.apnap")
     if any(is_ordered_opponents_discard(effect) for effect in nodes):
         required = discard_result_node_capabilities(effects=program.effects, target_schema=program.target_schema,
                                                     mechanic_ids=program.coverage)

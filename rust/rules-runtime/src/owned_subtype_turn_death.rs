@@ -201,7 +201,19 @@ impl OwnedSubtypeTurnDeath {
     }
 }
 
+#[pyfunction]
+fn is_other_controlled_rat_toxic_one_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("Other Rats you control have toxic 1.")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        is_other_controlled_rat_toxic_one_text,
+        module
+    )?)?;
     module.add_class::<OwnedSubtypeTurnDeath>()?;
     module.add_function(wrap_pyfunction!(
         native_owned_subtype_turn_death_draw,

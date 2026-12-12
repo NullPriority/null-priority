@@ -11,12 +11,35 @@ def fixed_damage_role_template(text,*,card_name,source_is_permanent):
     match=re.fullmatch(r'(?P<source>.+?) deals (?P<body>.+)\.',material,re.I)
     if match is None:return None
     parts=re.split(r',\s*(?:and\s+)?(?=[1-9][0-9]* damage to )|\s+and\s+(?=[1-9][0-9]* damage to )',match['body'],flags=re.I)
-    if not 2<=len(parts)<=4:return None
+    # One occurrence of "target" requires distinct choices (CR 115.3).
+    pair = re.fullmatch(
+        r"(?P<amount>[1-9][0-9]*) damage to each of (?P<optional>one or )?two "
+        r"(?P<kind>targets|target creatures)", match["body"], re.I,
+    ) if source_is_permanent is False else None
+    if pair:
+        recipient = "any target" if pair["kind"].casefold() == "targets" else "target creature"
+        parts = [f"{pair['amount']} damage to {recipient}"] * 2
+    bounded = re.fullmatch(
+        r"(?P<amount>[1-9][0-9]*) damage to each of up to (?P<count>two|three|four|five|six) "
+        r"(?P<kind>targets|target creatures(?: and/or planeswalkers)?)", match["body"], re.I,
+    )
+    if bounded:
+        from .fixed_numbers import fixed_number
+
+        recipient = {"targets": "any target", "target creatures": "target creature",
+                     "target creatures and/or planeswalkers": "target creature or planeswalker"}
+        parts = [f"{bounded['amount']} damage to {recipient[bounded['kind'].casefold()]}"]
+    elif not 2<=len(parts)<=4:return None
     groups=[];amounts=[];minimums=[];maximums=[];mechanics={FIXED_DAMAGE_ROLE_MECHANIC,'cr-120-damage','cr-115-targets'}
     for index,part in enumerate(parts):
         clause=re.fullmatch(r'(?P<amount>[1-9][0-9]*) damage to (?P<recipient>.+)',part,re.I)
         if clause is None:return None
         recipient=clause['recipient'];distinct=False;minimum=maximum=1
+        if bounded:
+            minimum, maximum = 0, fixed_number(bounded["count"].casefold())
+        if pair and index:
+            distinct = True
+            minimum = 0 if pair["optional"] else 1
         if (recipient.casefold()=='a third target' and index!=2
                 or recipient.casefold()=='a fourth target' and index!=3):return None
         optional=re.fullmatch(r'up to one (?P<other>other )?target (?P<body>.+)',recipient,re.I)

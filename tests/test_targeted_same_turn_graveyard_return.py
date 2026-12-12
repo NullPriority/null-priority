@@ -24,7 +24,10 @@ class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.Test
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "targeted-same-turn-graveyard-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/targeted-same-turn-graveyard-return-cards.json"], path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/targeted-same-turn-graveyard-return-cards.json",
+            ROOT / "tests/fixtures/continue-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Targeted previous battlefield arrivals", [
@@ -142,3 +145,66 @@ class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.Test
                          [(self.current(game, card).zone, self.current(game, card).tapped) for card in (aura, creature)])
         self.assertEqual(existing.object_id, self.current(game, aura).attached_to)
         self.replay(game, load=True)
+
+
+    def test_continue_filters_current_own_creature_cards_and_returns_survivors_untapped(self):
+        game = self.session(60824004)
+        spell = self.add(game.engine, "Continue?", zone="hand")
+        wrath = self.add(game.engine, "Wrath of God", zone="hand")
+        removal = self.add(game.engine, "Cremate", seat="B", zone="hand")
+        bears = [self.add(game.engine, "Grizzly Bears", ref=f"continue-bear-{i}") for i in range(5)]
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="continue-foreign")
+        older = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="continue-old")
+        aura = self.add(game.engine, "Pacifism", ref="continue-aura")
+        attach_objects(game.state.cards, aura, bears[0], source_timestamp=aura.zone_timestamp,
+                       players=game.state.players)
+        for card in (spell, wrath, removal, aura):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3, "W": 3})
+        game.state.players["B"].mana_pool["B"] = 1
+        self.checkpoint(game)
+        self.cast_for(game, "A", wrath, reserve={"C": 1, "W": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", self.current(game, aura).zone)
+        self.priority(game, "A")
+        offer = self.action(game, "A", spell)
+        self.assertEqual({card.ref for card in bears}, set(offer["target_schema"]["legal_refs"]))
+        invalid_targets = [[card.ref] for card in (foreign, older, aura)] + [[card.ref for card in bears]]
+        for targets in invalid_targets:
+            self.reject(game, {"action_id": offer["id"], "targets": targets, "pay": "auto"})
+
+        self.cast_for(game, "A", spell, [card.ref for card in bears[:4]])
+        self.cast_for(game, "B", removal, [bears[0].ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", self.current(game, bears[0]).zone)
+        for card in bears[1:4]:
+            returned = self.current(game, card)
+            self.assertEqual(("battlefield", "A", False), (returned.zone, returned.controller, returned.tapped))
+        for card in (bears[4], foreign, older, aura):
+            self.assertEqual("graveyard", self.current(game, card).zone)
+        self.replay(game, load=True)
+
+    def test_continue_requires_an_exact_creature_limit_and_untapped_entry(self):
+        admitted, semantics = register_card(self.db, self.registry, "Continue?")
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        record = self.db.lookup("Continue?", fuzzy=False)
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        effect, = program.effects
+        self.assertEqual(4, program.target_schema["up_to"])
+        self.assertEqual(("creature",), tuple(program.target_schema["types_any"]))
+        self.assertFalse(effect["set"]["battlefield_tapped"])
+        altered = replace(program, effects=[{**effect, "set": {**effect["set"], "battlefield_tapped": True}}])
+        self.assertFalse(bind_semantic_program_runtime(
+            altered, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+        for text in (
+            record.oracle_text.replace("up to four", "up to five"),
+            record.oracle_text.replace("creature cards", "artifact cards"),
+            record.oracle_text.replace("to the battlefield.", "to the battlefield tapped."),
+        ):
+            self.assertNotEqual("exact", compile_oracle_card(
+                replace(record, oracle_text=text), capability_registry=self.registry,
+                capability_profile="commander_review",
+            ).status)

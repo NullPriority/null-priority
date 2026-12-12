@@ -56,8 +56,11 @@ def committed_damage_to_player_this_turn(state: Any, recipient: str) -> int | No
     history = state.turn_history
     if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
         return None
-    return sum(event.amount for event in history.events
-               if event.kind == "player_damaged" and event.target == recipient)
+    from .native_rules import native
+
+    return native.native_committed_player_damage_total(
+        recipient, [(event.kind, event.target, event.amount) for event in history.events],
+    )
 
 
 def players_dealt_combat_damage_by_this_turn(state: Any, source_incarnation: str) -> tuple[str, ...]:

@@ -1,0 +1,268 @@
+:global(.game-shell[data-tabletop]) > :global(.game-topbar):has(.hud) {
+  padding: 0;
+  border: 0;
+  background: #101f2b;
+}
+
+.hud {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  width: 100%;
+  min-width: 0;
+  color: #e5ece9;
+  font: 600 13px/1.3 system-ui, sans-serif;
+}
+
+.toolbar {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+
+.hud :global(.table-header-tools) {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  padding: 4px 8px;
+}
+
+.hud :global(.game-status-line), .hud :global(.routine-table-actions) {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.timeline {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  min-width: 0;
+  min-height: 41px;
+  gap: 4px 9px;
+  padding: 0 0 0 9px;
+}
+
+.turnInfo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+  white-space: nowrap;
+}
+
+.turnInfo strong { color: #edc88b; }
+.turnInfo small { display: none; }
+
+.phases {
+  display: flex;
+  flex: 0 1 43rem;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phases > li { display: flex; flex: 1 0 auto; }
+
+.hud .phases button {
+  position: relative;
+  width: 100%;
+  min-height: 34px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #d3dee0;
+  font: inherit;
+}
+
+.hud .phases button[aria-current] {
+  color: #edc88b;
+  box-shadow: inset 0 -2px #edc88b;
+}
+
+.phases button[data-held-phase]::after {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  background: #8ce4d0;
+  content: "";
+}
+
+.phaseMenu {
+  position: fixed;
+  max-width: min(540px, calc(100vw - 16px));
+  inset: auto;
+  margin: 0;
+  padding: 9px;
+  border: 1px solid #6d8a91;
+  border-radius: 6px;
+  background: #142732;
+  color: #f2e8d4;
+  box-shadow: 0 10px 28px #08141ed0;
+}
+
+.phaseMenu:popover-open {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.phaseMenu > div {
+  display: grid;
+  gap: 5px;
+  min-width: 108px;
+}
+
+.scopes, .automation {
+  display: flex;
+  gap: 3px;
+}
+
+.scopes { flex-wrap: wrap; }
+
+.scopes button, .automation button {
+  min-height: 27px;
+  padding: 2px 6px;
+  border: 1px solid #617b81;
+  border-radius: 4px;
+  color: #dbe9e7;
+  background: #142632;
+  font: 650 12px/1.2 system-ui, sans-serif;
+}
+
+.scopes button[aria-pressed="true"],
+.scopes button[aria-pressed="mixed"],
+.automation button[aria-pressed="true"] {
+  color: #1b292f;
+  border-color: #edc88b;
+  background: #edc88b;
+}
+
+.hud button:hover:not(:disabled) {
+  transform: none;
+}
+
+@media (forced-colors: none) {
+  .hud .phases button:hover:not(:disabled),
+  .hud .scopes button[aria-pressed="false"]:hover:not(:disabled) {
+    background: #294253;
+    color: #f3f1e7;
+  }
+
+  .hud .phases button[aria-expanded="true"]:not(:disabled),
+  .hud .scopes button[aria-pressed="true"]:hover,
+  .hud .scopes button[aria-pressed="mixed"]:hover {
+    background: #edc88b;
+    color: #1b292f;
+  }
+
+  .hud .phases button[aria-expanded="true"]::after { background: currentColor; }
+  .hud .phases button:focus-visible, .hud .scopes button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+  .hud .phases button:disabled { opacity: 1; }
+}
+
+.hud .automation button[aria-pressed="true"]:hover { background: #ffe0a5; }
+.hud .automation button[aria-pressed="false"]:hover { background: #294253; }
+
+@media (max-width: 1199px) {
+  .hud {
+    display: grid;
+    min-width: 0;
+    align-items: stretch;
+  }
+  .timeline {
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .toolbar { margin: 0; min-width: 0; }
+  .hud :global(.table-header-tools), .hud :global(.game-status-line), .hud :global(.routine-table-actions) {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .hud .phases button { min-height: 36px; }
+}
+
+@media (max-width: 600px) {
+  .turnInfo { font-size: 11px; }
+  .timeline { flex-wrap: wrap; gap: 0 5px; }
+  .phases { flex: 1 1 max-content; gap: 1px; }
+  .hud .phases button {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 3px;
+    font-size: 12px;
+    text-transform: none;
+    letter-spacing: normal;
+    white-space: nowrap;
+  }
+  .phases button[data-held-phase]::after {
+    position: absolute;
+    inset: auto auto 5px 50%;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+  .phaseMenu:popover-open {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    max-height: calc(100dvh - 92px);
+    overflow-y: auto;
+  }
+  .phaseMenu > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  .phaseMenu > div > strong { max-width: 8em; line-height: 1.2; }
+  .scopes { flex: none; }
+  .scopes button { min-width: 44px; min-height: 44px; }
+  .hud :global(.table-header-tools) { padding-inline: 6px; }
+}
+
+@media (forced-colors: active) {
+  .hud, .phaseMenu { background: Canvas; color: CanvasText; }
+  .turnInfo strong, .hud .phases button { color: ButtonText; }
+  .hud .phases button[aria-current], .scopes button[aria-pressed="true"],
+  .scopes button[aria-pressed="mixed"], .automation button[aria-pressed="true"] {
+    color: HighlightText;
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .hud button:focus-visible, .phaseMenu button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .phases button[data-held-phase]::after { background: currentColor; }
+}
+
+@media (max-width: 1199px) {
+  .hud .automation { flex: none; min-width: max-content; }
+  .hud .automation > button { flex: none; white-space: nowrap; }
+}
+
+@media (max-width: 600px) {
+  .hud .toolbar :global(.table-header-tools) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .hud .toolbar :global(.game-status-line) {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .hud .toolbar :global(.routine-table-actions) {
+    flex: 0 0 auto;
+  }
+}

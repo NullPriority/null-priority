@@ -72,11 +72,22 @@ def validate_targeted_control_set(effect, *, resolved=False):
     return tuple(cards)
 
 
+def saga_control_and_ring_effects():
+    from ..ring_model import RING_TEMPTATION_OPERATION
+
+    return (targeted_control_set_effect(), {"op": RING_TEMPTATION_OPERATION, "player": "$controller"})
+
+
 def targeted_control_set_node_capabilities(*, effects, target_schema):
     schema = thaw_value(target_schema)
     per_opponent = schema == targeted_control_set_schema(per_opponent=True)
     if per_opponent and (schema["distinct_controllers"] is not True or schema["retain_controller"] is not True):
         return ()
+    if len(effects) == 2 and per_opponent and tuple(thaw_value(effects)) == saga_control_and_ring_effects():
+        from ..ring_model import RING_TEMPTATION_CAPABILITY
+
+        control = targeted_control_set_node_capabilities(effects=effects[:1], target_schema=target_schema)
+        return (*control, RING_TEMPTATION_CAPABILITY) if control else ()
     if (len(effects) != 1 or not (per_opponent or schema == targeted_control_set_schema())):
         return ()
     try:
@@ -95,6 +106,12 @@ def targeted_control_set_runtime_dependencies(program):
     if not contains_nested_key((program.effects, program.handlers, program.target_schema), TARGETED_CONTROL_SET_VERSION):
         return ()
     required = targeted_control_set_node_capabilities(effects=program.effects, target_schema=program.target_schema)
+    if len(program.effects) == 2:
+        if (not required or (program.event, program.active_zone) != ("saga.chapter.4", "battlefield")
+                or not program.ability_id.startswith("trigger:") or program.event_condition is not None
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+            raise ValueError("The per-opponent control and Ring sequence requires its complete ordinary Saga IV")
+        return required
     if (not required or (program.event, program.active_zone) != ("resolve", "stack")
             or not program.ability_id.startswith("spell:") or program.event_condition is not None or program.handlers):
         raise ValueError("Announced creature control requires its whole ordinary resolving spell")

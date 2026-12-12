@@ -3,7 +3,8 @@ from __future__ import annotations
 """Lower one complete grouped public Mill counter trigger and the shared Rad result."""
 
 from ..rules.committed_nonland_mill import (
-    MILL_EVENT, MILL_MECHANIC, MILL_VARIANT, committed_mill_counter_effect,
+    MILL_EVENT, MILL_MECHANIC, MILL_VARIANT, MILL_DRAW_COUNTER_VARIANT, MILL_DRAW_COUNTER_REQUIREMENTS,
+    committed_mill_counter_effect, committed_mill_draw_counter_effects,
     committed_mill_counter_target_schema, committed_mill_trigger_condition,
 )
 from .fixed_public_event_trigger_bindings import _spec
@@ -15,7 +16,13 @@ _MILL_BODY = ("put a +1/+1 counter on each of up to x target creatures, "
 
 
 def committed_nonland_mill_binding_spec(material_line):
+    from ..native_rules import native
+
     normalized = " ".join(material_line.split())
+    if native.OutcomeTemplates.committed_nonland_mill_draw_counter_text(normalized):
+        return _spec(MILL_EVENT, MILL_DRAW_COUNTER_VARIANT, normalized[len(_MILL_HEAD):],
+                     "fixed-committed-nonland-mill-draw-counter-v1", MILL_MECHANIC,
+                     condition=committed_mill_trigger_condition(), capabilities=MILL_DRAW_COUNTER_REQUIREMENTS)
     if normalized.casefold() != _MILL_HEAD + _MILL_BODY:
         return None
     return _spec(MILL_EVENT, MILL_VARIANT, normalized[len(_MILL_HEAD):],
@@ -24,6 +31,10 @@ def committed_nonland_mill_binding_spec(material_line):
 
 
 def committed_nonland_mill_counter_result(binding, body):
+    if (binding.variant == MILL_DRAW_COUNTER_VARIANT and binding.event.value == MILL_EVENT
+            and body == binding.body):
+        return ("committed-nonland-mill-draw-counter-v1", committed_mill_draw_counter_effects(), None,
+                ("cr-121-drawing-a-card", "cr-122-counters", MILL_MECHANIC))
     if (binding.variant != MILL_VARIANT or binding.event.value != MILL_EVENT
             or body != binding.body or body.casefold() != _MILL_BODY):
         return None

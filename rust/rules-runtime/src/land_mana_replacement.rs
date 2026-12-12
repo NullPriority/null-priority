@@ -1,6 +1,6 @@
 //! Exhaust possible affected-player orders of land-mana replacement effects.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -61,7 +61,129 @@ fn land_mana_replacement_outputs(
     Ok(completed.into_iter().collect())
 }
 
+#[pyfunction]
+fn land_mana_potential_scope(text: &str) -> Option<&'static str> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    match normalized.as_str() {
+        "add one mana of any color that a land an opponent controls could produce." => {
+            Some("opponent_colors")
+        }
+        "add one mana of any type that a land you control could produce." => {
+            Some("controlled_types")
+        }
+        "add one mana of any color that a basic land you control could produce." => {
+            Some("controlled_basic_colors")
+        }
+        concat!(
+            "add one mana of any type that a land you control could produce. ",
+            "if this creature has a +1/+1 counter on it, add three mana of that type instead."
+        ) => Some("controlled_types_with_plus_one_counter"),
+        _ => None,
+    }
+}
+
+type Potential = (BTreeSet<String>, BTreeSet<String>);
+type Mirror = (String, bool, String, i64, usize, usize, usize);
+
+fn replacement_potential(
+    colors: BTreeSet<String>,
+    amount: i64,
+    doubles: usize,
+    triples: usize,
+    replacements: usize,
+) -> PyResult<BTreeSet<String>> {
+    if replacements == 0 {
+        return Ok(colors);
+    }
+    const TYPES: [&str; 6] = ["W", "U", "B", "R", "G", "C"];
+    let mut possible = BTreeSet::new();
+    for (index, color) in TYPES.iter().enumerate() {
+        if colors.contains(*color) {
+            let mut bundle = [0; 6];
+            bundle[index] = amount;
+            for output in land_mana_replacement_outputs(bundle, doubles, triples, replacements)? {
+                possible.extend(
+                    TYPES
+                        .iter()
+                        .zip(output)
+                        .filter_map(|(kind, count)| (count > 0).then(|| (*kind).to_owned())),
+                );
+            }
+        }
+    }
+    Ok(possible)
+}
+
+#[pyfunction]
+fn land_mana_potential_by_controller(
+    rows: Vec<(String, Vec<String>, Vec<String>)>,
+    mirrors: Vec<Mirror>,
+    basic_only: bool,
+) -> PyResult<BTreeMap<String, Vec<String>>> {
+    let mut outputs: BTreeMap<String, Potential> = rows
+        .into_iter()
+        .map(|(seat, all, basic)| {
+            (
+                seat,
+                (all.into_iter().collect(), basic.into_iter().collect()),
+            )
+        })
+        .collect();
+    loop {
+        let mut changed = false;
+        for (seat, is_basic, scope, amount, doubles, triples, replacements) in &mirrors {
+            let current = outputs
+                .get(seat)
+                .ok_or_else(|| PyValueError::new_err("Land potential lost its controller"))?;
+            let produced: BTreeSet<String> = match scope.as_str() {
+                "opponent_colors" => outputs
+                    .iter()
+                    .filter(|(controller, _)| *controller != seat)
+                    .flat_map(|(_, (all, _))| all.iter())
+                    .filter(|color| color.as_str() != "C")
+                    .cloned()
+                    .collect(),
+                "controlled_basic_colors" => current
+                    .1
+                    .iter()
+                    .filter(|color| color.as_str() != "C")
+                    .cloned()
+                    .collect(),
+                "controlled_types" | "controlled_types_with_plus_one_counter" => current.0.clone(),
+                _ => return Err(PyValueError::new_err("Unknown land mana potential scope")),
+            };
+            let produced =
+                replacement_potential(produced, *amount, *doubles, *triples, *replacements)?;
+            let (all, basic) = outputs.get_mut(seat).expect("controller was checked");
+            changed |= !produced.is_subset(all);
+            all.extend(produced.iter().cloned());
+            if *is_basic {
+                changed |= !produced.is_subset(basic);
+                basic.extend(produced);
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(outputs
+        .into_iter()
+        .map(|(seat, (all, basic))| {
+            (
+                seat,
+                if basic_only { basic } else { all }.into_iter().collect(),
+            )
+        })
+        .collect())
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(land_mana_potential_scope, module)?)?;
+    module.add_function(wrap_pyfunction!(land_mana_potential_by_controller, module)?)?;
     module.add_function(wrap_pyfunction!(is_land_mana_replacement, module)?)?;
     module.add_function(wrap_pyfunction!(land_mana_replacement_outputs, module)?)?;
     Ok(())

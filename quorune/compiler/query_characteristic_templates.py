@@ -311,6 +311,11 @@ def query_characteristic_quantity(
     definition_extensions: bool = False,
 ) -> CharacteristicQuantitySpec | None:
     text = " ".join(value.strip().rstrip(".").split())
+    if re.fullmatch(r"creature cards? in all graveyards", text, re.IGNORECASE):
+        return CharacteristicQuantitySpec(
+            scope=CharacteristicQuantityScope.ALL_ZONES,
+            query=ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False),
+        )
     def compile_count(objects):
         return query_characteristic_quantity(objects, source_name=source_name, definition_extensions=definition_extensions)
 
@@ -377,6 +382,10 @@ def query_characteristic_quantity(
         return CharacteristicQuantitySpec(
             scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=relative)
 
+    return _parse_relative_quantity_query(definition_extensions, text, zone)
+
+
+def _parse_relative_quantity_query(definition_extensions, text, zone):
     relations = (
         (
             r"(?P<objects>.+?) (?P<relation>you control|your opponents control|on the battlefield) "

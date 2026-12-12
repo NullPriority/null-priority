@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable
 
 from .game_reconnect_presence import BrowserGameReconnect
+from .projection_text import DISPLAY_TEXT_PROTOCOL, projection_with_display_text
 from .request_auth import COOKIE_NAME, TAB_ID_RE, TAB_PROTOCOL_PREFIX, _tab_cookie_name, _websocket_origin_allowed
 from .store import ServerStore, StoreForbidden, StoreNotFound
 
@@ -49,21 +50,22 @@ class _StreamAccess:
             raise StoreForbidden("Game membership changed during the connection")
 
 
-def _stream_credentials(websocket: WebSocket) -> tuple[str, str | None, str | None]:
-    offered_protocols = (
+def _stream_credentials(websocket: WebSocket) -> tuple[str, str | None, str | None, bool]:
+    offered_protocols = [
         value.strip()
         for header in websocket.headers.getlist("sec-websocket-protocol")
         for value in header.split(",")
-    )
+    ]
     tab_protocols = [protocol for protocol in offered_protocols if protocol.startswith(TAB_PROTOCOL_PREFIX)]
+    display_text = DISPLAY_TEXT_PROTOCOL in offered_protocols
     if not tab_protocols:
-        return websocket.cookies.get(COOKIE_NAME) or "", None, None
+        return websocket.cookies.get(COOKIE_NAME) or "", None, None, display_text
     if len(tab_protocols) != 1:
-        return "", None, None
+        return "", None, None, False
     protocol, = tab_protocols
     tab_id = protocol[len(TAB_PROTOCOL_PREFIX):].lower()
     token = (websocket.cookies.get(_tab_cookie_name(tab_id)) or "") if TAB_ID_RE.fullmatch(tab_id) else ""
-    return token, tab_id, protocol if token else None
+    return token, tab_id, protocol if token else None, display_text
 
 
 async def _close_stream_access_lost(websocket: WebSocket) -> None:
@@ -85,6 +87,7 @@ async def _serve_live_game_stream(
     tab_id: str | None,
     selected_protocol: str | None,
     accepted: bool,
+    display_text: bool,
 ) -> None:
     game_id, membership = access.game_id, access.membership
     principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
@@ -125,12 +128,8 @@ async def _serve_live_game_stream(
             if isinstance(decision_id, str):
                 actor.mark_stream_send(principal, decision_id, tab_id, started_at_ns=started_at_ns,
                                        actor_observation_ns=actor_observation_ns)
-        await websocket.send_json({
-            "type": "projection",
-            "packet": packet,
-            "game": game,
-            **({"token_art": art} if art else {}),
-        })
+        frame = {"type": "projection", "packet": packet, "game": game, **({"token_art": art} if art else {})}
+        await websocket.send_json(projection_with_display_text(frame, display_text))
         return packet
 
     receive_task = None
@@ -199,7 +198,7 @@ def register_game_stream_routes(app: FastAPI, *, allowed_origins: tuple[str, ...
         ):
             await websocket.close(code=1008, reason="Origin not allowed")
             return
-        token, tab_id, selected_protocol = _stream_credentials(websocket)
+        token, tab_id, selected_protocol, display_text = _stream_credentials(websocket)
         resident = game_id in runtime.resident_commands
         accepted = False
         try:
@@ -235,10 +234,10 @@ def register_game_stream_routes(app: FastAPI, *, allowed_origins: tuple[str, ...
         if delayed:
             runtime.warm_delayed_game(game_id)
             await runtime.spectator_delay.serve(
-                websocket, game_id, selected_protocol, access.require_current_membership,
+                websocket, game_id, selected_protocol, access.require_current_membership, display_text=display_text,
             )
             return
         await _serve_live_game_stream(
             websocket, runtime, access, actor=actor, resident=resident,
-            tab_id=tab_id, selected_protocol=selected_protocol, accepted=accepted,
+            tab_id=tab_id, selected_protocol=selected_protocol, accepted=accepted, display_text=display_text,
         )

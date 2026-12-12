@@ -36,6 +36,28 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                    if item.get('source_object_id') == source.object_id]
         return [*stacked, *pending]
 
+    def test_damage_places_one_counter_only_on_a_surviving_controlled_recipient(self):
+        for i, (seat, extra, triggers) in enumerate((("A", 1, 1), ("A", 0, 1), ("B", 1, 0))):
+            with self.subTest(seat=seat, extra=extra):
+                game = self.session(613654100 + i)
+                source = self.add(game.engine, "Rite of Passage")
+                body = self.add(game.engine, "Grizzly Bears", seat=seat)
+                if extra:
+                    body.counters["+1/+1"] = extra
+                hit = self.add(game.engine, "Shock", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"R": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "A", hit, [body.ref])
+                self.resolve_top(game)
+                self.assertEqual(triggers, len(self.receiving_items(game, source)))
+                game = self.replay(game, load=True)
+                self.settle(game)
+                current = game.state.cards[body.object_id]
+                self.assertEqual("battlefield" if extra else "graveyard", current.zone)
+                self.assertEqual(extra + triggers if extra else 0, current.counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
     def test_actual_ripjaw_multiple_blockers_create_one_receiving_trigger_and_one_private_draw(self):
         session = self.session(613654001)
         source = self.add(session.engine, 'Ripjaw Raptor')

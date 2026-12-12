@@ -1,7 +1,9 @@
 //! Closed damage trigger binding over the existing committed event vocabulary.
 
+use crate::python_scalar_bridge::{get, map, sequence};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
+use std::collections::HashSet;
 
 type Value<'py> = Bound<'py, PyAny>;
 type Binding<'py> = PyResult<Option<Value<'py>>>;
@@ -109,6 +111,32 @@ impl<'py> Grammar<'py> {
     }
 
     fn dealer_response(&self, text: &str) -> Binding<'py> {
+        if let Some(matched) = self.exact(
+            text,
+            r"Whenever a creature deals combat damage to you, (?P<body>sacrifice a Food token[.])",
+        )? {
+            let fields = vec![
+                string_condition(self.py, "target_kind", "eq", "player")?,
+                string_condition(self.py, "target", "eq", "$source.controller")?,
+                {
+                    let types = PyList::new(self.py, ["creature"])?;
+                    condition(self.py, "source_types", "contains_any", types.into_any())?
+                },
+                condition(
+                    self.py,
+                    "combat",
+                    "truthy",
+                    PyBool::new(self.py, true).to_owned().into_any(),
+                )?,
+            ];
+            return ordinary_binding(
+                self.py,
+                "controller_combat_damaged_by_creature_sacrifice_food_token",
+                matched.get_item("body")?,
+                PUBLIC_DAMAGE_TEMPLATE,
+                all_conditions(self.py, fields)?,
+            );
+        }
         let Some(matched) = self.exact(text, r"Whenever a (?P<kind>creature|permanent|Human) deals (?P<combat>combat )?damage to you, (?P<body>.+)")? else {
             return Ok(None);
         };
@@ -391,6 +419,122 @@ pub(crate) struct DamageEventBindings;
 
 #[pymethods]
 impl DamageEventBindings {
+    #[staticmethod]
+    #[pyo3(signature = (event, condition))]
+    fn player_recipient(
+        event: Option<&str>,
+        condition: &Value<'_>,
+    ) -> PyResult<Option<&'static str>> {
+        if !matches!(event, Some("damage.dealt" | "damage.dealt.self")) {
+            return Ok(None);
+        }
+        let expected = string_condition(condition.py(), "target_kind", "eq", "player")?;
+        let mut pending = vec![condition.clone()];
+        let mut expanded = HashSet::new();
+        while let Some(condition) = pending.pop() {
+            if !map(&condition)? {
+                continue;
+            }
+            if condition.eq(&expected)? {
+                return Ok(Some("$context.target"));
+            }
+            // A conjunct proves the recipient. A disjunct alone cannot.
+            let children = get(&condition, "all")?;
+            if sequence(&children) && expanded.insert(condition.as_ptr()) {
+                for child in children.try_iter()? {
+                    pending.push(child?);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    #[staticmethod]
+    fn counterpart_next_untap_result(body: &str) -> Option<&'static str> {
+        const SUFFIX: &str = " doesn't untap during its controller's next untap step.";
+        let normalized = body.replace('’', "'").to_ascii_lowercase();
+        match normalized.strip_suffix(SUFFIX)? {
+            "that creature" => Some("prohibit"),
+            "tap that creature and it"
+            | "tap that creature. that creature"
+            | "tap that creature. it" => Some("tap_and_prohibit"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
+    fn is_source_combat_damage_other_opponents_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Whenever this creature deals combat damage to an opponent, ",
+            "it deals that much damage to each other opponent."
+        ))
+    }
+
+    #[staticmethod]
+    fn fixed_permanent_excess_treasure_source(text: &str) -> Option<String> {
+        let suffix = concat!(
+            " deals 5 damage to any target. If excess damage was dealt to a permanent this way, ",
+            "create that many tapped Treasure tokens."
+        );
+        let start = text.len().checked_sub(suffix.len())?;
+        if start == 0 || !text.get(start..)?.eq_ignore_ascii_case(suffix) {
+            return None;
+        }
+        Some(text.get(..start)?.to_owned())
+    }
+
+    #[staticmethod]
+    fn is_controlled_deathtouch_combat_poison_text(text: &str) -> bool {
+        let material = text.replace(" .", ".");
+        material.eq_ignore_ascii_case(concat!(
+            "Whenever a creature you control with deathtouch deals combat damage to a player, ",
+            "that player gets two poison counters."
+        ))
+    }
+
+    #[staticmethod]
+    fn native_controlled_combat_monarch_spell_text(token: &str, delayed: &str) -> bool {
+        token.eq_ignore_ascii_case(
+            "Create X 2/2 red Human Knight creature tokens with trample and haste.",
+        ) && delayed.eq_ignore_ascii_case(concat!(
+            "Whenever one or more creatures you control deal combat damage to one or more players ",
+            "this turn, you become the monarch."
+        ))
+    }
+
+    #[staticmethod]
+    fn optional_creature_recipient(text: &str) -> bool {
+        text.eq_ignore_ascii_case("up to one target creature")
+    }
+
+    #[staticmethod]
+    fn is_controlled_zombie_combat_opponents_draw_discard_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Whenever one or more Zombies you control deal combat damage to one or more of your opponents, ",
+            "you may draw cards equal to the number of opponents dealt damage this way. ",
+            "If you do, discard that many cards."
+        ))
+    }
+
+    #[staticmethod]
+    fn optional_hand_redraw_damage_source(text: &str) -> Option<&str> {
+        const PREFIX: &str = "Each player may discard their hand and draw five cards. Then ";
+        const SUFFIX: &str = " deals 5 damage to each opponent who discarded their hand this way.";
+        let normalized = text.to_ascii_lowercase();
+        if !normalized.starts_with(&PREFIX.to_ascii_lowercase())
+            || !normalized.ends_with(&SUFFIX.to_ascii_lowercase())
+        {
+            return None;
+        }
+        let subject = text.get(PREFIX.len()..text.len() - SUFFIX.len())?;
+        (!subject.is_empty() && subject.trim() == subject).then_some(subject)
+    }
+
+    #[staticmethod]
+    fn optional_creature_or_planeswalker_recipient(text: &str) -> bool {
+        text.eq_ignore_ascii_case("up to one target creature or planeswalker")
+    }
+
     #[staticmethod]
     fn recipient_damage_source_counter_kind(body: &Value<'_>) -> PyResult<Option<&'static str>> {
         counter_kind(body)

@@ -114,6 +114,127 @@ class SourceBlockPairTests(unittest.TestCase):
             self.assertEqual(1, len(programs))
             self.assertEqual({'schema_version': 1, 'kind': 'source_block_pair'}, programs[0].effects[0]['restriction'])
 
+    def test_required_pair_only_scores_the_selected_blocker_against_its_source(self):
+        from quorune.source_block_pair_model import SourceBlockPairSpec, ResolvedSourceBlockPair
+
+        for i, (name, generic) in enumerate((
+            ("Trumpeting Armodon", 1), ("Tangle Angler", 0), ("Matsu-Tribe Decoy", 2),
+            ("Burning-Tree Bloodscale", 2), ("Rampant Elephant", 0),
+        )):
+            with self.subTest(name=name):
+                game, source, chosen, free, other = self.scene(name, 756210+i)
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                payment = {"G": 1, **({"C": generic} if generic else {})}
+                self.prepare(game, mana=payment)
+                self.checkpoint(game)
+                self.activate(game, source, chosen, payment)
+                self.assertIsNone(self.resolve(game))
+                pair, = self.pairs(game)
+                self.assertTrue(pair.required)
+                self.assertEqual(pair, ResolvedSourceBlockPair.from_dict(pair.to_dict()))
+                with self.assertRaises(ValueError):
+                    SourceBlockPairSpec.from_dict({"kind": "source_block_pair", "schema_version": 2, "required": 1})
+                game = self.replay(game, load=True)
+                self.attack(game, {source.ref: "B", other.ref: "B"})
+                self.blockers(game)
+                self.block(game, {}, valid=False)
+                self.block(game, {chosen.ref: [other.ref], free.ref: [source.ref]}, valid=False)
+                self.block(game, {chosen.ref: [source.ref], free.ref: [other.ref]})
+                self.replay(game, load=True)
+
+    def test_required_pair_cannot_override_a_prohibition_or_follow_a_blinked_blocker(self):
+        for blink in (False, True):
+            with self.subTest(blink=blink):
+                game, source, chosen, free, other = self.scene("Burning-Tree Bloodscale", 756221+blink)
+                if blink:
+                    answer = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool["W"] = 1
+                self.prepare(game, mana={"G": 1, "C": 4, "R": 1})
+                self.checkpoint(game)
+                for color in (("G",) if blink else ("G", "R")):
+                    self.priority(game, "A")
+                    ability = next(a for a in game.engine._activated_abilities(source) if a.mana[color])
+                    command = {"action_id": "activate:" + source.ref + ":" + ability.ability_id,
+                               "pay": "manual", "payment": {color: 1, "C": 2}, "targets": [chosen.ref]}
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                if blink:
+                    self.cast(game, "B", answer, {"W": 1}, [chosen.ref])
+                    self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.attack(game, {source.ref: "B", other.ref: "B"})
+                self.blockers(game)
+                self.block(game, {chosen.ref: [other.ref]})
+                self.replay(game, load=True)
+
+    def test_must_be_blocked_accepts_any_one_blocker_and_preserves_the_other_effect(self):
+        for index, (name, price, bonus) in enumerate((
+            ("Compelled Duel", {"G": 1, "C": 1}, 3), ("Emergent Growth", {"G": 1, "C": 3}, 5),
+            ("Deadly Allure", {"B": 1}, 0), ("Irresistible Prey", {"G": 1}, 0),
+            ("Satyr Piper", {"G": 1, "C": 3}, 0), ("Loathsome Catoblepas", {"G": 1, "C": 2}, 0),
+        )):
+            with self.subTest(name=name):
+                spell = index < 4
+                game, source, chosen, free, other = self.scene(name, 756230+index, zone="hand" if spell else "battlefield")
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                subject = source if name == "Loathsome Catoblepas" else other
+                self.prepare(game, mana=price)
+                self.checkpoint(game)
+                base = game.engine._numeric_stat(subject.object_id, "power")
+                hand = len(game.state.players["A"].zones["hand"])
+                if spell:
+                    self.cast(game, "A", source, price, [subject.ref])
+                elif subject == source:
+                    action = next(a for a in self.legal(game) if a["id"].startswith("activate:" + source.ref + ":"))
+                    paid = game.act("pilot:A", {"action_id": action["id"], "pay": "manual", "payment": price})
+                    self.assertTrue(paid.ok, paid.summary)
+                else:
+                    self.activate(game, source, other, price)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(hand - int(spell) + int(name == "Irresistible Prey"),
+                                 len(game.state.players["A"].zones["hand"]))
+                self.assertEqual(base + bonus, game.engine._numeric_stat(subject.object_id, "power"))
+                if name == "Deadly Allure":
+                    self.assertIn("deathtouch", game.engine._combat_keywords(game.state.cards[subject.object_id]))
+                game = self.replay(game, load=True)
+                self.attack(game, {subject.ref: "B"})
+                self.blockers(game)
+                self.block(game, {}, valid=False)
+                self.block(game, {free.ref: [subject.ref]})
+                self.replay(game, load=True)
+
+    def test_required_blocker_can_choose_which_attacker_to_block(self):
+        for index, (name, price) in enumerate((
+            ("Culling Mark", {"G": 1, "C": 2}), ("Nacatl Hunt-Pride", {"G": 1}), ("Courtly Provocateur", {}),
+        )):
+            with self.subTest(name=name):
+                game, source, chosen, free, other = self.scene(
+                    name, 756250+index, zone="hand" if not index else "battlefield",
+                )
+                attacker = self.add(game.engine, "Generic Bound Body")
+                attacker.acquired_control_turn_count = -1
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                self.prepare(game, mana=price)
+                self.checkpoint(game)
+                if not index:
+                    self.cast(game, "A", source, price, [chosen.ref])
+                else:
+                    ability = next(a for a in game.engine._activated_abilities(source)
+                                   if a.effect_text.casefold() == "target creature blocks this turn if able.")
+                    command = {"action_id": "activate:" + source.ref + ":" + ability.ability_id,
+                               "targets": [chosen.ref], "pay": "auto"}
+                    paid = game.act("pilot:A", command)
+                    self.assertTrue(paid.ok, paid.summary)
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.attack(game, {attacker.ref: "B", other.ref: "B"})
+                self.blockers(game)
+                self.block(game, {free.ref: [other.ref]}, valid=False)
+                self.block(game, {chosen.ref: [other.ref if index else attacker.ref]})
+                self.replay(game, load=True)
+
     def test_all_four_actual_casts_and_pairs_restrict_only_the_selected_match(self):
         cases = ((NAMES[0], {'R': 1}, {'R': 1, 'C': 1}),
             (NAMES[1], {'C': 6}, {'C': 1}), (NAMES[2], {'W': 1, 'C': 3}, {'R': 1}),

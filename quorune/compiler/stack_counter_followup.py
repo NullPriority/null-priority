@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
+from ..native_rules import native
 from ..rules.stack_counter_followup import (
     STACK_COUNTER_FOLLOWUP_OPERATION, STACK_TARGET_CONTROLLER, STACK_FOLLOWUP_PLAYER_SCHEMA,
     STACK_CHARACTERISTIC_FOLLOWUP_VERSION, StackCounterSubject, StackManaValueResult, stack_mana_value_followup,
@@ -73,6 +74,10 @@ _ACTIVATION_LOCK_FOLLOWUPS = {
 
 
 _MANA_VALUE_RESULTS = {
+    "counter target spell. you get an amount of {e} equal to its mana value.":
+        StackManaValueResult.ENERGY,
+    "counter target spell. create an x/x green ooze creature token, where x is that spell's mana value.":
+        StackManaValueResult.OOZE,
     "counter target spell. you may cast a spell with equal or lesser mana value from your hand "
     "without paying its mana cost.":
         StackManaValueResult.HAND_CAST,
@@ -110,7 +115,7 @@ _NEXT_TURN_DRAW_PAIR = (
 )
 
 
-def stack_counter_followup_template(text, *, compile_component):
+def stack_counter_followup_template(text, *, compile_component, source_name=None):
     from ..rules.counter_paid_wizard import paid_wizard_counter_template
 
     if paid_wizard := paid_wizard_counter_template(text):
@@ -132,12 +137,19 @@ def stack_counter_followup_template(text, *, compile_component):
     if normalized == _SHARED_TYPE_HAND_CAST:
         effect, schema = shared_type_hand_cast_followup()
         return "fixed-stack-counter-shared-type-hand-cast-v1", (effect,), schema, ("counter", "cr-115-targets")
-    mana_result = _MANA_VALUE_RESULTS.get(normalized)
+    mana_result = _MANA_VALUE_RESULTS.get(normalized.replace("{e} (energy counters)", "{e}"))
+    if (mana_result is None and normalized.startswith("counter target spell. if ")
+            and native.native_counter_mana_value_proliferate_text(normalized)):
+        mana_result = StackManaValueResult.PROLIFERATE_AT_MOST_THREE
     if mana_result is not None:
         effect, schema = stack_mana_value_followup(mana_result)
         mechanics = ("counter", "cr-115-targets")
         if mana_result is StackManaValueResult.DRAW:
             mechanics += ("cr-121-drawing-a-card",)
+        elif mana_result is StackManaValueResult.ENERGY:
+            mechanics += ("cr-122-counters",)
+        elif mana_result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
+            mechanics += ("proliferate",)
         return "fixed-stack-counter-mana-value-followup-v1", (effect,), schema, mechanics
     mode = _ACTIVATION_LOCK_FOLLOWUPS.get(normalized)
     if mode is not None:
@@ -160,7 +172,7 @@ def stack_counter_followup_template(text, *, compile_component):
     if tail.casefold() in _CHARACTERISTIC_FOLLOWUPS:
         return _characteristic_counter_template(counter, tail, compile_component)
     tail, second = _split_followups(tail)
-    first = _first_followup(tail, compile_component=compile_component)
+    first = _first_followup(tail, compile_component=compile_component, source_name=source_name)
     if first is None or first[0] is None or len(first[1]) != 1:
         return None
     followups = [with_stack_counter_recipient(first[1][0], STACK_TARGET_CONTROLLER)]
@@ -180,7 +192,14 @@ def stack_counter_followup_template(text, *, compile_component):
     return "fixed-stack-counter-controller-followup-v1", effects, counter.target_schema, tuple(dict.fromkeys(mechanics))
 
 
-def _first_followup(tail, *, compile_component):
+def _first_followup(tail, *, compile_component, source_name=None):
+    from ..rules.source_references import SourceReferenceSpec
+
+    if tail.casefold().replace("’", "'") == "that spell's controller may draw a card.":
+        return compile_component("You may draw a card.")
+    damage = re.fullmatch(r"(.+?) deals ([1-9]\d*) damage to that spell['’]s controller\.", tail, re.I)
+    if damage and source_name and SourceReferenceSpec(source_name).matches(damage[1]):
+        return compile_component(f"{damage[1]} deals {damage[2]} damage to target player.")
     if tail.casefold().replace("’", "'") == "its controller can't cast spells this turn.":
         restriction = compile_component("Target player can't cast spells this turn.")
         return restriction if restriction[2] == STACK_FOLLOWUP_PLAYER_SCHEMA else None

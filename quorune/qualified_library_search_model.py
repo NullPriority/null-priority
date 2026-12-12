@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from .object_predicate import ObjectQuerySpec, object_query_capabilities
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
@@ -219,3 +220,10 @@ class QualifiedLibrarySearchSpec:
             template = "qualified-library-card-search-v1"
         return template, (self.effect(),), None, (
             FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID, QUALIFIED_LIBRARY_SEARCH_MECHANIC)
+
+
+def announces_revealed_top_search(effect: Mapping[str, Any]) -> bool:
+    from .library_search_model import RECRUITING_LIBRARY_SEARCH_VERSION
+
+    return (effect.get("schema_version") in {RECRUITING_LIBRARY_SEARCH_VERSION, QUALIFIED_LIBRARY_SEARCH_VERSION}
+            and effect.get("shuffle_before_placement") is True)

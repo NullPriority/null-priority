@@ -38,6 +38,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from scripts.compact_ci_dependencies import read_card_fixture
 import test_bound_effect_programs as bound_witnesses
 from quorune.semantic_runtime import LibrarySelectionIntent
 from quorune.semantics import SemanticProgram
@@ -1536,6 +1537,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json",
             fixtures / "discarded-card-play-cards.json",
             fixtures / "shigeki-cards.json",
+            fixtures / "source-hand-return-cards.json",
         ], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -1687,6 +1689,108 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         self.replay(game, load=True)
 
+    def activate_return(self, game, source, mana=None, target=None):
+        self.assert_closed(game, source)
+        offer = self.source_action(game, source)
+        summary = {"return_self_to_hand": 1}
+        if mana:
+            summary["m"] = mana
+        self.assertEqual(summary, offer["cost_summary"])
+        command = {"action_id": offer["id"], "pay": "auto"}
+        if target:
+            command["targets"] = [target.ref]
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        paid = game.act("pilot:A", command)
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertIn(source.object_id, game.state.players[source.owner].zones["hand"])
+        return self.replay(game, load=True)
+
+    def test_untapped_symbol_is_not_required_for_source_return_regeneration(self):
+        for index, name in enumerate(("Molting Skin", "Broken Fall")):
+            with self.subTest(name=name):
+                game = self.session(673240 + index)
+                source = self.add(game.engine, name, seat="B")
+                game.engine.change_control(source.object_id, "A")
+                source.tapped = True
+                body = self.add(game.engine, "Generic Bound Body")
+                self.prepare(game)
+                self.checkpoint(game)
+                game = self.activate_return(game, source, target=body)
+                self.assertEqual(0, game.state.cards[body.object_id].regeneration_shields)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, game.state.cards[body.object_id].regeneration_shields)
+                self.replay(game, load=True)
+
+    def test_attunement_can_discard_itself_after_return_and_drawing_three(self):
+        game = self.session(673243)
+        source = self.add(game.engine, "Attunement")
+        self.prepare(game)
+        self.checkpoint(game)
+        before = len(game.state.players["A"].zones["hand"])
+        game = self.activate_return(game, source)
+        choice = self.resolve(game)
+        self.assertEqual(["A"], choice.actors)
+        hand = game.state.players["A"].zones["hand"]
+        self.assertEqual(before + 4, len(hand))
+        refs = [game.state.cards[oid].ref for oid in hand if oid != source.object_id][:3]
+        refs.append(game.state.cards[source.object_id].ref)
+        result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_rootha_returns_during_payment_before_copy_and_original_resolve(self):
+        game = self.session(673244)
+        source = self.add(game.engine, "Rootha, Mercurial Artist")
+        spell = self.add(game.engine, "Divination", zone="hand")
+        self.prepare(game, mana={"U": 1, "C": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.priority(game, "A")
+        original = game.state.stack[-1]
+        game = self.activate_return(game, source, {"GENERIC": 2}, original)
+        before = len(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        self.assertEqual(2, len(game.state.stack))
+        self.assertEqual(original.ref, game.state.stack[0].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 4, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_departing_aura_uses_the_original_enchanted_creature(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(673245)
+        source = self.add(game.engine, "Krasis Incubation")
+        body = self.add(game.engine, "Generic Bound Body", seat="B")
+        attach_objects(game.state.cards, source, body, source_timestamp=source.zone_timestamp, players=game.state.players)
+        self.prepare(game, mana={"U": 1, "G": 1, "C": 1})
+        self.checkpoint(game)
+        game = self.activate_return(game, source, {"GENERIC": 1, "G": 1, "U": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[body.object_id].counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+    def test_return_cost_requires_exact_source_mana_and_tap(self):
+        from dataclasses import replace
+        from quorune.compiler.activated_costs import parse_compiled_activated_abilities
+
+        for name in ("Attunement", "Broken Fall", "Rootha, Mercurial Artist", self.source_name):
+            card = self.db.lookup(name, fuzzy=False)
+            ability = parse_compiled_activated_abilities(card_name=name, oracle_text=card.oracle_text,
+                                                         keywords=card.keywords)[0]
+            with self.assertRaises(ValueError):
+                replace(ability, tap_source=not ability.tap_source)
+            with self.assertRaises(ValueError):
+                replace(ability, mana={**ability.mana, "W": 2})
+            wrong = card.oracle_text.replace("Return ", "Return another ")
+            other = parse_compiled_activated_abilities(card_name=name, oracle_text=wrong, keywords=card.keywords)[0]
+            self.assertFalse(other.source_hand_return)
+
     def test_shigeki_price_requires_its_own_source_and_complete_capability(self):
         from quorune.activated_ability_descriptor import SOURCE_HAND_RETURN_CAPABILITY
         from quorune.compiler.activated_costs import parse_compiled_activated_abilities
@@ -1723,3 +1827,107 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(expected, activation_zone_change_cost_reference(
                 response, origin=origin, destination=destination, object_ref=reference,
             ))
+
+
+class TurntimberPrivateCreatureEntryTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Turntimber Symbiosis // Turntimber, Serpentine Wood"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        paths = [fixtures / "turntimber-symbiosis-cards.json"]
+        support = {
+            "graveyard-exile-replacement-cards.json": {"Forest", "Plains", "Grizzly Bears", "Isamaru, Hound of Konda"},
+            "bounded-hand-cast-cards.json": {"Hill Giant", "Stonecoil Serpent"},
+            "nest-mana-sacrificed-counter-cards.json": {"Doubling Season"},
+        }
+        for filename, names in support.items():
+            payload = read_card_fixture(fixtures / filename)
+            payload["cards"] = [row for row in payload["cards"] if row["name"] in names]
+            assert {row["name"] for row in payload["cards"]} == names
+            identities = {row["oracle_id"] for row in payload["cards"]}
+            payload["rulings"] = [row for row in payload.get("rulings", ()) if row["oracle_id"] in identities]
+            path = folder / filename
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            paths.append(path)
+        database = folder / "turntimber.sqlite3"
+        build_fixture_database(paths, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Conditional library entry", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def test_turntimber_keeps_the_private_window_and_applies_only_qualifying_entry_counters(self):
+        names = ("Forest", "Stonecoil Serpent", "Hill Giant", "Plains", "Forest", "Plains", "Forest", "Grizzly Bears")
+        for selected in (None, 1, 2):
+            with self.subTest(selected=selected):
+                game = self.session(122606101 + (selected or 0))
+                source = self.add(game.engine, self.source_name, zone="hand")
+                doubler = self.add(game.engine, "Doubling Season")
+                for object_id in tuple(game.state.players["A"].zones["library"]):
+                    game.engine.move_card(object_id, "outside", log=False)
+                prefix = tuple(reversed([
+                    self.add(game.engine, names[index], zone="library", ref=f"private-timber-{index}")
+                    for index in reversed(range(len(names)))
+                ]))
+                for card in prefix:
+                    card.known_to = []
+                    card.revealed_to = []
+                self.assert_closed(game, source)
+                self.assert_closed(game, doubler)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 4, "G": 3})
+                self.checkpoint(game)
+                self.cast(game, "A", source)
+                choice = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+                ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertEqual([card.ref for card in prefix[:7]], [row["id"] for row in ctx["objects"]])
+                self.assertEqual({prefix[1].ref, prefix[2].ref}, set(ctx["legal_actions"][0]["choice_schema"]["legal_refs"]))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    rendered = json.dumps(game.packet(viewer, full=True))
+                    self.assertTrue(all(card.ref not in rendered for card in prefix))
+                before = authoritative_state_hash(game.state)
+                for seat, invalid in (("A", prefix[0]), ("A", prefix[-1]), ("B", prefix[1])):
+                    rejected = game.act("pilot:" + seat, {"action_id": "choose", "cards": [invalid.ref]})
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                refs = [] if selected is None else [prefix[selected].ref]
+                result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
+                self.assertTrue(result.ok, result.summary)
+                if selected is not None:
+                    entered = game.state.cards[prefix[selected].object_id]
+                    self.assertEqual("battlefield", entered.zone)
+                    self.assertEqual(6 if selected == 1 else 0, entered.counters.get("+1/+1", 0))
+                self.assertEqual(prefix[-1].object_id, game.state.players["A"].zones["library"][-1])
+                remainder = {card.object_id for index, card in enumerate(prefix[:7]) if index != selected}
+                self.assertEqual(remainder, set(game.state.players["A"].zones["library"][:-1]))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    rendered = json.dumps(game.packet(viewer, full=True))
+                    self.assertTrue(all(card.ref not in rendered for index, card in enumerate(prefix) if index != selected))
+                self.replay(game, load=True)
+
+    def test_turntimber_preserves_both_faces_and_rejects_changed_counter_entry_shapes(self):
+        from quorune.library_battlefield_model import private_creature_entry_counter_effect
+
+        record = self.db.lookup(self.source_name, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        front, back = ir.faces
+        self.assertEqual(record.faces[1]["name"], back.face_id)
+        spell, = (node for node in front.nodes if node.kind == "spell_ability")
+        self.assertEqual((private_creature_entry_counter_effect(),), tuple(spell.effects))
+        self.assertIn("counter.producer.effect_entry", spell.capability_dependencies)
+        for old, nearby in (("mana value 3 or less", "mana value 4 or less"),
+                            ("additional +1/+1 counters", "additional charge counters"),
+                            ("a random order", "any order")):
+            text = record.faces[0]["oracle_text"].replace(old, nearby)
+            faces = ({**record.faces[0], "oracle_text": text}, record.faces[1])
+            changed = replace(record, faces=faces, oracle_text=record.oracle_text.replace(old, nearby))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)

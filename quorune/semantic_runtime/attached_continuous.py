@@ -13,7 +13,7 @@ from ..continuous_effect_model import (
 )
 from ..object_predicate import ObjectQuerySpec
 from ..ability_fragments import (
-    GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION, GrantedTriggeredAbilitySpec,
+    GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION, GRANTED_TRIGGER_PROVIDER_VERSION, GrantedTriggeredAbilitySpec,
     ability_fragment_from_dict, ability_fragment_to_dict,
 )
 from ..granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD, GrantedActivatedAbilitySpec
@@ -105,9 +105,9 @@ def _ability_fragment_values(
                     and fragment.granting_attachment_payment.granting_object is not None):
                 raise ValueError('Attached ability definition cannot preselect its granting Equipment')
             if (isinstance(fragment, GrantedTriggeredAbilitySpec)
-                    and fragment.schema_version == GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION
+                    and fragment.schema_version in {GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION, GRANTED_TRIGGER_PROVIDER_VERSION}
                     and fragment.granting_source is not None):
-                raise ValueError("An attachment-count grant cannot preselect its granting Aura")
+                raise ValueError("An attached trigger grant cannot preselect its granting permanent")
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
         result.append(dict(candidate))
@@ -129,7 +129,9 @@ def _bind_granting_attachment(fragments, context):
                 raise SemanticNodeError(str(exc)) from exc
             descriptor = ability_fragment_to_dict(replace(fragment, granting_attachment_payment=payment))
         elif (descriptor.get('kind') == 'granted_triggered' and isinstance(value, Mapping)
-                and value.get('schema_version') == GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION):
+                and value.get('schema_version') in {
+                    GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION, GRANTED_TRIGGER_PROVIDER_VERSION,
+                }):
             fragment = ability_fragment_from_dict(descriptor)
             descriptor = ability_fragment_to_dict(replace(fragment, granting_source=ContinuousObjectIdentity(
                 context.source_object_id, context.source_logical_object_id,

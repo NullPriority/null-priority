@@ -199,7 +199,7 @@ def _independent_cohort_result_capabilities(effects, target_schema, mechanics, c
     from .combat_source_power_subtype import node_capabilities as combat_subtype_capabilities
     from .first_main_named_copy import FIELD as FIRST_MAIN_COPY_FIELD
     from .first_main_named_copy import node_capabilities as first_main_copy_capabilities
-    from .opponent_total_free_cast import SCOPE as OPPONENT_TOTAL_SCOPE
+    from .opponent_total_free_cast import SCAN_SCOPES as OPPONENT_TOTAL_SCOPES
     from .opponent_total_free_cast import node_capabilities as opponent_total_capabilities
     from .sphinx_attack_mill_cast import FIELD as SPHINX_MILL_FIELD
     from .sphinx_attack_mill_cast import node_capabilities as sphinx_mill_capabilities
@@ -211,7 +211,7 @@ def _independent_cohort_result_capabilities(effects, target_schema, mechanics, c
         owner = combat_subtype_capabilities
     elif any(FIRST_MAIN_COPY_FIELD in effect for effect in effects):
         owner = first_main_copy_capabilities
-    elif any(effect.get("scope") == OPPONENT_TOTAL_SCOPE for effect in effects):
+    elif any(effect.get("scope") in OPPONENT_TOTAL_SCOPES for effect in effects):
         owner = opponent_total_capabilities
     else:
         return None
@@ -421,8 +421,17 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
     """Resolve exact source, target, library, and entry shapes before leaf composition."""
     if (exile_result := _early_source_and_choice_capabilities(effects, target_schema, mechanics, cost_schema)) is not None:
         return exile_result
-    from .departure_counter_copy import uses_departure_counter_copy, departure_counter_copy_node_capabilities
+    from .graveyard_threshold_transform import FIELD as SURVEIL_TRANSFORM_FIELD, node_dependencies as surveil_transform_node
 
+    if any(SURVEIL_TRANSFORM_FIELD in effect for effect in effects):
+        return surveil_transform_node(effects, target_schema, cost_schema)
+    from .departure_counter_copy import (
+        DEPARTURE_MUTAGEN_FIELD, departure_counter_copy_node_capabilities,
+        departure_counter_mutagen_node_capabilities, uses_departure_counter_copy,
+    )
+
+    if any(DEPARTURE_MUTAGEN_FIELD in effect for effect in effects):
+        return departure_counter_mutagen_node_capabilities(effects, target_schema, cost_schema)
     if any(uses_departure_counter_copy(effect) for effect in effects):
         return departure_counter_copy_node_capabilities(
             effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema,
@@ -439,13 +448,19 @@ def _shared_and_source_result_capabilities(*,effects,target_schema,mechanics,cos
     if HAND_GRAVEYARD_LAND_MECHANIC in mechanics:
         return hand_graveyard_land_node(effects,target_schema,mechanics)
     from .opponent_power_treasure import MECHANIC as OPPONENT_POWER_TREASURE, node_dependencies as opponent_power_treasure
+    from .opponent_hand_threshold_draw import node_dependencies as hand_threshold_draw, uses as uses_hand_threshold_draw
+
+    if any(uses_hand_threshold_draw(effect.get("count")) for effect in effects):
+        return hand_threshold_draw(effects, target_schema) if cost_schema is None else ()
     from .squirrel_token_copy import MECHANIC as SQUIRREL_COPY, node_dependencies as squirrel_copy
+    from .cast_history_token_copy import MECHANIC as CAST_HISTORY_COPY, node_dependencies as cast_history_copy
     from .yojimbo_target import MECHANIC as MIXED_TAPPED_EXILE, node_dependencies as mixed_tapped_exile
     from .announced_damage_draw import MECHANIC as ANNOUNCED_DAMAGE_DRAW, node_dependencies as announced_damage_draw_node
     from .mixed_owner_library_choice import MECHANIC as MIXED_OWNER_LIBRARY, node_dependencies as mixed_owner_library_node
 
     for mechanic, resolver in (
         (SQUIRREL_COPY, squirrel_copy), (MIXED_TAPPED_EXILE, mixed_tapped_exile),
+        (CAST_HISTORY_COPY, cast_history_copy),
         (OPPONENT_POWER_TREASURE, opponent_power_treasure), (ANNOUNCED_DAMAGE_DRAW, announced_damage_draw_node),
         (MIXED_OWNER_LIBRARY, mixed_owner_library_node),
     ):
@@ -591,7 +606,10 @@ def _source_and_public_object_result_capabilities(*, effects, target_schema, mec
     if DEATH_LAND_EXILE_MECHANIC in mechanics:
         return death_land_exile_node_capabilities(effects, target_schema)
     if effects and has_death_source_exile(effects[0]):
-        return death_exile_then_return_node_capabilities(effects, target_schema)
+        from .opponent_death_exile_counters import node_capabilities as opponent_death_exile_counters
+
+        return (opponent_death_exile_counters(effects, target_schema)
+                or death_exile_then_return_node_capabilities(effects, target_schema))
     if any(e.get("op") == "look_top_shared_type_reveal" for e in effects):
         from .shared_type_library import shared_type_library_node_capabilities
         return shared_type_library_node_capabilities(
@@ -696,6 +714,10 @@ def _multi_zone_search_shape_capabilities(effects, target_schema, mechanics):
 
 
 def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None):
+    from .well_rested_untap import MECHANIC as GRANTED_UNTAP_MECHANIC, node_dependencies as granted_untap_node
+
+    if GRANTED_UNTAP_MECHANIC in mechanics:
+        return granted_untap_node(effects, target_schema, cost_schema)
     independent = _independent_cohort_result_capabilities(effects, target_schema, mechanics, cost_schema)
     if independent is not None:
         return independent
@@ -711,7 +733,13 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     from .qualified_library_cast import OPERATION, qualified_library_cast_node_capabilities
     if any(effect.get("op") == OPERATION for effect in effects):
         return qualified_library_cast_node_capabilities(effects, target_schema)
-    from .event_player_result_shapes import combat_damage_poison_node_capabilities, uses_combat_damage_poison
+    from .event_player_result_shapes import (
+        combat_damage_poison_node_capabilities, sacrificed_noncreature_token_poison_capabilities,
+        uses_combat_damage_poison, uses_sacrificed_noncreature_token_poison,
+    )
+
+    if any(uses_sacrificed_noncreature_token_poison(effect) for effect in effects):
+        return sacrificed_noncreature_token_poison_capabilities(effects, target_schema) if cost_schema is None else ()
 
     if any(uses_combat_damage_poison(effect) for effect in effects):
         return combat_damage_poison_node_capabilities(effects, target_schema) if cost_schema is None else ()
@@ -888,6 +916,13 @@ def _zone_transition_and_target_capabilities(effects, target_schema, mechanics, 
         from .all_kind_counter_shapes import all_kind_counter_node_capabilities
         return all_kind_counter_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
     if 'any-number-target-set' in mechanics:
+        if any(effect.get('op') == 'apply_if_public_condition' and effect.get('schema_version') == 11
+               for effect in effects):
+            from .kicked_target_replacement_shapes import kicked_target_replacement_capabilities
+
+            return kicked_target_replacement_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+            )
         from .any_number_target_shapes import any_number_target_node_capabilities
         return any_number_target_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
     if 'quantified-counter-target-set' in mechanics:
@@ -966,6 +1001,7 @@ def _rolled_result_mechanics():
 
 
 def special_node_covered_mechanics(supplied):
+    from .well_rested_untap import CAPABILITY as GRANTED_UNTAP_RESULTS, MECHANIC as GRANTED_UNTAP_MECHANIC
     """Keep special capability coverage with its typed shape routing."""
     from .attachment_reassignment import CAPABILITY as REASSIGN_CAPABILITY, MECHANIC as REASSIGN_MECHANIC
     from .controlled_attachment_batch import CAPABILITY as ATTACHMENT_SET_CAPABILITY, MECHANIC as ATTACHMENT_SET_MECHANIC
@@ -1025,6 +1061,7 @@ def special_node_covered_mechanics(supplied):
     from .other_attacker_token_modes import CAPABILITY as OTHER_ATTACKERS_CAPABILITY, MECHANIC as OTHER_ATTACKERS_MECHANIC
 
     mapping = {
+        GRANTED_UNTAP_RESULTS: GRANTED_UNTAP_MECHANIC,
         OTHER_ATTACKERS_CAPABILITY: OTHER_ATTACKERS_MECHANIC,
         UNTAP_TAP_DAMAGE_CAPABILITY: UNTAP_TAP_DAMAGE_MECHANIC,
         SAGA_CHAPTER_GRANT_CAPABILITY: SAGA_CHAPTER_GRANT_MECHANIC,
@@ -1110,8 +1147,16 @@ def special_node_covered_mechanics(supplied):
         "zone.mill.optional_land_from_current_owned_graveyard": "scoped-committed-controller-mill",
         ARTIFACT_TAP_CAPABILITY: ARTIFACT_TAP_MECHANIC,
     }
+    return _special_case_covered_mechanics(PAID_SACRIFICE_COPY_CAPABILITY, TEMPORARY_LAND_MANA_GRANT_CAPABILITY, TEMPORARY_QUOTED_GRANT_MECHANIC, mapping, supplied)
+
+
+def _special_case_covered_mechanics(PAID_SACRIFICE_COPY_CAPABILITY, TEMPORARY_LAND_MANA_GRANT_CAPABILITY, TEMPORARY_QUOTED_GRANT_MECHANIC, mapping, supplied):
     covered = {mechanic for capability, mechanic in mapping.items() if capability in supplied}
 
+    from .rolled_combat_counters import DEPENDENCIES as ROLLED_COUNTER_DEPENDENCIES, MECHANIC as ROLLED_COUNTER_MECHANIC
+
+    if set(ROLLED_COUNTER_DEPENDENCIES).issubset(supplied):
+        covered.add(ROLLED_COUNTER_MECHANIC)
     if PAID_SACRIFICE_COPY_CAPABILITY in supplied:
         covered.add("cr-601-casting-spells")
     if TEMPORARY_LAND_MANA_GRANT_CAPABILITY in supplied:
@@ -1126,12 +1171,14 @@ def _additional_special_node_mechanics(supplied):
     from .combat_source_power_subtype import CAPABILITY as COMBAT_SUBTYPE, MECHANIC as COMBAT_SUBTYPE_MECHANIC
     from .first_main_named_copy import CAPABILITY as FIRST_MAIN_COPY, MECHANIC as FIRST_MAIN_COPY_MECHANIC
     from .opponent_total_free_cast import CAPABILITY as OPPONENT_TOTAL_FREE_CAST, MECHANIC as OPPONENT_TOTAL_FREE_CAST_MECHANIC
+    from .opponent_total_free_cast import EXILE_CAPABILITY as OPPONENT_TOTAL_EXILE, EXILE_MECHANIC as OPPONENT_TOTAL_EXILE_MECHANIC
 
     covered = {
         mechanic for capability, mechanic in (
             (COMBAT_SUBTYPE, COMBAT_SUBTYPE_MECHANIC),
             (FIRST_MAIN_COPY, FIRST_MAIN_COPY_MECHANIC),
             (OPPONENT_TOTAL_FREE_CAST, OPPONENT_TOTAL_FREE_CAST_MECHANIC),
+            (OPPONENT_TOTAL_EXILE, OPPONENT_TOTAL_EXILE_MECHANIC),
             ("combat.block.opponent_requirement_controller_choice", "opponent-block-requirement-and-choice"),
             ("trigger.reflexive.optional_nonland_discard_mana_damage", "loyalty-nonland-discard-reflexive-damage"),
             ("mana.production.narset_noncreature_loyalty_choice", "narset-life-restricted-three-color-mana"),

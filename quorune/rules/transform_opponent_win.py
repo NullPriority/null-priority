@@ -42,7 +42,10 @@ def victory_runtime_dependencies(program):
     """Dispatch the scoped win programs while retaining upkeep-specific recognition."""
     from .upkeep_game_win import upkeep_game_win_runtime_dependencies
     from .selected_untap_price import selected_untap_win_runtime_dependencies
+    from .state_triggers import SOURCE_CHARGE_WIN_CAPABILITY, state_trigger_runtime_dependencies
 
+    if SOURCE_CHARGE_WIN_CAPABILITY in program.capability_dependencies:
+        return state_trigger_runtime_dependencies(program)
     return (transform_opponent_win_runtime_dependencies(program) or selected_untap_win_runtime_dependencies(program)
             or upkeep_game_win_runtime_dependencies(program))
 

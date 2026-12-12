@@ -135,10 +135,16 @@ test("@browser-rules Oracle text puts loyalty symbols and abilities on separate 
   const rules = page.getByRole("region", { name: "Oracle text", exact: true });
   const abilities = rules.locator(".oracle-loyalty-ability");
   await expect(abilities).toHaveCount(3);
-  await expect(abilities.nth(0).getByRole("img", { name: "Plus 1 loyalty" })).toHaveClass(/ms-loyalty-up/);
-  await expect(abilities.nth(1).getByRole("img", { name: "Zero loyalty" })).toHaveClass(/ms-loyalty-zero/);
+  for (const [index, label, glyph] of [
+    [0, "Plus 1 loyalty", "ms-loyalty-up"],
+    [1, "Zero loyalty", "ms-loyalty-zero"],
+    [2, "Minus 7 loyalty", "ms-loyalty-down"],
+  ] as const) {
+    const icon = abilities.nth(index).getByRole("img", { name: label, exact: true });
+    await expect(icon).toBeVisible();
+    await expect(icon.locator(`i.ms.${glyph}[aria-hidden="true"]`)).toBeVisible();
+  }
   await expect(abilities.nth(1).getByRole("img", { name: "blue mana" })).toBeVisible();
-  await expect(abilities.nth(2).getByRole("img", { name: "Minus 7 loyalty" })).toHaveClass(/ms-loyalty-down/);
   await expect(rules).not.toContainText(" / ");
 });
 

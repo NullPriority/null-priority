@@ -13,6 +13,7 @@ from ..rules.saga_chapter_grants import (
 from . import regex_working_set as re
 from .attached_granted_ability_nodes import attached_granted_ability_plan, compile_early_material_nodes
 from .ir_model import SourceSpan
+from .oracle_source_text import without_ability_word_label
 from .saga_chapter_nodes import ordinary_saga_chapter_nodes
 from .typed_token_ability_nodes import typed_token_ability_nodes
 
@@ -21,11 +22,14 @@ _TOKEN_QUOTE = re.compile(r"(?P<activation>.+\btoken with) '(?P<ability>[^'\n]+)
 
 
 def _saga_token_chapter_plan(chapter, values):
-    if len(chapter.chapters) != 1 or not chapter.body.casefold().startswith("create ") or '"' not in chapter.body:
+    body = chapter.body
+    if not body.casefold().startswith("create "):
+        body = without_ability_word_label(body) or body
+    if len(chapter.chapters) != 1 or not body.casefold().startswith("create ") or '"' not in body:
         return None
     nodes = typed_token_ability_nodes(
         record=values["record"], face_id=values["face_id"], node_id=values["node_id"],
-        line=values["line"], material_line=chapter.body, span=values["span"],
+        line=values["line"], material_line=body, span=values["span"],
         source_name=values["source_name"], effect_template=values["effect_template"],
         keywords=values["keywords"], printed_card_types=values["printed_card_types"],
         source_attachment_relation=values["source_attachment_relation"], trusted_mechanics=values["trusted_mechanics"],

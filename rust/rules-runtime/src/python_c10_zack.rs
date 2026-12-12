@@ -103,6 +103,22 @@ pub struct C10Zack;
 #[pymethods]
 impl C10Zack {
     #[staticmethod]
+    fn graveyard_five_counter_batch_text(text: &str) -> bool {
+        let normalized = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        normalized
+            .strip_suffix(" activate only as a sorcery.")
+            .unwrap_or(&normalized)
+            == concat!(
+                "choose target creature. put four +1/+1 counters, a flying counter, ",
+                "a vigilance counter, a trample counter, and a lifelink counter on that creature."
+            )
+    }
+
+    #[staticmethod]
     fn target_schema<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         attr(
             py,

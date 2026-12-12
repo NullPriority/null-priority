@@ -88,6 +88,12 @@ export function publicEventSummary(
   event: Pick<PublicGameEvent, "code" | "summary">,
   cardLabel?: (ref: string) => string | undefined,
 ): string {
+  if (event.code === "step.begin") {
+    const step = /^(\d+):(\w+)\/(\w+)\.$/.exec(event.summary);
+    if (!step) return "The turn advanced.";
+    const label = exactStepLabel({ phase: step[2], step: step[3], firstStrikeStep: false, combatDamageStep: 0 });
+    return `Turn ${step[1]} · ${label}`;
+  }
   if (event.code === "stack.cast" && event.summary) return event.summary.replace(/^[ABCD] cast S\d+ /, "Cast ");
   const transfer = publicCardTransfer(event);
   if (transfer) return `Seat ${transfer.seat} ${cardTransferText(transfer.verb, transfer.count)}.`;
@@ -355,7 +361,7 @@ function macroPhase(phase: string, step: string): MacroPhase {
   return "end";
 }
 
-function exactStepLabel(input: TurnPresentationInput): string {
+function exactStepLabel(input: Pick<TurnPresentationInput, "phase" | "step" | "firstStrikeStep" | "combatDamageStep">): string {
   const key = `${input.phase}/${input.step}`;
   const labels: Record<string, string> = {
     "beginning/untap": "Untap",

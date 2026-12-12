@@ -1,0 +1,219 @@
+export type Bounds = { left: number; top: number; right: number; bottom: number; portrait?: boolean };
+type Point = { x: number; y: number };
+
+export function center(bounds: Bounds): Point {
+  return { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
+}
+
+export function edge(bounds: Bounds, towards: Point, padding: number): Point {
+  const start = center(bounds);
+  const x = towards.x - start.x;
+  const y = towards.y - start.y;
+  if (!x && !y) return start;
+  const scale = Math.min(
+    ((bounds.right - bounds.left) / 2 + padding) / Math.abs(x),
+    ((bounds.bottom - bounds.top) / 2 + padding) / Math.abs(y),
+  );
+  return { x: start.x + x * scale, y: start.y + y * scale };
+}
+
+type LinkStyle = "attack" | "block" | "target" | "trace";
+export function drawMeridianArrow(
+  ctx: CanvasRenderingContext2D,
+  from: Bounds,
+  target: Bounds,
+  aiming: boolean,
+  stackLink: boolean,
+  viewportWidth: number,
+  color?: string,
+  direct = false,
+  kind: LinkStyle = "target",
+) {
+  const height = ctx.canvas.clientHeight;
+  const unit = Math.max(1, Math.min(3.4, viewportWidth / 1366, height / 768));
+  const o = center(from),
+    end = center(target);
+  const dx = end.x - o.x,
+    dy = end.y - o.y,
+    len = Math.hypot(dx, dy);
+  if (len < 9 * unit) return false;
+  const adjacent = !stackLink && !direct && Math.abs(dy) < 22 * unit && Math.abs(dx) < 148 * unit;
+  const bend = direct ? 0 : Math.min(100 * unit, len * 0.14);
+  // Always aim the curve back into the board, including a nearly vertical attack.
+  const vertical = Math.abs(dy) > Math.abs(dx);
+  const side = vertical ? ((o.x + end.x) / 2 < viewportWidth * 0.49 ? 1 : -1) : 0;
+  const xBow = side ? side * bend : 0;
+  const yBow = side ? -bend * 0.18 : (Math.min(o.y, end.y) > 90 * unit ? -1 : 1) * bend;
+  let c1 = { x: o.x + dx * 0.34 + xBow, y: o.y + dy * 0.34 + yBow };
+  let c2 = { x: o.x + dx * 0.69 + xBow * 0.88, y: o.y + dy * 0.69 + yBow * 0.91 };
+  let start = edge(from, c1, 3.7 * unit),
+    to = edge(target, c2, 4.4 * unit);
+  if (stackLink) {
+    const gutter = Math.min(viewportWidth - 5 * unit, Math.max(from.right, target.right) + 14 * unit);
+    start = { x: from.right + 1, y: o.y };
+    to = { x: target.right + 1, y: end.y };
+    c1 = { x: gutter, y: start.y };
+    c2 = { x: gutter, y: to.y };
+  } else if (adjacent) {
+    const above = Math.min(from.top, target.top) > 54 * unit;
+    start = { x: o.x, y: above ? from.top - 3 * unit : from.bottom + 3 * unit };
+    to = { x: end.x, y: above ? target.top - 3 * unit : target.bottom + 3 * unit };
+    const crown =
+      (above ? Math.min(start.y, to.y) : Math.max(start.y, to.y)) +
+      (above ? -1 : 1) * Math.min(44 * unit, len * 0.36);
+    c1 = { x: start.x + dx * 0.1, y: crown };
+    c2 = { x: to.x - dx * 0.1, y: crown };
+  } else {
+    const w = to.x - start.x,
+      h = to.y - start.y;
+    c1 = { x: start.x + w * 0.31 + xBow, y: start.y + h * 0.31 + yBow };
+    c2 = { x: start.x + w * 0.72 + xBow * 0.78, y: start.y + h * 0.72 + yBow * 0.84 };
+  }
+  if (target.portrait && !stackLink) {
+    const r = (target.right - target.left) * 0.5 + unit * 2.8;
+    const side = o.x >= end.x ? 1 : -1;
+    const far = end.y < height * 0.32,
+      pull = far ? 0.47 : -0.71;
+    const aim = Math.sqrt(1 - pull * pull);
+    to = { x: end.x + side * r * aim, y: end.y + r * pull };
+    const reach = Math.min(len * 0.39, r * 4.7);
+    if (!direct) {
+      c2 = { x: to.x + side * reach, y: to.y + (far ? 0.58 : -0.75) * reach };
+      c1 = {
+        x: o.x + dx * 0.16 + side * Math.min(r * 2.55, len * 0.14),
+        y: far ? o.y + dy * 0.72 : o.y + dy * 0.3,
+      };
+      start = edge(from, c1, 4.1 * unit);
+    } else {
+      c2 = { x: to.x + side * reach * 0.43, y: to.y - 8 * unit };
+    }
+  }
+  const length = Math.hypot(to.x - start.x, to.y - start.y);
+  if (length < 6) return false;
+  const compact = direct || stackLink;
+  const size = Math.min(unit * (compact ? 0.68 : 1), length / 30);
+  const palette =
+    kind === "attack"
+      ? ["#f0933c", "#ffd07a", "#fff4c6"]
+      : kind === "block"
+        ? ["#27c8b5", "#83ffe9", "#ecfffa"]
+        : kind === "trace"
+          ? ["#c08aee", "#e0b6ff", "#fff3ff"]
+          : ["#339be6", "#72dfff", "#e2fbff"];
+  const [dark, base, white] = palette;
+  const shade = ctx.createLinearGradient(start.x, start.y, to.x, to.y);
+  shade.addColorStop(0, color || base);
+  shade.addColorStop(0.28, dark);
+  shade.addColorStop(0.78, base);
+  shade.addColorStop(1, white);
+  const theta = Math.atan2(to.y - c2.y, to.x - c2.x);
+  const nx = Math.cos(theta),
+    ny = Math.sin(theta);
+  const offset = (back: number, side: number) => ({
+    x: to.x - size * (nx * back + ny * side),
+    y: to.y - size * (ny * back - nx * side),
+  });
+  const neck = offset(12, 0);
+  // Follow the normal of the curve to widen the shaft toward the head.
+  const left: Point[] = [],
+    right: Point[] = [];
+  const stroke = new Path2D();
+  const segments = Math.max(14, Math.min(52, Math.round(length / 21)));
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments,
+      s = 1 - t;
+    const x = s * s * s * start.x + 3 * s * s * t * c1.x + 3 * s * t * t * c2.x + t * t * t * neck.x;
+    const y = s * s * s * start.y + 3 * s * s * t * c1.y + 3 * s * t * t * c2.y + t * t * t * neck.y;
+    const tx = s * s * (c1.x - start.x) + 2 * s * t * (c2.x - c1.x) + t * t * (neck.x - c2.x);
+    const ty = s * s * (c1.y - start.y) + 2 * s * t * (c2.y - c1.y) + t * t * (neck.y - c2.y);
+    const thickness =
+      (aiming && kind === "target" ? 0.76 : 1) *
+      size *
+      (0.78 + 1.07 * Math.sin(Math.PI * t * 0.8) + 1.24 * t ** 6);
+    const m = thickness / (Math.hypot(tx, ty) || 1);
+    left.push({ x: x - ty * m, y: y + tx * m });
+    right.push({ x: x + ty * m, y: y - tx * m });
+    if (!i) stroke.moveTo(x, y);
+    else stroke.lineTo(x, y);
+  }
+  const ribbon = new Path2D();
+  ribbon.moveTo(left[0].x, left[0].y);
+  for (const p of [
+    ...left,
+    offset(20, 8.2),
+    offset(13.4, 7.1),
+    to,
+    offset(13.4, -7.1),
+    offset(20, -8.2),
+    ...right.reverse(),
+  ])
+    ribbon.lineTo(p.x, p.y);
+  ribbon.closePath();
+  if (target.portrait) {
+    const angle = Math.atan2(to.y - end.y, to.x - end.x);
+    const r = (target.right - target.left) * 0.5;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.shadowColor = dark;
+    ctx.shadowBlur = 6 * size;
+    ctx.lineWidth = 1.7 * size;
+    ctx.strokeStyle = base;
+    for (const sign of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, r, angle + 0.17 * sign, angle + 1.12 * sign, sign < 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.shadowColor = dark;
+  ctx.shadowBlur = 6.5 * size;
+  ctx.strokeStyle = "rgba(0,12,21,0.92)";
+  ctx.lineWidth = 2.6 * size;
+  ctx.stroke(ribbon);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = shade;
+  ctx.fill(ribbon);
+  ctx.strokeStyle = white;
+  ctx.globalAlpha = aiming ? 0.87 : 0.56;
+  ctx.lineWidth = 0.75 * size;
+  ctx.stroke(stroke);
+  ctx.globalAlpha = 1;
+  ctx.translate(to.x, to.y);
+  ctx.rotate(theta);
+  ctx.scale(size, size);
+  ctx.beginPath();
+  ctx.moveTo(-1.1, 0);
+  ctx.lineTo(-16, 5.3);
+  ctx.lineTo(-10.4, 0);
+  ctx.lineTo(-16, -5.3);
+  ctx.closePath();
+  ctx.fillStyle = dark;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-1.1, 0);
+  ctx.lineTo(-11.8, 1.9);
+  ctx.lineTo(-8.2, 0);
+  ctx.lineTo(-11.8, -1.9);
+  ctx.fillStyle = white;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(start.x, start.y);
+  ctx.scale(size, size);
+  ctx.fillStyle = "#061515";
+  ctx.strokeStyle = base;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = white;
+  ctx.fillRect(-1.8, -1.8, 3.6, 3.6);
+  ctx.restore();
+  return true;
+}

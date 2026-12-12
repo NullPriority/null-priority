@@ -110,7 +110,7 @@ def bind_temporary_occurrence_copy(host, item, raw_effect, effect):
     if (receiver is None or receiver.ref != receiver_ref or receiver.zone != "battlefield"
             or receiver.phased_out or receiver.logical_object_id != item.context.get("source_logical_object_id")):
         return None
-    model = copy_reference_snapshot(host, item, _EVENT_MODEL, use_phased_lki=True)
+    model = copy_reference_snapshot(host, item, _EVENT_MODEL)
     if not isinstance(model.get("snapshot"), Mapping) or not isinstance(model["snapshot"].get("characteristics"), Mapping):
         raise ValueError("Temporary occurrence copy has no retained copiable values")
     values = single_face_copy_values(model["snapshot"]["characteristics"])

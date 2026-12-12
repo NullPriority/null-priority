@@ -813,6 +813,118 @@ def _closed_attachment_restraint_nodes(*, source_attachment_relation, node_id, l
     return None
 
 
+def _source_and_enchanted_creature_count_nodes(*, node_id, line, material_line, span, source_name,
+                                               printed_card_types, capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+    from .qualified_attached_settings import attached_characteristics_handler
+    from .query_characteristic_templates import query_self_characteristics_handler
+    from .static_runtime_nodes import runtime_handler_node
+
+    if "creature" not in printed_card_types:
+        return None
+    material = " ".join(material_line.split())
+    if native.AbilityFragmentModels.is_controlled_creature_and_aura_dual_recipient_modifier(material):
+        quantities = ("creature you control", "Aura you control")
+        identity = "creature-and-aura-counts"
+    elif native.AbilityFragmentModels.is_graveyard_creature_dual_recipient_modifier(material):
+        quantities = ("creature card in all graveyards",)
+        identity = "graveyard-creature-count"
+    else:
+        return None
+    source = tuple(query_self_characteristics_handler(
+        f"This creature gets +1/+1 for each {quantity}.", source_name=source_name,
+    ) for quantity in quantities)
+    attached = tuple(attached_characteristics_handler(
+        f"Enchanted creature gets +1/+1 for each {quantity}.", source_name=source_name,
+    ) for quantity in quantities)
+    if any(component is None for component in (*source, *attached)):
+        return None
+    nodes = []
+    for suffix, event, components in (("self", "continuous", source), ("attached", "characteristics.evaluate", attached)):
+        nodes.append(runtime_handler_node(
+            node_id=f"{node_id}:{suffix}-{identity}", line=line, span=span,
+            compiled=(f"continuous-{suffix}-{identity}-v1",
+                      tuple(component[1] for component in components),
+                      tuple(sorted({dependency for component in components for dependency in component[2]}))),
+            kind="static_ability", event=event, dependency_reason="Each recipient requires the original live characteristic quantity",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        ))
+    return tuple(nodes)
+
+
+def _mana_value_cost_and_protection_nodes(*, node_id, line, material_line, span, source_name,
+                                          printed_card_types, capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .cast_cost_modifier_templates import static_fixed_spell_cost_reduction_handler
+    from .static_cast_rule_templates import minimum_mana_value_uncounterable_handler
+    from .static_runtime_nodes import runtime_handler_node
+
+    if "creature" not in printed_card_types or not native.native_cast_value_five_reduction_and_protection(
+        " ".join(material_line.split())
+    ):
+        return None
+    reduction = static_fixed_spell_cost_reduction_handler(
+        "Spells you cast with mana value 5 or greater cost {1} less to cast.", source_name=source_name,
+    )
+    if reduction is None:
+        return None
+    protection = minimum_mana_value_uncounterable_handler()
+    return tuple(runtime_handler_node(
+        node_id=f"{node_id}:{name}", line=line, span=span, compiled=compiled, kind="static_ability",
+        event=compiled[1]["event"], runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        dependency_reason="The two high-mana-value clauses require their original cast and counter authorities",
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ) for name, compiled in (("mana-value-cost", reduction), ("mana-value-cast-protection", protection)))
+
+
+def _enlightened_angel_protection_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
+                                        capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..static_component_scope import GRANTED_STATIC_CHARACTERISTIC_CAPABILITY
+    from ..rules.match_outcome_restrictions import MATCH_OUTCOME_RESTRICTION_TEMPLATE, compile_match_outcome_component
+    from .granted_characteristic_nodes import characteristic_granted_plan
+    from .static_runtime_nodes import runtime_handler_node
+    from .temporary_quoted_ability_nodes import _temporary_grant_outer_node
+    from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities, parse_compiled_activation_line
+    from ..rules.granted_match_protection import (
+        OUTCOME_RULE_TEXT, TEMPLATE, GrantedMatchProtection, angel_target, enlightened_counter_effect, protection_price_matches,
+    )
+
+    if not native.AbilityFragmentModels.is_exiled_artifact_angel_match_protection(" ".join(material_line.split())):
+        return None
+    abilities, timing = parse_compiled_activation_line(line, card_name=source_name, keywords=record.keywords)
+    if len(abilities) != 1 or timing is not None or not protection_price_matches(abilities[0]):
+        return None
+    child_id = f"{node_id}:granted"
+    outcome = compile_match_outcome_component(OUTCOME_RULE_TEXT)
+    child = runtime_handler_node(
+        node_id=child_id, line=OUTCOME_RULE_TEXT, span=span, kind="static_ability", event="characteristics.evaluate",
+        compiled=(MATCH_OUTCOME_RESTRICTION_TEMPLATE, outcome.descriptor(),
+                  (*outcome.dependencies, GRANTED_STATIC_CHARACTERISTIC_CAPABILITY)),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        dependency_reason="The permanent grant requires its current static outcome owner",
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if child is None or not child.exact:
+        return None
+    plan = characteristic_granted_plan(node=child, oracle_id=record.oracle_id, face_id=face_id,
+                                       source_line=span.line, node_id=child_id)
+    if plan is None:
+        return None
+    ability = abilities[0]
+    spec = GrantedMatchProtection(plan.semantic_key)
+    outer = _temporary_grant_outer_node(
+        node_id=node_id, line=line, span=span, paid=True, template=TEMPLATE,
+        cost=activated_ability_cost(ability), effects=(enlightened_counter_effect(), spec.effect()),
+        schema=angel_target(), mechanics=("cr-122-counters", "cr-115-targets", "cr-611-continuous-effects"),
+        dependencies=(*spec.capability_dependencies, *activated_ability_cost_capabilities(ability)),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    return outer, replace(child, kind=plan.node_kind)
+
+
 def compile_early_material_nodes(
     *,
     record: CardRecord,
@@ -841,6 +953,30 @@ def compile_early_material_nodes(
 ) -> tuple[OracleNode, ...] | None:
     from .deck_copy_limits import DECK_COPY_LIMIT_PREFIX, printed_deck_copy_limit_node
     from .shared_cast_attack_results import split_zone_trigger_nodes
+
+    outcome_nodes = _enlightened_angel_protection_nodes(
+        record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line, span=span,
+        source_name=source_name, capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if outcome_nodes is not None:
+        return outcome_nodes
+
+    price_protection = _mana_value_cost_and_protection_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
+        printed_card_types=printed_card_types, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+    )
+    if price_protection is not None:
+        return price_protection
+
+    count_nodes = _source_and_enchanted_creature_count_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
+        printed_card_types=printed_card_types, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+    )
+    if count_nodes is not None:
+        return count_nodes
 
     cast_linked = _cast_linked_permanent_nodes(record=record, face_id=face_id, node_id=node_id, line=line,
         material_line=material_line, span=span, printed_card_types=printed_card_types, trusted_mechanics=trusted_mechanics,
@@ -918,6 +1054,24 @@ def compile_early_material_nodes(
         trusted_mechanics=trusted_mechanics,capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals,compile_inner=compile_inner,
         effect_template=effect_template,trigger_effect_template=grant_effect_templates(True,printed_card_types,source_attachment_relation)[1],material_line_for=material_line_for)
     if max_result is not None:return max_result
+    return _compile_early_token_and_keyword_nodes(
+        typed_token_or_exile_copy_nodes=typed_token_or_exile_copy_nodes, record=record,
+        face_id=face_id, node_id=node_id, line=line, material_line=material_line, span=span,
+        source_name=source_name, effect_template=effect_template, keywords=keywords,
+        printed_card_types=printed_card_types, printed_subtypes=printed_subtypes, saga_chapters=saga_chapters,
+        printed_power=printed_power, source_attachment_relation=source_attachment_relation,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, compile_inner=compile_inner, trigger_node=trigger_node,
+        grant_effect_templates=grant_effect_templates, residuals=residuals,
+        keyword_node_compiler=keyword_node_compiler, material_line_for=material_line_for,
+    )
+
+
+def _compile_early_token_and_keyword_nodes(*, typed_token_or_exile_copy_nodes, record, face_id, node_id, line, material_line, span,
+        source_name, effect_template, keywords, printed_card_types, printed_subtypes, saga_chapters,
+        printed_power, source_attachment_relation, trusted_mechanics, capability_registry,
+        capability_profile, compile_inner, trigger_node, grant_effect_templates, residuals,
+        keyword_node_compiler, material_line_for):
     typed_token_nodes = typed_token_or_exile_copy_nodes(
         record=record,
         face_id=face_id,

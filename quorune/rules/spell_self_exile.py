@@ -91,8 +91,11 @@ def terminal_spell_move_node_capabilities(*, effects, target_schema, mechanics, 
     if paid_search is not None:
         return paid_search
     from .targeted_opponent_protection import MECHANIC as OPPONENT_PROTECTION_MECHANIC
+    from .life_total_setting_shapes import is_target_life_doubling
 
-    scope = (() if move == SELF_EXILE and OPPONENT_PROTECTION_MECHANIC in mechanics
+    targeted_life = (move == SELF_SHUFFLE and cost_schema is None and len(effects) == 1
+                     and is_target_life_doubling(effects[0], target_schema))
+    scope = (() if targeted_life or move == SELF_EXILE and OPPONENT_PROTECTION_MECHANIC in mechanics
              else _conditional_return_target_dependencies(move, target_schema))
     if scope is None or (move.condition is not None and cost_schema is not None):
         return ()
@@ -186,7 +189,19 @@ def spell_self_exile_runtime_dependencies(program):
 
 
 def spell_self_shuffle_runtime_dependencies(program):
-    return _move_runtime_dependencies(program, SELF_SHUFFLE)
+    required = _move_runtime_dependencies(program, SELF_SHUFFLE)
+    if not required:
+        return ()
+    from ..life_total_setting_model import DOUBLE_TARGET_LIFE_TEMPLATE
+    from .life_total_setting_shapes import is_target_life_doubling
+
+    template = str(program.provenance.get("template_id") or "")
+    if DOUBLE_TARGET_LIFE_TEMPLATE in template.split("+") and (
+        len(program.effects) != 1 or not is_target_life_doubling(program.effects[0], program.target_schema)
+        or program.cost_schema is not None or program.event_condition is not None or program.handlers
+    ):
+        raise ValueError("Targeted life doubling and owner shuffle require the exact original resolving spell")
+    return required
 
 
 def spell_self_bottom_runtime_dependencies(program):

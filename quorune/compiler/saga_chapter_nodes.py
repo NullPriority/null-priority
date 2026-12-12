@@ -155,6 +155,24 @@ def _graveyard_creatures_and_front_return_chapter(line, *, card_name, declared_c
     return (("saga-graveyard-creatures-front-return-v1", effects, None, ()), required) if required else None
 
 
+def _budgeted_graveyard_creatures_and_front_return_chapter(line, *, card_name, declared_chapters):
+    from ..native_rules import native
+    from ..rules.linked_exile_return_shapes import (
+        saga_budgeted_graveyard_creatures_return, saga_budgeted_graveyard_return_capabilities,
+    )
+    from ..rules.source_references import SourceReferenceSpec
+
+    parsed = saga_chapter_line(line)
+    if parsed is None or parsed.chapters != (3,) or declared_chapters != (1, 2, 3):
+        return None
+    source = native.native_saga_budgeted_graveyard_return_source(without_ability_word_label(parsed.body) or parsed.body)
+    if source is None or not SourceReferenceSpec(card_name).matches(source):
+        return None
+    effects, target = saga_budgeted_graveyard_creatures_return()
+    required = saga_budgeted_graveyard_return_capabilities(effects, target)
+    return (("saga-budgeted-graveyard-creatures-front-return-v1", effects, target, ()), required) if required else None
+
+
 def _special_chapter_body(
     parsed: SagaChapterLine,
     *,
@@ -172,7 +190,11 @@ def _special_chapter_body(
     if prepared is None and printed_saga and chapter_set_closed and grant is None:
         settlement = _opponent_land_tap_and_front_return_chapter(
             line, card_name=card_name, declared_chapters=declared,
-        ) or _graveyard_creatures_and_front_return_chapter(line, card_name=card_name, declared_chapters=declared)
+        ) or _graveyard_creatures_and_front_return_chapter(
+            line, card_name=card_name, declared_chapters=declared,
+        ) or _budgeted_graveyard_creatures_and_front_return_chapter(
+            line, card_name=card_name, declared_chapters=declared,
+        )
         if settlement is not None:
             prepared, grant_dependencies = settlement
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (1,):
@@ -183,9 +205,26 @@ def _special_chapter_body(
 
         prepared = next_turn_attack_payment_template(parsed.body, card_name=card_name)
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (4,):
+        from ..native_rules import native
+        from ..ring_model import RING_MECHANIC
         from ..rules.opponent_power_treasure import template as opponent_power_treasure_template
+        from ..rules.targeted_control_set import (
+            TARGETED_CONTROL_SET_MECHANICS, saga_control_and_ring_effects, targeted_control_set_schema,
+            targeted_control_set_node_capabilities,
+        )
 
-        prepared = opponent_power_treasure_template(parsed.body)
+        if declared == (1, 2, 3, 4) and native.OutcomeTemplates.saga_control_each_opponent_ring_text(parsed.body):
+            effects = saga_control_and_ring_effects()
+            schema = targeted_control_set_schema(per_opponent=True)
+            required = targeted_control_set_node_capabilities(effects=effects, target_schema=schema)
+            if required:
+                prepared = (
+                    "saga-opponents-control-and-ring-v1", effects, schema,
+                    (*TARGETED_CONTROL_SET_MECHANICS, "fixed-per-player-target-set", RING_MECHANIC),
+                )
+                grant_dependencies = (*required, "counter.producer.saga_lore", "trigger.placement.apnap")
+        else:
+            prepared = opponent_power_treasure_template(parsed.body)
     if prepared is None and printed_saga and parsed.chapters == (1,):
         prepared = _source_controlled_block_chapter(parsed.body)
     if grant is not None and printed_saga and chapter_set_closed:

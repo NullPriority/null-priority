@@ -22,6 +22,45 @@ _BODY = re.compile(
 
 def source_death_counter_shuffle_node(*, node_id, line, material_line, span, card_name,
                                      capability_registry, capability_profile, residuals):
+    from ..native_rules import native
+    from ..rules.query_bound_library_search import (
+        SOURCE_DEATH_POWER_SEARCH_TEMPLATE, source_death_power_search_spec, source_death_power_search_dependencies,
+    )
+
+    from ..rules import source_death_power_rad
+
+    material = " ".join(material_line.split())
+    if native.native_source_death_power_basic_land_search_text(material):
+        search = source_death_power_search_spec()
+        template, result = SOURCE_DEATH_POWER_SEARCH_TEMPLATE, search.effect()
+        dependencies = source_death_power_search_dependencies()
+        mechanics = search.compiled()[3]
+    elif native.native_source_death_power_rad_text(material):
+        template, result = source_death_power_rad.TEMPLATE, source_death_power_rad.effect()
+        dependencies = source_death_power_rad.DEPENDENCIES
+        mechanics = ("cr-122-counters",)
+    else:
+        template = None
+
+    if template is not None:
+        gate = explicit_capabilities_gate(dependencies,
+            capability_registry=capability_registry, capability_profile=capability_profile)
+        blocked = (append_residual(
+            residuals, kind="dependency_contract", text=line, span=span,
+            reason="The result requires the dying source's last-known power", blockers=gate.blockers,
+        ),) if gate.blockers else ()
+        closure = gate.closure
+        return OracleNode(
+            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+            event="creature.dies.self", template_id=template, effects=(result,),
+            mechanics=("cr-603-handling-triggered-abilities", *mechanics),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
+            residual_ids=blocked, capability_dependencies=gate.capabilities,
+            capability_closure=closure.reachable if closure else (),
+            capability_profile=closure.profile if closure else None,
+            capability_fingerprint=closure.fingerprint if closure else None,
+        )
+
     match = _BODY.fullmatch(material_line)
     if match is None or (match["subject"].casefold() != "this creature"
                          and not SourceReferenceSpec(card_name).matches(match["subject"])):

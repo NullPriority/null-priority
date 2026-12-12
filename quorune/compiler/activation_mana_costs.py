@@ -47,12 +47,14 @@ _PHYREXIAN_SELECTED_PRICE = re.compile(
 )
 
 
-def _phyrexian_selected_zone_change_price(ability: ActivatedAbility) -> ActivatedAbility | None:
-    """Compose a known object selection with a closed fixed Phyrexian price."""
+def _selected_zone_change_price(ability: ActivatedAbility) -> ActivatedAbility | None:
+    """Combine a fixed Phyrexian or repeated hybrid price with its selected object."""
     if (
         ability.mana_ability
         or ability.zones != ("battlefield",)
-        or _PHYREXIAN_SELECTED_PRICE.fullmatch(ability.cost_text.strip()) is None
+        or (_PHYREXIAN_SELECTED_PRICE.fullmatch(ability.cost_text.strip()) is None
+            and not re.fullmatch(r"(?:\{B/R\}){3}, Sacrifice another creature or an artifact",
+                                 ability.cost_text.strip(), re.I))
     ):
         return None
     from .activated_zone_change_costs import fixed_activated_zone_change_cost
@@ -76,7 +78,7 @@ def fixed_complex_activation_mana_cost(
     if ability.uncompiled_costs or ability.choices:
         from .activated_counter_costs import fixed_hybrid_selected_counter_activation
 
-        composed = fixed_hybrid_selected_counter_activation(ability) or _phyrexian_selected_zone_change_price(ability)
+        composed = fixed_hybrid_selected_counter_activation(ability) or _selected_zone_change_price(ability)
         if composed is None:
             return ability
         ability = composed

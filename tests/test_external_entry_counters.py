@@ -54,6 +54,47 @@ class ExternalEntryCounterTests(unittest.TestCase):
             decision=self.resolve(session)
         return session
 
+    def _resolve_giada_angel_entry(self, seed):
+        session = self.session(seed)
+        source = self.add(session.engine, "Giada, Font of Hope")
+        self.add(session.engine, "Serra Angel", ref="giada-controlled-angel")
+        self.add(session.engine, "Firdoch Core", ref="giada-kindred-angel")
+        self.add(session.engine, "Serra Angel", seat="B", ref="giada-foreign-angel")
+        other = self.add(session.engine, "Serra Angel", ref="giada-phased-angel")
+        other.phased_out = True
+        entrant = self.add(session.engine, "Serra Angel", zone="hand", ref="giada-entrant")
+        self.assertTrue(self.binding(session, source)["strict_capability_ready"])
+        self.prepare(session, mana={"C": 3, "W": 2})
+        self.checkpoint(session)
+        self.offered_cast(session, entrant, {"C": 3, "W": 2})
+        session = self.finish_entry(session)
+        return session, entrant
+
+    def test_giada_counts_only_existing_controlled_unphased_angels_including_kindred_permanents(self):
+        # 205.3m, 702.73a, 614.12: the current set includes Giada, Serra
+        # Angel and the noncreature Kindred with changeling before entry.
+        session, entrant = self._resolve_giada_angel_entry(61412300)
+        self.assertEqual(3, session.state.cards[entrant.object_id].counters["+1/+1"])
+        self.replay(session, load=True)
+
+    def test_giada_kills_prior_subtype_count_mutation(self):
+        from unittest.mock import patch
+        from quorune.rules import external_entry_counters as owner
+
+        native = owner.native_external_entry_source_amount
+
+        def forget_one(*args):
+            amount = native(*args)
+            return amount - 1 if len(args) == 4 else amount
+
+        def witness(seed):
+            session, entrant = self._resolve_giada_angel_entry(seed)
+            self.assertEqual(3, session.state.cards[entrant.object_id].counters["+1/+1"])
+
+        witness(61412301)
+        with patch.object(owner, "native_external_entry_source_amount", side_effect=forget_one), self.assertRaises(AssertionError):
+            witness(61412302)
+
     def test_external_entry_counter_value_model_and_whole_source_grammar_are_closed(self):
         from quorune.external_entry_counter_model import ExternalEntryCounterSpec,ExternalEntryCounterSourceSnapshot
         from quorune.compiler.external_entry_counters import external_entry_counter_handler
@@ -96,6 +137,59 @@ class ExternalEntryCounterTests(unittest.TestCase):
         self.assertEqual(1,effect.operations[0].amount)
         with self.assertRaises(ValueError):
             handler.source_replacement_effect(descriptor,source_ref='giver',source_controller='B',component_id='entry-rule',source_context=snapshot)
+
+    def test_dragonstorm_globe_binds_the_prospective_subtype_independently_of_creature_type(self):
+        from quorune.compiler.external_entry_counters import external_entry_counter_handler
+        from quorune.external_entry_counter_model import ExternalEntryCounterSpec, ExternalEntryCounterSourceSnapshot
+        from quorune.replacement.applicability import condition_matches
+        from quorune.replacement.model import AffectedObject, ReplaceableEvent
+        from quorune.semantic_runtime.external_entry_counters import ExternalEntryCounterHandler
+
+        source = self.db.lookup('Dragonstorm Globe', fuzzy=False)
+        text = source.oracle_text.splitlines()[0]
+        _, descriptor, _ = external_entry_counter_handler(text, source_name=source.name)
+        spec = ExternalEntryCounterSpec(required_subtype='dragon', schema_version=2)
+        self.assertEqual(spec, ExternalEntryCounterSpec.from_dict(descriptor['entry_counter']))
+        self.assertEqual(1, descriptor['schema_version'])
+        for invalid in ({'required_subtype': None}, {'excluded_subtype': 'drake'}, {'add_mutant': True}, {'amount_source': 'source_power'}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ExternalEntryCounterSpec.from_dict({**spec.to_dict(), **invalid})
+        for replacement in ('Dragonfly', 'non-Dragon', 'artifact'):
+            self.assertIsNone(external_entry_counter_handler(text.replace('Dragon', replacement), source_name=source.name))
+
+        snapshot = ExternalEntryCounterSourceSnapshot('giver', 'giver@1', 'A', 1)
+        effect = ExternalEntryCounterHandler().source_replacement_effect(
+            descriptor, source_ref='giver', source_controller='A', component_id='entry-rule', source_context=snapshot,
+        )
+        for types, controller, eligible in ((['creature', 'dragon'], 'A', True),
+                                            (['kindred', 'enchantment', 'dragon'], 'A', True),
+                                            (['creature', 'dragon'], 'B', False),
+                                            (['creature', 'drake'], 'A', False)):
+            with self.subTest(types=types, controller=controller):
+                event = ReplaceableEvent(event_id='entrant', kind='zone.change', affected_player=None,
+                    affected_object=AffectedObject('new-card', 'B', controller),
+                    payload={'destination': 'battlefield', 'destination_controller': controller,
+                             'object_ref': 'entrant', 'object_types': types})
+                self.assertEqual(eligible, condition_matches(effect.conditions, event))
+
+    def test_dragonstorm_globe_real_dragon_entry_has_a_counter_and_bear_entry_does_not(self):
+        session = self.session(61412019)
+        globe = self.add(session.engine, 'Dragonstorm Globe')
+        dragon = self.add(session.engine, 'Shivan Dragon', zone='hand')
+        bear = self.add(session.engine, 'Grizzly Bears', zone='hand')
+        report = self.binding(session, globe)
+        self.assertTrue(report['strict_capability_ready'], report['blockers'])
+        self.prepare(session, mana={'C': 5, 'R': 2, 'G': 1})
+        self.checkpoint(session)
+        self.offered_cast(session, dragon, {'C': 4, 'R': 2})
+        session = self.finish_entry(session)
+        self.assertEqual(('battlefield', 1), (session.state.cards[dragon.object_id].zone,
+                                              session.state.cards[dragon.object_id].counters['+1/+1']))
+        self.offered_cast(session, bear, {'C': 1, 'G': 1})
+        session = self.finish_entry(session)
+        self.assertEqual(('battlefield', {}), (session.state.cards[bear.object_id].zone,
+                                               dict(session.state.cards[bear.object_id].counters)))
+        self.replay(session, load=True)
 
     def test_additional_counter_preserves_current_instruction_and_applied_history(self):
         from dataclasses import replace

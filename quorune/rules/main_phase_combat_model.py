@@ -34,9 +34,12 @@ class MainPhaseCombatInstruction(Enum):
     COMBAT_THEN_MAIN_IMMEDIATE_UNTAP = 2
     COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS = 3
     ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP = 4
+    ENTRY_UNTAP_AND_OWN_MAIN_COMBAT = 5
 
     @property
     def phases(self) -> tuple[str, ...]:
+        if self is self.ENTRY_UNTAP_AND_OWN_MAIN_COMBAT:
+            return (_EXTRA_COMBAT,)
         if self is not self.TWO_COMBATS_DELAYED_UNTAP:
             return (_EXTRA_COMBAT, POSTCOMBAT_MAIN)
         return (_EXTRA_COMBAT, _EXTRA_COMBAT)

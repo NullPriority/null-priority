@@ -7,6 +7,7 @@ from dataclasses import dataclass,replace
 from enum import StrEnum
 from .replacement.immutable import FrozenMap,thaw_value
 from .object_predicate import ObjectQuerySpec
+from .stack_spell_targeting import StackSpellTargetPredicate, stack_spell_target_predicate
 from .target_cost_subject import TargetCostSubjectSpec
 
 TARGETED_SPELL_COST_CAPABILITY='casting.cost.targeted_fixed_generic'
@@ -81,6 +82,9 @@ class TargetedSpellCostSpec:
             if self.schema_version!=2 or self.generic>=0 or not isinstance(self.target_schema,FrozenMap):
                 raise ValueError('Self target reduction requires its version-two sealed predicate and negative adjustment')
             schema=thaw_value(self.target_schema)
+            if schema.get('predicate') == StackSpellTargetPredicate.STACK_CONTROLLED_POWER_SEVEN.value:
+                stack_spell_target_predicate(schema)
+                return
             allowed={'zones','categories','count','types_any','types_all','types_none','subtypes_any','subtypes_none',
                 'supertypes_any','supertypes_none','keywords_all','keywords_none','colors_any','colors_none','colorless',
                 'color_count_min','color_count_equal','mana_value','mana_value_min','mana_value_max','numeric_characteristic',

@@ -7,11 +7,24 @@ import {
   parseTablePreferences,
   priorityStopsForTurn,
   tablePreferenceStyle,
+  withoutPriorityStops,
 } from "../src/tablePreferences.ts";
+import { newStackStops } from "../src/tabletop/priorityActivity.ts";
 
 test("table preferences default to automatic mana and automatic empty passes", () => {
   assert.deepEqual(parseTablePreferences(null), DEFAULT_TABLE_PREFERENCES);
   assert.deepEqual(parseTablePreferences("not json"), DEFAULT_TABLE_PREFERENCES);
+});
+
+test("Meridian splits a saved combined stack stop without changing Classic's setting", () => {
+  const legacy = parseTablePreferences('{"holdNewStack":true}');
+  assert.deepEqual(newStackStops(legacy), { spells: true, abilities: true });
+  const split = parseTablePreferences('{"holdNewStack":true,"holdNewSpells":false,"holdTargetedCreatures":true}');
+  assert.deepEqual(newStackStops(split), { spells: false, abilities: true });
+  assert.equal(split.holdNewStack, true);
+  assert.equal(split.holdTargetedCreatures, true);
+  assert.equal(withoutPriorityStops(split, false).holdTargetedCreatures, true);
+  assert.deepEqual(newStackStops(withoutPriorityStops(split)), { spells: false, abilities: false });
 });
 
 test("opponent focus and per-zone multipliers survive saved settings", () => {

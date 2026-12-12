@@ -56,6 +56,57 @@ class CapturedCounterKeywordGrantTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
         self.assertIsNone(game.packet("spectator", full=True)["decision"])
 
+    def test_virtue_of_loyalty_untaps_its_captured_creatures_even_when_placement_is_prevented(self):
+        for prohibited in (False, True):
+            with self.subTest(prohibited=prohibited):
+                game = self.session(611122301 + int(prohibited))
+                virtue = self.add(game.engine, "Virtue of Loyalty // Ardenvale Fealty", zone="hand")
+                regular = self.add(game.engine, "Generic Bound Body", ref="virtue-regular")
+                stunned = self.add(game.engine, "Generic Bound Body", ref="virtue-stunned")
+                foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="virtue-foreign")
+                for creature in (regular, stunned, foreign):
+                    creature.tapped = True
+                stunned.counters["stun"] = 1
+                if prohibited:
+                    self.assert_closed(game, self.add(game.engine, "Solemnity", seat="C"))
+                self.assert_closed(game, virtue)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 3, "W": 2})
+                self.checkpoint(game)
+                action = self.action(game, "A", virtue)
+                result = game.act("pilot:A", {"action_id": action["id"], "cost_option": "normal", "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[virtue.object_id].zone)
+                self.until(game, lambda current: self.trigger_count(current, virtue) == 1)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                first = game.state.cards[regular.object_id]
+                second = game.state.cards[stunned.object_id]
+                outside = game.state.cards[foreign.object_id]
+                self.assertEqual((0 if prohibited else 1, False), (first.counters.get("+1/+1", 0), first.tapped))
+                self.assertEqual((0 if prohibited else 1, 0, True),
+                                 (second.counters.get("+1/+1", 0), second.counters.get("stun", 0), second.tapped))
+                self.assertEqual((0, True), (outside.counters.get("+1/+1", 0), outside.tapped))
+                self.replay(game, load=True)
+
+    def test_virtue_of_loyalty_preserves_the_adventure_and_exact_end_step_cohort(self):
+        from quorune.rules.captured_counter_keyword_grant import (
+            CAPTURED_COUNTER_UNTAP_CAPABILITY, CAPTURED_COUNTER_UNTAP_VERSION, captured_counter_keyword_instruction,
+        )
+
+        record = self.db.lookup("Virtue of Loyalty // Ardenvale Fealty", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual("Ardenvale Fealty", ir.faces[1].face_id)
+        trigger, = (node for face in ir.faces for node in face.nodes if node.event == "step.begin")
+        self.assertIn(CAPTURED_COUNTER_UNTAP_CAPABILITY, trigger.capability_dependencies)
+        self.assertEqual((captured_counter_keyword_instruction(version=CAPTURED_COUNTER_UNTAP_VERSION),), tuple(trigger.effects))
+        self.assertIsNone(trigger.target_schema)
+        with patch("quorune.native_rules.native.native_captured_counter_untap_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
     def choose(self, game, mode):
         command = {"action_id": "choose", "modes": [mode], "targets": []}
         before = authoritative_state_hash(game.state)

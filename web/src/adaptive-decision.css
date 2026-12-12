@@ -188,6 +188,106 @@
   }
 }
 
+.card-choice-view-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .75rem;
+}
+.card-choice-view-tools > p { margin: 0 auto 0 0; }
+.card-choice-selection { flex-basis: 100%; }
+.card-choice-review-tabs { display: flex; gap: .3rem; }
+.card-choice-review-tabs > button {
+  min-block-size: 2rem;
+  padding-inline: .55rem;
+  border: 1px solid transparent;
+}
+.card-choice-review-tabs > button[aria-selected="true"] {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: var(--surface-raised);
+}
+.card-choice-layout > [hidden],
+[data-meridian-card-choices] > .library-choice-filters[hidden] { display: none; }
+.card-choice-view-tools [hidden] { display: none; }
+:is(.card-choice-owner-filter, .card-choice-size) {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.card-choice-size input { width: min(8rem, 27vw); }
+.game-shell .card-choice-button .card-choice-location { text-wrap: balance; }
+.game-shell [data-meridian-card-choices] .card-choice-button img { object-fit: contain; }
+
+.game-shell .decision-dock[data-decision-presentation="card-review"] > .adaptive-decision-surface:modal {
+  --decision-modal-max-height: min(890px, 90dvh);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  inline-size: min(1420px, 92vw);
+  block-size: var(--decision-modal-max-height);
+  overflow: hidden;
+  background: var(--surface);
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] .meridian-choice-header {
+  justify-content: flex-end;
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] .adaptive-decision-surface::backdrop {
+  background: rgb(6 15 29 / 60%);
+  backdrop-filter: blur(8px);
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  .game-shell .decision-dock[data-decision-presentation="card-review"] .adaptive-decision-surface::backdrop {
+    background: Canvas;
+    backdrop-filter: none;
+  }
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] > .adaptive-decision-surface:modal > .decision-panel {
+  inline-size: 100%;
+  min-block-size: 0;
+  margin-inline: 0;
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] .decision-panel
+  > :is(.contextual-decision, .adaptive-staged-choice) {
+  block-size: 100%;
+  max-block-size: none;
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] .card-choice-layout {
+  grid-template-columns: minmax(0, 69fr) minmax(0, 31fr);
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] .card-choice-view-tools {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] > .adaptive-decision-surface:modal .card-choice-options {
+  --picker-card-height: clamp(115px, calc(30dvh * var(--choice-review-scale, 1)), 340px);
+  block-size: auto;
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] > .adaptive-decision-surface:modal .card-choice-button {
+  block-size: auto;
+  min-block-size: calc(var(--picker-card-height) + 2.2rem);
+}
+.game-shell .decision-dock[data-decision-presentation="card-review"] .card-choice-preview .inspector-art img {
+  block-size: min(calc(44dvh * var(--choice-review-scale, 1)), 430px);
+}
+@container expanded-choice (max-width: 46rem) {
+  .game-shell .decision-dock[data-decision-presentation="card-review"] .card-choice-layout {
+    --compact-card-review: 1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .game-shell .decision-dock[data-decision-presentation="card-review"] .card-choice-preview .inspector-art {
+    display: grid;
+    place-items: center;
+  }
+  .game-shell .decision-dock[data-decision-presentation="card-review"] .card-choice-preview .inspector-art img {
+    block-size: min(calc(44dvh * var(--choice-review-scale, 1)), 24rem);
+    max-inline-size: 100%;
+  }
+}
+
 /* Reserve space for search controls and fit whole card rows in the remaining area. */
 .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-search {
   --search-results-height: clamp(7rem, calc(var(--decision-modal-max-height) - 2 * var(--decision-modal-padding) - 12rem), 30rem);

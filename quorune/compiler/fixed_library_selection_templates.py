@@ -122,6 +122,13 @@ def _term_predicates(term: str) -> tuple[dict[str, Any], ...] | None:
         return (_query(types_all=tuple(terms)),)
     if normalized.endswith(' creature') and normalized[:-9] in CREATURE_SUBTYPES:
         return (_query(types_any=('creature',), subtypes_any=(normalized[:-9],)),)
+    if normalized.startswith('non-') and normalized.endswith(' creature'):
+        from _quorune_rules_native import native_excluded_creature_subtype_library_term
+
+        subtype = native_excluded_creature_subtype_library_term(normalized)
+        if subtype in CREATURE_SUBTYPES:
+            return (_query(types_any=('creature',), excluded_subtypes=(subtype,)),)
+        return None
     if normalized.startswith('non-') and normalized.endswith(' permanent'):
         subtype = normalized[4:-10]
         if subtype in LIBRARY_SELECTION_SUBTYPES:
@@ -531,13 +538,47 @@ def target_player_private_top_search_template(text):
             (TARGET_PLAYER_MECHANIC, "cr-115-targets"))
 
 
+@dataclass(frozen=True, slots=True)
+class RevealedTopCreatureOrGraveyardTemplate:
+    def compiled(self):
+        from ..rules.library_selection_capability_shapes import revealed_top_creature_or_graveyard_effect
+
+        return ("revealed-top-creature-or-optional-graveyard-v1", (revealed_top_creature_or_graveyard_effect(),),
+                None, (FIXED_LIBRARY_SELECTION_MECHANIC,))
+
+
+def _private_library_take_all_template(
+    result: str, look_count: int,
+) -> FixedLibrarySelectionEffectTemplate | None:
+    from ..native_rules import native
+
+    if not native.native_private_library_take_all_result(result):
+        return None
+    return FixedLibrarySelectionEffectTemplate(
+        look_count=look_count,
+        public_reveal=False,
+        selected_reveal=False,
+        selection_policy="all_matching",
+        minimum=0,
+        maximum=look_count,
+        predicate_groups=((_query(),),),
+        remainder_destination="library_bottom",
+        remainder_order="chosen",
+    )
+
+
 def fixed_library_selection_effect_template(
     text: str,
 ) -> (FixedLibrarySelectionEffectTemplate | ChosenTypeLibrarySelectionEffectTemplate
       | ChosenTypeTopSelectionEffectTemplate | PrivateTopLandEntryEffectTemplate | PrivateTopLandOrHandEffectTemplate
       | PrivateTopLandOrGoblinEffectTemplate | RevealedTopHandLifeEffectTemplate
-      | PrivateFixedTopTakeOrGraveyardEffectTemplate | PrivateHandBottomExileEffectTemplate | RevealedLegendaryTreasureTemplate | None):
+      | PrivateFixedTopTakeOrGraveyardEffectTemplate | PrivateHandBottomExileEffectTemplate
+      | RevealedLegendaryTreasureTemplate | RevealedTopCreatureOrGraveyardTemplate | None):
     """Lower one complete fixed self-library hand/remainder instruction."""
+    from ..native_rules import native
+
+    if native.native_revealed_top_creature_or_graveyard_text(" ".join(text.split())):
+        return RevealedTopCreatureOrGraveyardTemplate()
 
     if " ".join(text.split()).casefold() == (
         "reveal the top four cards of your library. put any number of legendary cards from among them "
@@ -635,8 +676,15 @@ def fixed_library_selection_effect_template(
         return FixedLibrarySelectionEffectTemplate(count,False,False,'up_to_any',0,1,
             (),'exile','chosen','library_top')
     start = _START.match(normalized)
+    if start is None:
+        return None
+    count = fixed_number(start["count"])
+    if start["verb"].casefold() == "look at":
+        take_all = _private_library_take_all_template(normalized[start.end():].strip(), count)
+        if take_all is not None:
+            return take_all
     remainder = _REMAINDER.search(normalized)
-    if start is None or remainder is None or start.end() > remainder.start():
+    if remainder is None or start.end() > remainder.start():
         return None
     selection_text = normalized[start.end() : remainder.start()].strip()
     shape = _selection_shape(

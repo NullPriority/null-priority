@@ -17,6 +17,8 @@ SOURCE_ENTRY_CAST_CONDITION='source_entry_cast_by_controller'
 SOURCE_ENTRY_CAST_COVERAGE='source_entry_cast_intervening'
 SOURCE_ENTRY_CAST_CAPABILITY='trigger.condition.source_entry_cast'
 SOURCE_ENTRY_CAST_MECHANIC='source-entry-cast-condition'
+PAID_COLOR_SACRIFICE_MECHANIC = "source-entry-sacrifice-unless-paid"
+PAID_COLOR_CONDITION_MECHANIC = "source-entry-paid-color"
 SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY='trigger.result.source_entry_escape_sacrifice'
 SOURCE_ENTRY_CAST_HAND_CAPABILITY='trigger.condition.source_entry_cast_hand'
 SOURCE_ENTRY_CAST_HAND_COVERAGE='source_entry_cast_hand_intervening'
@@ -24,15 +26,23 @@ SOURCE_ENTRY_CAST_HAND_MECHANIC='source-entry-cast-hand-condition'
 _CAST_ORIGINS=frozenset({'hand','library','graveyard','exile','command','outside'})
 
 
-def source_entry_cast_condition(*,origin=None,any_caster=False):
+def source_entry_cast_condition(*,origin=None,any_caster=False,spent_color=None):
     value={'field':SOURCE_ENTRY_CAST_CONDITION,'op':'eq','value':True}
     if origin is not None:value['origin']=origin
     if any_caster:value['caster']='any'
+    if spent_color is not None:value['spent_color']=spent_color
     validate_source_entry_cast_condition(value)
     return value
 
 
 def validate_source_entry_cast_condition(value):
+    if isinstance(value, Mapping) and "spent_color" in value:
+        color = value["spent_color"]
+        if type(color) is not str or len(color) != 1 or color not in MANA_TYPES:
+            raise ValueError("Entry payment requires one actual mana type")
+        value = {k: v for k, v in value.items() if k != "spent_color"}
+        if value.get("caster") != "any":
+            raise ValueError("A paid-color entry checks the original spell regardless of its caster")
     if (not isinstance(value,Mapping) or set(value) not in ({'field','op','value'},{'field','op','value','origin'},{'field','op','value','caster'})
             or 'caster' in value and value['caster']!='any'
             or 'origin' in value and value['origin']!='hand'
@@ -48,12 +58,19 @@ def source_entry_cast_program_dependencies(program):
     hand_claim=SOURCE_ENTRY_CAST_HAND_COVERAGE in program.coverage or SOURCE_ENTRY_CAST_HAND_MECHANIC in program.coverage
     if not present and not marker and SOURCE_ENTRY_CAST_MECHANIC not in program.coverage and not hand_claim:return ()
     validate_source_entry_cast_condition(program.event_condition)
+    paid = "spent_color" in program.event_condition
+    if paid != (PAID_COLOR_CONDITION_MECHANIC in program.coverage):
+        raise ValueError("Entry mana counts require the exact sealed color condition")
     if (not marker or 'intervening_condition' not in program.coverage or program.event!='permanent.enter.self'
             or program.active_zone!='battlefield'):
         raise ValueError('Source-entry cast information requires its complete self-entry/intervening contract')
     hand=program.event_condition.get('origin')=='hand'
     if hand!=(SOURCE_ENTRY_CAST_HAND_COVERAGE in program.coverage) or hand_claim and not hand:
         raise ValueError('A hand-origin cast condition requires its explicit predicate and coverage')
+    if paid:
+        from .spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY
+
+        return SOURCE_ENTRY_CAST_CAPABILITY, MANA_SPENT_COUNTS_CAPABILITY
     return (SOURCE_ENTRY_CAST_CAPABILITY,SOURCE_ENTRY_CAST_HAND_CAPABILITY) if hand else (SOURCE_ENTRY_CAST_CAPABILITY,)
 
 
@@ -129,6 +146,16 @@ class EntryCastInformation:
             or self.cast is not None and payment.logical_object_id != self.cast.stack_logical_object_id
         ):
             raise ValueError("Entry payment requires its original resolving spell incarnation")
+
+    def was_paid_with(self, color, *, source):
+        if (type(color) is not str or len(color) != 1 or color not in MANA_TYPES
+                or self.source != source):
+            raise ValueError("A payment check requires the entering incarnation and an exact mana type")
+        if self.cast is None:
+            return False
+        if self.schema_version != 2 or self.mana_spent_counts is None:
+            raise ValueError("The entry lost the original spell's mana payment")
+        return self.mana_spent_counts.amounts[MANA_TYPES.index(color)] > 0
 
     def was_cast_by(self,controller,*,source,origin=None):
         if not _text(controller) or not isinstance(source,ContinuousObjectIdentity) or source!=self.source:

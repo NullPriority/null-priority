@@ -22,6 +22,7 @@ from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
 
 RECEIVED_PERMANENT_VARIANTS = frozenset({
     'received_any_creature', 'received_enchanted_creature', 'received_equipped_creature',
+    'received_controlled_creature',
     'enchanted_creature_tap_or_received_damage',
 })
 ATTACHED_TAP_RECEIVED_VARIANT = 'enchanted_creature_tap_or_received_damage'
@@ -169,6 +170,18 @@ def targeted_receiving_damage_result(binding, body):
 def received_permanent_binding_spec(material_line: str, *, card_name: str | None = None):
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 
+    controlled_counter = re.fullmatch(
+        r"Whenever a creature you control is dealt damage, (?P<body>put a \+1/\+1 counter on it\.)",
+        material_line, re.I,
+    )
+    if controlled_counter:
+        condition = _creature_condition()
+        condition["all"].append({"field": "target_controller", "op": "eq", "value": "$source.controller"})
+        return FixedPublicEventBindingSpec(
+            event=RECEIVED_DAMAGE_EVENT, variant="received_controlled_creature", body=controlled_counter["body"],
+            template_id="fixed-counter-public-damage-trigger-v1", mechanic=RECEIVED_DAMAGE_MECHANIC,
+            condition=condition,
+        )
     if controlled := _CONTROLLED_PERMANENT_RECEIVING.fullmatch(material_line):
         return FixedPublicEventBindingSpec(
             event=RECEIVED_DAMAGE_EVENT,

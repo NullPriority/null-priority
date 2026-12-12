@@ -219,6 +219,12 @@ def fixed_keyword_event_effect_spec(
 
 
 def source_scaled_keyword_event_mechanics(material_line: str, source_name: str) -> tuple[str, ...] | None:
+    from ..rules.graveyard_mobilize import MECHANIC as GRAVEYARD_MOBILIZE_MECHANIC
+
+    from _quorune_rules_native import native_graveyard_scaled_mobilize_text
+
+    if native_graveyard_scaled_mobilize_text(material_line):
+        return (GRAVEYARD_MOBILIZE_MECHANIC,)
     if re.fullmatch(r"Firebending X, where X is the number of experience counters you have[.]?",
                     " ".join(material_line.split()), re.IGNORECASE):
         return (EXPERIENCE_FIREBENDING_MECHANIC,)
@@ -250,16 +256,23 @@ def fixed_keyword_event_effect_node(
 ) -> OracleNode | None:
     """Lower one exact public keyword trigger through existing event owners."""
 
+    from ..rules import graveyard_mobilize
+
+    mobilize_scaled = mechanics == (graveyard_mobilize.MECHANIC,)
     counter_scaled = mechanics == (COUNTER_SCALED_ANNIHILATOR_MECHANIC,)
     power_scaled = mechanics == (POWER_FIREBENDING_MECHANIC,)
     experience_scaled = mechanics == (EXPERIENCE_FIREBENDING_MECHANIC,)
     firebending_scaled = power_scaled or experience_scaled
-    spec = (FixedKeywordEventEffectSpec("annihilator") if counter_scaled
+    spec = (FixedKeywordEventEffectSpec("mobilize") if mobilize_scaled
+            else FixedKeywordEventEffectSpec("annihilator") if counter_scaled
             else FixedKeywordEventEffectSpec("firebending") if firebending_scaled
             else fixed_keyword_event_effect_spec(material_line))
-    if spec is None or not (counter_scaled or firebending_scaled) and mechanics != (spec.keyword,):
+    if spec is None or not (mobilize_scaled or counter_scaled or firebending_scaled) and mechanics != (spec.keyword,):
         return None
-    if power_scaled:
+    if mobilize_scaled:
+        gate = explicit_capabilities_gate(graveyard_mobilize.closure(graveyard_mobilize.effect())[0],
+            capability_registry=capability_registry, capability_profile=capability_profile)
+    elif power_scaled:
         gate = explicit_capabilities_gate(
             POWER_FIREBENDING_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
         )
@@ -305,17 +318,19 @@ def fixed_keyword_event_effect_node(
         event_condition=spec.event_condition,
         lowerable=True,
         exact=not residual_ids,
-        template_id=("counter-scaled-annihilator-v1" if counter_scaled else "source-power-firebending-v1" if power_scaled
+        template_id=(graveyard_mobilize.TEMPLATE if mobilize_scaled
+                     else "counter-scaled-annihilator-v1" if counter_scaled else "source-power-firebending-v1" if power_scaled
                      else "controller-experience-firebending-v1" if experience_scaled
                      else f"fixed-keyword-{spec.keyword}-event-effect-v1"),
-        effects=((counter_scaled_annihilator_effect(),) if counter_scaled
+        effects=((graveyard_mobilize.effect(),) if mobilize_scaled
+                 else (counter_scaled_annihilator_effect(),) if counter_scaled
                  else (source_power_firebending_effect(),) if power_scaled
                  else (experience_firebending_effect(),) if experience_scaled else spec.effects),
         target_schema=spec.target_schema,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(
             spec.keyword,
-            mechanics[0] if counter_scaled or firebending_scaled else FIXED_KEYWORD_EVENT_EFFECT_MECHANIC,
+            mechanics[0] if mobilize_scaled or counter_scaled or firebending_scaled else FIXED_KEYWORD_EVENT_EFFECT_MECHANIC,
             "cr-603-handling-triggered-abilities",
         ),
         residual_ids=residual_ids,

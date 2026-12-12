@@ -16,6 +16,9 @@ from ..next_spell_cost_model import (
 )
 from ..public_zone_condition_model import PUBLIC_ZONE_CONDITION_CAPABILITY
 from ..replacement.immutable import FrozenMap, immutable_fingerprint, thaw_value
+from ..resolution_characteristic_model import (
+    CHARACTERISTIC_OPERATION, INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION, FixedResolutionSubtypeGrantSpec,
+)
 from ..resolution_conditions import (
     RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CONDITION_OPERATION,
     is_other_blue_permanent_draw,
@@ -44,6 +47,9 @@ LOYALTY_IMPULSE_TEXT = (
 )
 LOYALTY_COLORED_EXILE_CAPABILITY = "activation.loyalty.announced_colored_exile"
 LOYALTY_HAND_DEPLOYMENT_CAPABILITY = "activation.loyalty.gain_draw_hand_deployment"
+VAMPIRE_COUNTER_FIELD = "loyalty_granted_vampire_counter_version"
+COUNTER_SUBTYPE_KEYWORD_MECHANICS = (MECHANIC, "cr-115-targets", "cr-122-counters",
+                                    "cr-611-continuous-effects", "flying")
 COLORED_EXILE_TEXT = "Exile each permanent with mana value X or less that's one or more colors."
 HAND_DEPLOYMENT_TEXT = "You gain 7 life, draw seven cards, then put up to seven permanent cards from your hand onto the battlefield."
 DRAW_EMPTY_LIBRARY_WIN_MECHANICS = (MECHANIC, DRAW_MECHANIC, RESOLUTION_CONDITION_MECHANIC)
@@ -150,12 +156,74 @@ def is_loyalty_impulse_choice(effect):
             and LOYALTY_IMPULSE_CHOICE_FIELD in effect)
 
 
+def loyalty_vampire_grant_target_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+            "types_any": ["creature"], "controller_relation": "you"}
+
+
+def loyalty_vampire_grant_effects():
+    return (
+        {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": "Deathtouch"},
+        {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": "Lifelink"},
+        {"op": "place_counters", "card": "$target.0", "source": "$source", "counter": "+1/+1",
+         "amount": 1, VAMPIRE_COUNTER_FIELD: 1},
+    )
+
+
+def bind_loyalty_vampire_counter(host, item, effect):
+    from ..effect_runtime.temporary_target_interactions import temporary_target_condition_matches
+    from ..object_predicate import ObjectQuerySpec
+    from ..selection.target_query import target_identity_matches_snapshot
+    from .temporary_target_interactions import TargetConditionSpec
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (type(effect.get(VAMPIRE_COUNTER_FIELD)) is not int
+            or FrozenMap(effect) != FrozenMap(loyalty_vampire_grant_effects()[-1])
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_loyalty_spell_result_program(program)
+            or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, loyalty_vampire_grant_effects()))
+            or item.kind != "activated_ability" or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True or len(item.targets) != 1):
+        raise ValueError("A Vampire counter requires its original resolving loyalty activation")
+    target = item.targets[0]
+    if target is None:
+        return None
+    snapshot = item.context.get("target_snapshots", {}).get(target, {})
+    if not target_identity_matches_snapshot(host, target, snapshot):
+        return None
+    card = host._resolve_object(item.controller, target, zones={"battlefield"})
+    vampire = TargetConditionSpec(queries_any=(ObjectQuerySpec(zones=("battlefield",), subtypes_any=("vampire",)),))
+    if not temporary_target_condition_matches(host, {"target_condition": vampire.to_dict()}, card):
+        return None
+    return {field: value for field, value in effect.items() if field != VAMPIRE_COUNTER_FIELD}
+
+
+def loyalty_counter_subtype_keyword_target():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1, "types_any": ["creature"]}
+
+
+def loyalty_counter_subtype_keyword_effects():
+    characteristics = FixedResolutionSubtypeGrantSpec("Angel", ("Flying",))
+    return (
+        {"op": "place_counters", "card": "$target.0", "source": "$source", "counter": "+1/+1", "amount": 2},
+        {"op": CHARACTERISTIC_OPERATION, "schema_version": INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION,
+         "card": "$target.0", "characteristics": characteristics.to_dict()},
+    )
+
+
+def _uses_indefinite_subtype_keyword(effect):
+    return (effect.get("op") == CHARACTERISTIC_OPERATION
+            and effect.get("schema_version") == INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION)
+
+
 def uses_loyalty_spell_result(effect):
     from ..impulse_access_model import is_loyalty_removal_impulse
 
     from .reanimation_entry_subtype import uses_colored_entry_reanimation
 
-    if is_loyalty_impulse_choice(effect) or is_loyalty_removal_impulse(effect) or uses_colored_entry_reanimation(effect):
+    if (VAMPIRE_COUNTER_FIELD in effect or is_loyalty_impulse_choice(effect)
+            or is_loyalty_removal_impulse(effect) or uses_colored_entry_reanimation(effect)
+            or _uses_indefinite_subtype_keyword(effect)):
         return True
     from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION, PRIVATE_HAND_SEVEN_PERMANENTS_VERSION
 
@@ -224,6 +292,21 @@ def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, co
         return ()
     from .reanimation_entry_subtype import COLORED_MECHANIC, entry_subtype_reanimation_node_capabilities
 
+    if any(_uses_indefinite_subtype_keyword(effect) for effect in effects):
+        if (delta != -2 or not set(COUNTER_SUBTYPE_KEYWORD_MECHANICS).issubset(mechanics)
+                or immutable_fingerprint(target_schema) != immutable_fingerprint(loyalty_counter_subtype_keyword_target())
+                or actual != tuple(map(immutable_fingerprint, loyalty_counter_subtype_keyword_effects()))):
+            return ()
+        from .node_capability_shapes import fixed_counter_placement_node_capabilities
+        from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+        from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_CAPABILITY
+
+        placement = fixed_counter_placement_node_capabilities(
+            effects=effects[:1], target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        return (CAPABILITY, *placement, LOCKED_CREATURE_SUBTYPE_CAPABILITY,
+                "continuous.resolution.fixed_keyword_zone_object",
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Flying"]) if placement else ()
     if delta == -3 and COLORED_MECHANIC in mechanics:
         result = entry_subtype_reanimation_node_capabilities(effects, target_schema)
         return (CAPABILITY, *result) if result else ()
@@ -245,6 +328,25 @@ def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, co
         exact = captured_counter_keyword_instruction(version=CAPTURED_COUNTER_FLYING_VERSION)
         if actual == (immutable_fingerprint(exact),):
             return (CAPABILITY, *CAPTURED_COUNTER_FLYING_DEPENDENCIES)
+    if (
+        delta == 1 and target_schema is not None and type(target_schema.get("count")) is int
+        and FrozenMap(target_schema) == FrozenMap(loyalty_vampire_grant_target_schema())
+        and actual == tuple(immutable_fingerprint(effect) for effect in loyalty_vampire_grant_effects())
+    ):
+        from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+        from .node_capability_shapes import fixed_target_characteristics_node_capabilities, fixed_counter_placement_node_capabilities
+
+        grants = fixed_target_characteristics_node_capabilities(
+            effects=effects[:2], target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        counter = {field: value for field, value in effects[-1].items() if field != VAMPIRE_COUNTER_FIELD}
+        placement = fixed_counter_placement_node_capabilities(
+            effects=(counter,), target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if grants and placement:
+            return (CAPABILITY, *grants, *placement, *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Deathtouch"],
+                    *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Lifelink"])
+        return ()
     if delta == 1 and target_schema is None and NEXT_COST_MECHANIC in mechanics:
         if actual == (immutable_fingerprint(next_turn_spell_cost_effect()),):
             return CAPABILITY, NEXT_COST_CAPABILITY

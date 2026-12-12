@@ -1345,6 +1345,117 @@ class CardImageDatabaseTests(unittest.TestCase):
 
 
 class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_preview_clients_share_conversion_when_one_request_is_cancelled(self):
+        from threading import Event
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = root / "0-png.png"
+            Image.new("RGB", (744, 1040), "blue").save(original)
+            cache = CardImageCache(root, lambda: ())
+            both_requests = asyncio.Event()
+            started, release = Event(), Event()
+            requests = 0
+            convert = cache._preview_file
+
+            async def load(*_args, **_kwargs):
+                nonlocal requests
+                requests += 1
+                if requests == 2:
+                    both_requests.set()
+                return original, "image/png"
+
+            def convert_after_second_request(source, width):
+                started.set()
+                self.assertTrue(release.wait(5))
+                return convert(source, width)
+
+            def preview():
+                return cache.get_preview("12345678", face=0, size="png", width=976)
+
+            with (patch.object(cache, "get", side_effect=load),
+                  patch.object(cache, "_preview_file", side_effect=convert_after_second_request) as conversion):
+                first = asyncio.create_task(preview())
+                second = None
+                try:
+                    self.assertTrue(await asyncio.to_thread(started.wait, 5))
+                    second = asyncio.create_task(preview())
+                    await asyncio.wait_for(both_requests.wait(), 5)
+                    first.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await first
+                finally:
+                    release.set()
+                path, media = await second
+                self.assertEqual("image/webp", media)
+                self.assertEqual(b"WEBP", path.read_bytes()[8:12])
+                conversion.assert_called_once_with(original, 976)
+
+    def test_preview_publication_keeps_a_complete_file_published_during_encoding(self):
+        from io import BytesIO
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = root / "0-png.png"
+            destination = root / "0-png-preview-976-v1.webp"
+            Image.new("RGB", (744, 1040), "blue").save(original)
+            encoded = BytesIO()
+            Image.new("RGB", (744, 1040), "red").save(encoded, format="WEBP")
+            winner = encoded.getvalue()
+            encoded = BytesIO()
+            Image.new("RGB", (744, 1040), "blue").save(encoded, format="WEBP")
+            loser = encoded.getvalue()
+
+            def encode_after_other_process_publishes(_data, *, width):
+                self.assertEqual(976, width)
+                destination.write_bytes(winner)
+                return loser
+
+            with patch("server.deck_artwork_media.artwork_preview_webp", side_effect=encode_after_other_process_publishes):
+                self.assertEqual(destination, CardImageCache._preview_file(original, 976))
+            self.assertEqual(winner, destination.read_bytes())
+
+    async def test_board_preview_uses_full_source_pixels_with_large_and_normal_fallbacks(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for variant, suffix, dimensions in (
+                ("normal", "jpg", (488, 680)), ("large", "jpg", (672, 936)), ("png", "png", (744, 1040)),
+            ):
+                Image.new("RGB", dimensions, "blue").save(root / f"0-{variant}.{suffix}")
+            cache = CardImageCache(root, lambda: ())
+
+            async def load(_oracle, *, face, size):
+                path = root / f"{face}-{size}.{'png' if size == 'png' else 'jpg'}"
+                if not path.is_file():
+                    if size == "png":
+                        raise HTTPError("", 404, "No PNG", {}, None)
+                    raise KeyError(size)
+                return path, "image/png" if size == "png" else "image/jpeg"
+
+            with patch.object(cache, "get", side_effect=load) as request:
+                low, low_type = await cache.get_preview("12345678", face=0, size="normal")
+                previous, previous_type = await cache.get_preview("12345678", face=0, size="normal", width=976)
+                full, full_type = await cache.get_preview("12345678", face=0, size="png", width=976)
+                (root / "0-png.png").unlink()
+                large, large_type = await cache.get_preview("12345678", face=0, size="png", width=976)
+                (root / "0-large.jpg").unlink()
+                fallback, fallback_type = await cache.get_preview("12345678", face=0, size="png", width=976)
+                self.assertEqual(
+                    ["normal", "large", "png", "png", "large", "png", "large", "normal"],
+                    [call.kwargs["size"] for call in request.call_args_list],
+                )
+
+            self.assertEqual({"image/webp"}, {low_type, previous_type, full_type, large_type, fallback_type})
+            self.assertEqual(previous, large)
+            for preview, dimensions in ((low, (488, 680)), (full, (744, 1040)), (large, (672, 936)), (fallback, (488, 680))):
+                with Image.open(preview) as image:
+                    self.assertEqual("WEBP", image.format)
+                    self.assertEqual(dimensions, image.size)
+
     async def test_match_preview_reuses_one_webp_for_card_sizes(self):
         from unittest.mock import AsyncMock
 

@@ -28,13 +28,14 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         database = folder / "land-count-library.sqlite3"
         fixtures = ROOT / "tests/fixtures"
         selections = {
-            "battlefield-library-selection-cards.json": {"Loot, Exuberant Explorer"},
+            "battlefield-library-selection-cards.json": {"Loot, Exuberant Explorer", "Kinnan, Bonder Prodigy"},
             "graveyard-exile-replacement-cards.json": {"Murder", "Forest", "Island", "Grizzly Bears", "Isamaru, Hound of Konda", "Plains"},
-            "bounded-hand-cast-cards.json": {"Hill Giant", "Stonecoil Serpent"},
+            "bounded-hand-cast-cards.json": {"Hill Giant", "Sol Ring", "Stonecoil Serpent"},
             "entry-copy-cards.json": {"Mirror Image"},
             "land-play-trigger-cards.json": {"Exploration"},
             "additional-conditional-modifier-cards.json": {"Dryad Arbor"},
             "any-number-sacrifice-resolution-cards.json": {"Ornithopter"},
+            "tap-for-mana-production-multipliers-cards.json": {"Blood Pet"},
         }
         paths = []
         for filename, names in selections.items():
@@ -109,10 +110,10 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             card.revealed_to = []
         return tuple(reversed(cards))
 
-    def activate_loot(self, game, loot):
+    def activate_battlefield_selection(self, game, source):
         self.priority(game, "A")
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
-        action, = [row for row in legal if row["id"].startswith("activate:" + loot.ref + ":")]
+        action, = [row for row in legal if row["id"].startswith("activate:" + source.ref + ":")]
         result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         return game.state.stack[-1].ref
@@ -135,6 +136,81 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         entropy = Random(f"{game.state.config.seed}|{stack_ref}|private-battlefield-selection-remainder|A")
         return entropy.sample(ids, len(ids))
 
+    def test_kinnan_whole_card_binds_explicit_version_and_bounded_excluded_subtype(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.triggered_mana_model import FIXED_TRIGGERED_MANA_FIELD, FixedTriggeredManaSpec
+
+        card = self.db.lookup("Kinnan, Bonder Prodigy", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        mana, selection = ir.faces[0].nodes
+        descriptor = mana.event_condition[FIXED_TRIGGERED_MANA_FIELD]
+        self.assertEqual({"schema_version": 4, "scope": "controller", "subject": "nonland",
+                          "produced_color": None, "output": {"kind": "produced_type", "amount": 1}}, descriptor)
+        self.assertEqual(descriptor, FixedTriggeredManaSpec.from_dict(descriptor).to_dict())
+        effect, = selection.effects
+        query, = effect["predicate_groups"][0]
+        self.assertEqual((["creature"], ["human"]), (query["types_any"], query["excluded_subtypes"]))
+        for invalid in ({"schema_version": 2}, {"scope": "any"}, {"subject": "land"}, {"produced_color": "G"},
+                        {"output": {"kind": "any_color", "amount": 1}}, {"basic_only": True}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                FixedTriggeredManaSpec.from_dict({**descriptor, **invalid})
+        for original, replacement in (("you tap", "an opponent taps"), ("non-Human", "non-NonexistentSubtype")):
+            with self.subTest(replacement=replacement):
+                altered = replace(card, oracle_text=card.oracle_text.replace(original, replacement))
+                self.assertTrue(compile_oracle_card(altered, **options).material_residuals)
+
+    def test_kinnan_real_mana_action_excludes_lands_and_opponents_and_funds_private_selection(self):
+        game = self.session(577_019_001)
+        kinnan = self.add(game.engine, "Kinnan, Bonder Prodigy")
+        own_ring = self.add(game.engine, "Sol Ring", ref="kinnan-own-ring")
+        foreign_ring = self.add(game.engine, "Sol Ring", seat="B", ref="kinnan-foreign-ring")
+        pet = self.add(game.engine, "Blood Pet")
+        arbor = self.add(game.engine, "Dryad Arbor")
+        arbor.acquired_control_turn_count = -1
+        human, giant, land, spell, artifact_creature, unseen = self.library(
+            game, ("Kinnan, Bonder Prodigy", "Hill Giant", "Island", "Murder", "Ornithopter", "Forest"),
+            prefix="KINNAN-PRIVATE",
+        )
+        self.assert_closed(game, kinnan)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 2, "U": 1})
+        self.checkpoint(game)
+
+        for seat, mana_source in (("A", own_ring), ("A", arbor), ("A", pet), ("B", foreign_ring)):
+            self.priority(game, seat)
+            actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+            action, = (row for row in actions if row["id"].startswith(f"activate:{mana_source.ref}:"))
+            result = game.act("pilot:" + seat, {"action_id": action["id"]})
+            self.assertTrue(result.ok, result.summary)
+            self.assertFalse(game.state.stack)
+        self.assertEqual((5, 1), tuple(game.state.players["A"].mana_pool[symbol] for symbol in "CG"))
+        self.assertEqual(1, game.state.players["A"].mana_pool["B"])
+        self.assertEqual(2, game.state.players["B"].mana_pool["C"])
+        bonus, = (row for row in game.state.events if row.code == "mana.triggered")
+        self.assertEqual((kinnan.ref, own_ring.ref, {"C": 1}),
+                         (bonus.details["source"], bonus.details["producer"], bonus.details["bundle"]))
+
+        game = self.replay(game, load=True)
+        self.activate_battlefield_selection(game, kinnan)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        actor = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual({giant.ref, artifact_creature.ref}, set(actor["legal_actions"][0]["choice_schema"]["legal_refs"]))
+        self.assert_hidden(game, (human, giant, land, spell, artifact_creature, unseen))
+        self.reject_pick(game, "B", [giant.ref])
+        self.reject_pick(game, "A", [human.ref])
+        accepted = game.act("pilot:A", {"action_id": "choose", "cards": [giant.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[giant.object_id].zone)
+        library = game.state.players["A"].zones["library"]
+        self.assertEqual(unseen.object_id, library[-1])
+        self.assertCountEqual((human.object_id, land.object_id, spell.object_id, artifact_creature.object_id), library[:-1])
+        self.assert_hidden(game, (human, land, spell, artifact_creature, unseen))
+        self.replay(game, load=True)
+
     def test_loot_uses_resolution_lands_and_reveals_only_the_selected_creature_before_entry(self):
         game = self.session(577_017_001)
         prefix = self.library(game, ("Hill Giant", "Mirror Image", "Stonecoil Serpent", "Island", "Murder",
@@ -156,7 +232,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(game, mana={"C": 4, "G": 2})
         self.checkpoint(game)
 
-        stack_ref = self.activate_loot(game, loot)
+        stack_ref = self.activate_battlefield_selection(game, loot)
         self.cast(game, "B", kill, [arbor.ref])
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[arbor.object_id].zone)
@@ -214,7 +290,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         loot.acquired_control_turn_count = -1
         self.prepare(game, mana={"C": 4, "G": 2})
         self.checkpoint(game)
-        stack_ref = self.activate_loot(game, loot)
+        stack_ref = self.activate_battlefield_selection(game, loot)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         self.assert_hidden(game, prefix)

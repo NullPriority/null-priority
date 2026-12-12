@@ -9,6 +9,7 @@ from ..variable_library_selection_model import (ALL_LOOKED,VARIABLE_LIBRARY_SELE
     VARIABLE_LIBRARY_SELECTION_MECHANIC, domain_top_selection_effect, validate_variable_library_selection,
     actual_mana_spent_library_selection_effect, variable_up_to_two_hand_selection_effect,
     DEVOTION_LIBRARY_WIN_TEMPLATE, devotion_library_win_effect,
+    kicked_land_count_selection_effect,
 )
 from .declared_effect_amounts import declared_effect_amount_template
 from .scalar_effect_amounts import scalar_effect_amount_template
@@ -28,20 +29,32 @@ _DEVOTION_LIBRARY_WIN = (
 def combat_damage_creature_land_selection_template(binding, body):
     from ..rules.event_player_targets import is_source_combat_damage_player_binding
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
-    from ..variable_library_selection_model import combat_damage_creature_land_selection_effect
+    from ..variable_library_selection_model import (
+        combat_damage_creature_land_selection_effect, combat_damage_subtype_entry_effect,
+    )
+    from ..creature_subtypes import canonical_creature_subtype
 
     if (binding.active_zone != "battlefield"
-            or not is_source_combat_damage_player_binding(binding.event.value, binding.event_condition)
-            or " ".join(body.casefold().split()) != (
-                "reveal that many cards from the top of your library. "
-                "you may put a creature card and/or a land card from among them onto the battlefield. "
-                "put the rest on the bottom in a random order."
-            )):
+            or not is_source_combat_damage_player_binding(binding.event.value, binding.event_condition)):
         return None
-    return (
-        "combat-damage-revealed-creature-land-v1", (combat_damage_creature_land_selection_effect(),),
-        None, (VARIABLE_LIBRARY_SELECTION_MECHANIC, SCALAR_AMOUNT_MECHANIC),
-    )
+    material = " ".join(body.casefold().split())
+    if material == (
+        "reveal that many cards from the top of your library. "
+        "you may put a creature card and/or a land card from among them onto the battlefield. "
+        "put the rest on the bottom in a random order."
+    ):
+        template, effect = "combat-damage-revealed-creature-land-v1", combat_damage_creature_land_selection_effect()
+    else:
+        match = re.fullmatch(
+            r"reveal that many cards from the top of your library\. "
+            r"put any number of (?P<subtype>.+?) creature cards from among them onto the battlefield "
+            r"and the rest on the bottom of your library in a random order\.", material,
+        )
+        subtype = canonical_creature_subtype(match["subtype"]) if match is not None else None
+        if subtype is None:
+            return None
+        template, effect = "combat-damage-revealed-subtype-creatures-v1", combat_damage_subtype_entry_effect(subtype)
+    return template, (effect,), None, (VARIABLE_LIBRARY_SELECTION_MECHANIC, SCALAR_AMOUNT_MECHANIC)
 
 
 def devotion_library_win_template(body):
@@ -124,7 +137,19 @@ def actual_mana_spent_library_spell_compiler(compile_effect):
 
 def variable_library_selection_effect_template(text,*,source_name,cast_x_available=False,
         forbid_public_x=False,**context):
+    from ..native_rules import native
+    from ..rules.revealed_library_cast import ENERGY_LOOK_TEMPLATE, energy_library_look_instruction
+
+    if native.native_energy_top_six_free_cast_text(" ".join(text.strip().split())):
+        return ENERGY_LOOK_TEMPLATE, (energy_library_look_instruction(),), None, ()
     material=without_ability_word_label(' '.join(text.strip().split()))
+    if material is not None and material.casefold() == (
+        "look at the top x cards of your library, where x is the number of lands you control. "
+        "put one of those cards into your hand. if this spell was kicked, put two of those cards into your hand instead. "
+        "put the rest on the bottom of your library in a random order."
+    ):
+        return ("kicked-private-land-count-selection-v1", (kicked_land_count_selection_effect(),),
+                None, (VARIABLE_LIBRARY_SELECTION_MECHANIC,))
     match=_HEADER.fullmatch(material) if material is not None else None
     if match is None:return None
     if hand := variable_up_to_two_hand_selection_template(

@@ -6,23 +6,50 @@ from ..gift_card_model import (
     GIFT_CARD_CAPABILITY, GIFT_CARD_COST_FIELD, GIFT_CARD_PRICE, GIFT_CARD_PROMISE_FIELD,
     GIFT_CARD_TEMPLATE, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise, bind_gift_promise_target_schema,
 )
-from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
-from .all_player_turn_rules import controller_turn_hexproof_instruction
+from .all_player_turn_rules import controller_and_permanents_turn_hexproof_effects as gift_protection_effects
 from .gift_counter_spells import gift_counter_effect, gift_counter_runtime_dependencies, gift_counter_target_schema
 
 
-def gift_protection_effects():
-    return (
-        controller_turn_hexproof_instruction(),
-        {
-            "op": "modify_all_matching_permanents_until_end_of_turn",
-            "predicate": ObjectQuerySpec(zones=("battlefield",), controller="$controller").to_dict(),
-            "power": 0,
-            "toughness": 0,
-            "keywords": ["Hexproof"],
-        },
-    )
+GIFT_DESTRUCTION_COST_FIELD = "gift_a_card_destruction_targets"
+GIFT_DESTRUCTION_TEMPLATE = "gift-card-destruction-target-replacement-v1"
+GIFT_DESTRUCTION_CAPABILITY = "casting.additional_cost.gift_card_destruction_targets"
+GIFT_DESTRUCTION_DEPENDENCIES = (
+    GIFT_DESTRUCTION_CAPABILITY, GIFT_CARD_CAPABILITY, "permanent.destroy.effect",
+    "resolution.effect.fixed_homogeneous_target_set", "target.revalidate_resolution", "zone.draw.library_to_hand",
+)
+
+
+def gift_destruction_target_schema(promised):
+    return {"zones": ["battlefield"], "categories": ["permanent"],
+            "types_any": ["artifact", "enchantment"], "count": 2 if promised else 1}
+
+
+def gift_destruction_cost_schema():
+    return {GIFT_DESTRUCTION_COST_FIELD: {
+        "schema_version": 1, "unpromised": gift_destruction_target_schema(False),
+        "promised": gift_destruction_target_schema(True),
+    }}
+
+
+def gift_destruction_effect(promised):
+    if promised:
+        return {"op": "destroy_targets", "cards": "$targets", "maximum_targets": 2}
+    return {"op": "destroy", "card": "$target.0"}
+
+
+def _gift_destruction_dependencies(program, cost):
+    price = cost.get(GIFT_DESTRUCTION_COST_FIELD) if isinstance(cost, Mapping) else None
+    if (thaw_value(cost) != gift_destruction_cost_schema() or not isinstance(price, Mapping)
+            or type(price["schema_version"]) is not int
+            or any(type(price[branch]["count"]) is not int for branch in ("unpromised", "promised"))
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.event_condition is not None or program.handlers
+            or thaw_value(program.target_schema) != gift_destruction_target_schema(False)
+            or type(program.target_schema["count"]) is not int
+            or thaw_value(program.effects) != [gift_destruction_effect(False)]):
+        raise ValueError("Gift destruction requires the original one- or two-target artifact or enchantment branch")
+    return GIFT_DESTRUCTION_DEPENDENCIES
 
 
 def gift_card_runtime_dependencies(program):
@@ -32,6 +59,9 @@ def gift_card_runtime_dependencies(program):
         return required
     cost = program.cost_schema
     provenance = program.provenance or {}
+    if (isinstance(cost, Mapping) and GIFT_DESTRUCTION_COST_FIELD in cost
+            or provenance.get("template_id") == GIFT_DESTRUCTION_TEMPLATE):
+        return _gift_destruction_dependencies(program, cost)
     if not (isinstance(cost, Mapping) and GIFT_CARD_COST_FIELD in cost
             or provenance.get("template_id") == GIFT_CARD_TEMPLATE):
         return ()
@@ -68,6 +98,10 @@ def bind_gift_stack_schema(program, item, schema):
     if gift_counter_runtime_dependencies(program):
         return bind_gift_promise_target_schema(item, unpromised=gift_counter_target_schema(False),
                                                promised=gift_counter_target_schema(True))
+    if program is not None and GIFT_DESTRUCTION_COST_FIELD in (program.cost_schema or {}):
+        _gift_destruction_dependencies(program, program.cost_schema)
+        return bind_gift_promise_target_schema(item, unpromised=gift_destruction_target_schema(False),
+                                               promised=gift_destruction_target_schema(True))
     return bind_gift_fish_stack_schema(program, item, schema)
 
 
@@ -106,6 +140,11 @@ def prepare_gift_card_resolution(host, item, effects):
         return [*_gift_card_draw(host, promise.recipient), *effects]
     if not gift_card_runtime_dependencies(program):
         return effects
+    if GIFT_DESTRUCTION_COST_FIELD in program.cost_schema:
+        if item.kind not in {"spell", "spell_copy"} or tuple(effects) != (gift_destruction_effect(False),):
+            raise ValueError("Gift destruction lost its original spell and destruction instruction")
+        promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
+        return [*_gift_card_draw(host, promise.recipient), gift_destruction_effect(promise.recipient is not None)]
     if GIFT_EXTRA_TURN_COST_FIELD in program.cost_schema:
         from .gift_extra_turn_spells import prepare_gift_extra_turn_resolution
 

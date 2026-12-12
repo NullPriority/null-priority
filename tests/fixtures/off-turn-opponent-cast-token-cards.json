@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "source": "Pinned March of the World Ooze Oracle",
+  "cards": [
+    {
+      "oracle_id": "a04696c4-4138-47e2-8da4-81d61748519f",
+      "name": "March of the World Ooze",
+      "mana_cost": "{3}{G}{G}{G}",
+      "cmc": 6.0,
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control have base power and toughness 6/6 and are Oozes in addition to their other types.\nWhenever an opponent casts a spell, if it's not their turn, you create a 3/3 green Elephant creature token.",
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "layout": "normal",
+      "released_at": "2025-02-14",
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ]
+}

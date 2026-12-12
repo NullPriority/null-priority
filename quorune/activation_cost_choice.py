@@ -99,7 +99,7 @@ class CostChoice:
         if type(self.another) is not bool:
             raise ValueError("cost choice another flag must be boolean")
         if self.tap_schema_version is not None and (
-            type(self.tap_schema_version) is not int or self.tap_schema_version != 3
+            type(self.tap_schema_version) is not int or self.tap_schema_version not in (3, 4)
             or self.kind != "tap" or self.predicate is None or self.card_type is not None
         ):
             raise ValueError("New tap-cost versions require an explicit typed tap choice")
@@ -123,10 +123,13 @@ class CostChoice:
             if self.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION:
                 validate_land_subtype_pair_choice(self)
         if self.predicate_union is not None:
-            from .sacrifice_union_model import COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, SacrificePredicateUnion
+            from .sacrifice_union_model import (
+                ANOTHER_CREATURE_ALTERNATIVE_VERSION, COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, SacrificePredicateUnion,
+            )
 
             union = SacrificePredicateUnion.from_dict(self.predicate_union)
-            if (union.schema_version != COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION
+            if (union.schema_version not in (COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, ANOTHER_CREATURE_ALTERNATIVE_VERSION)
+                    or union.schema_version == ANOTHER_CREATURE_ALTERNATIVE_VERSION and self.another
                     or self.kind != "sacrifice_one" or self.count != 1 or self.predicate is None
                     or any(value is not None for value in (self.tap_schema_version, self.return_schema_version,
                                                            self.sacrifice_schema_version))):

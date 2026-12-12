@@ -3,9 +3,13 @@
 from ..characteristic_evaluation import type_parts
 from ..gift_card_model import GIFT_CARD_CAPABILITY, GIFT_CARD_COST_FIELD, GIFT_CARD_PRICE, GIFT_CARD_TEMPLATE
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC
+from ..native_rules import native
 from ..rules.all_player_turn_rules import CONTROLLER_TURN_HEXPROOF_CAPABILITY
 from ..rules.fixed_resolution_characteristic_shapes import FIXED_RESOLUTION_CHARACTERISTICS_CAPABILITY
-from ..rules.gift_card_spells import gift_protection_effects
+from ..rules.gift_card_spells import (
+    GIFT_DESTRUCTION_DEPENDENCIES, GIFT_DESTRUCTION_TEMPLATE, gift_protection_effects,
+    gift_destruction_cost_schema, gift_destruction_target_schema, gift_destruction_effect,
+)
 from ..rules.gift_counter_spells import (
     GIFT_COUNTER_DEPENDENCIES, GIFT_COUNTER_TEMPLATE, gift_counter_cost_schema,
     gift_counter_effect, gift_counter_target_schema,
@@ -68,6 +72,16 @@ _GREED_LINE = (
 
 
 def _gift_spell_form(keyword, body):
+    if (keyword == _GIFT_LINE
+            and native.GraveyardReturnChoiceCompiler.gift_owned_permanent_hand_return_text(body) is True):
+        from ..rules import gift_graveyard_spells as graveyard
+
+        return (graveyard.PERMANENT_HAND_RETURN_TEMPLATE, graveyard.permanent_hand_return_effects(),
+                graveyard.permanent_hand_return_targets(False), graveyard.permanent_hand_return_cost(),
+                ("cr-115-targets", "return-to-owner-hand"), graveyard.PERMANENT_HAND_RETURN_DEPENDENCIES)
+    if keyword == _GIFT_LINE and native.DestructionShapes.gift_card_destruction_text(body):
+        return (GIFT_DESTRUCTION_TEMPLATE, (gift_destruction_effect(False),), gift_destruction_target_schema(False),
+                gift_destruction_cost_schema(), ("destroy", "cr-115-targets"), GIFT_DESTRUCTION_DEPENDENCIES)
     if keyword == _GIFT_LINE and body == _GREED_LINE:
         from ..rules import gift_graveyard_spells as graveyard
 

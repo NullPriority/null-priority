@@ -224,6 +224,17 @@ TARGETED_DEALT_LIFE_GAIN_CAPABILITY = "damage.target.dealt_life_gain"
 
 from .opponent_damage_target import opponent_damage_target_schema
 
+
+def optional_creature_damage_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"],
+            "types_any": ["creature"], "up_to": 1}
+
+
+def optional_creature_or_planeswalker_damage_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"],
+            "types_any": ["creature", "planeswalker"], "up_to": 1}
+
+
 _FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
     "opponent_or_their_creature_or_planeswalker": opponent_damage_target_schema(),
     "any_target": {
@@ -244,6 +255,8 @@ _FIXED_DAMAGE_TARGET_SCHEMAS: dict[str, Mapping[str, Any]] = {
         "types_any": ["creature", "planeswalker"],
         "count": 1,
     },
+    "optional_creature": optional_creature_damage_schema(),
+    "optional_creature_or_planeswalker": optional_creature_or_planeswalker_damage_schema(),
     "player_or_planeswalker": {
         "zones": ["player", "battlefield"],
         "categories": ["player", "permanent"],
@@ -285,6 +298,8 @@ _PERMANENT_DAMAGE_DOMAINS = frozenset(
         "any_target",
         "creature",
         "creature_or_planeswalker",
+        "optional_creature",
+        "optional_creature_or_planeswalker",
         "player_or_planeswalker",
         "opponent_or_planeswalker",
     }
@@ -422,6 +437,8 @@ def _fixed_direct_damage_capabilities(
     )
     if domain == "opponent_or_their_creature_or_planeswalker" and type(schema.get("count")) is not int:
         return ()
+    if domain in {"optional_creature", "optional_creature_or_planeswalker"} and type(schema.get("up_to")) is not int:
+        return ()
     direct_target = None
     if domain is None and direct_permanent_target_schema_is_closed(schema):
         direct_target = DirectPermanentTargetSpec.from_target_schema(schema)
@@ -550,10 +567,20 @@ def excess_trample_damage_capabilities(effect, target_schema):
 
 
 def dealt_damage_life_gain_runtime_dependencies(program):
+    from .announced_x_damage_protection import program_dependencies as protected_damage_dependencies
+
+    if protected := protected_damage_dependencies(program):
+        return protected
     from .effect_shape_walkers import nested_effects
-    from ..excess_damage import EXCESS_TRAMPLE_FIELD
+    from ..excess_damage import (
+        EXCESS_TRAMPLE_FIELD, bite_excess_elf_program_dependencies, permanent_excess_treasure_program_dependencies,
+    )
     from .fight_excess_mana import fight_excess_mana_dependencies
 
+    if excess_treasure := permanent_excess_treasure_program_dependencies(program):
+        return excess_treasure
+    if bite := bite_excess_elf_program_dependencies(program):
+        return bite
     if fight := fight_excess_mana_dependencies(program):
         return fight
 
@@ -594,6 +621,9 @@ def damage_death_exile_scope_is_closed(effect, target_schema) -> bool:
         return False
     if scope is DamageDeathExileScope.DEALT_CREATURES:
         return True
+    if scope is DamageDeathExileScope.DEALT_PERMANENTS:
+        return (isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
+                and FrozenMap(target_schema) == FrozenMap(_FIXED_DAMAGE_TARGET_SCHEMAS["any_target"]))
     if scope is DamageDeathExileScope.TARGET_CREATURE_OR_PLANESWALKER:
         return target_schema == _FIXED_DAMAGE_TARGET_SCHEMAS['creature_or_planeswalker']
     if scope is not DamageDeathExileScope.TARGET:
@@ -743,7 +773,17 @@ def fixed_damage_node_capabilities(
 
     if DEFENDING_ARTIFACT_FIELD in effect:
         return artifact_damage(effect, target_schema)
-    from ..excess_damage import EXCESS_TRAMPLE_FIELD, EXCESS_TRAMPLE_MECHANIC
+    from .announced_x_damage_protection import FIELD as PROTECTED_DAMAGE_FIELD, node_dependencies as protected_damage
+
+    if PROTECTED_DAMAGE_FIELD in effect:
+        return protected_damage(effects, target_schema, mechanics)
+    from ..excess_damage import (
+        EXCESS_TRAMPLE_FIELD, EXCESS_TRAMPLE_MECHANIC, PERMANENT_EXCESS_TREASURE_FIELD,
+        permanent_excess_treasure_capabilities,
+    )
+
+    if PERMANENT_EXCESS_TREASURE_FIELD in effect:
+        return permanent_excess_treasure_capabilities(effects, target_schema, mechanics)
     if EXCESS_TRAMPLE_FIELD in effect:
         if EXCESS_TRAMPLE_MECHANIC not in mechanics:
             return ()

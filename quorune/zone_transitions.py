@@ -131,6 +131,10 @@ class ZoneTransitionOwner:
     def turn_face_up(self,card:CardInstance,*,viewers:tuple[str,...],copy_selections=())->bool:
         if not isinstance(card,CardInstance) or self.state.cards.get(card.object_id) is not card:
             raise GameRuleError('Turning face up requires its exact current object')
+        from .semantic_runtime.face_up_admission import attached_face_up_is_prohibited
+
+        if attached_face_up_is_prohibited(self.host, card):
+            return False
         if card.permanent_composition is not None:
             from .continuous_effect_model import ContinuousObjectIdentity
             from .rules.composition_faces import prepare_composition_face_up

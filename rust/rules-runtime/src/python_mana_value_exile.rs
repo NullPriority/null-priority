@@ -77,7 +77,20 @@ fn native_opponent_total_scan_complete(
     Ok(complete)
 }
 
+#[pyfunction]
+fn is_shuffled_nonland_reveal_cast_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Shuffle your library, then reveal cards from the top of it until you reveal a nonland card. ",
+        "Exile that card and put the rest on the bottom of your library in a random order. ",
+        "You may cast the exiled card without paying its mana cost."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        is_shuffled_nonland_reveal_cast_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_valid_mana_value, module)?)?;
     module.add_function(wrap_pyfunction!(native_mana_value_scan_summary, module)?)?;
     module.add_function(wrap_pyfunction!(

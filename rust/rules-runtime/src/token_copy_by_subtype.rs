@@ -70,9 +70,22 @@ fn native_hazel_token_candidates(rows: Vec<(String, bool, bool, bool, bool, bool
     found.into_iter().map(|(_, index)| index).collect()
 }
 
+#[pyfunction]
+fn native_cast_history_token_copy_text(text: &str) -> bool {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('’', "'").eq_ignore_ascii_case(concat!(
+        "Create X tokens that are copies of another target creature you control, where X is one plus ",
+        "the number of instant and sorcery spells you've cast this turn. They gain haste. ",
+        "Exile them at the beginning of the next end step."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_squirrel_token_copy_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_squirrel_token_copy_count, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_cast_history_token_copy_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_hazel_mana_line, module)?)?;
     module.add_function(wrap_pyfunction!(native_hazel_payment, module)?)?;
     module.add_function(wrap_pyfunction!(native_hazel_token_candidates, module)?)?;

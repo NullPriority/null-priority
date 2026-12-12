@@ -8,6 +8,8 @@ from .tap_state_capability_shapes import event_next_untap_node_capabilities
 
 DAMAGED_CREATURE_EXILE_CAPABILITY = "trigger.effect.exile_damaged_creature"
 DAMAGED_CREATURE_EXILE_TEMPLATE = "exile-combat-damaged-creature-v1"
+DAMAGED_CREATURE_DESTROY_CAPABILITY = "trigger.effect.destroy_damaged_creature"
+DAMAGED_CREATURE_DESTROY_TEMPLATE = "destroy-combat-damaged-creature-v1"
 
 
 def damaged_creature_exile_effect():
@@ -19,6 +21,18 @@ def damaged_creature_exile_node_capabilities(*, effects, target_schema, mechanic
             and "exile" in mechanic_ids and "cr-115-targets" not in mechanic_ids):
         return (DAMAGED_CREATURE_EXILE_CAPABILITY, DAMAGE_PERMANENT_CAPABILITY,
                 "trigger.event.normalized_damage", "permanent.exile.effect")
+    return ()
+
+
+def damaged_creature_destroy_effect():
+    return {"op": "destroy", "card": DAMAGE_PERMANENT_OBJECT}
+
+
+def damaged_creature_destroy_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (target_schema is None and tuple(effects) == (damaged_creature_destroy_effect(),)
+            and "destroy" in mechanic_ids and "cr-115-targets" not in mechanic_ids):
+        return (DAMAGED_CREATURE_DESTROY_CAPABILITY, DAMAGE_PERMANENT_CAPABILITY,
+                "trigger.event.normalized_damage", "permanent.destroy.effect")
     return ()
 
 
@@ -77,6 +91,14 @@ def damage_permanent_runtime_dependencies(program):
                 or program.cost_schema is not None or program.handlers):
             raise ValueError("Exiling a damaged creature requires the source's own combat damage")
         return exile
+    destroy = damaged_creature_destroy_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if destroy:
+        if (not is_source_combat_damage_to_creature(condition)
+                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None):
+            raise ValueError("Destroying the damaged creature requires the source's own combat damage")
+        return destroy
     required = event_next_untap_node_capabilities(effects=program.effects,target_schema=None,mechanic_ids=program.coverage)
     if not required:
         required=delayed_object_node_capabilities(effects=program.effects,target_schema=None,mechanic_ids=program.coverage)

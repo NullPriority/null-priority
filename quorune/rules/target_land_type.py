@@ -44,9 +44,13 @@ def target_land_type_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def _is_closed_controlled_land_scope(program, effect):
+    from ..compiler.activated_costs import one_generic_activation_price_is_closed
+
     return (
         (program.event, program.active_zone) == ('activate', 'battlefield')
-        and isinstance(program.cost_schema, Mapping) and program.cost_schema.get('sacrifice_source') is True
+        and isinstance(program.cost_schema, Mapping)
+        and (program.cost_schema.get('sacrifice_source') is True
+             or one_generic_activation_price_is_closed(program.cost_schema))
         and program.target_schema is None and program.event_condition is None
         and tuple(program.effects) == (effect,)
     )
@@ -60,7 +64,7 @@ def target_land_type_runtime_dependencies(program):
                 decode_target_land_type(value)
                 if value['schema_version'] == CONTROLLED_LAND_TYPE_CHOICE_VERSION:
                     if not _is_closed_controlled_land_scope(program, value):
-                        raise ValueError('Controlled land type choice needs its original untargeted sacrifice activation')
+                        raise ValueError('Controlled land type choice needs its original untargeted activation')
                 elif not target_land_type_schema_is_exact(program.target_schema, value['schema_version'] == 2):
                     raise ValueError('Basic type choice lost its one current land target')
                 required.update(_choice_capabilities(value))
@@ -85,7 +89,7 @@ def _require_controlled_land_activation(host, item, actor):
             or len(program.effects) != 1 or not is_controlled_land_type_choice(program.effects[0])
             or not is_closed_target_land_type_program(program)
             or not host.semantic_program_is_current_trusted(program)):
-        raise ValueError('Controlled land type choice requires its original resolving sacrifice activation')
+        raise ValueError('Controlled land type choice requires its original resolving activation')
 
 
 def require_controlled_land_type_choice(host, item, effect):

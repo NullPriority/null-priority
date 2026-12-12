@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any,Iterable,Mapping,Sequence
 from ..event_player_result_values import event_result_value_capabilities
+from ..random_discard import RANDOM_DISCARD_OPERATION, random_discard_node_capabilities
 from ..replacement.immutable import thaw_value
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec
 from ..untargeted_untap_model import is_scheduled_land_untap
@@ -17,7 +18,7 @@ SCHEDULED_PLAYER_MECHANIC = 'scheduled-player-event-result'
 SCHEDULED_PLAYER_DEPARTURE_COVERAGE = 'scheduled_player_departure_v1'
 UPKEEP_SOURCE_COUNTER_DRAW_CAPABILITY = 'resolution.scheduled_player.upkeep_source_counter_draw'
 UPKEEP_SOURCE_COUNTER_DRAW_FIELD = 'upkeep_source_counter_draw'
-_UPKEEP_DRAW_SCHEDULE = {'all': [{'field': 'step', 'op': 'eq', 'value': 'upkeep'}]}
+_ALL_UPKEEPS = {'all': [{'field': 'step', 'op': 'eq', 'value': 'upkeep'}]}
 _UPKEEP_DRAW_AMOUNT = ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, counter_name='+1/+1', schema_version=2)
 
 
@@ -61,6 +62,27 @@ def bind_upkeep_source_counter_draw(host, item, effect):
     return {'op': 'draw', 'player': seat, 'count': count, 'private': True} if count else None
 
 
+def upkeep_random_discard_effect():
+    return {"op": RANDOM_DISCARD_OPERATION, "actor": "$controller", "players": ["$context.player"], "count": 1}
+
+
+def _is_scheduled_random_discard(effect):
+    return (effect.get("op") == RANDOM_DISCARD_OPERATION
+            and thaw_value(effect.get("players")) == ["$context.player"])
+
+
+def _upkeep_random_discard_capabilities(effects, target_schema, mechanic_ids):
+    if (len(effects) != 1 or SCHEDULED_PLAYER_MECHANIC not in mechanic_ids
+            or type(effects[0].get("count")) is not int
+            or thaw_value(effects[0]) != upkeep_random_discard_effect()):
+        return ()
+    owned = random_discard_node_capabilities(
+        effects=({**effects[0], "players": ["$controller"]},),
+        target_schema=target_schema, mechanic_ids=mechanic_ids,
+    )
+    return (SCHEDULED_PLAYER_CAPABILITY, *owned) if owned else ()
+
+
 def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
     from .scheduled_life_return import is_scheduled_life_return
 
@@ -71,6 +93,8 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
         from ..hand_library_redraw_model import decode_hand_library_redraw, HandLibraryScope
         try:return decode_hand_library_redraw(effect).scope is HandLibraryScope.EVENT_PLAYER
         except (TypeError,ValueError):return False
+    if operation == RANDOM_DISCARD_OPERATION:
+        return _is_scheduled_random_discard(effect)
     if operation == 'damage':
         return effect.get('target') == '$context.player'
     if operation == 'choose_cards_apnap':
@@ -80,7 +104,22 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
 
 
 def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],target_schema:Mapping[str,Any]|None,mechanic_ids:Iterable[str]):
+    if any(_is_scheduled_random_discard(effect) for effect in effects):
+        return _upkeep_random_discard_capabilities(effects, target_schema, frozenset(mechanic_ids))
+    from .upkeep_player_loss_counter import upkeep_player_loss_node_capabilities
+
+    if loss := upkeep_player_loss_node_capabilities(effects, target_schema, mechanic_ids):
+        return loss
+    from .upkeep_dungeon_creature_untap import upkeep_dungeon_untap_node_capabilities
+
+    if untap := upkeep_dungeon_untap_node_capabilities(effects, target_schema, mechanic_ids):
+        return untap
     if SCHEDULED_PLAYER_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
+
+    from . import end_step_draw_then_damage
+
+    if any(end_step_draw_then_damage.FIELD in effect for effect in effects):
+        return end_step_draw_then_damage.node_dependencies(effects, target_schema)
     from .keep_three_sacrifice import KEEP_UP_TO_TWO_SACRIFICE_FIELD, keep_up_to_two_sacrifice_node_capabilities
 
     if any(KEEP_UP_TO_TWO_SACRIFICE_FIELD in effect for effect in effects):
@@ -188,6 +227,10 @@ def scheduled_player_result_step(program) -> str | None:
     if program.event != 'step.begin':
         return None
     if steps == {'end_step'}:
+        from .end_step_draw_then_damage import runtime_dependencies as end_step_draw_then_damage_dependencies
+
+        if end_step_draw_then_damage_dependencies(program):
+            return "end_step"
         from .end_step_nonattacker_damage import end_step_nonattacker_runtime_dependencies
 
         if KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies or end_step_nonattacker_runtime_dependencies(program):
@@ -225,10 +268,43 @@ def _scheduled_land_untap_runtime_dependencies(program):
 
 def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
     from .effect_shape_walkers import nested_effects
+
+    random_discards = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                            if _is_scheduled_random_discard(effect))
+    if random_discards:
+        required = _upkeep_random_discard_capabilities(program.effects, program.target_schema, program.coverage)
+        if (not required or random_discards != tuple(program.effects)
+                or (program.event, program.active_zone) != ("step.begin", "battlefield")
+                or thaw_value(program.event_condition) != _ALL_UPKEEPS
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
+            raise ValueError("Scheduled random discard requires the original untargeted upkeep trigger")
+        return required
+
+    from .end_step_draw_then_damage import runtime_dependencies as end_step_draw_then_damage_dependencies
+
+    if end_step_draw := end_step_draw_then_damage_dependencies(program):
+        return end_step_draw
     from .keep_three_sacrifice import keep_up_to_two_sacrifice_runtime_dependencies
     from .upkeep_source_counter_sacrifice import upkeep_source_counter_sacrifice_program_dependencies
     from .upkeep_power_counter_balance import upkeep_power_counter_runtime_dependencies
 
+    from .first_main_charge_removal_mana import first_main_charge_mana_program_dependencies
+
+    if charge_mana := first_main_charge_mana_program_dependencies(program):
+        return charge_mana
+    from .upkeep_dungeon_creature_untap import upkeep_dungeon_untap_program_dependencies
+
+    if dungeon_untap := upkeep_dungeon_untap_program_dependencies(program):
+        return dungeon_untap
+    from .enchanted_player_graveyard_mill import enchantment_end_step_mill_program_dependencies
+
+    if aura_mill := enchantment_end_step_mill_program_dependencies(program):
+        return aura_mill
+    from .upkeep_player_loss_counter import upkeep_player_loss_program_dependencies
+
+    if loss := upkeep_player_loss_program_dependencies(program):
+        return loss
     if retention := keep_up_to_two_sacrifice_runtime_dependencies(program):
         return retention
     if power_counter_balance := upkeep_power_counter_runtime_dependencies(program):
@@ -242,7 +318,7 @@ def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
     if marked_draws or UPKEEP_SOURCE_COUNTER_DRAW_CAPABILITY in program.capability_dependencies:
         required = _upkeep_source_counter_draw_capabilities(program.effects)
         if (not required or tuple(program.effects) != marked_draws or program.event != 'step.begin'
-                or program.active_zone != 'battlefield' or thaw_value(program.event_condition) != _UPKEEP_DRAW_SCHEDULE
+                or program.active_zone != 'battlefield' or thaw_value(program.event_condition) != _ALL_UPKEEPS
                 or program.target_schema is not None or program.cost_schema is not None or program.handlers
                 or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
             raise ValueError('Scheduled source-counter draw requires the exact original battlefield upkeep trigger')

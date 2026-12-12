@@ -1105,6 +1105,15 @@ pub(crate) struct GraveyardReturnRules;
 #[pymethods]
 impl GraveyardReturnRules {
     #[staticmethod]
+    fn same_turn_graveyard_target_policy(profile: &str) -> Option<(bool, usize)> {
+        match profile {
+            "permanent_tapped" => Some((true, 2)),
+            "creature" => Some((false, 4)),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
     fn public_return_effect<'py>(py: Python<'py>, single: bool) -> PyResult<Value<'py>> {
         make_public_return_choice(&string(py, "$controller"), single)
     }

@@ -661,7 +661,9 @@ def targeted_graveyard_cast_schema(owner_relation):
     ).to_target_schema()
 
 
-def targeted_graveyard_cast_instruction_schema(owner_relation, *, first_paid=False):
+def targeted_graveyard_cast_instruction_schema(owner_relation, *, first_paid=False, owned_instant=False):
+    if owned_instant:
+        return PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.INSTANT_CARD, "you").to_target_schema()
     if first_paid:
         return OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.NONLAND_PERMANENT_CARD).to_target_schema()
     from ..relative_power_target import MANA_VALUE_LE_POWER
@@ -677,7 +679,7 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
     from ..targeted_graveyard_cast_model import (
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_MECHANIC,
         ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY, any_type_paid_graveyard_cast,
-        first_paid_graveyard_cast, is_bounded_graveyard_cast,
+        first_paid_graveyard_cast, is_bounded_graveyard_cast, OWNED_ENTRY_INSTANT_CAST_FIELD,
         surveil_graveyard_cast_effects, validate_graveyard_cast_effect,
     )
 
@@ -705,7 +707,9 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
         effect = effects[0]
         validate_graveyard_cast_effect(effect)
         paid = first_paid_graveyard_cast(effect)
-        if thaw_value(FrozenMap(target_schema)) != targeted_graveyard_cast_instruction_schema(effect["owner_relation"], first_paid=paid):
+        owned_instant = OWNED_ENTRY_INSTANT_CAST_FIELD in effect
+        expected = targeted_graveyard_cast_instruction_schema(effect["owner_relation"], first_paid=paid, owned_instant=owned_instant)
+        if thaw_value(FrozenMap(target_schema)) != expected:
             return ()
     except (ValueError, TypeError):
         return ()
@@ -722,7 +726,7 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
     from ..relative_power_target import MANA_VALUE_POWER_CAPABILITY
     return (
         GRAVEYARD_CAST_CAPABILITY, "target.revalidate_resolution",
-        *((MANA_VALUE_POWER_CAPABILITY,) if effect["owner_relation"] == "you" else ()),
+        *((MANA_VALUE_POWER_CAPABILITY,) if effect["owner_relation"] == "you" and not owned_instant else ()),
     )
 
 
@@ -731,7 +735,7 @@ def targeted_graveyard_cast_runtime_dependencies(program):
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, FIRST_PAID_GRAVEYARD_CAST_FIELD,
         ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, any_type_paid_graveyard_cast,
         GRAVEYARD_CAST_MECHANIC, GRAVEYARD_CAST_OPERATION, first_paid_graveyard_cast,
-        is_bounded_graveyard_cast,
+        is_bounded_graveyard_cast, OWNED_ENTRY_INSTANT_CAST_FIELD,
     )
     from .effect_shape_walkers import contains_nested_key
     from .subtype_graveyard_play import subtype_play_program_dependencies
@@ -753,6 +757,12 @@ def targeted_graveyard_cast_runtime_dependencies(program):
             or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
             or program.event_condition is not None or program.cost_schema is not None or program.handlers):
         raise GraveyardCardTargetError("Any-type paid graveyard casting requires its complete original entry trigger")
+    marked_instant = contains_nested_key((program.effects, getattr(program, "handlers", ())), OWNED_ENTRY_INSTANT_CAST_FIELD)
+    if marked_instant and (
+            len(program.effects) != 1 or len(effects) != 1 or OWNED_ENTRY_INSTANT_CAST_FIELD not in effects[0]
+            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+        raise GraveyardCardTargetError("Owned instant casting requires its complete original battlefield entry trigger")
     if not effects:
         return ()
     if any(is_bounded_graveyard_cast(effect) for effect in effects):
@@ -766,7 +776,7 @@ def targeted_graveyard_cast_runtime_dependencies(program):
         from .artifact_graveyard_cast_activation import require_first_paid_graveyard_activation
 
         require_first_paid_graveyard_activation(program)
-    elif effects[0]["owner_relation"] == "you":
+    elif effects[0]["owner_relation"] == "you" and not marked_instant:
         _require_relative_graveyard_attack(program)
     return required
 

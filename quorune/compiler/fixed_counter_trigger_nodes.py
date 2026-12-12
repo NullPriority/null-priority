@@ -18,7 +18,8 @@ from ..power_sacrifice_model import (
 )
 from ..attack_batch_model import DECLARED_ATTACK_POWER_CAPABILITY, declared_attack_power_condition
 from ..rules.source_references import SourceReferenceSpec
-from .source_self_effect_templates import normalized_source_event_line, named_source_union_candidate
+from .source_self_effect_templates import normalized_source_event_line
+from .counter_zone_trigger_templates import _zone_change_trigger_binding
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
     FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
@@ -60,7 +61,7 @@ from .counter_placement_event_bindings import COUNTER_EVENT_VARIANTS
 from .fixed_public_action_event_bindings import QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT
 from .tap_state_event_bindings import (
     TAP_STATE_EVENT_VARIANT, TAP_STATE_EVENT_VARIANTS,
-    public_trigger_binding_spec, tap_state_bound_result,
+    public_trigger_binding_spec, tap_state_bound_result, tap_state_event_binding_spec,
 )
 from .chosen_color_event_bindings import CHOSEN_COLOR_CAST_VARIANTS
 from .chosen_type_event_bindings import CHOSEN_TYPE_EVENT_VARIANTS
@@ -269,16 +270,6 @@ _CONTROLLER_SECOND_DRAW_TRIGGER = re.compile(
     r"^Whenever you draw your second card each turn, (?P<body>.+)$",
     re.IGNORECASE,
 )
-_ZONE_CHANGE_TRIGGER = re.compile(
-    r"^Whenever "
-    r"(?:this (?P<this_kind>artifact|creature|enchantment|permanent) or )?"
-    r"(?P<article>another|a|an) "
-    r"(?:(?P<token>nontoken|token) )?"
-    r"(?P<kind>artifact|creature|enchantment|permanent)"
-    r"(?: (?P<relation>you control|an opponent controls|you don't control))? "
-    r"(?P<transition>enters|dies), (?P<body>.+)$",
-    re.IGNORECASE,
-)
 _SUBTYPE_ENTRY_TRIGGER = re.compile(
     r"^Whenever "
     r"(?:(?P<this_source>this (?:artifact|creature|enchantment|permanent)) or )?"
@@ -287,6 +278,7 @@ _SUBTYPE_ENTRY_TRIGGER = re.compile(
     r"(?: (?P<relation>you control|an opponent controls|you don't control))? "
     r"enters, (?P<body>.+)$",
 )
+
 _SOURCE_ARTIFACT_SUBTYPE_ZONE_TRIGGER = re.compile(
     r"^When this (?:Vehicle|Spacecraft) (?P<transition>enters|dies), (?P<body>.+)$",
     re.IGNORECASE,
@@ -835,118 +827,6 @@ class FixedCounterTriggerBinding:
         return {"all": [condition, public_condition]}
 
 
-def _zone_change_trigger_binding(
-    material_line: str,
-    *,
-    card_name: str | None = None,
-) -> FixedCounterTriggerBinding | None:
-    normalized_line = material_line
-    if card_name and named_source_union_candidate(material_line):
-        named_source = re.match(
-            rf"^Whenever {re.escape(card_name)} or another "
-            r"(?P<subject>[A-Za-z][A-Za-z'-]*)\b",
-            material_line,
-            re.IGNORECASE,
-        )
-        if named_source is not None:
-            subject = named_source.group("subject")
-            source_kind = (
-                subject
-                if subject.casefold() in _ZONE_SUBJECT_TYPES - {"land"}
-                else "permanent"
-            )
-            normalized_line = (
-                f"Whenever this {source_kind} or another {subject}"
-                + material_line[named_source.end() :]
-            )
-    match = _ZONE_CHANGE_TRIGGER.fullmatch(normalized_line)
-    if match is None:
-        subtype_match = _SUBTYPE_ENTRY_TRIGGER.fullmatch(normalized_line)
-        if subtype_match is None:
-            return None
-        article = subtype_match.group("article").casefold()
-        subtype = subtype_match.group("subtype").casefold()
-        expected_article = "an" if subtype[0] in "aeiou" else "a"
-        if (
-            subtype in _ZONE_SUBJECT_TYPES
-            or article not in {"another", expected_article}
-        ):
-            return None
-        this_source = subtype_match.group("this_source")
-        if this_source is not None and article != "another":
-            return None
-        relation = str(subtype_match.group("relation") or "").casefold()
-        controller = {
-            "": FixedCounterZoneController.ANY,
-            "you control": FixedCounterZoneController.SOURCE,
-            "an opponent controls": FixedCounterZoneController.OPPONENT,
-            "you don't control": FixedCounterZoneController.OPPONENT,
-        }[relation]
-        subject = FixedCounterZoneSubject(
-            permanent_type="permanent",
-            controller=controller,
-            exclude_source=(article == "another" and this_source is None),
-            subtype=subtype,
-            include_source=this_source is not None,
-        )
-        return FixedCounterTriggerBinding(
-            event=FixedCounterTriggerEvent.PERMANENT_ENTER,
-            variant=subject.variant,
-            body=subtype_match.group("body"),
-            zone_subject=subject,
-        )
-    article = match.group("article").casefold()
-    kind = match.group("kind").casefold()
-    expected_article = (
-        "an" if kind in {"artifact", "enchantment"} else "a"
-    )
-    if article not in {"another", expected_article}:
-        return None
-    this_kind = match.group("this_kind")
-    if this_kind is not None and (
-        article != "another" or this_kind.casefold() != kind
-    ):
-        return None
-    transition = match.group("transition").casefold()
-    if transition == "dies" and kind != "creature":
-        return None
-    relation = str(match.group("relation") or "").casefold()
-    controller = {
-        "": FixedCounterZoneController.ANY,
-        "you control": FixedCounterZoneController.SOURCE,
-        "an opponent controls": FixedCounterZoneController.OPPONENT,
-        "you don't control": FixedCounterZoneController.OPPONENT,
-    }[relation]
-    token_text = match.group("token")
-    token = (
-        None
-        if token_text is None
-        else token_text.casefold() == "token"
-    )
-    subject = FixedCounterZoneSubject(
-        permanent_type=kind,
-        controller=controller,
-        exclude_source=article == "another" and this_kind is None,
-        token=token,
-    )
-    event = (
-        FixedCounterTriggerEvent.CREATURE_DIES
-        if transition == "dies"
-        else {
-            "permanent": FixedCounterTriggerEvent.PERMANENT_ENTER,
-            "artifact": FixedCounterTriggerEvent.ARTIFACT_ENTER,
-            "creature": FixedCounterTriggerEvent.CREATURE_ENTER,
-            "enchantment": FixedCounterTriggerEvent.ENCHANTMENT_ENTER,
-        }[kind]
-    )
-    return FixedCounterTriggerBinding(
-        event=event,
-        variant=subject.variant,
-        body=match.group("body"),
-        zone_subject=subject,
-    )
-
-
 def _source_event_trigger_binding(
     material_line: str,
 ) -> FixedCounterTriggerBinding | None:
@@ -1009,13 +889,49 @@ def _public_trigger_binding(
     card_name: str | None,
 ) -> FixedCounterTriggerBinding | None:
     from .committed_nonland_mill import committed_nonland_mill_binding_spec
+    from .counter_movement_templates import departure_counter_token_binding
 
+    if departure := departure_counter_token_binding(
+        material_line, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    ):
+        return departure
     spec = committed_nonland_mill_binding_spec(material_line) or public_trigger_binding_spec(material_line, card_name=card_name)
     if spec is None:
         return None
     from .attacking_card_entry_templates import source_graveyard_attacking_entry_binding
     return public_binding_from_spec(source_graveyard_attacking_entry_binding(spec),
         binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
+_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT = "opponent_creature_nondeclaration_tap"
+
+
+def _opponent_creature_nondeclaration_tap_draw(material_line, *, card_name):
+    from .draw_templates import fixed_draw_effect_template
+    from .optional_effect_templates import fixed_optional_effect_template
+
+    spec = tap_state_event_binding_spec(material_line, card_name=card_name)
+    condition = {"all": [
+        {"all": [
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+            {"field": "controller", "op": "ne", "value": "$source.controller"},
+        ]},
+        {"field": "declared_attacker", "op": "eq", "value": False},
+    ]}
+    if (spec is None or (spec.event, spec.variant) != ("permanent.tap", TAP_STATE_EVENT_VARIANT)
+            or spec.condition != condition):
+        return None
+    draw = fixed_optional_effect_template(spec.body, compile_effect=fixed_draw_effect_template)
+    if draw is None or draw.effects != ({
+        "op": "offer_optional_effect", "player": "$controller",
+        "effects": [{"op": "draw", "player": "$controller", "count": 1, "private": True}],
+    },):
+        return None
+    return public_binding_from_spec(
+        replace(spec, variant=_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT,
+                template_id="fixed-opponent-creature-nondeclaration-tap-draw-v1"),
+        binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    )
 
 
 def fixed_counter_trigger_binding(
@@ -1041,6 +957,8 @@ def fixed_counter_trigger_binding(
                                         event_type=FixedCounterTriggerEvent)
     intervening = PUBLIC_INTERVENING_IF_TRIGGER.fullmatch(material_line)
     if intervening is not None:
+        if tap := _opponent_creature_nondeclaration_tap_draw(material_line, card_name=card_name):
+            return tap
         from .defended_attacker_payment import defended_attacker_binding
 
         if defended := defended_attacker_binding(intervening):
@@ -1120,6 +1038,21 @@ def fixed_counter_trigger_binding(
             variant="controller_second_draw",
             body=second_draw.group("body"),
         )
+    if material_line.casefold().startswith("whenever you draw your fifth card "):
+        from _quorune_rules_native import controller_fifth_draw_body
+        from .public_event_binding_spec import FixedPublicEventBindingSpec
+
+        if fifth_draw := controller_fifth_draw_body(material_line):
+            binding = FixedPublicEventBindingSpec(
+                event="card.drawn", variant="controller_card_draw", body=fifth_draw,
+                template_id="fixed-counter-controller-card-draw-trigger-v1", mechanic="trigger-event-normalized-card-draw",
+                condition={"all": [
+                    {"field": "player", "op": "eq", "value": "$source.controller"},
+                    {"field": "draw_ordinal", "op": "eq", "value": 5},
+                ]},
+            )
+            return public_binding_from_spec(binding, binding_type=FixedCounterTriggerBinding,
+                                            event_type=FixedCounterTriggerEvent)
     result = _zone_change_trigger_binding(
         material_line,
         card_name=card_name,
@@ -1256,6 +1189,8 @@ def fixed_counter_event_trigger_node(
     binding: FixedCounterTriggerBinding | None = None,
 ) -> OracleNode | None:
     """Lower one exact fixed counter effect over a normalized event."""
+    from ..rules.upkeep_player_loss_counter import CAPABILITY as UPKEEP_LOSS_CAPABILITY
+
 
     if binding is None:
         from .experience_results import experience_cast_trigger_node
@@ -1369,9 +1304,9 @@ def fixed_counter_event_trigger_node(
         template_id=template_id,
         effects=effects,
         target_schema=target_schema,
-        runtime_coverage=_event_runtime_coverage(
-            binding,
-            current_ability=requires_current_ability,
+        runtime_coverage=(
+            *_event_runtime_coverage(binding, current_ability=requires_current_ability),
+            *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if UPKEEP_LOSS_CAPABILITY in gate.capabilities else ()),
         ),
         mechanics=mechanics,
         residual_ids=residual_ids,
@@ -1459,6 +1394,8 @@ def fixed_typed_event_effect_trigger_node(
     from .attack_event_results import refine_equipped_first_combat_binding
     from .event_outcome_templates import refine_combat_damage_outcome_binding
 
+    from ..rules.departure_counter_copy import DEPARTURE_MUTAGEN_TEMPLATE
+
     binding, combat_dealer_ability = refine_combat_damage_outcome_binding(refine_equipped_first_combat_binding(binding, template), template)
     if (
         template is None
@@ -1520,7 +1457,8 @@ def fixed_typed_event_effect_trigger_node(
         runtime_coverage=(
             *_event_runtime_coverage(
                 binding, effect_mechanics=body_mechanics, result_template_id=template,
-                current_ability=(departure_result is not None or combat_dealer_ability
+                current_ability=(departure_result is not None or combat_dealer_ability or template == DEPARTURE_MUTAGEN_TEMPLATE
+                                 or binding.variant == _OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT
                                  or fixed_typed_result_requires_current_ability(binding, template, requires_current_ability)),
             ),
             *((GROUPED_GRAVEYARD_DEPARTURE_COVERAGE,) if departure_result is not None else ()),

@@ -145,6 +145,34 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
             self.assertNotIn(keep.ref, packet)
         return session, top, keep, old, large, foreign
 
+    def test_torrential_gearhulk_announces_only_its_own_instant_and_exiles_the_cast_incarnation(self):
+        # 603.3d and 608.2b/g distinguish the announced instant in the
+        # graveyard from that specific card's later resolving cast permission.
+        s = self.session(702573017)
+        source = self.add(s.engine, "Torrential Gearhulk", zone="hand")
+        instant = self.add(s.engine, "Lightning Bolt", zone="graveyard", ref="gearhulk-owned-instant")
+        own_sorcery = self.add(s.engine, "Divination", zone="graveyard", ref="gearhulk-owned-sorcery")
+        foreign_instant = self.add(s.engine, "Lightning Bolt", seat="B", zone="graveyard", ref="gearhulk-foreign-instant")
+        self.assert_closed(s, source)
+        self._announce(s, source, None, mana={"C": 4, "U": 2})
+        self.until(s, lambda game: game.state.pending_decision is not None
+                   and game.state.pending_decision.kind == "semantic.target")
+        before = authoritative_state_hash(s.state)
+        for invalid in (own_sorcery, foreign_instant):
+            selection = {"action_id": "choose", "targets": [invalid.ref]}
+            self.assertFalse(s.act("pilot:A", selection).ok)
+            self.assertEqual(before, authoritative_state_hash(s.state))
+        self.target(s, "A", [instant.ref])
+        free, = self._choice(s)
+        s = self.replay(s, load=True)
+        self._accept(s, choice="cast", cast={"cost_option": free["id"], "targets": ["B"]})
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual(37, s.state.players["B"].life)
+        self.assertEqual("exile", s.state.cards[instant.object_id].zone)
+        self.assertEqual("graveyard", s.state.cards[own_sorcery.object_id].zone)
+        self.assertEqual("graveyard", s.state.cards[foreign_instant.object_id].zone)
+        self.replay(s, load=True)
+
     def test_sword_native_combat_surveil_then_untargeted_free_cast_and_exile_replay(self):
         session, top, keep, old, large, foreign = self._sword_scene(702573001)
         session = self.replay(session, load=True)

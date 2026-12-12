@@ -674,7 +674,140 @@ pub(crate) mod python {
         Ok(())
     }
 
+    #[pyfunction]
+    fn native_announced_token_threshold_match(text: &str) -> bool {
+        let material = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        material.eq_ignore_ascii_case(concat!(
+            "Create X 2/2 white Soldier creature tokens with vigilance. ",
+            "If X is 10 or more, also create X 4/4 white Angel creature tokens with flying and vigilance.",
+        ))
+    }
+
+    #[pyfunction]
+    fn native_announced_token_threshold_branch_count(value: &Object<'_>) -> PyResult<usize> {
+        if !value.is_exact_instance_of::<PyInt>() || value.lt(0)? {
+            return Err(invalid("Token creation requires a committed nonnegative X"));
+        }
+        if value.eq(0)? {
+            return Ok(0);
+        }
+        Ok(if value.ge(10)? { 2 } else { 1 })
+    }
+
+    #[pyfunction]
+    fn is_dragon_cast_life_gain_mana_tail(text: &str) -> bool {
+        text.eq_ignore_ascii_case(
+            "When you spend this mana to cast a Dragon creature spell, you gain 2 life.",
+        )
+    }
+
+    #[pyfunction]
+    fn is_creature_entry_counter_mana_tail(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "If this mana is spent to cast a creature spell, ",
+            "that creature enters with an additional +1/+1 counter on it."
+        ))
+    }
+
+    #[pyfunction]
+    fn native_announced_radiation_stat_projection(text: &str) -> Option<&'static str> {
+        let material = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        material
+            .eq_ignore_ascii_case(concat!(
+                "Each creature gets twice -X/-X until end of turn. ",
+                "Each player gets X rad counters.",
+            ))
+            .then_some(concat!(
+                "Each creature gets -twice X/-twice X until end of turn. ",
+                "Each player gets X rad counters.",
+            ))
+    }
+
+    #[pyfunction]
+    fn is_committed_snow_mana_search_life_text(text: &str) -> bool {
+        let text = text
+            .strip_suffix(" ({S} is mana from a snow source.)")
+            .unwrap_or(text);
+        text.eq_ignore_ascii_case(concat!(
+            "Search your library for a snow permanent card, a legendary card, or a Saga card, ",
+            "reveal it, put it into your hand, then shuffle. ",
+            "You gain 1 life for each {S} spent to cast this spell."
+        ))
+    }
+
+    #[pyfunction]
+    fn count_committed_snow_mana(payments: &Object<'_>) -> PyResult<usize> {
+        let mut amount = 0usize;
+        for payment in payments.try_iter()? {
+            for row in payment?.getattr("units")?.try_iter()? {
+                let row = row?;
+                let snow = row.get_item(0)?.getattr("snow")?;
+                let count = row.get_item(1)?;
+                if !snow.is_exact_instance_of::<pyo3::types::PyBool>()
+                    || !count.is_exact_instance_of::<PyInt>()
+                    || !count.gt(0)?
+                {
+                    return Err(invalid(
+                        "Snow mana life requires committed positive mana units",
+                    ));
+                }
+                if snow.is_truthy()? {
+                    amount = amount
+                        .checked_add(count.extract::<usize>()?)
+                        .ok_or_else(|| invalid("Committed snow mana exceeds its integer range"))?;
+                }
+            }
+        }
+        Ok(amount)
+    }
+
+    #[pyfunction]
+    fn bind_cast_snow_mana_life<'py>(
+        item: &Object<'py>,
+        resolving_card: &Object<'py>,
+        stack: &Object<'py>,
+    ) -> PyResult<Option<Bound<'py, PyDict>>> {
+        if item.getattr("kind")?.eq("spell_copy")? {
+            return Ok(None);
+        }
+        let fact = Receipt::from_wire(&optional(&item.getattr("context")?, AMOUNT_FIELD)?)?;
+        if validate_lineage(&fact, item, resolving_card, stack)? != "spell" || !fact.amount.gt(0)? {
+            return Ok(None);
+        }
+        let output = PyDict::new(item.py());
+        output.set_item("op", "life")?;
+        output.set_item("player", item.getattr("controller")?)?;
+        output.set_item("delta", fact.amount)?;
+        Ok(Some(output))
+    }
+
     pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+        module.add_function(wrap_pyfunction!(
+            is_committed_snow_mana_search_life_text,
+            module
+        )?)?;
+        module.add_function(wrap_pyfunction!(count_committed_snow_mana, module)?)?;
+        module.add_function(wrap_pyfunction!(bind_cast_snow_mana_life, module)?)?;
+        module.add_function(wrap_pyfunction!(
+            native_announced_radiation_stat_projection,
+            module
+        )?)?;
+        module.add_function(wrap_pyfunction!(
+            is_creature_entry_counter_mana_tail,
+            module
+        )?)?;
+        module.add_function(wrap_pyfunction!(
+            is_dragon_cast_life_gain_mana_tail,
+            module
+        )?)?;
+        module.add_function(wrap_pyfunction!(
+            native_announced_token_threshold_match,
+            module
+        )?)?;
+        module.add_function(wrap_pyfunction!(
+            native_announced_token_threshold_branch_count,
+            module
+        )?)?;
         module.add_function(wrap_pyfunction!(
             cast_mana_value_dependencies_native,
             module

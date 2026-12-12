@@ -46,6 +46,11 @@ SPLIT_SECOND_GRANT_CAPABILITY = "priority.stack.controller_spell_split_second_gr
 SPLIT_SECOND_GRANT_QUERY = ObjectQuerySpec(types_any=("instant", "sorcery"), excluded_types=("land",))
 OPPONENT_SORCERY_TIMING_CAPABILITY = "casting.prohibition.opponents_sorcery_timing"
 OPPONENT_SORCERY_TIMING_DEPENDENCIES = ("casting.prohibition.fixed_public", OPPONENT_SORCERY_TIMING_CAPABILITY)
+FIRST_CREATURE_TIMING_COST_CAPABILITY = "casting.timing.first_creature_generic_reduction"
+FIRST_CREATURE_TIMING_COST_DEPENDENCIES = (
+    FIRST_CREATURE_TIMING_COST_CAPABILITY, "casting.timing.fixed_query_static", "casting.cost.modifier.fixed_query",
+)
+FIRST_CREATURE_TIMING_COST_QUERY = ObjectQuerySpec(types_all=("creature",), excluded_types=("land",))
 
 
 class StaticCastRuleKind(StrEnum):
@@ -69,6 +74,7 @@ class StaticCastCondition(StrEnum):
     SOURCE_CONTROLLER_TURN = "source_controller_turn"
     SOURCE_TAPPED = "source_tapped"
     OPPONENT_CAST_SPELL_THIS_TURN = "opponent_cast_spell_this_turn"
+    FIRST_CREATURE_THIS_TURN = "first_creature_this_turn"
     PLAYER_ATTACKED_WITH_CREATURE_THIS_TURN = "player_attacked_with_creature_this_turn"
     OPPONENT_END_STEP = "opponent_end_step"
     OUTSIDE_SORCERY_TIMING = "outside_sorcery_timing"
@@ -76,6 +82,7 @@ class StaticCastCondition(StrEnum):
     NONCREATURE_MANA_VALUE_AT_LEAST_FOUR = "noncreature_mana_value_at_least_four"
     NONCREATURE_MANA_COST_HAS_X = "noncreature_mana_cost_has_x"
     EVEN_MANA_VALUE = "even_mana_value"
+    OWN_CAST_MANA_VALUE_AT_LEAST_FIVE = "own_cast_mana_value_at_least_five"
 
 
 _MANA_VALUE_CAST_CONDITIONS = frozenset({
@@ -168,6 +175,10 @@ class StaticCastRuleHandler:
             raise SemanticNodeError(
                 f"Static cast-rule handlers must use {self.event}"
             )
+        return self._validate_cast_prohibition(descriptor, restriction)
+
+
+    def _validate_cast_prohibition(self, descriptor, restriction):
         try:
             kind = StaticCastRuleKind(descriptor["kind"])
             scope = StaticCastPlayerScope(descriptor["player_scope"])
@@ -247,6 +258,11 @@ class StaticCastRuleHandler:
             or queries != (SPLIT_SECOND_GRANT_QUERY,) or required_enchant_spec is not None or restriction is not None
         ):
             raise SemanticNodeError("A battlefield split-second grant requires the controller's instant and sorcery spells")
+        if condition is StaticCastCondition.FIRST_CREATURE_THIS_TURN and (
+            kind is not StaticCastRuleKind.TIMING_PERMISSION or scope is not StaticCastPlayerScope.SOURCE_CONTROLLER
+            or queries != (FIRST_CREATURE_TIMING_COST_QUERY,) or required_enchant_spec is not None or restriction is not None
+        ):
+            raise SemanticNodeError("First-creature flash and reduction require the original controller and creature spell")
         if condition in _MANA_VALUE_CAST_CONDITIONS:
             expected_scope = (
                 StaticCastPlayerScope.SOURCE_OPPONENTS
@@ -259,6 +275,13 @@ class StaticCastRuleHandler:
                 or zones or descriptor["chosen_name"] or required_enchant_spec is not None or restriction is not None
             ):
                 raise SemanticNodeError("Mana-value cast conditions require their exact noncreature prohibitions")
+        if condition is StaticCastCondition.OWN_CAST_MANA_VALUE_AT_LEAST_FIVE and (
+            kind is not StaticCastRuleKind.UNCOUNTERABLE or scope is not StaticCastPlayerScope.SOURCE_CONTROLLER
+            or queries != (ObjectQuerySpec(excluded_types=("land",)),)
+            or zones or descriptor["chosen_name"] or descriptor["affects_abilities"]
+            or required_enchant_spec is not None or restriction is not None
+        ):
+            raise SemanticNodeError("High-value counter protection requires one originally cast controller spell")
         if condition is StaticCastCondition.EVEN_MANA_VALUE and (
             kind is not StaticCastRuleKind.CAST_PROHIBITION or scope is not StaticCastPlayerScope.SOURCE_OPPONENTS
             or queries != (ObjectQuerySpec(excluded_types=("land",)),)
@@ -520,12 +543,14 @@ def static_cast_descriptor_variant_dependencies(value: Mapping[str, Any]) -> tup
     dependencies = {
         StaticCastCondition.OUTSIDE_SORCERY_TIMING: OPPONENT_SORCERY_TIMING_DEPENDENCIES,
         StaticCastCondition.EVEN_MANA_VALUE: OPPONENT_EVEN_MANA_VALUE_DEPENDENCIES,
+        StaticCastCondition.FIRST_CREATURE_THIS_TURN: FIRST_CREATURE_TIMING_COST_DEPENDENCIES,
     }.get(condition)
     if dependencies is None:
         return ()
+    first_creature = condition == StaticCastCondition.FIRST_CREATURE_THIS_TURN
     handler = StaticCastRuleHandler(
-        STATIC_CAST_PROHIBITION_HANDLER_ID,
-        StaticCastRuleKind.CAST_PROHIBITION,
+        STATIC_CAST_TIMING_HANDLER_ID if first_creature else STATIC_CAST_PROHIBITION_HANDLER_ID,
+        StaticCastRuleKind.TIMING_PERMISSION if first_creature else StaticCastRuleKind.CAST_PROHIBITION,
         dependencies,
     )
     from ..replacement.immutable import FrozenMap, thaw_value
@@ -555,6 +580,10 @@ def _condition_applies(host: StaticCastRuleHost, rule: StaticCastRule, *, player
         return False
     if rule.condition is StaticCastCondition.ALWAYS:
         return True
+    if rule.condition is StaticCastCondition.FIRST_CREATURE_THIS_TURN:
+        from _quorune_rules_native import native_first_creature_cast_available
+
+        return native_first_creature_cast_available(host._current_turn_history("spell_cast"), rule.source_controller)
     if rule.condition is StaticCastCondition.COMBAT:
         return host.state.phase == "combat"
     if rule.condition is StaticCastCondition.SOURCE_CONTROLLER_TURN:
@@ -622,6 +651,20 @@ def _rule_matches_spell(
     ):
         return False
     return any(object_matches_query(row, query) for query in rule.spell_queries)
+
+
+def active_first_creature_cost_reductions(host, player, row):
+    from ..cast_cost_modifiers import CastCostAffectedController, PublicCastCostModifierSpec
+
+    if "creature" not in row.types:
+        return ()
+    return tuple(
+        PublicCastCostModifierSpec(CastCostAffectedController.SOURCE_CONTROLLER, rule.spell_queries, -2)
+        for rule in active_static_cast_rules(host)
+        if rule.condition is StaticCastCondition.FIRST_CREATURE_THIS_TURN
+        and _scope_applies(rule, player) and _condition_applies(host, rule)
+        and _rule_matches_spell(rule, row, spell_name=row.printed_name)
+    )
 
 
 def static_cast_timing_permissions(
@@ -830,10 +873,22 @@ def static_stack_item_uncounterable(
     host: StaticCastRuleHost,
     item: Any,
 ) -> bool:
+    uncounterable_rules = tuple(rule for rule in active_static_cast_rules(host)
+                                if rule.kind is StaticCastRuleKind.UNCOUNTERABLE)
+    if item.kind == "spell" and item.card_object_id:
+        card = host.state.cards.get(item.card_object_id)
+        if card is not None:
+            protected = {rule.source_controller for rule in uncounterable_rules
+                         if rule.condition is StaticCastCondition.OWN_CAST_MANA_VALUE_AT_LEAST_FIVE}
+            if protected and any(
+                event.actor in protected and event.object_incarnation == card.logical_object_id and event.amount >= 5
+                for event in host._current_turn_history("spell_cast")
+            ):
+                return True
     rules = tuple(
         rule
-        for rule in active_static_cast_rules(host)
-        if rule.kind is StaticCastRuleKind.UNCOUNTERABLE
+        for rule in uncounterable_rules
+        if rule.condition is not StaticCastCondition.OWN_CAST_MANA_VALUE_AT_LEAST_FIVE
         and _scope_applies(rule, item.controller)
         and _condition_applies(host, rule)
     )

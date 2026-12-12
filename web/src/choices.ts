@@ -634,7 +634,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
     }
   } else if (control === "integer") {
     const number = Number(value);
-    if (!Number.isInteger(number)) errors.push(`${label} must be an integer.`);
+    if (value === "" || !Number.isSafeInteger(number)) errors.push(`${label} must be an integer.`);
     if (field.minimum !== undefined && number < Number(field.minimum)) {
       errors.push(`${label} must be at least ${field.minimum}.`);
     }

@@ -10,6 +10,10 @@ from ..errors import GameRuleError
 
 ATTACKING_CARD_ENTRY_CAPABILITY = "combat.entry.selected_card_attacking"
 ATTACKING_HAND_ENTRY_VERSION = 3
+ATTACKING_HAND_RETURN_VERSION = 6
+ATTACKING_HAND_RETURN_DEPENDENCIES = (
+    "trigger.delayed.fixed_object_action", "trigger.placement.apnap", "permanent.return.owner_hand",
+)
 SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC = "source-graveyard-attacking-entry"
 SOURCE_GRAVEYARD_IDENTITY = "$context.source_logical_object_id"
 _MOVE_FIELDS = {"op", "card", "from", "destination", "controller", "tapped", "attacking_entry"}
@@ -37,12 +41,35 @@ class AttackingEntryRecipient:
         return cls(**value)
 
 
+class DelayedAttackingHandReturn:
+    """A delayed return of the committed creature without an entry modifier."""
+
+    __slots__ = ()
+    departure = "bounce"
+    end_step = "next"
+
+    def to_dict(self):
+        return {"departure": self.departure, "end_step": self.end_step}
+
+    @classmethod
+    def from_dict(cls, payload):
+        result = cls()
+        if not isinstance(payload, Mapping) or dict(payload) != result.to_dict():
+            raise ValueError("An attacking hand return requires its exact next-end-step bounce")
+        return result
+
+
 def decode_hand_attacking_entry(effect):
-    if "attacking_entry" not in effect and effect.get("schema_version") != ATTACKING_HAND_ENTRY_VERSION:
+    version = effect.get("schema_version")
+    valid_versions = (ATTACKING_HAND_ENTRY_VERSION, ATTACKING_HAND_RETURN_VERSION)
+    if "attacking_entry" not in effect and version not in valid_versions:
         return False
-    if (type(effect.get("schema_version")) is not int or effect["schema_version"] != ATTACKING_HAND_ENTRY_VERSION
-        or effect.get("attacking_entry") is not True or effect.get("tapped") is not True or "followup" in effect):
-        raise ValueError("An attacking hand entry requires its complete tapped version-three instruction")
+    if (type(version) is not int or version not in valid_versions
+            or effect.get("attacking_entry") is not True or effect.get("tapped") is not True
+            or ("followup" in effect) != (version == ATTACKING_HAND_RETURN_VERSION)):
+        raise ValueError("An attacking hand entry requires its complete tapped versioned instruction")
+    if version == ATTACKING_HAND_RETURN_VERSION:
+        DelayedAttackingHandReturn.from_dict(effect["followup"])
     validate_attacking_hand_query(effect.get("query"))
     return True
 
@@ -71,6 +98,9 @@ def validate_attacking_entry_move(move, *, actor, compiled=False, selected=False
             fields = fields | {"entry_counter", "entry_source"}
     elif not compiled and origin == "hand":
         fields = fields | {"hand_entry_query", "expected_object_identity"}
+        if type(move.get("schema_version")) is int and move["schema_version"] == ATTACKING_HAND_RETURN_VERSION:
+            fields |= {"schema_version", "followup"}
+            DelayedAttackingHandReturn.from_dict(move.get("followup"))
     elif not compiled and origin == "graveyard" and move.get("card") is not None:
         fields = fields | {"target_snapshot"}
     allowed = fields if compiled or not selected else fields | _RUNTIME_FIELDS
@@ -128,8 +158,13 @@ def selected_attacking_entry_card(host, move, *, actor):
     if move["from"] == "hand":
         from ..hand_entry_move import resolve_selected_hand_entry_card
 
+        # The attacking move validator owns its linked follow-up. The ordinary
+        # hand-card lookup needs only the selected movement and its incarnation.
+        attacking_fields = {"attacking_entry"}
+        if move.get("schema_version") == ATTACKING_HAND_RETURN_VERSION:
+            attacking_fields.update(("schema_version", "followup"))
         return resolve_selected_hand_entry_card(host,
-            {key: value for key, value in move.items() if key != "attacking_entry"}, actor=actor)
+            {key: value for key, value in move.items() if key not in attacking_fields}, actor=actor)
     if move["card"] is None:
         return None
     if "source_identity" in move:
@@ -208,12 +243,27 @@ def apply_attacking_entry_move(host, effect, *, actor, reason):
         return None
     attacking_entries = {card.object_id: recipient} if recipient is not None else None
     counters = attacking_entry_counters(effect, actor)
+    return_subject = card.zone_change_counter if effect.get("schema_version") == ATTACKING_HAND_RETURN_VERSION else None
+    if return_subject is not None:
+        from ..continuous_effect_state import ResolutionEffectSource
+
+        try:
+            return_source = ResolutionEffectSource.from_effect(effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
     ZoneTransitionOwner(host).move_cards_simultaneously(((card.object_id, "battlefield"),),
         reason=reason, log=True, tapped=True, destination_controllers={card.object_id: actor},
         putting_players={card.object_id: actor},
         aura_target_refs={card.object_id: effect["_aura_target_ref"]} if effect.get("_aura_target_ref") is not None else None,
         replacement_selections=tuple(effect.get("_replacement_selections", ())), attacking_entries=attacking_entries,
         effect_entry_counters={card.object_id: counters} if counters else None)
+    if return_subject is not None:
+        from .reanimation_followup import commit_battlefield_entry_followup
+
+        commit_battlefield_entry_followup(
+            host, host.state.cards.get(card.object_id), actor=actor, source=return_source,
+            previous_zone_counter=return_subject, followup=DelayedAttackingHandReturn(),
+        )
     return card
 
 

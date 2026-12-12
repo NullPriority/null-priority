@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -104,6 +105,45 @@ class CounterDoublingActionTests(unittest.TestCase):
     checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
     resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
     replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
+
+    prepare = InheritedNativeFixture.prepare
+    priority = InheritedNativeFixture.priority
+
+    def test_benevolent_hydra_excludes_its_own_entry_and_increments_another_controlled_creature(self):
+        # 122.6 and 614.12: the prospective Hydra remains the same
+        # affected physical permanent for the printed “another” exclusion.
+        self.register_fixture_cards_on_add = True
+        game = self.session(282040)
+        hydra = self.add(game.engine, "Benevolent Hydra", zone="hand")
+        self.prepare(game, mana={"C": 2, "G": 2})
+        self.checkpoint(game)
+        self.priority(game, "A")
+        result = game.act("pilot:A", {"action_id": f"cast:{hydra.ref}", "pay": "auto", "x": 2})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[hydra.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+        game = self.session(282041)
+        hydra = self.add(game.engine, "Benevolent Hydra")
+        hydra.acquired_control_turn_count = -1
+        hydra.counters["+1/+1"] = 1
+        recipient = self.add(game.engine, "Generic Bound Body", ref="hydra-controlled-recipient")
+        opponent = self.add(game.engine, "Generic Bound Body", seat="B", ref="hydra-other-controller")
+        self.prepare(game)
+        self.checkpoint(game)
+        self.priority(game, "A")
+        action, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if row["id"].startswith(f"activate:{hydra.ref}:")]
+        self.assertIn(recipient.ref, action["target_schema"]["legal_refs"])
+        self.assertNotIn(opponent.ref, action["target_schema"]["legal_refs"])
+        result = game.act("pilot:A", {"action_id": action["id"], "targets": [recipient.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.cards[hydra.object_id].counters.get("+1/+1", 0))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[recipient.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
 
     def test_actual_surge_adds_then_doubles_current_target_count_with_replay(self):
         session=self.session(282001);engine=session.engine

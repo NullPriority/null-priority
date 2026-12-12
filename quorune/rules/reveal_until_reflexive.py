@@ -31,8 +31,11 @@ def reveal_until_reflexive_dependencies():
 
 
 def reveal_until_reflexive_runtime_dependencies(program):
+    from .equipped_death_reveal import program_dependencies as equipped_death_reveal_dependencies
     from .reveal_until_library_selection_shapes import reveal_until_library_selection_node_capabilities
 
+    if equipped := equipped_death_reveal_dependencies(program):
+        return equipped
     effects = program.effects
     if not any(effect.get('op') == REVEAL_UNTIL_OPERATION
                and effect.get('schema_version') == REVEAL_UNTIL_REFLEXIVE_VERSION for effect in effects):

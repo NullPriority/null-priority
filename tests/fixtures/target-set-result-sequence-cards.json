@@ -1,7 +1,11 @@
 {
   "cards": [
-    {"fixture_card": "Cloudshift"},
-    {"fixture_card": "Counterspell"},
+    {
+      "fixture_card": "Cloudshift"
+    },
+    {
+      "fixture_card": "Counterspell"
+    },
     {
       "cmc": 2.0,
       "color_identity": [
@@ -96,7 +100,9 @@
       "toughness": null,
       "type_line": "Sorcery"
     },
-    {"fixture_card": "Isamaru, Hound of Konda"},
+    {
+      "fixture_card": "Isamaru, Hound of Konda"
+    },
     {
       "cmc": 3.0,
       "color_identity": [
@@ -193,9 +199,15 @@
       "toughness": null,
       "type_line": "Instant"
     },
-    {"fixture_card": "Phyrexian Walker"},
-    {"fixture_card": "Plains"},
-    {"fixture_card": "Reverberate"},
+    {
+      "fixture_card": "Phyrexian Walker"
+    },
+    {
+      "fixture_card": "Plains"
+    },
+    {
+      "fixture_card": "Reverberate"
+    },
     {
       "cmc": 7.0,
       "color_identity": [
@@ -238,7 +250,7 @@
       "mana_cost": "{6}{U}",
       "name": "Rime Chill",
       "oracle_id": "bad84deb-3f2c-46fd-9dcb-4e3ba9732769",
-      "oracle_text": "Vivid \u2014 This spell costs {1} less to cast for each color among permanents you control.\nTap up to two target creatures. Put a stun counter on each of them. (If a permanent with a stun counter would become untapped, remove one from it instead.)\nDraw a card.",
+      "oracle_text": "Vivid — This spell costs {1} less to cast for each color among permanents you control.\nTap up to two target creatures. Put a stun counter on each of them. (If a permanent with a stun counter would become untapped, remove one from it instead.)\nDraw a card.",
       "power": null,
       "produced_mana": [],
       "released_at": "2026-01-23",
@@ -292,7 +304,9 @@
       "toughness": null,
       "type_line": "Instant"
     },
-    {"fixture_card": "Frost Breath"},
+    {
+      "fixture_card": "Frost Breath"
+    },
     {
       "oracle_id": "32e915fb-3836-4bed-93b1-61c9c3951ad1",
       "name": "Sudden Storm",
@@ -535,6 +549,103 @@
         "tlr": "not_legal",
         "vintage": "legal"
       }
+    },
+    {
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "name": "Splash Lasher",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Frog Wizard",
+      "oracle_text": "Offspring {1}{U} (You may pay an additional {1}{U} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nWhen this creature enters, tap up to one target creature and put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Offspring"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-08-02",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "faces": [],
+      "cmc": 4.0
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{U}",
+      "name": "Utrom Scientists",
+      "oracle_id": "89793c8c-98a3-4621-ad3d-cfc5949c65da",
+      "oracle_text": "When this creature enters, tap up to one target creature and put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2026-03-06",
+      "toughness": "2",
+      "type_line": "Artifact Creature — Utrom Robot Scientist"
     }
   ],
   "fixture_kind": "public_exact-list_card_data",
@@ -678,7 +789,7 @@
       "source": "wotc"
     },
     {
-      "comment": "If the spell Reverberate copies is modal (that is, it says \"Choose one \u2014\" or the like), the copy will have the same mode. You can't choose a different one.",
+      "comment": "If the spell Reverberate copies is modal (that is, it says \"Choose one —\" or the like), the copy will have the same mode. You can't choose a different one.",
       "oracle_id": "a1f55890-31c5-4ed4-a2cd-7a4a9f05f8ca",
       "published_at": "2010-08-15",
       "source": "wotc"
@@ -868,6 +979,60 @@
       "published_at": "2015-08-25",
       "source": "wotc",
       "comment": "Cards with devoid use frames that are variations of the transparent frame traditionally used for Eldrazi. The top part of the card features some color over a background based on the texture of the hedrons that once imprisoned the Eldrazi. This coloration is intended to aid deckbuilding and game play."
+    },
+    {
+      "comment": "Any “enters” abilities of the copied creature will trigger when the token enters. Any “as [this creature] enters” or “[this creature] enters with” abilities of the copied creature will also work.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the spell is countered, the offspring ability will not trigger, and no token will be created.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the spell resolves but the creature with offspring leaves the battlefield before the offspring ability resolves, you’ll still create a token copy of it.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "In the rare case where the creature doesn’t have the offspring ability when it enters, the ability won’t trigger even if you paid the offspring cost.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "In the rare case where the original creature is copying something else when the offspring ability resolves, the token enters as whatever that creature copied, except it’s a 1/1.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "Many creatures with offspring abilities have other abilities that refer to them as “this creature” rather than referring to them by name. This difference is for clarity purposes and does not change the function of any of these abilities.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "The token copies exactly what was printed on the original creature and nothing else, except it’s a 1/1 (unless that creature is copying something else; see below). It doesn’t copy whether that creature is tapped or untapped, whether it has any counters on it or Auras and Equipment attached to it, or any non-copy effects that have changed its types, color, or so on.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "The token created by the offspring ability isn’t “cast”, so abilities that trigger when a creature spell is cast won’t trigger for the copy.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can pay an offspring cost only once as you cast a spell with offspring. You can’t try to pay it multiple times to get more token copies.",
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "published_at": "2024-07-26",
+      "source": "wotc"
     }
   ],
   "schema_version": 1,

@@ -8,6 +8,8 @@ import hashlib
 from . import regex_working_set as re
 from typing import Any, Callable, Mapping
 
+from _quorune_rules_native import FixedPaymentShapes
+
 from ..fixed_effect_payment import (
     FIXED_EFFECT_PAYMENT_MECHANIC, MANDATORY_ARTIFACT_SACRIFICE_PAYMENT_VERSION, MANDATORY_DISCARD_PAYMENT_VERSION,
     mandatory_artifact_sacrifice_predicate, mandatory_artifact_sacrifice_result_parts,
@@ -15,7 +17,7 @@ from ..fixed_effect_payment import (
 )
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
-from ..rules.blight_model import BLIGHT_PAYMENT_VERSION, blight_creature_predicate, blight_decline_branch_is_closed
+from ..rules.blight_model import BLIGHT_PAYMENT_VERSION, blight_creature_predicate
 from ..util import mana_cost_to_vector, stable_json
 from .blight_templates import fixed_blight_effect_template
 from .controlled_return_templates import controlled_return_scope
@@ -202,7 +204,8 @@ def fixed_effect_payment_template(
         from .discover_templates import _chosen_impulse_template
 
         chosen_impulse = _chosen_impulse_template(body)
-    if chosen_impulse is None and _OPEN.search(body):
+    random_energy_decline = declined and cost.kind == "energy"
+    if chosen_impulse is None and _OPEN.search(body) and not random_energy_decline:
         return None
     template, effects, schema, mechanics = chosen_impulse or compile_effect(body)
     if len(effects)==1 and effects[0].get('op')=='modify_stats_until_end_of_turn' and effects[0].get('card')=='$source':
@@ -216,7 +219,7 @@ def fixed_effect_payment_template(
     if template is None or not 1<=len(effects)<=4 or not mechanics or any(
         effect.get('op') in {'offer_optional_effect',OPTIONAL_MANA_PAYMENT_OPERATION} for effect in effects
     ) or FIXED_EFFECT_PAYMENT_MECHANIC in mechanics:return None
-    if declined and (schema is not None or not blight_decline_branch_is_closed(cost.kind, (), effects)):
+    if declined and (schema is not None or not FixedPaymentShapes.decline_branch_is_closed(cost.kind, (), effects)):
         return None
     from ..rules.fixed_effect_payment_shapes import fixed_payment_result_capabilities
     if not fixed_payment_result_capabilities(effects=effects,target_schema=schema,mechanic_ids=mechanics):
@@ -240,13 +243,16 @@ def fixed_effect_payment_with_mandatory_prefix(
     text: str, *, compile_effect: Callable[[str], Compiled], source_is_permanent: bool | None = None,
 ) -> Compiled | None:
     """One independently typed mandatory clause stays outside payment scope."""
-    match=re.fullmatch(r"(?P<first>.+?\.) (?:Then )?(?P<payment>You may .+)",text.strip(),re.I)
+    energy_sequence = FixedPaymentShapes.normalize_draw_then_energy_decline(text)
+    normalized = energy_sequence or text.strip()
+    match=re.fullmatch(r"(?P<first>.+?\.) (?:Then )?(?P<payment>You may .+)",normalized,re.I)
     if match is None or _OPEN.search(match['first']):return None
     first=compile_effect(match['first'])
     paid=fixed_effect_payment_template(match['payment'],compile_effect=compile_effect,
         source_is_permanent=source_is_permanent)
     if first[0] is None or len(first[1])!=1 or paid is None or first[2] is not None and paid[2] is not None:return None
-    return ('fixed-payment-mandatory-prefix-v2',(*first[1],*paid[1]),first[2]or paid[2],
+    identity = "fixed-effect-clause-sequence-v1" if energy_sequence else "fixed-payment-mandatory-prefix-v2"
+    return (identity, (*first[1], *paid[1]), first[2] or paid[2],
             tuple(dict.fromkeys(('fixed-effect-clause-sequence',*first[3],*paid[3]))))
 
 

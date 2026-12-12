@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Any
 
+from ..native_rules import native
 
 CREATURE_ABILITY_ACTIVATED = "ability.creature.activated"
 CREATURE_ABILITY_ACTIVATION_CAPABILITY = "trigger.event.creature_ability_activation"
@@ -81,7 +82,7 @@ def capture_creature_ability_activation(
     """Capture the acting source before an activation cost can change zones."""
     from .event_subscriptions import event_has_capability_subscriber
     from .nonmana_activation_copy import (
-        QUALIFIED_NONMANA_SOURCE_TYPES, observes_qualified_nonmana_activation,
+        observes_opposing_nonmana_damage, observes_opposing_nonmana_draw, observes_qualified_nonmana_activation,
     )
 
     if source.zone != "battlefield" or source.phased_out:
@@ -90,11 +91,15 @@ def capture_creature_ability_activation(
         host, CREATURE_ABILITY_ACTIVATED, CREATURE_ABILITY_ACTIVATION_CAPABILITY,
     )
     observes_nonmana = nonmana and observes_qualified_nonmana_activation(host)
-    if not (observes_creature or observes_nonmana):
+    observes_land_or_creature = nonmana and observes_opposing_nonmana_draw(host)
+    observes_all_qualified_types = nonmana and observes_opposing_nonmana_damage(host)
+    if not (observes_creature or observes_nonmana or observes_land_or_creature or observes_all_qualified_types):
         return None
     types, _, _ = host._type_parts(str(host._effective_card_data(source).get("type_line") or ""))
     creature = observes_creature and "creature" in types
-    qualified = tuple(kind for kind in QUALIFIED_NONMANA_SOURCE_TYPES if kind in types) if observes_nonmana else ()
+    qualified = tuple(native.native_observed_nonmana_source_types(
+        list(types), observes_nonmana or observes_all_qualified_types, observes_land_or_creature or observes_all_qualified_types,
+    ))
     if not (creature or qualified):
         return None
     return CreatureAbilityActivation(actor, source.ref, source.logical_object_id, creature, qualified)

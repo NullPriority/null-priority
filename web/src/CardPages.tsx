@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useArtworkPreload } from "./cardArtworkPreload";
+import { choiceArtworkHeight } from "./tabletop/choiceCardCapacity";
 
 type PageLayout = "row" | "column" | "grid";
 
@@ -7,7 +8,7 @@ function fits(space: number, size: number, gap: number): number {
   return size > 0 ? Math.max(1, Math.floor((space + gap + 0.5) / (size + gap))) : 1;
 }
 
-function useCardPages(count: number, layout: PageLayout, focusKey: string, portraitGrid: boolean) {
+function useCardPages(count: number, layout: PageLayout, focusKey: string, portraitGrid: boolean, scrollAll: boolean) {
   const track = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ key: "", first: 0 });
   const first = position.key === focusKey ? position.first : 0;
@@ -19,7 +20,7 @@ function useCardPages(count: number, layout: PageLayout, focusKey: string, portr
 
   useLayoutEffect(() => {
     const viewport = track.current;
-    if (!viewport) return;
+    if (!viewport || scrollAll) return;
     const window = viewport.ownerDocument.defaultView!;
     let observedTile: HTMLElement | null = null;
     let frame = 0;
@@ -76,7 +77,7 @@ function useCardPages(count: number, layout: PageLayout, focusKey: string, portr
       observer.disconnect();
       cardsChanged.disconnect();
     };
-  }, [count, layout, portraitGrid, start]);
+  }, [count, layout, portraitGrid, scrollAll, start]);
 
   return { track, page, pages, start, end: start + capacity, cardWidth,
     goTo: (next: number) => setPosition({ key: focusKey, first: next * capacity }) };
@@ -99,7 +100,7 @@ export function CardPageControls({ label, page, pages, onPage }: {
 }
 
 export function CardPages<T>({ items, label, layout = "row", className, trackClassName, style, testId, heading, focusKey = "", artwork,
-  portraitGrid = false, render }: {
+  portraitGrid = false, scrollAll = false, render }: {
   items: readonly T[];
   label: string;
   layout?: PageLayout;
@@ -111,9 +112,32 @@ export function CardPages<T>({ items, label, layout = "row", className, trackCla
   focusKey?: string;
   artwork?: (item: T) => string | undefined;
   portraitGrid?: boolean;
+  scrollAll?: boolean;
   render: (item: T, index: number) => ReactNode;
 }) {
-  const { track, page, pages, start, end, cardWidth, goTo } = useCardPages(items.length, layout, focusKey, portraitGrid);
+  const pageState = useCardPages(items.length, layout, focusKey, portraitGrid, scrollAll);
+  const { track, page, pages, start, end, cardWidth, goTo } = scrollAll
+    ? { ...pageState, page: 0, pages: 1, start: 0, end: items.length, cardWidth: 0 } : pageState;
+  useLayoutEffect(() => { if (scrollAll && track.current) track.current.scrollTop = 0; }, [focusKey, scrollAll, track]);
+  useLayoutEffect(() => {
+    const viewport = track.current;
+    if (!scrollAll || layout !== "grid" || !viewport) return;
+    const measure = () => {
+      if (!viewport.clientWidth || !viewport.clientHeight) return;
+      const style = getComputedStyle(viewport);
+      const horizontal = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const vertical = viewport.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const fit = choiceArtworkHeight(items.length, horizontal, vertical, parseFloat(style.columnGap) || 0, parseFloat(style.rowGap) || 0);
+      viewport.style.setProperty("--fitted-choice-height", fit + "px");
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(viewport);
+    measure();
+    return () => {
+      resize.disconnect();
+      viewport.style.removeProperty("--fitted-choice-height");
+    };
+  }, [scrollAll, layout, track, items.length]);
   const ahead = Math.min(12, Math.max(1, end - start));
   useArtworkPreload(artwork ? [...items.slice(end, end + ahead), ...items.slice(Math.max(0, start - ahead), start)].map(artwork) : [], "nearby");
   return <div className={["card-pages", className].filter(Boolean).join(" ")} role="group" aria-label={label} style={style}>
@@ -121,7 +145,7 @@ export function CardPages<T>({ items, label, layout = "row", className, trackCla
       {heading}
       <CardPageControls label={label} page={page} pages={pages} onPage={goTo} />
     </div>}
-    <div ref={track} className={["card-page-track", `card-page-${layout}`, trackClassName].filter(Boolean).join(" ")}
+    <div ref={track} data-scroll-all={scrollAll || undefined} className={["card-page-track", `card-page-${layout}`, trackClassName].filter(Boolean).join(" ")}
       style={cardWidth ? { "--portrait-card-width": `${cardWidth}px` } as CSSProperties : undefined}
       data-testid={testId}>
       {items.slice(start, end).map((item, index) => render(item, start + index))}
