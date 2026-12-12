@@ -236,6 +236,15 @@ fn compile_leaf<'py>(
     compilers: &Bound<'py, PyTuple>,
     observe: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    if line.to_ascii_lowercase().ends_with(" at random.") {
+        let result = crate::python_scalar_bridge::attr(
+            observe.py(),
+            "quorune.random_discard",
+            "random_discard_effect_template",
+        )?
+        .call1((line,))?;
+        return Ok((!result.is_none()).then_some(result));
+    }
     if line
         .strip_suffix('.')
         .unwrap_or(line)
@@ -507,6 +516,22 @@ pub fn target_player_node_dependencies<'py>(
         .iter()
         .map(|value| mapping_reference(value, "op"))
         .collect::<PyResult<Vec<_>>>()?;
+    if operations
+        .iter()
+        .any(|op| op.as_deref() == Some("discard_random_cards"))
+        && (count != 2
+            || operations[0].as_deref() != Some("discard_random_cards")
+            || operations[1].as_deref() != Some("choose_cards_apnap")
+            || mapping_reference(&items[1], "then")?.as_deref() != Some("discard")
+            || !mapping(&items[0])?
+                .get_item("count")?
+                .is_some_and(|n| exact_int(&n, 1))
+            || !mapping(&items[1])?
+                .get_item("count")?
+                .is_some_and(|n| exact_int(&n, 1)))
+    {
+        return Ok(Vec::new());
+    }
     if count == 2
         && operations
             .iter()

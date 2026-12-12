@@ -230,6 +230,11 @@ pub(crate) fn parse(normalized: &str) -> Option<Sequence> {
     .find(|(_, prefix)| lower.starts_with(prefix))?;
     let body = normalized[prefix.len()..].replace(", and ", " and ");
     let lowercase_body = body.to_ascii_lowercase();
+    if lowercase_body.contains("at random")
+        && lowercase_body != "discards a card at random, then discards a card."
+    {
+        return None;
+    }
     let clauses: Vec<_> = split_result_clauses(&body, &lowercase_body)
         .into_iter()
         .map(|material| Clause {
@@ -262,6 +267,7 @@ pub(crate) fn ordinary_shared_operation(operation: &str) -> bool {
     matches!(
         operation,
         "draw"
+            | "discard_random_cards"
             | "mill"
             | "life"
             | "lose_life"
@@ -274,6 +280,20 @@ pub(crate) fn ordinary_shared_operation(operation: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn committed_random_discard_precedes_one_choice_by_the_same_player() {
+        let line = "Target opponent discards a card at random, then discards a card.";
+        assert!(matches!(
+            parse(line),
+            Some(Sequence::Shared {
+                relation: "opponent",
+                ..
+            })
+        ));
+        assert!(parse(&line.replace("then discards", "then draws")).is_none());
+        assert!(parse(&line.replace("a card at random", "two cards at random")).is_none());
+    }
 
     #[test]
     fn optional_other_marks_only_the_second_occurrence() {
