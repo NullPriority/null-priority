@@ -61,6 +61,24 @@ def _equipped_damage_window(binding, body):
     return None
 
 
+def _source_damage_unless_paid(binding, body, card_name):
+    from _quorune_rules_native import FixedPaymentShapes
+    from .damage_templates import fixed_damage_effect_template
+    from .fixed_effect_payment_templates import fixed_effect_payment_template
+
+    if binding.active_zone != "battlefield" or body != binding.body:
+        return None
+    payment = FixedPaymentShapes.source_damage_unless_paid(binding.event.value, binding.variant, body)
+    if payment is None:
+        return None
+
+    def compile_damage(text):
+        damage = fixed_damage_effect_template(text, card_name=card_name)
+        return damage.compiled() if damage else (None, (), None, ())
+
+    return fixed_effect_payment_template(payment, compile_effect=compile_damage, source_is_permanent=True)
+
+
 def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
     from ..rules.equipped_death_counters import BODY, TEMPLATE, VARIANT, equipped_death_counter_effect
 
@@ -68,6 +86,8 @@ def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
         return (TEMPLATE, (equipped_death_counter_effect(),), None, ("cr-122-counters",)), True
     if combat_dealer := _combat_dealer_toughness_life_template(binding, body):
         return combat_dealer
+    if payment := _source_damage_unless_paid(binding, body, card_name):
+        return payment, False
     if damage_window := _equipped_damage_window(binding, body):
         return damage_window
 

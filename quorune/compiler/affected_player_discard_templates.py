@@ -134,7 +134,7 @@ class FixedAffectedPlayerDiscardTemplate(EffectTemplate[Mapping[str, Any] | None
             raise ValueError("Affected-player discard subject is malformed")
         supported_counts = (
             {1, 2, 3, 4}
-            if self.subject == AffectedPlayerDiscardSubject.CONTROLLER
+            if self.subject in {AffectedPlayerDiscardSubject.CONTROLLER, AffectedPlayerDiscardSubject.TARGET_PLAYER}
             else {1, 2, 3}
         )
         if self.count not in supported_counts:

@@ -15,6 +15,7 @@ from quorune.target_forms import TargetCharacteristicForm
 from quorune.targets import TargetGroup
 from test_fixed_direct_target_predicates import record
 from common import ROOT
+from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from scripts.build_test_database import build_fixture_database
@@ -22,6 +23,18 @@ import test_life_gain_prohibitions as native
 
 
 class MixedPermanentTargetModelTests(unittest.TestCase):
+    def test_enchanted_target_forms_keep_current_state_and_reject_compound_mutations(self):
+        from quorune.object_predicate import PermanentStatePredicateSpec
+
+        for subject, enchanted in (("target enchanted permanent", True),
+                                   ("target creature that isn't enchanted", False)):
+            spec = direct_permanent_target_spec(subject)
+            self.assertIs(spec.state_predicate.enchanted, enchanted)
+            self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(spec.to_target_schema()))
+            with self.assertRaises(ValueError):
+                replace(spec, state_predicate=PermanentStatePredicateSpec(enchanted=enchanted, tapped=True))
+        self.assertIsNone(direct_permanent_target_spec("target enchanted permanent you own"))
+
     def test_mixed_domains_keep_card_types_and_subtypes_as_alternatives(self):
         cases=(
             ('target creature or Vehicle',('Creature — Human','Artifact — Vehicle','Artifact Creature — Vehicle'),
@@ -147,7 +160,8 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'mixed-permanent-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/mixed-permanent-target-cards.json'],path)
+            ROOT/'tests/fixtures/mixed-permanent-target-cards.json',
+            ROOT/'tests/fixtures/spell-enchanted-target.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mixed permanent target alternatives',[
             DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
@@ -193,6 +207,54 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.settle(s))
         self.assertIn('creature', s.engine._type_parts(s.engine._effective_card_data(
             s.state.cards[vehicle.object_id])['type_line'])[0])
+
+    def test_actual_enchanted_target_spells_require_current_aura_status(self):
+        # CR 303.4b and 608.2b. An Aura enchants the object it is attached to.
+        for i, (name, cost, destination) in enumerate((
+            ("Cut the Earthly Bond", {"U": 1}, "hand"),
+            ("Venomous Vines", {"C": 2, "G": 2}, "graveyard"),
+            ("Brainspoil", {"C": 3, "B": 2}, "graveyard"),
+        )):
+            with self.subTest(name=name):
+                s, source, private = self.fixture(595370 + i, name)
+                attached = self.add(s.engine, "Grizzly Bears", seat="B", ref="enchanted-bear")
+                bare = self.add(s.engine, "Grizzly Bears", seat="B", ref="bare-bear")
+                aura = self.add(s.engine, "Pacifism")
+                attach_objects(s.state.cards, aura, attached, source_timestamp=s.engine._next_zone_timestamp())
+                target, other = (bare, attached) if name == "Brainspoil" else (attached, bare)
+                self.prepare(s, mana=cost)
+                self.checkpoint(s)
+                row = next(r for r in self.actions(s, "A") if r["id"] == "cast:" + source.ref)
+                self.assertIn(target.ref, row["target_schema"]["legal_refs"])
+                self.assertNotIn(other.ref, row["target_schema"]["legal_refs"])
+                self.reject(s, dict(action_id=row["id"], targets=[other.ref], pay="manual", payment=cost))
+                self.pay_cast(s, source, [target.ref], payment=cost)
+                s = self.resume(s)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual(destination, s.state.cards[target.object_id].zone)
+                self.assertEqual("battlefield", s.state.cards[other.object_id].zone)
+                self.assertEqual("battlefield" if name == "Brainspoil" else "graveyard",
+                                 s.state.cards[aura.object_id].zone)
+                self.private_replay(s, private)
+
+    def test_actual_enchanted_target_is_illegal_after_disenchant(self):
+        s, source, private = self.fixture(595374, "Cut the Earthly Bond")
+        target = self.add(s.engine, "Grizzly Bears", seat="B")
+        aura = self.add(s.engine, "Pacifism")
+        attach_objects(s.state.cards, aura, target, source_timestamp=s.engine._next_zone_timestamp())
+        reply = self.add(s.engine, "Disenchant", seat="B", zone="hand")
+        self.prepare(s, mana={"U": 1})
+        s.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(s)
+        self.pay_cast(s, source, [target.ref], payment={"U": 1})
+        self.pay_cast(s, reply, [aura.ref], payment={"C": 1, "W": 1}, seat="B")
+        s = self.resume(s)
+        self.assertIsNone(self.settle(s))
+        self.assertEqual("graveyard", s.state.cards[aura.object_id].zone)
+        self.assertEqual("battlefield", s.state.cards[target.object_id].zone)
+        self.assertTrue(any(e.code == "target.illegal" and e.details.get("target") == target.ref
+                            for e in s.state.events))
+        self.private_replay(s, private)
 
     def test_paid_destruction_and_exile_originals_keep_each_branch_and_reject_plain_artifacts(self):
         cases=(('Daring Demolition','Sky Skiff',{'C':2,'B':2},'graveyard'),

@@ -51,6 +51,25 @@ pub(super) fn decline_branch_is_closed(
 
     let child = declined.get_item(0)?;
     if kind.eq("mana")? {
+        if get(&child, "op")?.eq("damage")? {
+            let amount = get(&child, "amount")?;
+            if !integer(&amount) || !amount.gt(0)? || !get(&child, "target")?.eq(actor)? {
+                return Ok(false);
+            }
+            let source = get(&child, "source")?;
+            if actor.eq(CONTROLLER)? {
+                return Ok(exact_fields(&child, &["op", "source", "target", "amount"])?
+                    && source.eq("$source")?);
+            }
+            // Resolution binds the original damage source, including last known information.
+            let snapshot = get(&child, "source_snapshot")?;
+            return Ok(exact_fields(
+                &child,
+                &["op", "source", "target", "amount", "source_snapshot"],
+            )? && text(&source)?
+                && map(&snapshot)?
+                && get(&snapshot, "ref")?.eq(&source)?);
+        }
         return get(&child, "op")?.eq("blight");
     }
     if !kind.eq("energy")? || !exact_fields(&child, &["op", "actor", "players", "count"])? {
@@ -994,6 +1013,34 @@ fn node<'py>(
 pub struct FixedPaymentShapes;
 #[pymethods]
 impl FixedPaymentShapes {
+    #[staticmethod]
+    fn source_damage_unless_paid(event: &str, variant: &str, body: &str) -> Option<String> {
+        let prefix = match (event, variant) {
+            ("step.begin", "your upkeep") => "this creature deals ",
+            ("creature.attacks", "source_attacks") => "it deals ",
+            _ => return None,
+        };
+        let text = body.to_ascii_lowercase();
+        let (amount, cost) = text
+            .strip_prefix(prefix)?
+            .strip_suffix('.')?
+            .split_once(" damage to you unless you pay ")?;
+        if amount.starts_with('0')
+            || amount.is_empty()
+            || !amount.bytes().all(|c| c.is_ascii_digit())
+            || !cost.starts_with('{')
+            || !cost.ends_with('}')
+            || !cost
+                .bytes()
+                .all(|c| "{}wubrgc0123456789".as_bytes().contains(&c))
+        {
+            return None;
+        }
+        Some(format!(
+            "You may pay {}. If you don't, this creature deals {amount} damage to you.",
+            cost.to_ascii_uppercase()
+        ))
+    }
     #[staticmethod]
     fn normalize_draw_then_energy_decline(text: &str) -> Option<String> {
         normalize_draw_then_energy_decline(text)

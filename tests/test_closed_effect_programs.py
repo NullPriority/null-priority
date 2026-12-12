@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, keep_all, load_assets, make_session
+from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.deck import DeckDefinition, DeckEntry
+from scripts.build_test_database import build_fixture_database
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.closed_effect_programs import (
@@ -487,6 +490,72 @@ class ClosedEffectProgramCompilerTests(unittest.TestCase):
         self.assertEqual(ORACLE_COMPILER_VERSION, mutated.compiler_version)
         self.assertNotEqual(current.semantic_hash, mutated.semantic_hash)
         self.assertNotEqual(current.fingerprint, mutated.fingerprint)
+
+
+class OrderedControllerDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "ordered-draw-discard.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/spell-draw-discard-life.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Ordered draw and discard", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_closed_draw_discard_life_sequence_has_three_independent_scopes(self):
+        text = "You draw two cards and each opponent discards two cards. Each player loses 2 life."
+        program = closed_effect_program_template(text, compile_component=partial(
+            _reviewed_atomic_effect_template, card_name="Witness"))
+        self.assertEqual((1, 1, 1), program.component_effect_counts)
+        draw, discard, life = program.effects
+        self.assertEqual(("$controller", 2), (draw["player"], draw["count"]))
+        self.assertEqual(("opponents", 2, True), (discard["players"], discard["count"], discard["hidden"]))
+        self.assertEqual(("lose_life", "all_active_players", 2), (life["op"], life["scope"], life["amount"]))
+        for changed in (text.replace("two cards.", "two cards at random."),
+                        text.replace("Each player", "If you do, each player")):
+            self.assertIsNone(closed_effect_program_template(changed, compile_component=partial(
+                _reviewed_atomic_effect_template, card_name="Witness")))
+
+    def test_actual_private_choices_follow_draw_and_precede_simultaneous_discard_then_life_loss(self):
+        # Pinned Bad Deal rulings and CR 101.4, 608.2c. Earlier choices stay sealed.
+        game = self.session(608201000)
+        source = self.add(game.engine, "Bad Deal", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 4, "B": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        hands = {seat: list(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+        self.assertEqual("choice.apnap", self.resolve(game).kind)
+        self.assertEqual(len(hands["A"]) + 2, len(game.state.players["A"].zones["hand"]))
+        for seat in "BCD":
+            pending = game.state.pending_decision
+            self.assertEqual([seat], pending.actors)
+            self.assertEqual(2, pending.payload_by_actor[seat]["count"])
+            self.assertEqual([40] * 4, [game.state.players[p].life for p in "ABCD"])
+            for opponent in "BCD":
+                self.assertEqual(hands[opponent], game.state.players[opponent].zones["hand"])
+            refs = [game.state.cards[oid].ref for oid in hands[seat][:2]]
+            command = {"action_id": "choose", "cards": refs}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            if seat == "C":
+                packet = json.dumps(game.packet("pilot:C", full=True))
+                for oid in hands["B"][:2]:
+                    self.assertNotIn(game.state.cards[oid].ref, packet)
+                game = self.replay(game, load=True)
+            result = game.act("pilot:" + seat, command)
+            self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        for seat in "BCD":
+            self.assertCountEqual(hands[seat][2:], game.state.players[seat].zones["hand"])
+            self.assertTrue(set(hands[seat][:2]) <= set(game.state.players[seat].zones["graveyard"]))
+        self.assertEqual([38] * 4, [game.state.players[p].life for p in "ABCD"])
+        self.replay(game, load=True)
 
 
 class ClosedEffectProgramRuntimeTests(unittest.TestCase):

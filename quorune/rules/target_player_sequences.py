@@ -28,6 +28,13 @@ def opponent_sacrifice_discard_sequence():
 def _resolve_child(effects, target_schema, mechanics):
     from .fixed_effect_clause_shapes import closed_effect_component_capabilities
 
+    if (len(effects) == 1 and effects[0].get("then") == "discard" and effects[0].get("count") == 4
+            and target_schema is not None and target_schema.get("player_relation") == "any"):
+        from .affected_player_discard_capability_shapes import fixed_affected_player_discard_node_capabilities
+
+        return fixed_affected_player_discard_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, allow_targeted_four=True,
+        )
     return closed_effect_component_capabilities(effects, target_schema=target_schema, mechanics=set(mechanics))
 
 

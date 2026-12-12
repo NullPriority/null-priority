@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Typed structural helpers for independently owned direct-target grammars."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from . import regex_working_set as re
 from typing import Any, Mapping, Sequence
 
@@ -189,6 +189,12 @@ def _validate_public_state_predicate(
         return
     if not isinstance(state, PermanentStatePredicateSpec):
         raise ValueError("Direct permanent public-state predicate must be typed")
+    if state.enchanted is not None:
+        expected = DirectPermanentTargetSpec(types_any=() if state.enchanted else ("creature",))
+        if (state != PermanentStatePredicateSpec(enchanted=state.enchanted)
+                or replace(spec, state_predicate=None) != expected):
+            raise ValueError("Enchanted status requires its original unqualified permanent or creature")
+        return
     state_kinds = sum(
         (
             state.entered_this_turn,
@@ -868,6 +874,8 @@ class DirectPermanentTargetSpec:
                 predicate += "-entered-this-turn"
             elif state.tapped is not None:
                 predicate += "-tapped" if state.tapped else "-untapped"
+            elif state.enchanted is not None:
+                predicate += "-enchanted" if state.enchanted else "-not-enchanted"
             elif state.minimum_total_counter_count is not None:
                 predicate += '-with-any-counter'
             else:
@@ -1179,6 +1187,10 @@ def direct_permanent_target_spec(
     if type(subject) is not str:
         return None
     phrase = " ".join(subject.casefold().split())
+    if phrase == "target enchanted permanent":
+        return DirectPermanentTargetSpec(state_predicate=PermanentStatePredicateSpec(enchanted=True))
+    if phrase in {"target creature that isn't enchanted", "target creature that isn’t enchanted"}:
+        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=False))
     if phrase == "target creature whose controller controls an island":
         return DirectPermanentTargetSpec(types_any=("creature",), controller_controls_island=True)
     if phrase == "target creature with power less than or equal to the number of islands you control":

@@ -346,6 +346,22 @@ class FixedOptionalManaPaymentCompilerTests(unittest.TestCase):
         self.assertEqual(OPTIONAL_MANA_PAYMENT_OPERATION, wrapper["op"])
         self.assertEqual(1, wrapper["cost"]["G"])
 
+    def test_source_damage_payment_rejects_other_players_variable_costs_and_riders(self):
+        from _quorune_rules_native import FixedPaymentShapes
+
+        text = "At the beginning of your upkeep, this creature deals 3 damage to you unless you pay {2}."
+        for old, new in (("your upkeep", "each upkeep"), ("you pay", "an opponent pays"),
+                         ("to you", "to target opponent"), ("{2}", "{X}"), ("{2}.", "{2}. Draw a card.")):
+            with self.subTest(new=new):
+                ir = compile_oracle_card(payment_record(text.replace(old, new)),
+                                         capability_registry=self.capabilities, capability_profile="commander_review")
+                self.assertTrue(ir.material_residuals)
+        damage = {"op": "damage", "source": "$source", "target": "$controller", "amount": 3}
+        self.assertTrue(FixedPaymentShapes.decline_branch_is_closed("mana", (), (damage,)))
+        for edit in ({"amount": True}, {"amount": 0}, {"target": "$target.0"}, {"source": "$context.source"},
+                     {"extra": True}):
+            self.assertFalse(FixedPaymentShapes.decline_branch_is_closed("mana", (), ({**damage, **edit},)))
+
     def test_fixed_resolution_payments_share_cost_result_and_carrier_owners(self):
         cases=(
             ('You may discard a card. If you do, draw two cards.','Instant','discard'),
@@ -1350,6 +1366,69 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
             result = session.act(session.pending_principals()[0], {"action_id": "pass"})
             self.assertTrue(result.ok, result.summary)
         self.fail("Accepted spell did not reach the expected zone")
+
+    def test_source_damage_unless_paid_on_upkeep_and_attack(self):
+        from quorune.engine import TURN_STEPS
+        from quorune.record import authoritative_state_hash
+
+        cases = (("Force of Nature", "G", 4, 8), ("Minion of Tevesh Szat", "B", 2, 2),
+                 ("Hasran Ogress", "C", 2, 3))
+        for index, (name, color, price, amount) in enumerate(cases):
+            for pay in (True, False):
+                with self.subTest(name=name, pay=pay):
+                    session = self.session(332100 + index * 2 + pay)
+                    source = self.add(session.engine, name)
+                    self.assert_whole_admission(session, name)
+                    source.owner = "B"
+                    state = session.state
+                    state.config.semantic_policy = "trusted_only"
+                    if name == "Hasran Ogress":
+                        self.begin_attack(session, source, {color: price})
+                    else:
+                        state.started = True
+                        state.active_player = "A"
+                        state.phase_index = TURN_STEPS.index(("beginning", "upkeep"))
+                        session.engine._enter_step()
+                        state.players["A"].mana_pool.update({color: price})
+                        session.engine.pump()
+                        self.checkpoint(session)
+                    self.assertEqual([source.object_id], [item.source_object_id for item in state.stack])
+                    self.assertEqual("semantic.choice", self.resolve(session).kind)
+                    self.assertEqual(["pilot:A"], session.pending_principals())
+                    self.assertEqual(40, state.players["A"].life)
+                    session = self.replay(session, load=True)
+                    before = authoritative_state_hash(session.state)
+                    action = {"action_id": "choose", "pay": pay}
+                    self.assertFalse(session.act("pilot:B", action).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    result = session.act("pilot:A", action)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(session))
+                    players = session.state.players
+                    self.assertEqual(0 if pay else price, players["A"].mana_pool.get(color, 0))
+                    self.assertEqual(40 if pay else 40 - amount, players["A"].life)
+                    self.assertEqual([40, 40, 40], [players[seat].life for seat in "BCD"])
+                    self.replay(session)
+
+    def test_unaffordable_source_damage_survives_departure(self):
+        from quorune.record import authoritative_state_hash
+
+        session = self.session(332108)
+        source = self.add(session.engine, "Hasran Ogress")
+        bounce = self.add(session.engine, "Unsummon", zone="hand")
+        self.begin_attack(session, source, {"U": 1})
+        self.cast_response(session, bounce, targets=[source.ref])
+        self.pass_until_zone(session, source, "hand")
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:A", {"action_id": "choose", "pay": True}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", {"action_id": "choose", "pay": False})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(37, session.state.players["A"].life)
+        self.assertEqual("hand", session.state.cards[source.object_id].zone)
+        self.replay(session)
 
     def test_paid_attack_result_does_not_affect_reentered_source(self):
         session = self.session(332030)
