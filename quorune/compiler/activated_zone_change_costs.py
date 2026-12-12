@@ -81,6 +81,14 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
                 "predicate": controlled_permanent_predicate().to_dict(),
                 "predicate_union": another_creature_or(quality.casefold()).to_dict()}
     cost_clause, another = _activation_cost_clause(cost_text)
+    if cost_clause.casefold().startswith("discard "):
+        from ..native_rules import native
+        from ..object_predicate import ObjectQuerySpec
+
+        if supertype := native.activation_discard_supertype(cost_clause):
+            predicate = ObjectQuerySpec(zones=("hand",), owner="$actor", known_to_actor=True,
+                                        supertypes_all=(supertype,))
+            return {"operation": DISCARD_ONE_COST, "predicate": predicate.to_dict(), "another": False}
     if cost_clause.casefold() == "sacrifice two other artifacts and/or creatures":
         predicate = replace(controlled_permanent_predicate(), types_any=("artifact", "creature"))
         return {

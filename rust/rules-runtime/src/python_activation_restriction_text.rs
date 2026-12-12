@@ -101,7 +101,18 @@ fn normalized_target_counter_clause(text: &str) -> Option<String> {
     Some(format!("{subject} with {counter} counter on it"))
 }
 
+#[pyfunction]
+fn activation_discard_supertype(clause: &str) -> Option<&'static str> {
+    match clause.to_ascii_lowercase().as_str() {
+        "discard a legendary card" => Some("legendary"),
+        "discard a snow card" => Some("snow"),
+        "discard a basic card" => Some("basic"),
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(activation_discard_supertype, module)?)?;
     module.add_function(wrap_pyfunction!(activation_turn_condition, module)?)?;
     module.add_function(wrap_pyfunction!(normalized_target_counter_clause, module)?)?;
     module.add_function(wrap_pyfunction!(
