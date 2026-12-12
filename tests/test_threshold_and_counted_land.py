@@ -21,9 +21,12 @@ class ThresholdAndCountedLandTests(ActivatedOracleFixture, unittest.TestCase):
         self.add(game.engine, "Azorius Guildgate")
         self.add(game.engine, "Simic Guildgate")
         foreign = self.add(game.engine, "Azorius Guildgate", ref="foreign-gate", seat="C")
+        hidden = self.add(game.engine, "Simic Guildgate", ref="hidden-gate", seat="D", zone="hand")
         self.assert_closed(game, source)
         self.prepare(game)
         self.checkpoint(game)
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(hidden.ref, str(game.packet(viewer, full=True)))
         ability, = [a for a in game.engine._activated_abilities(source) if a.sorcery_speed]
         action = f"activate:{source.ref}:{ability.ability_id}"
         before = authoritative_state_hash(game.state)
