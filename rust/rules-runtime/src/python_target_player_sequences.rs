@@ -83,6 +83,14 @@ pub fn compile_fixed_player_sequence<'py>(
         return Ok(None);
     };
     match plan {
+        Sequence::TappedLoss(kind) => {
+            let descriptor = crate::python_scalar_bridge::attr(
+                py,
+                "quorune.rules.target_player_query_amounts",
+                "tapped_permanent_loss",
+            )?;
+            Ok(Some(descriptor.call1((kind,))?.cast_into::<PyTuple>()?))
+        }
         Sequence::DrawTwo => {
             let (effects, schema) = pair_draw(py)?;
             let mechanics = PyTuple::new(py, ["cr-121-drawing-a-card", "cr-115-targets"])?;

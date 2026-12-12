@@ -152,6 +152,24 @@ def _creature_loss_wipe_dependencies(effects, target_schema):
             "target.revalidate_resolution", *target_player_query_value_dependencies(effects[0]["amount"]))
 
 
+def tapped_permanent_loss(kind):
+    """Bind the counted battlefield and the loss recipient to the same seat."""
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+    from ..target_player_query_amount_model import TARGET_PLAYER_QUERY_AMOUNT_MECHANIC
+
+    if kind not in ("artifact", "creature", "land"):
+        raise ValueError("Unsupported tapped permanent type")
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=(kind,), tapped=True)
+    quantity = CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query)
+    amount = TargetPlayerQueryAmountSpec(PublicQueryAmountSpec(quantity)).to_dict()
+    effect = {"op": "lose_life", "player": "$target.0", "amount": amount}
+    schema = {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+    mechanics = (TARGET_PLAYER_QUERY_AMOUNT_MECHANIC, "cr-115-targets", "cr-119-life")
+    return "target-player-public-query-result-v1", (effect,), schema, mechanics
+
+
 def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(),**kwargs):
     if len(effects) == 2:
         return _creature_loss_wipe_dependencies(effects, target_schema)
@@ -166,13 +184,20 @@ def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(
             return _target_player_creature_token_capabilities(effect, target_schema)
         except (TypeError, ValueError, KeyError):
             return ()
-    slot={'draw':'count','life':'delta'}.get(op)
+    slot={'draw':'count','life':'delta','lose_life':'amount'}.get(op)
     value=effect.get(slot) if slot else None
     if not isinstance(value,Mapping) or value.get('kind')!=KIND:return ()
     try:
         spec=TargetPlayerQueryAmountSpec.from_dict(value)
         if spec.schema_version != 1:
             return ()
+        if op == "lose_life":
+            from _quorune_rules_native import native_turn_result_fields
+
+            kind, = spec.amount.quantity.query.types_all
+            _, expected, schema, _ = tapped_permanent_loss(kind)
+            if not native_turn_result_fields(effects, target_schema, expected, schema):
+                return ()
         projected={**effect,slot:2*spec.amount.coefficient}
         recipient=effect.get('player')
         if recipient not in ('$controller','$target.0'):return ()

@@ -7,6 +7,7 @@ pub(crate) const GROUP_REFERENCE: &str = "$target_group.target_0";
 pub(crate) enum Sequence {
     DrawTwo,
     HalfLibrary,
+    TappedLoss(&'static str),
     Shared {
         relation: &'static str,
         clauses: Vec<Clause>,
@@ -157,6 +158,15 @@ pub(crate) fn mixed_public_pair(line: &str, source: &str) -> Option<[(usize, usi
 
 pub(crate) fn parse(normalized: &str) -> Option<Sequence> {
     let lower = normalized.to_ascii_lowercase();
+    if let Some(kind) = lower
+        .strip_prefix("target player loses 1 life for each tapped ")
+        .and_then(|body| body.strip_suffix(" they control."))
+    {
+        return ["artifact", "creature", "land"]
+            .into_iter()
+            .find(|candidate| *candidate == kind)
+            .map(Sequence::TappedLoss);
+    }
     if lower == "two target players each draw a card." {
         return Some(Sequence::DrawTwo);
     }
@@ -220,6 +230,22 @@ pub(crate) fn ordinary_shared_operation(operation: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loss_counts_tapped_objects_of_the_target_player_only() {
+        let text = "Target player loses 1 life for each tapped artifact they control.";
+        assert!(matches!(
+            parse(text),
+            Some(Sequence::TappedLoss("artifact"))
+        ));
+        for near in [
+            "artifact you control",
+            "artifact they own",
+            "artifact card in their graveyard",
+        ] {
+            assert!(parse(&text.replace("artifact they control", near)).is_none());
+        }
+    }
 
     #[test]
     fn mixed_pairs_reject_linkage_other_owners_and_other_sources() {
