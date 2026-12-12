@@ -212,8 +212,12 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
             "Crater's Claws": ('fixture:changed-subject-in-x-damage', 'instead', 'to each opponent instead'),
         }
         newly_closed = {
-            'Invasion of Karsus // Refraction Elemental': 'trigger.event.normalized_spell_cast',
-            'Summary Judgment': 'resolution.effect.fixed_public_self_replacement',
+            'Invasion of Karsus // Refraction Elemental': (
+                'trigger.event.normalized_spell_cast', 'damage.source.stack_current_or_lki'),
+            'Summary Judgment': (
+                'resolution.effect.fixed_public_self_replacement', 'damage.source.stack_current_or_lki'),
+            'Kruphix, God of Horizons': (
+                'mana.pool.static_color_retention', 'continuous.characteristics.conditional_creature_type_removal'),
         }
         for witness in data['admission_boundaries']:
             with self.subTest(card=witness['name']):
@@ -238,12 +242,13 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                 unlock = analyze_card_unlocks(ir, program=program, program_error=None,
                     capabilities=self.registry, profile='commander_review')
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
-                if companion := newly_closed.get(card.name):
+                if pair := newly_closed.get(card.name):
+                    companion, sibling = pair
                     self.assertEqual('exact', ir.status, ir.material_residuals)
                     self.assertTrue(binding['strict_capability_ready'], binding)
                     dependencies = {cap for face in ir.faces for node in face.nodes
                                     for cap in node.capability_dependencies}
-                    self.assertTrue({companion, 'damage.source.stack_current_or_lki'} <= dependencies)
+                    self.assertTrue({companion, sibling} <= dependencies)
                     registry_path = ROOT / 'quorune/rules/capability-registry.json'
                     raw = json.loads(registry_path.read_text(encoding='utf-8'))
                     next(row for row in raw['capabilities'] if row['id'] == companion).update(
