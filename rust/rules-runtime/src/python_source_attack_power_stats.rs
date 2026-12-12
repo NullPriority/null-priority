@@ -87,6 +87,13 @@ fn source_attack_power_stat_is_closed(effects: &Bound<'_, PyAny>) -> PyResult<bo
 }
 
 #[pyfunction]
+fn native_self_or_enchanted_attack_loss(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case(
+        "Whenever this creature or enchanted creature attacks, defending player loses 2 life.",
+    )
+}
+
+#[pyfunction]
 fn native_enlist_scry_count(text: &str) -> Option<u8> {
     let normalized = text.trim().to_ascii_lowercase();
     let digits = normalized
@@ -162,6 +169,10 @@ fn has_sealed_legendary_coattacker(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_self_or_enchanted_attack_loss,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_enlist_scry_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_defender_attack_draw, module)?)?;
     module.add_function(wrap_pyfunction!(native_coattacker_draw_subject, module)?)?;

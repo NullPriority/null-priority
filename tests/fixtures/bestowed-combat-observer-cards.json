@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "fcb97d06-e0b8-4a13-ab7c-1304ccb7ace2",
+      "name": "Thassa's Emissary",
+      "mana_cost": "{3}{U}",
+      "type_line": "Enchantment Creature — Crab",
+      "oracle_text": "Bestow {5}{U} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nWhenever this creature or enchanted creature deals combat damage to a player, draw a card.\nEnchanted creature gets +3/+3.",
+      "layout": "normal",
+      "cmc": 4.0,
+      "power": "3",
+      "toughness": "3",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Bestow"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "e7e60afe-5ddf-406b-86e1-e82e2a660432",
+      "name": "Spiteful Returned",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment Creature — Zombie",
+      "oracle_text": "Bestow {3}{B} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nWhenever this creature or enchanted creature attacks, defending player loses 2 life.\nEnchanted creature gets +1/+1.",
+      "layout": "normal",
+      "cmc": 2.0,
+      "power": "1",
+      "toughness": "1",
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Bestow"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "fcb97d06-e0b8-4a13-ab7c-1304ccb7ace2",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "On the stack, a spell with bestow is either a creature spell or an Aura spell. It's never both, although it's an enchantment spell in either case."
+    },
+    {
+      "oracle_id": "fcb97d06-e0b8-4a13-ab7c-1304ccb7ace2",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "Auras attached to a creature don't become tapped when the creature becomes tapped. Except in some rare cases, an Aura with bestow remains untapped when it becomes unattached and becomes a creature."
+    },
+    {
+      "oracle_id": "fcb97d06-e0b8-4a13-ab7c-1304ccb7ace2",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "If a permanent with bestow enters the battlefield by any method other than being cast, it will be an enchantment creature. You can't choose to pay the bestow cost and have it become an Aura."
+    },
+    {
+      "oracle_id": "fcb97d06-e0b8-4a13-ab7c-1304ccb7ace2",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "Unlike other Aura spells, an Aura spell with bestow isn't countered if its target is illegal as it begins to resolve. Rather, the effect making it an Aura spell ends, it loses enchant creature, it returns to being an enchantment creature spell, and it resolves and enters the battlefield as an enchantment creature."
+    },
+    {
+      "oracle_id": "fcb97d06-e0b8-4a13-ab7c-1304ccb7ace2",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "Unlike other Auras, an Aura with bestow isn't put into its owner's graveyard if it becomes unattached. Rather, the effect making it an Aura ends, it loses enchant creature, and it remains on the battlefield as an enchantment creature. It can attack (and its {T} abilities can be activated, if it has any) on the turn it becomes unattached if it's been under your control continuously, even as an Aura, since your most recent turn began."
+    },
+    {
+      "oracle_id": "e7e60afe-5ddf-406b-86e1-e82e2a660432",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "On the stack, a spell with bestow is either a creature spell or an Aura spell. It's never both, although it's an enchantment spell in either case."
+    },
+    {
+      "oracle_id": "e7e60afe-5ddf-406b-86e1-e82e2a660432",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "Auras attached to a creature don't become tapped when the creature becomes tapped. Except in some rare cases, an Aura with bestow remains untapped when it becomes unattached and becomes a creature."
+    },
+    {
+      "oracle_id": "e7e60afe-5ddf-406b-86e1-e82e2a660432",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "Unlike other Auras, an Aura with bestow isn't put into its owner's graveyard if it becomes unattached. Rather, the effect making it an Aura ends, it loses enchant creature, and it remains on the battlefield as an enchantment creature. It can attack (and its {T} abilities can be activated, if it has any) on the turn it becomes unattached if it's been under your control continuously, even as an Aura, since your most recent turn began."
+    },
+    {
+      "oracle_id": "e7e60afe-5ddf-406b-86e1-e82e2a660432",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "If a permanent with bestow enters the battlefield by any method other than being cast, it will be an enchantment creature. You can't choose to pay the bestow cost and have it become an Aura."
+    },
+    {
+      "oracle_id": "e7e60afe-5ddf-406b-86e1-e82e2a660432",
+      "published_at": "2013-09-15",
+      "source": "wotc",
+      "comment": "Unlike other Aura spells, an Aura spell with bestow isn't countered if its target is illegal as it begins to resolve. Rather, the effect making it an Aura spell ends, it loses enchant creature, it returns to being an enchantment creature spell, and it resolves and enters the battlefield as an enchantment creature."
+    }
+  ]
+}

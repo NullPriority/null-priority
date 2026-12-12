@@ -753,6 +753,17 @@ def _attachment_attack_or_damage_spec(
             condition={"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
             capabilities=("attachment.reference.current_or_lki",),
         )
+    if native.native_self_or_enchanted_attack_loss(material_line):
+        return _spec(
+            "creature.attacks", "public_attack_source_or_enchanted_creature",
+            "defending player loses 2 life.", "fixed-counter-source-or-enchanted-attack-loss-v1",
+            "trigger-event-normalized-public-action",
+            condition={"any": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            ]},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
     attack = _ATTACHMENT_ATTACK_TRIGGER.fullmatch(material_line)
     if attack is not None:
         return _spec(
