@@ -79,6 +79,36 @@ fn split_result_clauses<'a>(body: &'a str, lower: &str) -> Vec<&'a str> {
     clauses
 }
 
+/// Split the three independent results without including either connective in
+/// a child span. Python source spans count Unicode scalars, not UTF-8 bytes.
+pub(crate) fn life_damage_draw(line: &str, source: &str) -> Option<[(usize, usize); 3]> {
+    let (life, rest) = line.split_once(", ")?;
+    let (damage, draw) = rest.rsplit_once(", then ")?;
+    let life_amount = life
+        .strip_prefix("Target player gains ")?
+        .strip_suffix(" life")?;
+    let damage_amount = damage
+        .strip_prefix(source)?
+        .strip_prefix(" deals ")?
+        .strip_suffix(" damage to any target")?;
+    let draw_amount = draw.strip_prefix("you draw ")?.strip_suffix(" cards.")?;
+    if source.is_empty()
+        || ![life_amount, damage_amount]
+            .iter()
+            .all(|value| matches!(value.as_bytes(), [b'1'..=b'9']))
+        || !matches!(draw_amount, "two" | "three" | "four" | "five")
+    {
+        return None;
+    }
+    let first = life.chars().count();
+    let second = first + 2 + damage.chars().count();
+    Some([
+        (0, first),
+        (first + 2, second),
+        (second + 7, line.chars().count()),
+    ])
+}
+
 pub(crate) fn parse(normalized: &str) -> Option<Sequence> {
     let lower = normalized.to_ascii_lowercase();
     if lower == "two target players each draw a card." {
@@ -144,6 +174,30 @@ pub(crate) fn ordinary_shared_operation(operation: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_results_bind_exact_source_and_connectives() {
+        let line = "Target player gains 2 life, Élan, Dawn deals 4 damage to any target, then you draw three cards.";
+        let spans = life_damage_draw(line, "Élan, Dawn").unwrap();
+        let parts = spans.map(|(start, end)| {
+            line.chars()
+                .skip(start)
+                .take(end - start)
+                .collect::<String>()
+        });
+        assert_eq!(
+            parts,
+            [
+                "Target player gains 2 life",
+                "Élan, Dawn deals 4 damage to any target",
+                "you draw three cards."
+            ]
+        );
+        assert!(life_damage_draw(line, "Dawn").is_none());
+        for near in ["then you may draw", "unless you draw", "then they draw"] {
+            assert!(life_damage_draw(&line.replace("then you draw", near), "Élan, Dawn").is_none());
+        }
+    }
 
     #[test]
     fn fixed_pair_does_not_match_fewer_or_unrestricted_targets() {

@@ -166,6 +166,16 @@ def independent_target_source_rows(rows, *, source_name, compile_effect):
     expanded = []
     distinct_spans = set()
     for line, material, span in rows:
+        if line.startswith("Target player gains ") and ", then " in line:
+            from .target_player_sequences import fixed_target_player_sequence_template
+
+            spans = fixed_target_player_sequence_template(line, partition_source=source_name)
+            if spans:
+                expanded.extend(
+                    (line[start:end], line[start:end], SourceSpan(span.start + start, span.start + end, span.line))
+                    for start, end in spans
+                )
+                continue
         if pair := _optional_tap_pair_partition(line, span):
             parts, marked = pair
             expanded.extend(parts)

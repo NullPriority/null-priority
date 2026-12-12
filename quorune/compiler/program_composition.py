@@ -103,7 +103,17 @@ def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: b
         return None
     if len(schemas) == 1:
         return dict(schemas[0])
-    if len(schemas) > 4 or any(not (_fixed_public_single_target_schema(schema) or _bounded_public_target_set_schema(schema)) for schema in schemas):
+    from ..rules.damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
+
+    player_then_damage = (
+        len(schemas) == 2 and schemas[0].get("zones") == ["player"]
+        and _fixed_public_single_target_schema(schemas[0])
+        and type(schemas[1].get("count")) is int
+        and schemas[1] == _FIXED_DAMAGE_TARGET_SCHEMAS["any_target"]
+    )
+    if not player_then_damage and (len(schemas) > 4 or any(not (
+        _fixed_public_single_target_schema(schema) or _bounded_public_target_set_schema(schema)
+    ) for schema in schemas)):
         return None
     from ..targets import target_plan
     bounds=[target_plan(schema).groups[0] for schema in schemas]

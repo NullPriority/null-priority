@@ -58,7 +58,7 @@ fn exact_int(value: &Bound<'_, PyAny>, expected: i64) -> bool {
             .is_ok_and(|number| number == expected)
 }
 
-#[pyfunction]
+#[pyfunction(signature = (normalized, leaf_compilers, observe, half_library_draw, half_library_loss, half_library_mechanic, *, partition_source=None))]
 pub fn compile_fixed_player_sequence<'py>(
     normalized: &str,
     leaf_compilers: &Bound<'py, PyTuple>,
@@ -66,8 +66,14 @@ pub fn compile_fixed_player_sequence<'py>(
     half_library_draw: &Bound<'py, PyAny>,
     half_library_loss: &Bound<'py, PyAny>,
     half_library_mechanic: &str,
+    partition_source: Option<&str>,
 ) -> PyResult<Option<Bound<'py, PyTuple>>> {
     let py = leaf_compilers.py();
+    if let Some(source) = partition_source {
+        return crate::target_player_sequences::life_damage_draw(normalized, source)
+            .map(|spans| PyTuple::new(py, spans))
+            .transpose();
+    }
     let Some(plan) = parse(normalized) else {
         return Ok(None);
     };
