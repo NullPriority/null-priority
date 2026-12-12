@@ -1,13 +1,21 @@
-import { useRef, type CSSProperties, type MouseEvent } from "react";
-import { placementHasAction, zoneNames, type CardPlacement, type SceneCard } from "./scene/boardLayout";
+import { useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { placementHasAction, sceneArtworkKey, zoneNames, type CardPlacement, type SceneCard } from "./scene/boardLayout";
 import { meridianCardBackImage } from "./cardBack";
 import { LoyaltyIcon } from "../ManaText";
 import styles from "./meridianFrame.module.css";
 
-function FlatCardArt({ art, fallbackArt, className }: { art: string; fallbackArt?: string; className?: string }) {
-  return <img className={className} src={art} alt="" draggable={false} onError={({ currentTarget }) => {
-    if (fallbackArt && currentTarget.getAttribute("src") !== fallbackArt) currentTarget.src = fallbackArt;
-  }} />;
+function FlatCardFace({ card, className }: { card: SceneCard; className?: string }) {
+  const [failed, setFailed] = useState<readonly string[]>([]);
+  if (card.faceDown) return <img className={[styles.libraryBack, className].filter(Boolean).join(" ")}
+    src={meridianCardBackImage()} alt="" draggable={false} />;
+  const source = [card.art, card.fallbackArt].find(url => url && !failed.includes(url));
+  if (source) return <img key={source} className={className} src={source} alt="" draggable={false}
+    onError={() => setFailed(previous => [...previous, source])} />;
+  return <CardNameFace name={card.name} className={className} />;
+}
+
+function CardNameFace({ name, className }: { name: string; className?: string }) {
+  return <span className={[styles.flatCardName, className].filter(Boolean).join(" ")} aria-hidden="true">{name}</span>;
 }
 
 function compactCount(count: number) {
@@ -23,6 +31,7 @@ type Props = Readonly<{
   style?: CSSProperties;
   tabIndex?: number;
   flat?: boolean;
+  missingArtwork: ReadonlySet<string>;
   interactive?: boolean;
   stackSource?: boolean;
   choiceHighlight?: boolean;
@@ -33,7 +42,7 @@ type Props = Readonly<{
   choose: (row: CardPlacement, anchor: HTMLButtonElement, touch: boolean) => void;
 }>;
 
-export function SceneCardAnchor({ row, style, tabIndex, flat, interactive, stackSource, choiceHighlight, traveling, combat, register, examine, choose }: Props) {
+export function SceneCardAnchor({ row, style, tabIndex, flat, missingArtwork, interactive, stackSource, choiceHighlight, traveling, combat, register, examine, choose }: Props) {
   const hovered = useRef<string | undefined>(undefined);
   const touch = useRef(false);
   const zone = row.zone;
@@ -57,6 +66,12 @@ export function SceneCardAnchor({ row, style, tabIndex, flat, interactive, stack
   const label = zone ? zoneNames[zone] + " " + (row.count ?? 0)
     : "Inspect " + (row.card?.name ?? "card") + (row.card?.tapped ? ", tapped" : "")
       + (row.relation ? (row.relation.placement === "under" ? ", in exile, linked to " : ", attached to ") + row.relation.hostName : "");
+
+  function needsName(card: SceneCard | undefined): card is SceneCard {
+    if (!card || card.faceDown) return false;
+    const key = sceneArtworkKey(card);
+    return key === undefined || missingArtwork.has(key);
+  }
 
   function inspectFace(event: MouseEvent<HTMLButtonElement>) {
     const anchor = event.currentTarget;
@@ -89,10 +104,14 @@ export function SceneCardAnchor({ row, style, tabIndex, flat, interactive, stack
     onClick={event => {
       if (flat || interactive || event.detail === 0) choose(row, event.currentTarget, event.detail > 0 && touch.current);
     }}>
-    {flat && !traveling && row.card?.art && <FlatCardArt art={row.card.art} fallbackArt={row.card.fallbackArt} />}
-    {flat && row.partner?.art && <FlatCardArt className={styles.partnerArt} art={row.partner.art} fallbackArt={row.partner.fallbackArt} />}
-    {flat && (row.card?.faceDown || (zone === "lib" && row.count && !row.card?.art))
-      ? <img className={styles.libraryBack} src={meridianCardBackImage()} alt="" draggable={false} /> : null}
+    {flat && !traveling && row.card && <FlatCardFace card={row.card}
+      key={JSON.stringify([row.card.id, row.card.faceDown, row.card.art, row.card.fallbackArt])} />}
+    {flat && row.partner && <FlatCardFace card={row.partner} className={styles.partnerArt}
+      key={JSON.stringify([row.partner.id, row.partner.faceDown, row.partner.art, row.partner.fallbackArt])} />}
+    {flat && zone === "lib" && Boolean(row.count) && !row.card &&
+      <img className={styles.libraryBack} src={meridianCardBackImage()} alt="" draggable={false} />}
+    {!flat && !traveling && needsName(row.card) && <CardNameFace name={row.card.name} />}
+    {!flat && needsName(row.partner) && <CardNameFace name={row.partner.name} className={styles.partnerArt} />}
     {zoneLabel && <span className={styles.zoneLabel} aria-hidden="true">{zoneLabel}</span>}
     {row.relation?.placement === "under" && <span className={styles.linkedExileLabel} aria-hidden="true">Exile</span>}
     {showCount && <b className={styles.count} aria-hidden="true">{row.count ?? 0}</b>}

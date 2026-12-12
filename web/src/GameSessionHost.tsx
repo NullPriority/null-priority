@@ -1282,7 +1282,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
           onResize={(width) => setTablePreference("rightRailWidth", width)} />
       </div>}
       <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock"
-        data-compact-turn-dock={handManuallyCollapsed || (tablePreferences.handAutoCollapse && !turnHasHand) || undefined}
+        data-compact-turn-dock={!tabletop && (handManuallyCollapsed || (tablePreferences.handAutoCollapse && !turnHasHand)) || undefined}
         data-manual-hand-width={manualHandWidth && !handCollapsed ? "true" : undefined}>
       {!tabletop && !isSpectator && <div className="hand-and-zones">
       {!isSpectator && handCollapsed && (

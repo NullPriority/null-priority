@@ -4,6 +4,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import { asList, asRecord, cardName, CardInspector, type CardViewerContents } from "./CardSurface";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
+import { LiveInspectionUpdate } from "./table/inspection/LiveInspectionUpdate";
 import { RelatedCardViewer } from "./table/inspection/RelatedCardViewer";
 import type { RelatedCard, RelatedCardGroup } from "./table/inspection/relatedCards";
 
@@ -155,9 +156,11 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
       selected={focusRef || group?.host || ""} view={view} grouped={Boolean(group)} showArt={contents !== "text"} />;
   const lockStatus = meridian && locked && <span className="table-viewer-lock" role="status">Locked</span>;
   const pinLabel = pinned ? "Unpin card" : "Pin card";
+  const liveUpdate = meridian && <LiveInspectionUpdate value={boardPrint ? value : null} view={view} />;
   const popup = host && createPortal(<main className="popped-card-viewer" data-meridian-viewer={meridian || undefined}
     data-portrait-scaled={scaled || undefined} style={viewerStyle}>
     {meridian && <div className="table-viewer-tools">{contentsControl}{sizeControl}{lockStatus}</div>}
+    {liveUpdate}
     {reader || <CardInspector value={value} view={view} expanded showCurrentKeywords={meridian}
       contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} />}
   </main>, host);
@@ -179,6 +182,7 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
         {meridian ? <>Open <span aria-hidden="true">↗</span></> : "Open in window"}
       </button>
     </div>
+    {liveUpdate}
     {reader || ((meridian || !collapsed) && (!host || Boolean(onPin)) && hasCard &&
       <CardInspector value={value} view={view} onExpand={onExpand} showCurrentKeywords={meridian} scrollable={meridian}
         contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} />)}

@@ -27,6 +27,10 @@ export type SceneCard = Omit<BattlefieldItem, "related"> & Readonly<{
   related?: readonly Readonly<{ placement: RelatedPosition; card: SceneCard }>[];
 }>;
 
+export function sceneArtworkKey(card?: SceneCard) {
+  return card && !card.faceDown && card.art ? card.artKey ?? card.art : undefined;
+}
+
 export const zones = ["ex", "cmd", "lib", "gy"] as const;
 export type Zone = typeof zones[number];
 export const zoneNames = { ex: "Exile", cmd: "Command", lib: "Library", gy: "Graveyard" };

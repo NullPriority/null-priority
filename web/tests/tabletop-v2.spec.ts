@@ -411,6 +411,7 @@ function observeMoves(page: Page, counts: Map<Page, { streams: number; posts: nu
 test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering switches and shows confirmed damage", async ({ browser }, info) => {
   test.setTimeout(180_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
+  const sceneRequests = new Map<Page, number>();
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Ornithopter\n1 Memnite\n97 Swamp" },
     { commander: "Mishra, Eminent One", cards: "1 Raging Goblin\n98 Mountain" },
@@ -418,6 +419,10 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 2064, { width: 1366, height: 768 }, undefined, async page => {
     observeMoves(page, counts);
+    sceneRequests.set(page, 0);
+    page.on("request", request => {
+      if (/\/assets\/BoardCanvas-/.test(request.url())) sceneRequests.set(page, (sceneRequests.get(page) ?? 0) + 1);
+    });
     await page.addInitScript(() => {
       const log: Array<{ key: string; step: string; recipient: string; source?: string; mode?: string; text: string }> = [];
       Object.defineProperty(window, "testDamageCues", { value: log });
@@ -431,13 +436,16 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
       observer.observe(document, { subtree: true, childList: true });
     });
   }, undefined, ["/tabletop", "/tabletop", "/", "/"]);
-  const [defender, attacker] = pages;
+  const [defender, attacker, classicC, classicD] = pages;
+  const classicSeats = [classicC, classicD];
   const cues = () => defender.evaluate(() => (window as unknown as { testDamageCues: Array<{
     key: string; step: string; recipient: string; source?: string; mode?: string; text: string;
   }> }).testDamageCues);
   const offer = (name: string) => attacker.getByTestId("tabletop-hand").locator("button[data-playable]")
     .and(attacker.getByRole("button", { name: new RegExp(`^${name}, B · Hand`) })).first();
   try {
+    for (const page of [defender, attacker]) await expect(page.locator(".game-shell")).toHaveAttribute("data-tabletop", "true");
+    for (const page of classicSeats) await expect(page.locator(".game-shell")).not.toHaveAttribute("data-tabletop");
     const mountain = offer("Mountain");
     await driveTo(pages, mountain, info, "Find Seat B's Mountain");
     await clickMove(attacker, mountain);
@@ -497,6 +505,86 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
     expect(state.turn.phase).toBe("postcombat_main");
     expect(await cues()).toHaveLength(1);
     expect(submittedAttacks).toEqual([{ [attackerRef!]: "A" }]);
+    const activity = defender.getByTestId("activity-panel");
+    const damage = "Seat A took 1 combat damage.";
+    await expect(activity).toContainText("Raging Goblin attacked Seat A.");
+    await expect(activity).not.toContainText("represented trigger(s)");
+    const liveRow = activity.getByRole("listitem").filter({ hasText: damage });
+    await expect(liveRow.locator(".activity-source")).toHaveText("Raging Goblin");
+    await captureConnected(defender, info, "combat-damage-activity");
+    await activity.getByRole("button", { name: "Full screen" }).click();
+    const history = defender.getByRole("dialog", { name: "Complete game log" });
+    const recordedRow = history.getByTestId("public-log-entry").filter({ hasText: damage });
+    await expect(recordedRow.locator(".activity-source")).toHaveText("Raging Goblin");
+    await expect(history).toContainText("represented trigger(s)");
+    await history.getByRole("checkbox", { name: "Show routine entries" }).uncheck();
+    await expect(history).not.toContainText("represented trigger(s)");
+    await expect(recordedRow).toBeVisible();
+    await history.getByRole("button", { name: "Back to table" }).click();
+    for (const page of classicSeats) {
+      await expect(page.getByTestId("player-A").getByLabel("39 life", { exact: true })).toBeVisible();
+      await expect(page.locator(".game-shell")).toHaveAttribute("data-game-id", gameId!);
+    }
+
+    const classicLand = landOffer(classicC);
+    await driveTo(pages, classicLand, info, "Reach the Classic player's first land");
+    const landCount = Number(await classicC.getByTestId("own-battlefield").getAttribute("data-permanent-count"));
+    const classicMoves: string[] = [];
+    classicC.on("request", request => {
+      if (request.method() !== "POST" || !new URL(request.url()).pathname.endsWith("/commands")) return;
+      const action = request.postDataJSON()?.action_id;
+      if (typeof action === "string" && action.startsWith("play-land:")) classicMoves.push(action);
+    });
+    await clickMove(classicC, classicLand);
+    const classicBoard = classicC.getByTestId("own-battlefield");
+    await expect(classicBoard).toHaveAttribute("data-permanent-count", String(landCount + 1));
+    const visibleOnMeridian = attacker.getByTestId("player-C").getByRole("button", { name: /^Inspect Swamp/ });
+    await expect(visibleOnMeridian).toBeVisible();
+    const landRef = await visibleOnMeridian.getAttribute("data-card-ref");
+    expect(landRef).toBeTruthy();
+    for (const page of pages) {
+      const board = (await projectedState(page)).players.C.bf as { id: string; n: string }[];
+      expect(board.map(({ id, n }) => ({ id, n }))).toContainEqual({ id: landRef, n: "Swamp" });
+    }
+    expect(classicMoves).toHaveLength(1);
+    for (const page of classicSeats) expect(sceneRequests.get(page)).toBe(0);
+    await captureConnected(attacker, info, "mixed-table-meridian");
+    await captureConnected(classicC, info, "mixed-table-classic");
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
+test("@browser-rules @T11 @T15 names the resolving damage spell in activity and history", async ({ browser }, info) => {
+  test.setTimeout(150_000);
+  const { contexts, pages } = await startPlaytestPod(browser, [
+    { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
+    { commander: "Yargle and Multani", cards: "99 Swamp" },
+  ], 323, { width: 1366, height: 768 }, undefined, undefined, undefined, ["/tabletop", "/tabletop"]);
+  const [caster, recipient] = pages;
+  try {
+    const land = fanOffer(caster, "Mountain");
+    await driveTo(pages, land, info, "Reach the first Mountain");
+    await clickMove(caster, land);
+    const bolt = fanOffer(caster, "Lightning Bolt");
+    await driveTo(pages, bolt, info, "Find Lightning Bolt");
+    await bolt.press("Enter");
+    const draft = caster.getByTestId("public-action-draft");
+    await caster.getByTestId("player-B").getByRole("button", { name: /^Seat B,/ }).press("Enter");
+    await expect(draft.getByText("1 selected", { exact: true })).toBeVisible();
+    await clickMove(caster, draft.getByRole("button", { name: "Cast spell", exact: true }));
+    await driveTo(pages, recipient.getByTestId("player-B").getByLabel("37 life", { exact: true }), info, "Resolve Bolt");
+    const damage = "Lightning Bolt dealt 3 damage to Seat B.";
+    for (const page of pages) {
+      const row = page.getByTestId("activity-panel").getByRole("listitem").filter({ hasText: damage });
+      await expect(row.locator(".activity-source")).toHaveText("Lightning Bolt");
+    }
+    await captureConnected(recipient, info, "spell-damage-activity");
+    await recipient.reload();
+    await recipient.getByTestId("activity-panel").getByRole("button", { name: "Full screen" }).click();
+    const history = recipient.getByRole("dialog", { name: "Complete game log" });
+    const row = history.getByTestId("public-log-entry").filter({ hasText: damage });
+    await expect(row.locator(".activity-source")).toHaveText("Lightning Bolt");
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
@@ -1076,10 +1164,12 @@ test("@browser-lifecycle keeps Meridian spectator controls clear of public seat 
 
 test("@browser-lifecycle @T02 keeps the active command owner and session while changing renderer", async ({ browser }, info) => {
   test.setTimeout(240_000);
+  const production = Boolean(process.env.MTG_WEB_DIST);
   const counts = new Map<Page, { streams: number; posts: number }>();
   const { contexts, pages } = await startPlaytestPod(browser, livePod, 97249, { width: 1366, height: 768 },
     undefined, page => observeMoves(page, counts), async host => {
-      await host.evaluate(() => window.history.replaceState(window.history.state, "", "/?compare=1"));
+      await host.evaluate(search => window.history.replaceState(window.history.state, "", "/" + search),
+        production ? "?tabletop=1&compare=1" : "?compare=1");
     }, ["/", "/tabletop", "/", "/"]);
   const [host, peer] = pages;
   try {
@@ -1088,10 +1178,13 @@ test("@browser-lifecycle @T02 keeps the active command owner and session while c
     await driveTo(pages, land, info, "Reach the host’s first land offer");
     const game = host.locator(".game-shell");
     const compare = host.getByTestId("table-comparison");
-    await expect(compare).toBeVisible();
-    await expect(compare).toHaveAttribute("inert", "");
-    await expect(compare).toHaveAttribute("aria-hidden", "true");
-    await expect(compare.locator("a, button, input, [tabindex]")).toHaveCount(0);
+    if (production) await expect(compare).toHaveCount(0);
+    else {
+      await expect(compare).toBeVisible();
+      await expect(compare).toHaveAttribute("inert", "");
+      await expect(compare).toHaveAttribute("aria-hidden", "true");
+      await expect(compare.locator("a, button, input, [tabindex]")).toHaveCount(0);
+    }
     const compareA = compare.locator('[data-seat="A"]');
     const hostBoard = host.getByTestId("own-battlefield");
     const peerBoard = peer.getByTestId("player-A").locator("[data-permanent-count]");
@@ -1116,14 +1209,14 @@ test("@browser-lifecycle @T02 keeps the active command owner and session while c
     const [phaseBox, rewindBox] = await Promise.all([phase.boundingBox(), rewind.boundingBox()]);
     expect(Math.abs(phaseBox!.y + phaseBox!.height / 2 - rewindBox!.y - rewindBox!.height / 2)).toBeLessThan(4);
     await expect(host.getByTestId("decision-panel")).toBeVisible();
-    await expect(compare).toHaveAttribute("data-view-revision", String(initial));
+    if (!production) await expect(compare).toHaveAttribute("data-view-revision", String(initial));
     expect(hostCount.posts).toBe(posts);
     expect(hostCount.streams).toBe(streams);
     await clickMove(host, fanOffer(host, "Mountain"));
     await expect(hostBoard).toHaveAttribute("data-permanent-count", String(before + 1));
-    await expect(compareA).toHaveAttribute("data-permanent-count", String(before + 1));
+    if (!production) await expect(compareA).toHaveAttribute("data-permanent-count", String(before + 1));
     await expect(peerBoard).toHaveAttribute("data-permanent-count", String(before + 1));
-    await expect(compare).toHaveAttribute("data-view-revision", String(await viewRevision(host)));
+    if (!production) await expect(compare).toHaveAttribute("data-view-revision", String(await viewRevision(host)));
     expect(hostCount.streams).toBe(streams);
     expect(hostCount.posts).toBe(posts + 1);
     const openChat = (page: Page) => page.getByTestId("turn-status").locator("summary").filter({ hasText: /^Chat$/ });

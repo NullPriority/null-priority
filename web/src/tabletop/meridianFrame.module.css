@@ -311,6 +311,7 @@
 }
 
 .flatCard {
+  container-type: size;
   pointer-events: auto;
   background: #243a46;
   box-shadow: 0 2px 0 #ab9575, 0 5px 8px #080e18aa;
@@ -323,8 +324,25 @@
   border-radius: inherit;
 }
 
-.flatCard[data-sideways] {
+:is(.anchor, .zoneAnchor):has(> .flatCardName) {
   container-type: size;
+}
+
+.flatCardName {
+  position: absolute;
+  inset: 2px;
+  display: grid;
+  align-content: center;
+  padding: 1px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font: 700 clamp(7px, 16cqw, 12px)/1.15 system-ui, sans-serif;
+  color: #f3f1e7;
+}
+
+:is([data-zone-well], [data-attachment-placement="under"]) > .flatCardName {
+  inset-block-end: 1.1rem;
 }
 
 .flatCard[data-sideways] > img {
@@ -364,6 +382,15 @@
 
 .flatCard:has(.partnerArt) img.partnerArt {
   clip-path: inset(0 0 0 50%);
+}
+
+[data-command-partners] > .flatCardName {
+  inset-inline-end: 50%;
+  font-size: clamp(7px, 14cqw, 10px);
+}
+
+[data-command-partners] > .flatCardName.partnerArt {
+  inset-inline: 50% 3px;
 }
 
 .libraryBack {

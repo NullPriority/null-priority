@@ -13,7 +13,7 @@ import { ArrivalEffects } from "./ArrivalEffects";
 import type { ArrivalStyle } from "../arrivalAppearance";
 import type { ActiveArrival } from "../motion/usePermanentArrivals";
 import { useCombatContacts, type CombatContactDriver } from "./CombatContacts";
-import { fieldOfView, guideHeight, perspectiveDistance, pitch, placementFace, placementHasAction, placementLayers, placementThickness, rectCenter, screenToWorld, tableSurface, type BoardLayout, type CardPlacement, type SceneCard, type Size } from "./boardLayout";
+import { fieldOfView, guideHeight, perspectiveDistance, pitch, placementFace, placementHasAction, placementLayers, placementThickness, rectCenter, sceneArtworkKey, screenToWorld, tableSurface, type BoardLayout, type CardPlacement, type SceneCard, type Size } from "./boardLayout";
 
 type BoardCanvasProps = {
   size: Size;
@@ -31,25 +31,34 @@ type BoardCanvasProps = {
   arrivalStyle: ArrivalStyle;
   ready?: () => void;
   unavailable: () => void;
+  onArtworkFailures: (keys: ReadonlySet<string>) => void;
   perspective?: boolean;
   contactDriver?: RefObject<CombatContactDriver | null>;
 };
 
 type Lease = { image: HTMLImageElement; texture?: Texture; bytes?: number; failed?: boolean };
-const artKey = (card?: SceneCard) => card?.artKey ?? card?.art;
-
-function useTextures(cards: readonly CardPlacement[], anisotropy: number, budget: number, maxDimension: number, unavailable: () => void) {
+function useTextures(
+  cards: readonly CardPlacement[], anisotropy: number, budget: number, maxDimension: number,
+  unavailable: () => void, onArtworkFailures: (keys: ReadonlySet<string>) => void,
+) {
   const keep = useRef(new Map<string, Lease>());
   const [, paint] = useState(0);
   const sources = new Map<string, { art: string; fallbackArt?: string }>();
   for (const row of cards) for (const card of [row.card, row.partner]) {
-    if (card?.art) sources.set(card.artKey ?? card.art, { art: card.art, fallbackArt: card.fallbackArt });
+    const key = sceneArtworkKey(card);
+    if (key && card?.art) sources.set(key, { art: card.art, fallbackArt: card.fallbackArt });
   }
   const signature = JSON.stringify([...sources.keys()].sort());
 
   useLayoutEffect(() => {
     const leases = keep.current;
     const requested = new Set(JSON.parse(signature) as string[]);
+    function reportArtworkFailures() {
+      const failures = new Set<string>();
+      for (const [key, lease] of leases) if (lease.failed) failures.add(key);
+      onArtworkFailures(failures);
+    }
+    let removedFailure = false;
     for (const [key, lease] of leases) {
       if (!requested.has(key)) {
         lease.image.onload = null;
@@ -57,8 +66,10 @@ function useTextures(cards: readonly CardPlacement[], anisotropy: number, budget
         lease.image.removeAttribute("src");
         lease.texture?.dispose();
         leases.delete(key);
+        removedFailure ||= Boolean(lease.failed);
       }
     }
+    if (removedFailure) reportArtworkFailures();
     let bytes = [...leases.values()].reduce((total, lease) => total + (lease.bytes ?? 0), 0);
     let stopped = false;
     let loading = 0;
@@ -101,6 +112,9 @@ function useTextures(cards: readonly CardPlacement[], anisotropy: number, budget
             return;
           }
           lease.failed = true;
+          image.onload = null;
+          image.onerror = null;
+          reportArtworkFailures();
           paint(value => value + 1);
           loading--;
           fill();
@@ -112,14 +126,14 @@ function useTextures(cards: readonly CardPlacement[], anisotropy: number, budget
     return () => {
       stopped = true;
       for (const [url, lease] of leases) {
-        if (lease.texture) continue;
+        if (lease.texture || lease.failed) continue;
         lease.image.onload = null;
         lease.image.onerror = null;
         lease.image.removeAttribute("src");
         leases.delete(url);
       }
     };
-  }, [signature, anisotropy, budget, maxDimension, unavailable]);
+  }, [signature, anisotropy, budget, maxDimension, unavailable, onArtworkFailures]);
 
   useLayoutEffect(() => () => {
     for (const lease of keep.current.values()) lease.texture?.dispose();
@@ -204,7 +218,7 @@ function commandHalf(side: 0 | 1) {
   return geometry;
 }
 
-function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, arrivals, arrivalStyle, ready, unavailable, perspective, contactDriver }: BoardCanvasProps) {
+function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, arrivals, arrivalStyle, ready, unavailable, onArtworkFailures, perspective, contactDriver }: BoardCanvasProps) {
   const camera = useThree(state => state.camera) as OrthographicCamera | PerspectiveCamera;
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
@@ -218,10 +232,10 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
     return total + rgbaTextureBytes(canvas.width, canvas.height);
   }, 0);
   const textures = useTextures(layout.cards, Math.max(1, Math.min(8, gl.capabilities.getMaxAnisotropy())),
-    mainBoardTextureBudget - sceneTextureBytes, gl.capabilities.maxTextureSize, unavailable);
+    mainBoardTextureBudget - sceneTextureBytes, gl.capabilities.maxTextureSize, unavailable, onArtworkFailures);
   const rig = useMemo(() => ({ avatars: new Map<string, AvatarPose>(), cards: new Map<string, Group>() }), []);
   const contacts = useCombatContacts({ layout, size, rig, driver: contactDriver, artFor: row => {
-    const key = artKey(row.card);
+    const key = sceneArtworkKey(row.card);
     return key ? textures.get(key)?.texture : undefined;
   } });
   const slabs = useMemo(() => ({
@@ -237,7 +251,7 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
   const arrivalSlabs = useMemo(() => new Map<string, Group>(), []);
   useLayoutEffect(() => {
     if (!import.meta.env.DEV) return;
-    const required = new Set(layout.cards.flatMap(row => [artKey(row.card), artKey(row.partner)].filter(Boolean)));
+    const required = new Set(layout.cards.flatMap(row => [sceneArtworkKey(row.card), sceneArtworkKey(row.partner)].filter(Boolean)));
     const ready = [...textures.values()].filter(lease => lease.texture).length;
     gl.domElement.dataset.textureTarget = String(required.size);
     gl.domElement.dataset.textureReady = String(ready);
@@ -279,8 +293,9 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
 
   const notifiedReady = useRef(false);
   function printSettled(card: SceneCard | undefined) {
-    if (!card?.art) return true;
-    const lease = textures.get(card.artKey ?? card.art);
+    const key = sceneArtworkKey(card);
+    if (!key) return true;
+    const lease = textures.get(key);
     return Boolean(lease?.texture || lease?.failed);
   }
   function revealScene() {
@@ -352,7 +367,7 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
     {layout.cards.map(row => {
       const width = row.width;
       const length = row.height / Math.cos(pitch);
-      const firstKey = artKey(row.card), secondKey = artKey(row.partner);
+      const firstKey = sceneArtworkKey(row.card), secondKey = sceneArtworkKey(row.partner);
       const face = firstKey && !(row.card && traveling?.has(row.card.id)) ? textures.get(firstKey)?.texture : undefined;
       const second = secondKey ? textures.get(secondKey)?.texture : undefined;
       const split = Boolean(row.partner);
@@ -422,11 +437,15 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
                 {split && <group>
                   <mesh geometry={commandFaces[0]} scale={[partnerWidth - 0.5, length - 3, 1]}
                     position={[-partnerWidth / 2, .08, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
-                    <meshBasicMaterial key={face?.uuid ?? "back"} map={face ?? materials.back} toneMapped={false} onBeforeCompile={samplePrintedFace} />
+                    <meshBasicMaterial key={face?.uuid ?? (row.card?.faceDown ? "back" : "plain")}
+                      map={face ?? (row.card?.faceDown ? materials.back : null)}
+                      color={face || row.card?.faceDown ? "#ffffff" : "#43585d"} toneMapped={false} onBeforeCompile={samplePrintedFace} />
                   </mesh>
                   <mesh geometry={commandFaces[1]} scale={[partnerWidth - 0.5, length - 3, 1]}
                     position={[partnerWidth / 2, .08, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
-                    <meshBasicMaterial key={second?.uuid ?? "partner-back"} map={second ?? materials.back} toneMapped={false} onBeforeCompile={samplePrintedFace} />
+                    <meshBasicMaterial key={second?.uuid ?? (row.partner?.faceDown ? "back" : "plain")}
+                      map={second ?? (row.partner?.faceDown ? materials.back : null)}
+                      color={second || row.partner?.faceDown ? "#ffffff" : "#43585d"} toneMapped={false} onBeforeCompile={samplePrintedFace} />
                   </mesh>
                 </group>}
               </group>

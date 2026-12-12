@@ -14,7 +14,7 @@ import "./recent-activity.css";
 
 const lowDetailEvents = new Set([
   "priority.pass", "step.begin", "turn.cleanup", "combat.end", "combat.remove", "combat.damage.assigned",
-  "cleanup.discard", "card.draw.discard",
+  "combat.attack_transition", "combat.block_transition", "cleanup.discard", "card.draw.discard",
 ]);
 
 export function isRoutineActivity(code: string) {

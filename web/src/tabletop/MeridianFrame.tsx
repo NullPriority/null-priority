@@ -94,6 +94,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({});
   const [failed, setFailed] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
+  const [missingArtwork, setMissingArtwork] = useState<ReadonlySet<string>>(() => new Set());
   const [hovered, setHovered] = useState<string>();
   const [open, setOpen] = useState<OpenGallery>();
   const [tapped, setTapped] = useState<{ key: string; ref: string; motion: BoardMotion }>();
@@ -105,7 +106,11 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
   const renderer = flat ? "flat" : "scene";
   const animatedMotion = motionEnabled ? boardMotion : undefined;
   const present = useSeatDepartures(watching ? watchArea : field, boardMotion, seats, ownSeat, renderer, motionEnabled);
-  useLayoutEffect(() => { if (flatOnly) setSceneReady(false); }, [flatOnly]);
+  useLayoutEffect(() => {
+    if (!flatOnly) return;
+    setSceneReady(false);
+    setMissingArtwork(current => current.size ? new Set() : current);
+  }, [flatOnly]);
   const wasWatching = useRef(false);
   useLayoutEffect(() => {
     if (wasWatching.current === watching) return;
@@ -326,7 +331,8 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
     const ref = row.card?.id;
     const combat = ref && combatSelection?.selected.includes(ref) ? "selected"
       : ref && combatSelection?.refs.includes(ref) ? "available" : undefined;
-    return <SceneCardAnchor key={row.key} row={printRow(row)} style={style} flat={flat} tabIndex={keyboard.tabIndex(row.key)}
+    return <SceneCardAnchor key={row.key} row={printRow(row)} style={style} flat={flat} missingArtwork={missingArtwork}
+      tabIndex={keyboard.tabIndex(row.key)}
       interactive={interactive || compact} stackSource={source?.key === row.key} choiceHighlight={choiceHighlight?.key === row.key}
       traveling={ref !== undefined && traveling.has(ref)}
       combat={combat} examine={examine} choose={choose}
@@ -364,6 +370,7 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
               highlighted={hovered ?? choiceHighlight?.key} stackSource={source?.key} sourceSeat={sourceSeat}
               combatSelection={combatSelection} inspect={(row, entered, member) => examine(row, entered, undefined, member)}
               activate={choose} perspective={perspective} unavailable={unsupported} ready={ready}
+              onArtworkFailures={setMissingArtwork}
               contactDriver={contactDriver} seatObservation={motionEnabled ? seatObservation : undefined}
               boardMotion={animatedMotion} traveling={motionEnabled ? traveling : undefined}
               arrivals={arrivals} arrivalStyle={import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED === "0" ? "neutral" : arrivalStyle} />

@@ -814,6 +814,78 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(state))
         self.assertEqual(journal, [row.to_dict() for row in events])
 
+    def test_damage_activity_names_only_one_proven_public_source_in_both_feeds(self):
+        attacker = CardInstance("dealer", "A10", "dealer-oracle", "Raging Goblin", "A", "A", "battlefield")
+        other = CardInstance("other", "A11", "other-oracle", "Other Goblin", "A", "A", "battlefield")
+        hidden = CardInstance("secret", "A12", "private-oracle", "Concealed source", "A", "A", "battlefield", face_down=True)
+        spell = CardInstance("spell", "A13", "spell-oracle", "Lightning Bolt", "A", "A", "graveyard")
+
+        def hit(card, target="B", amount=1, **fields):
+            return {"source": card.ref, "source_zone": "battlefield", "source_object_id": card.object_id,
+                    "source_logical_object_id": card.logical_object_id, "target": target, "amount": amount, **fields}
+
+        def event(number, *hits, code="combat.damage", private=False):
+            return Event(number, 4, 2, "A", "combat", "combat_damage", None, code, code,
+                         {"damage_events": list(hits)}, importance=2, visibility=["A"] if private else [])
+
+        cast = Event(9, 3, 2, "A", "combat", "combat_damage", "A", "stack.cast", "A cast S1 Lightning Bolt.",
+                     {"stack": "S1", "object": spell.ref}, changed_objects=[spell.object_id], importance=2)
+        resolved = Event(11, 4, 2, "A", "combat", "combat_damage", "A", "stack.resolve", "Resolved S1 Lightning Bolt.",
+                         {"stack": "S1"}, importance=2)
+        events = [
+            event(1, hit(attacker), hit(attacker, "C", 2), hit(other, amount=0)),
+            event(2, hit(attacker), hit(other)),
+            event(3, hit(hidden, source_oracle_id=hidden.oracle_id)),
+            event(4, hit(attacker, source_logical_object_id="dealer@99")),
+            event(5, hit(attacker), hit(attacker, source_object_id=other.object_id)),
+            event(6, hit(attacker, amount=0)),
+            event(7, hit(attacker), private=True),
+            event(8, hit(attacker), code="effect.damage"),
+            cast, event(10, hit(spell, source_zone="stack"), code="effect.damage"), resolved,
+            event(12, hit(spell, source_zone="stack"), code="effect.damage"),
+        ]
+        state = GameState("source-activity", GameConfig(), {seat: PlayerState(seat, seat) for seat in "ABC"},
+                          {card.object_id: card for card in (attacker, other, hidden, spell)}, {}, {}, list("ABC"),
+                          None, None, events=events, event_sequence=len(events))
+        projector = StateProjector(None, state)
+        before = authoritative_state_hash(state)
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            for feed in (projector._events(principal, 0), projector.event_page(principal)["events"]):
+                with self.subTest(principal=principal, history="code" in feed[0]):
+                    rows = {row["id"]: row for row in feed}
+                    for index in (1, 8):
+                        self.assertEqual({"v": 1, "kind": "permanent", "label": "Raging Goblin"}, rows[index]["source"])
+                    self.assertEqual({"v": 1, "kind": "spell", "label": "Lightning Bolt"}, rows[10]["source"])
+                    self.assertEqual({"v": 1, "kind": "spell"}, rows[12]["source"])
+                    self.assertNotIn("source", rows[2])
+                    self.assertNotIn("source", rows[6])
+                    self.assertNotIn("source", rows.get(7, {}))
+                    for index in (3, 4, 5):
+                        self.assertEqual({"v": 1, "kind": "permanent"}, rows[index]["source"])
+                    self.assertNotIn(hidden.printed_name, json.dumps(feed))
+                    self.assertNotIn(hidden.oracle_id, json.dumps(feed))
+        self.assertEqual(before, authoritative_state_hash(state))
+
+        from quorune.record import event_for_trace, event_from_record
+
+        for level in ("standard", "minimal"):
+            with self.subTest(trace=level):
+                state.events = [event_from_record(event_for_trace(row, level)) for row in events]
+                recorded = StateProjector(None, state).event_page("spectator")["events"]
+                self.assertEqual("Raging Goblin", recorded[0]["source"]["label"])
+                self.assertEqual("Lightning Bolt", next(row for row in recorded if row["id"] == 10)["source"]["label"])
+        for field, value in (("source_object_id", "another-card"), ("source", attacker.ref),
+                             ("source_logical_object_id", ""), ("amount", False)):
+            with self.subTest(mismatched_field=field):
+                invalid = hit(spell, source_zone="stack")
+                invalid[field] = value
+                state.events = [cast, event(10, invalid, code="effect.damage"), resolved]
+                entry = StateProjector(None, state).event_page("spectator")["events"][1]
+                self.assertNotIn("label", entry.get("source", {}))
+        state.events = events
+        attacker.zone_change_counter += 1
+        self.assertNotIn("label", projector.event_page("spectator")["events"][0]["source"])
+
     def test_nontargeted_damage_activity_names_the_source_and_each_actual_recipient(self):
         commander = CardInstance("source", "D16", "7e5a7a1d-source", "Commodore Guff", "D", "D", "battlefield")
         events = [

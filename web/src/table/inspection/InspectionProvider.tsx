@@ -13,6 +13,7 @@ type InspectionChannel = Readonly<{
   togglePin(ref?: string, anchor?: HTMLElement): void;
   clearPin(): void;
   hold(held: boolean): void;
+  shouldAnnounceUpdate(ref: string): boolean;
 }>;
 
 export const InspectionContext = createContext<InspectionChannel | null>(null);
@@ -79,8 +80,8 @@ export function useInspectionOwner(
   const pinned = state.pin && allowed(state.pin) ? state.pin : undefined;
   const reading = state.reading && allowed(state.reading) ? state.reading : undefined;
   const companionReading = state.held && active?.scope === "public-companion" ? active : state.companionReading;
-  const latest = useRef({ session, resolve, active });
-  useLayoutEffect(() => { latest.current = { session, resolve, active }; }, [session, resolve, active]);
+  const latest = useRef({ session, resolve, active, pinned });
+  useLayoutEffect(() => { latest.current = { session, resolve, active, pinned }; }, [session, resolve, active, pinned]);
   const channel = useMemo<InspectionChannel>(() => ({
     begin(ref, role, anchor, scope = "main") {
       const { session, resolve } = latest.current;
@@ -116,6 +117,11 @@ export function useInspectionOwner(
     },
     clearPin() {
       setState(previous => previous.pin ? { ...previous, pin: undefined } : previous);
+    },
+    shouldAnnounceUpdate(ref) {
+      const { active, pinned } = latest.current;
+      if (pinned?.ref === ref) return true;
+      return active?.ref === ref && active.anchor.contains(active.anchor.ownerDocument.activeElement);
     },
     hold(held) {
       setState(previous => Boolean(previous.held) === held ? previous

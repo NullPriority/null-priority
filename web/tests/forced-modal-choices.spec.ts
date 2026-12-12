@@ -2874,6 +2874,48 @@ test("@T08 crowded creatures with an attachment leave every card accessible afte
   }
 });
 
+test("@browser-lifecycle @T18 @T26 keeps every phase and combat stop readable on a phone", async ({ page }, info) => {
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  await fixture.publish({
+    id: "stops", actor: "A", kind: "priority", sim: 0, allow: ["pass"], cap: "phase-stops",
+    ctx: {}, legal_actions: [{ id: "pass", action: "pass" }],
+  }, "active", [], [], []);
+  const pass = page.getByTestId("action-pass");
+  const rail = page.getByTestId("phase-rail");
+  const combat = rail.getByRole("button", { name: "Combat", exact: true });
+  const popup = page.getByTestId("meridian-phase-stops");
+  const button = popup.getByRole("group", { name: "After blockers" }).getByRole("button", { name: "Every" });
+  for (const width of [1366, 390, 360]) {
+    await page.setViewportSize({ width, height: width === 1366 ? 768 : 844 });
+    await expect(rail.getByRole("button")).toHaveCount(6);
+    await expect(pass).toBeEnabled();
+    await expect(pass).toBeInViewport({ ratio: .99 });
+    await expect(rail.getByRole("button", { name: "End", exact: true })).toBeInViewport({ ratio: .99 });
+    await combat.click();
+    await expect(popup).toBeInViewport({ ratio: .99 });
+    await expect(combat).toHaveAttribute("aria-expanded", "true");
+    await expect(combat).toHaveCSS("color", "rgb(27, 41, 47)");
+    await expect(combat).toHaveCSS("background-color", "rgb(237, 200, 139)");
+    await expect(popup.getByRole("button")).toHaveCount(15);
+    if (width < 600) {
+      const clipped = await popup.getByRole("button").evaluateAll(nodes => nodes.filter(node => {
+        const bounds = node.getBoundingClientRect();
+        return bounds.x < 0 || bounds.right > innerWidth || bounds.width < 44 || bounds.height < 44;
+      }).map(node => node.textContent));
+      expect(clipped).toEqual([]);
+    }
+    await button.hover();
+    await expect(pass).toBeInViewport({ ratio: .99 });
+    await captureChoiceDock(page, info.project.name + "-phase-stops-" + width);
+    if (width === 390) await button.click();
+    await page.keyboard.press("Escape");
+    await expect(combat).toBeFocused();
+    await expect(popup).toHaveCount(0);
+    await expect(rail.getByRole("button", { name: "End", exact: true })).toBeInViewport({ ratio: .99 });
+  }
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("@browser-lifecycle @T26 uses Meridian phases and keeps play toggles beside Rewind", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
@@ -4757,6 +4799,98 @@ test("@browser-rules @T33 clears staged attackers and their payment after an acc
     .toEqual([["cap:after", { attackers: { A31: "B" }, phyrexian_payments: { "annex-cost": "life" } }]]);
 });
 
+
+test("@browser-lifecycle @T19 keeps a failed card print readable without leaving the 3D board", async ({ page }, info) => {
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const failed: string[] = [];
+  await page.route("**/api/v1/cards/00000017/image?**", route => {
+    failed.push(new URL(route.request().url()).searchParams.get("size") ?? "");
+    return route.fulfill({ status: 404 });
+  });
+  await page.route(/\/api\/v1\/cards\/(?:00000018|00000019)\/image\?/, route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680"><rect width="488" height="680" fill="#225878"/></svg>',
+  }));
+  const swamp = { id: "A17", n: "Swamp", cid: "00000017", t: "Basic Land — Swamp", tap: 1 };
+  const island = { id: "A18", n: "Island", cid: "00000018", t: "Basic Land — Island" };
+  const unknown = { id: "A20", n: "?", fd: true, t: "Creature" };
+  const newLand = { id: "A19", n: "Mountain", cid: "00000019", t: "Basic Land — Mountain" };
+  await fixture.publish(null, "active", [], [swamp, island, unknown]);
+
+  const field = page.getByTestId("meridian-field");
+  await expect(field).toHaveAttribute("data-field-renderer", "webgl");
+  const tile = field.getByRole("button", { name: "Inspect Swamp, tapped", exact: true });
+  await expect(tile.getByText("Swamp", { exact: true })).toBeVisible();
+  await expect(field.getByRole("button", { name: "Inspect Island", exact: true }).getByText("Island", { exact: true })).toHaveCount(0);
+  await expect(field.getByRole("button", { name: "Inspect Face-down card", exact: true })
+    .getByText("Face-down card", { exact: true })).toHaveCount(0);
+  await expect.poll(() => [...new Set(failed)].sort()).toEqual(["normal", "png"]);
+  const count = failed.length;
+  await fixture.publish(null, "active", [], [swamp, island, unknown, newLand]);
+  await expect(field.getByRole("button", { name: "Inspect Mountain", exact: true })).toBeVisible();
+  await expect(tile.getByText("Swamp", { exact: true })).toBeVisible();
+  expect(failed).toHaveLength(count);
+
+  const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+  if (evidence) await field.screenshot({ path: evidence + "/" + info.project.name + "-scene-art-fallback.png", animations: "disabled" });
+
+  await fixture.publish(null, "active", [], [{ ...swamp, cid: "00000018" }, unknown]);
+  await expect(field).toHaveAttribute("data-field-renderer", "webgl");
+  await expect(tile.getByText("Swamp", { exact: true })).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle @T20 keeps visible cards readable on the flat board when card art fails", async ({ page }) => {
+  await page.addInitScript((id) => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const broken: string[] = [];
+  await page.route("**/api/v1/cards/00000017/image?**", route => {
+    const url = new URL(route.request().url());
+    broken.push(url.searchParams.get("size") ?? "");
+    return route.fulfill({ status: 404 });
+  });
+  await page.route("**/api/v1/cards/00000018/image?**", route => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680"><rect width="488" height="680" fill="#153c65"/></svg>',
+  }));
+  const land = { id: "A17", n: "Swamp", cid: "00000017", t: "Basic Land — Swamp", tap: 1 };
+  const mountain = { ...land, id: "A21", n: "Mountain", t: "Basic Land — Mountain" };
+  const commander = { id: "A18", n: "Yargle and Multani", cid: "00000017", t: "Legendary Creature" };
+  const partner = { id: "A19", n: "A second commander", cid: "00000018", t: "Legendary Creature" };
+  const hidden = { id: "A20", n: "?", fd: true, t: "Creature" };
+  fixture.setLocalZones({ cmd: [commander, partner] });
+  await fixture.publish(null, "active", [], [land, mountain, hidden]);
+
+  const field = page.getByTestId("meridian-field");
+  await expect(field).toHaveAttribute("data-field-renderer", "dom");
+  const tile = field.getByRole("button", { name: "Inspect Swamp, tapped", exact: true });
+  for (const name of ["Swamp", "Mountain"]) {
+    const landTile = field.getByRole("button", { name: "Inspect " + name + ", tapped", exact: true });
+    const fallbackLabel = landTile.getByText(name, { exact: true });
+    await expect(fallbackLabel).toBeVisible();
+    await expect.poll(() => fallbackLabel.evaluate(node => {
+      const ink = node.ownerDocument.createRange();
+      ink.selectNodeContents(node);
+      return ink.getClientRects().length;
+    })).toBe(1);
+  }
+  await expect(tile.locator("img")).toHaveCount(0);
+  await expect.poll(() => [...new Set(broken)].sort()).toEqual(["normal", "png"]);
+
+  const well = field.getByTestId("zone-A-command");
+  await expect(well.getByText("Yargle and Multani", { exact: true })).toBeVisible();
+  await expect(well.locator("img")).toHaveCount(1);
+  await expect(well.getByText("A second commander", { exact: true })).toHaveCount(0);
+  const faceDown = field.getByRole("button", { name: "Inspect Face-down card", exact: true });
+  await expect(faceDown.locator("img")).toBeVisible();
+  await expect(faceDown.getByText("Face-down card", { exact: true })).toHaveCount(0);
+
+  await fixture.publish(null, "active", [], [{ ...land, cid: "00000018" }, mountain, hidden]);
+  await expect.poll(() => tile.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(488);
+  await expect(tile.getByText("Swamp", { exact: true })).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("@browser-rules @T33 reviews a split attack without dropping restricted attackers", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -5089,6 +5223,62 @@ test("@browser-lifecycle @T23 @T36 updates modified rules in the popout and reje
     await expect(popup.locator('img[src*="/00000013/"]')).toHaveCount(0);
   } finally {
     releaseArt();
+    await popup.close();
+  }
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle @T23 @T36 announces a single live card update to the focused or pinned inspector", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, {}, "A", "/tabletop");
+  const printed = { cid: "00000021", n: "Airwatch Scout", t: "Creature", p: 2, q: 2, o: "Flying", k: ["Flying"] };
+  const card = { ...printed, id: "A31" };
+  const neighbor = { ...printed, id: "A32" };
+  fixture.setDefinitions([printed]);
+  await fixture.publish(null, "active", [], [card, neighbor]);
+  const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  const status = viewer.getByRole("status", { name: "Card updates" });
+  const updateLabel = viewer.locator(".table-viewer-update");
+  const anchor = page.locator("[data-scene-key='A31']");
+
+  await anchor.hover();
+  await expect(viewer.getByTestId("card-inspector")).toContainText("Airwatch Scout");
+  await expect(updateLabel).toBeHidden();
+  await fixture.publish(null, "active", [], [{ ...card, p: 3, q: 3 }, neighbor]);
+  await expect(updateLabel).toHaveText("Updated power and toughness");
+  await expect(updateLabel).toBeInViewport();
+  await expect(status).toBeEmpty();
+
+  await anchor.focus();
+  const granted = {
+    ...card,
+    p: 4, q: 4, ctr: { "+1/+1": 1 },
+    display_v1: {
+      keywords: ["Flying", "Vigilance"],
+      text_mode: "override",
+      text: "Flying\\nVigilance\\nWhenever this attacks, draw a card.",
+    },
+  };
+  await fixture.publish(null, "active", [], [granted, neighbor]);
+  await expect(status).toHaveText("Updated power and toughness, abilities, rules text, and counters.");
+  await expect(viewer.getByLabel("Current rules text")).toContainText("Whenever this attacks");
+  await expect(anchor).toBeFocused();
+
+  await viewer.getByRole("button", { name: "Pin card", exact: true }).click();
+  const opened = page.waitForEvent("popup");
+  await viewer.getByRole("button", { name: "Open in window" }).click();
+  const popup = await opened;
+  try {
+    await expect(popup.getByText("Current 4/4")).toBeVisible();
+    const popupStatus = popup.getByRole("status", { name: "Card updates" });
+    await expect(popupStatus).toBeEmpty();
+    await fixture.publish(null, "active", [], [card, neighbor]);
+    await expect(popupStatus).toHaveText("Updated power and toughness, abilities, rules text, and counters.");
+    await expect(popup.getByText("Current 2/2")).toBeVisible();
+    await fixture.publish(null, "active", [], [{ id: card.id, n: "?", fd: 1 }, neighbor]);
+    await expect(popupStatus).toBeEmpty();
+    await expect(popup.getByText(/Whenever this attacks/)).toHaveCount(0);
+  } finally {
     await popup.close();
   }
   expect(fixture.commands).toHaveLength(0);

@@ -334,17 +334,25 @@ class CombatMotion(TypedDict):
     hits: list[CombatMotionHit]
 
 
-def _combat_motion_card(
+def _public_damage_permanent(
     state: GameState, hit: Mapping[str, Any], role: Literal["source", "target"],
     public_card: Callable[[CardInstance], bool],
-) -> CombatMotionEndpoint | None:
+) -> CardInstance | None:
     identity = hit.get(f"{role}_object_id")
     card = state.cards.get(identity) if isinstance(identity, str) else None
     if (card is None or card.zone != "battlefield" or card.face_down or card.phased_out
             or card.ref != hit.get(role) or card.logical_object_id != hit.get(f"{role}_logical_object_id")
             or not public_card(card)):
         return None
-    return {"kind": "card", "ref": card.ref}
+    return card
+
+
+def _combat_motion_card(
+    state: GameState, hit: Mapping[str, Any], role: Literal["source", "target"],
+    public_card: Callable[[CardInstance], bool],
+) -> CombatMotionEndpoint | None:
+    card = _public_damage_permanent(state, hit, role, public_card)
+    return {"kind": "card", "ref": card.ref} if card is not None else None
 
 
 def _damage_motion_recipient(
@@ -1414,7 +1422,10 @@ def _live_cast_label(
     return None
 
 
-def _committed_damage_source(event: Event) -> ActivitySource | None:
+def _committed_damage_source(
+    state: GameState, event: Event, activity: TargetActivity, *,
+    following_public: Callable[[Event], Iterable[Event]], public_card: Callable[[CardInstance], bool],
+) -> ActivitySource | None:
     details = event.details
     rows = details.get("damage_events", (details.get("damage_event"),))
     if not isinstance(rows, (list, tuple)) or any(not isinstance(row, Mapping) for row in rows):
@@ -1428,10 +1439,39 @@ def _committed_damage_source(event: Event) -> ActivitySource | None:
     sources = {(row["source"], row["source_zone"]) for row in hits}
     if len(sources) != 1:
         return None
-    (_, zone), = sources
-    kind = {"battlefield": "permanent", "stack": "spell"}.get(zone)
-    # Damage records can contain an Oracle ID for a face-down source.
-    return _activity_source(kind) if kind else None
+    (ref, zone), = sources
+    first = hits[0]
+    # A single ref can outlive its battlefield incarnation. Verify the whole
+    # batch before naming a dealer, even for damage split across recipients.
+    identity = first.get("source_object_id")
+    incarnation = first.get("source_logical_object_id")
+    consistent = all(isinstance(value, str) and value for value in (identity, incarnation)) and all(
+        row.get("source_object_id") == identity and row.get("source_logical_object_id") == incarnation
+        for row in hits
+    )
+    if zone == "battlefield":
+        card = _public_damage_permanent(state, first, "source", public_card) if consistent else None
+        return _activity_source("permanent", card.printed_name if card is not None else None)
+    if zone != "stack":
+        return None
+    fallback = _activity_source("spell")
+    if not consistent or event.code != "effect.damage":
+        return fallback
+    # The damage dealer can differ from the resolving spell. Require the
+    # same public cast, card and object identity before using its label.
+    resolution = next((row for row in following_public(event) if row.code == "stack.resolve"), None)
+    if resolution is None or resolution.turn_sequence != event.turn_sequence or resolution.step != event.step:
+        return fallback
+    stack = resolution.details.get("stack")
+    commit = activity.stack_commit(event, stack)
+    if (commit is None or commit.code != "stack.cast" or commit.details.get("object") != ref
+            or identity not in commit.changed_objects or commit.actor != resolution.actor):
+        return fallback
+    source = activity.stack_source(event, stack)
+    if source and "label" in source:
+        return source
+    card = _activity_commit_card(state, commit, ref, public_card)
+    return _activity_source("spell", card.printed_name) if card is not None else fallback
 
 
 def _activity_commit_card(
@@ -1518,7 +1558,7 @@ def public_event_source(
 
 
     if code in {"combat.damage", "effect.damage"}:
-        return _committed_damage_source(event)
+        return _committed_damage_source(state, event, activity, following_public=following_public, public_card=public_card)
     if code in {"mana.ability", "mana.produce"} and isinstance(details.get("source"), str):
         return _activity_source("ability")
     if not isinstance(ref := details.get("object"), str) or not ref:
