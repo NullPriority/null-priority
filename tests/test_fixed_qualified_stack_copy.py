@@ -1020,19 +1020,37 @@ class QualifiedNonmanaActivationCompilerTests(unittest.TestCase):
                                    capability_profile="commander_review")
 
     def test_source_type_union_and_nonmana_trigger_keep_exact_scope(self):
-        from quorune.rules.nonmana_activation_copy import (
-            qualified_nonmana_activation_condition, qualified_nonmana_activation_pump,
-        )
+        from quorune.native_rules import native
+        from quorune.rules.nonmana_activation_copy import qualified_nonmana_activation_pump
+
+        classifier = native.native_observed_nonmana_source_types
+        for observers, expected in (
+            ((False, False), []),
+            ((True, False), ["artifact", "creature"]),
+            ((False, True), ["creature", "land"]),
+            ((True, True), ["artifact", "creature", "land"]),
+        ):
+            with self.subTest(observers=observers):
+                self.assertEqual(expected, classifier(None, *observers))
+                self.assertEqual(expected, classifier(
+                    ["land", "enchantment", "creature", "artifact", "creature"], *observers,
+                ))
+                self.assertEqual([], classifier([], *observers))
 
         def witness():
             ir = self.compile(_SCOPE_TEXT)
             self.assertFalse(ir.material_residuals, ir.material_residuals)
             node, = ir.faces[0].nodes
-            self.assertEqual(qualified_nonmana_activation_condition(), node.event_condition)
+            self.assertEqual({"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "source_types", "op": "contains_any", "value": ["artifact", "creature"]},
+            ]}, node.event_condition)
             self.assertEqual((qualified_nonmana_activation_pump(),), node.effects)
             self.assertIn(_SCOPE_CAP, node.capability_dependencies)
 
-        witness()
+        with patch.object(native, "native_observed_nonmana_source_types", wraps=classifier) as classify:
+            witness()
+            classify.assert_any_call(None, True, False)
         with patch("quorune.compiler.nonmana_activation_copy.QUALIFIED_TRIGGER") as omitted:
             omitted.fullmatch.return_value = None
             with self.assertRaises(AssertionError):
@@ -1482,10 +1500,13 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
         ], [commander])
 
     def test_harsh_mentor_uses_pre_payment_source_types_and_the_committed_opponent(self):
+        from quorune.native_rules import native
+
         # 602.2b, 603.2, 605.1a: observe the committed activation above its
         # original ability, even when paying it sacrificed the battlefield source.
-        for index, (name, player, targets) in enumerate((
-            ("Mind Stone", "B", ()), ("Prodigal Pyromancer", "C", ("D",)), ("Evolving Wilds", "D", ()),
+        for index, (name, source_type, player, targets) in enumerate((
+            ("Mind Stone", "artifact", "B", ()), ("Prodigal Pyromancer", "creature", "C", ("D",)),
+            ("Evolving Wilds", "land", "D", ()),
         )):
             with self.subTest(source=name):
                 game = self.session(60220320 + index)
@@ -1504,7 +1525,10 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(0, self.trigger_count(game, mentor))
                 self.resolve_top(game)
                 life = {seat: row.life for seat, row in game.state.players.items()}
-                self.activate(game, player, source, targets=targets)
+                with patch.object(native, "native_observed_nonmana_source_types",
+                                  wraps=native.native_observed_nonmana_source_types) as classify:
+                    self.activate(game, player, source, targets=targets)
+                    classify.assert_any_call([source_type], True, True)
                 if name != "Prodigal Pyromancer":
                     self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
                 activating, triggered = game.state.stack
@@ -1546,6 +1570,10 @@ class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = ir.faces[0].nodes
         self.assertIn(OPPOSING_NONMANA_DAMAGE_CAPABILITY, node.capability_dependencies)
+        self.assertEqual({"all": [
+            {"field": "player", "op": "ne", "value": "$source.controller"},
+            {"field": "source_types", "op": "contains_any", "value": ["artifact", "creature", "land"]},
+        ]}, node.event_condition)
         for old, new in (("on the battlefield", "in a graveyard"), ("an opponent", "a player"),
                          ("damage to that player", "damage to each opponent")):
             changed = replace(record, oracle_text=record.oracle_text.replace(old, new))

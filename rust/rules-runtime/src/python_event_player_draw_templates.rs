@@ -85,11 +85,14 @@ fn native_opponent_creature_or_land_nonmana_draw(text: &str) -> bool {
 }
 
 #[pyfunction]
+#[pyo3(signature = (source_types, artifact_or_creature, creature_or_land))]
 fn native_observed_nonmana_source_types(
-    source_types: Vec<String>,
+    source_types: Option<Vec<String>>,
     artifact_or_creature: bool,
     creature_or_land: bool,
 ) -> Vec<&'static str> {
+    // Compilation requests the eligible types. Activation capture intersects
+    // that same ordered set with the original battlefield source's types.
     [
         ("artifact", artifact_or_creature),
         ("creature", artifact_or_creature || creature_or_land),
@@ -97,7 +100,11 @@ fn native_observed_nonmana_source_types(
     ]
     .into_iter()
     .filter_map(|(kind, observes)| {
-        (observes && source_types.iter().any(|value| value.as_str() == kind)).then_some(kind)
+        (observes
+            && source_types
+                .as_ref()
+                .is_none_or(|types| types.iter().any(|value| value.as_str() == kind)))
+        .then_some(kind)
     })
     .collect()
 }

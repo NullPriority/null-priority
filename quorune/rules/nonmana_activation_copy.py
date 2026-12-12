@@ -8,6 +8,7 @@ from .nonmana_activation_copy_model import (
     ActivationCopySource, COPY_SOURCE_VERSION, PAYMENT_VERSION, TRIGGER_COPY_SOURCE_VERSION,
 )
 from ..fixed_effect_payment import FixedEffectPaymentSpec
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
 
@@ -17,7 +18,6 @@ ATTACHED_ACTIVATION_COPY_CAPABILITY = "stack.copy.attached_nonmana_activation"
 ATTACHED_ACTIVATION_COPY_FIELD = "equipped_creature_nonmana_activation"
 ATTACHED_ACTIVATION_COPY_MECHANIC = "copy-equipped-creature-nonmana-activation"
 QUALIFIED_NONMANA_ACTIVATION_CAPABILITY = "trigger.event.artifact_or_creature_nonmana_activation"
-QUALIFIED_NONMANA_SOURCE_TYPES = ("artifact", "creature")
 QUALIFIED_NONMANA_TEMPLATE = "fixed-artifact-or-creature-nonmana-activation-pump-v1"
 OPPOSING_NONMANA_DRAW_CAPABILITY = "trigger.event.opponent_creature_or_land_nonmana_activation_draw"
 OPPOSING_NONMANA_DRAW_VARIANT = "opponent_activates_creature_or_land_nonmana_ability"
@@ -31,11 +31,17 @@ OPPOSING_NONMANA_DAMAGE_DEPENDENCIES = (
 OPPOSING_NONMANA_DRAW_TEMPLATE = "fixed-opponent-creature-or-land-nonmana-activation-optional-draw-v1"
 
 
-def qualified_nonmana_activation_condition():
+def _nonmana_source_condition(relation, *, artifact_or_creature, creature_or_land):
     return {"all": [
-        nonmana_activation_condition(),
-        {"field": "source_types", "op": "contains_any", "value": list(QUALIFIED_NONMANA_SOURCE_TYPES)},
+        {"field": "player", "op": relation, "value": "$source.controller"},
+        {"field": "source_types", "op": "contains_any", "value": native.native_observed_nonmana_source_types(
+            None, artifact_or_creature, creature_or_land,
+        )},
     ]}
+
+
+def qualified_nonmana_activation_condition():
+    return _nonmana_source_condition("eq", artifact_or_creature=True, creature_or_land=False)
 
 
 def qualified_nonmana_activation_pump():
@@ -43,10 +49,7 @@ def qualified_nonmana_activation_pump():
 
 
 def opposing_nonmana_draw_condition():
-    return {"all": [
-        {"field": "player", "op": "ne", "value": "$source.controller"},
-        {"field": "source_types", "op": "contains_any", "value": ["creature", "land"]},
-    ]}
+    return _nonmana_source_condition("ne", artifact_or_creature=False, creature_or_land=True)
 
 
 def opposing_nonmana_draw_effect():
@@ -55,10 +58,7 @@ def opposing_nonmana_draw_effect():
 
 
 def opposing_nonmana_damage_condition():
-    return {"all": [
-        {"field": "player", "op": "ne", "value": "$source.controller"},
-        {"field": "source_types", "op": "contains_any", "value": ["artifact", "creature", "land"]},
-    ]}
+    return _nonmana_source_condition("ne", artifact_or_creature=True, creature_or_land=True)
 
 
 def opposing_nonmana_damage_effect():
