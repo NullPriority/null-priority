@@ -82,9 +82,10 @@ class RelativePowerDestructionSetSpec(AffectedPermanentSetSpec):
 class SameNameAnchoredDestructionSetSpec(AffectedPermanentSetSpec):
     target_ref: str
     stack_ref: str
+    permanent_type: str | None
 
-    def __init__(self, target_ref: str, stack_ref: str):
-        _rules.init_targeted(self, SAME_NAME_ANCHORED_DESTRUCTION_KIND, target_ref, stack_ref)
+    def __init__(self, target_ref: str, stack_ref: str, permanent_type: str | None = None):
+        _rules.init_targeted(self, SAME_NAME_ANCHORED_DESTRUCTION_KIND, target_ref, stack_ref, permanent_type)
 
     def to_dict(self) -> dict[str, Any]:
         return _rules.set_to_dict(self, SAME_NAME_ANCHORED_DESTRUCTION_KIND)

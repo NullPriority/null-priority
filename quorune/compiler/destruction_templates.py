@@ -86,7 +86,10 @@ class RelativePowerDestructionEffectTemplate:
         return _compiler.folded_template(self, "relative")
 
 
+@dataclass(frozen=True, slots=True)
 class SameNameAnchoredDestructionEffectTemplate:
+    permanent_type: str | None = None
+
     def compiled(self):
         return _compiler.folded_template(self, "same_name")
 

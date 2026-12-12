@@ -826,6 +826,15 @@ fn choose_type<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
 }
 fn same_name<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
     let normal = normalize(py, text, false)?;
+    if let Some(kind) = typed_name_clause(&normal.to_ascii_lowercase()) {
+        return Ok(Some(call(
+            py,
+            COMPILER,
+            "SameNameAnchoredDestructionEffectTemplate",
+            (kind,),
+            None,
+        )?));
+    }
     let wanted = concat!(
         r"Destroy target nonland permanent (?:and all other permanents with the same name as that permanent|",
         r"along with every other permanent that shares a name with it)\."
@@ -840,6 +849,33 @@ fn same_name<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
         (),
         None,
     )?))
+}
+
+fn typed_name_clause(text: &str) -> Option<&'static str> {
+    let rest = text.strip_prefix("destroy target ")?;
+    let (noun, tail) = rest.split_once(" and all other ")?;
+    let kind = crate::python_qualified_destruction::named_type(noun)?;
+    (tail == format!("{kind}s with the same name as that {kind}.")).then_some(kind)
+}
+
+#[cfg(test)]
+mod typed_name_tests {
+    use super::typed_name_clause;
+
+    #[test]
+    fn scope_is_the_same_for_anchor_and_peers() {
+        let text =
+            "destroy target artifact and all other artifacts with the same name as that artifact.";
+        assert_eq!(typed_name_clause(text), Some("artifact"));
+        for near in [
+            text.replace("artifacts", "permanents"),
+            text.replace("that artifact", "that enchantment"),
+            text.replace("artifact", "land"),
+            text.replace("all other", "up to two other"),
+        ] {
+            assert!(typed_name_clause(&near).is_none());
+        }
+    }
 }
 
 #[pyclass]
@@ -1004,6 +1040,13 @@ impl DestructionCompiler {
         kind: &str,
     ) -> PyResult<Value<'py>> {
         if kind == "same_name" {
+            let restriction = owner.getattr("permanent_type")?;
+            if !restriction.is_none() {
+                return crate::python_qualified_destruction::typed_name_template(
+                    &restriction,
+                    &text_terms(py, DESTRUCTION_TAGS)?,
+                );
+            }
             return tuple(
                 py,
                 &[
