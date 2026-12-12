@@ -553,10 +553,7 @@ def _damage_groups_from_target_spec(
     states = (spec.combat_state,)
     if spec.combat_state == "attacking_or_blocking":
         states = ("attacking", "blocking")
-    if any(
-        value in {"attacking_actor", "blocking_source", "blocked_by_source"}
-        for value in states
-    ):
+    if any(value not in {None, "attacking", "blocking"} for value in states):
         return None
     groups: list[PermanentDamageGroup] = []
     for combat_state in states:

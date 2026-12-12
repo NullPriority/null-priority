@@ -285,6 +285,240 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
                 self.assertEqual(life + (2 if name == "Surge of Righteousness" else 0), s.state.players["B"].life)
                 self.replay(s, load=True)
 
+    def test_one_or_more_source_counters_grant_the_printed_keyword(self):
+        for index, (name, cost, keyword) in enumerate((
+            ("Knighted Myr", {"C": 2, "W": 1}, "double strike"),
+            ("Dreamdrinker Vampire", {"C": 1, "B": 1}, "menace"),
+        )):
+            with self.subTest(name=name):
+                game = self.session(508550 + index)
+                source = self.add(game.engine, name)
+                other = self.add(game.engine, name, ref="other-adapter")
+                self.assert_closed(game, source)
+                self.prepare(game, mana=cost)
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action, = [r for r in actions if r["id"].startswith("activate:" + source.ref + ":")]
+                paid = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+                self.assertTrue(paid.ok, paid.summary)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertEqual(0, self.trigger_count(game, other))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, game.state.cards[source.object_id].counters["+1/+1"])
+                self.assertIn(keyword, game.engine._combat_keywords(game.state.cards[source.object_id]))
+                self.assertNotIn(keyword, game.engine._combat_keywords(game.state.cards[other.object_id]))
+                self.replay(game, load=True)
+
+    def test_attack_batch_counters_keep_original_recipients_and_untap_only_when_printed(self):
+        for index, name in enumerate(("Sparring Regimen", "Master's Guidance")):
+            with self.subTest(name=name):
+                game = self.session(508552 + index)
+                source = self.add(game.engine, name)
+                recipients = [self.add(game.engine, card) for card in ("Cromat", "Isamaru, Hound of Konda")]
+                idle = self.add(game.engine, "Grizzly Bears")
+                for card in recipients:
+                    card.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(card, "B") for card in recipients])
+                self.target(game, "A", [card.ref for card in recipients[:index + 1]])
+                self.assertIsNone(self.resolve(game))
+                for i, card in enumerate(recipients):
+                    current = game.state.cards[card.object_id]
+                    self.assertEqual(int(i <= index), current.counters.get("+1/+1", 0))
+                    self.assertEqual(bool(index or i), current.tapped)
+                self.assertEqual({}, game.state.cards[idle.object_id].counters)
+                self.replay(game, load=True)
+
+    def test_nonland_sacrifice_precedes_the_separate_attack_reward(self):
+        game = self.session(508555)
+        source = self.add(game.engine, "Felothar, Dawn of the Abzan")
+        other = self.add(game.engine, "Grizzly Bears")
+        price = self.add(game.engine, "Darksteel Myr")
+        land = self.add(game.engine, "Forest")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.reject(game, "A", {"action_id": "choose", "cards": [land.ref]})
+        accepted = game.act("pilot:A", {"action_id": "choose", "cards": [price.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+        self.assertFalse(game.state.cards[other.object_id].counters.get("+1/+1"))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for card in (source, other):
+            self.assertEqual(1, game.state.cards[card.object_id].counters["+1/+1"])
+        self.replay(game)
+
+    def test_single_red_attack_mana_survives_the_following_phase(self):
+        game = self.session(508558)
+        source = self.add(game.engine, "Brazen Collector")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.players["A"].mana_pool["R"])
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(1, game.state.players["A"].mana_pool["R"])
+        self.replay(game, load=True)
+
+    def test_paid_land_type_change_alters_next_tap_activations_per_player_count(self):
+        game = self.session(508559)
+        shaper = self.add(game.engine, "Terraformer")
+        judge = self.add(game.engine, "Stern Judge")
+        judge.acquired_control_turn_count = -1
+        for name in ("Island", "Forest"):
+            self.add(game.engine, name)
+        self.add(game.engine, "Swamp", seat="B")
+        self.add(game.engine, "Forest", seat="D", ref="foreign-forest")
+        for source in (judge, shaper):
+            self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 1})
+        self.checkpoint(game)
+
+        def activate(card):
+            self.priority(game, "A")
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            row, = [r for r in actions if r["id"].startswith("activate:" + card.ref + ":")]
+            result = game.act("pilot:A", {"action_id": row["id"], "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+
+        activate(shaper)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "land_type": "Swamp"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[shaper.object_id].zone)
+        activate(judge)
+        self.assertTrue(game.state.cards[judge.object_id].tapped)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([38, 39, 40, 40], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def _declare_blocks(self, game, pairs):
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        result = game.act("pilot:B", {"action_id": "block",
+                                     "blocks": {blocker.ref: [attacker.ref] for blocker, attacker in pairs}})
+        self.assertTrue(result.ok, result.summary)
+
+    def _targeted_activation(self, game, seat, card, target, wrong):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith("activate:" + card.ref + ":")
+                  and row.get("target_schema")]
+        command = {"action_id": offer["id"], "pay": "auto"}
+        self.reject(game, seat, {**command, "targets": [wrong.ref]})
+        result = game.act("pilot:" + seat, {**command, "targets": [target.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+
+    def test_block_triggers_keep_aura_and_blocker_controllers_distinct(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(508531)
+        stand = self.add(game.engine, "Noble Stand", seat="B")
+        aura = self.add(game.engine, "Favor of the Woods", seat="C")
+        attackers = [self.add(game.engine, "Grizzly Bears", ref=f"attacker-{i}") for i in range(2)]
+        blockers = [self.add(game.engine, "Grizzly Bears", ref=f"blocker-{i}", seat="B") for i in range(2)]
+        for attacker in attackers:
+            attacker.acquired_control_turn_count = -1
+        attach_objects(game.state.cards, aura, blockers[0], source_timestamp=game.engine._next_zone_timestamp())
+        for source in (stand, aura):
+            self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(a, "B") for a in attackers])
+        self._declare_blocks(game, zip(blockers, attackers))
+        self.until(game, lambda s: s.state.pending_decision.kind == "priority")
+        self.assertEqual(2, self.trigger_count(game, stand))
+        self.assertEqual(1, self.trigger_count(game, aura))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 44, 43, 40], [game.state.players[seat].life for seat in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_sacrifice_for_exile_requires_attack_on_actor_or_their_planeswalker(self):
+        for index, direct in enumerate((False, True)):
+            with self.subTest(direct=direct):
+                game = self.session(508534 + index)
+                snare = self.add(game.engine, "Soul Snare", seat="B")
+                walker = self.add(game.engine, "Jace Beleren", seat="B")
+                walker.counters["loyalty"] = 3
+                self.add(game.engine, "Plains", seat="B")
+                victim = self.add(game.engine, "Grizzly Bears")
+                wrong = self.add(game.engine, "Walking Corpse")
+                victim.acquired_control_turn_count = wrong.acquired_control_turn_count = -1
+                self.assert_closed(game, snare)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(victim, "B" if direct else walker.ref), (wrong, "D")])
+                self._targeted_activation(game, "B", snare, victim, wrong)
+                self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[snare.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_attacking_alone_and_nonattacking_are_current_distinct_sets(self):
+        game = self.session(508536)
+        helper = self.add(game.engine, "Crowd of True Believers")
+        spell = self.add(game.engine, "Alarum", zone="hand")
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = helper.acquired_control_turn_count = -1
+        self.add(game.engine, "Plains")
+        self.add(game.engine, "Forest")
+        for source in (spell, helper):
+            self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self._targeted_activation(game, "A", helper, attacker, helper)
+        self.assertEqual(41, game.state.players["A"].life)
+        self.assertEqual(3, game.engine._numeric_stat(attacker.object_id, "power"))
+        self.priority(game, "A")
+        self.reject(game, "A", {"action_id": "cast:" + spell.ref, "targets": [attacker.ref], "pay": "auto"})
+        self.cast_for(game, "A", spell, [helper.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[helper.object_id].tapped)
+        self.assertEqual(5, game.engine._numeric_stat(helper.object_id, "toughness"))
+        self.replay(game, load=True)
+
+    def test_block_relationships_and_tapped_alternative_follow_the_actual_pair(self):
+        from quorune.attachments import attach_objects
+
+        for index, name in enumerate(("Cromat", "Steadfast Armasaur", "Arc Spitter", "Tetsuo Umezawa")):
+            with self.subTest(name=name):
+                game = self.session(508537 + index)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                bearer = self.add(game.engine, "Grizzly Bears", ref="bearer") if index == 2 else source
+                if index == 2:
+                    attach_objects(game.state.cards, source, bearer, source_timestamp=game.engine._next_zone_timestamp())
+                attacker = self.add(game.engine, "Grizzly Bears", ref="attacker") if index == 3 else bearer
+                other = self.add(game.engine, "Grizzly Bears", ref="other")
+                blocker = self.add(game.engine, "Grizzly Bears", ref="blocker", seat="B")
+                second = self.add(game.engine, "Grizzly Bears", ref="second", seat="B")
+                idle = self.add(game.engine, "Grizzly Bears", ref="idle", seat="C")
+                for card in (source, bearer, attacker, other):
+                    card.acquired_control_turn_count = -1
+                for i, land in enumerate(("Plains", "Swamp", "Swamp", "Island", "Mountain")):
+                    self.add(game.engine, land, ref=f"price-{i}")
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(attacker, "B"), (other, "B")])
+                self._declare_blocks(game, [(blocker, attacker), (second, other)])
+                self._targeted_activation(game, "A", bearer, blocker, idle if index == 3 else second)
+                if index == 2:
+                    self.assertEqual(1, game.state.cards[blocker.object_id].marked_damage)
+                else:
+                    self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[second.object_id].zone)
+                self.replay(game, load=True)
+
     def test_activation_only_reaches_the_creature_blocking_its_own_source(self):
         # CR 506.4b. Tapping a blocker leaves it in combat.
         for seed, name in enumerate(("Master of Arms", "Knight of Dusk"), 508510):

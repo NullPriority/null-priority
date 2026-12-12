@@ -99,7 +99,7 @@ class CostChoice:
         if type(self.another) is not bool:
             raise ValueError("cost choice another flag must be boolean")
         if self.tap_schema_version is not None and (
-            type(self.tap_schema_version) is not int or self.tap_schema_version != 3
+            type(self.tap_schema_version) is not int or self.tap_schema_version not in (3, 4)
             or self.kind != "tap" or self.predicate is None or self.card_type is not None
         ):
             raise ValueError("New tap-cost versions require an explicit typed tap choice")

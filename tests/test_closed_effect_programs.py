@@ -492,6 +492,122 @@ class ClosedEffectProgramCompilerTests(unittest.TestCase):
         self.assertNotEqual(current.fingerprint, mutated.fingerprint)
 
 
+class TypedActivationResultTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "activated.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/typed-activation-results.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Activation results", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def activation(self, game, source):
+        self.assert_closed(game, source)
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [a for a in rows if a["id"].startswith("activate:" + source.ref + ":")]
+        return action
+
+    def pay(self, game, source, **fields):
+        action = self.activation(game, source)
+        command = {"action_id": action["id"], "pay": "auto", **fields}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_incubation_follows_the_paid_zone_change(self):
+        for index, name in enumerate(("Ichor Drinker", "Compleated Huntmaster")):
+            with self.subTest(name=name):
+                game = self.session(701710 + index)
+                source = self.add(game.engine, name, zone="battlefield" if index else "graveyard")
+                source.acquired_control_turn_count = -1
+                other = self.add(game.engine, "Ornithopter")
+                self.prepare(game, mana={"C": 1} if index else {"B": 1})
+                self.checkpoint(game)
+                self.pay(game, source, **({"cost_objects": [other.ref]} if index else {}))
+                self.assertEqual("battlefield" if index else "exile", game.state.cards[source.object_id].zone)
+                self.assertEqual("graveyard" if index else "battlefield", game.state.cards[other.object_id].zone)
+                self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                token, = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(("Incubator Token", {"+1/+1": 2 + index}), (token.active_face, token.counters))
+                self.replay(game)
+
+    def test_paid_counter_removal_draws_for_the_countered_spells_controller(self):
+        game = self.session(701712)
+        source = self.add(game.engine, "Glen Elendra Guardian")
+        source.counters["-1/-1"] = 1
+        spell = self.add(game.engine, "Sol Ring", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        game.state.players["B"].mana_pool.update({"C": 1})
+        self.prepare(game, mana={"U": 1, "C": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "B", spell)
+        count = len(game.state.players["B"].zones["hand"])
+        choice, = self.activation(game, source)["choice_schema"]["source_counter_payment"]["legal_values"]
+        self.pay(game, source, source_counter_payment=choice, targets=[game.state.stack[-1].ref])
+        self.assertFalse(game.state.cards[source.object_id].counters.get("-1/-1"))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual(count + 1, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_random_discard_commits_one_card_and_replays_the_same_selection(self):
+        for index, name in enumerate(("Urborg Mindsucker", "Gwendlyn Di Corci")):
+            with self.subTest(name=name):
+                game = self.session(701714 + index)
+                source = self.add(game.engine, name)
+                source.acquired_control_turn_count = -1
+                self.prepare(game, mana={"B": 1})
+                self.checkpoint(game)
+                hand = set(game.state.players["B"].zones["hand"])
+                self.pay(game, source, targets=["B"])
+                self.assertEqual("battlefield" if index else "graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(hand, set(game.state.players["B"].zones["hand"]))
+                self.assertIsNone(self.resolve(game))
+                discarded, = hand - set(game.state.players["B"].zones["hand"])
+                self.assertEqual("graveyard", game.state.cards[discarded].zone)
+                self.replay(game, load=True)
+
+    def test_tapped_merfolk_pay_before_source_untaps_and_gains_shroud(self):
+        game = self.session(701716)
+        source = self.add(game.engine, "Benthicore")
+        source.tapped = True
+        pair = [self.add(game.engine, "Merfolk of the Pearl Trident", ref=f"payer-{i}") for i in range(2)]
+        self.prepare(game)
+        self.checkpoint(game)
+        self.pay(game, source, cost_cards=[c.ref for c in pair])
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in [source, *pair]))
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertIn("shroud", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.replay(game, load=True)
+
+    def test_exile_cost_precedes_bearer_selection(self):
+        from quorune.ring_state import current_ring_state
+
+        game = self.session(701717)
+        source = self.add(game.engine, "Gollum's Bite", zone="graveyard")
+        bearer = self.add(game.engine, "Grizzly Bears")
+        self.prepare(game, mana={"C": 3, "B": 1})
+        self.checkpoint(game)
+        self.pay(game, source)
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "objects": [bearer.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(bearer.object_id, current_ring_state(game.engine, "A").bearer.identity.object_id)
+        self.replay(game, load=True)
+
 class ActivatedSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

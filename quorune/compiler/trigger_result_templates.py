@@ -618,6 +618,10 @@ def _bound_step_blink_or_experience_result(binding, body):
 
 def binding_effect_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
     from ..rules import opponent_death_exile_counters
+    from .event_counter_results import source_counter_keyword_result
+
+    if granted := source_counter_keyword_result(binding, body, card_name=card_name, effect_template=effect_template):
+        return granted
 
     if ((binding.event.value, binding.active_zone) == ("creature.dies", "battlefield")
             and binding.event_condition == opponent_death_exile_counters.condition() and body == binding.body):
@@ -1100,6 +1104,24 @@ def accepts_counter_bearing_event_result(
         TEMPLATE as UPKEEP_LOSS, upkeep_player_loss_node_capabilities,
     )
 
+    if binding.active_zone == "battlefield" and binding.event.value == "creature.attacks":
+        scope = dict(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+        if binding.variant == "controller_attack_batch" and [e.get("op") for e in effects] == ["place_counters", "untap"]:
+            from ..rules.bound_effect_program_shapes import bound_effect_program_node_capabilities
+
+            return bool(bound_effect_program_node_capabilities(**scope))
+        if binding.variant == "one_or_more_qualified_attack" and target_schema and target_schema.get("combat_state") == "attacking":
+            from ..rules.counter_target_set_shapes import quantified_counter_target_capabilities
+
+            return bool(quantified_counter_target_capabilities(**scope))
+    if (binding.variant == "source_enters_or_attacks" and binding.active_zone == "battlefield"
+            and len(effects) == 1 and effects[0].get("op") == "offer_optional_mana_payment"
+            and (effects[0].get("payment") or {}).get("kind") == "sacrifice"):
+        from ..rules.reflexive_payment_shapes import reflexive_payment_node_capabilities
+
+        return bool(reflexive_payment_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        ))
     if template == UPKEEP_LOSS and binding.variant == "each_opponent_upkeep":
         return bool(upkeep_player_loss_node_capabilities(effects, target_schema, mechanics))
 

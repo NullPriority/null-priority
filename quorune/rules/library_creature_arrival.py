@@ -97,6 +97,10 @@ def _library_arrival_creature_token_program_is_closed(program):
     expected = {"op": "create_token", "controller": "$controller", "name": "Zombie Token", "quantity": 1,
                 "characteristics": {"type_line": "Token Creature — Zombie", "literal_token_name_version": 1,
                                     "colors": ["B"], "power": "2", "toughness": "2"}}
+    if effect.get("name") == "Clue Token":
+        from ..fixed_token_production import clue_token_effect
+
+        expected = clue_token_effect(1)
     return native.native_closed_turn_result(
         program, ("trigger:", EVENT, "battlefield"), ((expected,), None, arrival_condition()),
         ("one_or_more_event_batch",),
@@ -105,6 +109,11 @@ def _library_arrival_creature_token_program_is_closed(program):
 
 def arrival_program_dependencies(program):
     if _library_arrival_creature_token_program_is_closed(program):
+        if program.effects[0].get("name") == "Clue Token":
+            from ..fixed_token_production import INVESTIGATE_CAPABILITY_ID
+
+            return (CAPABILITY, INVESTIGATE_CAPABILITY_ID, "trigger.event.normalized_zone_change",
+                    "trigger.effect.fixed_event", "trigger.placement.apnap")
         return _CREATURE_TOKEN_DEPENDENCIES
     operations = {effect.get("op") for effect in nested_effects((program.effects, program.handlers))}
     matches = tuple(family for family in RETURNS if program.event == family.event

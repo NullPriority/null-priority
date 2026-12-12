@@ -5034,6 +5034,18 @@ descriptor. Halflingcycling searches for the subtype without requiring a
 creature card. A paid four-mana color filter produces exactly four colored
 mana across the five colors.
 
+Selected tap costs keep the printed set distinct from targets. Version four
+uses the same controlled, untapped battlefield query for the offer and the
+payment. Two artifacts and/or creatures can include a mix of types. Three
+artifact creatures must each have both types. A snow land must have the snow
+supertype and the land card type. Desert uses the existing subtype query.
+
+A source attack can grant Flashback to the controller's current instants and
+sorceries in the graveyard. A controlled Human cast can instead grant it to
+one targeted card. A card that changes zones loses the grant. The three-card
+graveyard shuffle distinguishes an independent spell from the modal and
+draw sequences, including when the independent spell is cast via Flashback.
+
 An optional set of damage recipients uses one fixed share per surviving
 target. A single bounded group can start at zero targets. A spell that
 loses every announced target still follows ordinary target revalidation.

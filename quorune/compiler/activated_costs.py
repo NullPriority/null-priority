@@ -443,6 +443,15 @@ _TAP_ONLY_COST = {
 }
 
 
+def one_generic_activation_price_is_closed(cost: Mapping | None) -> bool:
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    expected = {**_TAP_ONLY_COST, "text": "{1}", "tap_source": False,
+                "mana": {**_TAP_ONLY_COST["mana"], "GENERIC": 1}}
+    return isinstance(cost, Mapping) and stable_json(thaw_value(cost)) == stable_json(expected)
+
+
 def plain_tap_activation_price_is_closed(cost: Mapping | None) -> bool:
     from ..replacement.immutable import thaw_value
     from ..util import stable_json

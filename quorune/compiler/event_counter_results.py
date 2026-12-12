@@ -16,6 +16,27 @@ PUBLIC_SOURCE_COUNTER_MECHANIC='fixed-public-event-source-counter'
 PUBLIC_TARGET_COUNTER_MECHANIC='fixed-public-event-target-counter'
 
 
+def source_counter_keyword_result(binding, body, *, card_name, effect_template):
+    if (binding.event.value, binding.active_zone, binding.variant) != (
+        "counter.put", "battlefield", "counter_placement_one_or_more",
+    ):
+        return None
+    if binding.event_condition != {"all": [
+        {"field": "counter", "op": "eq", "value": "+1/+1"},
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "amount", "op": "gte", "value": 1},
+    ]} or body != binding.body:
+        return None
+    from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation
+
+    normalized = normalized_source_result_body(body)
+    if normalized and normalized.casefold().startswith("this creature gains "):
+        compiled = effect_template(normalized, card_name=card_name)
+        if compiled[0] and compiled[2] is None:
+            return pin_source_result_incarnation(compiled), True
+    return None
+
+
 def counter_placement_blocking_result(binding, body):
     from ..counter_placement_event_model import COUNTER_PLACEMENT_EVENT
     from ..replacement.immutable import FrozenMap

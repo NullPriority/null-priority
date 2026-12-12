@@ -92,7 +92,7 @@ _OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER = re.compile(
     re.IGNORECASE,
 )
 _PUBLIC_BLOCK_TRIGGER = re.compile(
-    r"^(?:When|Whenever) (?P<subject>this creature|a creature(?: you control(?: with defender)?)?) "
+    r"^(?:When|Whenever) (?P<subject>this creature|enchanted creature|a creature(?: you control(?: with defender)?)?) "
     r"(?P<event>blocks|becomes blocked)"
     r"(?P<blocked> a creature with flying| by a creature)?, (?P<body>.+)$",
     re.IGNORECASE,
@@ -1187,7 +1187,16 @@ def _public_block_spec(material_line: str) -> FixedPublicEventBindingSpec | None
     subject = " ".join(match.group("subject").casefold().split())
     event = match.group("event").casefold()
     blocked_text = str(match.group("blocked") or "").casefold()
-    if (subject == "a creature you control" and (event != "becomes blocked" or blocked_text)
+    if subject == "enchanted creature":
+        if event != "blocks" or blocked_text:
+            return None
+        return _spec(
+            "creature.blocks", "enchanted_creature_blocks", match["body"],
+            "fixed-counter-public-block-trigger-v1", "trigger-event-normalized-public-action",
+            condition={"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
+    if (subject == "a creature you control" and blocked_text
         or subject == "a creature" and (event != "blocks" or blocked_text)):
         return None
     blocked_flying = blocked_text == " a creature with flying"

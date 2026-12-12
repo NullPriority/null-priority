@@ -22,6 +22,19 @@ from .land_subtype_sacrifice import (
 
 
 FIXED_TAP_ACTIVATION_COST_KIND = "tap"
+COMPOUND_TAP_VERSION = 4
+
+
+def _tap_query(**scope):
+    return ObjectQuerySpec(zones=("battlefield",), controller="$actor", known_to_actor=True, tapped=False, **scope)
+
+
+TAP_ARTIFACT_OR_CREATURE = _tap_query(types_any=("artifact", "creature"))
+TAP_ARTIFACT_CREATURE = _tap_query(types_all=("artifact", "creature"))
+TAP_SNOW_LAND = _tap_query(types_all=("land",), supertypes_all=("snow",))
+_COMPOUND_TAP_COSTS = (
+    (2, TAP_ARTIFACT_OR_CREATURE), (3, TAP_ARTIFACT_CREATURE), (1, TAP_SNOW_LAND),
+)
 COLORED_TAP_ACTIVATION_CAPABILITY = 'activation.selected_tap.fixed_color'
 LEGENDARY_TAP_ACTIVATION_CAPABILITY = 'activation.selected_tap.fixed_legendary'
 _FIXED_TAP_FIELDS = frozenset(
@@ -126,7 +139,7 @@ class FixedTapActivationCost:
     zone: str = "battlefield"
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1,2,3}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, COMPOUND_TAP_VERSION}:
             raise FixedTapActivationCostError(
                 "Fixed tap activation-cost schema version is unsupported"
             )
@@ -146,6 +159,10 @@ class FixedTapActivationCost:
             raise FixedTapActivationCostError(
                 "Fixed tap activation costs require a typed object query"
             )
+        if self.schema_version == COMPOUND_TAP_VERSION:
+            if self.another or (self.count, self.predicate) not in _COMPOUND_TAP_COSTS:
+                raise FixedTapActivationCostError("A compound tap cost requires its exact count and current query")
+            return
         type_axis = self.predicate.types_all
         subtype_axis = self.predicate.subtypes_all
         if self.schema_version == 3:

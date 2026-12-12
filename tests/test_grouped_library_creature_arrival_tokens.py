@@ -54,6 +54,24 @@ class GroupedLibraryCreatureArrivalTokensTests(InheritedNativeFixture, unittest.
             with self.assertRaisesRegex(ValueError, "original grouped battlefield trigger"):
                 arrival_program_dependencies(malformed)
 
+    def test_investigate_once_for_two_creatures_in_one_mill_batch(self):
+        game = self.session(35340003)
+        source = self.add(game.engine, "Unshakable Tail")
+        self.assert_closed(game, source)
+        spell = self.add(game.engine, "Tome Scour", zone="hand")
+        cards = [self.add(game.engine, name, zone="library", ref=f"mill-{i}") for i, name in enumerate(
+            ("Grizzly Bears", "Grizzly Bears", "Generic Bound Plains", "Generic Bound Plains", "Generic Bound Plains")
+        )]
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell, ["A"])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in cards))
+        clue, = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual("A", clue.controller)
+        self.assertIn("Clue", game.engine._effective_card_data(clue)["type_line"])
+        self.replay(game, load=True)
+
     def test_actual_entry_and_attack_create_one_zombie_per_committed_mill_batch(self):
         game = self.session(35340002)
         source = self.add(game.engine, "Sidisi, Brood Tyrant", zone="hand")

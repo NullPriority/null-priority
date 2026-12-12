@@ -123,9 +123,14 @@ def target_graveyard_flashback_runtime_dependencies(program):
     entry = program.event == "permanent.enter.self" and program.event_condition is None
     combat = (program.event == "damage.dealt.self"
               and FrozenMap(program.event_condition or {}) == _SOURCE_COMBAT_DAMAGE_TO_PLAYER)
-    trigger = program.active_zone == "battlefield" and (entry or combat)
+    human_cast = (program.event == "spell.cast" and program.trigger_limit is None
+                  and FrozenMap(program.event_condition or {}) == FrozenMap({"all": [
+                      {"field": "controller", "op": "eq", "value": "$source.controller"},
+                      {"field": "subtypes", "op": "contains_any", "value": ["human"]},
+                  ]}))
+    trigger = program.active_zone == "battlefield" and (entry or combat or human_cast)
     if not required or program.handlers or program.cost_schema is not None or not (spell or trigger):
-        raise ValueError("Temporary Flashback requires its unpriced spell, original self-entry, or sealed combat damage effect")
+        raise ValueError("Temporary Flashback requires an unpriced spell, self-entry, controlled Human cast or sealed combat damage effect")
     return required
 
 
@@ -216,10 +221,14 @@ def graveyard_flashback_set_runtime_dependencies(program):
                 else graveyard_flashback_set_node_capabilities(
                     effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
                 ))
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
-        raise ValueError("The Flashback set grant requires its exact untargeted resolving spell")
+    spell = ((program.event, program.active_zone) == ("resolve", "stack")
+             and program.ability_id.startswith("spell:") and program.event_condition is None)
+    attack = ((program.event, program.active_zone) == ("creature.attacks", "battlefield")
+              and not mode_ids and program.target_schema is None and program.ability_id.startswith("trigger:")
+              and program.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"})
+    if (not required or not (spell or attack) or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None):
+        raise ValueError("The Flashback set grant requires its exact untargeted resolving spell or source attack")
     return required
 
 
@@ -234,9 +243,10 @@ def is_closed_graveyard_flashback_set_program(program):
 def apply_graveyard_flashback_set(host, effect, *, actor, operation, reason):
     try:
         validate_graveyard_flashback_set_effect(effect, resolved=True)
-        source, item = resolving_graveyard_grant_source(host, effect, actor=actor, kinds=_SPELL_KINDS)
+        source, item = resolving_graveyard_grant_source(host, effect, actor=actor, kinds=_SPELL_KINDS | _TRIGGER_KINDS)
         program = host.semantics.get(item.semantic_key)
-        if (item.targets or program is None or not host.semantic_program_is_current_trusted(program)
+        if (item.targets or program is None or (item.kind in _SPELL_KINDS) != (program.event == "resolve")
+                or not host.semantic_program_is_current_trusted(program)
                 or not is_closed_graveyard_flashback_set_program(program)):
             raise ValueError("The Flashback set grant requires its admitted untargeted resolving spell")
         mode_ids = _raw_flashback_mode_ids(program.target_schema)

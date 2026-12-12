@@ -56,7 +56,8 @@ def runtime_dependencies(program):
         if (program.cost_schema is not None
                 or not node_capabilities(effects=program.effects[:1], target_schema=schema, mechanic_ids=program.coverage)):
             raise ValueError("The targeted shuffle must retain the announced player and card limit")
-        if "card_limit" in program.effects[0]:
+        if ("card_limit" in program.effects[0]
+                or program.provenance.get("template_id") == "target-player-selected-graveyard-shuffle-v1"):
             if len(program.effects) != 1:
                 raise ValueError("A standalone bounded shuffle has no followup")
             return DEPENDENCIES

@@ -78,6 +78,11 @@ _DIRECT_COMBAT_STATES = frozenset(
         "blocking",
         "attacking_or_blocking",
         "attacking_actor",
+        "attacking_actor_or_planeswalker",
+        "blocking_or_blocked_by_source",
+        "blocking_or_tapped",
+        "nonattacking",
+        "attacking_alone",
         "blocked_attacking",
         "blocking_source",
         "blocked_by_source",
@@ -293,6 +298,11 @@ def _strip_relative_combat_state(
 ) -> tuple[str, str | None]:
     for suffix, combat_state in (
         (" that's attacking you", "attacking_actor"),
+        (" that's attacking you or a planeswalker you control", "attacking_actor_or_planeswalker"),
+        (" that's attacking alone", "attacking_alone"),
+        (" blocking or blocked by this creature", "blocking_or_blocked_by_source"),
+        (" blocking or blocked by it", "blocking_or_blocked_by_source"),
+        (" that's blocking it", "blocking_source"),
         (" that's attacking or blocking", "attacking_or_blocking"),
         (" blocking this creature", "blocking_source"),
         (" blocking it", "blocking_source"),
@@ -1287,6 +1297,8 @@ def direct_permanent_target_spec(
     if color.startswith("non") and color[3:] in _DIRECT_COLOR_WORDS and body == "attacking creature":
         phrase = f"attacking {color} creature"
     for prefix, combat_state in (
+        ("tapped or blocking ", "blocking_or_tapped"),
+        ("nonattacking ", "nonattacking"),
         ("blocked ", "blocked_attacking"),
         ("attacking or blocking ", "attacking_or_blocking"),
         ("attacking ", "attacking"),

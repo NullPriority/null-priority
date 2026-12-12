@@ -63,6 +63,11 @@ def per_player_query_life_program_dependencies(program):
     poison = version == OPPONENT_POISON_THRESHOLD_LIFE_VERSION
     history = version == OPPONENT_ACTUAL_TURN_LOSS_VERSION
     direct_attack = version == OPPONENT_DIRECT_ATTACKER_COUNT_VERSION
+    from ..compiler.activated_costs import plain_tap_activation_price_is_closed
+
+    tapped = ((program.event, program.active_zone) == ("activate", "battlefield") and version == 1
+              and program.event_condition is None and program.trigger_limit is None
+              and plain_tap_activation_price_is_closed(program.cost_schema))
     if direct_attack:
         if ((program.event, program.active_zone) != ('creature.attacks', 'battlefield')
                 or not str(program.ability_id).startswith('trigger:')
@@ -84,9 +89,9 @@ def per_player_query_life_program_dependencies(program):
         if ((program.event, program.active_zone) != ('creature.attacks', 'battlefield')
                 or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}):
             raise ValueError('Opponent subtype absence requires its normalized source attack')
-    elif not ((program.event=='resolve' and program.active_zone=='stack' and str(program.ability_id).startswith('spell:'))
+    elif not (tapped or (program.event=='resolve' and program.active_zone=='stack' and str(program.ability_id).startswith('spell:'))
             or (program.event=='permanent.enter.self' and program.active_zone=='battlefield')):
-        raise ValueError('Public per-player life loss requires its ordinary spell or self-entry frame')
+        raise ValueError('Public per-player life loss requires its ordinary spell, tap activation or self-entry frame')
     if effect is None and all(row.get("op") == "apply_if_public_condition" and row.get("schema_version") == 6
                               for row in program.effects) and program.event == "resolve":
         from .resolution_condition_shapes import resolution_condition_node_capabilities
@@ -97,7 +102,7 @@ def per_player_query_life_program_dependencies(program):
         )
     else:
         required=per_player_query_life_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-            cost_schema=getattr(program,'cost_schema',None))
+            cost_schema=None if tapped else getattr(program,'cost_schema',None))
     if not required:raise ValueError('Per-player life loss requires one complete independent quantity and result')
     if history:
         return tuple(sorted({*required, 'trigger.placement.apnap'}))

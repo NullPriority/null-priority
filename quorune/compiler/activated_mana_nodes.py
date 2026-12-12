@@ -383,6 +383,10 @@ def _activated_effect_residuals(
 
 
 _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
+    "incubate",
+    "resolve_stack_counter_followup",
+    "discard_random_cards",
+    "tempt_with_the_ring",
     "lose_game",
     "earthbend_land",
     "move_fixed_counter",
@@ -1159,6 +1163,9 @@ def _compiled_activated_effect(
     from ..rules.repeated_apnap_payment import TARGETED_MIXED_MECHANIC, TARGETED_MIXED_TARGET, targeted_mixed_payment_effect
     from ..rules.source_references import SourceReferenceSpec
 
+    opposed = re.fullmatch(r"Destroy target creature blocking or blocked by (.+?)[.]", text, re.I)
+    if opposed and SourceReferenceSpec(card_name).matches(opposed[1]):
+        return effect_template("Destroy target creature blocking or blocked by this creature.", card_name=card_name)
     mixed = re.fullmatch(r"Target player loses ([1-9][0-9]*) life unless they sacrifice a nonland permanent(?: of their choice)? or discard a card[.]", text, re.I)
     if mixed is not None:
         return ("targeted-mixed-payment-or-life-v1", (targeted_mixed_payment_effect(int(mixed[1])),),
@@ -1166,6 +1173,8 @@ def _compiled_activated_effect(
     source_untap = re.fullmatch(r"Untap (.+?)[.]", text, re.I)
     if source_untap is not None and SourceReferenceSpec(card_name).matches(source_untap[1]):
         return effect_template("Untap this permanent.", card_name=card_name)
+    if text.casefold() == "untap this creature. it gains shroud until end of turn.":
+        return effect_template("Untap this permanent. This creature gains shroud until end of turn.", card_name=card_name)
     if source_untap and "counter" in text.casefold():
         from .source_self_effect_templates import source_untap_counter_result
 

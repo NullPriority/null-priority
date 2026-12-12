@@ -35,6 +35,8 @@ def program_dependencies(program):
     scope = (program.event, thaw_value(program.event_condition), thaw_value(program.effects))
     if scope == ("spell.cast", EVENT_CONDITION, [effect()]):
         return (CAPABILITY, "mana.production.fixed_resolution")
+    if scope == ("creature.attacks", ATTACK_EVENT_CONDITION, [effect()]) and program.trigger_limit is None:
+        return (CAPABILITY, "mana.production.fixed_resolution")
     if scope == ("creature.attacks", ATTACK_EVENT_CONDITION, list(attack_effects())) and program.trigger_limit is None:
         return (ATTACK_CAPABILITY, "mana.production.fixed_resolution")
     if scope == ("creature.attacks", ATTACK_EVENT_CONDITION, list(attack_life_effects())) and program.trigger_limit is None:
@@ -64,7 +66,7 @@ def validate_resolution(host, instruction, *, actor):
                 or source.object_id != (source_id if source_present else None)
                 or not host.semantic_program_is_current_trusted(program)):
             raise ValueError("Turn-retained attack mana lost its original trusted attacking source")
-        allowed = (("W", 3, actor, None),) if with_life else (("R", 3, actor, None), ("G", 3, actor, None))
+        allowed = tuple((e["color"], e["amount"], actor, None) for e in program.effects if e["op"] == "mana")
     else:
         allowed = (("R", 1, actor, None),)
     if (instruction.get("color"), instruction.get("amount"), instruction.get("player"),
