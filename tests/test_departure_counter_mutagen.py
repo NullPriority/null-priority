@@ -1,6 +1,5 @@
 """Create stock Mutagens from the last-known +1/+1 counters of a qualifying creature."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,8 +9,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.departure_counter_copy import DEPARTURE_MUTAGEN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
@@ -82,20 +80,9 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(session, load=True)
 
     def test_ooze_requires_the_exact_departure_effect_dependency(self):
-        record = self.db.by_oracle_id("82a6fa6f-13c2-4ea3-bec2-c51b56b2783b")
-        options = {"capability_profile": "commander_review"}
-        original = compile_oracle_card(record, capability_registry=self.registry, **options)
-        self.assertEqual("exact", original.status, original.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != DEPARTURE_MUTAGEN_CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        denied = compile_oracle_card(record, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", denied.status)
+        self.assert_requires_capability("82a6fa6f-13c2-4ea3-bec2-c51b56b2783b", DEPARTURE_MUTAGEN_CAPABILITY)
 
     def test_ooze_lki_quantity_mutation_is_killed(self):
         test = type(self)("test_ooze_uses_counter_lki_for_bounce_and_simultaneous_sba_departures")
         with patch("_quorune_rules_native.native_departure_plus_counter_count", return_value=1):
-            result = test.run()
-        self.assertEqual(2, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test, failures=2)

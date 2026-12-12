@@ -52,6 +52,30 @@ class InheritedNativeFixture:
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
 
+    def assert_requires_capability(self, oracle_id, capability):
+        """Check exact compilation, then remove just the named capability and recompile."""
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        record = self.db.by_oracle_id(oracle_id)
+        exact = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        self.assertIn(capability, {key for face in exact.faces for node in face.nodes
+                                   for key in node.capability_closure})
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != capability]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(record, capability_registry=withheld, capability_profile="commander_review")
+        self.assertNotEqual("exact", denied.status, (record.name, capability))
+        return exact
+
+    def assert_mutation_detected(self, case, *, failures=1):
+        """A mutated rule must fail the expected assertions without raising harness errors."""
+        result = case.run()
+        self.assertFalse(result.errors, result.errors)
+        self.assertEqual(failures, len(result.failures), result.failures)
+
     def settle(self,session):
         self.until(session,lambda s:not s.state.stack and s.state.pending_decision is not None and s.state.pending_decision.kind=='priority')
 

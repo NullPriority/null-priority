@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,8 +8,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.extra_combat_model import MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY
-from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -68,20 +66,9 @@ class AkkiBattleSquadTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_akki_requires_the_exact_limited_attack_combat_capability(self):
-        source = self.db.by_oracle_id("5bd81d2f-46a1-4536-92e7-28c7e1892735")
-        options = {"capability_profile": "commander_review"}
-        exact = compile_oracle_card(source, capability_registry=self.registry, **options)
-        self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        denied = compile_oracle_card(source, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", denied.status)
+        self.assert_requires_capability("5bd81d2f-46a1-4536-92e7-28c7e1892735", MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY)
 
     def test_akki_removing_the_modified_creature_untap_is_detected(self):
         test = type(self)("test_akki_untaps_all_controlled_modified_creatures_once_this_turn")
         with patch("quorune.semantic_runtime.extra_combat.resolve_public_tap_state_set"):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

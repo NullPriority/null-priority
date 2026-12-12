@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,8 +8,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.damage_replacements import (
     AttachedCombatDamageDoubleHandler, EQUIPPED_COMBAT_DOUBLE_CAPABILITY, EQUIPPED_COMBAT_DOUBLE_HANDLERS,
 )
@@ -66,18 +64,11 @@ class InquisitorsFlailTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_flail_requires_its_two_exact_equipped_combat_results(self):
-        record = self.db.by_oracle_id("a89ae357-b5aa-4256-beb3-a2e5e7f43200")
-        options = {"capability_profile": "commander_review"}
-        ir = compile_oracle_card(record, capability_registry=self.registry, **options)
-        self.assertEqual("exact", ir.status, ir.material_residuals)
+        ir = self.assert_requires_capability(
+            "a89ae357-b5aa-4256-beb3-a2e5e7f43200", EQUIPPED_COMBAT_DOUBLE_CAPABILITY,
+        )
         self.assertEqual(set(EQUIPPED_COMBAT_DOUBLE_HANDLERS.values()),
                          {handler["handler_id"] for node in ir.faces[0].nodes for handler in node.handlers})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] != EQUIPPED_COMBAT_DOUBLE_CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        denied = compile_oracle_card(record, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", denied.status)
 
     def test_flail_either_missing_direction_is_detected(self):
         original = AttachedCombatDamageDoubleHandler.lower
@@ -90,6 +81,4 @@ class InquisitorsFlailTests(InheritedNativeFixture, unittest.TestCase):
 
                 test = type(self)("test_flail_doubles_both_directions_of_only_combat_damage")
                 with patch.object(AttachedCombatDamageDoubleHandler, "lower", drop_one):
-                    result = test.run()
-                self.assertEqual(1, len(result.failures), result.errors)
-                self.assertFalse(result.errors)
+                    self.assert_mutation_detected(test)

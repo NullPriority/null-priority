@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,8 +8,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.excess_damage import PERMANENT_EXCESS_TREASURE_CAPABILITY
-from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_quantity_followups import CommittedQuantityFollowup
 from scripts.build_test_database import build_fixture_database
 
@@ -70,20 +68,9 @@ class BottleCapBlastTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(session, load=True)
 
     def test_blast_requires_the_exact_permanent_excess_capability(self):
-        source = self.db.by_oracle_id("e9c78601-4bec-4d16-8fd9-88c6053bd9c4")
-        options = {"capability_profile": "commander_review"}
-        exact = compile_oracle_card(source, capability_registry=self.registry, **options)
-        self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] != PERMANENT_EXCESS_TREASURE_CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        result = compile_oracle_card(source, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", result.status)
+        self.assert_requires_capability("e9c78601-4bec-4d16-8fd9-88c6053bd9c4", PERMANENT_EXCESS_TREASURE_CAPABILITY)
 
     def test_blast_missing_committed_treasures_is_detected(self):
         test = type(self)("test_blast_uses_only_the_actual_permanent_excess")
         with patch("quorune.excess_damage.permanent_excess_treasure_followup", return_value=CommittedQuantityFollowup(())):
-            result = test.run()
-        self.assertEqual(2, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test, failures=2)

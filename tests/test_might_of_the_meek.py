@@ -1,6 +1,5 @@
 """Use one announced target and observe the controller's Mouse at resolution."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,8 +9,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.ferocious_keyword_append import SUBTYPE_PUMP_CANTRIP_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
@@ -62,16 +60,7 @@ class MightOfTheMeekTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(session, load=True)
 
     def test_might_requires_its_ordered_result_capability(self):
-        record = self.db.by_oracle_id("19b5c94b-b4fa-41a9-b649-51c4e6f03602")
-        options = {"capability_profile": "commander_review"}
-        exact = compile_oracle_card(record, capability_registry=self.registry, **options)
-        self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != SUBTYPE_PUMP_CANTRIP_CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        result = compile_oracle_card(record, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", result.status)
+        self.assert_requires_capability("19b5c94b-b4fa-41a9-b649-51c4e6f03602", SUBTYPE_PUMP_CANTRIP_CAPABILITY)
 
     def test_might_subtype_query_mutation_is_killed(self):
         test = type(self)("test_might_uses_one_target_and_current_mouse_then_draws")
@@ -87,6 +76,4 @@ class MightOfTheMeekTests(InheritedNativeFixture, unittest.TestCase):
             return chosen
 
         with patch.object(PublicResolutionConditionHandler, "prepare", skip_mouse):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

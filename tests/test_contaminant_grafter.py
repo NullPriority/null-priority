@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,10 +7,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import aggregated_arrival_counters
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.one_or_more_combat_proliferate import CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
@@ -67,16 +65,7 @@ class ContaminantGrafterTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_grafter_requires_the_whole_damage_step_capability(self):
-        record = self.db.by_oracle_id("ba922414-878f-4261-9bce-500c5c9e9506")
-        options = {"capability_profile": "commander_review"}
-        exact = compile_oracle_card(record, capability_registry=self.registry, **options)
-        self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] != CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        denied = compile_oracle_card(record, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", denied.status)
+        self.assert_requires_capability("ba922414-878f-4261-9bce-500c5c9e9506", CAPABILITY)
 
     def test_grafter_per_defender_aggregation_mutation_is_detected(self):
         original = aggregated_arrival_counters.capture_trigger_aggregation_context
@@ -88,6 +77,4 @@ class ContaminantGrafterTests(InheritedNativeFixture, unittest.TestCase):
 
         test = type(self)("test_grafter_proliferates_once_for_the_entire_combat_damage_step")
         with patch.object(aggregated_arrival_counters, "capture_trigger_aggregation_context", add_recipient):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

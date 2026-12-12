@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,8 +7,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.redraw_history_damage import CAPABILITY
 from quorune.turn_history import drawn_hand_incarnations_this_turn
 from scripts.build_test_database import build_fixture_database
@@ -69,20 +67,9 @@ class MoltenPsycheTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(session, load=True)
 
     def test_redraw_damage_requires_its_complete_ordered_capability(self):
-        record = self.db.by_oracle_id("6f98c1eb-0f52-4d21-a266-e8d52f98c1b3")
-        options = {"capability_profile": "commander_review"}
-        exact = compile_oracle_card(record, capability_registry=self.registry, **options)
-        self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        denied = compile_oracle_card(record, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", denied.status)
+        self.assert_requires_capability("6f98c1eb-0f52-4d21-a266-e8d52f98c1b3", CAPABILITY)
 
     def test_redraw_damage_mutation_that_skips_history_is_killed(self):
         test = type(self)("test_redraw_commits_before_independent_draw_damage_counts")
         with patch("_quorune_rules_native.native_metalcraft_redraw_damage_shares", return_value=[]):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

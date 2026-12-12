@@ -89,6 +89,4 @@ class HexplateWallbreakerTests(InheritedNativeFixture, unittest.TestCase):
     def test_hexplate_all_attackers_mutation_is_killed(self):
         test = type(self)("test_hexplate_untaps_all_current_attackers_in_the_first_combat_only")
         with patch("quorune.semantic_runtime.extra_combat.resolve_public_tap_state_set"):
-            result = test.run()
-        self.assertEqual(2, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test, failures=2)

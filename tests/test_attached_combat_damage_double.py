@@ -1,6 +1,5 @@
 """The Aura doubles combat damage from its exact current enchanted creature."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,9 +9,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.damage_replacements import (
     ATTACHED_COMBAT_DOUBLE_CAPABILITY, AttachedCombatDamageDoubleHandler,
 )
@@ -93,20 +91,9 @@ class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(session, load=True)
 
     def test_drums_require_closed_attachment_and_replacement_dependencies(self):
-        card = self.db.by_oracle_id("0afcc646-cb34-4c0e-b3f5-4115ad4faa8e")
-        options = {"capability_profile": "commander_review"}
-        exact = compile_oracle_card(card, capability_registry=self.registry, **options)
-        self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != ATTACHED_COMBAT_DOUBLE_CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        result = compile_oracle_card(card, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", result.status)
+        self.assert_requires_capability("0afcc646-cb34-4c0e-b3f5-4115ad4faa8e", ATTACHED_COMBAT_DOUBLE_CAPABILITY)
 
     def test_drums_replacement_withdrawal_is_killed(self):
         test = type(self)("test_drums_double_only_the_live_enchanted_creatures_combat_damage")
         with patch.object(AttachedCombatDamageDoubleHandler, "lower", return_value=()):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

@@ -1,6 +1,5 @@
 """The original choose-one spell preserves two separate creature target roles."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,10 +9,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.airbend import MODAL_CONTROLLED_CREATURE_CAPABILITY, current_airbend_cast_permission
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -96,20 +94,9 @@ class AirbenderReversalTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(session, load=True)
 
     def test_reversal_requires_the_modal_airbend_capability(self):
-        original = self.db.by_oracle_id("64e3791b-de99-4eed-af49-cbec218c28aa")
-        options = {"capability_profile": "commander_review"}
-        ir = compile_oracle_card(original, capability_registry=self.registry, **options)
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != MODAL_CONTROLLED_CREATURE_CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        result = compile_oracle_card(original, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", result.status)
+        self.assert_requires_capability("64e3791b-de99-4eed-af49-cbec218c28aa", MODAL_CONTROLLED_CREATURE_CAPABILITY)
 
     def test_reversal_missing_exile_permission_is_detected(self):
         test = type(self)("test_reversal_airbends_only_the_selected_controlled_creature_and_its_owner_recasts")
         with patch("quorune.zone_object_state.mark_airbend_exile_permission", return_value=None):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

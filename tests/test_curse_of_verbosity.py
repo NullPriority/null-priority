@@ -102,6 +102,4 @@ class CurseOfVerbosityTests(InheritedNativeFixture, unittest.TestCase):
     def test_verbosity_current_attacker_mutant_is_killed(self):
         test = type(self)("test_verbosity_draws_once_then_checks_current_attacker_and_replays")
         with patch("quorune.rules.casting.public_conditions.current_creature_attacking_controller", return_value=False):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

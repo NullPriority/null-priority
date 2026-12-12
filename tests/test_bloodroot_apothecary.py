@@ -100,6 +100,4 @@ class BloodrootApothecaryTests(InheritedNativeFixture, unittest.TestCase):
         test = type(self)("test_apothecary_counts_only_opponents_committed_token_sacrifices")
         with patch("quorune.rules.event_player_result_shapes._bind_sacrificed_noncreature_token_poison",
                    return_value=None):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)

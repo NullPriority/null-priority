@@ -8,9 +8,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_threshold_transform import CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
@@ -98,20 +97,9 @@ class SurveilGraveyardTransformTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.replay(game, load=True)
 
     def test_search_requires_the_exact_upkeep_and_transform_capability(self):
-        record = self.db.by_oracle_id("f74c4d96-bc4a-4d32-9519-a753d192144e")
-        options = {"capability_profile": "commander_review"}
-        ir = compile_oracle_card(record, capability_registry=self.registry, **options)
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] != CAPABILITY]
-        withheld = CapabilityRegistry(raw)
-        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
-        result = compile_oracle_card(record, capability_registry=withheld, **options)
-        self.assertNotEqual("exact", result.status)
+        self.assert_requires_capability("f74c4d96-bc4a-4d32-9519-a753d192144e", CAPABILITY)
 
     def test_search_cannot_ignore_the_post_surveil_graveyard(self):
         test = type(self)("test_search_checks_the_graveyard_after_the_surveil_choice")
         with patch("_quorune_rules_native.native_surveil_graveyard_transform_ready", return_value=False):
-            result = test.run()
-        self.assertEqual(1, len(result.failures), result.errors)
-        self.assertFalse(result.errors)
+            self.assert_mutation_detected(test)
