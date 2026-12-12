@@ -1029,6 +1029,14 @@ def _public_zone_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
+    from ..native_rules import native
+
+    if native.native_graveyard_land_life_loss(material_line):
+        return _spec(
+            "permanent.enter.self", "source_graveyard_land_entry", "you lose 2 life.",
+            "source-graveyard-land-entry-loss-v1", "trigger-event-normalized-zone-change",
+            condition={"field": "from", "op": "eq", "value": "graveyard"},
+        )
     from .owned_subtype_turn_death import owned_subtype_turn_death_binding
     if owned_death := owned_subtype_turn_death_binding(material_line):
         return owned_death
@@ -1403,6 +1411,17 @@ def _public_misc_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
         return _spec(
             "card.drawn", "any_player_card_draw_damage", any_draw_damage["body"],
             "fixed-counter-any-player-card-draw-damage-v1", "trigger-event-normalized-card-draw",
+        )
+    from ..native_rules import native
+
+    if attached := native.native_attached_player_draw_result(material_line):
+        from ..rules.attached_player_draw import ATTACHMENT, attached_draw_condition
+
+        body, opponent_only = attached
+        return _spec(
+            "card.drawn", "attached_player_card_draw", body,
+            "fixed-counter-attached-player-draw-v1", "trigger-event-normalized-card-draw",
+            condition=attached_draw_condition(opponent_only=opponent_only), capabilities=(ATTACHMENT,),
         )
     opponent_draw = _OPPONENT_CARD_DRAW_TRIGGER.fullmatch(material_line)
     if opponent_draw is not None:

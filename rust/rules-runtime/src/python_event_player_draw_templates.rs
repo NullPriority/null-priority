@@ -169,7 +169,24 @@ fn chosen_opponent_hand_surpluses(
         .collect()
 }
 
+#[pyfunction]
+fn native_attached_player_draw_result(text: &str) -> Option<(&'static str, bool)> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "whenever enchanted opponent draws a card, you may draw a card." => {
+            Some(("you may draw a card.", true))
+        }
+        "whenever enchanted player draws a card, they lose 2 life and you gain 2 life." => {
+            Some(("they lose 2 life and you gain 2 life.", false))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_attached_player_draw_result,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         is_entry_chosen_opponent_hand_surplus_text,
         module

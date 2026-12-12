@@ -760,6 +760,12 @@ fn native_source_death_power_basic_land_search_text(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn native_graveyard_land_life_loss(text: &str) -> bool {
+    text.trim()
+        .eq_ignore_ascii_case("When this land enters from a graveyard, you lose 2 life.")
+}
+
+#[pyfunction]
 fn native_death_blocking_draw(text: &str) -> Option<bool> {
     match text
         .trim()
@@ -809,6 +815,7 @@ fn native_grouped_arrival_subtypes(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_graveyard_land_life_loss, module)?)?;
     module.add_function(wrap_pyfunction!(native_death_blocking_draw, module)?)?;
     module.add_function(wrap_pyfunction!(native_grouped_arrival_subtypes, module)?)?;
     module.add_function(wrap_pyfunction!(
