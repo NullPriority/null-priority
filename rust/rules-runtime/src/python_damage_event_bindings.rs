@@ -420,6 +420,29 @@ pub(crate) struct DamageEventBindings;
 #[pymethods]
 impl DamageEventBindings {
     #[staticmethod]
+    fn artifact_treasure_result(text: &str) -> bool {
+        matches!(
+            text.trim()
+                .strip_suffix('.')
+                .unwrap_or(text.trim())
+                .to_ascii_lowercase()
+                .as_str(),
+            "you create a treasure token for each artifact that player controls"
+                | "create a treasure token for each artifact they control"
+        )
+    }
+
+    #[staticmethod]
+    fn vehicle_artifact_treasure_body(text: &str) -> Option<&str> {
+        const PREFIX: &str = "whenever this vehicle deals combat damage to a player, ";
+        if !text.to_ascii_lowercase().starts_with(PREFIX) {
+            return None;
+        }
+        let body = text.get(PREFIX.len()..)?;
+        Self::artifact_treasure_result(body).then_some(body)
+    }
+
+    #[staticmethod]
     fn damaged_creature_counter(text: &str) -> Option<&'static str> {
         match text.trim().to_ascii_lowercase().as_str() {
             "put a -1/-1 counter on that creature." => Some("-1/-1"),

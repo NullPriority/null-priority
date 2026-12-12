@@ -283,7 +283,7 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
 
     if ((binding.event.value, binding.variant) == ("damage.dealt.self", "source_combat_damage_player")
             and _event_player(binding, "that player") == "$context.target"
-            and re.fullmatch(r"You create a Treasure token for each artifact that player controls[.]?", body.strip(), re.I)):
+            and native.DamageEventBindings.artifact_treasure_result(body)):
         return (DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, (damaged_player_artifact_treasure_effect(),), None,
                 (EVENT_PLAYER_RESULT_MECHANIC,)), True
     from .event_optional_draw_results import fixed_event_optional_draw_result

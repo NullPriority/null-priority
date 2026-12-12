@@ -849,6 +849,13 @@ def _source_event_trigger_binding(
             variant=f"source_{graveyard.group('kind').casefold()}_graveyard",
             body=graveyard.group("body"),
         )
+    from ..native_rules import native
+
+    if vehicle_body := native.DamageEventBindings.vehicle_artifact_treasure_body(material_line):
+        return FixedCounterTriggerBinding(
+            event=FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE,
+            variant="source_combat_damage_player", body=vehicle_body,
+        )
     damage = _SOURCE_DAMAGE_TRIGGER.fullmatch(material_line)
     if damage is not None:
         event = damage.group("event").casefold()
