@@ -29,6 +29,7 @@ class CounterTarget(str, Enum):
     SPELL = "spell"
     SPELL_FROM_OUTSIDE_HAND = "spell that wasn't cast from its owner's hand"
     NONCREATURE_SPELL = "noncreature spell"
+    NONARTIFACT_SPELL = "nonartifact spell"
     NON_FAERIE_SPELL = "non-faerie spell"
     CREATURE_SPELL = "creature spell"
     CREATURE_OR_AURA_SPELL = "creature or aura spell"

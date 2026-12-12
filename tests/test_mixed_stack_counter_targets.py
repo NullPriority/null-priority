@@ -449,6 +449,31 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         self.assertEqual(39, s.state.players['C'].life)
         self.private_replay(s, private)
 
+    def test_nonartifact_payment_counter_checks_the_spell_before_offering_payment(self):
+        for index, (victim, pay) in enumerate((("Sol Ring", None), ("Grizzly Bears", False), ("Grizzly Bears", True))):
+            with self.subTest(victim=victim, pay=pay):
+                s, counter, private = self.fixture(115102080 + index, "Revolutionary Rebuff")
+                spell = self.add(s.engine, victim, seat="B", zone="hand")
+                cost = {"C": 1, "U": 1}
+                self.prepare(s, mana=dict(cost))
+                self.checkpoint(s)
+                self.cast(s, spell, [], seat="B", payment={"C": 1} if pay is None else {"C": 1, "G": 1})
+                target = s.state.stack[-1].ref
+                self.priority(s, "A")
+                if pay is None:
+                    self.reject(s, {"action_id": "cast:" + counter.ref, "targets": [target], "pay": "auto"})
+                else:
+                    self.counter(s, counter, target, payment=cost)
+                    self.assertEqual("semantic.choice", self.settle(s).kind)
+                    self.assertEqual(["pilot:B"], s.pending_principals())
+                    s = self.resume(s)
+                    choice = s.act("pilot:B", {"action_id": "choose", "pay": pay})
+                    self.assertTrue(choice.ok, choice.summary)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual("graveyard" if pay is False else "battlefield", s.state.cards[spell.object_id].zone)
+                self.assertEqual("hand" if pay is None else "graveyard", s.state.cards[counter.object_id].zone)
+                self.private_replay(s, private)
+
     def test_actual_spell_unions_accept_either_branch_and_reject_unrelated_spells(self):
         # CR 601.2c and 608.2b. Compare the spell on the stack, never its controller.
         for i, (name, cost, first, second) in enumerate((

@@ -662,7 +662,7 @@ def _symbol_bundle(text: str) -> FixedManaMode:
     return FixedManaMode.from_bundle(bundle)
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=4)
 def _colored_mana_modes(count: int) -> tuple[FixedManaMode, ...]:
     return tuple(
         FixedManaMode.from_bundle(Counter(colors))
@@ -697,8 +697,11 @@ def _supports_paid_color_filter(ability, *, generic, outputs, restriction):
 
 
 def supports_paid_five_color_combination(ability: Any) -> bool:
-    """Admit only the complete five-generic tap conversion to paid plans."""
-    return _supports_paid_color_filter(ability, generic=5, outputs=_five_colored_mana_modes(), restriction=None)
+    """Admit only complete four- or five-mana conversions across all five colors."""
+    amount = ability.mana.get("GENERIC")
+    return type(amount) is int and amount in (4, 5) and _supports_paid_color_filter(
+        ability, generic=amount, outputs=_colored_mana_modes(amount), restriction=None,
+    )
 
 
 def supports_paid_distinct_planeswalker_mana(ability: Any) -> bool:
@@ -761,6 +764,8 @@ def fixed_mana_modes_from_effect(
         return _colored_mana_modes(1)
     if text.casefold() == "add three mana in any combination of colors.":
         return _colored_mana_modes(3)
+    if text.casefold() == "add four mana in any combination of colors.":
+        return _colored_mana_modes(4)
     if text.casefold() == "add one mana of any type.":
         return tuple(
             FixedManaMode.from_bundle({color: 1}) for color in "WUBRGC"

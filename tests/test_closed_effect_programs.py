@@ -492,6 +492,78 @@ class ClosedEffectProgramCompilerTests(unittest.TestCase):
         self.assertNotEqual(current.fingerprint, mutated.fingerprint)
 
 
+class ActivatedSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "source-damage.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/activated-source-damage-pairs.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Source damage", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_stats_and_damage_have_separate_recipients_and_one_price(self):
+        for index, (name, stats, life) in enumerate((
+            ("Electric Eel", (3, 1), [39, 40, 40, 40]),
+            ("Firedrinker Satyr", (3, 1), [39, 40, 40, 40]),
+            ("Stormcloud Djinn", (5, 3), [39, 40, 40, 40]),
+            ("Penregon Strongbull", (3, 4), [40, 39, 39, 39]),
+        )):
+            with self.subTest(name=name):
+                game = self.session(608202010 + index)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                payment = self.add(game.engine, "Sol Ring")
+                self.prepare(game, mana={"R": 2})
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                ability, = [a for a in actions if a["id"].startswith("activate:" + source.ref + ":")]
+                command = {"action_id": ability["id"], "pay": "auto"}
+                if name == "Penregon Strongbull":
+                    command["cost_objects"] = [payment.ref]
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual("graveyard" if "cost_objects" in command else "battlefield",
+                                 game.state.cards[payment.object_id].zone)
+                self.assertEqual([40] * 4, [game.state.players[s].life for s in "ABCD"])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(stats, tuple(game.engine._numeric_stat(source.object_id, key)
+                                              for key in ("power", "toughness")))
+                self.assertEqual(life, [game.state.players[s].life for s in "ABCD"])
+                self.replay(game)
+
+    def test_activated_damage_requires_a_current_ground_attacker(self):
+        game = self.session(608202015)
+        for number in range(2):
+            self.add(game.engine, "Island", ref=f"island-{number}")
+        source = self.add(game.engine, "Marjhan")
+        bear = self.add(game.engine, "Grizzly Bears")
+        flyer = self.add(game.engine, "Stormcloud Djinn")
+        bear.acquired_control_turn_count = flyer.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(bear, "B"), (flyer, "B")])
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = [a for a in actions if a["id"].startswith("activate:" + source.ref + ":")]
+        command = {"action_id": ability["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": [flyer.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "targets": [bear.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(1, game.state.cards[bear.object_id].marked_damage)
+        self.replay(game, load=True)
+
+
 class OrderedControllerDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -276,17 +276,10 @@ def tap_state_bound_result(binding, body: str, *, effect_template, card_name: st
 
         if granted_result := granted_untap_result(binding, body):
             return granted_result, False
-        from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
-        from .closed_effect_programs import closed_effect_program_template
-        from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation
+        from .source_self_effect_templates import source_untap_counter_result
 
-        def compile_source_clause(clause):
-            source_clause = normalized_source_result_body(clause) or clause
-            return pin_source_result_incarnation(effect_template(source_clause, card_name=card_name))
-
-        sequence = closed_effect_program_template(body, compile_component=compile_source_clause)
-        if sequence is not None and is_source_untap_counter_sequence(sequence.effects, sequence.target_schema):
-            return sequence.compiled(), False
+        if sequence := source_untap_counter_result(body, card_name, effect_template):
+            return sequence, False
     from .per_player_query_life import source_tap_opponent_poison_threshold_life_result
 
     qualified = source_tap_opponent_poison_threshold_life_result(binding, body)

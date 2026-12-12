@@ -256,6 +256,8 @@ def _source_entry_opening_results(body):
 
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
+    if event_phrase == "enters":
+        body = re.sub(r"^(?:he|she) (?=deals damage equal to )", "it ", body, flags=re.I)
     if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):
         return entry
     if event_phrase == "dies" and re.fullmatch(
@@ -671,6 +673,25 @@ def _source_self_optional_result(text, *, card_name, event_phrase, compile_effec
     return optional.compiled() if optional is not None else None
 
 
+def named_creature_trigger_material(text, card_name):
+    """Bind CR 201.5 self references only at closed subject and object positions."""
+    subject = re.fullmatch(
+        r"(When(?:ever)?) (.+?) (deals combat damage to a player or (?:planeswalker|battle)"
+        r"|attacks alone|attacks(?=, (?:he|she) deals )), (.+)", text, re.I,
+    )
+    if subject and SourceReferenceSpec(card_name).matches(subject[2]):
+        body = re.sub(r"^(?:he|she) (?=gets |deals )", "it ", subject[4], flags=re.I)
+        return f"{subject[1]} this creature {subject[3]}, {body}"
+    result = re.fullmatch(
+        r"((?:At the beginning of each end step, if you gained life this turn|"
+        r"Whenever another nontoken creature you control enters), untap |"
+        r"Whenever you cast a spell, add \{[WUBRGC]\} and put a \+1/\+1 counter on )(.+?)\.", text, re.I,
+    )
+    if result and SourceReferenceSpec(card_name).matches(result[2]):
+        return result[1] + "this creature."
+    return text
+
+
 def normalized_source_result_body(body: str) -> str | None:
     """Bind only a complete source-led result, never new-object anaphora."""
     if re.fullmatch(r"It becomes prepared\.?", body, re.I):
@@ -683,6 +704,23 @@ def normalized_source_result_body(body: str) -> str | None:
             or re.fullmatch(r'(?:(?:you may )?put .+? counter(?:s)? on|double the number of .+? counters on) (?:it|him|her)\.',body,re.I)):
         return None
     return re.sub(r'\b(?:it|him|her)\b','this creature',body,flags=re.I)
+
+
+def source_untap_counter_result(body, card_name, effect_template):
+    from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
+    from .closed_effect_programs import closed_effect_program_template
+
+    def compile_source_clause(clause):
+        source_clause = normalized_source_result_body(clause) or clause
+        untap = re.fullmatch(r"Untap (.+?)[.]", source_clause, re.I)
+        if untap and card_name and SourceReferenceSpec(card_name).matches(untap[1]):
+            source_clause = "Untap this permanent."
+        return pin_source_result_incarnation(effect_template(source_clause, card_name=card_name))
+
+    sequence = closed_effect_program_template(body, compile_component=compile_source_clause)
+    if sequence is not None and is_source_untap_counter_sequence(sequence.effects, sequence.target_schema):
+        return sequence.compiled()
+    return None
 
 
 def pin_source_result_incarnation(compiled):

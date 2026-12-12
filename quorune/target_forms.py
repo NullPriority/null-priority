@@ -38,6 +38,7 @@ class TargetCharacteristicForm:
     keywords_all: tuple[str, ...] = ()
     subtypes_none: tuple[str, ...] = ()
     numeric_characteristic: TargetNumericCharacteristicSpec | None = None
+    black: bool | None = None
 
     def __post_init__(self) -> None:
         for field_name in ("types_all", "subtypes_any", "supertypes_any", "supertypes_none", "keywords_all", "subtypes_none"):
@@ -47,6 +48,11 @@ class TargetCharacteristicForm:
                 _values(getattr(self, field_name), field_name=field_name),
             )
         numeric = self.numeric_characteristic
+        if self.black is not None and (
+            type(self.black) is not bool or self.types_all != ("creature",) or numeric is not None
+            or self.subtypes_any or self.subtypes_none or self.supertypes_any or self.supertypes_none or self.keywords_all
+        ):
+            raise ValueError("A black or nonblack alternative requires a creature and an explicit boolean")
         if numeric is not None and (
             not isinstance(numeric, TargetNumericCharacteristicSpec)
             or numeric.characteristic is not TargetNumericCharacteristic.POWER
@@ -83,9 +89,11 @@ class TargetCharacteristicForm:
         supertypes: set[str],
         keywords: AbstractSet[str] = frozenset(),
         power: int | None = None,
+        colors: AbstractSet[str] | None = None,
     ) -> bool:
         return bool(
             set(self.types_all).issubset(types)
+            and (self.black is None or colors is not None and ("B" in colors) == self.black)
             and (
                 not self.subtypes_any
                 or set(self.subtypes_any).intersection(subtypes)
@@ -110,6 +118,7 @@ class TargetCharacteristicForm:
             **({"keywords_all": list(self.keywords_all)} if self.keywords_all else {}),
             **({"subtypes_none": list(self.subtypes_none)} if self.subtypes_none else {}),
             **({"numeric_characteristic": self.numeric_characteristic.to_dict()} if self.numeric_characteristic else {}),
+            **({"black": self.black} if self.black is not None else {}),
         }
 
     @classmethod
@@ -119,11 +128,13 @@ class TargetCharacteristicForm:
     ) -> "TargetCharacteristicForm":
         expected = {"types_all", "subtypes_any", "supertypes_any"}
         if not isinstance(value, Mapping) or not expected <= value.keys() or (
-            value.keys() - expected - {"supertypes_none", "keywords_all", "subtypes_none", "numeric_characteristic"}
+            value.keys() - expected - {"supertypes_none", "keywords_all", "subtypes_none", "numeric_characteristic", "black"}
         ):
             raise ValueError(
                 "Target characteristic forms require exact typed fields"
             )
+        if "black" in value and type(value["black"]) is not bool:
+            raise ValueError("A color alternative must specify its polarity")
         excluded = _values(value.get("supertypes_none", ()), field_name="supertypes_none")
         keywords = _values(value.get("keywords_all", ()), field_name="keywords_all")
         excluded_subtypes = _values(value.get("subtypes_none", ()), field_name="subtypes_none")
@@ -144,6 +155,7 @@ class TargetCharacteristicForm:
             supertypes_none=excluded,
             keywords_all=keywords,
             subtypes_none=excluded_subtypes,
+            black=value.get("black"),
             numeric_characteristic=(TargetNumericCharacteristicSpec.from_mapping(value["numeric_characteristic"])
                                     if "numeric_characteristic" in value else None),
         )

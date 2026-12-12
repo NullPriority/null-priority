@@ -69,7 +69,7 @@ def fixed_source_effect_sequence_template(
         card_name=card_name,
     )
     characteristic = fixed_target_characteristics_effect_template(
-        clauses[1],
+        re.sub(r"^(?:He|She) (?=gains |gets )", "It ", clauses[1], flags=re.I),
         existing_target=True,
     )
     if counter is None or characteristic is None:

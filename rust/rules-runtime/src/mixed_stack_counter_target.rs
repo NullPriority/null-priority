@@ -50,7 +50,7 @@ enum Filter {
     Subtypes(&'static [&'static str]),
     TypeOrSubtype(&'static str, &'static str),
     ColoredTypes(&'static str, &'static [&'static str]),
-    NotCreature,
+    ExcludeType(&'static str),
     NotFaerie,
     Colors(&'static [&'static str]),
     Predicate(&'static str),
@@ -64,7 +64,7 @@ struct Domain {
     filter: Filter,
 }
 use Categories::{Ability, Both, Spell};
-use Filter::{Any, Colorless, Colors, Multicolored, NotCreature, NotFaerie, Predicate, Types};
+use Filter::{Any, Colorless, Colors, ExcludeType, Multicolored, NotFaerie, Predicate, Types};
 
 const DOMAINS: &[Domain] = &[
     Domain {
@@ -80,7 +80,12 @@ const DOMAINS: &[Domain] = &[
     Domain {
         text: "noncreature spell",
         categories: Spell,
-        filter: NotCreature,
+        filter: ExcludeType("creature"),
+    },
+    Domain {
+        text: "nonartifact spell",
+        categories: Spell,
+        filter: ExcludeType("artifact"),
     },
     Domain {
         text: "non-faerie spell",
@@ -469,7 +474,7 @@ fn domain_schema<'py>(py: Python<'py>, domain: Domain) -> PyResult<Namespace<'py
             schema.set_item("colors_any", PyList::new(py, [color])?)?;
             schema.set_item("types_any", PyList::new(py, types)?)?;
         }
-        NotCreature => schema.set_item("types_none", PyList::new(py, ["creature"])?)?,
+        ExcludeType(kind) => schema.set_item("types_none", PyList::new(py, [kind])?)?,
         NotFaerie => schema.set_item("subtypes_none", PyList::new(py, ["faerie"])?)?,
         Colors(colors) => schema.set_item("colors_any", PyList::new(py, colors)?)?,
         Predicate(predicate) => schema.set_item("predicate", predicate)?,

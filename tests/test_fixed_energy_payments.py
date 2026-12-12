@@ -137,6 +137,32 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
     action = _live.LiveBattlefieldQuantityActionTests.action
     register_fixture_cards_on_add = True
 
+    def test_entry_attack_and_artifact_damage_award_different_energy_batches(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+
+        session = self.session(365203040)
+        for name in ("Phyrexian Ironworks", "Automated Assembly Line"):
+            self.add(session.engine, name)
+        attackers = [self.add(session.engine, name) for name in ("Memnite", "Gingerbrute")]
+        siphoner = self.add(session.engine, "Glint-Sleeve Siphoner", zone="hand")
+        offer = self.ready(session, siphoner, {"C": 1, "B": 1})
+        self.checkpoint(session)
+        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(1, session.state.players["A"].energy)
+        self.attack(session, [*attackers, session.state.cards[siphoner.object_id]])
+        while session.state.pending_decision.kind == "trigger.order":
+            ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
+            ordered = session.act("pilot:A", {"action_id": "order", "triggers": [r["id"] for r in ctx["triggers"]]})
+            self.assertTrue(ordered.ok, ordered.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(3, session.state.players["A"].energy)
+        InheritedNativeFixture.until(self, session, lambda g: g.state.phase_index >= 9)
+        self.assertEqual(4, session.state.players["A"].energy)
+        self.assertEqual(0, session.state.players["B"].energy)
+        self.replay(session, load=True)
+
     def test_attack_energy_choice_changes_only_the_attacker_until_end_of_turn(self):
         from quorune.record import authoritative_state_hash
         cases = (

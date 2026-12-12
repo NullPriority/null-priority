@@ -21,6 +21,7 @@ from ..target_numeric import (
 )
 from .creature_subtypes import canonical_creature_subtype
 from ..target_forms import TargetCharacteristicForm, EVENT_PLAYER_TARGET_REFERENCES
+from ..type_subtype_vocabulary import PLANESWALKER_SUBTYPES
 from .mixed_target_forms import (
     FLYING_CREATURE_ALTERNATIVES, canonicalize_mixed_direct_forms,
     mixed_permanent_target_fields, mixed_target_form_slug,
@@ -577,6 +578,9 @@ def _validate_direct_subtype_predicates(
     spec: "DirectPermanentTargetSpec",
 ) -> None:
     if spec.subtypes_any:
+        if (spec.types_all == ("planeswalker",) and not spec.types_any and not spec.types_none
+                and len(spec.subtypes_any) == 1 and spec.subtypes_any[0] in PLANESWALKER_SUBTYPES):
+            return
         if (
             spec.types_any
             or spec.types_all not in {(), ("creature",)}
@@ -800,6 +804,8 @@ class DirectPermanentTargetSpec:
             predicate = "nonland-permanent"
         elif self.types_any:
             predicate = "-or-".join(self.types_any)
+        elif self.types_all == ("planeswalker",) and self.subtypes_any:
+            predicate = self.subtypes_any[0] + "-planeswalker"
         elif self.types_all:
             predicate = "-".join(self.types_all)
         elif self.subtypes_any:
@@ -854,6 +860,8 @@ class DirectPermanentTargetSpec:
             predicate += f"-mana-value-{self.mana_value_max}-or-less"
         if self.numeric_characteristic is not None:
             numeric = self.numeric_characteristic
+            if numeric.comparison is TargetNumericComparison.EQUAL:
+                return f"{predicate}-power-and-toughness-equal-{numeric.value}"
             predicate += (
                 f"-{numeric.characteristic.value.replace('_', '-')}"
                 f"-{numeric.value}-"
@@ -1180,6 +1188,34 @@ def controlled_non_saga_token_target_spec() -> DirectPermanentTargetSpec:
     return DirectPermanentTargetSpec(subtypes_none=("saga",), controller_relation="you", token=True)
 
 
+def _qualified_single_permanent(phrase: str) -> DirectPermanentTargetSpec | None:
+    """Bind complete single-subject forms before splitting alternatives and shared qualifiers."""
+    if phrase == "target enchanted permanent":
+        return DirectPermanentTargetSpec(state_predicate=PermanentStatePredicateSpec(enchanted=True))
+    if phrase.startswith("target ") and phrase.endswith(" planeswalker"):
+        subtype = phrase.removeprefix("target ").removesuffix(" planeswalker")
+        if subtype in PLANESWALKER_SUBTYPES:
+            return DirectPermanentTargetSpec(types_all=("planeswalker",), subtypes_any=(subtype,))
+    if pair := re.fullmatch(r"target ([0-9])/\1 creature", phrase):
+        return DirectPermanentTargetSpec(
+            types_any=("creature",),
+            numeric_characteristic=TargetNumericCharacteristicSpec(
+                TargetNumericCharacteristic.POWER_AND_TOUGHNESS, TargetNumericComparison.EQUAL, int(pair[1]),
+            ),
+        )
+    if phrase == "target enchanted creature":
+        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=True))
+    if phrase in {"target creature that isn't enchanted", "target creature that isn’t enchanted"}:
+        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=False))
+    if phrase == "target creature whose controller controls an island":
+        return DirectPermanentTargetSpec(types_any=("creature",), controller_controls_island=True)
+    if phrase == "target creature with power less than or equal to the number of islands you control":
+        return DirectPermanentTargetSpec(types_any=("creature",), power_at_most_controlled_islands=True)
+    if phrase == "target creature that has an activated ability with {t} in its cost":
+        return DirectPermanentTargetSpec(types_any=("creature",), has_activated_tap_cost=True)
+    return None
+
+
 def direct_permanent_target_spec(
     subject: str,
 ) -> DirectPermanentTargetSpec | None:
@@ -1193,18 +1229,8 @@ def direct_permanent_target_spec(
     if type(subject) is not str:
         return None
     phrase = " ".join(subject.casefold().split())
-    if phrase == "target enchanted permanent":
-        return DirectPermanentTargetSpec(state_predicate=PermanentStatePredicateSpec(enchanted=True))
-    if phrase == "target enchanted creature":
-        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=True))
-    if phrase in {"target creature that isn't enchanted", "target creature that isn’t enchanted"}:
-        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=False))
-    if phrase == "target creature whose controller controls an island":
-        return DirectPermanentTargetSpec(types_any=("creature",), controller_controls_island=True)
-    if phrase == "target creature with power less than or equal to the number of islands you control":
-        return DirectPermanentTargetSpec(types_any=("creature",), power_at_most_controlled_islands=True)
-    if phrase == "target creature that has an activated ability with {t} in its cost":
-        return DirectPermanentTargetSpec(types_any=("creature",), has_activated_tap_cost=True)
+    if single := _qualified_single_permanent(phrase):
+        return single
     exclude_source = phrase.startswith("another target ")
     if exclude_source:
         phrase = phrase[len("another target ") :]

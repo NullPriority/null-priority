@@ -83,7 +83,7 @@ def fixed_blight_activation(ability):
     return replace(ability, choices=(choice,), uncompiled_costs=())
 
 
-def fixed_any_source_counter_activation(ability):
+def fixed_any_source_counter_activation(ability, *, source_name=None):
     if (ability.zones != ('battlefield',) or ability.mana_ability
             or ability.untap_source or ability.discard_source or ability.sacrifice_source
             or ability.exile_source or ability.life_payment or ability.energy_payment
@@ -92,9 +92,14 @@ def fixed_any_source_counter_activation(ability):
             or len(ability.uncompiled_costs) != 1):
         return ability
     clause = ' '.join(ability.uncompiled_costs[0].strip(' .').split())
-    match = re.fullmatch(r'Remove (?P<count>a|one|two|1|2) (?P<noun>counters?) from this creature', clause, re.I)
+    match = re.fullmatch(r'Remove (?P<count>a|one|two|1|2) (?P<noun>counters?) from (?P<source>.+)', clause, re.I)
     if match is None:
         return ability
+    if match["source"].casefold() != "this creature":
+        from ..rules.source_references import SourceReferenceSpec
+
+        if not source_name or not SourceReferenceSpec(source_name).matches(match["source"]):
+            return ability
     amount = 2 if match['count'].casefold() in {'two', '2'} else 1
     if match['noun'].casefold() != ('counter' if amount == 1 else 'counters'):
         return ability

@@ -626,6 +626,7 @@ class TargetGroup:
         supertypes: Iterable[str],
         keywords: Iterable[str] = (),
         power: int | None = None,
+        colors: Iterable[str] | None = None,
     ) -> bool:
         """Evaluate shared type filters and the typed alternatives."""
 
@@ -637,6 +638,7 @@ class TargetGroup:
         types_none = {value.casefold() for value in self.types_none}
         if self.characteristic_forms_any:
             actual_keywords = keyword_type_terms(keywords)
+            actual_colors = None if colors is None else frozenset(str(color).upper() for color in colors)
             if not any(
                 form.matches(
                     types=actual_types,
@@ -644,6 +646,7 @@ class TargetGroup:
                     supertypes=actual_supertypes,
                     keywords=actual_keywords,
                     power=power,
+                    colors=actual_colors,
                 )
                 for form in self.characteristic_forms_any
             ):

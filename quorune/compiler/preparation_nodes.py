@@ -45,10 +45,13 @@ def preparation_effect_template(text, *, card_name, spell, compile_effect, **con
 
 
 def preparation_entry_node(*,record,face_name,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
-    if material_line.strip().casefold() != "this creature enters prepared.":
+    entry = re.fullmatch(r"(.+?) enters prepared\.", material_line.strip(), re.I)
+    if not entry:
         return None
     spell = preparation_spell(record, face_name)
-    if spell is None:
+    if spell is None or (
+        entry[1].casefold() != "this creature" and not SourceReferenceSpec(face_name).matches(entry[1])
+    ):
         return None
     return runtime_handler_node(node_id=node_id,line=line,span=span,
         compiled=('preparation-enters-prepared-v1',{'handler_id':PREPARATION_HANDLER,'schema_version':1,

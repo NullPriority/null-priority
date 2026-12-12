@@ -191,6 +191,18 @@ def fixed_public_event_allows_counter_placement(binding, effects, target_schema,
     from ..rules.well_rested_untap import has_instructions as has_granted_untap_instructions
     from ..unblocked_attacker_model import UNBLOCKED_ATTACKER_EVENT, unblocked_defender_poison_effect
 
+    if (binding.event.value, binding.variant) in {
+        ("permanent.enter", "source_enters_or_attacks"),
+        ("creature.attacks", "controller_attack_batch"),
+        ("damage.dealt", "one_or_more_controlled_artifact_creatures_combat_damage_player"),
+    } and binding.active_zone == "battlefield" and target_schema is None:
+        from .counter_placement_templates import FixedPlayerCounterPlacementTemplate, PlayerCounterPlacementSubject
+
+        reward = FixedPlayerCounterPlacementTemplate(
+            count=1, counter_name="energy", subject=PlayerCounterPlacementSubject.CONTROLLER,
+        )
+        if tuple(effects) == reward.effects and type(effects[0]["amount"]) is int:
+            return True
     return (
         grouped_departure
         or (binding.event.value == UNBLOCKED_ATTACKER_EVENT

@@ -58,6 +58,7 @@ _FIXED_TYPECYCLING_SELECTORS = (
     {"types": ["artifact", "land"]},
     {"subtypes_any": ["wizard"]},
     {"subtypes_any": ["sliver"]},
+    {"subtypes_any": ["halfling"]},
 )
 
 

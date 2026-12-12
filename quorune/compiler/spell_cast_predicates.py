@@ -304,8 +304,12 @@ class FixedSpellCastSubject:
             raise ValueError("Spell-cast turns require a closed relation")
         if self.mana_value_limit is not None and (
             not isinstance(self.mana_value_limit, ManaValueLimitSpec)
-            or self.controller not in {FixedSpellCastController.ANY, FixedSpellCastController.OPPONENT}
-            or self.quality is not FixedSpellCastQuality.ANY or self.mana_value_minimum is not None
+            or (self.controller, self.quality) not in {
+                (FixedSpellCastController.ANY, FixedSpellCastQuality.ANY),
+                (FixedSpellCastController.OPPONENT, FixedSpellCastQuality.ANY),
+                (FixedSpellCastController.SOURCE, FixedSpellCastQuality.CREATURE),
+            }
+            or self.mana_value_minimum is not None
         ):
             raise ValueError("Spell-cast mana-value limits require their closed caster and spell scope")
         if self.mana_value_choices:
@@ -844,14 +848,15 @@ def source_power_cast_binding_spec(material_line: str, *, card_name: str | None)
 
 def _mana_value_limit_spell_cast_binding(material_line: str) -> FixedSpellCastBindingSpec | None:
     match = re.fullmatch(
-        r"Whenever (?P<caster>a player casts|an opponent casts) a spell with mana value "
+        r"Whenever (?P<caster>a player casts a spell|an opponent casts a spell|you cast a creature spell) with mana value "
         r"(?P<maximum>0|[1-9][0-9]*) or less, (?P<body>.+)",
         material_line, re.IGNORECASE,
     )
     if match is None:
         return None
+    caster, descriptor = match["caster"].casefold().split(" a ", 1)
     return _binding(
-        body=match["body"], controller=_spell_cast_controller(match["caster"]),
+        body=match["body"], controller=_spell_cast_controller(caster), descriptor=descriptor,
         mana_value_limit=ManaValueLimitSpec(int(match["maximum"])),
     )
 

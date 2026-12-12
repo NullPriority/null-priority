@@ -5008,9 +5008,31 @@ For artifact and enchantment removal with a creature alternative, the creature
 alone must meet its flying or minimum-power condition. The flying form can
 also include battles. The color pair in a creature-or-planeswalker target
 applies to either type. Offers and resolution check current characteristics.
+In “land or nonblack creature” and “artifact creature or black creature”,
+only the second alternative checks color. A printed 1/1 subject compares
+both current stats. A planeswalker subtype also requires the planeswalker
+card type. Each type in a printed hexproof list restricts opposing sources
+independently.
 Combat targets can require a blocked attacker or the blocker of the source's
 current incarnation. Counter abilities use the same spell color and type
 filters as counterspells.
+
+Named creature triggers bind the printed source or its recognized short
+name before compiling references to that creature. The original line and
+source span stay in the program. Untapping the source and placing a counter
+use the same incarnation across both instructions. A temporary stat change
+followed by damage uses separate recipients in printed order.
+
+Energy from declaring an attack counts the declaration once. Combat damage
+from one or more artifact creatures counts once per damaged player in the
+batch. A creature that awards energy on entry or attack uses the existing
+two event subscriptions. Controlled creature cast limits compare the mana
+value of the spell on the stack, including zero.
+
+The typecycling label table supplies the keyword parser and the search
+descriptor. Halflingcycling searches for the subtype without requiring a
+creature card. A paid four-mana color filter produces exactly four colored
+mana across the five colors.
 
 An optional set of damage recipients uses one fixed share per surviving
 target. A single bounded group can start at zero targets. A spell that

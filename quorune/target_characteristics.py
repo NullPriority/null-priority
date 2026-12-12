@@ -100,6 +100,7 @@ class TargetCharacteristicSnapshot:
             supertypes=self.supertypes,
             keywords=self.keywords,
             power=self.power,
+            colors=self.colors,
         ) and group.matches_keyword_characteristics(keywords=self.keywords)
         if not characteristics_match:
             return False

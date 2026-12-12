@@ -118,7 +118,7 @@ def _specialize_compiled_ability(
 
     ability = announced_x_activation_cost(fixed_power_up_ability(ability))
     ability = fixed_mill_activation_cost(ability)
-    ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability))
+    ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability, source_name=source_name))
     ability = fixed_complex_activation_mana_cost(ability)
     ability = fixed_blight_activation(fixed_selected_counter_activation(
         fixed_activated_tap_cost(fixed_activated_zone_change_cost(ability))

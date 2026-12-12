@@ -1113,7 +1113,7 @@ def _intrinsic_basic_land_mana_reminder_node(
     )
 
 
-def _fixed_activated_costs(ability: ActivatedAbility) -> ActivatedAbility:
+def _fixed_activated_costs(ability: ActivatedAbility, *, source_name: str) -> ActivatedAbility:
     from .activation_x_costs import announced_x_activation_cost
     from .activated_counter_costs import (
         fixed_selected_counter_activation, fixed_any_source_counter_activation,
@@ -1122,7 +1122,7 @@ def _fixed_activated_costs(ability: ActivatedAbility) -> ActivatedAbility:
     from .activated_mill_costs import fixed_mill_activation_cost
 
     ability = fixed_mill_activation_cost(announced_x_activation_cost(ability))
-    ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability))
+    ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability, source_name=source_name))
     ability = fixed_complex_activation_mana_cost(fixed_power_up_ability(ability))
     return fixed_blight_activation(fixed_selected_counter_activation(
         fixed_activated_tap_cost(fixed_activated_zone_change_cost(ability))
@@ -1166,6 +1166,11 @@ def _compiled_activated_effect(
     source_untap = re.fullmatch(r"Untap (.+?)[.]", text, re.I)
     if source_untap is not None and SourceReferenceSpec(card_name).matches(source_untap[1]):
         return effect_template("Untap this permanent.", card_name=card_name)
+    if source_untap and "counter" in text.casefold():
+        from .source_self_effect_templates import source_untap_counter_result
+
+        if sequence := source_untap_counter_result(text, card_name, effect_template):
+            return sequence
     if delayed_untap := draw_then_next_end_step_untap_template(text):
         return delayed_untap
     if directional_attack := directional_attack_template(text):
@@ -1252,6 +1257,13 @@ def _compiled_activated_effect(
     turn_control = fixed_next_turn_control_effect_template(text)
     if turn_control is not None:
         return turn_control
+    shared_subject = re.fullmatch(
+        r"(This creature gets [+-]\d+/[+-]\d+ until end of turn) and "
+        r"(deals [1-9]\d* damage to (?:you|each opponent|target attacking creature without flying)[.])",
+        text, re.I,
+    )
+    if shared_subject:
+        return effect_template(f"{shared_subject[1]}. This creature {shared_subject[2]}", card_name=card_name)
     damage = activated_source_damage_effect_template(text)
     compiled = declaration or creature_power or damage
     return (
@@ -1346,7 +1358,7 @@ def activated_oracle_node(
     if not abilities:
         return None
     ability, fixed_mana = fixed_activated_mana_node(
-        _fixed_activated_costs(abilities[0]),
+        _fixed_activated_costs(abilities[0], source_name=card_name),
         node_id,
         line,
         span,

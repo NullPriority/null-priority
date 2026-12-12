@@ -12,11 +12,13 @@ class TargetNumericCharacteristic(str, Enum):
     TOUGHNESS = "toughness"
     POWER_OR_TOUGHNESS = "power_or_toughness"
     TOTAL_POWER_AND_TOUGHNESS = "total_power_and_toughness"
+    POWER_AND_TOUGHNESS = "power_and_toughness"
 
 
 class TargetNumericComparison(str, Enum):
     AT_LEAST = "at_least"
     AT_MOST = "at_most"
+    EQUAL = "equal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,10 +34,16 @@ class TargetNumericCharacteristicSpec:
             raise ValueError("Target numeric characteristic is unsupported")
         if not isinstance(self.comparison, TargetNumericComparison):
             raise ValueError("Target numeric comparison is unsupported")
+        if (self.characteristic is TargetNumericCharacteristic.POWER_AND_TOUGHNESS) != (
+            self.comparison is TargetNumericComparison.EQUAL
+        ):
+            raise ValueError("Only a printed pair of equal stats uses exact equality")
         if type(self.value) is not int or self.value < 0:
             raise ValueError("Target numeric value must be a nonnegative integer")
 
     def permits(self, *, power: int | None, toughness: int | None) -> bool:
+        if self.comparison is TargetNumericComparison.EQUAL:
+            return power == self.value == toughness
         if self.characteristic is TargetNumericCharacteristic.POWER:
             values = () if power is None else (power,)
         elif self.characteristic is TargetNumericCharacteristic.TOUGHNESS:

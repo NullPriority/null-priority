@@ -172,6 +172,31 @@ class QualifiedHexproofTests(unittest.TestCase):
         self.assertEqual(('battlefield','graveyard'),(session.state.cards[source.object_id].zone,session.state.cards[bear.object_id].zone))
         self.assertEqual((2,40),(session.state.cards[source.object_id].marked_damage,session.state.players['B'].life));self.replay(session)
 
+    def test_three_printed_source_types_are_protected_independently(self):
+        game = self.session(750149)
+        target = self.add(game.engine, "Nevinyrral, Urborg Tyrant", ref="protected-zombie")
+        icy = self.add(game.engine, "Icy Manipulator", seat="B")
+        walker = self.add(game.engine, "Generic Qualified Hexproof Planeswalker", seat="B")
+        self.assertTrue(self.binding(game, target)["strict_capability_ready"])
+        self.prepare(game, actor="B", active="B", mana={"C": 1})
+        self.checkpoint(game)
+        keywords = game.engine._combat_keywords(target)
+        for kind in ("artifacts", "creatures", "enchantments"):
+            self.assertIn("hexproof from " + kind, keywords)
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        artifact = next(row for row in actions if row["id"].startswith("activate:" + icy.ref + ":"))
+        self.assertNotIn(target.ref, artifact["target_schema"]["legal_refs"])
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {
+            "action_id": artifact["id"], "targets": [target.ref], "pay": "auto",
+        }).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        ability = next(row for row in actions if row["id"].startswith("activate:" + walker.ref + ":"))
+        accepted = game.act("pilot:B", {"action_id": ability["id"], "targets": [target.ref], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game)
+
     def test_actual_planeswalker_ability_is_blocked_but_colorless_artifact_ability_is_allowed(self):
         session=self.session(750150);target=self.add(session.engine,'Eradicator Valkyrie')
         walker=self.add(session.engine,'Generic Qualified Hexproof Planeswalker',seat='B')
@@ -224,7 +249,8 @@ class QualifiedHexproofTests(unittest.TestCase):
             self.assertTrue(qualified_hexproof_keywords(name))
             ir=compile_oracle_card(replace(record(name,'Creature'),keywords=('Hexproof',)),capability_registry=self.registry,capability_profile='commander_review')
             self.assertEqual('exact',ir.status,ir.material_residuals)
-        for text in ('Hexproof from purple','Hexproof from black except on Tuesdays','Hexproof from your choice of colors'):
+        for text in ('Hexproof from purple','Hexproof from black except on Tuesdays','Hexproof from your choice of colors',
+                     'Hexproof from lands, lands, and artifacts', 'Hexproof from artifacts, creatures, and players'):
             self.assertIsNone(qualified_hexproof_keywords(text))
         self.assertIn('hexproof',keyword_type_terms(('hexproof from black',)))
         self.assertTrue(keyword_is_removed('Hexproof From Black','Hexproof'));self.assertFalse(keyword_is_removed('Flying','Hexproof'))

@@ -658,13 +658,17 @@ def _validate_fixed_creature_cast_mana_values(condition):
 
 def _validate_spell_cast_mana_value_limit(condition):
     if isinstance(condition, Mapping) and set(condition) == {"all"}:
-        clauses = condition["all"]
-        if (
-            not isinstance(clauses, (tuple, list)) or len(clauses) != 2
-            or clauses[0] != {"field": "controller", "op": "ne", "value": "$source.controller"}
-        ):
-            raise SpellCastEventError("Mana-value limit requires one ordinary opponent relation")
-        condition = clauses[1]
+        from ..replacement.immutable import thaw_value
+
+        clauses = thaw_value(condition["all"])
+        opponent = [{"field": "controller", "op": "ne", "value": "$source.controller"}]
+        own_creature = [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+        ]
+        if not isinstance(clauses, list) or clauses[:-1] not in (opponent, own_creature):
+            raise SpellCastEventError("Mana-value limit requires an opponent spell or a controlled creature spell")
+        condition = clauses[-1]
     if (
         not isinstance(condition, Mapping) or set(condition) != {"field", "op", "value"}
         or (condition["field"], condition["op"]) != ("mana_value", "lte")

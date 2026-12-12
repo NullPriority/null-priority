@@ -66,9 +66,13 @@ _TYPECYCLING_LABELS: dict[str, tuple[str, dict[str, list[str]]]] = {
     ),
     "wizard": ("Wizard", {"subtypes_any": ["wizard"]}),
     "sliver": ("Sliver", {"subtypes_any": ["sliver"]}),
+    "halfling": ("Halfling", {"subtypes_any": ["halfling"]}),
 }
 _TYPECYCLING_LABEL_PATTERN = "|".join(re.escape(value) for value in _TYPECYCLING_LABELS)
 PRINTED_CYCLING_KEYWORD_PATTERN = re.compile(rf"\b(?:{_TYPECYCLING_LABEL_PATTERN})?cycling\b", re.IGNORECASE)
+FIXED_TYPECYCLING_KEYWORD = re.compile(
+    rf"^(?:{_TYPECYCLING_LABEL_PATTERN})cycling\s+(?:\{{[^{{}}]+\}})+$", re.I,
+)
 _TYPECYCLING = re.compile(
     rf"^(?P<label>{_TYPECYCLING_LABEL_PATTERN})"
     rf"cycling\s+(?P<cost>{_ORDINARY_COST})\.?$",

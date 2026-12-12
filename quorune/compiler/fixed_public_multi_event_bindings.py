@@ -39,7 +39,8 @@ _THIS_SOURCE_MULTI_EVENT = re.compile(
 )
 _NAMED_SOURCE_MULTI_EVENT = re.compile(
     r"^(?:When|Whenever) (?P<subject>.+?) "
-    r"(?P<pair>enters or attacks|enter or attack|enters or dies|attacks or blocks|blocks or becomes blocked), "
+    r"(?P<pair>enters or attacks|enter or attack|enters or dies|enters or leaves the battlefield|"
+    r"attacks or blocks|blocks or becomes blocked), "
     r"(?P<body>.+)$",
     re.IGNORECASE,
 )
