@@ -593,17 +593,7 @@ class PublicZoneMoveSetSpec:
             raise PublicZoneMoveError("Only selected-player sets accept multiple target seats")
 
         if self.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION:
-            from .native_rules import native
-
-            try:
-                kind, = self.query.types_all
-                expected = native.GraveyardReturnRules.player_exile_query(kind)
-            except (ValueError, TypeError) as exc:
-                raise PublicZoneMoveError("Targeted graveyard exile requires one public card type") from exc
-            if (self.query != expected or self.origin is not PublicZoneOrigin.GRAVEYARD
-                    or self.destination is not PublicZoneDestination.EXILE
-                    or self.seat_relation is not PublicZoneSeatRelation.TARGET_PLAYER):
-                raise PublicZoneMoveError("The targeted player exiles one typed set from their own graveyard")
+            self._validate_target_player_graveyard_exile()
         if self.schema_version == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION:
             if (self.query != NONHISTORIC_NONLAND_QUERY or self.origin is not PublicZoneOrigin.BATTLEFIELD
                     or self.destination is not PublicZoneDestination.OWNER_HAND
@@ -631,6 +621,19 @@ class PublicZoneMoveSetSpec:
             self._validate_cast_name_return()
         elif self.cast_spell_names is not None:
             raise PublicZoneMoveError("Cast spell names require their explicit return version")
+
+    def _validate_target_player_graveyard_exile(self):
+        from .native_rules import native
+
+        try:
+            kind, = self.query.types_all
+            expected = native.GraveyardReturnRules.player_exile_query(kind)
+        except (ValueError, TypeError) as exc:
+            raise PublicZoneMoveError("Targeted graveyard exile requires one public card type") from exc
+        if (self.query != expected or self.origin is not PublicZoneOrigin.GRAVEYARD
+                or self.destination is not PublicZoneDestination.EXILE
+                or self.seat_relation is not PublicZoneSeatRelation.TARGET_PLAYER):
+            raise PublicZoneMoveError("The targeted player exiles one typed set from their own graveyard")
 
     def _validate_cast_name_return(self):
         if (self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD

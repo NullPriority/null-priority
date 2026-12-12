@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from . import regex_working_set as re
+from .public_event_binding_spec import FixedPublicEventBindingSpec, public_event_binding
+
 
 EACH_OPPONENT_TOP_EXILE_TEMPLATE_ID = "each-opponent-library-top-exile-v1"
 END_STEP_OPPONENT_EXILE_TEMPLATE_ID = "end-step-opponent-library-exile-play-v1"
@@ -12,6 +15,12 @@ EACH_OPPONENT_TOP_EXILE_MECHANIC = "fixed-each-opponent-library-top-exile"
 OPPONENT_LIBRARY_EXILE_PLAY_TEMPLATE_ID = "controlled-opponent-library-exile-play-v1"
 OPPONENT_LIBRARY_EXILE_PLAY_MECHANIC = "fixed-controlled-opponent-library-exile-play"
 OPPONENT_LIBRARY_EXILE_PLAY_VARIANT = "controlled_opponent_library_exile_batch"
+
+_OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER = re.compile(
+    r"^Whenever a spell or ability you control causes one or more cards "
+    r"to be exiled from an opponent['’]s library, (?P<body>.+)$",
+    re.IGNORECASE,
+)
 
 ATTACK_EXILE_HEADER = "whenever an opponent attacks you and/or one or more planeswalkers you control"
 ATTACK_EXILE_BODY = (
@@ -34,6 +43,33 @@ _CONTROLLED_OPPONENT_LIBRARY_PLAY_BODY = (
     "you may play those cards until the end of your next turn. "
     "mana of any type can be spent to cast spells this way."
 )
+
+
+def opponent_library_exile_play_spec(
+    material_line: str,
+) -> FixedPublicEventBindingSpec | None:
+    match = _OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER.fullmatch(material_line)
+    if match is None:
+        return None
+    from ..opponent_library_exile_model import (
+        OPPONENT_LIBRARY_EXILE_ACTOR_FIELD,
+        OPPONENT_LIBRARY_EXILE_EVENT,
+    )
+    from ..resolving_library_exile import OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY
+
+    return public_event_binding(
+        OPPONENT_LIBRARY_EXILE_EVENT,
+        OPPONENT_LIBRARY_EXILE_PLAY_VARIANT,
+        match["body"],
+        "controlled-opponent-library-exile-play-trigger-v1",
+        "trigger-event-resolving-opponent-library-exile",
+        condition={
+            "field": OPPONENT_LIBRARY_EXILE_ACTOR_FIELD,
+            "op": "eq",
+            "value": "$source.controller",
+        },
+        capabilities=(OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY,),
+    )
 
 
 def _event_value(binding: Any) -> str | None:

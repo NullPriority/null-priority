@@ -87,11 +87,6 @@ def _anywhere_graveyard_spec(material_line):
     return _spec('card.enter_graveyard', ANYWHERE_GRAVEYARD_VARIANT, match['body'],
         'fixed-counter-public-anywhere-graveyard-trigger-v1', 'trigger-event-normalized-zone-change',
         condition={'all': conditions}, capabilities=(ANYWHERE_GRAVEYARD_CAPABILITY,))
-_OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER = re.compile(
-    r"^Whenever a spell or ability you control causes one or more cards "
-    r"to be exiled from an opponent['’]s library, (?P<body>.+)$",
-    re.IGNORECASE,
-)
 _PUBLIC_BLOCK_TRIGGER = re.compile(
     r"^(?:When|Whenever) (?P<subject>this creature|enchanted creature|a creature(?: you control(?: with defender)?)?) "
     r"(?P<event>blocks|becomes blocked)"
@@ -1550,34 +1545,6 @@ def _transform_into_spec(material_line, *, card_name):
     )
 
 
-def _opponent_library_exile_play_spec(
-    material_line: str,
-) -> FixedPublicEventBindingSpec | None:
-    match = _OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER.fullmatch(material_line)
-    if match is None:
-        return None
-    from ..opponent_library_exile_model import (
-        OPPONENT_LIBRARY_EXILE_ACTOR_FIELD,
-        OPPONENT_LIBRARY_EXILE_EVENT,
-    )
-    from ..resolving_library_exile import OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY
-    from .opponent_library_exile_templates import OPPONENT_LIBRARY_EXILE_PLAY_VARIANT
-
-    return _spec(
-        OPPONENT_LIBRARY_EXILE_EVENT,
-        OPPONENT_LIBRARY_EXILE_PLAY_VARIANT,
-        match["body"],
-        "controlled-opponent-library-exile-play-trigger-v1",
-        "trigger-event-resolving-opponent-library-exile",
-        condition={
-            "field": OPPONENT_LIBRARY_EXILE_ACTOR_FIELD,
-            "op": "eq",
-            "value": "$source.controller",
-        },
-        capabilities=(OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY,),
-    )
-
-
 def fixed_public_event_binding_spec(
     material_line: str,
     *,
@@ -1586,6 +1553,7 @@ def fixed_public_event_binding_spec(
     from .blight_templates import opponent_blight_entry_spec
     from .crew_nodes import resolved_source_crew_spec
     from .event_player_results import attacking_death_binding
+    from .opponent_library_exile_templates import opponent_library_exile_play_spec
     from .qualified_attack_batches import controlled_commander_solo_attack_spec
 
     from .opposing_owner_entry_life import opposing_owner_entry_binding
@@ -1593,7 +1561,7 @@ def fixed_public_event_binding_spec(
     owned_entry = opposing_owner_entry_binding(material_line, spec=_spec)
     if owned_entry is not None:
         return owned_entry
-    exile_play = _opponent_library_exile_play_spec(material_line)
+    exile_play = opponent_library_exile_play_spec(material_line)
     if exile_play is not None:
         return exile_play
     from .source_counter_cast_binding import source_counter_cast_binding_spec

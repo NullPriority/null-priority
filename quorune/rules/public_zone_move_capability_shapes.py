@@ -29,6 +29,7 @@ from ..public_zone_moves import (
     SAME_TURN_GRAVEYARD_RETURN_VERSIONS, TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION, PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS,
     same_turn_graveyard_return_history_query, targeted_same_turn_graveyard_return_schema,
     OWN_GRAVEYARD_TYPE_CHOICE_FIELD,
+    PUBLIC_ARTIFACT_HASTE_RETURN_VERSION, TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
     own_graveyard_type_return_dependencies,
     PUBLIC_GRAVEYARD_POWER_RETURN_CAPABILITY,
     PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
@@ -833,6 +834,18 @@ def chosen_type_tap_state_runtime_dependencies(program):
     return required
 
 
+def _targeted_same_turn_return_capabilities(spec, target_schema, mechanics, dependencies):
+    from ..target_history import GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD
+
+    if (
+        spec.target_refs != "$targets" or "cr-115-targets" not in mechanics
+        or thaw_value(FrozenMap(target_schema or {})) != targeted_same_turn_graveyard_return_schema(spec)
+        or type(target_schema.get(GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD)) is not bool
+    ):
+        return ()
+    return (*dependencies, "target.revalidate_resolution")
+
+
 def fixed_public_zone_move_set_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -959,10 +972,6 @@ def fixed_public_zone_move_set_node_capabilities(
         has_followup or spec.cast_spell_names != CAST_NAMES_VALUE
     ):
         return ()
-    from ..public_zone_moves import PUBLIC_ARTIFACT_HASTE_RETURN_VERSION
-
-    from ..public_zone_moves import TARGET_PLAYER_GRAVEYARD_EXILE_VERSION
-
     if spec.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION and (
         has_followup or dict(target_schema or {}) != _PLAYER_TARGETS[0]
         or type(target_schema.get("count")) is not int or "exile" not in mechanics
@@ -972,15 +981,7 @@ def fixed_public_zone_move_set_node_capabilities(
         return ()
     dependencies = (*public_zone_move_set_payload_dependencies(effect), *result_caps)
     if spec.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:
-        from ..target_history import GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD
-
-        if (
-            spec.target_refs != "$targets" or "cr-115-targets" not in mechanics
-            or thaw_value(FrozenMap(target_schema or {})) != targeted_same_turn_graveyard_return_schema(spec)
-            or type(target_schema.get(GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD)) is not bool
-        ):
-            return ()
-        return (*dependencies, "target.revalidate_resolution")
+        return _targeted_same_turn_return_capabilities(spec, target_schema, mechanics, dependencies)
     targeted = spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER
     if targeted:
         if (

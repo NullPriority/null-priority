@@ -314,6 +314,20 @@ def _derived_characteristic_capabilities(
     return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY, "target.revalidate_resolution"}))
 
 
+def _zero_base_power_capabilities(selection, target_schema, mechanics, dependencies):
+    from ..compiler.direct_target import direct_permanent_target_spec
+    from .node_capability_shapes import direct_target_predicate_capabilities
+
+    if (selection != "$target.0" or "cr-115-targets" not in mechanics
+            or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or not any(target_schema == target.to_target_schema()
+                       for term in ("target attacking creature", "target creature with flying")
+                       if (target := direct_permanent_target_spec(term)) is not None)):
+        return ()
+    return tuple(sorted({*dependencies, "target.revalidate_resolution",
+                         *direct_target_predicate_capabilities(target_schema)}))
+
+
 def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema: Any, mechanic_ids: Any) -> tuple[str, ...]:
     from ..resolution_characteristic_model import INDEFINITE_TARGET_SUBTYPE_KEYWORD_VERSION
 
@@ -425,17 +439,7 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
         return tuple(sorted(dependencies)) if target_schema is None and selection == all_creatures else ()
     from ..resolution_characteristic_model import ZeroBasePowerSpec
     if isinstance(spec, ZeroBasePowerSpec):
-        from ..compiler.direct_target import direct_permanent_target_spec
-        from .node_capability_shapes import direct_target_predicate_capabilities
-
-        if (selection != "$target.0" or "cr-115-targets" not in mechanics
-                or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
-                or not any(target_schema == target.to_target_schema()
-                           for term in ("target attacking creature", "target creature with flying")
-                           if (target := direct_permanent_target_spec(term)) is not None)):
-            return ()
-        return tuple(sorted({*dependencies, "target.revalidate_resolution",
-                             *direct_target_predicate_capabilities(target_schema)}))
+        return _zero_base_power_capabilities(selection, target_schema, mechanics, dependencies)
     if not {keyword.casefold() for keyword in spec.keywords}<=mechanics:return ()
     if isinstance(spec, FixedResolutionSubtypeGrantSpec):
         from ..resolution_characteristic_model import AVATAR_KEYWORD_GRANT_VERSION

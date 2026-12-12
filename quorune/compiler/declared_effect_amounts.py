@@ -399,9 +399,7 @@ def _printed_inset_x(record, face_name, oracle_text):
     return native_announced_inset_text(without_parenthetical_reminder(oracle_text).strip(), re)
 
 
-def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
-                                   compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
-    """Compile the effect with the declarations available during casting."""
+def _library_spell_compiler(record, is_spell, oracle_text, compile_effect):
     from .public_library_pile_templates import public_library_piles_template
     from ..rules.private_opponent_library_cast_shapes import private_opponent_top_two_play_template
     from .targeted_library_exile_templates import targeted_library_exile_life_spell_template
@@ -443,6 +441,16 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
             return compile_effect(text, **context)
 
         return compile_piles
+
+    return None
+
+
+def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
+                                   compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
+    """Compile the effect with the declarations available during casting."""
+    library_compiler = _library_spell_compiler(record, is_spell, oracle_text, compile_effect)
+    if library_compiler is not None:
+        return library_compiler
 
     _, symbols = mana_cost_to_vector(record.mana_cost)
     if is_spell and record.faces and _printed_inset_x(record, face_name, oracle_text):

@@ -362,6 +362,38 @@ def trample_bite_program_dependencies(program):
     return required
 
 
+def _flying_bite_capabilities(effects, schema):
+    from _quorune_rules_native import native_turn_result_fields
+    from ..compiler.creature_power_damage_templates import flying_bite_template
+    from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+    _, expected, roles, _ = flying_bite_template().compiled()
+    if not native_turn_result_fields(effects, schema, expected, roles):
+        return ()
+    recipient = {key: value for key, value in roles["groups"][1].items() if key != "id"}
+    return tuple(sorted({*_FIXED_POWER_DAMAGE_DEPENDENCIES, *direct_target_predicate_capabilities(recipient)}))
+
+
+def _power_damage_recipient_is_closed(kind, target_group, direct, schema, mechanics):
+    if kind == "fight":
+        if "fight" not in mechanics or not _creature_group(
+            target_group,
+            group_id="opponent",
+        ):
+            return False
+        if (direct and schema.get("globally_distinct") is not True) or (
+            not direct and "globally_distinct" in schema
+        ):
+            return False
+    else:
+        if "globally_distinct" in schema or not _recipient_group(
+            target_group,
+            direct=direct,
+        ):
+            return False
+    return True
+
+
 def fixed_creature_power_damage_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -490,31 +522,9 @@ def fixed_creature_power_damage_node_capabilities(
             return ()
     target_group = groups[-1]
     if isinstance(target_group, Mapping) and "keywords_all" in target_group:
-        from _quorune_rules_native import native_turn_result_fields
-        from ..compiler.creature_power_damage_templates import flying_bite_template
-        from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
-
-        _, expected, roles, _ = flying_bite_template().compiled()
-        if not native_turn_result_fields(effects, schema, expected, roles):
-            return ()
-        recipient = {key: value for key, value in roles["groups"][1].items() if key != "id"}
-        return tuple(sorted({*_FIXED_POWER_DAMAGE_DEPENDENCIES, *direct_target_predicate_capabilities(recipient)}))
-    if kind == "fight":
-        if "fight" not in mechanics or not _creature_group(
-            target_group,
-            group_id="opponent",
-        ):
-            return ()
-        if (direct and schema.get("globally_distinct") is not True) or (
-            not direct and "globally_distinct" in schema
-        ):
-            return ()
-    else:
-        if "globally_distinct" in schema or not _recipient_group(
-            target_group,
-            direct=direct,
-        ):
-            return ()
+        return _flying_bite_capabilities(effects, schema)
+    if not _power_damage_recipient_is_closed(kind, target_group, direct, schema, mechanics):
+        return ()
     dependencies = set(_FIXED_POWER_DAMAGE_DEPENDENCIES)
     dependencies.update(prep_dependencies)
     if multiplier == 2:

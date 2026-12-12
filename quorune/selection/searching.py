@@ -81,6 +81,7 @@ from .mana_value_search import (
 from ..library_search_model import COLORLESS_NONLAND_EXILE_SEARCH_VERSION, is_colorless_nonland_exile_search
 from ..rules.linked_library_imprint import require_linked_artifact_library_search
 from .search_descriptor_validation import (
+    single_library_battlefield_entry,
     semantic_search_choice_schema,
     materialize_semantic_search_bound,
     semantic_search_actor,
@@ -126,21 +127,6 @@ def _battlefield_search_can_resume(effect):
     return (is_repeat_plains_search(effect)
             or effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS
             or is_up_to_two_forest_search(effect) or is_artifact_or_dragon_battlefield_search(effect))
-
-
-def _single_library_battlefield_entry(
-    effect: Mapping[str, Any],
-    values: Sequence[str],
-    destination: str,
-) -> bool:
-    return (
-        destination == "battlefield"
-        and len(values) == 1
-        and effect.get("zone", "library") == "library"
-        and effect.get("schema_version") is None
-        and (effect.get("count") or {}).get("maximum", 1) == 1
-        and effect.get("enters_tapped_override") is None
-    )
 
 
 class HiddenSearchHost(Protocol):
@@ -1292,7 +1278,7 @@ class HiddenSearchOwnerMixin:
             response[FOREST_ENTRY_PAID_REFS] = forest_entry_payment_refs(raw_completion[FOREST_ENTRY_PAID_REFS], selected)
         elif _ENTRY_LIFE_CHOICE in raw_completion:
             pay_entry_life = raw_completion[_ENTRY_LIFE_CHOICE]
-            if type(pay_entry_life) is not bool or not _single_library_battlefield_entry(
+            if type(pay_entry_life) is not bool or not single_library_battlefield_entry(
                 base_effect, selected, resolved_destination
             ):
                 raise GameRuleError("Malformed semantic search entry life choice")
@@ -1520,7 +1506,7 @@ class HiddenSearchOwnerMixin:
             dragon_search = is_dragon_graveyard_copy_search(context.effect)
             if dragon_search and required.pending.choice.chooser != context.seat:
                 raise
-            library_entry = _single_library_battlefield_entry(
+            library_entry = single_library_battlefield_entry(
                 context.effect, values, destination
             )
             if library_entry:

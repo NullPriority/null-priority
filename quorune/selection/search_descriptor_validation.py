@@ -630,3 +630,18 @@ def semantic_search_choice_schema(
         choice_schema["entry_pay_life"] = "boolean"
         choice_schema["example"]["entry_pay_life"] = False
     return choice_schema
+
+
+def single_library_battlefield_entry(
+    effect: Mapping[str, Any],
+    values: Sequence[str],
+    destination: str,
+) -> bool:
+    return (
+        destination == "battlefield"
+        and len(values) == 1
+        and effect.get("zone", "library") == "library"
+        and effect.get("schema_version") is None
+        and (effect.get("count") or {}).get("maximum", 1) == 1
+        and effect.get("enters_tapped_override") is None
+    )

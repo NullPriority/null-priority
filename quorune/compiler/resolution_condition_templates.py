@@ -384,12 +384,7 @@ def _sacrifice_then_planeswalker_discard_template(text, compile_component):
     return "fixed-resolution-public-condition-v1", (*prefix[1], wrapper), None, mechanics
 
 
-def resolution_condition_template(
-    text: str,
-    *,
-    source_name: str,
-    compile_component: Callable[[str], CompiledEffectTemplate],
-) -> CompiledEffectTemplate | None:
+def _subtype_pump_cantrip_template(text):
     from _quorune_rules_native import native_subtype_pump_cantrip_text
     from ..creature_subtypes import canonical_creature_subtype
     from ..rules.ferocious_keyword_append import (
@@ -397,12 +392,23 @@ def resolution_condition_template(
         subtype_pump_cantrip_effects, subtype_pump_cantrip_target,
     )
 
-    if discard := _sacrifice_then_planeswalker_discard_template(text, compile_component):
-        return discard
     subtype = native_subtype_pump_cantrip_text(text)
     if subtype is not None and (canonical := canonical_creature_subtype(subtype)):
         return (SUBTYPE_PUMP_CANTRIP_TEMPLATE, subtype_pump_cantrip_effects(canonical),
                 subtype_pump_cantrip_target(), SUBTYPE_PUMP_CANTRIP_MECHANICS)
+    return None
+
+
+def resolution_condition_template(
+    text: str,
+    *,
+    source_name: str,
+    compile_component: Callable[[str], CompiledEffectTemplate],
+) -> CompiledEffectTemplate | None:
+    if discard := _sacrifice_then_planeswalker_discard_template(text, compile_component):
+        return discard
+    if cantrip := _subtype_pump_cantrip_template(text):
+        return cantrip
     if removal := _removal_value_threshold(text, compile_component):
         return removal
     tap_exile = _controlled_artifact_tap_exile_template(

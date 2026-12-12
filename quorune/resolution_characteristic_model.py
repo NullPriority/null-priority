@@ -1029,6 +1029,43 @@ def _decode_loyalty_land_animation_instruction(value, *, resolved):
     return spec, card
 
 
+def _decode_counted_land_animation(value, *, resolved):
+    expected = {"op", "schema_version", "characteristics"}
+    raw = value.get("characteristics")
+    spec = CountedTargetLandAnimationSpec(gates=isinstance(raw, Mapping) and raw.get("double_gate_count") is True)
+    template = spec.effect()
+    if set(value) != expected | {"card"} or any(thaw_value(value[key]) != template[key] for key in expected):
+        raise ValueError("Counted animation needs its exact public count and land settings")
+    card = value["card"]
+    if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
+        raise ValueError("Counted animation must use the original targeted land")
+    return spec, card
+
+
+def _decode_next_turn_land_animation(value, *, resolved):
+    expected = {"op", "schema_version", "characteristics"}
+    if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
+        raise ValueError("Next-turn land animation needs one exact result")
+    card = value["card"]
+    settings = FixedResolutionCharacteristicsSpec.from_dict(value["characteristics"])
+    if (type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0")
+            or settings != next_turn_target_land_animation_settings()):
+        raise ValueError("Next-turn land animation requires the original target and retaining form")
+    return settings, card
+
+
+def _decode_granted_match_protection(value, *, resolved):
+    expected = {"op", "schema_version", "characteristics"}
+    from .rules.granted_match_protection import GrantedMatchProtection
+
+    if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
+        raise ValueError("Granted outcome protection needs one exact result")
+    card = value["card"]
+    if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
+        raise ValueError("Granted outcome protection requires the original legal target")
+    return GrantedMatchProtection.from_dict(value["characteristics"]), card
+
+
 def fixed_resolution_characteristic_instruction(
     value: Mapping[str, Any], *, resolved: bool = False,
 ) -> tuple[FixedResolutionCharacteristicsSpec | ZeroBasePowerSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetArtifactAnimationSpec | IndefiniteTargetLandAnimationSpec | ColoredLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
@@ -1045,23 +1082,9 @@ def fixed_resolution_characteristic_instruction(
     if type(version) is int and version == LOYALTY_TARGET_LAND_ANIMATION_VERSION:
         return _decode_loyalty_land_animation_instruction(value, resolved=resolved)
     if type(version) is int and version == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION:
-        if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
-            raise ValueError("Next-turn land animation needs one exact result")
-        card = value["card"]
-        settings = FixedResolutionCharacteristicsSpec.from_dict(value["characteristics"])
-        if (type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0")
-                or settings != next_turn_target_land_animation_settings()):
-            raise ValueError("Next-turn land animation requires the original target and retaining form")
-        return settings, card
+        return _decode_next_turn_land_animation(value, resolved=resolved)
     if type(version) is int and version == GRANTED_MATCH_PROTECTION_VERSION:
-        from .rules.granted_match_protection import GrantedMatchProtection
-
-        if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
-            raise ValueError("Granted outcome protection needs one exact result")
-        card = value["card"]
-        if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
-            raise ValueError("Granted outcome protection requires the original legal target")
-        return GrantedMatchProtection.from_dict(value["characteristics"]), card
+        return _decode_granted_match_protection(value, resolved=resolved)
     if type(version) is int and version == GRANTED_LAND_ANIMATION_VERSION:
         from .rules.granted_land_animation import GrantedLandAnimation
 
@@ -1072,15 +1095,7 @@ def fixed_resolution_characteristic_instruction(
             raise ValueError("Granted land animation must use the original targeted land")
         return GrantedLandAnimation.from_dict(value["characteristics"]), card
     if type(version) is int and version == COUNTED_TARGET_LAND_ANIMATION_VERSION:
-        raw = value.get("characteristics")
-        spec = CountedTargetLandAnimationSpec(gates=isinstance(raw, Mapping) and raw.get("double_gate_count") is True)
-        template = spec.effect()
-        if set(value) != expected | {"card"} or any(thaw_value(value[key]) != template[key] for key in expected):
-            raise ValueError("Counted animation needs its exact public count and land settings")
-        card = value["card"]
-        if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
-            raise ValueError("Counted animation must use the original targeted land")
-        return spec, card
+        return _decode_counted_land_animation(value, resolved=resolved)
     if type(version) is int and version == ALL_CREATURE_ABILITY_LOSS_VERSION:
         if thaw_value(value) != all_creature_ability_loss_effect():
             raise ValueError("Ability loss requires the exact public creature set")

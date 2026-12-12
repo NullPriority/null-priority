@@ -22,6 +22,21 @@ def _hand_cast_event_requirements(program):
     )
 
 
+def _subscription_observer_requirements(program, subscriptions):
+    from ..combat_entry_activations import ninjutsu_activation_trigger_dependencies
+    from ..rules.creature_ability_activation import creature_ability_activation_runtime_dependencies, loyalty_activation_token_runtime_dependencies
+    from ..rules.gift_occurrence import gift_observer_runtime_dependencies
+    from ..rules.nonmana_activation_copy import nonmana_activation_copy_runtime_dependencies
+
+    required = set()
+    required.update(ninjutsu_activation_trigger_dependencies(program, subscriptions))
+    required.update(creature_ability_activation_runtime_dependencies(program, subscriptions))
+    required.update(loyalty_activation_token_runtime_dependencies(program, subscriptions))
+    required.update(gift_observer_runtime_dependencies(program, subscriptions))
+    required.update(nonmana_activation_copy_runtime_dependencies(program, subscriptions))
+    return required
+
+
 def _event_subscription_runtime_requirements(program):
     """Validate normalized subscriptions and their shared intervening condition."""
     from ..rules.transform_capability_shapes import PERMANENT_TRANSFORM_CAPABILITY_ID
@@ -53,10 +68,6 @@ def _event_subscription_runtime_requirements(program):
     from ..rules.attack_batches import other_attack_draw_program_dependencies
     from ..rules.monarch_transition import monarch_became_runtime_dependencies
     from ..rules.monarch_capability_shapes import opponent_monarch_upkeep_dependencies
-    from ..combat_entry_activations import ninjutsu_activation_trigger_dependencies
-    from ..rules.creature_ability_activation import creature_ability_activation_runtime_dependencies, loyalty_activation_token_runtime_dependencies
-    from ..rules.gift_occurrence import gift_observer_runtime_dependencies
-    from ..rules.nonmana_activation_copy import nonmana_activation_copy_runtime_dependencies
     from ..rules.opponent_library_exile_triggers import library_exile_trigger_runtime_dependencies
     from ..rules.opposing_owner_entry_life import opposing_graveyard_life_runtime_dependencies, opposing_owner_entry_runtime_dependencies
     from ..rules.draw_step_drawing_settlement import draw_step_settlement_program_dependencies
@@ -135,11 +146,7 @@ def _event_subscription_runtime_requirements(program):
         required.update(other_attack_draw_program_dependencies(program))
         required.update(monarch_became_runtime_dependencies(program))
         required.update(opponent_monarch_upkeep_dependencies(program))
-        required.update(ninjutsu_activation_trigger_dependencies(program, subscriptions))
-        required.update(creature_ability_activation_runtime_dependencies(program, subscriptions))
-        required.update(loyalty_activation_token_runtime_dependencies(program, subscriptions))
-        required.update(gift_observer_runtime_dependencies(program, subscriptions))
-        required.update(nonmana_activation_copy_runtime_dependencies(program, subscriptions))
+        required.update(_subscription_observer_requirements(program, subscriptions))
         from ..rules.attacked_player_life import grouped_opponent_attack_life_program_dependencies
 
         grouped_attack_life = grouped_opponent_attack_life_program_dependencies(program)
