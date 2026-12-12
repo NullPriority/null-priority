@@ -592,7 +592,14 @@ fn qualified_zone_attached_player_entry<'py>(
     namespace: &Bound<'py, PyDict>,
 ) -> PyResult<Option<Object<'py>>> {
     let host = Host(namespace);
-    let Some(matched) = host.fullmatch(ATTACHED_PLAYER_ENTRY, text)? else {
+    let (matched, event, variant) = if let Some(creature) = host.fullmatch(ATTACHED_PLAYER_ENTRY, text)? {
+        (creature, "creature.enter", ATTACHED_PLAYER_VARIANT)
+    } else if let Some(land) = host.fullmatch(
+        r"Whenever a land enchanted player controls enters, (?P<body>you create a 2/2 black Zombie creature token with decayed\.)",
+        text,
+    )? {
+        (land, "land.enter", "attached_player_controls_entering_land")
+    } else {
         return Ok(None);
     };
     let condition = field(
@@ -602,8 +609,8 @@ fn qualified_zone_attached_player_entry<'py>(
         "$context.controller",
     )?;
     Ok(Some(host.binding(
-        "creature.enter",
-        ATTACHED_PLAYER_VARIANT,
+        event,
+        variant,
         matched.get_item("body")?,
         ZONE_TEMPLATE,
         Some(condition),

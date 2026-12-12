@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "0b5f7a1b-fbb9-4659-8fcb-7822dc0263bc",
+      "name": "Curse of the Restless Dead",
+      "mana_cost": "{2}{B}",
+      "type_line": "Enchantment — Aura Curse",
+      "oracle_text": "Enchant player\nWhenever a land enchanted player controls enters, you create a 2/2 black Zombie creature token with decayed. (It can't block. When it attacks, sacrifice it at end of combat.)",
+      "layout": "normal",
+      "cmc": 3.0,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "0b5f7a1b-fbb9-4659-8fcb-7822dc0263bc",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "Decayed does not create any attacking requirements. You may choose not to attack with a creature that has decayed."
+    },
+    {
+      "oracle_id": "0b5f7a1b-fbb9-4659-8fcb-7822dc0263bc",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "Decayed does not grant haste. Creatures with decayed that enter the battlefield during your turn may not attack until your next turn."
+    },
+    {
+      "oracle_id": "0b5f7a1b-fbb9-4659-8fcb-7822dc0263bc",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "Decayed represents a static ability and a triggered ability. “Decayed” means “This creature can't block” and “When this creature attacks, sacrifice it at end of combat.”"
+    },
+    {
+      "oracle_id": "0b5f7a1b-fbb9-4659-8fcb-7822dc0263bc",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "The controller of Curse of the Restless Dead gets the Zombie token. This may not be the same player as the enchanted player."
+    },
+    {
+      "oracle_id": "0b5f7a1b-fbb9-4659-8fcb-7822dc0263bc",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "Once a creature with decayed attacks, it will be sacrificed at end of combat, even if it no longer has decayed at that time."
+    }
+  ]
+}
