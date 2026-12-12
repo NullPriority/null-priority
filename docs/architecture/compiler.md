@@ -8949,3 +8949,31 @@ possible up to that count, and submits one simultaneous creature-front entry
 batch. Its continuation retains the offered card incarnations across save and
 load. The binder rejects detached returns and materialized counts in source
 programs.
+
+### Actual mana payments and entry triggers
+
+The compiler distinguishes an intervening condition from a condition on a
+resolving instruction. An entry trigger that asks whether a color was spent
+checks the original payment before offering targets and again on resolution.
+A sacrifice instruction with an exception for that payment always triggers.
+It checks the same receipt when the sacrifice resolves. Both checks bind
+the stack object to the entering permanent. A new incarnation cannot reuse
+the payment, and a spell copy inherits no spent mana.
+
+The mana pool records spending restrictions for each unit in a chosen
+allocation. At step boundaries it first preserves units that can remain in
+the pool. A colorless replacement applies only to units that would otherwise
+be lost. Their spending restrictions and snow provenance survive conversion.
+
+### Source costs and blocking requirements
+
+The activation catalog records whether a return-to-hand cost includes a tap
+and whether a tap cost also exerts the source. It records these costs before
+resolution. Losing the target later cannot refund a paid cost. For a choice
+between two sacrifices, each predicate records whether it excludes the source.
+
+A source-specific block instruction locks the attacker and blocker identities
+when it resolves. The original version prohibits the pairing. Version two
+adds an explicit positive requirement that the declaration solver maximizes
+alongside other requirements, subject to all prohibitions. Both versions
+expire at cleanup.
