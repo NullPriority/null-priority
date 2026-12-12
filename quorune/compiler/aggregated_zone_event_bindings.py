@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from . import regex_working_set as re
 
+from ..native_rules import native
 from .creature_subtypes import canonical_creature_subtype_surface
 from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
 
@@ -31,6 +32,13 @@ def aggregated_public_zone_event_binding_spec(text: str, *, card_name: str | Non
         if match['verb'].casefold() != 'leave the battlefield' or not (nondeath_experience or draw):
             return None
     subject=match['subject']
+    if match['verb'].casefold() == 'enter' and ', and/or ' in subject.casefold():
+        union = native.native_grouped_arrival_subtypes(subject, canonical_creature_subtype_surface)
+        if union is None:
+            return None
+        compiled = qualified_public_zone_event_binding_spec(
+            f"Whenever {union} enters, {match['body']}", card_name=card_name)
+        return replace(compiled, variant=AGGREGATED_ZONE_VARIANT) if compiled else None
     subject=re.sub(r'\b(artifacts|creatures|enchantments|lands|permanents|tokens)\b',lambda m:_TYPES[m[0].casefold()],subject,flags=re.I)
     head,*tail=subject.split(' ',1)
     another=head.casefold()=='other'

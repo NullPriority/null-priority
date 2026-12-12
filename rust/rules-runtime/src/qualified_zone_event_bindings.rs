@@ -759,7 +759,37 @@ fn native_source_death_power_basic_land_search_text(text: &str) -> bool {
     ))
 }
 
+#[pyfunction]
+fn native_grouped_arrival_subtypes(
+    subject: &str,
+    canonical: &Bound<'_, PyAny>,
+) -> PyResult<Option<String>> {
+    let lower = subject.to_ascii_lowercase();
+    let Some(list) = lower.strip_prefix("other ").and_then(|s| s.strip_suffix(" you control")) else {
+        return Ok(None);
+    };
+    let Some((first, last)) = list.split_once(", and/or ") else {
+        return Ok(None);
+    };
+    let mut types = Vec::new();
+    for surface in first.split(", ").chain(std::iter::once(last)) {
+        let Some(subtype) = canonical.call1((surface,))?.extract::<Option<String>>()? else {
+            return Ok(None);
+        };
+        if subtype == surface || types.contains(&subtype) {
+            return Ok(None);
+        }
+        types.push(subtype);
+    }
+    if !(3..=4).contains(&types.len()) {
+        return Ok(None);
+    }
+    let last = types.pop().unwrap();
+    Ok(Some(format!("another {}, or {last} you control", types.join(", "))))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_grouped_arrival_subtypes, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_source_death_power_basic_land_search_text,
         module

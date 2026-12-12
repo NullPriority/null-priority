@@ -521,6 +521,22 @@ def _unpaid_creature_entry_binding(match, *, card_name):
     return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
 
 
+def _other_ring_bearer_draw_binding(match, *, card_name, compile_binding):
+    from .public_event_binding_spec import public_event_source_subject
+
+    source = native.other_ring_bearer_draw_source(match.string)
+    if not source or not public_event_source_subject(source, card_name=card_name):
+        return None
+    # The completed choice is immutable. A later bearer change cannot alter this fact.
+    base = compile_binding("Whenever you choose a creature as your Ring-bearer, draw a card.", card_name=card_name)
+    if base is None or base.variant != "public_ring_bearer_choice":
+        return None
+    return replace(base, public_condition={"all": [
+        *base.public_condition["all"],
+        {"field": "chosen_bearer", "op": "ne", "value": "$source.ref"},
+    ]})
+
+
 def _opponent_off_turn_draw_binding(match, *, card_name, compile_binding):
     fields = tuple(match[key].casefold().replace("’", "'") for key in ("prefix", "condition", "body"))
     if fields != ("whenever an opponent draws a card", "it isn't that player's turn", "create a tapped treasure token."):
@@ -779,6 +795,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         from .fixed_counter_trigger_nodes import _public_trigger_binding
 
         return _public_trigger_binding(match.string, card_name=card_name)
+    if bearer := _other_ring_bearer_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return bearer
     if off_turn := _opponent_off_turn_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
         return off_turn
     if opposing_monarch := _opponent_monarch_upkeep_binding(match, card_name=card_name, compile_binding=compile_binding):
