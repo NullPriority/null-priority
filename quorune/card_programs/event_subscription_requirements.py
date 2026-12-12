@@ -47,6 +47,7 @@ def _event_subscription_runtime_requirements(program):
     from ..rules.library_creature_arrival import owned_land_arrival_program_dependencies
     from ..rules.entrant_name_absence import entrant_name_absence_runtime_dependencies
     from ..rules.entry_permanent_results import other_subtype_entry_counter_runtime_dependencies
+    from ..rules.enlist_shapes import enlist_scry_dependencies
     from ..rules.defended_attack_draw import defended_attack_draw_runtime_dependencies
     from ..rules.attack_batches import other_attack_draw_program_dependencies
     from ..rules.monarch_transition import monarch_became_runtime_dependencies
@@ -126,6 +127,7 @@ def _event_subscription_runtime_requirements(program):
         required.update(_hand_cast_event_requirements(program))
         required.update(entrant_name_absence_runtime_dependencies(program))
         required.update(other_subtype_entry_counter_runtime_dependencies(program))
+        required.update(enlist_scry_dependencies(program))
         defended_attack_draw = defended_attack_draw_runtime_dependencies(program)
         required.update(defended_attack_draw)
         required.update(other_attack_draw_program_dependencies(program))

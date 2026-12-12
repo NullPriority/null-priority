@@ -87,6 +87,18 @@ fn source_attack_power_stat_is_closed(effects: &Bound<'_, PyAny>) -> PyResult<bo
 }
 
 #[pyfunction]
+fn native_enlist_scry_count(text: &str) -> Option<u8> {
+    let normalized = text.trim().to_ascii_lowercase();
+    let digits = normalized
+        .strip_prefix("whenever this creature enlists a creature, scry ")?
+        .strip_suffix('.')?;
+    match digits {
+        "1" | "2" | "3" => digits.parse().ok(),
+        _ => None,
+    }
+}
+
+#[pyfunction]
 fn native_defender_attack_draw(text: &str) -> bool {
     text.trim().eq_ignore_ascii_case(concat!(
         "Whenever an opponent attacks, if they attacked you and/or a planeswalker you control, ",
@@ -150,6 +162,7 @@ fn has_sealed_legendary_coattacker(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_enlist_scry_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_defender_attack_draw, module)?)?;
     module.add_function(wrap_pyfunction!(native_coattacker_draw_subject, module)?)?;
     module.add_function(wrap_pyfunction!(native_has_declared_coattacker, module)?)?;

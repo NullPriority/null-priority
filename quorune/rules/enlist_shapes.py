@@ -15,3 +15,32 @@ def enlist_reflexive_capabilities(*,effects,target_schema,mechanic_ids):
 def is_closed_enlist_reflexive_program(program):
     required=enlist_reflexive_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
     return bool(required) and set(required)<=set(program.capability_dependencies)
+
+
+ENLIST_OBSERVER_EVENT = "combat.enlist"
+ENLIST_SCRY_TEMPLATE = "enlist-source-scry-v1"
+ENLIST_SCRY_DEPENDENCIES = (
+    ENLIST_CAPABILITY, "trigger.event.normalized_public_action", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "library.scry.fixed_controller",
+)
+
+
+def enlist_source_condition():
+    return {"field": "card", "op": "eq", "value": "$source.ref"}
+
+
+def enlist_scry_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..native_rules import native
+
+    if (program.event != ENLIST_OBSERVER_EVENT
+            and getattr(program, "provenance", {}).get("template_id") != ENLIST_SCRY_TEMPLATE):
+        return ()
+    count = program.effects[0].get("count") if len(program.effects) == 1 else None
+    if type(count) is not int or count not in (1, 2, 3) or not native.native_closed_turn_result(
+        program, ("trigger:", ENLIST_OBSERVER_EVENT, "battlefield"),
+        (({"op": "scry", "player": "$controller", "count": count},), None, enlist_source_condition()),
+        (CURRENT_ABILITY_FRAGMENT_COVERAGE,), ENLIST_SCRY_TEMPLATE,
+    ):
+        raise ValueError("Enlist scry requires the original enlisting source and a fixed controller scry")
+    return ENLIST_SCRY_DEPENDENCIES

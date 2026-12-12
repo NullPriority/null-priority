@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "33747a34-79cc-446f-8718-b499bd497687",
+      "name": "Guardian of New Benalia",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Enlist (As this creature attacks, you may tap a nonattacking creature you control without summoning sickness. When you do, add its power to this creature's until end of turn.)\nWhenever this creature enlists a creature, scry 2.\nDiscard a card: This creature gains indestructible until end of turn. Tap it.",
+      "layout": "normal",
+      "cmc": 2.0,
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Enlist",
+        "Scry"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "33747a34-79cc-446f-8718-b499bd497687",
+      "published_at": "2022-09-09",
+      "source": "wotc",
+      "comment": "You may activate Guardian of New Benalia's last ability even if it's already tapped. You may also activate that ability multiple times in the same turn, even if Guardian of New Benalia already has indestructible."
+    },
+    {
+      "oracle_id": "33747a34-79cc-446f-8718-b499bd497687",
+      "published_at": "2022-09-09",
+      "source": "wotc",
+      "comment": "You may tap only one creature for an enlist ability of an attacking creature, and a single creature can't be tapped for more than one enlist ability."
+    },
+    {
+      "oracle_id": "33747a34-79cc-446f-8718-b499bd497687",
+      "published_at": "2022-09-09",
+      "source": "wotc",
+      "comment": "To enlist a creature, that creature must be untapped, it must not be attacking (even if it has vigilance), and it must have haste or have been under that attacking player's control since the beginning of their current turn."
+    },
+    {
+      "oracle_id": "33747a34-79cc-446f-8718-b499bd497687",
+      "published_at": "2022-09-09",
+      "source": "wotc",
+      "comment": "When a player taps a creature for an attacking creature's enlist ability, that attacking creature gets +X/+0 until end of turn, where X is the tapped creature's power. This is a triggered ability that goes on the stack immediately after attackers have been declared in the declare attackers step."
+    },
+    {
+      "oracle_id": "33747a34-79cc-446f-8718-b499bd497687",
+      "published_at": "2022-09-09",
+      "source": "wotc",
+      "comment": "Guardian of New Benalia's second ability triggers whenever its controller taps another creature for Guardian of New Benalia's enlist ability."
+    },
+    {
+      "oracle_id": "33747a34-79cc-446f-8718-b499bd497687",
+      "published_at": "2022-09-09",
+      "source": "wotc",
+      "comment": "The attacking player chooses whether to tap a creature for an enlist ability immediately after they tap the creatures that they have chosen to attack with. You can't choose to enlist a creature later."
+    }
+  ]
+}

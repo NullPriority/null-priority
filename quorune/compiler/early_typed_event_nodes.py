@@ -272,6 +272,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     from .ordered_upkeep_power_results import ordered_upkeep_power_node
     from .paired_kicker_triggers import paired_kicker_trigger_node
     from .per_player_query_damage import entry_nonbasic_damage_node
+    from .enlist_nodes import enlist_scry_node
     from .qualified_attack_batches import source_commander_attack_node
     from .retained_die_roll import retained_dice_counter_node
     from .sacrifice_lesser_return import sacrifice_lesser_return_node
@@ -317,6 +318,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (paired_kicker_trigger_node, False),
         (cast_creature_discover_node, False),
         (retained_dice_counter_node, True),
+        (enlist_scry_node, False),
         (source_commander_attack_node, True),
         (source_death_counter_shuffle_node, True),
         (source_death_copy_node, True),
