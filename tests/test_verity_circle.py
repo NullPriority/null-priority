@@ -130,3 +130,9 @@ class VerityCircleTests(InheritedNativeFixture, unittest.TestCase):
         broad = replace(card, oracle_text=card.oracle_text.replace(", if it isn't being declared as an attacker", ""))
         broad_ir = compile_oracle_card(broad, **options)
         self.assertNotIn(trigger.template_id, {node.template_id for node in broad_ir.faces[0].nodes})
+        for result in ("draw a card. Rewrite history.", "draw a card for each tapped creature."):
+            with self.subTest(result=result):
+                changed = replace(card, oracle_text=card.oracle_text.replace("draw a card.", result))
+                rejected = compile_oracle_card(changed, **options)
+                self.assertTrue(rejected.material_residuals)
+                self.assertNotIn(trigger.template_id, {node.template_id for node in rejected.faces[0].nodes})
