@@ -72,7 +72,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
 
     tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_or_ability", "face_down_or_turn_creature_up",
                "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
-               "prohibit_spell_from_hand", "nonhand_spell_only")
+               "prohibit_spell_from_hand", "nonhand_spell_only", "spell_five_or_x", "creature_four_or_x")
     player = host.state.players[seat]
     if any(lot.restriction and (lot.restriction in tracked
                                 or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))
@@ -104,7 +104,19 @@ def spell_payment_colors(host, seat, card, spend_context, *, face_down=False, op
 
     view = card if card.zone == "stack" else replace(card, zone="stack", controller=seat)
     face_down = face_down or (card.zone == "stack" and card.face_down)
-    colors = () if face_down else tuple(host._effective_card_data(view).get("colors") or ())
+    effective = {} if face_down else host._effective_card_data(view)
+    colors = tuple(effective.get("colors") or ())
+    from ...selection.exile_cast import mana_value_of_cost
+    from ...errors import GameRuleError
+
+    # X in the spell's own cost qualifies even when zero was announced.
+    cost = str(effective.get("mana_cost") or "")
+    try:
+        base = mana_value_of_cost(cost)
+        spell_cost = ("X" if mana_value_of_cost(cost, x_value=1) != base
+                      else "5+" if base >= 5 else "4" if base >= 4 else "")
+    except GameRuleError:
+        spell_cost = ""
     from ...kicker import KICKER_MECHANIC_ID
     from ...multikicker_model import MULTIKICKER_FIELD, validate_multikicker_fact
 
@@ -119,7 +131,8 @@ def spell_payment_colors(host, seat, card, spend_context, *, face_down=False, op
     foreign = owner in host.state.players and owner != seat
     flags = ("K" if kicked else "") + ("D" if disturbed else "") + ("F" if foreign else "")
     nonhand = (origin if origin is not None else card.zone) in {"library", "exile", "command", "graveyard", "stack"}
-    return with_spell_spend_colors(spend_context, colors, face_down=face_down, cast_flags=flags, nonhand=nonhand)
+    return with_spell_spend_colors(spend_context, colors, face_down=face_down, cast_flags=flags,
+                                   nonhand=nonhand, spell_cost=spell_cost)
 
 
 def cast_cost_option_mana_spend_context(host, seat, card, selected_type_line, *,

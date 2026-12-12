@@ -464,14 +464,13 @@ def fixed_resolution_characteristics_effect_template(
         "other creatures you control get +2/+2 until end of turn. put an indestructible counter on each of them."
     ):
         return MECHANIC + "-v1", (other_creature_stat_counter_effect(),), None, (MECHANIC,)
-    if source_is_permanent is True and " ".join(text.split()).casefold() == (
-        "target land you control becomes an x/x elemental creature with trample and haste until end of turn, "
-        "where x is the number of enchantments you control. it's still a land."
-    ):
+    form = native.counted_land_animation_form(text) if source_is_permanent is True else None
+    if form is not None:
         target = direct_permanent_target_spec("target land you control")
-        return ("counted-controlled-land-animation-v1", (CountedTargetLandAnimationSpec().effect(),),
-                target.to_target_schema(), ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC,
-                                            "cr-115-targets", "trample", "haste"))
+        spec = CountedTargetLandAnimationSpec(gates=form == "gates")
+        return ("counted-controlled-land-animation-v1", (spec.effect(),), target.to_target_schema(),
+                ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "cr-115-targets",
+                 *(keyword.casefold() for keyword in spec.keywords)))
     from ..native_rules import native
     from ..rules.loyalty_land_animation import loyalty_land_animation_template
 

@@ -69,6 +69,7 @@ INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION = 36
 GRANTED_LAND_ANIMATION_VERSION = 37
 GRANTED_MATCH_PROTECTION_VERSION = 41
 COUNTED_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.enchantment_count_land_animation"
+GATE_COUNT_LAND_ANIMATION_CAPABILITY = "continuous.resolution.gate_count_land_animation"
 INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC = "indefinite-target-land-animation"
 INDEFINITE_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.indefinite_target_land_animation"
 INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS = frozenset({
@@ -503,26 +504,39 @@ class DerivedResolutionCharacteristicsSpec:
 
 @dataclass(frozen=True, slots=True)
 class CountedTargetLandAnimationSpec:
-    """Animate the original controlled land using one current enchantment count."""
+    """Freeze a current controlled permanent count when the land animation resolves."""
+
+    gates: bool = False
+
+    def __post_init__(self):
+        if type(self.gates) is not bool:
+            raise ValueError("Unknown counted land animation mode")
+
+    @property
+    def keywords(self):
+        return ("Haste",) if self.gates else ("Trample", "Haste")
 
     @property
     def quantity(self) -> LiveBattlefieldQuantitySpec:
         return LiveBattlefieldQuantitySpec(
-            query=ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",)),
+            query=(ObjectQuerySpec(zones=("battlefield",), subtypes_all=("gate",)) if self.gates
+                   else ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",))),
             controller_relation="source_controller",
         )
 
     def effect(self) -> dict[str, Any]:
         return {
             "op": CHARACTERISTIC_OPERATION, "schema_version": COUNTED_TARGET_LAND_ANIMATION_VERSION,
-            "card": "$target.0", "characteristics": {"quantity": self.quantity.to_dict()},
+            "card": "$target.0", "characteristics": {
+                "quantity": self.quantity.to_dict(), **({"double_gate_count": True} if self.gates else {}),
+            },
         }
 
     def materialize(self, amount: int) -> FixedResolutionCharacteristicsSpec:
         return FixedResolutionCharacteristicsSpec(
-            card_types=("Creature",), creature_subtypes=("Elemental",), retain_types=True,
-            retain_creature_subtypes=True, keywords=("Trample", "Haste"),
-            base_power=amount, base_toughness=amount,
+            card_types=("Creature",), creature_subtypes=("Citizen" if self.gates else "Elemental",), retain_types=True,
+            retain_creature_subtypes=True, keywords=self.keywords,
+            base_power=2 * amount if self.gates else amount, base_toughness=2 * amount if self.gates else amount,
         )
 
 
@@ -1058,10 +1072,11 @@ def fixed_resolution_characteristic_instruction(
             raise ValueError("Granted land animation must use the original targeted land")
         return GrantedLandAnimation.from_dict(value["characteristics"]), card
     if type(version) is int and version == COUNTED_TARGET_LAND_ANIMATION_VERSION:
-        spec = CountedTargetLandAnimationSpec()
+        raw = value.get("characteristics")
+        spec = CountedTargetLandAnimationSpec(gates=isinstance(raw, Mapping) and raw.get("double_gate_count") is True)
         template = spec.effect()
         if set(value) != expected | {"card"} or any(thaw_value(value[key]) != template[key] for key in expected):
-            raise ValueError("Counted animation needs its exact enchantment count and land settings")
+            raise ValueError("Counted animation needs its exact public count and land settings")
         card = value["card"]
         if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
             raise ValueError("Counted animation must use the original targeted land")

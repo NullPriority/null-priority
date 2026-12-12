@@ -236,13 +236,17 @@ def split_spell_colors(context):
     return rest, tuple(colors)
 
 
-def with_spell_spend_colors(spend_context, colors, *, face_down=False, cast_flags="", nonhand=False):
+def with_spell_spend_colors(spend_context, colors, *, face_down=False, cast_flags="", nonhand=False, spell_cost=""):
     """Attach canonical color facts without changing other spending authorities."""
     if cast_flags not in ("", "K", "D", "F", "KD", "KF", "DF", "KDF"):
         raise ValueError("Unsupported spell payment flags")
     suffix = (";cast-flags=" + cast_flags if cast_flags else "") + (";face-down=1" if face_down else "")
     if nonhand:
         suffix = ";nonhand=1" + suffix
+    if spell_cost:
+        if spell_cost not in {"4", "5+", "X"}:
+            raise ValueError("Unknown spell cost category")
+        suffix = ";spell-cost=" + spell_cost + suffix
     exiled = _read_exiled_spell_spending(spend_context)
     if exiled:
         payer, original = exiled
@@ -307,6 +311,9 @@ def _context_facts(
             spend_context = base
     if spend_context.startswith(_SPELL_CONTEXT):
         spend_context = spend_context.removesuffix(";nonhand=1")
+        base, separator, value = spend_context.rpartition(";spell-cost=")
+        if separator and value in {"4", "5+", "X"}:
+            spend_context = base
     spend_context, _actual = _split_actual_ability_color(spend_context)
     from .rules.class_level_restricted_mana import CONTEXT as CLASS_LEVEL_SPEND_CONTEXT
     if spend_context == CLASS_LEVEL_SPEND_CONTEXT:
@@ -384,7 +391,8 @@ def mana_restriction_allows(
     if restriction in {"turn_face_up_only", "equipment_spell_or_equip", "power_up_only",
                        "colorless_spell_or_ability", "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
-                       "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only"}:
+                       "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
+                       "spell_five_or_x", "creature_four_or_x"}:
         from .native_rules import native
 
         _, original = _read_acquired_ability_any_color(spend_context)

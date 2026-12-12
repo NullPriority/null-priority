@@ -230,6 +230,12 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
         "turn permanents face up" => Some("turn_face_up_only"),
         "activate power-up abilities" => Some("power_up_only"),
         "cast kicked spells" => Some("kicked_spell_only"),
+        "cast spells with mana value 5 or greater or spells with {x} in their mana costs" => {
+            Some("spell_five_or_x")
+        }
+        "cast creature spells with mana value 4 or greater or creature spells with {x} in their mana costs" => {
+            Some("creature_four_or_x")
+        }
         "cast a spell from anywhere other than your hand" => Some("nonhand_spell_only"),
         "cast spells you don't own" => Some("nonowned_spell_only"),
         "cast an instant or sorcery spell or a kicked spell" => Some("instant_sorcery_or_kicked"),
@@ -260,7 +266,17 @@ fn native_special_mana_allowed(
     let instant_or_sorcery = types
         .iter()
         .any(|t| matches!(t.as_str(), "instant" | "sorcery"));
+    let value = context
+        .split(';')
+        .find_map(|field| field.strip_prefix("spell-cost="))
+        .unwrap_or("");
     match restriction {
+        "spell_five_or_x" => kind == "spell" && matches!(value, "5+" | "X"),
+        "creature_four_or_x" => {
+            kind == "spell"
+                && matches!(value, "4" | "5+" | "X")
+                && types.iter().any(|t| t == "creature")
+        }
         "prohibit_spell_from_hand" => {
             kind != "spell" || context.split(';').any(|field| field == "nonhand=1")
         }

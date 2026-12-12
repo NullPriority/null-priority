@@ -18,6 +18,7 @@ from ..target_land_type_model import (
 )
 from ..resolution_characteristic_model import (
     CountedTargetLandAnimationSpec, COUNTED_TARGET_LAND_ANIMATION_CAPABILITY, COUNTED_TARGET_LAND_ANIMATION_VERSION,
+    GATE_COUNT_LAND_ANIMATION_CAPABILITY,
     CHARACTERISTIC_OPERATION, FIXED_TARGET_COLOR_CAPABILITY, FIXED_TARGET_COLOR_MECHANIC,
     FIXED_TARGET_COLOR_VERSION, decode_fixed_target_color, fixed_target_color_schema,
     DERIVED_CHARACTERISTIC_CAPABILITY, RECIPIENT_MANA_VALUE, DerivedResolutionCharacteristicsSpec,
@@ -408,12 +409,13 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
 
         target = direct_permanent_target_spec("target land you control")
         if (selection != "$target.0" or target_schema != target.to_target_schema()
-                or not {"cr-115-targets", "trample", "haste"} <= mechanics):
+                or not {"cr-115-targets", *(k.casefold() for k in spec.keywords)} <= mechanics):
             return ()
         return tuple(sorted({
-            *dependencies, COUNTED_TARGET_LAND_ANIMATION_CAPABILITY, "target.revalidate_resolution",
+            *dependencies, GATE_COUNT_LAND_ANIMATION_CAPABILITY if spec.gates else COUNTED_TARGET_LAND_ANIMATION_CAPABILITY,
+            "target.revalidate_resolution",
             *spec.quantity.capability_dependencies,
-            *(capability for keyword in ("Trample", "Haste")
+            *(capability for keyword in spec.keywords
               for capability in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword]),
         }))
     if isinstance(spec, DerivedResolutionCharacteristicsSpec):
@@ -492,15 +494,22 @@ def counted_land_animation_runtime_dependencies(program) -> tuple[str, ...]:
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
     abilities = activated_abilities_from_descriptors(program.handlers)
-    if (COUNTED_TARGET_LAND_ANIMATION_CAPABILITY not in owners
+    gates = GATE_COUNT_LAND_ANIMATION_CAPABILITY in owners
+    if gates:
+        from ..compiler.activated_costs import plain_tap_activation_price_is_closed
+
+        if not plain_tap_activation_price_is_closed(program.cost_schema):
+            raise ValueError("Gate animation requires exactly the original source tap")
+    if ((not gates and COUNTED_TARGET_LAND_ANIMATION_CAPABILITY not in owners)
             or (program.event, program.active_zone) != ("activate", "battlefield")
             or program.event_condition is not None or len(program.handlers) != 1 or len(abilities) != 1):
         raise ValueError("Counted land animation requires the exact ordinary battlefield activation")
     ability, = abilities
     if (ability.builtin_semantic_key != program.key or program.ability_id != f"ability:{ability.ability_id}"
-            or ability.mana_ability or ability.tap_source or ability.sorcery_speed or ability.uncompiled_costs
+            or ability.mana_ability or ability.tap_source is not gates or ability.sorcery_speed is not gates
+            or ability.uncompiled_costs
             or ability.activation_conditions or ability.generic_reduction_per_legendary_creature
-            or ability.zones != ("battlefield",) or ability.cost_text != "{3}{G}"
+            or ability.zones != ("battlefield",) or ability.cost_text != ("{T}" if gates else "{3}{G}")
             or ability.target_schema != FrozenMap(program.target_schema)
             or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema or {})):
         raise ValueError("Counted land animation lost the original target or activation price")

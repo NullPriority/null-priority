@@ -251,7 +251,27 @@ fn required_search_subtypes(quality: &str) -> Option<(&str, &str)> {
     .then_some((first, second))
 }
 
+#[pyfunction]
+fn counted_land_animation_form(text: &str) -> Option<&'static str> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+        .replace('’', "'");
+    match normalized.as_str() {
+        "target land you control becomes an x/x elemental creature with trample and haste until end of turn, where x is the number of enchantments you control. it's still a land." => {
+            Some("enchantments")
+        }
+        "until end of turn, target land you control becomes an x/x citizen creature with haste in addition to its other types, where x is twice the number of gates you control." => {
+            Some("gates")
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(counted_land_animation_form, module)?)?;
     module.add_function(wrap_pyfunction!(required_search_subtypes, module)?)?;
     module.add_function(wrap_pyfunction!(paid_sacrifice_search_clause, module)?)?;
     module.add_function(wrap_pyfunction!(retaining_colored_land_form, module)?)?;
