@@ -16,6 +16,38 @@ const NUMERIC: &str =
     r" with mana value (?P<value>[0-9]+)(?P<comparison> or less| or greater)?\.?$";
 
 #[pyfunction]
+fn native_counter_controller_life_text(normalized: &str) -> bool {
+    normalized
+        == "counter target artifact or enchantment spell. its controller gains life equal to its mana value."
+}
+
+#[pyfunction]
+fn native_counter_controller_life<'py>(
+    amount: &Bound<'py, PyAny>,
+    recipient: &Bound<'py, PyAny>,
+    active_seats: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let py = amount.py();
+    if !amount.is_exact_instance_of::<PyInt>()
+        || amount.lt(0)?
+        || !recipient.is_exact_instance_of::<PyString>()
+        || !active_seats.contains(recipient)?
+    {
+        return Err(PyValueError::new_err(
+            "Mana-value life gain requires the original spell controller and current stack value",
+        ));
+    }
+    if amount.eq(0)? {
+        return Ok(PyTuple::empty(py));
+    }
+    let gain = PyDict::new(py);
+    gain.set_item("op", "life")?;
+    gain.set_item("player", recipient)?;
+    gain.set_item("delta", amount)?;
+    PyTuple::new(py, [gain])
+}
+
+#[pyfunction]
 fn native_counter_mana_value_proliferate_text(normalized: &str) -> bool {
     normalized == "counter target spell. if that spell's mana value was 3 or less, proliferate."
 }
@@ -909,6 +941,11 @@ fn native_protected_announced_x_is_high(x: &Bound<'_, PyAny>) -> PyResult<bool> 
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_counter_controller_life_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_counter_controller_life, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_counter_mana_value_proliferate_text,
         module

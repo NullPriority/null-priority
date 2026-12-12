@@ -138,6 +138,9 @@ def stack_counter_followup_template(text, *, compile_component, source_name=None
         effect, schema = shared_type_hand_cast_followup()
         return "fixed-stack-counter-shared-type-hand-cast-v1", (effect,), schema, ("counter", "cr-115-targets")
     mana_result = _MANA_VALUE_RESULTS.get(normalized.replace("{e} (energy counters)", "{e}"))
+    if (mana_result is None and normalized.startswith("counter target artifact or enchantment spell.")
+            and native.native_counter_controller_life_text(normalized)):
+        mana_result = StackManaValueResult.CONTROLLER_LIFE
     if (mana_result is None and normalized.startswith("counter target spell. if ")
             and native.native_counter_mana_value_proliferate_text(normalized)):
         mana_result = StackManaValueResult.PROLIFERATE_AT_MOST_THREE
@@ -146,6 +149,8 @@ def stack_counter_followup_template(text, *, compile_component, source_name=None
         mechanics = ("counter", "cr-115-targets")
         if mana_result is StackManaValueResult.DRAW:
             mechanics += ("cr-121-drawing-a-card",)
+        elif mana_result is StackManaValueResult.CONTROLLER_LIFE:
+            mechanics += ("cr-119-life",)
         elif mana_result is StackManaValueResult.ENERGY:
             mechanics += ("cr-122-counters",)
         elif mana_result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:

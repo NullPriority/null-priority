@@ -38,6 +38,7 @@ _SPELL_TARGET = {"zones": ["stack"], "categories": ["spell"], "source_exclusion"
 
 
 class StackManaValueResult(str, Enum):
+    CONTROLLER_LIFE = "controller_life"
     TREASURE = "treasure"
     THOPTER = "thopter"
     ENERGY = "energy"
@@ -50,6 +51,8 @@ class StackManaValueResult(str, Enum):
 
 
 def _stack_mana_value_target(result):
+    if result is StackManaValueResult.CONTROLLER_LIFE:
+        return {**_SPELL_TARGET, "types_any": ["artifact", "enchantment"]}
     if result is StackManaValueResult.DRAW:
         return {**_SPELL_TARGET, "types_any": ["creature"]}
     return dict(_SPELL_TARGET)
@@ -67,6 +70,8 @@ def _mana_value_followup(effect, *, bound=False):
     fields = {"op", "schema_version", "stack", "result"}
     if bound:
         fields.add("mana_value")
+        if effect.get("result") == StackManaValueResult.CONTROLLER_LIFE.value:
+            fields.add("recipient")
     if (set(effect) != fields or effect.get("op") != STACK_COUNTER_FOLLOWUP_OPERATION
             or type(effect.get("schema_version")) is not int
             or effect["schema_version"] != STACK_MANA_VALUE_FOLLOWUP_VERSION):
@@ -96,6 +101,10 @@ def _stack_mana_value_node_capabilities(effects, target_schema, mechanic_ids):
         if "cr-121-drawing-a-card" not in mechanics:
             return ()
         output = ("stack.counter.mana_value_draw", "zone.draw.library_to_hand")
+    elif result is StackManaValueResult.CONTROLLER_LIFE:
+        if "cr-119-life" not in mechanics:
+            return ()
+        output = ("life.change.effect",)
     elif result is StackManaValueResult.HAND_CAST:
         from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY
 
@@ -636,11 +645,14 @@ def materialize_stack_counter_followup(effect, *, resolve, snapshot=None, mana_v
     if effect.get("schema_version") == STACK_BOUND_MANA_DELAY_VERSION:
         return _bind_stack_mana_delay(effect, resolve, spell_source_ref)
     if effect.get("schema_version") == STACK_MANA_VALUE_FOLLOWUP_VERSION:
-        _mana_value_followup(effect)
+        result = _mana_value_followup(effect)
         stack = resolve(effect["stack"])
         if type(stack) is not str or not stack or mana_value is None:
             raise ValueError("Mana-value followup requires a revalidated original spell")
-        return {**effect, "stack": stack, "mana_value": mana_value(stack)}
+        bound = {**effect, "stack": stack, "mana_value": mana_value(stack)}
+        if result is StackManaValueResult.CONTROLLER_LIFE:
+            bound["recipient"] = resolve(STACK_TARGET_CONTROLLER)
+        return bound
     if effect.get("schema_version") == STACK_CHARACTERISTIC_FOLLOWUP_VERSION:
         subject, followup, _owned = _characteristic_followup(effect)
         stack = resolve(effect["stack"])
@@ -657,10 +669,14 @@ def materialize_stack_counter_followup(effect, *, resolve, snapshot=None, mana_v
     return {**effect, "stack": stack, "recipient": recipient, "followups": followups}
 
 
-def _stack_mana_value_result(effect):
+def _stack_mana_value_result(effect, active_seats):
     result = _mana_value_followup(effect, bound=True)
     counter = {**_COUNTER, "stack": effect["stack"]}
     amount = effect["mana_value"]
+    if result is StackManaValueResult.CONTROLLER_LIFE:
+        from ..native_rules import native
+
+        return (counter, *native.native_counter_controller_life(amount, effect["recipient"], active_seats))
     if result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
         from ..native_rules import native
 
@@ -751,7 +767,7 @@ def bound_stack_counter_instructions(effect, *, active_seats):
     if effect.get("schema_version") == STACK_SHARED_TYPE_HAND_CAST_VERSION:
         return _bound_shared_type_hand_cast_instructions(effect)
     if effect.get("schema_version") == STACK_MANA_VALUE_FOLLOWUP_VERSION:
-        return _stack_mana_value_result(effect)
+        return _stack_mana_value_result(effect, active_seats)
     if effect.get("schema_version") == STACK_CHARACTERISTIC_FOLLOWUP_VERSION:
         _subject, result, _owned = _characteristic_followup(effect, bound=True)
         counter = {**_COUNTER, "stack": effect["stack"]}
