@@ -433,6 +433,11 @@ class FixedLibrarySelectionCompilerTests(unittest.TestCase):
             "Look at the top three cards of your library. You may put a creature card with mana value 2 or less from among them into your hand. Put the rest on the bottom of your library in any order.",
             "Look at the top three cards of your library. Put a creature card onto the battlefield and the rest into your graveyard.",
             "Look at the top three cards of your library. Put one into your hand and the rest into your graveyard. You gain 3 life.",
+            *(
+                f"Look at the top four cards of your library. You may reveal a non{kind}, non{kind} card "
+                "from among them and put it into your hand. Put the rest on the bottom of your library in any order."
+                for kind in ("land", "creature", "artifact", "enchantment", "instant", "sorcery", "battle", "planeswalker")
+            ),
         )
         for index, text in enumerate(variants):
             with self.subTest(text=text):

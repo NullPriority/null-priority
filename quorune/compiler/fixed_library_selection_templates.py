@@ -165,7 +165,7 @@ def _selector_alternatives(
             value.removeprefix("non")
             for value in normalized.split(", ")
         )
-        if all(value in _CARD_TYPES for value in excluded):
+        if len(set(excluded)) == len(excluded) and all(value in _CARD_TYPES for value in excluded):
             return (_query(excluded_types=excluded),)
         return None
     separators = r",\s*(?:or\s+)?|\s+(?:or|and/or)\s+"
