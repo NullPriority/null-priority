@@ -993,6 +993,12 @@ def _land_mana_tap_damage_dependencies(program):
 
 
 def _event_player_reference_is_closed(program,player,*,amount=None):
+    if player == "$context.controller" and program.event == "spell.cast_or_copy":
+        return (type(amount) is int and amount == 1 and native.native_closed_turn_result(
+            program, ("trigger:", "spell.cast_or_copy", "battlefield"),
+            (({"op": "lose_life", "player": player, "amount": 1},), None, opponent_spell_action_condition()),
+            (), "fixed-typed-effect-magecraft-spell-action-trigger-v1",
+        ))
     if player=='$controller':return True
     if program.event == 'creature.blocks' and is_occurrence_controller_reference(player):
         return _blocking_controller_event_is_closed(program) and (amount is None or type(amount) is int)
@@ -1021,6 +1027,13 @@ def _source_combat_player_scope(condition):
     if set(condition)=={'all'} and isinstance(condition['all'],(list,tuple)):return any(_source_combat_player_scope(child) for child in condition['all'])
     if set(condition)=={'any'} and isinstance(condition['any'],(list,tuple)) and condition['any']:return all(_source_combat_player_scope(child) for child in condition['any'])
     return False
+
+
+def opponent_spell_action_condition():
+    return {"all": [
+        {"field": "controller", "op": "ne", "value": "$source.controller"},
+        {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
+    ]}
 
 
 def _occurrence_player_reference_is_closed(event,condition,coverage,player):

@@ -659,6 +659,24 @@ def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
 
 
 def _self_death_return_intervening_binding(match, *, card_name):
+    blocking = native.native_death_blocking_draw(match.string)
+    if blocking is not None:
+        from ..permanent_event_state_model import PERMANENT_EVENT_STATE_PREFIX, STATE_QUALIFIED_ZONE_CAPABILITY
+        from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+        from .fixed_public_event_trigger_bindings import _spec
+        from .qualified_zone_event_bindings import public_binding_from_spec
+
+        spec = _spec(
+            "creature.dies.self", "source_death_blocking_draw", match["body"],
+            "source-death-blocking-draw-v1", "trigger-event-normalized-zone-change",
+            condition={"all": [
+                {"field": PERMANENT_EVENT_STATE_PREFIX + "version", "op": "eq", "value": 1},
+                {"field": PERMANENT_EVENT_STATE_PREFIX + "blocking", "op": "eq", "value": blocking},
+            ]},
+            capabilities=(STATE_QUALIFIED_ZONE_CAPABILITY,),
+        )
+        return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
     from .event_card_return_templates import self_death_return_binding
     from ..rules.death_battlefield_return import COUNTERLESS_DEATH_RETURN_VARIANT
     from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_VARIANT
@@ -666,7 +684,7 @@ def _self_death_return_intervening_binding(match, *, card_name):
     if match["condition"].casefold() in {"it was a creature", "it had no counters on it"}:
         death = self_death_return_binding(match.string, card_name=card_name)
         if death is not None and death.variant in {DEATH_ENCHANTMENT_RETURN_VARIANT, COUNTERLESS_DEATH_RETURN_VARIANT}:
-            from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
+            from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
             from .qualified_zone_event_bindings import public_binding_from_spec
 
             return public_binding_from_spec(death, binding_type=FixedCounterTriggerBinding,

@@ -760,6 +760,20 @@ fn native_source_death_power_basic_land_search_text(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn native_death_blocking_draw(text: &str) -> Option<bool> {
+    match text
+        .trim()
+        .replace('\u{2019}', "'")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "when this creature dies, if it wasn't blocking, draw a card." => Some(false),
+        "when this creature dies, if it was blocking, draw a card." => Some(true),
+        _ => None,
+    }
+}
+
+#[pyfunction]
 fn native_grouped_arrival_subtypes(
     subject: &str,
     canonical: &Bound<'_, PyAny>,
@@ -795,6 +809,7 @@ fn native_grouped_arrival_subtypes(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_death_blocking_draw, module)?)?;
     module.add_function(wrap_pyfunction!(native_grouped_arrival_subtypes, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_source_death_power_basic_land_search_text,

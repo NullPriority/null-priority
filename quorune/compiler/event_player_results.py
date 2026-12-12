@@ -40,6 +40,11 @@ def _qualified_attack_defender(event,condition,variant):
 
 def _occurrence_player(event,condition,variant,subject):
     if subject=='you':return '$controller'
+    if event == "spell.cast_or_copy" and variant == "opponent_instant_or_sorcery_action" and subject == "they":
+        from ..rules.event_player_result_shapes import opponent_spell_action_condition
+
+        if condition == opponent_spell_action_condition():
+            return "$context.controller"
     if event == 'creature.attacks' and subject == 'that player':
         from ..qualified_attack_model import OPPOSING_PLAYER_ATTACK_VARIANT, opposing_player_attack_condition
         if variant == OPPOSING_PLAYER_ATTACK_VARIANT and condition == opposing_player_attack_condition():
