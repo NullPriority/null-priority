@@ -230,6 +230,12 @@ fn native_return_option<'py>(selection: &Value<'py>, name: &str) -> PyResult<boo
                 && maximum.is_none()
                 && no_subtype
         }
+        "mandatory_creature_battlefield_return" => {
+            matches_version(&version, "MANDATORY_CREATURE_BATTLEFIELD_RETURN_VERSION")?
+                && exact_creature()?
+                && no_subtype
+                && maximum.is_none()
+        }
         "bounded_battlefield_return" => {
             matches_version(&version, "BOUNDED_BATTLEFIELD_RETURN_VERSION")?
                 && exact_creature()?
@@ -249,6 +255,7 @@ fn native_return_option<'py>(selection: &Value<'py>, name: &str) -> PyResult<boo
         "returns_to_battlefield" => any_option(
             selection,
             &[
+                "mandatory_creature_battlefield_return",
                 "bounded_battlefield_return",
                 "returns_tapped_land",
                 "different_name_permanents",
@@ -260,6 +267,7 @@ fn native_return_option<'py>(selection: &Value<'py>, name: &str) -> PyResult<boo
         "required" => any_option(
             selection,
             &[
+                "mandatory_creature_battlefield_return",
                 "greatest_power",
                 "mandatory_hand_return",
                 "defending_nonland",
@@ -779,6 +787,15 @@ fn return_node_dependencies<'py>(
         return attr(py, RULES, "DIFFERENT_NAME_RETURN_CAPABILITIES");
     }
     let mut deps = vec![attr(py, RULES, "CAPABILITY")?];
+    if native_return_option(&selection, "mandatory_creature_battlefield_return")? {
+        deps.extend([
+            attr(py, RULES, "BOUNDED_BATTLEFIELD_RETURN_CAPABILITY")?,
+            string(py, "zone.move.fixed_public_set"),
+            string(py, "attachment.aura.typed_restriction"),
+            string(py, "zone.change.destination_replacement"),
+        ]);
+        return tuple(py, &deps);
+    }
     let variants = [
         (
             "defending_nonland",

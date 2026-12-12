@@ -1234,6 +1234,8 @@ fn prepare_owned<'py>(
             "Choose a nonland card in the attacker's graveyard to return."
         } else if grouped {
             "You may return another permanent card from your graveyard to the battlefield."
+        } else if battlefield && required {
+            "Choose a creature card from your graveyard to return to the battlefield."
         } else if battlefield {
             "You may return a creature card from your graveyard to the battlefield."
         } else if greatest {

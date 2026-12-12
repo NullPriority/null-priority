@@ -483,6 +483,16 @@ impl GraveyardReturnChoiceCompiler {
         }
         let returned = if let Some(result) = read_single(py, &returned)? {
             result
+        } else if returned
+            .eq_ignore_ascii_case("Return a creature card from your graveyard to the battlefield.")
+        {
+            selection(
+                py,
+                "own-graveyard-mandatory-creature-battlefield-v11",
+                type_terms(py, &["creature"])?,
+                Some(&fields!(py, "schema_version" =>
+                    attr(py, RULES, "MANDATORY_CREATURE_BATTLEFIELD_RETURN_VERSION")?)),
+            )?
         } else if full(
             py,
             r"Return a creature or planeswalker card from your graveyard to your hand\.?",
