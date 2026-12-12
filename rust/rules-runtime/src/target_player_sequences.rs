@@ -129,6 +129,32 @@ pub(crate) fn draw_loss_counter(line: &str) -> Option<[(usize, usize); 2]> {
     Some([(0, first.len() + 1), (first.len() + 2, line.len())])
 }
 
+/// Independent public targets in different zones. Keep the period on each
+/// span so the existing component compilers certify the original text.
+pub(crate) fn mixed_public_pair(line: &str, source: &str) -> Option<[(usize, usize); 2]> {
+    let (first, second) = line.split_once(". ")?;
+    match first {
+        "Return target permanent to its owner's hand"
+        | "Return target nonland permanent to its owner's hand" => {
+            if second != "Return target permanent card from your graveyard to your hand." {
+                return None;
+            }
+        }
+        "Destroy target nonbasic land" | "Destroy target land" => {
+            let amount = second
+                .strip_prefix(source)?
+                .strip_prefix(" deals ")?
+                .strip_suffix(" damage to target opponent or planeswalker.")?;
+            if source.is_empty() || !matches!(amount.as_bytes(), [b'1'..=b'9']) {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    let end = first.len() + 1;
+    Some([(0, end), (end + 1, line.chars().count())])
+}
+
 pub(crate) fn parse(normalized: &str) -> Option<Sequence> {
     let lower = normalized.to_ascii_lowercase();
     if lower == "two target players each draw a card." {
@@ -194,6 +220,21 @@ pub(crate) fn ordinary_shared_operation(operation: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_pairs_reject_linkage_other_owners_and_other_sources() {
+        let pair = "Return target permanent to its owner's hand. Return target permanent card from your graveyard to your hand.";
+        assert!(mixed_public_pair(pair, "Test").is_some());
+        assert!(
+            mixed_public_pair(&pair.replace("your graveyard", "a graveyard"), "Test").is_none()
+        );
+        let damage = "Destroy target land. Test deals 3 damage to target opponent or planeswalker.";
+        assert!(mixed_public_pair(damage, "Test").is_some());
+        assert!(mixed_public_pair(damage, "Other").is_none());
+        assert!(
+            mixed_public_pair(&damage.replace(". Test", ". If you do, Test"), "Test").is_none()
+        );
+    }
 
     #[test]
     fn paired_draw_and_loss_only_precede_an_independent_optional_counter() {

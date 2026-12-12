@@ -96,6 +96,24 @@ def _bounded_public_target_set_schema(schema: Mapping[str, Any]) -> bool:
     return True
 
 
+def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
+    from ..rules.damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
+    from ..rules.graveyard_card_targets import GraveyardCardTargetKind, OwnGraveyardCardTargetSpec
+
+    if len(schemas) != 2:
+        return False
+    first, second = schemas
+    if not _fixed_public_single_target_schema(first) or type(second.get("count")) is not int:
+        return False
+    if first.get("zones") == ["player"]:
+        return second == _FIXED_DAMAGE_TARGET_SCHEMAS["any_target"]
+    if first.get("zones") != ["battlefield"]:
+        return False
+    if second == _FIXED_DAMAGE_TARGET_SCHEMAS["opponent_or_planeswalker"]:
+        return first.get("types_any") == ["land"]
+    return second == OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.PERMANENT_CARD).to_target_schema()
+
+
 def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: bool=False) -> dict[str, Any] | None:
     if distinct and (len(schemas)!=2 or any(not _fixed_public_single_target_schema(schema) for schema in schemas)):
         return None
@@ -103,15 +121,7 @@ def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: b
         return None
     if len(schemas) == 1:
         return dict(schemas[0])
-    from ..rules.damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
-
-    player_then_damage = (
-        len(schemas) == 2 and schemas[0].get("zones") == ["player"]
-        and _fixed_public_single_target_schema(schemas[0])
-        and type(schemas[1].get("count")) is int
-        and schemas[1] == _FIXED_DAMAGE_TARGET_SCHEMAS["any_target"]
-    )
-    if not player_then_damage and (len(schemas) > 4 or any(not (
+    if not _independent_public_pair(schemas) and (len(schemas) > 4 or any(not (
         _fixed_public_single_target_schema(schema) or _bounded_public_target_set_schema(schema)
     ) for schema in schemas)):
         return None
