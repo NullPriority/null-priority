@@ -299,6 +299,17 @@ impl CombatRecipientGoad {
         condition(py)
     }
     #[staticmethod]
+    fn equipment_draw_condition<'py>(py: Python<'py>, text: &str) -> PyResult<Value<'py>> {
+        if text.trim().eq_ignore_ascii_case(concat!(
+            "Whenever this creature or equipped creature deals combat damage to a player, ",
+            "draw a card."
+        )) {
+            equipment_condition(py)
+        } else {
+            Ok(py.None().into_bound(py))
+        }
+    }
+    #[staticmethod]
     fn equipment_binding_condition<'py>(py: Python<'py>, text: &str) -> PyResult<Value<'py>> {
         if matches_equipment_text(text) {
             equipment_condition(py)

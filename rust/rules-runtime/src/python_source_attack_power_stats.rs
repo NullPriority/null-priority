@@ -87,6 +87,14 @@ fn source_attack_power_stat_is_closed(effects: &Bound<'_, PyAny>) -> PyResult<bo
 }
 
 #[pyfunction]
+fn native_defender_attack_draw(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case(concat!(
+        "Whenever an opponent attacks, if they attacked you and/or a planeswalker you control, ",
+        "draw a card."
+    ))
+}
+
+#[pyfunction]
 fn native_coattacker_draw_subject(text: &str) -> Option<&str> {
     const PREFIX: &str = "whenever ";
     const SUFFIX: &str = " and at least one other creature attack, draw a card.";
@@ -142,6 +150,7 @@ fn has_sealed_legendary_coattacker(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_defender_attack_draw, module)?)?;
     module.add_function(wrap_pyfunction!(native_coattacker_draw_subject, module)?)?;
     module.add_function(wrap_pyfunction!(native_has_declared_coattacker, module)?)?;
     module.add_function(wrap_pyfunction!(legendary_coattacker_draw_subject, module)?)?;

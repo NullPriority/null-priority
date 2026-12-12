@@ -1100,8 +1100,17 @@ def _public_damage_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
-    from ..rules.combat_recipient_goad import combat_recipient_condition, equipment_combat_recipient_condition
+    from ..rules.combat_recipient_goad import (
+        CombatRecipientGoad, combat_recipient_condition, equipment_combat_recipient_condition,
+    )
 
+    if draw_condition := CombatRecipientGoad.equipment_draw_condition(material_line):
+        return _spec(
+            "damage.dealt", "self_or_equipped_creature_combat_draw",
+            "draw a card.", "fixed-counter-public-damage-trigger-v1",
+            "trigger-event-normalized-damage", condition=draw_condition,
+            capabilities=("attachment.reference.current_or_lki",),
+        )
     if equipment_condition := equipment_combat_recipient_condition(material_line):
         return _spec(
             "damage.dealt", "self_or_equipped_creature_combat_recipient_goad",

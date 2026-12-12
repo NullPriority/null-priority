@@ -553,6 +553,22 @@ def _opponent_off_turn_draw_binding(match, *, card_name, compile_binding):
 
 
 def _defended_attack_draw_binding(match):
+    if native.native_defender_attack_draw(match.string):
+        from ..rules.defended_attack_draw import DECLARATION_DRAW_TEMPLATE
+        from ..rules.attacking_opponent_library_exile import (
+            ATTACKED_PLAYER_OR_WALKER_EVENT, ATTACKED_PLAYER_OR_WALKER_VARIANT, attack_top_exile_condition,
+        )
+        from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+        from .fixed_public_event_trigger_bindings import _spec
+        from .qualified_zone_event_bindings import public_binding_from_spec
+
+        # The declaration already groups all attacks on this defender and their planeswalkers.
+        spec = _spec(
+            ATTACKED_PLAYER_OR_WALKER_EVENT, ATTACKED_PLAYER_OR_WALKER_VARIANT, match["body"],
+            DECLARATION_DRAW_TEMPLATE, "trigger-event-normalized-public-action",
+            condition=attack_top_exile_condition(), capabilities=("trigger.event.normalized_public_action",),
+        )
+        return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
     fields = tuple(match[key].casefold() for key in ("prefix", "condition", "body"))
     if fields != (
         "whenever an opponent attacks with creatures",
