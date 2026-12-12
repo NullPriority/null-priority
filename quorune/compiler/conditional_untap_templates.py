@@ -75,7 +75,13 @@ def conditional_untap_step_handler(text: str, *, source_name: str):
         return None
 
     scope = "source_controller"
-    if match.groupdict().get("join", "if").casefold() == "unless":
+    unless = match.groupdict().get("join", "if").casefold() == "unless"
+    if unless and relation == "source" and test.casefold() == "you have an enduring story":
+        from ..untap_step import WITHOUT_STORY_SCOPE, enduring_story_condition
+
+        scope = WITHOUT_STORY_SCOPE
+        condition = enduring_story_condition()
+    elif unless:
         if relation != "attached_object" or test.casefold() != "that player is the monarch":
             return None
         scope = "subject_controller_not_monarch"
@@ -88,14 +94,11 @@ def conditional_untap_step_handler(text: str, *, source_name: str):
         condition = _controller_count_condition(test, source_name=source_name)
         if condition is None or scope == "any_opponent" and condition.quantity.exclude_source:
             return None
-    required = (CONDITIONAL_UNTAP_CAPABILITY,)
-    if scope == "subject_controller_not_monarch":
-        required += ("variant.monarch.designate",)
+    from ..untap_step import conditional_untap_scope_dependencies
+
+    result = {**descriptor, "handler_id": CONDITIONAL_UNTAP_HANDLER_ID,
+              "public_condition": {"scope": scope, "condition": condition.to_dict()}}
     return (
         "untap-step-conditional-prohibition-v1",
-        {
-            **descriptor, "handler_id": CONDITIONAL_UNTAP_HANDLER_ID,
-            "public_condition": {"scope": scope, "condition": condition.to_dict()},
-        },
-        required,
+        result, (CONDITIONAL_UNTAP_CAPABILITY, *conditional_untap_scope_dependencies(result)),
     )

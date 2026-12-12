@@ -217,6 +217,32 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                                          game.engine._numeric_stat(source.object_id, "power"))
                     self.replay(game, load=True)
 
+    def test_enduring_story_unlocks_only_the_source_untap(self):
+        from quorune.rules.enduring_story import has_story
+
+        for enough in (False, True):
+            with self.subTest(story=enough):
+                game = self.session(611246045 + enough)
+                for player in game.state.players.values():
+                    for oid in tuple(player.zones["hand"][3:]):
+                        game.engine.move_card(oid, "library", log=False)
+                source = self.add(game.engine, "Bombur, Gentle Dreamer")
+                ally = self.add(game.engine, "Memnite", ref="ALLY")
+                source.tapped = ally.tapped = True
+                third = self.add(game.engine, "Memnite", ref="THIRD", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                if enough:
+                    self.cast_for(game, "A", third)
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual(enough, has_story(game.state.players["A"]))
+                for seat in "BCDA":
+                    self.until(game, lambda s: s.state.active_player == seat)
+                self.assertEqual(not enough, game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.cards[ally.object_id].tapped)
+                self.replay(game, load=True)
+
     def test_damage_places_one_counter_only_on_a_surviving_controlled_recipient(self):
         for i, (seat, extra, triggers) in enumerate((("A", 1, 1), ("A", 0, 1), ("B", 1, 0))):
             with self.subTest(seat=seat, extra=extra):
