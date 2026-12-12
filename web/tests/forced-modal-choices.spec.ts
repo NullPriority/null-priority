@@ -3528,10 +3528,11 @@ test("@browser-lifecycle @T15 revokes departed pilot controls and follows surviv
   fixture.watchAsConceded(true);
   await fixture.publish(null, "active", [], [], foe);
   await expect(page.getByTestId("watch-mode")).toBeVisible();
-  await expect(field.locator('[data-out-seat="A"]')).toBeVisible();
+  const spectator = page.getByRole("group", { name: "Spectator board", exact: true });
+  await expect(spectator.locator('[data-out-seat="A"]')).toBeVisible();
   await expect(field.locator("[data-retiring-seat]")).toHaveCount(0);
   await expect(page.getByText("Private Card", { exact: true })).toHaveCount(0);
-  const follow = field.getByLabel("Board view", { exact: true });
+  const follow = spectator.getByLabel("Board view", { exact: true });
   await expect(follow).toBeFocused();
   await follow.selectOption("B");
   await expect(field.getByTestId("player-B")).toBeVisible();
@@ -3547,7 +3548,7 @@ test("@browser-lifecycle @T15 revokes departed pilot controls and follows surviv
   fixture.watchAsConceded(false);
   await fixture.publish(null, "paused", [], [], foe, hand);
   await expect(page.getByTestId("watch-mode")).toHaveCount(0);
-  await expect(field.locator('[data-out-seat="A"]')).toHaveCount(0);
+  await expect(page.locator('[data-out-seat="A"]')).toHaveCount(0);
   await expect(privateHand.getByRole("button", { name: /Private Card/ })).toBeVisible();
   await expect(field.getByTestId("player-C")).toBeVisible();
   await expect(page.getByTestId("game-status")).toHaveText("Paused");
@@ -5305,7 +5306,11 @@ test("@browser-lifecycle @T23 @T36 announces a single live card update to the fo
   const updateLabel = viewer.locator(".table-viewer-update");
   const anchor = page.locator("[data-scene-key='A31']");
 
-  await anchor.hover();
+  // The WebGL canvas receives pointer events at the projected DOM anchor.
+  await expect(anchor).toBeInViewport();
+  const cardBox = await anchor.boundingBox();
+  if (!cardBox) throw new Error("Missing projected Airwatch Scout bounds");
+  await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
   await expect(viewer.getByTestId("card-inspector")).toContainText("Airwatch Scout");
   await expect(updateLabel).toBeHidden();
   await fixture.publish(null, "active", [], [{ ...card, p: 3, q: 3 }, neighbor]);
