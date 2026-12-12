@@ -9029,3 +9029,23 @@ object's last battlefield characteristics. A following counter placement
 uses the eligible creatures present when it resolves. A source that exiles
 itself instead of dying binds the replacement to its own logical identity
 before a simultaneous move.
+
+### Independent instructions and player targets
+
+Each printed target group retains its own selection and original object
+identity. If a player leaves the game while another target remains legal,
+skip the extra turn for that player. The other instruction and the spell's
+own terminal exile still resolve. With no legal targets the spell leaves
+the stack without executing any instruction.
+
+A random discard and a later private discard use separate hand snapshots.
+The first move commits before the affected player sees the remaining
+choices. Runtime binding checks the order of the two instructions.
+
+### Conditional mana and public facts
+
+Activation offers and payment use the same public facts for controlled
+creature counts, initiative and completed dungeons. A power threshold may
+change the amount of a single printed color. The color remains fixed unless
+the instruction offers a choice. Spell origin and the selected payment
+option are captured before a card moves to the stack.
