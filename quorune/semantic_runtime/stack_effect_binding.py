@@ -488,7 +488,7 @@ def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effec
     from ..turn_skip_model import TURN_SKIP_OPERATION
 
     if (any(key in effect and effect.get(key) is None for key in ('target', 'stack', 'card', 'object'))
-        or (scoped_item is not item or raw_effect.get("op") == TURN_SKIP_OPERATION)
+        or (scoped_item is not item or raw_effect.get("op") in (TURN_SKIP_OPERATION, "extra_turn"))
         and cast_text_instruction_has_no_target(raw_effect, effect)):
         host._log(
             item.controller, 'effect.target.skipped',
