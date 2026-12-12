@@ -130,11 +130,6 @@ _QUALIFIED_DAMAGE_SINGULAR = re.compile(
     r'^Whenever (?:a|an) (?P<subject>.+?) you control deals(?P<combat> combat)? damage '
     r'to (?P<recipient>a player|an opponent), (?P<body>.+)$', re.I,
 )
-_SOURCE_EXTENDED_DAMAGE_TRIGGER = re.compile(
-    r"^Whenever this creature deals combat damage to a player or "
-    r"(?P<recipient>planeswalker|battle), (?P<body>.+)$",
-    re.IGNORECASE,
-)
 _OPPONENT_NONCOMBAT_DAMAGE_TRIGGER = re.compile(
     r"^Whenever an opponent is dealt noncombat damage, (?P<body>.+)$",
     re.IGNORECASE,
@@ -971,13 +966,13 @@ def _public_damage_spec(
     qualified = _qualified_damage_singular_spec(material_line) or _qualified_damage_batch_spec(material_line)
     if qualified is not None:
         return qualified
-    extended = _SOURCE_EXTENDED_DAMAGE_TRIGGER.fullmatch(material_line)
+    extended = native.DamageEventBindings.extended_combat_recipient(material_line)
     if extended is not None:
-        recipient = extended.group("recipient").casefold()
+        recipient, body = extended
         return _spec(
             "damage.dealt",
             f"source_combat_damage_player_or_{recipient}",
-            extended.group("body"),
+            body,
             "fixed-counter-public-damage-trigger-v1",
             "trigger-event-normalized-damage",
             condition=fixed_source_combat_damage_recipient_condition(recipient),

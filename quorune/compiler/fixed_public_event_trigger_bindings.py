@@ -334,6 +334,12 @@ def _public_spell_action_spec(
     from ..native_rules import native
     from ..rules.event_player_result_shapes import opponent_spell_action_condition
 
+    if excluded := native.native_excluded_color_cast_loss(material_line):
+        return _spec(
+            "spell.cast", "excluded_color_cast_player", "that player loses 1 life.",
+            "fixed-counter-excluded-color-cast-loss-v1", "trigger-event-normalized-spell-cast",
+            condition={"not": {"field": "colors", "op": "contains_any", "value": [excluded]}},
+        )
     if native.native_opponent_spell_action_loss(material_line):
         return _spec(
             "spell.cast_or_copy", "opponent_instant_or_sorcery_action", "they lose 1 life.",

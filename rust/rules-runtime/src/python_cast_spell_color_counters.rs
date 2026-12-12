@@ -120,6 +120,22 @@ fn native_multicolored_cast_ordinal(
 }
 
 #[pyfunction]
+fn native_excluded_color_cast_loss(text: &str) -> Option<&'static str> {
+    let lower = text.trim().to_ascii_lowercase();
+    match lower
+        .strip_prefix("whenever a player casts a non")?
+        .strip_suffix(" spell, that player loses 1 life.")?
+    {
+        "white" => Some("W"),
+        "blue" => Some("U"),
+        "black" => Some("B"),
+        "red" => Some("R"),
+        "green" => Some("G"),
+        _ => None,
+    }
+}
+
+#[pyfunction]
 fn native_opponent_spell_action_loss(text: &str) -> bool {
     text.trim().eq_ignore_ascii_case(
         "Whenever an opponent casts or copies an instant or sorcery spell, they lose 1 life.",
@@ -128,6 +144,7 @@ fn native_opponent_spell_action_loss(text: &str) -> bool {
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(parse_cast_color_counter_subject, module)?)?;
+    module.add_function(wrap_pyfunction!(native_excluded_color_cast_loss, module)?)?;
     module.add_function(wrap_pyfunction!(native_opponent_spell_action_loss, module)?)?;
     module.add_function(wrap_pyfunction!(canonical_cast_spell_colors, module)?)?;
     module.add_function(wrap_pyfunction!(original_cast_spell_color_program, module)?)?;

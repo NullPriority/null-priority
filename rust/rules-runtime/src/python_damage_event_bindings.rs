@@ -420,6 +420,24 @@ pub(crate) struct DamageEventBindings;
 #[pymethods]
 impl DamageEventBindings {
     #[staticmethod]
+    fn extended_combat_recipient(text: &str) -> Option<(&'static str, &str)> {
+        let normalized = text.to_ascii_lowercase();
+        let rest = normalized.strip_prefix("whenever this ")?;
+        let (kind, rest) = rest.split_once(" deals combat damage to a player or ")?;
+        let (recipient, body) = rest.split_once(", ")?;
+        if body.is_empty() || !(kind == "creature" || (kind == "vehicle" && body == "draw a card."))
+        {
+            return None;
+        }
+        let recipient = match recipient {
+            "planeswalker" => "planeswalker",
+            "battle" => "battle",
+            _ => return None,
+        };
+        Some((recipient, text.get(text.len() - body.len()..)?))
+    }
+
+    #[staticmethod]
     fn discard_draw_order(variant: &str, body: &str) -> Option<bool> {
         match (variant, body.to_ascii_lowercase().as_str()) {
             ("source_damage_opponent", "you draw a card and that opponent discards a card.") => {
