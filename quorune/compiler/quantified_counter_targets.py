@@ -13,6 +13,10 @@ QUANTIFIED_COUNTER_MECHANIC = 'quantified-counter-target-set'
 _COUNT = r'any number of|up to (?:one|two|three|four|five|six)|one or two|two|three|four|five|six'
 _CHOOSE = re.compile(rf'Choose (?P<count>{_COUNT}) target (?P<subject>[^.]+)\. (?P<result>(?:Put|Double) .+?) on each of (?:them|those creatures)\.',re.I)
 _INLINE = re.compile(rf'(?P<result>(?:Put|Double) .+?) on (?:each of )?(?P<count>{_COUNT}) target (?P<subject>[^.]+)\.',re.I)
+_OTHER_CREATURES = re.compile(
+    r'(?P<result>Put a \+1/\+1 counter) on each of (?P<count>up to (?:two|three|four|five|six)) '
+    r'other target (?P<subject>creatures(?: you control)?)\.', re.I,
+)
 
 
 def _split_two_counter_template(text):
@@ -38,14 +42,21 @@ def quantified_counter_target_template(text):
     if split := _split_two_counter_template(text):
         return split
     match=_CHOOSE.fullmatch(text.strip()) or _INLINE.fullmatch(text.strip())
-    if match is None:return None
+    target = "target"
+    if match is None:
+        match = _OTHER_CREATURES.fullmatch(text.strip())
+        if match is None:
+            return None
+        target = "another target"
     result=match['result'];doubling=result.casefold().startswith('double the number of ')
     if doubling:
         counter=re.fullmatch(r'Double the number of (?P<name>.+) counters',result,re.I)
         if counter is None or counter['name'].casefold() in {'each kind of','each type of','all','any','those','the chosen'}:return None
         result='Put a '+counter['name']+' counter'
     subject=_singularize_subject(match['subject'])
-    base=fixed_counter_placement_effect_template(result+' on target '+subject+'.',card_name='Counter source')
+    base = fixed_counter_placement_effect_template(
+        f"{result} on {target} {subject}.", card_name="Counter source",
+    )
     if base is None:return None
     compiled=base.compiled();effect=dict(compiled[1][0]);schema=dict(compiled[2] or {})
     if effect.pop('op',None)!='place_counters' or effect.pop('card',None)!='$target.0' or schema.pop('count',None)!=1:return None

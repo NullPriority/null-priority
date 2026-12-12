@@ -261,6 +261,15 @@ def fixed_owner_zone_move_covered_mechanics(
     return tuple(sorted(covered))
 
 
+def artifact_enchantment_owner_shuffle_is_closed(effect, target_schema):
+    return (dict(effect) == {"op": "shuffle_into_library", "card": "$target.0"}
+            and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
+            and thaw_value(target_schema) == {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["artifact", "enchantment"],
+            })
+
+
 def face_up_exile_owner_shuffle_is_closed(effect, target_schema):
     return (dict(effect) == {"op": "shuffle_into_library", "card": "$target.0"}
             and _closed_owner_zone_target_schema(target_schema)
@@ -442,7 +451,7 @@ def fixed_owner_zone_move_node_capabilities(
 
         face_up_exile_target = face_up_exile_owner_shuffle_is_closed(effect, target_schema)
         if set(effect) != {"op", "card"} or not (
-            attached or face_up_exile_target
+            attached or face_up_exile_target or artifact_enchantment_owner_shuffle_is_closed(effect, target_schema)
             or targeted and target_recipient_prefix_is_closed(effect, target_schema, "owner")
         ):
             return ()

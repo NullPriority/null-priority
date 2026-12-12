@@ -586,6 +586,15 @@ def fixed_owner_zone_move_effect_template(
     source_is_permanent: bool | None,
     source_attachment_relation: AttachmentReferenceKind | None,
 ) -> FixedOwnerZoneMoveTemplate | None:
+    if source_is_permanent is False and re.fullmatch(
+        r"Choose target artifact or enchantment[.] Its owner shuffles it into their library[.]",
+        " ".join(text.split()), re.IGNORECASE,
+    ):
+        return FixedOwnerZoneMoveTemplate(
+            reference=FixedOwnerZoneMoveReference.TARGET, destination="library", shuffle=True,
+            subject_id="battlefield-artifact-or-enchantment",
+            target_schema=_battlefield_owner_zone_target_schema("artifact or enchantment"),
+        )
     return (
         _mixed_ordinal_library_move(text, source_is_permanent=source_is_permanent)
         or _targeted_owner_library_move(text)

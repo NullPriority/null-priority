@@ -27,6 +27,20 @@ CHOICE_OWNER = 'choice.affected_player.half_domain'
 
 
 class FractionalPlayerResultCompilerTests(unittest.TestCase):
+    def test_private_draw_then_half_life_requires_both_component_owners(self):
+        registry = load_default_capability_registry()
+        text = "Draw four cards. You lose half your life, rounded up."
+        ir = compile_oracle_card(record(text, "Sorcery"), capability_registry=registry,
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(["draw", "lose_life"], [effect["op"] for effect in node.effects])
+        self.assertTrue({LIFE_OWNER, "zone.draw.library_to_hand", "resolution.effect_program.closed_components"}
+                        <= set(node.capability_dependencies))
+        for changed in (text.replace("rounded up", "rounded sideways"), text.replace("your life", "their life")):
+            self.assertNotEqual("exact", compile_oracle_card(record(changed, "Sorcery"),
+                capability_registry=registry, capability_profile="commander_review").status)
+
     def test_half_player_life_hand_and_creature_results_have_closed_rounding_contracts(self):
         registry = load_default_capability_registry()
         for text, owner in (
@@ -108,7 +122,8 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'fractional-player-results.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/conditional-query-declaration-cards.json',
-            ROOT / 'tests/fixtures/fractional-player-result-cards.json'], path)
+            ROOT / 'tests/fixtures/fractional-player-result-cards.json',
+            ROOT / 'tests/fixtures/spell-draw-half-life.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Fractional result witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -127,6 +142,37 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:' + actor, {'action_id': 'choose', 'cards': refs}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_actual_draw_then_half_life_uses_current_life_after_four_private_draws(self):
+        # CR 608.2c, 121.2 and 107.1a. Lose the rounded-up half, keeping the smaller half.
+        for name, life in (("Infernal Contract", 39), ("Cruel Bargain", 40)):
+            with self.subTest(name=name):
+                session = self.session(418020 + life)
+                source = self.add(session.engine, name, zone="hand", ref="draw-half-life")
+                self.assert_closed(session, source)
+                session.state.players["A"].life = life
+                self.prepare(session, mana={"B": 3})
+                self.checkpoint(session)
+                before = authoritative_state_hash(session.state)
+                denied = session.act("pilot:B", {"action_id": "cast:" + source.ref, "pay": "auto"})
+                self.assertFalse(denied.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.cast(session, "A", source)
+                session = self.replay(session, load=True)
+                cursor = len(session.state.events)
+                hand = set(session.state.players["A"].zones["hand"])
+                self.assertIsNone(self.resolve(session))
+                drawn = set(session.state.players["A"].zones["hand"]) - hand
+                self.assertEqual(4, len(drawn))
+                self.assertEqual(life // 2, session.state.players["A"].life)
+                self.assertEqual(40, session.state.players["B"].life)
+                events = [event.code for event in session.state.events[cursor:]
+                          if event.code in {"card.draw.private", "effect.life"}]
+                self.assertEqual(["card.draw.private"] * 4 + ["effect.life"], events)
+                packet = json.dumps(session.packet("pilot:B", full=True))
+                for oid in drawn:
+                    self.assertNotIn(session.state.cards[oid].ref, packet)
+                self.replay(session)
 
     def test_actual_rush_modes_keep_independent_opponents_counts_and_current_life(self):
         session = self.session(418000)

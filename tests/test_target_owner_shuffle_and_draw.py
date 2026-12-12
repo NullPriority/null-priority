@@ -29,6 +29,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
         database = Path(cls.temporary.name) / "target-owner-shuffle-and-draw.sqlite3"
         build_fixture_database([
             ROOT / "tests/fixtures/target-owner-shuffle-and-draw-cards.json",
+            ROOT / "tests/fixtures/spell-artifact-enchantment-shuffle.json",
         ], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -71,6 +72,87 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
 
     def shuffle_count(self, game, seat):
         return game.state.players[seat].stats.get("shuffle_count", 0)
+
+    def test_standalone_shuffle_requires_the_exact_permanent_filter_and_no_draw(self):
+        binding, semantics = register_card(self.db, self.registry, "Deglamer")
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        card = self.db.lookup("Deglamer", fuzzy=False)
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertEqual(["artifact", "enchantment"], list(program.target_schema["types_any"]))
+        self.assertEqual([{"op": "shuffle_into_library", "card": "$target.0"}], list(program.effects))
+        for change in ({"target_schema": direct_permanent_target_spec("target nonland permanent").to_target_schema()},
+                       {"target_schema": {**program.target_schema, "count": True}},
+                       {"event": "permanent.enter.self", "active_zone": "battlefield"}):
+            result = bind_semantic_program_runtime(replace(program, **change),
+                capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(result["strict"], result)
+        wrong = replace(card, oracle_text=card.oracle_text.replace("Its owner", "Its controller"))
+        self.assertNotEqual("exact", compile_oracle_card(wrong, capability_registry=self.registry).status)
+
+    def test_actual_artifact_or_enchantment_shuffles_only_its_owners_library(self):
+        for name, subject in (("Deglamer", "Ornithopter"), ("Unravel the Aether", "Fervor")):
+            with self.subTest(name=name):
+                game = self.session(70124224)
+                source = self.add(game.engine, name, zone="hand")
+                target = self.add(game.engine, subject, seat="B")
+                invalid = self.add(game.engine, "Runeclaw Bear", seat="C")
+                game.engine.change_control(target.object_id, "C")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 1, "G": 1})
+                self.checkpoint(game)
+                offer = self.action(game, "A", source)
+                self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
+                self.assertNotIn(invalid.ref, offer["target_schema"]["legal_refs"])
+                before = authoritative_state_hash(game.state)
+                denied = game.act("pilot:A", {"action_id": offer["id"], "targets": [invalid.ref], "pay": "auto"})
+                self.assertFalse(denied.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast_for(game, "A", source, [target.ref])
+                game = self.replay(game, load=True)
+                shuffles = {seat: self.shuffle_count(game, seat) for seat in "ABC"}
+                hands = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABC"}
+                self.assertIsNone(self.resolve(game))
+                self.assertIn(target.object_id, game.state.players["B"].zones["library"])
+                shuffles["B"] += 1
+                self.assertEqual(shuffles, {seat: self.shuffle_count(game, seat) for seat in "ABC"})
+                self.assertEqual(hands, {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABC"})
+                self.replay(game, load=True)
+
+    def test_actual_aether_illegal_target_prevents_the_shuffle(self):
+        game = self.session(70124225)
+        source = self.add(game.engine, "Unravel the Aether", zone="hand")
+        target = self.add(game.engine, "Ornithopter", seat="B")
+        removal = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.prepare(game, mana={"C": 1, "G": 1})
+        game.state.players["B"].mana_pool["U"] = 1
+        self.checkpoint(game)
+        self.cast_for(game, "A", source, [target.ref])
+        self.cast_for(game, "B", removal, [target.ref])
+        self.resolve_top(game)
+        before = self.shuffle_count(game, "B")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.assertEqual(before, self.shuffle_count(game, "B"))
+        self.replay(game, load=True)
+
+    def test_actual_aether_shuffles_even_when_the_token_ceases_to_exist(self):
+        game = self.session(70124226)
+        source = self.add(game.engine, "Unravel the Aether", zone="hand")
+        producer = self.add(game.engine, "Servo Exhibition", zone="hand")
+        self.assert_closed(game, producer)
+        self.prepare(game, mana={"C": 2, "W": 1, "G": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", producer, reserve={"C": 1, "G": 1})
+        self.resolve_top(game)
+        tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(2, len(tokens))
+        before = self.shuffle_count(game, "A")
+        self.cast_for(game, "A", source, [tokens[0].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 1, self.shuffle_count(game, "A"))
+        self.assertNotIn(tokens[0].object_id, game.state.players["A"].zones["library"])
+        self.assertEqual("battlefield", game.state.cards[tokens[1].object_id].zone)
+        self.replay(game, load=True)
 
     def test_actual_stolen_permanent_is_shuffled_before_its_owner_draws_from_the_short_library(self):
         game = self.session(70124221)

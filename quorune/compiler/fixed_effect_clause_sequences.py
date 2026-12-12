@@ -274,6 +274,13 @@ def fixed_effect_clause_sequence_template(
         for template_id, effects, _target_schema, mechanics in compiled
     ):
         return None
+    # The closed program owns fractional amounts alongside independent draws.
+    # Leave both original sentences for its separate component validation.
+    from ..fractional_quantity_model import HALF_LIFE_MECHANIC
+    if (compiled[0][0] == "draw-controller-v1"
+            and HALF_LIFE_MECHANIC in compiled[1][3]
+            and compiled[1][1][0].get("player") == "$controller"):
+        return None
     if matches_cadet_haste_effects(tuple(effects[0] for _, effects, _, _ in compiled)):
         return None
     if (damage_life is not None

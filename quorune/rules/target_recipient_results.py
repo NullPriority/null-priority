@@ -263,9 +263,22 @@ def target_recipient_result_runtime_dependencies(program):
     shuffle = any(uses_target_owner_shuffle(effect) for effect in nested_effects((program.effects, handlers)))
     if shuffle and len(program.effects) == 1:
         from .public_zone_move_capability_shapes import (
-            face_up_exile_owner_shuffle_is_closed, fixed_owner_zone_move_node_capabilities,
+            artifact_enchantment_owner_shuffle_is_closed, face_up_exile_owner_shuffle_is_closed,
+            fixed_owner_zone_move_node_capabilities,
         )
 
+        if artifact_enchantment_owner_shuffle_is_closed(program.effects[0], program.target_schema):
+            if ((program.event, program.active_zone) != ("resolve", "stack")
+                    or program.cost_schema is not None or program.event_condition is not None or handlers
+                    or program.trigger_limit is not None or not program.ability_id.startswith("spell:")
+                    or program.provenance.get("template_id") == TARGET_RECIPIENT_RESULT_TEMPLATE):
+                raise ValueError("Standalone owner shuffle requires a single ordinary spell result")
+            required = fixed_owner_zone_move_node_capabilities(
+                effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+            )
+            if not required:
+                raise ValueError("Standalone owner shuffle requires the original permanent target")
+            return required
         if face_up_exile_owner_shuffle_is_closed(program.effects[0], program.target_schema):
             if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
                     or program.cost_schema is not None or program.event_condition is not None or handlers):

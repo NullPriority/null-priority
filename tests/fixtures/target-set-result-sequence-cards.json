@@ -551,25 +551,34 @@
       }
     },
     {
-      "cmc": 4.0,
-      "color_identity": [
-        "U"
-      ],
+      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
+      "name": "Splash Lasher",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Frog Wizard",
+      "oracle_text": "Offspring {1}{U} (You may pay an additional {1}{U} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nWhen this creature enters, tap up to one target creature and put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
       "colors": [
         "U"
       ],
-      "defense": null,
+      "color_identity": [
+        "U"
+      ],
       "keywords": [
         "Offspring"
       ],
+      "produced_mana": [],
       "layout": "normal",
+      "released_at": "2024-08-02",
       "legalities": {
         "alchemy": "legal",
         "brawl": "legal",
         "commander": "legal",
         "competitivebrawl": "legal",
         "duel": "legal",
-        "future": "not_legal",
+        "future": "legal",
         "gladiator": "legal",
         "historic": "legal",
         "legacy": "legal",
@@ -588,16 +597,8 @@
         "tlr": "not_legal",
         "vintage": "legal"
       },
-      "loyalty": null,
-      "mana_cost": "{3}{U}",
-      "name": "Splash Lasher",
-      "oracle_id": "0d0c4c91-683a-4563-a0b0-39f3c04f6307",
-      "oracle_text": "Offspring {1}{U} (You may pay an additional {1}{U} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nWhen this creature enters, tap up to one target creature and put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
-      "power": "3",
-      "produced_mana": [],
-      "released_at": "2024-08-02",
-      "toughness": "3",
-      "type_line": "Creature — Frog Wizard"
+      "faces": [],
+      "cmc": 4.0
     },
     {
       "cmc": 3.0,

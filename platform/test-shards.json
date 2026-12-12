@@ -862,6 +862,7 @@
       "test_druid_class_land_animation",
       "test_elspeth_tirel",
       "test_empty_library_win_draw",
+      "test_energy_paid_mana",
       "test_entry_chosen_player_graveyard_and_cast_mill",
       "test_entry_designations",
       "test_entry_shared_type_return",

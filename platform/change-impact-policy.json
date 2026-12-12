@@ -41197,6 +41197,18 @@
       "test_modules": [
         "test_hyldas_crown_counted_draw"
       ]
+    },
+    {
+      "id": "energy-paid-mana",
+      "patterns": [
+        "quorune/fixed_mana_abilities.py",
+        "quorune/mana_source_discovery.py",
+        "tests/test_energy_paid_mana.py",
+        "tests/fixtures/energy-paid-mana-cards.json"
+      ],
+      "test_modules": [
+        "test_energy_paid_mana"
+      ]
     }
   ],
   "risk_rules": [
