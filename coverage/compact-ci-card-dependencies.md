@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "02d4a72897cd6875d478dbde1e336586a775ea6610f4fe8f9d71d6abda458a93"
+verified: "55d48b1deba5a5f4275f18617bcfbe757cccc6cfd545083ece722f3567b57e99"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -18,11 +18,11 @@ Overall closure: **closed**.
 | Measure | Value |
 | --- | ---: |
 | Fixture files | 1760 |
-| Cards | 9975 |
-| Rulings | 36151 |
+| Cards | 10048 |
+| Rulings | 36312 |
 | Modules inspected | 2415 |
-| Static requirements | 192529 |
-| Declared dynamic requirements | 17211 |
+| Static requirements | 194536 |
+| Declared dynamic requirements | 17219 |
 | Unresolved dynamic sites | 0 |
 | Missing cards | 0 |
 | Missing deck dependencies | 0 |

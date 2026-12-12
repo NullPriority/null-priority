@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "f09d88eb59a8afd0507f134a57b858f919f8b4cf6f380fd8b192bc345051795a"
+verified: "1e11d95638f0213ad2ff4e42952166c7377d915025b51165980880b5757f26eb"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
