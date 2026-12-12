@@ -743,6 +743,11 @@ using their copiable values. A control change retains the original entry
 turn.
 
 Preview and commitment use the same canonical copiable snapshot planner.
+The native copy-reference owner reads the original occurrence object's live
+copiable values while it is present. As that object phases out, the owner
+seals its copiable values immediately before phasing and uses that snapshot
+while the object is treated as absent. Targeted copy effects still require
+legal targets at resolution.
 The rules owner `token_copy_references.py` qualifies and seals the recipient of
 an optional attached-creature copy. It checks the current attachment or the source's
 departure attachment as the trigger resolves. The ability's original controller

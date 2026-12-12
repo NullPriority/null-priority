@@ -698,7 +698,6 @@ fn current_reference<'py>(
     item: &Value<'py>,
     recipe: &Value<'py>,
     target: &Value<'py>,
-    phased_lki: bool,
     paid_attached: bool,
 ) -> PyResult<Value<'py>> {
     let py = host.py();
@@ -715,10 +714,10 @@ fn current_reference<'py>(
     if origin.eq(EVENT_OBJECT)?
         && exact_int(&recipe.getattr("exception")?.getattr("schema_version")?, 10)?
     {
-        if !target.is_none() || phased_lki || paid_attached {
+        if !target.is_none() || paid_attached {
             return Err(invalid(
                 py,
-                "Legendary death copy does not support a selected or phased reference",
+                "Legendary death copy requires its original occurrence reference",
             ));
         }
         return call(
@@ -777,13 +776,14 @@ fn current_reference<'py>(
     let logical = identity.get_item(1)?;
     let zone = identity.get_item(2)?;
     let card = lookup(&cards(host)?, &id)?;
-    let check_phasing =
-        phased_lki || origin.eq(attr(py, CAST_TARGET, "CAST_TARGET_COPY_ORIGIN")?)?;
-    let value = if !card.is_none()
+    let occurrence_object = origin.eq(EVENT_OBJECT)?;
+    let matches_current = !card.is_none()
         && card.getattr("logical_object_id")?.eq(&logical)?
-        && card.getattr("zone")?.eq(&zone)?
-        && !(check_phasing && truth(&card.getattr("phased_out")?)?)
-    {
+        && card.getattr("zone")?.eq(&zone)?;
+    let use_phase_out_snapshot = matches_current
+        && (occurrence_object || origin.eq(attr(py, CAST_TARGET, "CAST_TARGET_COPY_ORIGIN")?)?)
+        && truth(&card.getattr("phased_out")?)?;
+    let value = if matches_current && !use_phase_out_snapshot {
         snapshot(host, &card)?
     } else {
         let key = reference_key(&origin, target)?;
@@ -798,7 +798,7 @@ fn current_reference<'py>(
         {
             value = none(py);
         }
-        if value.is_none() && origin.eq(EVENT_OBJECT)? {
+        if value.is_none() && occurrence_object && !use_phase_out_snapshot {
             let context = occurrence(item)?;
             let stored = get(&context, "copiable_snapshot")?;
             if map(&stored)? {
@@ -814,6 +814,9 @@ fn current_reference<'py>(
             &["object_id", "logical_object_id", "ref", "zone", "snapshot"],
         )?
         || (!paid_ref.is_none() && !paid_ref.eq(value.get_item("ref")?)?)
+        || (use_phase_out_snapshot
+            && (!value.get_item("ref")?.eq(card.getattr("ref")?)?
+                || !map(&value.get_item("snapshot")?)?))
     {
         return Err(invalid(
             py,
@@ -1496,7 +1499,7 @@ fn named_reference<'py>(
     context.set_item(COPY_REF, fields!(py, "event_object" => original))?;
     let view = replace(item, &fields!(py, "context" => context))?;
     let recipe = call(py, RECIPE, "TokenCopyRecipeSpec", (EVENT_OBJECT,), None)?;
-    current_reference(host, &view, &recipe, &none(py), true, false)
+    current_reference(host, &view, &recipe, &none(py), false)
 }
 
 fn grouped_departure<'py>(
@@ -1593,10 +1596,9 @@ impl TokenCopyReferences {
         item: &Value<'py>,
         recipe: &Value<'py>,
         index: &Value<'py>,
-        phased: bool,
         paid: bool,
     ) -> PyResult<Value<'py>> {
-        current_reference(host, item, recipe, index, phased, paid)
+        current_reference(host, item, recipe, index, paid)
     }
 
     #[staticmethod]

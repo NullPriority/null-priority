@@ -4925,10 +4925,10 @@ class EventReferentCopyNativeTests(EventReferentCopyNativeFixture,unittest.TestC
         original = runtime.copy_reference_snapshot
         seen = []
 
-        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False, paid_attachment=False):
+        def substitute(host, item, recipe, *, target_index=None, paid_attachment=False):
             bound = original(
                 host, item, recipe, target_index=target_index,
-                use_phased_lki=use_phased_lki, paid_attachment=paid_attachment,
+                paid_attachment=paid_attachment,
             )
             if recipe.origin != "event_object":
                 return bound

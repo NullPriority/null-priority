@@ -66,17 +66,13 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
     if target is not None and item.targets[target['index']] is None:return []
     from .rules.attached_copy_payment import FALLBACK_FIELD
 
-    from .rules.trigger_limits import uses_enchantment_entry_copy_limit
-
     from .rules.graveyard_exile_tokens import graveyard_exile_token_copy_reference
 
     reference = graveyard_exile_token_copy_reference(host, item, effect, actor=actor, bound_reference=bound_reference)
     if reference is None:
-        program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
-        phased_lki = occurrence_copy or (program is not None and uses_enchantment_entry_copy_limit(program))
         reference = copy_reference_snapshot(
             host, item, recipe, target_index=None if target is None else target['index'],
-            use_phased_lki=phased_lki, paid_attachment=FALLBACK_FIELD in effect,
+            paid_attachment=FALLBACK_FIELD in effect,
         )
     if reference is None:
         return []
@@ -162,7 +158,7 @@ def _apply_paid_entrant_artifact_copy(host, effect, *, actor, reason):
         raise TokenCopyRecipeError("Artifact copy animation lost the original entering incarnation")
 
     recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
-    reference = copy_reference_snapshot(host, item, recipe, use_phased_lki=True)
+    reference = copy_reference_snapshot(host, item, recipe)
     created = apply_copy_recipe(host, {key: val for key, val in effect.items() if key != FIELD},
                                 actor=actor, reason=reason, bound_reference=reference)
     tokens = [host._resolve_object(actor, ref, zones={"battlefield"}) for ref in created]
@@ -190,7 +186,7 @@ def enchantment_copy_available(host, item, actor, effect):
     )
 
     recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
-    reference = copy_reference_snapshot(host, item, recipe, use_phased_lki=True)
+    reference = copy_reference_snapshot(host, item, recipe)
     snapshot = deepcopy(dict(reference["snapshot"]))
     if not is_aura_type_line(snapshot["characteristics"]["type_line"]):
         return True
