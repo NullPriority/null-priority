@@ -8999,3 +8999,16 @@ random discard samples the current hand once when the effect resolves.
 The sample size is the smaller of X and that hand's size. X equal to zero
 skips the sample. Fixed discard counts keep their existing limits.
 Costs paid to activate the ability remain separate from this result.
+
+### Choosing cards after milling
+
+The filtered hand choice uses the public cards that actually moved during
+one mill instruction. Each candidate retains its destination and object
+identity. The choice rechecks that identity, the owner and the printed
+filter when a player responds. Cards already in the graveyard cannot join
+the selection. A public replacement destination can supply a candidate.
+
+The same receipt carries the minimum and maximum through a save and
+reload. A mandatory choice with no eligible cards ends immediately.
+An optional choice can be declined. In either case an independent life
+gain printed after the choice still resolves.

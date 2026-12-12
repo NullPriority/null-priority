@@ -130,6 +130,26 @@ def committed_milled_creature_token_template(text):
 
 def committed_mill_card_template(text):
     normalized = " ".join(text.split()).casefold()
+    if normalized.startswith("mill ") and normalized.endswith(" life."):
+        body, separator, tail = normalized.partition(". you gain ")
+        if separator and tail in {"1 life.", "2 life."}:
+            from ..rules.closed_effect_program_shapes import CLOSED_EFFECT_PROGRAM_MECHANIC
+
+            if result := committed_mill_card_template(body + "."):
+                first = result[1][0]
+                if first.get("followup", {}).get("selector") == "permanent":
+                    life = {"op": "life", "player": "$controller", "delta": int(tail[0])}
+                    return ("mill-filtered-hand-then-life-v1", (first, life), None,
+                            (CLOSED_EFFECT_PROGRAM_MECHANIC, MILL_MECHANIC_ID, "cr-119-life"))
+    if normalized.startswith("mill ") and normalized.endswith("your hand."):
+        from _quorune_rules_native import ScopedCommittedMill
+
+        if matched := ScopedCommittedMill.filtered_hand(normalized):
+            from ..rules.milled_creature_land_to_hand import FilteredMillHandChoice
+
+            count, minimum, maximum, selector = matched
+            result = FilteredMillHandChoice(count=count, minimum=minimum, maximum=maximum, selector=selector)
+            return "mill-filtered-public-hand-choice-v1", (result.effect(),), None, (MILL_MECHANIC_ID,)
     paid = re.fullmatch(
         rf"mill (?P<count>{_MILL_COUNT_PATTERN}) (?P<card_word>cards?)\. then you may pay "
         r"\{(?P<generic>[1-9][0-9]?)\} and (?P<life>[1-9][0-9]?) life\. "

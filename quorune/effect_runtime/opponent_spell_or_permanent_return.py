@@ -12,6 +12,7 @@ from ..rules.opponent_spell_or_permanent_return import (
     SPELL_FIELD,
     mixed_ordinal_effect,
     mixed_ordinal_program_dependencies,
+    modal_spell_or_creature_group,
     opponent_spell_or_permanent_return_runtime_dependencies,
 )
 from ..zone_transition_model import ZoneTransitionKind
@@ -97,13 +98,20 @@ def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):
             or from_cast and item.context.get("event") != "spell.cast"
             or item.context.get("currently_resolving") is not True
             or item.context.get("targets_revalidated") is not True
-            or type(ref) is not str or ref == source.stack_ref or tuple(item.targets) != (ref,)):
+            or type(ref) is not str or ref == source.stack_ref or ref not in item.targets):
         raise GameRuleError("Opponent spell-or-permanent return lost its revalidated target")
     try:
         program = host.semantics.get(item.semantic_key)
         if program is None or not opponent_spell_or_permanent_return_runtime_dependencies(program):
             raise ValueError("Owner-hand return lost its original program")
-        if field == SPELL_FIELD and program.effects[0].get(SPELL_FIELD) != effect[field]:
+        if creature_or_spell and not program.effects:
+            selection = modal_spell_or_creature_group(program.target_schema)
+            if (selection is None or selection[0] not in item.modes
+                    or item.context.get("target_groups_current", {}).get(selection[1]) != [ref]):
+                raise ValueError("Spell or creature return lost its selected mode target")
+        elif tuple(item.targets) != (ref,):
+            raise ValueError("Owner-hand return requires a single revalidated target")
+        elif field == SPELL_FIELD and (not program.effects or program.effects[0].get(SPELL_FIELD) != effect[field]):
             raise ValueError("Owner-hand return changed its original target scope")
         if from_cast:
             modes = program.target_schema["modes"]

@@ -576,8 +576,28 @@ def _fixed_characteristic_effect_dependencies(program):
             required.update(owners)
             continue
         if is_attached_characteristic_effect(effect):
+            projected = effect
+            if is_equipped_stat_mode_effect(effect) and isinstance(effect.get("power"), Mapping):
+                from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
+                from ..query_effect_amount_model import CastXAmountSpec
+                from ..compiler.declared_effect_amounts import DECLARED_EFFECT_AMOUNT_MECHANIC
+
+                if ((program.event, program.active_zone) != ("activate", "battlefield")
+                        or len(program.effects) != 1 or program.target_schema is not None
+                        or len(program.handlers) != 1 or program.handlers[0].get("handler_id") != "activation.catalog.pinned.v1"
+                        or program.event_condition is not None or not program.cost_schema
+                        or type(program.cost_schema.get("announced_x_symbols")) is not int
+                        or program.cost_schema["announced_x_symbols"] != 1
+                        or DECLARED_EFFECT_AMOUNT_MECHANIC not in program.coverage
+                        or CastXAmountSpec.from_dict(effect["power"]) != CastXAmountSpec()
+                        or type(effect.get("toughness")) is not int or effect["toughness"] != 0):
+                    raise ValueError("Equipped power requires the original activation and its announced X")
+                power, amount_owners = _runtime_stat_amount(effect["power"])
+                projected = {**effect, "power": power}
+                required.update(amount_owners)
+                required.add(ANNOUNCED_ACTIVATION_X_CAPABILITY)
             owners = fixed_attached_characteristic_node_capabilities(
-                effects=(effect,), target_schema=program.target_schema, mechanic_ids=("cr-611-continuous-effects",),
+                effects=(projected,), target_schema=program.target_schema, mechanic_ids=("cr-611-continuous-effects",),
             )
             if not owners:
                 raise ValueError("Attached characteristics require a closed untargeted attachment reference")

@@ -178,6 +178,22 @@ def _modal_spell_return_dependencies(program):
     return (OPPOSING_SPELL_CAPABILITY, *REQUIREMENTS[1:])
 
 
+def modal_spell_or_creature_group(schema):
+    if not isinstance(schema, Mapping) or set(schema) != {"mode_count", "min_modes", "max_modes", "modes"}:
+        return None
+    modes = schema["modes"]
+    if not isinstance(modes, Mapping):
+        return None
+    for name, mode in modes.items():
+        if not isinstance(mode, Mapping) or not isinstance(name, str):
+            continue
+        group = name + "_target_1"
+        if (thaw_value(mode.get("effects")) == [spell_or_creature_effect()]
+                and thaw_value(mode.get("groups")) == [{**spell_or_creature_schema(), "id": group}]):
+            return name, group
+    return None
+
+
 def opponent_spell_or_permanent_return_runtime_dependencies(program):
     if required := mixed_ordinal_program_dependencies(program):
         return required
@@ -193,6 +209,17 @@ def opponent_spell_or_permanent_return_runtime_dependencies(program):
         return required
     if not marked and not {CAPABILITY, ENTRY_CAPABILITY, SPELL_CAPABILITY}.intersection(program.capability_dependencies):
         return modal_required
+    if (len(marked) == 1 and marked[0].get(SPELL_FIELD) == 2 and not program.effects
+            and not program.handlers and program.cost_schema is None and program.event_condition is None
+            and (program.event, program.active_zone) == ("resolve", "stack") and program.ability_id.startswith("spell:")
+            and program.trigger_limit is None and modal_spell_or_creature_group(program.target_schema)):
+        from .modal_node_capabilities import modal_schema_runtime_dependencies
+
+        # Each mode owns its local target group and resolves only its selected effects.
+        required = modal_schema_runtime_dependencies(program.target_schema)
+        if SPELL_CAPABILITY not in required:
+            raise ValueError("A modal return must retain its branch-local spell or creature target")
+        return required
     from_entry = len(marked) == 1 and ENTRY_FIELD in marked[0]
     event, zone = ("permanent.enter.self", "battlefield") if from_entry else ("resolve", "stack")
     effects = tuple(program.effects)

@@ -303,6 +303,33 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         self.assertEqual(before-2,len(session.state.players['B'].zones['library']))
         self.private_replay(session,private)
 
+    def test_paid_x_equipment_grants_power_only_to_the_equipped_creature(self):
+        from quorune.attachments import attach_objects
+
+        for x in (0, 3):
+            with self.subTest(x=x):
+                game = self.session(71201083 + x)
+                source = self.add(game.engine, "Demonspine Whip")
+                bearer = self.add(game.engine, "Grizzly Bears")
+                other = self.add(game.engine, "Grizzly Bears", seat="B", ref="OTHER")
+                attach_objects(game.state.cards, source, bearer, source_timestamp=source.zone_timestamp,
+                               players=game.state.players)
+                self.prepare(game, mana={"C": 3})
+                self.checkpoint(game)
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                command = {"action_id": self.action(game, source)["id"], "pay": "auto", "x": x}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {**command, "x": 4}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2 + x, game.engine._numeric_stat(bearer.object_id, "power"))
+                self.assertEqual(2, game.engine._numeric_stat(bearer.object_id, "toughness"))
+                self.assertEqual(2, game.engine._numeric_stat(other.object_id, "power"))
+                self.replay(game, load=True)
+
     def test_original_armor_prices_chosen_x_then_keeps_it_after_source_destruction(self):
         session=self.session(71201001)
         source=self.add(session.engine,"Belbe's Armor")

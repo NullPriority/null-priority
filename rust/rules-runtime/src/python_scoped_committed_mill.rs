@@ -850,6 +850,109 @@ fn complete_choice<'py>(
 pub struct ScopedCommittedMill;
 #[pymethods]
 impl ScopedCommittedMill {
+    /// A selector applies only to actual public arrivals from this Mill.
+    /// Whole-graveyard, split-quantity and linked outcomes stay with their owners.
+    #[staticmethod]
+    fn filtered_hand(text: &str) -> Option<(u8, u8, u8, String)> {
+        let rest = text.strip_prefix("mill ")?;
+        let (word, rest) = rest.split_once(' ')?;
+        let (count, noun) = match word {
+            "a" | "one" => (1, "card"),
+            "two" => (2, "cards"),
+            "three" => (3, "cards"),
+            "four" => (4, "cards"),
+            "five" => (5, "cards"),
+            _ => return None,
+        };
+        let rest = rest.strip_prefix(noun)?;
+        let rest = [", then ", ". then ", ". "]
+            .iter()
+            .find_map(|prefix| rest.strip_prefix(prefix))?;
+        let (optional, rest) = rest
+            .strip_prefix("you may ")
+            .map_or((false, rest), |s| (true, s));
+        let rest = if let Some(body) = rest.strip_prefix("put ") {
+            body.strip_suffix(" into your hand.")?
+        } else {
+            rest.strip_prefix("return ")?
+                .strip_suffix(" to your hand.")?
+        };
+        let rest = [
+            " from among them",
+            " from among the milled cards",
+            " from among those cards",
+            " milled this way",
+        ]
+        .iter()
+        .find_map(|suffix| rest.strip_suffix(suffix))?;
+        let (min, max, filter) = if let Some(body) = rest.strip_prefix("up to two ") {
+            (0, 2, body.strip_suffix(" cards")?)
+        } else {
+            let body = rest
+                .strip_prefix("a ")
+                .or_else(|| rest.strip_prefix("an "))?;
+            (u8::from(!optional), 1, body.strip_suffix(" card")?)
+        };
+        if !Self::valid_hand_filter(count, min, max, filter) {
+            return None;
+        }
+        Some((count, min, max, filter.to_owned()))
+    }
+
+    #[staticmethod]
+    fn valid_hand_filter(count: u8, minimum: u8, maximum: u8, selector: &str) -> bool {
+        matches!(
+            (count, minimum, maximum, selector),
+            (2 | 4, 0, 1, "permanent")
+                | (
+                    4,
+                    0,
+                    1,
+                    "artifact, creature, or land" | "creature" | "hero or enchantment"
+                )
+                | (3, 0, 1, "artifact or land")
+                | (4, 0, 2, "land" | "permanent")
+                | (5, 0, 2, "artifact")
+                | (1, 0, 1, "instant or sorcery")
+                | (
+                    4,
+                    1,
+                    1,
+                    "instant or sorcery" | "instant, sorcery, or faerie"
+                )
+        )
+    }
+
+    #[staticmethod]
+    fn hand_card_matches(
+        selector: &str,
+        types: Vec<String>,
+        subtypes: Vec<String>,
+        changeling: bool,
+    ) -> bool {
+        let is = |kind: &str| types.iter().any(|s| s == kind);
+        let has = |subtype: &str| changeling || subtypes.iter().any(|s| s == subtype);
+        match selector {
+            "permanent" => [
+                "artifact",
+                "battle",
+                "creature",
+                "enchantment",
+                "land",
+                "planeswalker",
+            ]
+            .into_iter()
+            .any(is),
+            "artifact, creature, or land" => is("artifact") || is("creature") || is("land"),
+            "artifact or land" => is("artifact") || is("land"),
+            "hero or enchantment" => has("hero") || is("enchantment"),
+            "instant or sorcery" => is("instant") || is("sorcery"),
+            "instant, sorcery, or faerie" => is("instant") || is("sorcery") || has("faerie"),
+            "land" | "artifact" | "creature" => is(selector),
+            _ => false,
+        }
+    }
+
     #[staticmethod]
     fn is_milled_land_tapped_return_text(text: &str) -> bool {
         text.eq_ignore_ascii_case(concat!(
