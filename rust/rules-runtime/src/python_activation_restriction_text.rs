@@ -120,7 +120,28 @@ fn activation_upkeep_permitted(condition: &str, phase: &str, step: &str, own_tur
         && (condition == "any_upkeep" || (condition == "controllers_upkeep" && own_turn))
 }
 
+/// Reuse the public history grammar; unknown event qualifiers remain unresolved.
+#[pyfunction]
+fn activation_history_material(text: &str) -> String {
+    let suffix = text
+        .strip_prefix("you've ")
+        .or_else(|| text.strip_prefix("you’ve "))
+        .or_else(|| text.strip_prefix("you have "));
+    match suffix {
+        Some(event)
+            if matches!(
+                event,
+                "discarded a card this turn" | "sacrificed an artifact this turn"
+            ) =>
+        {
+            format!("you {event}")
+        }
+        _ => text.to_owned(),
+    }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(activation_history_material, module)?)?;
     module.add_function(wrap_pyfunction!(activation_upkeep_permitted, module)?)?;
     module.add_function(wrap_pyfunction!(activation_discard_supertype, module)?)?;
     module.add_function(wrap_pyfunction!(activation_turn_condition, module)?)?;
