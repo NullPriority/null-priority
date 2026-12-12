@@ -109,15 +109,24 @@ class ObjectQueryTests(unittest.TestCase):
         native = owner._quorune_rules_native
         if native is None:
             self.skipTest("Native rules extension is not installed")
-        powers = ((1, 3), (None, 7), (-2, 3), (-1, -2), (5, None), (None, None), (2**63 - 1, 5), (3, 0))
+        powers = ((1, 3), (None, 7), (-2, 3), (-1, -2), (5, None), (None, None), (2**63 - 1, 5), (3, 0),
+                  (4, 4), (4, 2), (3, 4))
         rows = tuple(ObjectQueryResult(
             str(index), f"R{index}", "Synthetic", "A", "A", "battlefield",
             types=("creature",), effective_power=power, effective_toughness=toughness,
         ) for index, (power, toughness) in enumerate(powers))
-        queries = [ObjectQuerySpec(
-            zones=("battlefield",), types_all=("creature",), token=False,
-            numeric_characteristic=TargetNumericCharacteristicSpec(characteristic, comparison, 4),
-        ) for characteristic in TargetNumericCharacteristic for comparison in TargetNumericComparison]
+        queries = []
+        for characteristic in TargetNumericCharacteristic:
+            for comparison in TargetNumericComparison:
+                pair = characteristic is TargetNumericCharacteristic.POWER_AND_TOUGHNESS
+                if pair != (comparison is TargetNumericComparison.EQUAL):
+                    with self.assertRaises(ValueError):
+                        TargetNumericCharacteristicSpec(characteristic, comparison, 4)
+                    continue
+                queries.append(ObjectQuerySpec(
+                    zones=("battlefield",), types_all=("creature",), token=False,
+                    numeric_characteristic=TargetNumericCharacteristicSpec(characteristic, comparison, 4),
+                ))
         with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:
             with characteristic_read_frame(object()):
                 for query in queries:
