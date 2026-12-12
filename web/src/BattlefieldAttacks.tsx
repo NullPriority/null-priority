@@ -92,7 +92,7 @@ export function useBattlefieldAttacks(
   const field = form?.fields.find(({ name, control }) => name === "attackers" && control === "assignment_map");
   if (!decision?.actor || action?.action !== "attack" || form?.v !== 1 || !field) return null;
 
-  const scope = JSON.stringify([record(view?.state.game).id, view?.principal, decision.id, action.id]);
+  const scope = JSON.stringify([record(view?.state.game).id, view?.principal, view?.timeline, decision.id, action.id]);
   const rows = legalAttackRows(field);
   const defaults = initialChoices(form);
   const current = draft?.scope === scope ? draft : { scope, staged: record(defaults.attackers), values: defaults, source: "" };

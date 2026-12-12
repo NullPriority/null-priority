@@ -4702,6 +4702,61 @@ for (const keyboard of [false, true]) test(keyboard
   await expect.poll(() => fixture.commands.at(-1)?.choices).toEqual({ blocks: { [yours.id]: theirs.id } });
 });
 
+test("@browser-rules @T33 clears staged attackers and their payment after an accepted rewind", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const creature = { id: "A31", n: "Traveling Drake", t: "Creature", p: 2, q: 2 };
+  const annex = { id: "B19", n: "Norn's Annex", t: "Artifact" };
+  const cost = { id: "annex-cost", kind: "phyrexian", variable: creature.id, option: "B",
+    source: annex.id, label: "Norn's Annex", mana: { W: 1 }, life: 2, methods: ["mana", "life"] };
+  const decision: Decision = { id: "attack-before-and-after-rewind", kind: "combat.attackers", actor: "A", sim: 0,
+    allow: ["attack"], cap: "cap:before", ctx: { allows_empty_attack: true, declaration_costs: [cost] },
+    legal_actions: [{ id: "attack", action: "attack", form: { v: 1, fields: [
+      { name: "attackers", label: "Attackers and defenders", control: "assignment_map", required: true, allow_none: true,
+        rows: [{ value: creature.id, options: [{ value: "B", label: "Seat B" }] }] },
+      { name: "phyrexian_payments", label: "Payment for selected Phyrexian attack costs", control: "assignment_map", required: false,
+        allow_none: true, rows: [{ value: cost.id, label: "Norn's Annex. Defender: B.", options: [
+          { value: "mana", label: "Pay {W}" }, { value: "life", label: "Pay 2 life" },
+        ] }] },
+    ] } }] };
+  fixture.showTurn("A", "combat", "declare_attackers");
+  await fixture.publish(decision, "active", [], [creature], [annex]);
+  const card = page.getByTestId("meridian-field").getByRole("button", { name: /^Inspect Traveling Drake/ });
+  const form = page.getByRole("form", { name: "Declare attackers", exact: true });
+  const confirm = form.getByTestId("submit-choice");
+  const payment = form.getByRole("combobox", { name: /Norn's Annex/ });
+  await card.press("Enter");
+  await expect(confirm).toHaveText("Confirm 1 attacker");
+  await payment.selectOption("life");
+  expect(fixture.commands).toHaveLength(0);
+
+  await fixture.publish(decision, "paused", [], [creature], [annex]);
+  await fixture.publish(decision, "active", [], [creature], [annex]);
+  await expect(payment).toHaveValue("life");
+  const proposal: RewindProposalState = {
+    id: "rewound-attack", status: "complete", timeline_id: "new-combat-timeline", from_revision: 3, from_turn: 1, proposer: "B",
+    target: { command: 1, revision: 1, turn: 1, seat: "A", active_seat: "A", phase: "combat",
+      step: "declare_attackers", decision: "combat.attackers", action: "attack", resolved: [] },
+    voters: [{ name: "Fixture player", seat: "A" }, { name: "Other player", seat: "B" }], votes: { A: true, B: true },
+  };
+  fixture.restoreRewind(proposal);
+  await fixture.publish({ ...decision, cap: "cap:after" }, "active", [], [creature], [annex]);
+
+  await expect(confirm).toHaveText("Confirm 0 attackers");
+  await expect(payment).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+  await card.press("Enter");
+  await expect(payment).toHaveValue("");
+  await confirm.press("Enter");
+  await expect(form.getByRole("alert")).toContainText("Choose mana or life");
+  expect(fixture.commands).toHaveLength(0);
+
+  await payment.selectOption("life");
+  await expect(form.getByRole("alert")).toHaveCount(0);
+  await confirm.press("Enter");
+  await expect.poll(() => fixture.commands.map(command => [command.capability, command.choices]))
+    .toEqual([["cap:after", { attackers: { A31: "B" }, phyrexian_payments: { "annex-cost": "life" } }]]);
+});
+
 test("@browser-rules @T33 reviews a split attack without dropping restricted attackers", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
