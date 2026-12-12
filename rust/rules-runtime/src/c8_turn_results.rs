@@ -217,6 +217,36 @@ fn native_instant_sorcery_subtype_spend_terms(tail: &str) -> Option<(&str, &str)
     terms.split_once(", and ")
 }
 
+// CR 106.6, 116.2 and 702.6. Restrict the payment itself, not the source type.
+#[pyfunction]
+fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static str> {
+    if marker != "spend this mana only to" {
+        return None;
+    }
+    match tail {
+        "turn permanents face up" => Some("turn_face_up_only"),
+        "cast an equipment spell or activate an equip ability" => Some("equipment_spell_or_equip"),
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn native_special_mana_allowed(
+    restriction: &str,
+    context: &str,
+    kind: &str,
+    subtypes: Vec<String>,
+) -> bool {
+    match restriction {
+        "turn_face_up_only" => context == "mana-turn-face-up-v1",
+        "equipment_spell_or_equip" => {
+            (kind == "spell" && subtypes.iter().any(|s| s == "equipment"))
+                || (kind == "ability" && context.ends_with(";equip=1"))
+        }
+        _ => false,
+    }
+}
+
 #[pyfunction]
 fn native_sorcerer_mana_restriction(text: &str) -> bool {
     text.to_lowercase()
@@ -456,6 +486,8 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         native_instant_sorcery_subtype_spend_terms,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(native_special_mana_restriction, module)?)?;
+    module.add_function(wrap_pyfunction!(native_special_mana_allowed, module)?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_restriction, module)?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_allowed, module)?)?;
     module.add_function(wrap_pyfunction!(native_sorcerer_mana_effect, module)?)?;

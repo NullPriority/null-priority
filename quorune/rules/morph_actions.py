@@ -212,7 +212,7 @@ def _build_turn_face_up_offer(host, seat, card, spec, *, method, mana_cost_optio
     if not host._cost_is_affordable(
         seat,
         requirements,
-        spend_context=None,
+        spend_context="mana-turn-face-up-v1",
         **cast_snow_payment_kwargs(symbol_costs),
     ):
         return None
@@ -332,7 +332,7 @@ def commit_turn_face_up(
         seat,
         requirements,
         response,
-        spend_context=None,
+        spend_context="mana-turn-face-up-v1",
         **cast_snow_payment_kwargs(price),
     )
     spent, activations = mana_payment.spent, mana_payment.activations

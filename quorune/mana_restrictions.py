@@ -212,7 +212,9 @@ def legacy_mana_spend_restriction_for_tail(
         " ".join(marker.casefold().split()),
         " ".join(tail.casefold().split()).rstrip("."),
     )
-    return _LEGACY_RESTRICTION_TAILS.get(normalized)
+    from .native_rules import native
+
+    return _LEGACY_RESTRICTION_TAILS.get(normalized) or native.native_special_mana_restriction(*normalized)
 
 
 _FIELD = ";spell-colors="
@@ -296,6 +298,9 @@ def _context_facts(
     from .rules.class_level_restricted_mana import CONTEXT as CLASS_LEVEL_SPEND_CONTEXT
     if spend_context == CLASS_LEVEL_SPEND_CONTEXT:
         return 'class_level', frozenset(), frozenset(), frozenset(), False, False
+    if spend_context.startswith((_CONTEXT_PREFIX + ";kind=ability;",
+                                 _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";kind=ability;")):
+        spend_context = spend_context.removesuffix(";equip=1")
     if spend_context == ROOM_UNLOCK_MANA_SPEND_CONTEXT:
         return ROOM_UNLOCK_SPEND_KIND, frozenset(), frozenset(), frozenset(), False, False
     if spend_context.startswith((_CONTEXT_PREFIX + ";", _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";")):
@@ -360,6 +365,12 @@ def mana_restriction_allows(
 
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
     from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
+    if restriction in {"turn_face_up_only", "equipment_spell_or_equip"}:
+        from .native_rules import native
+
+        _, original = _read_acquired_ability_any_color(spend_context)
+        original, _ = _split_actual_ability_color(original or "")
+        return native.native_special_mana_allowed(restriction, original, kind or "", sorted(subtypes))
     if restriction==CLASS_LEVEL_RESTRICTION:return native_sorcerer_mana_allowed(kind or '',sorted(types))
     rule = decode_mana_spend_rule(restriction)
     if rule is not None:

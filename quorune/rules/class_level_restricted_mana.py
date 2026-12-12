@@ -9,6 +9,14 @@ RESTRICTION='mana-restriction-v1|class_level.any=*|spell.types_any=instant,sorce
 
 def class_level_context(host,source,ability,ordinary):
     from ..class_levels import CLASS_LEVEL_ACTIVATION_HANDLER_ID
+    from .activation.equip_permissions import _is_equip
+    from ..mana_restrictions import _read_acquired_ability_any_color, _bind_acquired_ability_any_color
+
+    if (source.zone == "battlefield" and getattr(ability, "target_schema", None)
+            and hasattr(host, "_semantic_key_for_ability") and _is_equip(host, source, ability)):
+        payer, context = _read_acquired_ability_any_color(ordinary)
+        context += ";equip=1"
+        return _bind_acquired_ability_any_color(context, payer) if payer else context
     from ..semantic_runtime.class_levels import ClassLevelActivationHandler
     if not native_class_level_candidate(ability.effect_text) or source.zone!='battlefield' or source.phased_out:return ordinary
     semantics=getattr(host,'semantics',None);resolve_key=getattr(host,'_semantic_key_for_ability',None)
