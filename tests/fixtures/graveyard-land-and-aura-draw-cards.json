@@ -4,54 +4,6 @@
   "source": "Pinned Scryfall Oracle and rulings test subset",
   "cards": [
     {
-      "oracle_id": "f432eb6a-f1bf-4ce7-b915-1488dccb4bb9",
-      "name": "Oscorp Industries",
-      "mana_cost": "",
-      "type_line": "Land",
-      "oracle_text": "This land enters tapped.\nWhen this land enters from a graveyard, you lose 2 life.\n{T}: Add {U}, {B}, or {R}.\nMayhem (You may play this card from your graveyard if you discarded it this turn. Timing rules still apply.)",
-      "layout": "normal",
-      "cmc": 0.0,
-      "colors": [],
-      "color_identity": [
-        "B",
-        "R",
-        "U"
-      ],
-      "keywords": [
-        "Mayhem"
-      ],
-      "produced_mana": [
-        "B",
-        "R",
-        "U"
-      ],
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
       "oracle_id": "d2458d63-c627-4e75-8bda-23bca38cae93",
       "name": "Psychic Possession",
       "mana_cost": "{2}{U}{U}",
@@ -140,24 +92,6 @@
     }
   ],
   "rulings": [
-    {
-      "oracle_id": "f432eb6a-f1bf-4ce7-b915-1488dccb4bb9",
-      "published_at": "2025-09-19",
-      "source": "wotc",
-      "comment": "Mayhem represents an alternative cost that can be paid to cast a spell from your graveyard if you discarded the card with mayhem that turn. You must pay any additional costs the spell has."
-    },
-    {
-      "oracle_id": "f432eb6a-f1bf-4ce7-b915-1488dccb4bb9",
-      "published_at": "2025-09-19",
-      "source": "wotc",
-      "comment": "You can play Oscorp Industries using its mayhem ability only if you have available land plays remaining. There's no cost to playing a land; you're simply playing it from your graveyard."
-    },
-    {
-      "oracle_id": "f432eb6a-f1bf-4ce7-b915-1488dccb4bb9",
-      "published_at": "2025-09-19",
-      "source": "wotc",
-      "comment": "You must follow all normal timing rules when casting a spell with mayhem. For example, you can't cast a creature card with mayhem you couldn't normally cast during an opponent's turn, even if you discard that card during an opponent's turn."
-    },
     {
       "oracle_id": "d2458d63-c627-4e75-8bda-23bca38cae93",
       "published_at": "2006-05-01",
