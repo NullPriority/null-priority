@@ -9012,3 +9012,20 @@ The same receipt carries the minimum and maximum through a save and
 reload. A mandatory choice with no eligible cards ends immediately.
 An optional choice can be declined. In either case an independent life
 gain printed after the choice still resolves.
+
+### Free casts from a graveyard
+
+An entry, attack or combat damage trigger selects the graveyard card at
+trigger placement. The target schema fixes the owner, card types and any
+mana value ceiling. A legal target gives the ability's controller a choice
+as it resolves. The selected card must still be the original object. A
+successful cast creates a new stack object. Only that object receives any
+printed replacement for a later move to a graveyard.
+
+### Departure facts
+
+An intervening condition about counters or power at departure uses the
+object's last battlefield characteristics. A following counter placement
+uses the eligible creatures present when it resolves. A source that exiles
+itself instead of dying binds the replacement to its own logical identity
+before a simultaneous move.

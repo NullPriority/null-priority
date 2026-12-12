@@ -352,6 +352,37 @@ def _opponent_death_toughness_binding(match, *, card_name, compile_binding):
     return public_binding_from_spec(spec, binding_type=type(base), event_type=type(base.event))
 
 
+def _departure_fact_binding(match, *, card_name, compile_binding):
+    from _quorune_rules_native import native_departure_predicate
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
+    from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    fact = native_departure_predicate(match["condition"].casefold())
+    if not fact:
+        return None
+    prefix = match["prefix"].casefold()
+    if prefix == "when this creature dies":
+        event = "creature.dies"
+        subject = {"field": "card", "op": "eq", "value": "$source.ref"}
+        capabilities = ()
+    elif prefix.endswith(("creature you control dies", "creature you control leaves the battlefield")):
+        base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+        if (base is None or base.event.value not in {"creature.dies", "permanent.leave"}
+                or base.active_zone != "battlefield" or not base.event_condition or base.public_state_condition is not None):
+            return None
+        event, subject, capabilities = base.event.value, base.event_condition, base.public_capabilities
+    else:
+        return None
+    # Only facts sealed on this exact pre-move object can satisfy both checks.
+    spec = FixedPublicEventBindingSpec(
+        event=event, variant="filtered_creature_departure", body=match["body"],
+        template_id="fixed-counter-filtered-creature-departure-v1", mechanic="trigger-event-normalized-zone-change",
+        condition={"all": [*subject.get("all", [subject]), fact]}, capabilities=capabilities,
+    )
+    return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
 def _creature_death_negative_counter_binding(match, *, card_name, compile_binding):
     if (match["prefix"].casefold(), match["condition"].casefold()) != (
         "whenever a creature dies", "it had a -1/-1 counter on it",
@@ -762,6 +793,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return death
     if death := _creature_death_negative_counter_binding(match, card_name=card_name, compile_binding=compile_binding):
         return death
+    if departure := _departure_fact_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return departure
     from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
     from .upkeep_other_subtype import upkeep_other_subtype_binding
 

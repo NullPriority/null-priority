@@ -194,6 +194,38 @@ fn native_collect_cost_references(groups: Vec<Vec<String>>) -> Vec<String> {
 }
 
 #[pyfunction]
+fn native_owned_trigger_cast_scope(text: &str) -> Option<&'static str> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    if normalized
+        == concat!(
+            "you may cast target instant, sorcery, or artifact card from your graveyard without paying its mana cost. ",
+            "if an instant or sorcery spell cast this way would be put into your graveyard, exile it instead."
+        )
+    {
+        return Some("artifact_instant_sorcery_exile_nonpermanent");
+    }
+    let subject = normalized
+        .strip_prefix("you may cast target ")?
+        .strip_suffix(concat!(
+            " from your graveyard without paying its mana cost. ",
+            "if that spell would be put into your graveyard, exile it instead."
+        ))?;
+    match subject {
+        "instant or sorcery card" => Some("instant_sorcery"),
+        "instant or sorcery card with mana value 3 or less" => Some("instant_sorcery_mv3"),
+        "instant or sorcery card with mana value 4 or less" => Some("instant_sorcery_mv4"),
+        "artifact, instant, or sorcery card with mana value 4 or less" => {
+            Some("artifact_instant_sorcery_mv4")
+        }
+        _ => None,
+    }
+}
+
+#[pyfunction]
 fn native_owned_entry_instant_cast_text(text: &str) -> bool {
     text.split_whitespace()
         .collect::<Vec<_>>()
@@ -206,6 +238,7 @@ fn native_owned_entry_instant_cast_text(text: &str) -> bool {
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<GraveyardEntryCounters>()?;
+    module.add_function(wrap_pyfunction!(native_owned_trigger_cast_scope, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_owned_entry_instant_cast_text,
         module

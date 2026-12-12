@@ -173,6 +173,102 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("graveyard", s.state.cards[foreign_instant.object_id].zone)
         self.replay(s, load=True)
 
+    def test_free_graveyard_trigger_rejects_scope_changes_and_missing_exile_rider(self):
+        from quorune.targeted_graveyard_cast_model import OWNED_TRIGGER_CAST_FIELD
+
+        original = self.db.lookup("Goblin Dark-Dwellers")
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(original, **options)
+        trigger, = [n for n in ir.faces[0].nodes if n.event == "permanent.enter.self"]
+        effect, = trigger.effects
+        program = SimpleNamespace(effects=trigger.effects, event=trigger.event, active_zone=trigger.active_zone,
+                                  event_condition=trigger.event_condition, handlers=(), cost_schema=None, trigger_limit=None,
+                                  target_schema=trigger.target_schema, capability_dependencies=trigger.capability_dependencies)
+        self.assertIn(GRAVEYARD_CAST_CAPABILITY, targeted_graveyard_cast_runtime_dependencies(program))
+        for field, value in (("event", "step.begin"), ("target_schema", {**trigger.target_schema, "mana_value_max": 4}),
+                             ("effects", ({**effect, "owner_relation": "any"},)),
+                             ("effects", ({**effect, "exile_on_graveyard": False},)),
+                             ("effects", ({**effect, OWNED_TRIGGER_CAST_FIELD: "unknown"},))):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                targeted_graveyard_cast_runtime_dependencies(SimpleNamespace(**{**vars(program), field: value}))
+        for changed in (original.oracle_text.replace("3 or less", "5 or less"),
+                        original.oracle_text.replace("3 or less", "3 or more"),
+                        original.oracle_text.partition(" If that spell")[0]):
+            self.assertNotEqual(original.oracle_text, changed)
+            self.assertNotEqual("exact", compile_oracle_card(replace(original, oracle_text=changed), **options).status)
+
+    def test_triggered_owned_cast_checks_type_value_and_controller_before_free_cast(self):
+        cases = (
+            ("Goblin Dark-Dwellers", {"C": 3, "R": 2}, "Divination", "Concentrate", 2),
+            ("Daring Waverider", {"C": 4, "U": 2}, "Concentrate", "Tidings", 3),
+            ("Victor Timely, Wily Tycoon", {"C": 4, "U": 1}, "Sol Ring", "Tidings", 0),
+            ("The Dawning Archaic", None, "Divination", "Sol Ring", 2),
+            ("Efreet Flamepainter", None, "Divination", "Sol Ring", 2),
+            ("Seifer Almasy", None, "Divination", "Concentrate", 2),
+        )
+        for index, (name, mana, selected, excluded, cards) in enumerate(cases):
+            with self.subTest(source=name):
+                game = self.session(702573200 + index)
+                source = self.add(game.engine, name, zone="hand" if mana else "battlefield")
+                source.acquired_control_turn_count = -1
+                target = self.add(game.engine, selected, zone="graveyard", ref="LEGAL")
+                other = self.add(game.engine, excluded, zone="graveyard", ref="WRONG")
+                foreign = self.add(game.engine, selected, seat="C", zone="graveyard", ref="FOREIGN")
+                self.assert_closed(game, source)
+                if mana:
+                    self._announce(game, source, None, mana=mana)
+                else:
+                    self.prepare(game)
+                    self.checkpoint(game)
+                    self.attack(game, [(source, "B")])
+                self.until(game, lambda s: s.state.pending_decision is not None
+                           and s.state.pending_decision.kind == "semantic.target")
+                for wrong in (other, foreign):
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [wrong.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                self.target(game, "A", [target.ref])
+                free, = self._choice(game)
+                game = self.replay(game, load=True)
+                before = len(game.state.players["A"].zones["hand"])
+                self._accept(game, choice="cast", cast={"cost_option": free["id"]})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield" if selected == "Sol Ring" else "exile",
+                                 game.state.cards[target.object_id].zone)
+                self.assertEqual(before + cards, len(game.state.players["A"].zones["hand"]))
+                for untouched in (other, foreign):
+                    self.assertEqual("graveyard", game.state.cards[untouched.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_graveyard_trigger_destination_rider_uses_the_type_of_the_spell_cast(self):
+        for index, (name, target_name, outcome) in enumerate((
+                ("Scholar of the Lost Trove", "Sol Ring", "graveyard"),
+                ("Scholar of the Lost Trove", "Divination", "exile"),
+                ("Victor Timely, Wily Tycoon", "Sol Ring", "exile"))):
+            with self.subTest(name=name, target=target_name):
+                game = self.session(702573240 + index)
+                source = self.add(game.engine, name, zone="hand")
+                target = self.add(game.engine, target_name, zone="graveyard")
+                creature = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+                game.state.players["B"].mana_pool["U"] = 2
+                self.assert_closed(game, source)
+                self._announce(game, source, None, mana={"C": 5, "U": 2})
+                self.until(game, lambda s: s.state.pending_decision is not None
+                           and s.state.pending_decision.kind == "semantic.target")
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [creature.ref]}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.target(game, "A", [target.ref])
+                option, = self._choice(game)
+                self._accept(game, choice="cast", cast={"cost_option": option["id"]})
+                spell, = (item for item in game.state.stack if item.card_object_id == target.object_id)
+                self.cast(game, "B", counter, [spell.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(outcome, game.state.cards[target.object_id].zone)
+                self.replay(game, load=True)
+
     def test_sword_native_combat_surveil_then_untargeted_free_cast_and_exile_replay(self):
         session, top, keep, old, large, foreign = self._sword_scene(702573001)
         session = self.replay(session, load=True)

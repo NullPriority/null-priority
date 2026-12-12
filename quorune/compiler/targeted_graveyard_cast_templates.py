@@ -69,7 +69,25 @@ def source_entry_paid_graveyard_cast_template(text):
             targeted_graveyard_cast_instruction_schema("any"), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
 
 
+def owned_trigger_cast_template(text):
+    from _quorune_rules_native import native_owned_trigger_cast_scope
+    from ..targeted_graveyard_cast_model import (
+        OWNED_TRIGGER_CAST_FIELD, owned_trigger_cast_schema,
+    )
+
+    scope = native_owned_trigger_cast_scope(text)
+    if not scope:
+        return None
+    effect = {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+              "owner_relation": "you", "exile_on_graveyard": True, OWNED_TRIGGER_CAST_FIELD: scope}
+    return ("trigger-free-owned-graveyard-cast-v1", (effect,), owned_trigger_cast_schema(scope),
+            (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
+
+
 def targeted_graveyard_cast_template(text):
+    if text.casefold().lstrip().startswith("you may cast target "):
+        if triggered := owned_trigger_cast_template(text):
+            return triggered
     if text.casefold().lstrip().startswith("you may cast target instant card from your graveyard"):
         from _quorune_rules_native import native_owned_entry_instant_cast_text
 

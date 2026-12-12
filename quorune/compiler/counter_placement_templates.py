@@ -1073,7 +1073,7 @@ def _fixed_counter_set_state_clause(
     """Remove one closed public-state suffix from an affected-set phrase."""
 
     counter_state = re.fullmatch(
-        rf"(?P<body>.+) with (?:a|an) "
+        rf"(?P<body>.+) (?:with|that has) (?:a|an) "
         rf"(?P<counter>{FIXED_COUNTER_NAME_PATTERN}) "
         r"counter on it",
         phrase,

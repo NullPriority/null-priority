@@ -171,9 +171,14 @@ def _validate_damage_history_predicate(
         return
     if not isinstance(history, TargetDamageHistorySpec):
         raise ValueError("Direct permanent damage history must be typed")
-    if _positive_direct_types(spec) != {"creature"}:
+    opposing_unit = (
+        history.kind is TargetDamageHistoryKind.WAS_DEALT_DAMAGE
+        and spec.types_any == ("creature", "planeswalker")
+        and spec.controller_relation == "opponent"
+    )
+    if _positive_direct_types(spec) != {"creature"} and not opposing_unit:
         raise ValueError(
-            "Direct permanent damage history requires one creature target"
+            "Direct damage history requires a creature or a supported opposing creature or planeswalker"
         )
     if (
         spec.state_predicate is not None

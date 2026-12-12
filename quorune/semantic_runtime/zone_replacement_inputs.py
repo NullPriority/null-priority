@@ -393,6 +393,7 @@ def zone_change_snapshot_events(snapshot: ZoneChangeReplacementSnapshot) -> tupl
 
 def source_zone_replacement_context(host, source, descriptor):
     from ..continuous_effect_model import ContinuousObjectIdentity
+    from ..graveyard_exile_model import GRAVEYARD_EXILE_HANDLER, GraveyardExileScope
     from ..qualified_entry_state_model import EntryStateSourceSnapshot, QUALIFIED_ENTRY_STATE_HANDLER
     from ..external_entry_counter_model import EXTERNAL_ENTRY_COUNTER_HANDLER_IDS
     from ..rules.external_entry_counters import snapshot_external_entry_counter_source
@@ -407,6 +408,8 @@ def source_zone_replacement_context(host, source, descriptor):
         return snapshot_external_entry_counter_source(host, source, descriptor)
     if handler == QUALIFIED_ENTRY_STATE_HANDLER:
         return EntryStateSourceSnapshot(source.ref, source.controller, source.tapped)
+    if handler == GRAVEYARD_EXILE_HANDLER and descriptor.get("subject", {}).get("scope") == GraveyardExileScope.SOURCE_DIES:
+        return ContinuousObjectIdentity(source.object_id, source.logical_object_id)
     if handler in {REPLACEMENT_HANDLER, DEATH_EXILE_LIFE_HANDLER}:
         return ContinuousObjectIdentity(source.object_id, source.logical_object_id)
     return None

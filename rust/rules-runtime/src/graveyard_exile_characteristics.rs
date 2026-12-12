@@ -1,7 +1,31 @@
-//! Characteristics defined by cards exiled with the source's activated ability.
+//! Graveyard exile subjects and characteristics of cards exiled by a source.
 
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+#[pyfunction]
+fn native_graveyard_exile_scope(text: &str) -> Option<&'static str> {
+    match text {
+        "if a card or token would be put into a graveyard from anywhere, exile it instead." => {
+            Some("card_or_token")
+        }
+        "if a card would be put into an opponent's graveyard from anywhere, exile it instead." => {
+            Some("opponent_card")
+        }
+        "if a permanent would be put into a graveyard, exile it instead." => Some("permanent"),
+        "if a nontoken creature an opponent owns would die or a creature card not on the battlefield would be put into an opponent's graveyard, exile that card instead." => {
+            Some("opponent_creature_card")
+        }
+        "if an instant or sorcery card would be put into a graveyard from anywhere, exile it instead." => {
+            Some("instant_or_sorcery_card")
+        }
+        "if a creature an opponent controls would die, exile it instead." => {
+            Some("opponent_controlled_creature")
+        }
+        "if this creature would die, exile it instead." => Some("source_dies"),
+        _ => None,
+    }
+}
 
 #[pyfunction]
 fn is_linked_graveyard_count_definition(text: &str, source_name: &str) -> bool {
@@ -59,6 +83,7 @@ fn linked_graveyard_count_binding(card: &Bound<'_, PyAny>, pair: &str) -> PyResu
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_graveyard_exile_scope, module)?)?;
     module.add_function(wrap_pyfunction!(
         is_linked_graveyard_count_definition,
         module

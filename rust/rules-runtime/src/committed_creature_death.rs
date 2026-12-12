@@ -161,6 +161,24 @@ fn condition_leaf<'py, T: IntoPyObject<'py>>(
     Ok(term)
 }
 
+#[pyfunction]
+fn native_departure_predicate<'py>(
+    py: Python<'py>,
+    text: &str,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let result = match text {
+        "it had a +1/+1 counter on it" => {
+            condition_leaf(py, "counter_names", "contains_any", vec!["+1/+1"])?
+        }
+        "it had a counter on it" | "it had one or more counters on it" => {
+            condition_leaf(py, "counter_names", "truthy", true)?
+        }
+        "its power was 3 or greater" => condition_leaf(py, "power", "gte", 3)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(result))
+}
+
 fn branch_effect(py: Python<'_>, draw: i64, damage: i64) -> PyResult<Bound<'_, PyDict>> {
     let otherwise = PyDict::new(py);
     otherwise.set_item("op", "damage_each_opponent")?;
@@ -473,6 +491,7 @@ fn is_equipped_death_shared_type_reveal_text(text: &str) -> bool {
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_departure_predicate, module)?)?;
     module.add_function(wrap_pyfunction!(
         is_equipped_death_shared_type_reveal_text,
         module

@@ -63,9 +63,21 @@ class GraveyardExileModelTests(unittest.TestCase):
             if event.affected_object.controller is not None:payload['owner']='C'
             malformed=SimpleNamespace(kind=event.kind,payload=payload,affected_object=event.affected_object)
             with self.assertRaises(ValueError):zone_object_qualifications_v1(malformed)
+    def test_self_death_needs_the_same_object_and_battlefield_origin(self):
+        text = "If this creature would die, exile it instead."
+        spec = GraveyardExileSpec(Scope.SOURCE_DIES)
+        self.assertEqual(spec.descriptor(), graveyard_exile_template(text)[1])
+        self.assertIsNone(graveyard_exile_template(text.replace("this creature", "another creature")))
+        with self.assertRaises(ValueError):
+            spec.conditions("A")
+        self.assertEqual({"origin": {"eq": "battlefield"}, "destination": {"eq": "graveyard"},
+                          "object_ref": {"eq": "source"}, "logical_object_id": {"eq": "source:1"}},
+                         spec.conditions("A", source_ref="source", logical_id="source:1"))
+
     def test_card_only_component_scope_is_distinct_from_whole_nontoken_and_all_object_scope(self):
         for scope in Scope:
-            effect=SimpleNamespace(event_kind='zone.change',conditions=GraveyardExileSpec(scope).conditions('A'))
+            effect=SimpleNamespace(event_kind='zone.change',conditions=GraveyardExileSpec(scope).conditions(
+                'A', source_ref="source", logical_id="source:1"))
             self.assertEqual(scope in (Scope.OPPONENT_CARD,Scope.INSTANT_OR_SORCERY_CARD),card_only_replacement(effect))
     def test_controller_and_owner_subjects_keep_their_different_captured_axes(self):
         conditions=GraveyardExileSpec(Scope.OPPONENT_CONTROLLED_CREATURE).conditions('A')
@@ -84,7 +96,10 @@ from quorune.replacement.composition_scope import replacement_condition_event
 class GraveyardExileRuntimeModelTests(unittest.TestCase):
     event=GraveyardExileModelTests.event
     def effect(self,scope,controller='A'):
-        return GraveyardExileReplacementHandler().source_replacement_effect(GraveyardExileSpec(scope).descriptor(),source_ref='source',source_controller=controller,component_id='ability')
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        return GraveyardExileReplacementHandler().source_replacement_effect(
+            GraveyardExileSpec(scope).descriptor(), source_ref='source', source_controller=controller,
+            component_id='ability', source_context=ContinuousObjectIdentity("source", "source:1"))
     def test_canonical_matcher_and_zone_resolver_agree_on_every_subject_axis(self):
         cases=(
             ('card','battlefield',('creature',),'B','B',(1,1,1,1,0,1)),
@@ -426,6 +441,128 @@ class GraveyardExileGameplayTests(unittest.TestCase):
                 self.assertEqual('graveyard' if name=='Anafenza, the Foremost' else 'exile',s.state.cards[part.object_id].zone)
                 self.assertEqual('outside',s.state.cards[root.object_id].zone)
                 self.assertEqual((39,41) if dies else (40,40),(s.state.players['A'].life,s.state.players['C'].life));self.replay(s,load=True)
+    def test_departure_filters_read_the_actual_counter_names_and_power_before_the_move(self):
+        cases = (
+            ("Basri's Lieutenant", "knight"), ("Grakmaw, Skyclave Ravager", "hydra"),
+            ("Nikara, Lair Scavenger", "nikara"), ("Promising Duskmage", "draw"),
+            ("Deathknell Berserker", "zombie"), ("Leader's Talent", "class"),
+        )
+        for index, (name, outcome) in enumerate(cases):
+            for applies in (True, False):
+                with self.subTest(card=name, qualifies=applies):
+                    game = self.start(929201 + 2 * index + applies)
+                    source = self.add(game.engine, name, ref="WATCHER")
+                    self.closed(game, source)
+                    if outcome == "class":
+                        source.class_level = 2
+                    if outcome == "hydra":
+                        source.counters["+1/+1"] = 3
+                    self_move = outcome in ("draw", "zombie")
+                    victim = source if self_move else self.add(game.engine, "Grizzly Bears", ref="VICTIM")
+                    leaves = outcome in ("nikara", "class")
+                    if applies or not leaves:
+                        counter = "charge" if leaves or not applies else "+1/+1"
+                        victim.counters[counter] = 1
+                    answer = self.add(game.engine, "Unsummon" if leaves else "Murder", zone="hand")
+                    self.ready(game)
+                    self.cast(game, answer, [victim.ref])
+                    hand = len(game.state.players["A"].zones["hand"])
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand" if leaves else "graveyard", game.state.cards[victim.object_id].zone)
+                    self.assertFalse(game.state.cards[victim.object_id].counters)
+                    self.assertEqual(hand + int(leaves) + int(applies and outcome in ("draw", "nikara")),
+                                     len(game.state.players["A"].zones["hand"]))
+                    life = {"class": 2, "nikara": -1}.get(outcome, 0)
+                    self.assertEqual(40 + (life if applies else 0), game.state.players["A"].life)
+                    if outcome == "hydra":
+                        self.assertEqual(3 + int(applies), game.state.cards[source.object_id].counters["+1/+1"])
+                    if outcome in ("knight", "zombie"):
+                        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                        self.assertEqual(int(applies), len(tokens))
+                        if applies:
+                            self.assertIn(outcome, game.engine._effective_card_data(tokens[0])["type_line"].casefold())
+                    self.replay(game, load=True)
+
+    def test_entry_destruction_uses_actual_damage_on_the_opposing_creature_or_planeswalker(self):
+        from quorune.record import authoritative_state_hash
+
+        for i, name in enumerate(("Jarl of the Forsaken", "Vraska's Finisher")):
+            for planeswalker in (True, False):
+                with self.subTest(card=name, planeswalker=planeswalker):
+                    game = self.start(929241 + i * 2 + planeswalker)
+                    source = self.add(game.engine, name, zone="hand")
+                    victim = self.add(game.engine, "Jace Beleren" if planeswalker else "Rumbling Baloth",
+                                      seat="B", ref="HIT")
+                    if planeswalker:
+                        victim.counters["loyalty"] = 3
+                    untouched = self.add(game.engine, "Rumbling Baloth", seat="B", ref="SPARED")
+                    ally = self.add(game.engine, "Rumbling Baloth", ref="ALLY")
+                    burns = [self.add(game.engine, "Shock", zone="hand", ref=f"BURN{i}") for i in (1, 2)]
+                    self.closed(game, source)
+                    self.ready(game)
+                    for target, burn in zip((ally, victim), burns):
+                        self.cast(game, burn, [target.ref])
+                        self.assertIsNone(self.resolve(game))
+                    self.cast(game, source)
+                    self.assertEqual("semantic.target", self.resolve(game).kind)
+                    for invalid in (untouched, ally):
+                        before = authoritative_state_hash(game.state)
+                        result = game.act("pilot:A", {"action_id": "choose", "targets": [invalid.ref]})
+                        self.assertFalse(result.ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    result = game.act("pilot:A", {"action_id": "choose", "targets": [victim.ref]})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                    for spared in (untouched, ally):
+                        self.assertEqual("battlefield", game.state.cards[spared.object_id].zone)
+                    self.replay(game, load=True)
+
+    def test_countered_death_and_resolution_recipients_have_separate_snapshots(self):
+        for counter in ("+1/+1", "charge"):
+            with self.subTest(counter=counter):
+                game = self.start(929255 + int(counter == "charge"))
+                source = self.add(game.engine, "Slurrk, All-Ingesting", ref="SOURCE")
+                source.counters["+1/+1"] = 5
+                victim = self.add(game.engine, "Grizzly Bears", ref="VICTIM")
+                victim.counters[counter] = 1
+                ally = self.add(game.engine, "Grizzly Bears", ref="ALLY")
+                ally.counters["+1/+1"] = 2
+                different = self.add(game.engine, "Grizzly Bears", ref="CHARGE")
+                different.counters["charge"] = 1
+                foreign = self.add(game.engine, "Grizzly Bears", ref="OTHER", seat="B")
+                foreign.counters["+1/+1"] = 1
+                spell = self.add(game.engine, "Murder", zone="hand")
+                self.closed(game, source)
+                self.ready(game)
+                self.cast(game, spell, [victim.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                for card, start, eligible in ((source, 5, True), (ally, 2, True), (different, 0, False), (foreign, 1, False)):
+                    current = game.state.cards[card.object_id]
+                    self.assertEqual(start + int(eligible and counter == "+1/+1"), current.counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
+    def test_source_only_death_exiles_one_incarnation_in_a_simultaneous_wipe(self):
+        for i, name in enumerate(("Wildwood Escort", "Gloomshrieker")):
+            with self.subTest(card=name):
+                game = self.start(929172 + i)
+                source = self.add(game.engine, name, ref="source")
+                other = self.add(game.engine, "Grizzly Bears", ref="other")
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign")
+                wipe = self.add(game.engine, "Akroma's Vengeance", zone="hand")
+                self.closed(game, source)
+                self.ready(game)
+                self.cast(game, wipe)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                for card in (other, foreign, wipe):
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+
     def test_actual_source_self_and_simultaneous_departure_use_pre_move_replacements(self):
         for name in ('Rest in Peace','Samurai of the Pale Curtain'):
             with self.subTest(source=name):

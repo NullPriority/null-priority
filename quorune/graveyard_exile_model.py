@@ -19,6 +19,7 @@ class GraveyardExileScope(StrEnum):
     OPPONENT_CREATURE_CARD = 'opponent_creature_card'
     INSTANT_OR_SORCERY_CARD = 'instant_or_sorcery_card'
     OPPONENT_CONTROLLED_CREATURE = 'opponent_controlled_creature'
+    SOURCE_DIES = 'source_dies'
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,11 +53,16 @@ class GraveyardExileSpec:
             raise ValueError('Qualified graveyard exile requires its complete versioned descriptor')
         return cls.from_dict(value['subject'])
 
-    def conditions(self,source_controller):
+    def conditions(self, source_controller, *, source_ref=None, logical_id=None):
         if type(source_controller) is not str or not source_controller:
             raise ValueError('Graveyard exile requires its current source controller')
         result={'destination':{'eq':'graveyard'}}
-        if self.scope is GraveyardExileScope.CARD_OR_TOKEN:
+        if self.scope is GraveyardExileScope.SOURCE_DIES:
+            if not all(type(value) is str and value for value in (source_ref, logical_id)):
+                raise ValueError("Source death requires a current battlefield incarnation")
+            result.update(origin={"eq": "battlefield"}, object_ref={"eq": source_ref},
+                          logical_object_id={"eq": logical_id})
+        elif self.scope is GraveyardExileScope.CARD_OR_TOKEN:
             result[ZONE_OBJECT_QUALIFICATIONS_V1]={'contains':'card_or_token'}
         elif self.scope is GraveyardExileScope.OPPONENT_CARD:
             result.update(object_kind={'eq':'card'},owner={'not_in':[source_controller]})

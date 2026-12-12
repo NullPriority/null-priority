@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from ..graveyard_exile_model import (
-    GraveyardExileSpec,GRAVEYARD_EXILE_HANDLER,GRAVEYARD_EXILE_DEPENDENCIES,
+    GraveyardExileScope,GraveyardExileSpec,GRAVEYARD_EXILE_HANDLER,GRAVEYARD_EXILE_DEPENDENCIES,
 )
 from ..replacement.model import ReplaceableEvent,AffectedObject,ReplacementEffect,ReplacementClass
 from ..replacement.applicability import condition_matches
@@ -25,13 +25,18 @@ class GraveyardExileReplacementHandler:
         try:return GraveyardExileSpec.from_descriptor(descriptor)
         except (TypeError,ValueError,KeyError) as exc:raise SemanticNodeError(str(exc)) from exc
 
-    def source_replacement_effect(self,descriptor,*,source_ref,source_controller,component_id):
+    def source_replacement_effect(self,descriptor,*,source_ref,source_controller,component_id,source_context=None):
         spec=self.validate(descriptor)
         if any(type(value) is not str or not value for value in (source_ref,source_controller,component_id)):
             raise SemanticNodeError('Qualified exile requires its exact current source identity')
+        if spec.scope is GraveyardExileScope.SOURCE_DIES:
+            conditions = spec.conditions(source_controller, source_ref=source_ref,
+                                         logical_id=getattr(source_context, "logical_object_id", None))
+        else:
+            conditions = spec.conditions(source_controller)
         return ReplacementEffect(effect_id=f'{self.handler_id}:{source_ref}:{component_id}',
             source_id=source_ref,event_kind=self.event,replacement_class=ReplacementClass.OTHER,
-            conditions=spec.conditions(source_controller),
+            conditions=conditions,
             operations=({'op':'set','field':'destination','value':'exile'},),
             label=f'{source_ref}: exile the qualifying object instead')
 
