@@ -24,6 +24,7 @@ FIXED_MANA_STASH_COUNTER_CAPABILITY = "mana.activated.fixed_stash_counter"
 STASH_COUNTER_MANA_RESULT_VERSION = 10
 FIXED_MANA_PRESSURE_COUNTER_CAPABILITY = "mana.activated.fixed_pressure_counter"
 SOURCE_COUNTER_MANA_RESULTS = {
+    12: ("charge", "place_mana_charge_counter", "mana.activated.fixed_charge_counter"),
     11: ("pressure", "place_mana_pressure_counter", FIXED_MANA_PRESSURE_COUNTER_CAPABILITY),
     4: ("point", PLACE_MANA_POINT_COUNTER, FIXED_MANA_POINT_COUNTER_CAPABILITY),
     NEST_COUNTER_MANA_RESULT_VERSION: ("nest", PLACE_MANA_NEST_COUNTER, FIXED_MANA_NEST_COUNTER_CAPABILITY),

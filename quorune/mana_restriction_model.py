@@ -13,6 +13,8 @@ _LEGACY_RESTRICTIONS = frozenset(
     {
         "turn_face_up_only",
         "power_up_only",
+        "kicked_spell_only", "nonowned_spell_only",
+        "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
         "face_down_or_turn_creature_up",
         "colorless_spell_or_ability",
         "equipment_spell_or_equip",

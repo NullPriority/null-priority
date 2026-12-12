@@ -236,9 +236,11 @@ def split_spell_colors(context):
     return rest, tuple(colors)
 
 
-def with_spell_spend_colors(spend_context, colors, *, face_down=False):
+def with_spell_spend_colors(spend_context, colors, *, face_down=False, cast_flags=""):
     """Attach canonical color facts without changing other spending authorities."""
-    suffix = ";face-down=1" if face_down else ""
+    if cast_flags not in ("", "K", "D", "F", "KD", "KF", "DF", "KDF"):
+        raise ValueError("Unsupported spell payment flags")
+    suffix = (";cast-flags=" + cast_flags if cast_flags else "") + (";face-down=1" if face_down else "")
     exiled = _read_exiled_spell_spending(spend_context)
     if exiled:
         payer, original = exiled
@@ -297,6 +299,10 @@ def _context_facts(
     spend_context, _colors = split_spell_colors(spend_context)
     if spend_context.startswith(_SPELL_CONTEXT) and not _colors:
         spend_context = spend_context.removesuffix(";face-down=1")
+    if spend_context.startswith(_SPELL_CONTEXT) and ";cast-flags=" in spend_context:
+        base, _, flags = spend_context.rpartition(";cast-flags=")
+        if flags in ("K", "D", "F", "KD", "KF", "DF", "KDF"):
+            spend_context = base
     spend_context, _actual = _split_actual_ability_color(spend_context)
     from .rules.class_level_restricted_mana import CONTEXT as CLASS_LEVEL_SPEND_CONTEXT
     if spend_context == CLASS_LEVEL_SPEND_CONTEXT:
@@ -372,15 +378,19 @@ def mana_restriction_allows(
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
     from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
     if restriction in {"turn_face_up_only", "equipment_spell_or_equip", "power_up_only",
-                       "colorless_spell_or_ability", "face_down_or_turn_creature_up"}:
+                       "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+                       "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
+                       "instant_sorcery_or_disturb"}:
         from .native_rules import native
 
         _, original = _read_acquired_ability_any_color(spend_context)
         if kind == "spell":
             exiled = _read_exiled_spell_spending(original)
             original, _, _ = _split_exile_play_caster(exiled[1] if exiled else original)
+            if not original.startswith(_SPELL_CONTEXT):
+                return False
         original, _ = _split_actual_ability_color(original or "")
-        return native.native_special_mana_allowed(restriction, original, kind or "", sorted(subtypes))
+        return native.native_special_mana_allowed(restriction, original, kind or "", sorted(subtypes), sorted(types))
     if restriction==CLASS_LEVEL_RESTRICTION:return native_sorcerer_mana_allowed(kind or '',sorted(types))
     rule = decode_mana_spend_rule(restriction)
     if rule is not None:

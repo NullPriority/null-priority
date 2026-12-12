@@ -226,6 +226,12 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
     match tail {
         "turn permanents face up" => Some("turn_face_up_only"),
         "activate power-up abilities" => Some("power_up_only"),
+        "cast kicked spells" => Some("kicked_spell_only"),
+        "cast spells you don't own" => Some("nonowned_spell_only"),
+        "cast an instant or sorcery spell or a kicked spell" => Some("instant_sorcery_or_kicked"),
+        "pay a disturb cost or cast an instant or sorcery spell" => {
+            Some("instant_sorcery_or_disturb")
+        }
         "cast face-down spells or to turn creatures face up" => {
             Some("face_down_or_turn_creature_up")
         }
@@ -241,8 +247,24 @@ fn native_special_mana_allowed(
     context: &str,
     kind: &str,
     subtypes: Vec<String>,
+    types: Vec<String>,
 ) -> bool {
+    let flags = context
+        .split(';')
+        .find_map(|field| field.strip_prefix("cast-flags="))
+        .unwrap_or("");
+    let instant_or_sorcery = types
+        .iter()
+        .any(|t| matches!(t.as_str(), "instant" | "sorcery"));
     match restriction {
+        "kicked_spell_only" => kind == "spell" && flags.contains('K'),
+        "nonowned_spell_only" => kind == "spell" && flags.contains('F'),
+        "instant_sorcery_or_kicked" => {
+            kind == "spell" && (instant_or_sorcery || flags.contains('K'))
+        }
+        "instant_sorcery_or_disturb" => {
+            kind == "spell" && (instant_or_sorcery || flags.contains('D'))
+        }
         "turn_face_up_only" => matches!(
             context,
             "mana-turn-face-up-v1" | "mana-turn-creature-face-up-v1"

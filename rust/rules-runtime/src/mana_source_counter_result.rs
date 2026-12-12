@@ -28,6 +28,12 @@ const COUNTER_RESULTS: &[CounterResult] = &[
         output: "Add one mana of any color.",
     },
     CounterResult {
+        name: "charge",
+        event_prefix: "counter.place.mana.charge",
+        operation: "place_mana_charge_counter",
+        output: "Add {R}.",
+    },
+    CounterResult {
         name: "stash",
         event_prefix: "counter.place.mana.stash",
         operation: "place_mana_stash_counter",
