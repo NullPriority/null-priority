@@ -64,6 +64,14 @@ def _composed_scope(program):
 
 def _resolve_program(effects, target_schema, mechanic_ids, cost_schema):
     from .capabilities import capability_dependencies_for_node
+    from ..random_discard import RANDOM_DISCARD_OPERATION
+
+    # A general mechanic aggregate cannot establish the printed order of
+    # the committed random discard and the following private hand choice.
+    if any(effect.get("op") == RANDOM_DISCARD_OPERATION for effect in effects):
+        return target_player_sequence_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
 
     return capability_dependencies_for_node(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids, cost_schema=cost_schema,
