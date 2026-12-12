@@ -446,6 +446,28 @@
       "summary": "Status"
     },
     {
+      "method": "GET",
+      "operation_id": "read_chat_api_v1_games__game_id__chat_get",
+      "path": "/api/v1/games/{game_id}/chat",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Chat"
+    },
+    {
+      "method": "POST",
+      "operation_id": "send_chat_api_v1_games__game_id__chat_post",
+      "path": "/api/v1/games/{game_id}/chat",
+      "request_schema": "#/components/schemas/ChatPost",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Send Chat"
+    },
+    {
       "method": "PATCH",
       "operation_id": "game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch",
       "path": "/api/v1/games/{game_id}/codex-seats/{seat}/speed",
@@ -565,6 +587,17 @@
         "422"
       ],
       "summary": "Submitted Deck"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_priority_holds_api_v1_games__game_id__priority_holds_get",
+      "path": "/api/v1/games/{game_id}/priority-holds",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Priority Holds"
     },
     {
       "method": "PUT",
@@ -3246,7 +3279,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f77580d",
+  "source_fingerprint": "c4b40236aacdde7740034a1ed28239765bf951f233eb78a11f691a406258d236",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

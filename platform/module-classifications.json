@@ -1128,6 +1128,22 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/card_inspection_projection.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/card_overrides/__init__.py",
       "layer": "semantics",
       "owning_subsystem": "game_record_compatibility",
@@ -24326,6 +24342,22 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/priority_hold_sync.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/private_hand_entry_model.py",
       "layer": "rules",
       "owning_subsystem": "legacy_rules",
@@ -26197,6 +26229,20 @@
     },
     {
       "file": "quorune/rules/activation/graveyard_copy.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
+      "file": "quorune/rules/activation/mana_group.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
@@ -56570,6 +56616,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/priority_hold_routes.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/profile_metrics.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -56588,6 +56651,23 @@
     },
     {
       "file": "server/profile_social.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
+      "file": "server/projection_text.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
       "allowed_dependency_layers": [
@@ -56724,6 +56804,23 @@
     },
     {
       "file": "server/resident_commands.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
+      "file": "server/room_codex_backfill.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
       "allowed_dependency_layers": [
@@ -56961,6 +57058,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/table_chat.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/table_emotes.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -57063,5 +57177,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "76a8d6d02fd9e8c98f89e506db05901aa824a08b11c0619ed0bee87e11a91e69"
+  "fingerprint": "0878d8965603693fa4e0cf294bd234d82673c844782fe57842f799ba4946f26c"
 }

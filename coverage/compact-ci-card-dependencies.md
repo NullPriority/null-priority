@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "3e046e15c536818b78d70fc6817f88d3475ae9d633bdee6142808712c91b3358"
+verified: "02d4a72897cd6875d478dbde1e336586a775ea6610f4fe8f9d71d6abda458a93"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -17,12 +17,12 @@ Overall closure: **closed**.
 
 | Measure | Value |
 | --- | ---: |
-| Fixture files | 1733 |
-| Cards | 9890 |
-| Rulings | 35880 |
-| Modules inspected | 2393 |
-| Static requirements | 189826 |
-| Declared dynamic requirements | 17025 |
+| Fixture files | 1760 |
+| Cards | 9975 |
+| Rulings | 36151 |
+| Modules inspected | 2415 |
+| Static requirements | 192529 |
+| Declared dynamic requirements | 17211 |
 | Unresolved dynamic sites | 0 |
 | Missing cards | 0 |
 | Missing deck dependencies | 0 |
@@ -32,25 +32,25 @@ Overall closure: **closed**.
 
 | Shard | Modules | Status |
 | --- | ---: | --- |
-| casting-costs-mana | 95 | closed |
+| casting-costs-mana | 96 | closed |
 | combat-declarations | 29 | closed |
 | compiler-cardprogram | 155 | closed |
 | core-domain | 14 | closed |
 | counter-continuous-effects | 67 | closed |
 | deterministic-game-regressions | 6 | closed |
 | events-replacement-zone | 89 | closed |
-| functional-01 | 164 | closed |
-| functional-02 | 192 | closed |
-| functional-03 | 296 | closed |
-| functional-04 | 176 | closed |
-| functional-05 | 173 | closed |
-| functional-06 | 186 | closed |
-| functional-07 | 205 | closed |
-| functional-08 | 265 | closed |
-| functional-09 | 151 | closed |
-| functional-10 | 193 | closed |
-| functional-11 | 123 | closed |
-| functional-12 | 235 | closed |
+| functional-01 | 231 | closed |
+| functional-02 | 193 | closed |
+| functional-03 | 228 | closed |
+| functional-04 | 187 | closed |
+| functional-05 | 190 | closed |
+| functional-06 | 191 | closed |
+| functional-07 | 206 | closed |
+| functional-08 | 189 | closed |
+| functional-09 | 186 | closed |
+| functional-10 | 185 | closed |
+| functional-11 | 185 | closed |
+| functional-12 | 210 | closed |
 | generated-validation | 34 | closed |
 | main-integration-smoke | 3 | closed |
 | main-smoke | 6 | closed |
