@@ -21,6 +21,7 @@ from ..rules.capabilities import CapabilityRegistry
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .dependency_gate import dependency_gate, explicit_capability_gate
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .oracle_source_text import is_standalone_parenthetical_reminder
 
 
 def has_printed_commander_permission(text: str, *, source_name: str) -> bool:
@@ -131,6 +132,10 @@ def partner_with_keyword_nodes(
 
     partner = partner_with_spec_for_material_line(material_line)
     if partner is None or mechanics != (CommanderPairingKind.PARTNER_WITH.value,):
+        return None
+    # Removing an inline reminder must never join later rules text to the name.
+    reminder_start = line.find("(")
+    if reminder_start >= 0 and not is_standalone_parenthetical_reminder(line[reminder_start:]):
         return None
     setup = commander_pairing_keyword_node(
         node_id=f"{node_id}:pairing",
