@@ -335,6 +335,7 @@ mod python_fixed_effect_payment_spec;
 mod python_fixed_payment_choices;
 #[cfg(feature = "python")]
 mod python_fixed_payment_shapes;
+#[cfg(feature = "python")]
 mod python_fixed_stat_multiplier;
 #[cfg(feature = "python")]
 mod python_fixed_target_set;
@@ -368,6 +369,7 @@ mod python_noncombat_opponent_damage_draw;
 mod python_opponent_damage_target;
 #[cfg(feature = "python")]
 mod python_opponent_event_mana_payment;
+#[cfg(feature = "python")]
 mod python_opponent_land_counter;
 #[cfg(feature = "python")]
 mod python_opponent_land_prefix;
