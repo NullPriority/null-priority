@@ -262,6 +262,18 @@ class FixedActivatedManaAbilitySpec:
                         self.mana_cost_options, sum(self.mana_cost.values())))):
             raise FixedManaAbilityError(f"A mana {placed} counter requires its exact unmodified tap ability")
 
+    def _validate_energy_price(self):
+        if type(self.energy_payment) is not int or self.energy_payment not in (0, 1):
+            raise FixedManaAbilityError("Invalid fixed energy price")
+        if self.energy_payment and (
+            not self.tap_source or any(self.mana_cost.values())
+            or self.modes != _single_color_modes()
+            or any((self.life_payment, self.sacrifice_source, self.choices, self.spend_restriction,
+                    self.activation_limit, self.activation_conditions, self.source_counter_removal_cost,
+                    self.result, self.mana_cost_options, self.luck_counter_color_choice, self.exile_source_from_hand))
+        ):
+            raise FixedManaAbilityError("Energy mana requires a tap and a single unrestricted color choice")
+
     def _validate_exert_price(self):
         if self.result is None or self.result.kind != EXERT_MANA_SOURCE:
             return
@@ -357,16 +369,7 @@ class FixedActivatedManaAbilitySpec:
             raise FixedManaAbilityError(
                 "Fixed mana source-cost flags must be booleans"
             )
-        if type(self.energy_payment) is not int or self.energy_payment not in (0, 1):
-            raise FixedManaAbilityError("Invalid fixed energy price")
-        if self.energy_payment and (
-            not self.tap_source or any(mana.values())
-            or self.modes != tuple(FixedManaMode.from_bundle({color: 1}) for color in "WUBRG")
-            or any((self.life_payment, self.sacrifice_source, self.choices, self.spend_restriction,
-                    self.activation_limit, self.activation_conditions, self.source_counter_removal_cost,
-                    self.result, self.mana_cost_options, self.luck_counter_color_choice, self.exile_source_from_hand))
-        ):
-            raise FixedManaAbilityError("Energy mana requires a tap and a single unrestricted color choice")
+        self._validate_energy_price()
         if type(self.life_payment) is not int or self.life_payment < 0:
             raise FixedManaAbilityError(
                 "Fixed mana life payment must be a nonnegative integer"
@@ -662,6 +665,10 @@ def _five_colored_mana_modes() -> tuple[FixedManaMode, ...]:
 
 
 @lru_cache(maxsize=1)
+def _single_color_modes() -> tuple[FixedManaMode, ...]:
+    return tuple(FixedManaMode.from_bundle({color: 1}) for color in "WUBRG")
+
+
 def distinct_color_pair_modes() -> tuple[FixedManaMode, ...]:
     return tuple(FixedManaMode.from_bundle(dict.fromkeys(pair, 1)) for pair in combinations("WUBRG", 2))
 
@@ -745,9 +752,7 @@ def fixed_mana_modes_from_effect(
     if text.casefold() == "add two mana in any combination of colors.":
         return forage_mana_modes()
     if text.casefold() == "add one mana of any color.":
-        return tuple(
-            FixedManaMode.from_bundle({color: 1}) for color in "WUBRG"
-        )
+        return _single_color_modes()
     if text.casefold() == "add one mana of any type.":
         return tuple(
             FixedManaMode.from_bundle({color: 1}) for color in "WUBRGC"

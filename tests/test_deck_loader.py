@@ -399,7 +399,8 @@ class CardAliasResolutionTests(unittest.TestCase):
             rulings_path.write_text("", encoding="utf-8")
             db_path = Path(directory) / "cards.sqlite3"
             build_card_database(cards_path, rulings_path, db_path)
-            with CardDatabase(db_path) as db:
+            db = CardDatabase(db_path)
+            with db:
                 for submitted, expected in (
                     (name.casefold(), oracle_ids[0]),
                     (split, oracle_ids[4]),

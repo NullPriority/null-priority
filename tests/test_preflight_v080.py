@@ -93,7 +93,8 @@ class SemanticPreflightV2Tests(unittest.TestCase):
             build_fixture_database(
                 [ROOT / "tests/fixtures/source-chosen-tap-mana-cards.json", fixture], database,
             )
-            with CardDatabase(database) as db:
+            db = CardDatabase(database)
+            with db:
                 commander = "Isamaru, Hound of Konda"
                 for name, residual_line, supported_event in (
                     ("Gauntlet of Power", None, FIXED_TRIGGERED_MANA_EVENT),
