@@ -40,7 +40,14 @@ class CombatDiscardThenDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["$context.target"], discard["players"])
         self.assertEqual("discard", discard["then"])
         self.assertEqual({"op": "draw", "player": "$controller", "count": 1, "private": True}, draw)
-        for before, after in (("combat damage", "damage"), ("that player", "each opponent"),
+        group = replace(record, oracle_text=record.oracle_text.replace("that player", "each opponent"))
+        group_ir = compile_oracle_card(group, **options)
+        self.assertEqual("exact", group_ir.status, group_ir.material_residuals)
+        group_discard, group_draw = group_ir.faces[0].nodes[0].effects
+        self.assertEqual("opponents", group_discard["players"])
+        self.assertEqual(draw, group_draw)
+        self.assertNotIn("trigger.result.fixed_context_player_discard", group_ir.faces[0].nodes[0].capability_dependencies)
+        for before, after in (("combat damage", "damage"), ("that player", "each other opponent"),
                               ("a card and", "two cards and"), ("you draw a card", "that player draws a card")):
             with self.subTest(after=after):
                 changed = replace(record, oracle_text=record.oracle_text.replace(before, after))
