@@ -154,16 +154,16 @@ export function laneLabelHeight(own: boolean, width: number) {
 const opponentZones = ["cmd", "ex", "lib", "gy"] as const;
 
 export function layoutBoard(
-  size: Size, seats: readonly SceneSeat[], localSeat: string, pages: Readonly<Record<string, number>>, perspective = true, playWidth = size.width, bottomInset = 0,
+  size: Size, seats: readonly SceneSeat[], localSeat: string, pages: Readonly<Record<string, number>>, perspective = true, playWidth = size.width, bottomInset = 0, topInset = 0,
 ): BoardLayout {
   const result: BoardLayout = { seats: [], cards: [], lanes: [], guides: [] };
   if (size.width < 20 || size.height < 20 || !seats.length) return result;
   const local = seats.find(seat => seat.id === localSeat) ?? seats[0];
   const opponents = seats.filter(seat => seat !== local);
   const bottom = Math.max(20, size.height - bottomInset);
-  const split = Math.ceil(bottom * .50);
-  const far = bandBounds(size, 9, split - 4, perspective, playWidth);
-  const near = bandBounds(size, opponents.length ? split + 5 : 9, bottom - 9, perspective, playWidth);
+  const split = Math.ceil((topInset + bottom) * .50);
+  const far = bandBounds(size, topInset + 9, split - 4, perspective, playWidth);
+  const near = bandBounds(size, opponents.length ? split + 5 : topInset + 9, bottom - 9, perspective, playWidth);
   const pad = Math.min(9, Math.max(4, size.width * .006));
   const opponentWidth = far.width / Math.max(opponents.length, 1);
   if (opponents.length) {

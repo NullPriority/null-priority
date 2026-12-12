@@ -126,11 +126,14 @@ export default function MeridianFrame({ seats, ownSeat, out, reconnectingSeats, 
   const opponents = overview.filter(seat => seat.id !== present.local);
   const opponent = opponents.find(seat => seat.id === (captured?.opponent ?? display.opponent)) ?? opponents[0];
   const handClearance = captured?.handClearance ?? (compact && hasHandEntries ? 104 : 0);
+  // Spectators already have a dedicated controls row. Keep the compact
+  // pilot controls above the opponent's projected seat and connection label.
+  const controlClearance = compact && !watching && controls ? 40 : 0;
   const visiblePages = captured?.pages ?? pages;
   const layout = useMemo(() => layoutBoard(size,
     compact ? present.seats.filter(seat => seat.id === present.local || seat.id === opponent?.id) : present.seats,
-    present.local, visiblePages, perspective, ultrawide ? 2100 : undefined, handClearance),
-  [size, present, visiblePages, perspective, compact, ultrawide, opponent?.id, handClearance]);
+    present.local, visiblePages, perspective, ultrawide ? 2100 : undefined, handClearance, controlClearance),
+  [size, present, visiblePages, perspective, compact, ultrawide, opponent?.id, handClearance, controlClearance]);
   const keyboard = useBattlefieldKeyboard(field, anchors, layout,
     (lane, page) => setPages(current => ({ ...current, [lane]: page })));
 
