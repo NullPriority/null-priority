@@ -91,7 +91,8 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       const delay = travel ? timing.stagger + contactArrival / timing.speed : i * 47;
       const contact = travel ? "strike:" + hit.key : undefined;
       out.push({ bus: "combat", contact, amount: hit.amount, firstStrike: hit.firstStrike, pan: pan(hit.recipient.ref),
-        from: travel ? pan(hit.source!.ref) : undefined, delay });
+        from: travel ? pan(hit.source!.ref) : undefined, delay,
+        ...(hit.recipient.kind === "card" ? { blocked: true } : {}) });
       if (hit.recipient.kind === "seat") react(hit.recipient.ref, hit.amount, delay, contact);
     }
   }
@@ -126,7 +127,7 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       }
     }
     // Only public sacrifice records justify a sacrifice cue. An ordinary
-    // battlefield-to-graveyard departure has a quieter, neutral sound.
+    // battlefield-to-graveyard departure is silent in the mixer.
     const sacrificed = new Set<string>();
     for (const event of events) {
       if (event.c !== "cost.sacrifice" && event.c !== "choice.sacrifice") continue;

@@ -29,11 +29,8 @@
 .live-lesson .lesson-complete button:first-child {background:#edc88a; color:#092029; font-weight:bold;}
 @media(max-width:1150px) { .live-lesson {block-size:8.5em;} }
 .live-lesson[data-folded] {grid-template-columns:minmax(11em,auto) 1fr auto; block-size:4.8em;}
-.game-shell:has([data-guide="commander"]) [data-local-seat] [data-zone-well="cmd"],
-.game-shell:has([data-guide="attack"],[data-guide="block"]) [data-scene-key][data-combat-choice="available"],
 .game-shell:has([data-guide="land"],[data-guide="cast"],[data-guide="bear"]) [data-fan-entry][data-playable] [data-fan-face],
 .game-shell:has([data-guide="auto"]) [data-testid="auto-mana-top-toggle"],
-.game-shell:has([data-guide="tap"]) [data-card-ref][data-playable][data-scene-key]:not([data-zone-well]),
 .game-shell:has([data-guide="keep"]) [data-testid="action-keep"],
 .game-shell:has([data-guide="end"],[data-guide="combat"],[data-guide="pass"]) [data-testid="action-pass"],
 .game-shell:has([data-guide="forest"]) [data-fan-entry][aria-label^="Forest,"] [data-fan-face],
@@ -53,3 +50,8 @@
 @media(max-width:375px) {
   .live-lesson {block-size:14.5em;}
 }
+
+/* The keyboard rectangle remains available during loading and on the
+   flat fallback. A projected silhouette replaces it on a painted slab. */
+.game-shell[data-tabletop] [data-guided-slab]:focus-visible { outline:none; }
+.guide-light .rim {stroke-width:clamp(1.8px,.22vh,4.8px);stroke-linejoin:round;}

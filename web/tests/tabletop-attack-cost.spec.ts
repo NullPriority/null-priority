@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { driveTo, projectedState, startPlaytestPod, pressMove } from "./support/playtest";
+import { driveTo, projectedState, startRulesPod, pressMove } from "./support/playtest";
 import { driveUntil } from "./support/progress";
 
 test("@browser-rules @T33 pays an actual Norn's Annex attack cost through Meridian", async ({ browser }, info) => {
   test.setTimeout(210_000);
-  const pod = await startPlaytestPod(browser, [
+  const pod = await startRulesPod(browser, [
     { commander: "Chulane, Teller of Tales", cards: "92 Plains\n1 Norn's Annex\n6 Plains" },
     { commander: "Mishra, Eminent One", cards: "11 Mountain\n1 Raging Goblin\n87 Mountain" },
   ], 70156, { width: 1366, height: 768 }, undefined, undefined, undefined, ["/tabletop", "/tabletop"]);

@@ -1,3 +1,4 @@
+import { interfaceSound } from "./audio/interfaceSound";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { request } from "../api";
 import { useVisibleRoomPoll } from "../RoomSocial";
@@ -26,6 +27,12 @@ export function MeridianChat({ gameId, canChat, emotes }: { gameId: string; canC
   });
 
   const latest = feed?.messages.at(-1)?.id;
+  const seen = useRef<{ game: string; id?: string } | null>(null);
+  useEffect(() => {
+    if (!feed) return;
+    if (seen.current?.game === gameId && latest && latest !== seen.current.id && !open) interfaceSound("chat");
+    seen.current = { game: gameId, id: latest };
+  }, [gameId, latest, open, feed]);
   useEffect(() => {
     if (open && history.current) history.current.scrollTop = history.current.scrollHeight;
   }, [open, latest]);

@@ -1,0 +1,17 @@
+.guide-voice, .lesson-buttons { display:flex; align-items:center; justify-content:center; gap:.25rem; }
+.guide-voice button, .live-lesson .guide-voice button {
+  display:inline-grid; place-items:center; width:2.25em; height:2.25em; min-width:32px; min-height:32px;
+  border:1px solid #42616b; border-radius:7px; color:#dbe7e4; padding:0; background:#0e222e;
+}
+.guide-voice button[aria-pressed="true"] {color:#81ebcc;}
+.guide-voice[data-speaking] button[aria-pressed="true"] { background:#143c38; border-color:#77e4c7; }
+.guide-voice svg {width:1.27em;height:1.27em;stroke:currentColor;stroke-width:1.85;fill:none;stroke-linecap:round;stroke-linejoin:round;}
+.guide-voice button:hover:not(:disabled), .guide-voice button:focus-visible {border-color:#ffda94;color:#ffe2aa;}
+.guide-voice button:disabled { opacity:.42; }
+.guide-light {position:fixed;inset:0;width:100%;height:100%;z-index:15;pointer-events:none;overflow:hidden;}
+.guide-light .shade {fill:#010911;opacity:.43;}
+.guide-light .rim {stroke:#ffe5a5;stroke-width:2;fill:none;filter:drop-shadow(0px 0px 3px #faba598a);}
+@media (forced-colors:active){.guide-light .shade{opacity:0}.guide-light .rim{stroke:Highlight;stroke-width:4}}
+@media (min-width:851px){.lesson-buttons {flex-direction:column;gap:.25em}.live-lesson .lesson-buttons>button{width:100%;padding:.24em .45em}.live-lesson[data-folded] .lesson-buttons{flex-direction:row}}
+@media (max-width:850px){.live-lesson .lesson-buttons{grid-column:2;grid-row:1;flex-wrap:nowrap;gap:3px}}
+.rally-guide .guide-voice {justify-content:start;margin-bottom:.5em;}

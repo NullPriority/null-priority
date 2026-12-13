@@ -1,3 +1,5 @@
+import { acquireAudio, releaseAudio } from "./output";
+import { interfaceSound } from "./interfaceSound";
 import { useEffect, useRef, type RefObject } from "react";
 import type { World } from "../scene/worlds";
 import type { BoardMotion } from "../motion/planCues";
@@ -6,14 +8,18 @@ import { combatContactEnabled, combatHitCuesEnabled } from "../renderingOptions"
 import { audible, channels, getMix, onPreview, subscribeMix } from "./mix";
 import { defaultFigure, isFigure } from "../motion/figureCatalog";
 import { styleFor } from "../motion/effectLibrary";
+import { RecordedScore, validRecording } from "./recordedScore";
 import { Instruments } from "./instruments";
+import { warmTakes } from "./takeBank";
 import { warmMaterials } from "./foley";
 import { barLength, musicalSignal, Score } from "./score";
-import { consecutiveMotion } from "../motion/planCues";
+import { consecutiveMotion, recentPublicEvents } from "../motion/planCues";
 import { record } from "../../choices";
 import { sound, type Cue } from "./effects";
 import { contactQueue } from "./syncFX";
 import { budget, planAudio, volleyAccent, type Hearing } from "./planAudio";
+
+const recordings = import.meta.glob<unknown>("./recordings/*.json", { eager:true, import:"default" });
 
 type Input = Omit<Hearing, "board" | "observation"> & {
   field: RefObject<HTMLElement | null>;
@@ -29,6 +35,7 @@ function listen(field: HTMLElement | null) {
   let world: World | undefined;
   let timer: number | undefined;
   let score: Score | undefined;
+  let recording: RecordedScore | undefined;
   let musicEnabled = false;
   let consent = false, online = false, serial = 0;
   // Losing focus or changing tabs keeps the mix and the musical clock alive.
@@ -45,12 +52,24 @@ function listen(field: HTMLElement | null) {
   reduced.addEventListener("change", cancelContacts);
 
   function clearScore() {
+    recording?.stop();
+    recording = undefined;
     window.clearTimeout(timer);
     timer = undefined;
     score = undefined;
   }
-  function startScore(downbeat?: number) {
-    if (!rack || !world || timer !== undefined) return;
+  function startScore(downbeat?: number, fallback=false) {
+    if (!rack || !world || timer !== undefined || recording) return;
+    const track = recordings["./recordings/" + world + ".json"];
+    if (!fallback && getMix().music && validRecording(track, world)) {
+      const current = recording = new RecordedScore(rack, track);
+      current.start(downbeat ?? rack.ctx.currentTime, () => {
+        if (current !== recording) return;
+        recording = undefined;
+        startScore(undefined, true);
+      });
+      return;
+    }
     let at = downbeat ?? rack.ctx.currentTime + .04, index = 0;
     score = new Score(rack, world, at);
     const tick = () => {
@@ -74,7 +93,8 @@ function listen(field: HTMLElement | null) {
     clearScore();
     rack?.stop();
     rack = undefined;
-    if (context && context.state !== "closed") void context.suspend().catch(() => {});
+    if (context) releaseAudio(context);
+    context = undefined;
   }
   function refresh() {
     const mix = getMix();
@@ -83,16 +103,18 @@ function listen(field: HTMLElement | null) {
       return;
     }
     try {
-      context ??= new AudioContext({ latencyHint: "interactive" });
+      context ??= acquireAudio();
       if (!rack || context.state !== "running") void context.resume().catch(() => {});
       if (!rack) {
         rack = new Instruments(context, mix);
         void warmMaterials(context);
+        void warmTakes(context);
       } else rack.update(mix);
       for (const c of channels) if (!mix[c]) {
         if (c !== "music" && c !== "ambience") contacts.clear(c);
         rack.stop(c);
       }
+      if (!mix.music && recording) clearScore();
       if (mix.music && !musicEnabled && score) {
         const downbeat = score.transition(context.currentTime);
         clearScore();
@@ -178,7 +200,7 @@ function listen(field: HTMLElement | null) {
         const at = context.currentTime + .01;
         if (getMix().spells) {
           const rate = 1.1 + (hit.count % 5) * .064;
-          rack.contact("spells", at, "spark", rate, .097, pan);
+          if (!rack.recorded("spells", at, "lightning", .31, pan, rate)) rack.contact("spells", at, "spark", rate, .097, pan);
           if (hit.end) rack.contact("spells", at, "hide", .84, .188, pan);
         }
       }
@@ -194,14 +216,30 @@ function listen(field: HTMLElement | null) {
       // rather than waiting for a WebGL contact that cannot be presented.
       const cues = planAudio(old, document.hidden ? { ...prior, animated: false, contacts: false } : prior, now);
       const at = context.currentTime + .009;
-      if (score && mix.music && consecutiveMotion(old.board, board)
+      if (old.board.view !== board.view && consecutiveMotion(old.board, board) &&
+        (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {
+        const events = recentPublicEvents(old.board, board);
+        const currentTurn = record(board.view.state.turn);
+        if (record(old.board.view.state.turn).seq !== currentTurn.seq &&
+            board.view.principal === "pilot:" + currentTurn.active) interfaceSound("turn");
+        if (mix.cards && events.some(e => e.c === "mana.produce" || e.c === "mana.ability")) {
+          rack.recorded("cards", at, "mana", .32, 0);
+        }
+        if (mix.combat) {
+          const declaration = events.find(e => (e.c === "combat.attack" || e.c === "combat.block") &&
+            Array.isArray(e.cards) && e.cards.length > 0);
+          if (declaration) rack.recorded("combat", at, declaration.c === "combat.block" ? "block" : "ability", .32, 0);
+        }
+      }
+      const playing = recording ?? score;
+      if (playing && mix.music && consecutiveMotion(old.board, board)
         && (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {
         const from = record(old.board.view.state.turn).seq;
         const turn = record(board.view.state.turn);
         const newTurn = typeof from === "number" && turn.seq === from + 1 && typeof turn.active === "string"
           && Object.hasOwn(record(board.view.state.players), turn.active);
         const signal = musicalSignal(cues, newTurn);
-        if (signal) score.respond(signal, at);
+        if (signal) playing.respond(signal, at);
       }
       for (const cue of choose(cues.filter(c => mix[c.bus] > 0), now)) contacts.send(cue);
     },
@@ -216,7 +254,6 @@ function listen(field: HTMLElement | null) {
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
       silence();
-      if (context) void context.close().catch(() => {});
     },
   };
 }

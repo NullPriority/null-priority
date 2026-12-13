@@ -152,3 +152,15 @@ export async function evidence(page: Page, testInfo: TestInfo, scenario: string)
   await page.screenshot({ path: screenshot });
   await testInfo.attach(label, { path: screenshot, contentType: "image/png" });
 }
+
+// The rules journeys verify real decisions, keyboard navigation and public
+// projections. Keep the WebGL renderer, with idle animation disabled on
+// every seat. Motion and context-loss tests use startPlaytestPod directly.
+export function startRulesPod(...args: Parameters<typeof startPlaytestPod>) {
+  const setup = args[5];
+  args[5] = async page => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setup?.(page);
+  };
+  return startPlaytestPod(...args);
+}

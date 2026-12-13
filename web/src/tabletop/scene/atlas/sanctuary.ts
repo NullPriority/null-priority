@@ -223,7 +223,6 @@ export function agedBronze(world:World){
       .replace("#include <opaque_fragment>",`
         vec3 pigment=diffuseColor.rgb;
         float grain=fract(sin(dot(floor(local*1.32),vec3(61.12,5.78,43.17)))*2461.3);
-        float bruise=sin(local.x*1.2+sin(local.y*.82)+local.z*.69);
         float wet=smoothstep(.1,.39,patina.y);
         float high=pow(max(0.,dot(normal,normalize(vec3(-.57,.66,.51)))),12.);
         float flicker=pow(1.-abs(normal.z),2.);
@@ -231,7 +230,8 @@ export function agedBronze(world:World){
         outgoingLight+=pigment*(.13+indirect*.22)+vec3(.026,.062,.076)*flicker;
         outgoingLight+=uGlass*(.018+.49*pigment)*indirect;
         outgoingLight+=wet*(high*vec3(.37,.33,.23)+.23*flicker*uGlass);
-        outgoingLight*=.85+.27*grain+.083*bruise;
+        // Keep the grain local without striping across separate stones.
+        outgoingLight*=.85+.27*grain;
         outgoingLight=mix(outgoingLight,pigment*(1.+.17*grain),patina.z);
         #include <opaque_fragment>
       `);

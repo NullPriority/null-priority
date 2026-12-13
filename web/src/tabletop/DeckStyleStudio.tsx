@@ -5,7 +5,7 @@ import { milestones, progress, ranks, readLook, saveLook, type DeckLook } from "
 import { allowed, families, slots, styleFor, themes } from "./motion/effectLibrary";
 import { figures, roster } from "./motion/figureCatalog";
 import { worldIds, worlds, worldSetting } from "./scene/worlds";
-import { evolves, sleeveStyles, stockSleeve } from "./sleeveArt";
+import { evolves, sleeveName, sleeveStyles, stockSleeve } from "./sleeveArt";
 import { SleeveLight } from "./SleeveLight";
 import styles from "./deckAppearance.module.css";
 
@@ -61,7 +61,7 @@ function Studio({ guest, deck, name, close }: Props & { close: () => void }) {
   const palette = panel === "Character" ? roster[figure].accent : panel === "Entry effects" ? entries[entry].tint
     : panel === "Spells & table" && look.environment && Object.hasOwn(worlds, look.environment)
       ? worlds[look.environment as keyof typeof worlds].fire : sleeve === "Nightbloom" ? "#e180ff" : "#73dece";
-  const heading = panel === "Character" ? roster[figure].name : panel === "Entry effects" ? entries[entry].name : sleeve;
+  const heading = panel === "Character" ? roster[figure].name : panel === "Entry effects" ? entries[entry].name : sleeveName(sleeve);
   const sub = panel === "Character" ? roster[figure].line : panel === "Entry effects" ? entries[entry].line
     : evolves(sleeve) ? ranks[sleeve][sample] + (sample !== earned.rank ? " · Preview" : "") : "Null Priority";
   useEffect(() => {
@@ -99,7 +99,7 @@ function Studio({ guest, deck, name, close }: Props & { close: () => void }) {
           </Preview>
           {panel !== "Character" && <span className={styles.print} data-still={reduce || undefined} data-entry={panel === "Entry effects" || undefined}
             key={sleeve + sample + panel + (start ?? "")}>
-            <img src={face.image} alt={sleeve + " card back"} />
+            <img src={face.image} alt={sleeveName(sleeve) + " card back"} />
             {panel === "Sleeves" && !reduce && evolves(sleeve) && <SleeveLight sleeve={face} />}
           </span>}
         </div>
@@ -117,10 +117,10 @@ function Studio({ guest, deck, name, close }: Props & { close: () => void }) {
         <div className={styles.choices} key={panel}>
           {panel === "Sleeves" && <>
             <div className={styles.sleeves}>
-              {sleeveStyles.map(id => <button type="button" key={id} aria-label={id} aria-pressed={id === look.sleeve}
+              {sleeveStyles.map(id => <button type="button" key={id} aria-label={sleeveName(id)} aria-pressed={id === look.sleeve}
                 onClick={() => { item("sleeve", id); show(undefined); }}>
                 <img alt="" src={stockSleeve(id, evolves(id) ? progress(guest, id).rank : 0).image} />
-                {id}
+                {sleeveName(id)}
                 {evolves(id) && <small>{progress(guest, id).points}/10</small>}
               </button>)}
             </div>

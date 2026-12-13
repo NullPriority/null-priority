@@ -4,12 +4,14 @@ import type {ProjectedView} from "../../protocol";
 import {list,record} from "../../choices";
 import {ManaText} from "../../ManaText";
 import {complete} from "../TutorialHub";
+import { instructions, type LessonCue } from "./guideText";
+import { Narration } from "../Narration";
+import { LessonSpotlight } from "./LessonSpotlight";
 import "./liveLesson.css";
 
 type Kind = "duel" | "table";
 type Stage = "keep" | "land" | "tap" | "elves" | "bear" | "commander" | "resolve"
   | "combat" | "attack" | "end" | "block" | "complete" | "upkeep" | "draw";
-type Cue = [title: string, body: string, task: string, guide?: string];
 type Milestone = {stage:Stage; first:boolean; round:number; spell:string};
 
 function milestone(view: ProjectedView | null, first:boolean, round:number): Milestone | undefined {
@@ -86,103 +88,61 @@ export function useGuidedPass(view: ProjectedView | null,
 }
 
 type Lesson = ReturnType<typeof useLiveLesson>;
-function guidance(lesson: Lesson, assigned:boolean, choosingBlock:boolean): Cue {
-  const {stage, now, last} = lesson;
-  if(!now){
-    if(last?.stage==="end") return ["Between turns",
-      "Watch the phase bar as your turn finishes and the other players take theirs. Look for lands entering play and creatures appearing on the stack.",
-      "No action needed. The game will stop for your next choice.", "between"];
-    if(last?.stage==="attack" || last?.stage==="block") return ["After declarations",
-      "A blocker and the attacker it blocks deal damage to each other. Unblocked attackers deal damage to the player they attacked.",
-      "Watch the battlefield. The game will stop for your next choice.", "between"];
-    if(last?.stage==="combat") return ["Beginning of combat",
-      "Players get a chance to respond before attackers are declared. Your practice opponents pass automatically.",
-      "Wait for your attacker to light up.", "between"];
-    if(last) return guidance({...lesson,now:last,stage:last.stage},assigned,choosingBlock);
-    return ["At the table",
-      "Players take turns acting. The highlighted phase at the top shows where you are in the turn.",
-      "No action needed. Watch for the next highlighted choice.", "between"];
+function instruction(lesson: Lesson, assigned:boolean, choosingBlock:boolean): LessonCue {
+  const {stage,now,last,kind}=lesson;
+  if (!now) {
+    if (last?.stage === "end") return "between";
+    if (last?.stage === "attack" || last?.stage==="block") return "after";
+    if (last?.stage === "combat") return "begin";
+    // Do not flash the previous command as a new instruction while the
+    // other seats have priority. Only the stable end-turn cue is spoken.
+    return last ? instruction({...lesson,now:last,stage:last.stage},assigned,choosingBlock) : "wait";
   }
-  if(stage==="keep"){
-    if (!lesson.read) return ["Meet your hand",
-      lesson.kind==="table" ? "You’re Seat A. The cards below are your hand. Three opponents sit across the top. Be the last player remaining to win." :
-        "You’re Seat A at the bottom. Each player starts at 40 life. Bring your opponent to zero to win. The cards below are your hand.",
-      "Click a Forest once to inspect it. You won’t play it yet.", "forest"];
-    if (lesson.read===1) return ["Match the cost",
-      "You normally play one land each turn. A Forest can make one green mana {G}. The same symbol above Llanowar Elves is its casting cost.",
-      "Click Llanowar Elves once to inspect it. It stays in your hand.", "elf"];
-    return ["Keep your seven",
-      "One Forest can pay for your Elves. Two more give you land plays on later turns. A mulligan redraws your hand, so we’ve turned it off for this lesson.",
-      "Choose Keep this hand. Then watch the phase bar above.", "keep"];
+  switch (stage) {
+    case "keep": return lesson.read===0 ? kind==="table" ? "inspectPod":"inspect" : lesson.read===1 ? "elf":"keep";
+    case "upkeep": return "upkeep";
+    case "draw": return kind==="table" ? "drawPod":"draw";
+    case "land": return now.first ? "land" : now.round===2 ? "land2":"land3";
+    case "tap": return lesson.manual ? "tap":"auto";
+    case "elves": return "elves";
+    case "bear": return "bear";
+    case "commander": return "commander";
+    case "resolve": return now.round===1 ? "resolve":now.round===2 ? "bearStack":"commanderStack";
+    case "combat": return now.round===2 ? "combat2":"combat3";
+    case "attack": return assigned ? "confirmAttack":now.round===3 ? "attack3":kind==="table" ? "attackPod":"attack2";
+    case "end": return now.first ? "firstEnd":now.round===2 ? "end2":"end3";
+    case "block": return assigned ? "confirmBlock":choosingBlock ? "pickGoblin":"block";
+    case "complete": return "complete";
+    default: return "wait";
   }
-  if(stage==="upkeep") return ["Upkeep","First you untap your cards, then comes upkeep. Priority is your chance to act. Passing gives the next player that chance.",
-    "Choose Pass priority to go to the draw step.","pass"];
-  if(stage==="draw") return ["Draw step", lesson.kind==="duel"?
-    "In a duel, the starting player skips the first draw. There’s still a draw step.":"In multiplayer, the starting player draws a card too. Your library is your face-down deck.",
-    "Choose Pass priority to reach your first main phase.","pass"];
-  if(stage==="land") return now.first ? ["Play a land",
-    "You’re in your first main phase. Playable cards in your hand are highlighted. You can play one land this turn. It goes straight onto the battlefield.",
-    "Drag a Forest onto the table, or click to select it and click again to play it.","land"]
-    : now.round===2 ? ["Your second land",
-      "Your Forest untapped and you drew a card. Llanowar Elves can now tap for {G} or attack. Auto-mana is back on.",
-      "Play another Forest. Two Forests can pay for Runeclaw Bear and keep the Elves ready.","land"]
-    : ["Your third land","Lands stay on the battlefield, so every land play adds to what you can spend on later turns.",
-      "Play a Forest. Three Forests plus the Elves can make four mana.","land"];
-  if(stage==="tap") return !lesson.manual ? ["Make mana yourself",
-    "Auto-mana normally taps lands for you when you cast. We’ll pay by hand once so you can see how a Forest works.",
-    "Choose Auto-mana on the top bar to switch to Manual mana.","auto"]
-    : ["Tap your Forest","A permanent stays on the battlefield. Your Forest is upright, so it’s ready. Tapping turns it sideways and adds {G}.",
-      "Double-click your Forest in the Lands row. A single click only inspects it.","tap"];
-  if(stage==="elves") return ["Spend your mana","Your Forest turned sideways. You have {G} in your mana pool. Casting spends that mana and puts a spell on the stack.",
-    "Drag Llanowar Elves onto the table, or click it twice to cast it.","cast"];
-  if(stage==="bear") return ["Build a defense","Runeclaw Bear costs {1}{G}. The number means one mana of any kind, and the tree means one green. Auto-mana pays both.",
-    "Cast Runeclaw Bear from your hand. Save Giant Growth for later.","bear"];
-  if(stage==="commander") return ["Your commander","Goreclaw begins in the command zone, marked Cmd. The first cast costs {3}{G}. Each previous cast from there adds {2} to the next one.",
-    "Open Cmd, then choose Goreclaw. Auto-mana can use your Elves to help pay.","commander"];
-  if(stage==="resolve") return ["The stack",
-    "A spell waits on the stack while players respond. If everyone passes in a row, the top spell resolves and takes effect.",
-    "Choose Resolve to pass priority. Watch "+now.spell+" enter the battlefield.", "pass"];
-  if(stage==="combat") return ["Move to combat",now.round===2?
-    "Your Bear can block, but summoning sickness keeps it from attacking this turn. The Elves have been yours since the turn began, so they can attack."
-    : "Auto-mana tapped your Elves to cast Goreclaw. A tapped creature can’t attack. Your Bear is ready now.",
-    "Choose Combat in the lower right to declare an attacker.", "combat"];
-  if(stage==="attack") return ["Declare attackers",now.round===2 ?
-    "Power is a creature’s first number. The Elves have 1 power. Seat B has no blockers, so the Elves can deal 1 damage. Attacking usually taps them." :
-    "Toughness is the second number. If B’s 2/1 Goblin blocks your 2/2 Bear, each deals 2 damage. That’s enough to kill both. Keep Goreclaw ready.",
-    assigned ? "The line points to Seat B. Choose Confirm 1 attacker." :
-      "Select "+(now.round===2?"Llanowar Elves":"Runeclaw Bear")+" on your battlefield. It will be assigned to Seat B.", "attack"];
-  if(stage==="end") return now.first ? ["Your first creature",
-    "The swirl marks summoning sickness. Your Elves can block now, but can’t attack or tap for mana until your next turn unless they gain haste.",
-    "Choose End turn. The game will pause at your next choice.","end"]
-    : ["End your turn",now.round===2 ? "The Elves got through. Seat B lost 1 life. The Bear is still untapped and can block an attack on another player’s turn." :
-      "Your Bear attacked and is tapped. Goreclaw can already block, even though it entered the battlefield this turn.",
-      "Choose End turn. The game will stop when you have a choice.","end"];
-  if(stage==="block") return ["Choose blockers",
-    "Goblin Piker attacks for 2. Toughness is the second number. Goreclaw’s 3 toughness can absorb that hit, and its 4 power will defeat the Goblin.",
-    assigned?"The line shows your block. Choose Confirm blockers.":choosingBlock?
-      "Select the attacking Goblin Piker on Seat B’s battlefield." : "Select Goreclaw on your battlefield to start a block.", "block"];
-  return ["Guided turns complete","A creature that dies goes to the graveyard. Damage on survivors clears at turn’s end. Continue with all legal moves or resume later from Practice.",
-    "Your next move is yours.","complete"];
 }
 
 export function LiveLesson({lesson,blocked,assigned,choosingBlock,guestId,onExit}:{
   lesson:Lesson;blocked?:boolean;assigned:boolean;choosingBlock:boolean;guestId:string;onExit:()=>void;
 }) {
   const [folded,fold]=useState(false);
-  const [title,body,task,step]=guidance(lesson,assigned,choosingBlock);
+  const id=instruction(lesson,assigned,choosingBlock);
+  const [title,body,task,step]=instructions[id];
+  const [elapsed, mark]=useState(0);
+  const speech = blocked || folded || (!lesson.now && id!=="between") ? undefined : id;
+  const waiting = !lesson.now && step!=="between";
   const finished = step==="complete";
   function finish(exit:boolean) {
     complete(guestId,"gameplay");
     lesson.finish();
     if (exit) {window.location.hash="/tutorials";onExit();}
   }
-  return <aside aria-label="Lesson" className="live-lesson" data-guide={step} data-folded={folded||undefined}>
+  return <aside aria-label="Lesson" data-lesson-cue={id} className="live-lesson" data-guide={step} data-folded={folded||undefined}>
     <div><small>{lesson.kind==="duel"?"Guided duel":"Four-player lesson"}</small><h2>{title}</h2></div>
     {!folded && <p><ManaText text={body}/></p>}
     {finished ? <div className="lesson-complete">
       <button type="button" onClick={()=>finish(false)}>Continue playing</button>
       <button type="button" onClick={()=>finish(true)}>Return to tutorials</button>
-    </div> : <strong role="status"><ManaText text={blocked ? "An opponent needs help. Return to practice from the game menu." : lesson.inspect && lesson.feedback || task}/></strong>}
-    <button type="button" aria-expanded={!folded} onClick={()=>fold(!folded)}>{folded?"Explain":"Less"}</button>
+    </div> : <strong role="status"><ManaText text={blocked ? "An opponent needs help. Return to practice from the game menu." : waiting ? "Waiting for the other players. No action needed." : lesson.inspect && lesson.feedback || task}/></strong>}
+    <div className="lesson-buttons">
+      <Narration cue={speech} onTime={mark}/>
+      <button type="button" aria-expanded={!folded} onClick={()=>fold(!folded)}>{folded?"Explain":"Less"}</button>
+    </div>
+    {!blocked && !folded && !waiting && <LessonSpotlight cue={id} seconds={elapsed}/>}
   </aside>;
 }

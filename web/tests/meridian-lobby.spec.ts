@@ -33,7 +33,8 @@ test("@browser-production-root the Meridian-only build uses Meridian from the ro
 });
 
 test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room rules and resume", async ({ browser }, info) => {
-  test.setTimeout(180_000);
+  // Five clients can share a single software WebGL process on Linux.
+  test.setTimeout(process.env.CI ? 330_000 : 180_000);
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const observed = new Map<Page, string[]>();
   async function openPage() {

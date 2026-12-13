@@ -1,7 +1,10 @@
+import { serveOfflinePrints } from "./support/offlinePrints";
 import {expect, test} from "@playwright/test";
 
 for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real "+players+"-seat game and guides three turns through blocking", async ({page})=>{
   test.setTimeout(340000);
+  // A real image request can briefly mount badges and then fail in the compact catalog.
+  await serveOfflinePrints(page, "Goreclaw");
   await page.setViewportSize({width:1366,height:768});
   await page.emulateMedia({reducedMotion:players===4?"reduce":"no-preference"});
   const commands:string[]=[];
@@ -25,10 +28,37 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     expect(result.status()).toBe(201);
     const coach=page.getByRole("complementary",{name:"Lesson"});
     const stage=(name:string)=>expect(coach).toHaveAttribute("data-guide",name,{timeout:65000});
+    async function checkSlab(){
+      // The visible mesh, dim cutout and accent must agree. A square hit
+      // button does not describe the card viewed by a perspective camera.
+      await expect.poll(()=>page.evaluate(()=>{
+        const edge=document.querySelector(".guide-light .rim")?.getAttribute("d");
+        const cut=document.querySelector('[data-hole="target"]')?.getAttribute("d");
+        const item=document.querySelector("[data-guided-slab]");
+        if(!edge||cut!==edge||!item)return false;
+        const points=[...edge.matchAll(/Q(-?[\d.]+) (-?[\d.]+)/g)];
+        return points.length===4 && Math.abs(Number(points[0][1])-Number(points[3][1]))>.3;
+      })).toBe(true);
+    }
     const hand=(name:string)=>page.locator('[data-fan-entry][aria-label^="'+name+',"]').first();
     const field=page.getByTestId("meridian-field");
     const keep=page.getByTestId("action-keep");
     await stage("forest");
+    if(players===2)await expect(coach).toContainText("Welcome to Null Priority.");
+    await expect(coach).not.toContainText(/Meridian/i);
+    const voice=coach.getByRole("button",{name:"Lesson narration"});
+    await expect(voice).toHaveAttribute("aria-pressed","true");
+    const cue=coach.locator("[data-narration]");
+    await expect(cue).toHaveAttribute("data-narration",players===2?"inspect":"inspectPod");
+    await expect(page.locator(".guide-light")).toBeVisible();
+    await expect(page.locator(".guide-light")).toHaveCSS("pointer-events","none");
+    await expect(cue).toHaveAttribute("data-speaking","true");
+    await voice.click();
+    await expect(cue).not.toHaveAttribute("data-speaking","true");
+    await expect(coach).toContainText("Select a highlighted Forest");
+    await voice.click();
+    await coach.getByRole("button",{name:"Replay instruction"}).click();
+    await expect(cue).toHaveAttribute("data-speaking","true");
     await expect(field.locator("[data-seat-target]")).toHaveCount(players);
     await expect(field.locator("[data-fan-entry]")).toHaveCount(7);
     await expect(keep).toBeDisabled();
@@ -76,6 +106,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await stage("auto");
     await page.getByTestId("auto-mana-top-toggle").click();
     await stage("tap");
+    await checkSlab();
     await capture("tap");
     const source=field.locator('[data-scene-key="'+id+'"]');
     await source.click({force:true});
@@ -177,6 +208,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
       await expect(passButton).toHaveText("Combat");
       await passButton.click();
       await stage("attack");
+      await checkSlab();
       await capture("turn"+turn+"-attack");
       await expect(submit).toBeDisabled();
       await expect(page.getByRole("button",{name:/^(Attack All|No Attacks)$/i})).toHaveCount(0);
@@ -194,6 +226,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await capture("block");
     await expect(submit).toBeDisabled();
     await selectCombatant("A").click({force:true});
+    await checkSlab();
     await capture("choose-block");
     await expect(selectCombatant("B")).toHaveAccessibleName(/Goblin Piker/);
     await selectCombatant("B").click({force:true});
@@ -203,9 +236,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await expect(page.locator(".game-shell")).toHaveAttribute("data-step","combat_damage");
     await newlyControlled.focus();
     await expect(viewer.locator(".card-inspector-marked-damage")).toHaveText("2 damage marked");
-    if (await viewer.locator(".inspector-card-badges").count()) {
-      await expect(viewer.locator(".inspector-print-damage")).toHaveText("2 damage");
-    }
+    await expect(viewer.locator(".inspector-print-damage")).toHaveText("2 damage");
     await coach.getByRole("button",{name:"Continue playing"}).focus();
     await capture("complete");
     const measured=await coach.evaluate(node=>(node as HTMLElement & {
@@ -217,6 +248,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     expect(measured.cues.filter(cue=>cue==="Declare attackers")).toHaveLength(2);
     await coach.getByRole("button",{name:players===2?"Continue playing":"Return to tutorials"}).click();
     await expect(coach).toHaveCount(0);
+    await expect(page.locator(".guide-light")).toHaveCount(0);
     if (players===2) await expect(page.getByTestId("hold-priority-toggle")).toBeVisible();
     else await expect(page.getByRole("link",{name:"Learn to play",exact:true})).toBeVisible();
     await capture("after");

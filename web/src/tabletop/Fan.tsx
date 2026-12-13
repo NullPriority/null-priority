@@ -1,3 +1,4 @@
+import { interfaceSound } from "./audio/interfaceSound";
 import {
   useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
@@ -123,6 +124,7 @@ export function Fan<Entry extends FanEntry>({
     setHovered(undefined);
     setFocused(keyboard ? id : undefined);
     if (keyboard) requestedFocus.current = id;
+    if (from !== destination) interfaceSound("reorder");
     if (from !== destination) announce(`${entries[from].name} moved to ${destination + 1} of ${entries.length}.`);
   }
 
@@ -295,6 +297,7 @@ export function Fan<Entry extends FanEntry>({
       if (active) setCursor({ id: active.id, index });
       setHovered(undefined);
       latch(undefined);
+      interfaceSound("shuffle");
       announce("Your hand was shuffled locally.");
       return;
     }
@@ -406,6 +409,7 @@ export function Fan<Entry extends FanEntry>({
     const mediaMotion = root.current?.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const resting = layout.slots;
     const opening = !showSummary && !opened.current && resting.length > 0;
+    if (opening && !mediaMotion && !reducedMotion) interfaceSound("deal");
     if (resting.length) opened.current = true;
     // An oversized hand mounts only the window around the pointer. Newly
     // exposed entries must never replay the opening as the window scrolls.

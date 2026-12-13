@@ -1701,7 +1701,9 @@ test("@browser-lifecycle @T26 an unlocked table keeps scoring in the background 
     window.dispatchEvent(new Event("blur"));
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect.poll(async () => (await probe()).starts, {timeout:8500}).toBeGreaterThan(initial.starts);
+  // Recorded scores prequeue one section of up to 18 seconds. Wait
+  // for a new scheduled source across that boundary on a hidden tab.
+  await expect.poll(async () => (await probe()).starts, {timeout:25_000}).toBeGreaterThan(initial.starts);
   expect((await probe()).running).toBe(true);
   await page.evaluate(() => {
     Reflect.deleteProperty(document,"hidden");
@@ -4359,6 +4361,7 @@ test("@browser-lifecycle @T34 using a map instrument keeps an arrival on the tab
 });
 
 test("@browser-lifecycle @T14 Harbor answers a signal locally and settles with motion disabled", async ({page}) => {
+  await page.clock.install();
   await page.setViewportSize({width:1440,height:900});
   await page.addInitScript(id=>localStorage.setItem("np:tabletop:v1:"+id,JSON.stringify({environment:"voyage"})),guestId);
   const fixture=await table(page,{autoPass:false},"A","/tabletop");
@@ -4368,11 +4371,13 @@ test("@browser-lifecycle @T14 Harbor answers a signal locally and settles with m
   const canvas=field.locator("[data-field-paint] canvas").first();
   await expect(canvas).toHaveAttribute("data-environment","voyage");
   await expect(canvas).toHaveAttribute("data-relic-box",/.+/);
+  await page.clock.pauseAt(await page.evaluate(()=>Date.now()+3000));
   const [x,y]=JSON.parse((await canvas.getAttribute("data-relic-box"))!);
   await canvas.click({position:{x,y}});
   await expect(canvas).toHaveAttribute("data-relic-active","edge");
   await canvas.evaluate(n=>n.dispatchEvent(new Event("meridian-card-action")));
   await expect(canvas).toHaveAttribute("data-relic-active","edge");
+  await page.clock.resume();
   await page.emulateMedia({reducedMotion:"reduce"});
   await expect(canvas).not.toHaveAttribute("data-relic-active",/.+/);
   await expect(canvas).not.toHaveAttribute("data-environment-active",/.+/);
@@ -4699,8 +4704,8 @@ test("@browser-lifecycle @T18 @T03 personal sleeves stay on this device and oppo
   await captureChoiceDock(page,"sleeve-settings");
   await settings.getByLabel("3D battlefield").uncheck();
   const own=field.getByTestId("player-A").locator('[data-zone-well="lib"] img');
-  await expect(samples).toContainText("Locked this game · Meridian");
-  await expect(own).toHaveAttribute("src",(await samples.getByRole("button",{name:"Meridian"}).locator("img").getAttribute("src"))!);
+  await expect(samples).toContainText("Locked this game · Null Priority");
+  await expect(own).toHaveAttribute("src",(await samples.getByRole("button",{name:"Null Priority"}).locator("img").getAttribute("src"))!);
   await expect(own).not.toHaveAttribute("src",saved!);
   const other=field.getByTestId("player-C").locator('[data-zone-well="lib"] img');
   await expect(other).not.toHaveAttribute("src",saved!);
@@ -7025,7 +7030,8 @@ test("@browser-lifecycle @T34 current power and toughness scale with the slab an
 });
 
 test("@browser-lifecycle @T34 fast cast and resolution share one update and land on the resting mesh", async ({page}) => {
-  test.setTimeout(60000);
+  test.setTimeout(105000);
+  await page.clock.install();
   await page.setViewportSize({width:1366,height:768});
   await page.emulateMedia({reducedMotion:"no-preference"});
   const fixture = await table(page,{autoPass:false},"A","/tabletop");
@@ -7035,14 +7041,14 @@ test("@browser-lifecycle @T34 fast cast and resolution share one update and land
     body:'<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680"><rect width="488" height="680" fill="#3c2441"/></svg>'}));
   await fixture.publish(null,"active",[],[],[],[card]);
   const field=page.getByTestId("meridian-field");
-  await expect(field.locator("canvas")).toHaveAttribute("data-environment",/.+/);
+  await expect(field.locator("canvas:not([data-terrain-bridge])")).toHaveAttribute("data-environment",/.+/);
   await expect(page.locator("[data-fan-entry='A08']")).toBeVisible();
   await field.evaluate(root => {
     const samples:string[]=[];
     (window as Window & {instantLanding?:string[]}).instantLanding=samples;
     root.addEventListener("meridian-touchdown",event=>{
       const ref=(event as CustomEvent<string>).detail;
-      samples.push([ref,root.querySelector("canvas")?.dataset.physicalDrop,
+      samples.push([ref,root.querySelector("canvas:not([data-terrain-bridge])")?.dataset.physicalDrop,
         root.querySelector("[data-direct-arrival]")?.getAttribute("data-slam-ref")].join("/"));
     });
   });
@@ -7051,7 +7057,7 @@ test("@browser-lifecycle @T34 fast cast and resolution share one update and land
     { id:92,c:"stack.resolve",a:"A",pub:true,s:"Resolved Carrion Feeder.",
       motion:{v:1,kind:"stack",ref:"S2"},entry_cues:{v:1,cards:[{seat:"A",ref:"A08"}]} },
   ]);
-  await fixture.publish(null,"active",[],[card],[],[]);
+  await publishOnFreshFrames(page,()=>fixture.publish(null,"active",[],[card],[],[]));
   await expect.poll(()=>page.evaluate(()=>(window as Window & {instantLanding?:string[]}).instantLanding), {timeout:30000}).toEqual(["A08/A08/S2"]);
   await expect(field.locator("[data-direct-arrival]")).toHaveCount(0);
   await expect(field.locator("[data-card-ref='A08'][data-scene-key]")).toBeVisible();
@@ -7272,7 +7278,7 @@ test("@browser-lifecycle @T19 caps tabletop supersampling and keeps native pixel
   const fixture = await table(page, {}, "A", "/tabletop");
   await fixture.publish(null, "active");
   const field = page.getByTestId("meridian-field");
-  const canvas = field.locator("canvas");
+  const canvas = field.locator("canvas:not([data-terrain-bridge])");
   await expect(field).toHaveAttribute("data-field-renderer", "webgl");
   const buffer = () => canvas.evaluate((node: HTMLCanvasElement) => ({
     css: [node.clientWidth, node.clientHeight], backing: [node.width, node.height], pixels: node.width * node.height,
@@ -8619,6 +8625,13 @@ test("@browser-lifecycle @T22 keeps exact dense counters, damage and negative st
   const slab = battlefield.getByRole("button", { name: "Inspect Fixture Construct", exact: true });
   await expect(slab).toBeVisible();
   await expect(slab).toHaveAccessibleDescription(/Power and toughness -1\/0\. 11 damage marked\. 123456 charge counters/);
+  // At a laptop width the charge emblem and one aggregate conserve the
+  // art. The larger desktop restores two explicit types and full names.
+  await expect(slab.locator("[data-battlefield-counter]")).toHaveCount(1);
+  await expect(slab.locator('[data-battlefield-counter="charge"]')).toHaveText("123k+");
+  await expect(slab.locator('[data-battlefield-counter="charge"] svg')).toBeVisible();
+  await expect(slab.locator("[data-counter-overflow]")).toHaveText("+19");
+  await page.setViewportSize({width:2560,height:1440});
   await expect(slab.locator("[data-battlefield-counter]")).toHaveCount(2);
   await expect(slab.locator('[data-battlefield-counter="charge"]')).toHaveText("123k+ charge");
   await expect(slab.locator("[data-counter-overflow]")).toHaveText("+18 types");
@@ -9797,6 +9810,7 @@ test("@browser-rules @T26 selecting a creature cast stop starts passing, skippin
 });
 
 test("@browser-lifecycle @T35 a spell exposes X and public cost details, then a state-based death follows the correct owner", async ({page})=>{
+  await page.clock.install();
   await page.emulateMedia({reducedMotion:"no-preference"});
   const fixture=await table(page,{autoPass:false},"B","/tabletop");
   await page.route("**/api/v1/cards/*/image?**",route=>route.fulfill({
@@ -9840,7 +9854,7 @@ test("@browser-lifecycle @T35 a spell exposes X and public cost details, then a 
     {id:48,c:"stack.resolve",a:"B",pub:true,motion:{v:1,kind:"stack",ref:"S1"}},
     {id:49,c:"state.creatures_died",pub:true,cards:[bird,second].map(({id,cid,n})=>({id,cid,n}))}]);
   fixture.setLocalZones({gy:[second]});
-  await fixture.publish(null,"active",[],[{...survivor,p:3,q:2}],[],[],{lib_n:55,gy:[bird]});
+  await publishOnFreshFrames(page,()=>fixture.publish(null,"active",[],[{...survivor,p:3,q:2}],[],[],{lib_n:55,gy:[bird]}));
   await expect.poll(()=>page.evaluate(()=>(window as Window & {deaths?:string[][]}).deaths)).toEqual([["A10/A/gy","B08/B/gy"]]);
   await expect(page.locator("[data-state-death]")).toHaveCount(0);
   await expect(details).toHaveCount(0);

@@ -251,7 +251,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
   await expect(commanderArtwork).toBeFocused();
   await expect(panel).toHaveCount(0);
-  await expect(commanderRow.getByText(alternate, { exact: true })).toBeVisible();
+  await expect(commanderRow.locator(".deck-editor-card-label").getByText(alternate, { exact: true })).toBeVisible();
   const selectedDeckCard = workspace.getByRole("region", { name: "Selected card" });
   await expect(selectedDeckCard.locator('[data-custom-ready="true"]')).toBeVisible();
   await selectedDeckCard.getByRole("button", { name: "Show original printing" }).click();
@@ -363,7 +363,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     expect(receipt.artwork_carry.revision).not.toBe(active);
     await expect(workspace.getByText("1 face carried forward.")).toBeVisible();
     if (realPortrait) await workspace.getByText("1 face carried forward.").screenshot({ path: info.outputPath("carry-outcome.png") });
-    await expect(commanderRow.getByText(alternate, { exact: true })).toBeVisible();
+    await expect(commanderRow.locator(".deck-editor-card-label").getByText(alternate, { exact: true })).toBeVisible();
     expect((await owned(page, savedRoute + "/artwork")).status).toBe(404);
 
     const target = "/api/v1/me/decks/" + receipt.deck.id;
@@ -408,7 +408,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     expect(await newest.json()).not.toHaveProperty("artwork_carry");
     await expect(workspace.getByText("Saved draft · revision 3")).toBeVisible();
     await expect(commanderArtwork).toBeVisible();
-    await expect(commanderRow.getByText(alternate, { exact: true })).toHaveCount(0);
+    await expect(commanderRow.locator(".deck-editor-card-label").getByText(alternate, { exact: true })).toHaveCount(0);
     await expect(workspace.getByLabel("Tags", { exact: true })).toHaveValue("Carry test tag");
   } finally {
     await stale.close();

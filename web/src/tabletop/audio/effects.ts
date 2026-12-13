@@ -1,3 +1,5 @@
+import { take } from "./takeBank.ts";
+import type { Take } from "./takes.ts";
 import type { Family, Skin } from "../motion/effectLibrary";
 import type { Mana } from "../motion/landingWeight";
 import type { Figure } from "../motion/figureCatalog";
@@ -8,7 +10,7 @@ import type { Surface } from "./foley.ts";
 type Point = { pan: number; delay: number; contact?: string };
 export type Cue = Point & (
   | { bus: "voices"; figure: Figure; word: Utterance }
-  | { bus: "combat"; amount: number; firstStrike: boolean; from?: number }
+  | { bus: "combat"; amount: number; blocked?: boolean; firstStrike: boolean; from?: number }
   | { bus: "cards"; action: "tap" | "untap" | "draw" | "land" | "enter" | "mill" | "transfer" | "leave" | "sacrifice";
       weight?: number; mana?: Mana; commander?: boolean }
   | { bus: "spells"; family: Family; skin: Skin; weight?: number; targetPan?: number }
@@ -22,10 +24,51 @@ const skins: Record<Skin, Surface> = {
   void: "rift", star: "current", gold: "seal", grove: "leather",
 };
 
+const element: Record<Mana, Take> = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" };
+const strike: Partial<Record<Skin, Take>> = { flame: "red", ice: "ice", arc: "lightning", star: "cosmic", void: "cosmic" };
+
+// The scene has already selected a contact time. Only the textures and
+// secondary target lock follow it. A rule change is never inferred from FX.
+function recorded(r: Instruments, cue: Exclude<Cue, { bus: "voices" }>, at: number, variation: number) {
+  if (!take("tap")) return false;
+  const pan = cue.pan;
+  const rate = 1 + (variation % 5 - 2) * .012;
+  if (cue.bus === "combat") {
+    const impact = cue.blocked ? "block" : cue.amount >= 5 ? "heavy" : "hit";
+    r.recorded("combat", at, impact, cue.amount >= 5 ? .77 : .62, pan, rate);
+    return true;
+  }
+  if (cue.bus === "cards") {
+    if (cue.action === "enter" || cue.action === "land") {
+      const mass = Math.max(.5, Math.min(1.55, cue.weight ?? .8));
+      r.recorded("cards", at, cue.commander ? "commander" : cue.action, .5 + .15 * mass, pan, 1.065 - mass * .075);
+      if (cue.mana && cue.action === "enter") r.recorded("cards", at, element[cue.mana], .27, pan, rate);
+    } else if (cue.action !== "leave") {
+      r.recorded("cards", at, cue.action, cue.action === "draw" ? .46 : .56, pan,
+        cue.action === "tap" || cue.action === "untap" ? 1 : rate);
+    }
+    return true;
+  }
+  const { family, skin } = cue;
+  if (family === "damage") {
+    r.recorded("spells", at, (cue.weight ?? 1) >= 5 ? "heavy" : "hit", .57, pan, rate);
+    r.recorded("spells", at, strike[skin] ?? "lightning", .36, pan, rate);
+  } else if (family !== "leave") {
+    const key = family === "state" ? "flip" : family === "combat" ? "block" : family;
+    r.recorded("spells", at, key, family === "restore" ? .49 : .64, pan, family === "restore" ? 1 : rate);
+    if (cue.targetPan !== undefined && (family === "cast" || family === "ability")) {
+      r.recorded("spells", at, "target", .37, cue.targetPan, 1, family === "cast" ? .18 : .133);
+    }
+  }
+  return true;
+}
+
 export function sound(r: Instruments, cue: Cue, start: number, variation: number) {
   if (cue.bus === "voices") return speak(r, start + cue.delay / 1000, cue.figure, cue.word, cue.pan, variation);
   const bus = cue.bus, random = dice(137867 * variation + 7335);
   const t = start + cue.delay / 1000, pan = cue.pan;
+  if (cue.bus === "cards" && cue.action === "leave" || cue.bus === "spells" && cue.family === "leave") return;
+  if (recorded(r, cue, t, variation)) return;
   const tuning = .945 + random() * .11;
   const contact = (name: Surface, gain: number, rate = 1, delay = 0, position = pan) =>
     r.contact(bus, t + delay, name, rate * tuning, gain, Math.max(-1, Math.min(1, position)));
@@ -52,8 +95,6 @@ export function sound(r: Instruments, cue: Cue, start: number, variation: number
       }
     } else if (action === "tap" || action === "untap") {
       contact("turn", .147, action === "tap" ? .91 : 1.09);
-    } else if (action === "leave") {
-      contact("leather", .194);
     } else if (action === "sacrifice") {
       contact("tear", .225, .89);
       contact("hide", .162, .85, .049);

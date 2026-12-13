@@ -41553,7 +41553,7 @@
       ]
     },
     "production": {
-      "file_count": 4528,
+      "file_count": 4538,
       "largest_functions_and_methods": [
         {
           "end_line": 1900,
@@ -41886,7 +41886,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 721443,
+      "logical_lines": 722235,
       "methods": {
         "dunder": 1596,
         "private": 1499,
@@ -42087,8 +42087,8 @@
           "file": "web/src/GameSessionHost.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1467,
-          "physical_lines": 1500
+          "logical_lines": 1476,
+          "physical_lines": 1511
         },
         {
           "file": "quorune/rules_corpus.py",
@@ -43029,6 +43029,13 @@
           "physical_lines": 853
         },
         {
+          "file": "web/src/RoomView.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 780,
+          "physical_lines": 811
+        },
+        {
           "file": "quorune/turn_history_model.py",
           "functions_and_methods": 14,
           "language": "python",
@@ -43041,13 +43048,6 @@
           "language": "python",
           "logical_lines": 772,
           "physical_lines": 780
-        },
-        {
-          "file": "web/src/RoomView.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 770,
-          "physical_lines": 801
         },
         {
           "file": "quorune/compiler/draw_templates.py",
@@ -43414,18 +43414,18 @@
           "physical_lines": 728
         },
         {
+          "file": "web/src/tabletop/Fan.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 613,
+          "physical_lines": 657
+        },
+        {
           "file": "web/src/UserAdministration.tsx",
           "functions_and_methods": null,
           "language": "web",
           "logical_lines": 610,
           "physical_lines": 648
-        },
-        {
-          "file": "web/src/tabletop/Fan.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 609,
-          "physical_lines": 653
         },
         {
           "file": "quorune/effect_runtime/state_and_permissions.py",
@@ -44205,6 +44205,13 @@
           "physical_lines": 524
         },
         {
+          "file": "web/src/tabletop/scene/BoardCanvas.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 471,
+          "physical_lines": 501
+        },
+        {
           "file": "quorune/semantic_runtime/generic.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -44238,13 +44245,6 @@
           "language": "python",
           "logical_lines": 464,
           "physical_lines": 516
-        },
-        {
-          "file": "web/src/tabletop/scene/BoardCanvas.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 464,
-          "physical_lines": 494
         },
         {
           "file": "web/src/tabletop/scene/boardLayout.ts",
@@ -44737,6 +44737,13 @@
           "physical_lines": 401
         },
         {
+          "file": "web/src/tabletop/audio/instruments.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 385,
+          "physical_lines": 443
+        },
+        {
           "file": "quorune/compiler/cast_lifecycle_nodes.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -44875,13 +44882,6 @@
           "language": "python",
           "logical_lines": 369,
           "physical_lines": 430
-        },
-        {
-          "file": "web/src/tabletop/audio/instruments.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 368,
-          "physical_lines": 422
         },
         {
           "file": "quorune/rules/affected_player_discard_capability_shapes.py",
@@ -45339,6 +45339,13 @@
           "physical_lines": 356
         },
         {
+          "file": "web/src/RoomSocial.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 324,
+          "physical_lines": 353
+        },
+        {
           "file": "quorune/combat_damage_snapshot.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -45351,13 +45358,6 @@
           "language": "python",
           "logical_lines": 322,
           "physical_lines": 370
-        },
-        {
-          "file": "web/src/RoomSocial.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 322,
-          "physical_lines": 351
         },
         {
           "file": "quorune/rules/committed_mill_cards.py",
@@ -46410,6 +46410,13 @@
           "physical_lines": 286
         },
         {
+          "file": "web/src/tabletop/audio/useMeridianAudio.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 256,
+          "physical_lines": 270
+        },
+        {
           "file": "web/src/tabletop/meridianRail.module.css",
           "functions_and_methods": null,
           "language": "web",
@@ -46851,13 +46858,6 @@
           "physical_lines": 258
         },
         {
-          "file": "web/src/tabletop/scene/atlas/sanctuary.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 236,
-          "physical_lines": 260
-        },
-        {
           "file": "quorune/continuous_type_dependencies.py",
           "functions_and_methods": 19,
           "language": "python",
@@ -46898,6 +46898,13 @@
           "language": "web",
           "logical_lines": 235,
           "physical_lines": 244
+        },
+        {
+          "file": "web/src/tabletop/scene/atlas/sanctuary.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 235,
+          "physical_lines": 260
         },
         {
           "file": "quorune/declaration_requirement_runtime.py",
@@ -47131,6 +47138,13 @@
           "physical_lines": 268
         },
         {
+          "file": "web/src/tabletop/audio/planAudio.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 224,
+          "physical_lines": 245
+        },
+        {
           "file": "quorune/compiler/commander_pairing_nodes.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -47171,13 +47185,6 @@
           "language": "web",
           "logical_lines": 223,
           "physical_lines": 268
-        },
-        {
-          "file": "web/src/tabletop/audio/planAudio.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 223,
-          "physical_lines": 244
         },
         {
           "file": "quorune/loop_mana_record.py",
@@ -47227,13 +47234,6 @@
           "language": "python",
           "logical_lines": 220,
           "physical_lines": 249
-        },
-        {
-          "file": "web/src/tabletop/audio/useMeridianAudio.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 220,
-          "physical_lines": 233
         },
         {
           "file": "web/src/tabletop/scene/atlas/CopperFox.ts",
@@ -48587,6 +48587,13 @@
           "physical_lines": 205
         },
         {
+          "file": "web/src/tutorials/gameplay/LessonSpotlight.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 182,
+          "physical_lines": 194
+        },
+        {
           "file": "quorune/ability_fragment_host.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -48620,6 +48627,13 @@
           "language": "web",
           "logical_lines": 181,
           "physical_lines": 182
+        },
+        {
+          "file": "web/src/tabletop/scene/atlas/filigree.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 181,
+          "physical_lines": 193
         },
         {
           "file": "quorune/card_programs/current_view_equivalence.py",
@@ -48662,13 +48676,6 @@
           "language": "web",
           "logical_lines": 180,
           "physical_lines": 187
-        },
-        {
-          "file": "web/src/tabletop/scene/atlas/filigree.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 180,
-          "physical_lines": 190
         },
         {
           "file": "quorune/rules/granted_death_role_return.py",
@@ -48725,13 +48732,6 @@
           "language": "python",
           "logical_lines": 178,
           "physical_lines": 243
-        },
-        {
-          "file": "web/src/tutorials/gameplay/LiveLesson.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 178,
-          "physical_lines": 188
         },
         {
           "file": "quorune/pawprint_modes.py",
@@ -49014,6 +49014,13 @@
           "physical_lines": 183
         },
         {
+          "file": "web/src/tabletop/sleeveArt.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 172,
+          "physical_lines": 183
+        },
+        {
           "file": "quorune/rules/collective_source_damage.py",
           "functions_and_methods": 10,
           "language": "python",
@@ -49047,13 +49054,6 @@
           "language": "web",
           "logical_lines": 171,
           "physical_lines": 183
-        },
-        {
-          "file": "web/src/tabletop/sleeveArt.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 171,
-          "physical_lines": 181
         },
         {
           "file": "quorune/compiler/any_number_target_sets.py",
@@ -49145,6 +49145,13 @@
           "language": "python",
           "logical_lines": 170,
           "physical_lines": 210
+        },
+        {
+          "file": "web/src/tabletop/audio/effects.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 170,
+          "physical_lines": 180
         },
         {
           "file": "quorune/compiler/public_replacement_rows.py",
@@ -51121,6 +51128,13 @@
           "physical_lines": 137
         },
         {
+          "file": "web/src/tutorials/gameplay/LiveLesson.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 136,
+          "physical_lines": 148
+        },
+        {
           "file": "web/src/useLoopPlayback.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -51378,13 +51392,6 @@
           "language": "web",
           "logical_lines": 133,
           "physical_lines": 147
-        },
-        {
-          "file": "web/src/tabletop/audio/effects.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 133,
-          "physical_lines": 139
         },
         {
           "file": "web/src/tabletop/motion/zoneMotion.module.css",
@@ -53200,6 +53207,13 @@
           "physical_lines": 118
         },
         {
+          "file": "web/src/tabletop/audio/recordedScore.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 113,
+          "physical_lines": 128
+        },
+        {
           "file": "web/src/tabletop/compactStack.module.css",
           "functions_and_methods": null,
           "language": "web",
@@ -53422,6 +53436,13 @@
           "language": "web",
           "logical_lines": 111,
           "physical_lines": 116
+        },
+        {
+          "file": "web/src/tabletop/audio/invitation.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 111,
+          "physical_lines": 121
         },
         {
           "file": "web/src/tabletop/dev/fixtures.ts",
@@ -55368,13 +55389,6 @@
           "language": "python",
           "logical_lines": 95,
           "physical_lines": 116
-        },
-        {
-          "file": "web/src/tabletop/audio/invitation.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 95,
-          "physical_lines": 105
         },
         {
           "file": "web/src/tabletop/useSpellTravel.tsx",
@@ -58401,6 +58415,13 @@
           "physical_lines": 92
         },
         {
+          "file": "web/src/tabletop/MeridianChat.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 77,
+          "physical_lines": 82
+        },
+        {
           "file": "web/src/tabletop/audio/foley.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -58721,6 +58742,13 @@
           "language": "web",
           "logical_lines": 75,
           "physical_lines": 79
+        },
+        {
+          "file": "web/src/tutorials/Narration.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 75,
+          "physical_lines": 81
         },
         {
           "file": "quorune/compiler/source_attack_ordered_results.py",
@@ -59057,6 +59085,13 @@
           "language": "web",
           "logical_lines": 73,
           "physical_lines": 78
+        },
+        {
+          "file": "web/src/tabletop/audio/interfaceSound.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 73,
+          "physical_lines": 77
         },
         {
           "file": "quorune/chosen_attack_turn_model.py",
@@ -59631,13 +59666,6 @@
           "language": "web",
           "logical_lines": 70,
           "physical_lines": 74
-        },
-        {
-          "file": "web/src/tabletop/MeridianChat.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 70,
-          "physical_lines": 75
         },
         {
           "file": "web/src/tabletop/renderingOptions.ts",
@@ -62517,6 +62545,13 @@
           "physical_lines": 63
         },
         {
+          "file": "web/src/tabletop/scene/slabProjection.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 57,
+          "physical_lines": 68
+        },
+        {
           "file": "quorune/block_as_though_model.py",
           "functions_and_methods": 6,
           "language": "python",
@@ -62725,6 +62760,13 @@
           "language": "web",
           "logical_lines": 56,
           "physical_lines": 62
+        },
+        {
+          "file": "web/src/tabletop/audio/output.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 56,
+          "physical_lines": 67
         },
         {
           "file": "web/src/tabletop/meridianChat.module.css",
@@ -62956,13 +62998,6 @@
           "language": "web",
           "logical_lines": 55,
           "physical_lines": 64
-        },
-        {
-          "file": "web/src/tutorials/gameplay/liveLesson.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 55,
-          "physical_lines": 55
         },
         {
           "file": "quorune/attachment_information.py",
@@ -63217,7 +63252,21 @@
           "physical_lines": 54
         },
         {
+          "file": "web/src/tabletop/audio/takes.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 54,
+          "physical_lines": 55
+        },
+        {
           "file": "web/src/tabletop/useSeatReflow.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 54,
+          "physical_lines": 57
+        },
+        {
+          "file": "web/src/tutorials/gameplay/liveLesson.css",
           "functions_and_methods": null,
           "language": "web",
           "logical_lines": 54,
@@ -66925,6 +66974,13 @@
           "language": "web",
           "logical_lines": 38,
           "physical_lines": 42
+        },
+        {
+          "file": "web/src/tutorials/gameplay/guideText.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 38,
+          "physical_lines": 40
         },
         {
           "file": "quorune/compiler/announced_reinforce_nodes.py",
@@ -70861,6 +70917,13 @@
           "physical_lines": 24
         },
         {
+          "file": "web/src/tabletop/audio/takeBank.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 23,
+          "physical_lines": 27
+        },
+        {
           "file": "web/src/tabletop/motion/landingWeight.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -72133,6 +72196,13 @@
           "language": "python",
           "logical_lines": 17,
           "physical_lines": 22
+        },
+        {
+          "file": "web/src/tutorials/narration.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 17,
+          "physical_lines": 17
         },
         {
           "file": "quorune/compiler/apnap_library_reveals.py",
@@ -74012,7 +74082,7 @@
           "physical_lines": 1650
         }
       ],
-      "physical_lines": 820306,
+      "physical_lines": 821184,
       "python_file_count": 3990,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -74031,7 +74101,7 @@
         ]
       },
       "top_level_functions": 22474,
-      "web_file_count": 538
+      "web_file_count": 548
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -131472,7 +131542,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "2eab0ba62f549abc5affed87830babe77595febc7550ba093879f15662edafd5",
+      "fingerprint": "59d84b6be7fdee15fe0623e55246c4d2f668e5e87bfdd0c466e8cbf101e380f7",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -132299,7 +132369,7 @@
   },
   "tests": {
     "browser": {
-      "node_unit_cases": 223,
+      "node_unit_cases": 227,
       "playwright_e2e_journeys": 433
     },
     "mutation_testing": {

@@ -1,3 +1,7 @@
+import { readFileSync, statSync } from "node:fs";
+import { takes } from "../src/tabletop/audio/takes.ts";
+import { output, speakOverTable } from "../src/tabletop/audio/output.ts";
+import { joinSeconds, sequenceWindow, validRecording } from "../src/tabletop/audio/recordedScore.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { JsonValue } from "../src/generated/protocol.ts";
@@ -516,4 +520,87 @@ test("static combat has no flight reservation and a public strike shares its cue
   assert.deepEqual(listen(before, after).map(c => c.contact), ["strike:9/0", "strike:9/0"]);
   after.animated = false;
   assert.deepEqual(listen(before, after).map(c => c.contact), [undefined, undefined]);
+});
+
+test("each reviewed cue has a non-overlapping mono region, headroom and a bounded delay", () => {
+  const bytes = readFileSync(new URL("../src/tabletop/audio/takes.wav", import.meta.url));
+  assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+  assert.equal(bytes.toString("ascii", 8, 12), "WAVE");
+  assert.equal(bytes.readUInt16LE(22), 1);
+  assert.equal(bytes.readUInt32LE(24), 32000);
+  assert.equal(bytes.readUInt16LE(34), 16);
+  const data = bytes.indexOf("data") + 8;
+  assert.equal(Object.keys(takes).length, 51);
+  let end = 0;
+  for (const [name, [start, length, delay]] of Object.entries(takes)) {
+    assert.ok(start >= end && delay >= 0 && delay <= 180, name);
+    end = start + length;
+    assert.ok(data + 2 * end <= bytes.length);
+    let peak = 0;
+    for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(bytes.readInt16LE(data + 2 * i)));
+    assert.ok(peak > 300 && peak < 28000, name);
+  }
+  // A tap turns in 385 ms. Leave room for one frame either side of the midpoint.
+  const [first, frames, offset] = takes.tap;
+  let best = 0, time = 0;
+  for (let i = 0; i < frames; i += 160) {
+    let power = 0;
+    for (let j = i; j < Math.min(frames, i + 160); j++) {
+      power += bytes.readInt16LE(data + 2 * (first + j)) ** 2;
+    }
+    if (power > best) { best = power; time = offset + i / 32; }
+  }
+  assert.ok(Math.abs(time - 192.5) < 18, String(time));
+});
+
+test("the shared output leaves quiet audio intact and ducks only the bed while speaking", () => {
+  const changes: number[][] = [];
+  const bus = { curve: new Float32Array(), connect() { return this; } };
+  const bed = { connect() { return bus; }, gain: { setTargetAtTime(...args: number[]) { changes.push(args); } } };
+  const ctx = { currentTime: 1, createGain: () => bed, createWaveShaper: () => bus } as unknown as BaseAudioContext;
+  assert.equal(output(ctx), output(ctx));
+  assert.equal(speakOverTable(ctx, true), bus);
+  speakOverTable(ctx, false, 4);
+  assert.deepEqual(changes, [[.46, 1, .027], [1, 4, .21]]);
+  assert.equal(bus.curve[2048], 0);
+  assert.equal(bus.curve[2560], .25);
+  for (const x of bus.curve) assert.ok(Math.abs(x) <= .361);
+});
+
+test("recorded scores stay on the sample grid through the last-to-first overlap", () => {
+  const song = { world: "grove" as const, release: "1324354657687980", title: "Fixture",
+    tempo: 110, sampleRate: 44100, lead: 4410, parts: [44101, 91355, 77003] };
+  assert.ok(validRecording(song, "grove"));
+  assert.ok(!validRecording(song, "tide"));
+  assert.ok(!validRecording({ ...song, parts: [1, -1] }, "grove"));
+  assert.ok(!validRecording({ ...song, release: "bad" }, "grove"));
+  let at = 0, elapsed = 0;
+  for (let i = 0; i < 1024; i++) {
+    const a = sequenceWindow(song, at, .3, elapsed);
+    elapsed += song.parts[at];
+    at = a.next;
+    const b = sequenceWindow(song, at, .3, elapsed);
+    assert.ok(Math.abs(a.start + a.duration - b.start - joinSeconds) < 1e-9);
+    assert.equal(a.offset, .1);
+  }
+});
+
+test("every table has a dedicated local instrumental with a complete loop", () => {
+  const versions = new Set<string>();
+  for (const world of worldIds) {
+    const url = new URL("../src/tabletop/audio/recordings/" + world + ".json", import.meta.url);
+    const value: unknown = JSON.parse(readFileSync(url, "utf8"));
+    assert.ok(validRecording(value, world), world);
+    assert.ok(!versions.has(value.release), world);
+    versions.add(value.release);
+    let duration = 0;
+    for (const [index, samples] of value.parts.entries()) {
+      const mp3 = new URL("../public/assets/score/" + world + "/" + value.release + "/" + index + ".mp3", import.meta.url);
+      const size = statSync(mp3).size;
+      assert.ok(size > 50000 && size <= 1_200_000, world);
+      duration += samples / value.sampleRate;
+    }
+    assert.ok(duration >= 240 && duration <= 360, world);
+  }
+  assert.equal(versions.size, 22);
 });

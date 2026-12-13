@@ -32,7 +32,7 @@ export const themes = {
   void: { label: "Rift", form: "void", hot: "#fff1ff", light: "#db91ff", haze: "#793bff" },
   star: { label: "Starlight", form: "star", hot: "#fffdda", light: "#a9e9ff", haze: "#4297ec" },
   grove: { label: "Spring", form: "grove", hot: "#e9ffca", light: "#69f8af", haze: "#109f81" },
-  gold: { label: "Meridian gold", form: "gold", hot: "#fff8ce", light: "#ecbd73", haze: "#b77835" },
+  gold: { label: "Null Priority gold", form: "gold", hot: "#fff8ce", light: "#ecbd73", haze: "#b77835" },
 } as const;
 export type Skin = keyof typeof themes;
 export const allowed = {

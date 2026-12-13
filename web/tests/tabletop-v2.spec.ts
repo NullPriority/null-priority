@@ -1,26 +1,10 @@
+import { serveOfflinePrints } from "./support/offlinePrints";
 import { createHash } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest";
+import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod } from "./support/playtest";
 import { viewRevision } from "./support/progress";
 
 const showcase = "/tabletop-showcase?showcase=1";
-
-const printCardIds = {
-  "Mountain": "a3fb7228",
-  "Faithless Looting": "3d6fa57a",
-  "Sol Ring": "6ad8011d",
-};
-// Synthetic 488 × 680 WebP for print layout checks with the compact CI database.
-const offlinePrint = Buffer.from(
-  "UklGRkIAAABXRUJQVlA4TDYAAAAv58GpAA9wl6ej5HwmbP6jBYoiSY04/HvCGQJ4Jx3R/wmId/LszeY//uM//uO/fzz+53/+d24=", "base64",
-);
-
-async function serveOfflinePrints(page: Page, ...cards: (keyof typeof printCardIds)[]) {
-  for (const card of cards) {
-    await page.route(`**/api/v1/cards/${printCardIds[card]}/image?**`, route =>
-      route.fulfill({ contentType: "image/webp", body: offlinePrint }));
-  }
-}
 
 async function capture(page: Page, info: TestInfo, name: string) {
   const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
@@ -412,7 +396,7 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
   test.setTimeout(180_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
   const sceneRequests = new Map<Page, number>();
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Ornithopter\n1 Memnite\n97 Swamp" },
     { commander: "Mishra, Eminent One", cards: "1 Raging Goblin\n98 Mountain" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
@@ -893,7 +877,7 @@ for (const globalShortcuts of [true, false]) test(
     + (globalShortcuts ? "enabled" : "disabled"), async ({ browser }, info) => {
   test.setTimeout(120_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Sol Ring\n98 Swamp" },
     { commander: "Mishra, Eminent One", cards: "1 An Offer You Can't Refuse\n98 Island" },
   ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts),
@@ -1075,7 +1059,7 @@ async function finishCombatOnKeyboard(pages: readonly Page[], counts: Map<Page, 
 test("@browser-rules @T24 navigates both sides of live combat and allocates damage with keys", async ({ browser }, info) => {
   test.setTimeout(240_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Ornithopter\n1 Memnite\n97 Swamp" },
     { commander: "Mishra, Eminent One", cards: "1 Raging Goblin\n98 Mountain" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
@@ -1115,7 +1099,7 @@ for (const globalShortcuts of [true, false]) test(
   const counts = new Map<Page, { streams: number; posts: number }>();
   // This deck order and seed make the white setup, blue response and later red
   // attack available through the real opening draws.
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     {"commander": "Chulane, Teller of Tales", "cards": "40 Plains\n1 Memnite\n6 Plains\n1 An Offer You Can't Refuse\n10 Plains\n1 Lunarch Veteran // Luminous Phantom\n9 Plains\n1 Island\n15 Plains\n1 Ornithopter\n7 Plains\n1 Soul Warden\n6 Plains"},
     {"commander": "Mishra, Eminent One", "cards": "11 Mountain\n1 Raging Goblin\n20 Mountain\n1 Lotus Petal\n66 Mountain"},
   ], 70156, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts),
@@ -1217,11 +1201,12 @@ for (const globalShortcuts of [true, false]) test(
 });
 
 test("@browser-lifecycle keeps Meridian spectator controls clear of public seat headings", async ({ browser }, info) => {
+  if (process.env.CI) test.setTimeout(180_000);
   const desktop = { width: 1440, height: 900 };
   const portrait = { width: 390, height: 844 };
   const deck = { commander: "Yargle and Multani", cards: "99 Swamp" };
   const { contexts, pages: [host] } = await startPlaytestPod(browser, [deck, deck], 323, desktop,
-    undefined, undefined, undefined, ["/tabletop", "/tabletop"]);
+    undefined, page => page.emulateMedia({ reducedMotion: "reduce" }), undefined, ["/tabletop", "/tabletop"]);
   try {
     const game = await host.locator(".game-shell").getAttribute("data-game-id");
     await host.setViewportSize(portrait);
@@ -1234,7 +1219,7 @@ test("@browser-lifecycle keeps Meridian spectator controls clear of public seat 
 
     for (const viewport of [desktop, portrait]) {
       const mobile = viewport === portrait;
-      const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
+      const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, reducedMotion: "reduce" });
       contexts.push(context);
       const watcher = await context.newPage();
       const commands: string[] = [];
@@ -1245,6 +1230,9 @@ test("@browser-lifecycle keeps Meridian spectator controls clear of public seat 
       await watcher.getByTestId("display-name").fill("Table observer");
       await watcher.getByTestId("create-guest").click();
       await watcher.locator(`li[data-game-id="${game}"]`).getByRole("button", { name: "Watch game", exact: true }).click();
+      // The shell connects before the lazy table has loaded. Each watcher
+      // starts cold while the player canvases are still mounted.
+      await expect(watcher.getByTestId("meridian-field")).toBeVisible({ timeout: 55_000 });
       await expect(watcher.getByTestId("watch-mode")).toBeVisible();
       const view = watcher.getByRole("combobox", { name: "Board view", exact: true });
       const stack = watcher.getByRole("button", { name: /^Show stack$|^Hide stack$/ });
@@ -1284,6 +1272,9 @@ test("@browser-lifecycle keeps Meridian spectator controls clear of public seat 
       expect(packet.principal).toBe("spectator");
       expect(packet.decision).toBeNull();
       expect(commands).toEqual([]);
+      // Retire this WebGL context before opening the next observer.
+      await context.close();
+      contexts.pop();
     }
   } finally {
     await Promise.all(contexts.map(context => context.close()));
@@ -1469,7 +1460,7 @@ test("@browser-rules @T06 @T19 keeps the printed board playable while the 3D mod
 test("@browser-rules @T03 plays a physical land and an issued exile land without changing the physical hand count", async ({ browser }, info) => {
   test.setTimeout(240_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const { contexts, pages } = await startPlaytestPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
+  const { contexts, pages } = await startRulesPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
     undefined, page => observeMoves(page, counts), undefined, ["/tabletop", "/"]);
   const [host, peer] = pages;
   try {
@@ -1539,7 +1530,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
   test.setTimeout(300_000);
   const deskName = "Mishra's Research Desk";
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Mishra, Eminent One", cards: `1 Faithless Looting\n1 ${deskName}\n1 Sol Ring\n10 Mountain\n86 Swamp` },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 6710, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts),
@@ -1708,7 +1699,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
 test("@browser-rules @T05 keeps a parked payment unavailable after its live spell target resolves", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Sol Ring\n98 Swamp" },
     { commander: "Mishra, Eminent One", cards: "1 An Offer You Can't Refuse\n98 Island" },
   ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts),
@@ -1765,7 +1756,7 @@ test("@browser-rules @T05 keeps a parked payment unavailable after its live spel
 for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
   test(`@browser-rules @T05 keeps a live counterspell target list in view at ${viewport.width}×${viewport.height}`, async ({ browser }, info) => {
     test.setTimeout(150_000);
-    const { contexts, pages } = await startPlaytestPod(browser, [
+    const { contexts, pages } = await startRulesPod(browser, [
       { commander: "Yargle and Multani", cards: "1 Sol Ring\n98 Swamp" },
       { commander: "Mishra, Eminent One", cards: "1 An Offer You Can't Refuse\n98 Island" },
     ], 323, { width: 1440, height: 900 }, undefined, undefined, undefined, ["/tabletop", "/tabletop"]);

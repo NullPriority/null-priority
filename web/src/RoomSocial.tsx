@@ -1,3 +1,4 @@
+import { listenForControls } from "./tabletop/audio/interfaceSound";
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, api, roomJoinRequestPending, type PlayerInvitation, type PodReadiness, type Room } from "./api";
 import { invitationChime } from "./tabletop/audio/invitation";
@@ -115,6 +116,7 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
   const handling = useRef(false);
   const mounted = useRef(false);
   const [chime] = useState(invitationChime);
+  useEffect(listenForControls, []);
   useEffect(() => chime.listen(), [chime]);
 
   const refresh = useVisibleRoomPoll(true, INVITATION_POLL_INTERVAL, async (signal) => {

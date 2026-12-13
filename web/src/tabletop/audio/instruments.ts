@@ -1,3 +1,6 @@
+import { output } from "./output.ts";
+import { take, leadIn } from "./takeBank.ts";
+import type { Take } from "./takes.ts";
 import { foley, type Surface } from "./foley.ts";
 import { channels, type Channel, type Mix } from "./mix.ts";
 
@@ -178,7 +181,7 @@ export class Instruments {
       const x = i / 1024 - 1, a = Math.abs(x);
       return a <= .21 ? x : Math.sign(x) * (.21 + .14 * Math.tanh((a - .21) / .14));
     });
-    out.connect(guard).connect(limiter).connect(ctx.destination);
+    out.connect(guard).connect(limiter).connect(output(ctx));
     const floor = ctx.createBiquadFilter(), presence = ctx.createBiquadFilter(), top = ctx.createBiquadFilter();
     floor.type = "highpass";
     floor.frequency.value = 43;
@@ -230,6 +233,12 @@ export class Instruments {
       }
     }
     this.update(mix, true);
+  }
+
+  // A mastered recording already has its own acoustic space. Feed the
+  // user fader directly, leaving the event duck and master limiter intact.
+  recordedMusicBus() {
+    return this.strips.get("music")!.fader;
   }
 
   update(mix: Mix, initial = false) {
@@ -380,6 +389,18 @@ export class Instruments {
       source.detune.linearRampToValueAtTime(0, at + .078);
     }
     this.play(source, channel, at, seconds, level, pan, attack, seconds * .63);
+  }
+
+  recorded(channel: "cards" | "combat" | "spells", at: number, key: Take, level: number,
+    pan: number, rate = 1, delay = leadIn(key)) {
+    const clip = take(key);
+    if (!clip) return false;
+    const source = this.ctx.createBufferSource();
+    source.buffer = clip;
+    source.playbackRate.value = rate;
+    const length = clip.duration / rate;
+    this.play(source, channel, at + delay, length, level, pan, .0008, length - .008);
+    return true;
   }
 
   contact(channel: "cards" | "combat" | "spells", at: number, body: Surface, rate: number, level: number, pan: number) {

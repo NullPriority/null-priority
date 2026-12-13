@@ -175,7 +175,7 @@ export default function Showcase() {
       <PreviewMatchControls table={preview} />
     </header>
     <div className={styles.table}>
-      <main className={styles.field} aria-label="Meridian sample table">
+      <main className={styles.field} aria-label="Null Priority sample table">
         <div className={styles.engraving} aria-hidden="true"><img src={mark} alt="" /></div>
         <div className={styles.opponents}>
           {seats.slice(1).map(seat => <SampleBoard key={seat.id} seat={seat} inspect={setHover} onOpen={setPile} />)}

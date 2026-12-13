@@ -571,7 +571,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   </div>;
 
   const battlefield = (
-    <div ref={field} id="meridian-battlefield" tabIndex={-1} role="region" aria-label="Meridian battlefield"
+    <div ref={field} id="meridian-battlefield" tabIndex={-1} role="region" aria-label="Null Priority battlefield"
       className={styles.field} data-testid="meridian-field" data-field-renderer={flat ? "dom" : "webgl"} data-field-camera={perspective ? "perspective" : "orthographic"}
       data-board-captured={Boolean(captured) || undefined}
       onFocusCapture={keyboard.onFocus} onKeyDown={keyboard.onKeyDown}

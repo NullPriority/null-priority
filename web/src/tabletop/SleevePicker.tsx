@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { evolves, localPrint, sleeveStyles, stockSleeve, type Sleeve } from "./sleeveArt";
+import { evolves, localPrint, sleeveName, sleeveStyles, stockSleeve, type Sleeve } from "./sleeveArt";
 import { progress, ranks, tableSleeveKey } from "./deckAppearance";
 import styles from "./sleeves.module.css";
 
@@ -90,7 +90,7 @@ export function SleevePicker({ options, seat }: { options: ReturnType<typeof use
   const selection = active?.sleeve.style ?? sleeveStyles["ABCD".indexOf(seat ?? "A")] ?? "Meridian";
   return <fieldset className={styles.picker}>
     <legend>Card sleeve</legend>
-    <strong>Locked this game · {options.locked?.style ?? selection}
+    <strong>Locked this game · {sleeveName(options.locked?.style ?? selection)}
       {options.locked && evolves(options.locked.style) && " · " + ranks[options.locked.style][options.locked.rank ?? 0]}</strong>
     {options.notice && <small aria-live="polite">{options.notice}</small>}
     <small>Choose your default for future games. A saved deck style takes priority.</small>
@@ -98,7 +98,7 @@ export function SleevePicker({ options, seat }: { options: ReturnType<typeof use
       {[...sleeveStyles.map(name => stockSleeve(name, evolves(name) ? progress(options.guest, name).rank : 0)), ...(active?.custom ? [active.custom] : [])].map(sleeve =>
         <button type="button" key={sleeve.style} aria-pressed={selection === sleeve.style}
           onClick={() => choose(sleeve)}>
-          <img alt="" width={45} height={63} src={sleeve.image} />{sleeve.style}
+          <img alt="" width={45} height={63} src={sleeve.image} />{sleeveName(sleeve.style)}
         </button>)}
     </div>
     {evolves(selection) && <small>{selection} · {progress(options.guest, selection).points}/10 · First turn +1, win +1.</small>}

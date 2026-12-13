@@ -1,3 +1,4 @@
+import { interfaceSound } from "./tabletop/audio/interfaceSound";
 import { lazy, Suspense, useCallback, useLayoutEffect, type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type GameLifecycle, type Guest, type PublicGameEvent, type Room, type SystemStatus, streamUrl, streamProtocols } from "./api";
 import { AdaptiveDecisionSurface, type DecisionPresentation } from "./AdaptiveDecisionSurface";
@@ -278,6 +279,16 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const loopPending = liveTable && (lifecycle?.loop_pending === true || detectedLoop.blocking);
   const loopPlayback = useLoopPlayback(lifecycle?.loop_result, tabletop, deviceOptions.motion,
     detectedLoop.loop, JSON.stringify([gameId, view?.principal, view?.timeline, acceptedStream]), lifecycle?.status === "complete");
+  // The result sound follows the visible verdict, including the last hit
+  // in a replayed shortcut. Never replay it by re-opening a completed table.
+  const resultAudio = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sleeveSeat || connection !== "LIVE") { resultAudio.current = null; return; }
+    if (lifecycle?.status === "active") resultAudio.current = gameId;
+    if (lifecycle?.status !== "complete" || resultAudio.current !== gameId || loopPlayback) return;
+    resultAudio.current = null;
+    if (!lifecycle.draw && lifecycle.winner) interfaceSound(lifecycle.winner === sleeveSeat ? "victory" : "defeat");
+  }, [gameId, sleeveSeat, connection, lifecycle?.status, lifecycle?.winner, lifecycle?.draw, loopPlayback]);
   const topbar = useLoopHeader(tabletop && Boolean(view), Boolean(loopPlayback));
   const liveDecision = liveTable && !loopPending && !loopPlayback && !lessonFinished;
   const loopResult = liveTable && !loopPending && lifecycle?.loop_result?.id !== dismissedLoopResult
@@ -1061,7 +1072,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
         returnToPractice={returnToPractice} preparingRematch={preparingRematch} leavingRoom={leavingRoom}
         playAgain={playAgain} leaveGameRoom={leaveGameRoom} />
       {!tabletop && <TableMotion key={gameId} view={view} ownSeat={ownSeat} />}
-      {tabletop ? <Suspense fallback={<div role="status">Preparing the Meridian board…</div>}>
+      {tabletop ? <Suspense fallback={<div role="status">Preparing the battlefield…</div>}>
         {!loopPlayback && lifecycle?.status==="complete" && lifecycle.winner && !lifecycle.draw
           ? <MeridianFinale key={gameId} world={worldFor(gameId,deviceOptions.environment)} motion={deviceOptions.motion} />
           : <MeridianFrame inspectSpell={id => {

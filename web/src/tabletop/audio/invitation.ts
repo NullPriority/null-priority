@@ -1,3 +1,5 @@
+import { acquireAudio, releaseAudio, output } from "./output.ts";
+import { take } from "./takeBank.ts";
 import type { PlayerInvitation } from "../../api";
 import { audible, getMix, subscribeMix } from "./mix.ts";
 
@@ -26,10 +28,19 @@ export function invitationArrivals() {
 }
 
 // Two soft electric tines, rising from B to G sharp over a low E.
-export function playInvitation(ctx: BaseAudioContext, master: number) {
+export function playInvitation(ctx: BaseAudioContext, master: number, sink: AudioNode = output(ctx)) {
   const at = ctx.currentTime + .009;
   if (master <= 0) return;
   const level = (master / 100) ** 1.35;
+  const clip = take("invite");
+  if (clip) {
+    const source = ctx.createBufferSource(), gain = ctx.createGain();
+    gain.gain.value = level * .57;
+    source.buffer = clip;
+    source.connect(gain).connect(sink);
+    source.start(at);
+    return;
+  }
   const tine = (offset: number, hz: number, seconds: number, strength: number) => {
     const start = at + offset;
     for (const [ratio, amplitude, duration] of [[1, 1, 1], [2.002, .23, .54], [5.01, .13, .18]]) {
@@ -40,7 +51,7 @@ export function playInvitation(ctx: BaseAudioContext, master: number) {
       envelope.gain.linearRampToValueAtTime(level * strength * amplitude, start + .006);
       envelope.gain.exponentialRampToValueAtTime(level * strength * amplitude * .009, end - .012);
       envelope.gain.linearRampToValueAtTime(0, end);
-      tone.connect(envelope).connect(ctx.destination);
+      tone.connect(envelope).connect(sink);
       tone.start(start);
       tone.stop(end);
     }
@@ -53,6 +64,7 @@ export function playInvitation(ctx: BaseAudioContext, master: number) {
 export function invitationChime() {
   const arrivals = invitationArrivals();
   let context: AudioContext | undefined;
+  let gate: GainNode | undefined;
   let timer: number | undefined;
   let interacted = false;
   function activate(event: Event) {
@@ -61,7 +73,9 @@ export function invitationChime() {
   }
   function stop() {
     window.clearTimeout(timer);
-    if (context && context.state !== "closed") void context.close().catch(() => {});
+    gate?.disconnect();
+    gate = undefined;
+    if (context) releaseAudio(context);
     context = undefined;
   }
   function reset() {
@@ -89,12 +103,14 @@ export function invitationChime() {
       // Observe even silent arrivals. They must not queue for a future click.
       if (!arrivals.update(inbox, available, now) || context || !permitted()) return;
       try {
-        const ctx = context = new AudioContext();
+        const ctx = context = acquireAudio();
         // A blocked resume may never settle. Retire it before a later gesture.
-        timer = window.setTimeout(stop, 950);
+        timer = window.setTimeout(stop, take("invite") ? 3200 : 950);
         void ctx.resume().then(() => {
           if (context === ctx && ctx.state === "running" && permitted() && Date.now() - now < 160) {
-            playInvitation(ctx, getMix().master);
+            gate = ctx.createGain();
+            gate.connect(output(ctx));
+            playInvitation(ctx, getMix().master, gate);
           }
         }).catch(() => { if (context === ctx) stop(); });
       } catch {

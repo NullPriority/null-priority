@@ -2,6 +2,8 @@ import { meridianCardBack, meridianCardBackImage } from "./cardBack";
 import { eclipseArt } from "./eclipse";
 
 export const sleeveStyles = ["Meridian", "Moonwake", "Sunbird", "Nightbloom", "Eclipse"] as const;
+// Retain saved sleeve IDs independently of the public name.
+export const sleeveName = (style: string) => style === "Meridian" ? "Null Priority" : style;
 export type SleeveStyle = typeof sleeveStyles[number];
 export type Sleeve = Readonly<{ style: SleeveStyle | "Custom"; canvas: HTMLCanvasElement; image: string; rank?: number }>;
 export const evolves = (style?: string): style is "Eclipse" | "Nightbloom" =>

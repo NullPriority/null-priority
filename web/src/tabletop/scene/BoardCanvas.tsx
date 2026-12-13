@@ -17,6 +17,7 @@ import type { AvatarPose } from "./SeatAvatar";
 import type { Loadout } from "../motion/effectLibrary";
 import { useResolution } from "../motion/useResolution";
 import { ResolutionEffects } from "./ResolutionEffects";
+import {observeTop} from "./slabProjection";
 import {useSlabDrop} from "./useSlabDrop";
 import { GroveWatcher } from "./atlas/GroveWatcher";
 import { FoxWalker } from "./atlas/FoxWalker";
@@ -152,6 +153,11 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
   const camera = useThree(state => state.camera) as OrthographicCamera | PerspectiveCamera;
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
+  useLayoutEffect(()=>{
+    const redraw=()=>invalidate();
+    gl.domElement.addEventListener("meridian-request-projection",redraw);
+    return ()=>gl.domElement.removeEventListener("meridian-request-projection",redraw);
+  },[gl,invalidate]);
   const physical = tableSurface(size, perspective);
   const depth = physical.height / Math.cos(pitch);
   const surfaceCenter = screenToWorld(rectCenter(physical), size, 0);
@@ -428,6 +434,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
                 <meshBasicMaterial color={payer ? "#ff9266" : eligible ? "#ffd76a" : candidate ? "#6cddfa" : staged ? "#b0f3e8" : combat ? "#78b9b6" : source ? "#ffe5a4" : "#edc88b"} />
               </mesh>}
               {Array.from({ length: layers }, (_, index) => <mesh key={index} geometry={slabGeometry} material={slabs.material}
+                onAfterRender={index === layers-1 ? observeTop(row.key) : skipMeasurement}
                 position={[(index - layers + 1) * 2, thickness / 2 + index + lift, (layers - index - 1) * 1.8]}
                 scale={[width, empty ? 1.3 : thickness, length]} raycast={noPicking} castShadow receiveShadow />)}
               <group position={[0, elevation + lift, 0]}>
@@ -470,11 +477,11 @@ export default function BoardCanvas(props: BoardCanvasProps) {
   const wake = useRef<LifeRef["current"]>(undefined);
   const pixels = Math.max(1, props.size.width * props.size.height);
   // CPU WebGL can spend seconds rasterising a full extra shadow pass per
-  // frame. Bound just that renderer, with hit testing and DOM text in CSS
-  // pixels and the same card textures, gestures and contact animation.
+  // frame. Restrict extra sampling to small surfaces on software WebGL.
+  // Never scale a card below the CSS size, even on a 4K desktop.
   const [software, setSoftware] = useState(false);
-  const dpr = software ? Math.max(.5, Math.min(1, Math.sqrt(850_000 / pixels)))
-    : Math.max(1, Math.min(1.5, Math.sqrt(4_000_000 / pixels)));
+  const pixelBudget = software ? 850_000 : 4_000_000;
+  const dpr = Math.max(1, Math.min(1.5, Math.sqrt(pixelBudget / pixels)));
   // Use the same whole CSS pixels as the field layout, even with a fractional rail.
   return <Canvas orthographic={!props.perspective} shadows={software ? false : { type: PCFShadowMap }} frameloop="demand" dpr={dpr}
     onCreated={({gl}) => {

@@ -1,3 +1,4 @@
+import { interfaceSound } from "./tabletop/audio/interfaceSound";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inviteLink } from "./lobbyRoutes";
 import { warmLobbyPrints } from "./MatchArtwork";
@@ -129,6 +130,15 @@ export function RoomView({
   const enoughPlayers = occupiedSeats.length >= minimumPlayers;
   const requiredDeckCount = Math.max(minimumPlayers, occupiedSeats.length);
   const readyCount = occupiedSeats.filter((seat) => seat.ready).length;
+  const lobbyCounts = useRef({ room: room.room_id, seats: occupiedSeats.length, ready: readyCount });
+  useEffect(() => {
+    const before = lobbyCounts.current;
+    if (meridian && !room.game_id && room.room_id === before.room) {
+      if (before.seats < occupiedSeats.length) interfaceSound("seat");
+      else if (before.ready < readyCount) interfaceSound("ready");
+    }
+    lobbyCounts.current = { room: room.room_id, seats: occupiedSeats.length, ready: readyCount };
+  }, [meridian, room.room_id, room.game_id, occupiedSeats.length, readyCount]);
   const allReady = readyCount === requiredDeckCount;
   const allDecksSubmitted = enoughPlayers && occupiedSeats.every((seat) => seat.deck !== null);
   const reviewingDraft = !mine?.ready && Boolean(mine?.deck?.preflight?.data_integrity_issue);

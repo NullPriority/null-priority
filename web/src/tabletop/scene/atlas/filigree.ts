@@ -171,6 +171,9 @@ export function filigree(world:World,width:number,depth:number){
     case "reef":
     case "fen":
     case "grove":
+      // These banks drop into a trough. A rail at the card plane would
+      // cross above the ice, coral and ferns. Keep the sculpted edges.
+      return;
     case "sakura":
     case "maple":
     case "hive":

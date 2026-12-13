@@ -1,6 +1,6 @@
-Meridian tabletop sound effects
+Null Priority tabletop sound effects
 
-The local mono sound bank contains 19 original edits. Raw sounds are from
+The surface texture bank uses edits of raw sounds from
 Kenney (Kenney Vleugels), released under Creative Commons Zero (CC0 1.0).
 https://creativecommons.org/publicdomain/zero/1.0/
 
@@ -17,3 +17,8 @@ metalClick, metalLatch, metalPot1, metalPot3
 
 The sounds were cut, retuned, layered and filtered. Spell tails also use
 reversed and granular copies, generated textures and room reflections.
+
+The selected action, interface and result cues in the takes recording
+combine original sound design, edited ElevenLabs sound effects and
+material from the sources listed above. Source recordings and alternate
+takes are outside the browser distribution.
