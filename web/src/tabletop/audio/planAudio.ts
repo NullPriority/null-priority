@@ -216,12 +216,6 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
   return out;
 }
 
-// Keep the opening contacts and progressively thin a long volley. A 512-hit
-// loop can play at most ten accents plus the confirmed seat endings.
-export function volleyAccent(count: number, end: boolean) {
-  return end || (count > 0 && count <= 512 && (count & (count - 1)) === 0);
-}
-
 const spacing = { cards: 112, voices: 880, spells: 134, combat: 42 };
 // Rate-limit on both the request and playback clocks. A wave of thirty hits
 // can still read as a chord of three contacts, but never queue a long barrage.
@@ -235,7 +229,10 @@ export function budget() {
     for (const cue of cues) {
       if (tokens < 1 || selected.length >= 5) break;
       const due = now + cue.delay;
-      if ((recent.get(cue.bus) ?? -Infinity) + spacing[cue.bus] > due) continue;
+      // Distinct strikes can overlap a spell tail. The shared event budget
+      // still limits simultaneous contacts and a wipe has one wave cue.
+      const gap = cue.bus === "spells" && cue.family === "damage" ? 32 : spacing[cue.bus];
+      if ((recent.get(cue.bus) ?? -Infinity) + gap > due) continue;
       selected.push(cue);
       tokens--;
       recent.set(cue.bus, due);

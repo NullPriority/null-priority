@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useState} from "react";
+import {useEffect, useId, useLayoutEffect, useState} from "react";
 import type {LegalAction} from "../../generated/protocol";
 import type {ProjectedView} from "../../protocol";
 import {list,record} from "../../choices";
@@ -121,6 +121,7 @@ export function LiveLesson({lesson,blocked,assigned,choosingBlock,guestId,onExit
   lesson:Lesson;blocked?:boolean;assigned:boolean;choosingBlock:boolean;guestId:string;onExit:()=>void;
 }) {
   const [folded,fold]=useState(false);
+  const help=useId();
   const id=instruction(lesson,assigned,choosingBlock);
   const [title,body,task,step]=instructions[id];
   const [elapsed, mark]=useState(0);
@@ -134,14 +135,20 @@ export function LiveLesson({lesson,blocked,assigned,choosingBlock,guestId,onExit
   }
   return <aside aria-label="Lesson" data-lesson-cue={id} className="live-lesson" data-guide={step} data-folded={folded||undefined}>
     <div><small>{lesson.kind==="duel"?"Guided duel":"Four-player lesson"}</small><h2>{title}</h2></div>
-    {!folded && <p><ManaText text={body}/></p>}
+    {!folded && <p className="lesson-body"><ManaText text={body}/></p>}
+    <div key={id} id={help} className="lesson-help" popover="auto">
+      <h2>{title}</h2>
+      <p><ManaText text={body}/></p>
+      <button type="button" popoverTarget={help} popoverTargetAction="hide">Back to the table</button>
+    </div>
     {finished ? <div className="lesson-complete">
       <button type="button" onClick={()=>finish(false)}>Continue playing</button>
       <button type="button" onClick={()=>finish(true)}>Return to tutorials</button>
     </div> : <strong role="status"><ManaText text={blocked ? "An opponent needs help. Return to practice from the game menu." : waiting ? "Waiting for the other players. No action needed." : lesson.inspect && lesson.feedback || task}/></strong>}
     <div className="lesson-buttons">
       <Narration cue={speech} onTime={mark}/>
-      <button type="button" aria-expanded={!folded} onClick={()=>fold(!folded)}>{folded?"Explain":"Less"}</button>
+      <button type="button" className="lesson-explain" popoverTarget={help}>Explain</button>
+      <button type="button" className="lesson-fold" aria-expanded={!folded} onClick={()=>fold(!folded)}>{folded?"Explain":"Less"}</button>
     </div>
     {!blocked && !folded && !waiting && <LessonSpotlight cue={id} seconds={elapsed}/>}
   </aside>;

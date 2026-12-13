@@ -12,7 +12,10 @@ import { contactQueue } from "../src/tabletop/audio/syncFX.ts";
 import { invitationArrivals } from "../src/tabletop/audio/invitation.ts";
 import { pitch, type Instruments } from "../src/tabletop/audio/instruments.ts";
 import { solo } from "../src/tabletop/audio/scoreSynth.ts";
-import { budget, planAudio, volleyAccent, type Hearing } from "../src/tabletop/audio/planAudio.ts";
+import { volleyWindow } from "../src/tabletop/audio/volleyAudio.ts";
+import { speak } from "../src/tabletop/audio/voices.ts";
+import { figures, presets } from "../src/tabletop/motion/figureCatalog.ts";
+import { budget, planAudio, type Hearing } from "../src/tabletop/audio/planAudio.ts";
 
 type Row = Record<string, JsonValue>;
 const receipt = 1500;
@@ -454,9 +457,50 @@ test("exile, destruction and mass damage each retain one impact for a full publi
     assert.deepEqual(listen(before, after).map(c => c.bus === "spells" && c.family), [count === 1 ? "damage" : "blast"]);
   }
 });
-test("a long confirmed volley thins repeated sounds and still marks a seat ending", () => {
-  const heard = Array.from({length: 512}, (_, i) => i + 1).filter(i => volleyAccent(i, i === 53 || i === 512));
-  assert.deepEqual(heard, [1, 2, 4, 8, 16, 32, 53, 64, 128, 256, 512]);
+test("a confirmed volley gives every hit an independent overlapping contact on the public clock", () => {
+  for (const count of [1, 90, 118, 512]) {
+    const spacing = count > 118 ? 23.5 : 82;
+    const hits = Array.from({length:count}, (_,i) => ({
+      at: 760 + i * spacing, seat: i < 38 ? "B" : "C", first: i === 0 || i === 38, end: i === 37 || i === count - 1,
+    }));
+    let cursor = 0, elapsed = 0;
+    while (cursor < hits.length) {
+      const batch = volleyWindow(hits, cursor, elapsed);
+      assert.ok(batch.ready.length <= 9);
+      for (const row of batch.ready) {
+        assert.equal(row.index, cursor++);
+        assert.ok(Math.abs(elapsed + row.delay * 1000 - row.hit.at) < .01);
+        assert.ok(row.level > 0 && row.level <= 1);
+      }
+      assert.equal(batch.cursor, cursor);
+      assert.equal(volleyWindow(hits, cursor, elapsed).ready.length, 0);
+      if (batch.wait === undefined) break;
+      elapsed += batch.wait + 12;
+    }
+    assert.equal(cursor, count);
+    assert.equal(volleyWindow(hits, 0, 20000).ready.length, 0);
+  }
+});
+
+test("a new direct damage impact can overlap a previous spell", () => {
+  const choose = budget();
+  const cue: Cue = { bus:"spells", family:"damage", skin:"arc", pan:0, delay:0 };
+  assert.deepEqual(choose([cue], 10), [cue]);
+  assert.deepEqual(choose([cue], 92), [cue]);
+  assert.deepEqual(choose([cue], 92), []);
+});
+
+test("all emotes use short material sounds on the character channel", () => {
+  for (const figure of figures) for (const word of presets) {
+    const layers: unknown[][] = [];
+    const play = (...args:unknown[]) => layers.push(args);
+    speak({ key:play, contact:play } as unknown as Instruments, 4, figure, word, .2, 9);
+    assert.ok(layers.length >= 2 && layers.length <= 5);
+    for (const [bus, when] of layers) {
+      assert.equal(bus, "voices");
+      assert.ok(Number(when) >= 4 && Number(when) < 4.5);
+    }
+  }
 });
 
 test("an invitation batch rings once, with silent initial, reconnect, expired and unavailable rows", () => {

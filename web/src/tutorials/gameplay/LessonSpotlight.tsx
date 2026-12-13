@@ -143,7 +143,7 @@ export function LessonSpotlight({cue,seconds}:{cue:LessonCue;seconds:number}) {
       const activeMenu = cue==="commander" && find('[data-command-gallery] button[data-playable]');
       const anchor=activeMenu || find(primary);
       const lesson=shell!.querySelector(".live-lesson");
-      const open=document.querySelector('dialog:modal, .game-menu[open], [data-dragging="true"], [data-compact-table] [data-meridian-sheet]:not([hidden])');
+      const open=document.querySelector('dialog:modal, .lesson-help:popover-open, .game-menu[open], [data-dragging="true"], [data-compact-table] [data-meridian-sheet]:not([hidden])');
       if(!anchor||!lesson||open) {focus.update();context.update();return;}
       svg!.dataset.guideAnchor=anchor.getAttribute("data-fan-entry") || anchor.getAttribute("data-testid") ||
         anchor.getAttribute("data-card-ref") || cue;

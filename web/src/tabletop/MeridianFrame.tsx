@@ -87,6 +87,7 @@ type Props = Readonly<{
   motionEnabled?: boolean;
   combatMotion?: CombatMotion;
   inspect?: (ref: string, anchor: HTMLButtonElement, entered: boolean) => void;
+  directMana?: (ref: string) => boolean;
   activate?: (row: CardPlacement, item?: SceneCard, singleClick?: boolean) => void;
   groupMana?: (row: CardPlacement) => readonly GroupManaAction[];
   onKnownHand?: (seat: string) => void;
@@ -134,7 +135,7 @@ function SeatName({ seat, emote }: { seat: SceneSeat; emote?: SeatEmote }) {
 }
 
 export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, out, openingSeats, reconnectingSeats, watching = false, watchFocus, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, inspectSpell, choiceFocus, selectingOnBoard, choiceStep, choiceSource, fieldAbility, combatSelection, combatGuide, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
-  sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
+  directMana, sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
   // Keep the previously visible battlefield while an approved prefix is
   // being shown. Never bridge a reconnect, principal or timeline change.
   const before = useRef<{ scope: string; rows: readonly SceneSeat[] } | null>(null);
@@ -247,7 +248,9 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   const opponent = compact ? choiceOpponent(opponents, preferred, navigation, manual?.seat) : preferred;
   // Keep the hand gutter constant across stack changes. Larger tablet
   // cards rise farther into the field, including their mana symbols.
-  const reserve = pair ? Math.min(110, Math.max(94, Math.round(size.height * .28)))
+  // Preserve a seat header and two rows of zone cards when coaching or
+  // a high browser toolbar shortens a landscape board.
+  const reserve = pair ? Math.min(Math.max(50, size.height - 113), 110, Math.max(94, Math.round(size.height * .28)))
     : size.width < 600 ? Math.min(112,Math.max(82,Math.floor(size.height*.218))) : Math.min(174, Math.max(138, Math.ceil(window.innerHeight * .084) + 73));
   // In short portrait views a permanent's menu can use the idle hand
   // space. Keep the fan mounted for the Hand shortcut and keyboard focus.
@@ -277,8 +280,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   const survivors = useSeatReflow(settledLayout,animatedMotion,size,!flat && !captured && !preview && !compact);
   const layout = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
   useMeridianAudio({ field, board: preview ? undefined : boardMotion, observation: seatObservation, world, effects,
-    hit: volley && playback && playback.played && target ? { id: volley.id, count: playback.played, seat: target,
-      end: Boolean(volley.hits[playback.played - 1]?.end) } : undefined,
+    volley: motionEnabled ? volley : undefined,
     layout, width: size.width, animated: motionEnabled && !flat, contacts: combatMotion !== "amount" });
   const keyboard = useBattlefieldKeyboard(field, anchors, layout, setPage, navigation?.eligible);
 
@@ -488,7 +490,10 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   }
 
   const lastTap = useRef<{key:string; view?: BoardMotion["view"]} | undefined>(undefined);
+  const manaTouch = useRef<{ key: string; id: string; view: BoardMotion["view"]; at: number } | undefined>(undefined);
   function choose(row: CardPlacement, anchor = anchors.current.get(row.key), touch = false, detail = 0) {
+    const previousTouch = manaTouch.current;
+    manaTouch.current = undefined;
     const repeated = detail === 2 && lastTap.current?.key === row.key && lastTap.current.view === boardMotion?.view;
     lastTap.current = detail === 1 ? {key:row.key, view:boardMotion?.view} : undefined;
     if (row.relation && navigation && row.stack) {
@@ -510,6 +515,17 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       return;
     }
     if (compact && touch && rail && row.card && !row.zone && !selectingOnBoard) {
+      // A single available mana action can be confirmed in place. Opening
+      // the viewer over the source here would swallow the second tap.
+      if (boardMotion && !combatSelection && directMana?.(row.card.id)) {
+        const at = performance.now();
+        const second = previousTouch?.key === row.key && previousTouch.id === row.card.id
+          && previousTouch.view === boardMotion.view && at - previousTouch.at <= 850;
+        if (!second) manaTouch.current = { key: row.key, id: row.card.id, view: boardMotion.view, at };
+        examine(row, !second, anchor);
+        activate?.(row, undefined, !second);
+        return;
+      }
       setTapped(boardMotion ? { key: row.key, ref: row.card.id, motion: boardMotion } : undefined);
       examine(row, true, anchor);
       display.showPanel("viewer", anchor);

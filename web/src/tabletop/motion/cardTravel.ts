@@ -41,13 +41,21 @@ export function localCastOrigin(previous: BoardMotion, current: BoardMotion, spe
   return lost.length === 1 && typeof lost[0].id === "string" ? lost[0].id : undefined;
 }
 
-// A disappearance alone is never a landing. planStackCues validates the
-// transition, public stack event, exact endpoint, and newly visible card.
-export function spellLanding(spell: Spell, current: BoardMotion, cue: StackCue) {
+// A visible spell moving to a public pile can retain its approved face
+// while the destination reference is loading. A counter or exile is never
+// a battlefield landing. Require the verified public arrival and face.
+export function spellPrintDestination(spell: Spell, current: BoardMotion, cue: StackCue) {
   const to = cue.arrival;
-  if (spell.card.kind !== "spell" || cue.kind !== "resolve" || cue.ref !== spell.ref || to?.zone !== "bf") return;
-  const card = list(record(record(current.view.state.players)[to.seat]).bf).map(record).find(c => c.id === to.ref);
+  if (spell.card.kind !== "spell" || cue.kind === "enter" || cue.ref !== spell.ref ||
+      !to || !spell.card.cid || spell.card.phased_out || spell.card.n === "?") return;
+  if (to.zone === "bf" && cue.kind !== "resolve") return;
+  const card = list(record(record(current.view.state.players)[to.seat])[to.zone]).map(record)
+    .find(c => c.id === to.ref);
   if (card && sameFace(spell.card, card)) return to;
+}
+
+export function spellLanding(spell: Spell, current: BoardMotion, cue: StackCue) {
+  if (cue.arrival?.zone === "bf") return spellPrintDestination(spell, current, cue);
 }
 
 type Box = { x: number; y: number; width: number; height: number };

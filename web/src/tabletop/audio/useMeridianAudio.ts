@@ -17,13 +17,15 @@ import { consecutiveMotion, recentPublicEvents } from "../motion/planCues";
 import { record } from "../../choices";
 import { sound, type Cue } from "./effects";
 import { contactQueue } from "./syncFX";
-import { budget, planAudio, volleyAccent, type Hearing } from "./planAudio";
+import type { Volley } from "../../useLoopPlayback";
+import { startVolley } from "./volleyAudio";
+import { budget, planAudio, type Hearing } from "./planAudio";
 
 const recordings = import.meta.glob<unknown>("./recordings/*.json", { eager:true, import:"default" });
 
 type Input = Omit<Hearing, "board" | "observation"> & {
   field: RefObject<HTMLElement | null>;
-  hit?: {id: string; count: number; seat: string; end: boolean};
+  volley?: Volley;
   world?: World;
   board?: BoardMotion;
   observation?: SeatAvatarObservation;
@@ -41,14 +43,20 @@ function listen(field: HTMLElement | null) {
   // Losing focus or changing tabs keeps the mix and the musical clock alive.
   let pageActive = true;
   const choose = budget();
-  let lastPing = "";
+  let activeVolley: { plan: Volley; cancel: () => void } | undefined;
+  function endVolley() {
+    activeVolley?.cancel();
+    activeVolley = undefined;
+  }
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const contacts = contactQueue(field, cue => {
     if (!rack || !online || !pageActive || context?.state !== "running" || !getMix()[cue.bus]) return;
     sound(rack, cue, context.currentTime + .004, ++serial);
   });
-  const cancelContacts = () => contacts.clear();
+  const cancelContacts = () => { contacts.clear(); endVolley(); };
+  const visibility = () => { if (document.hidden) endVolley(); };
+  document.addEventListener("visibilitychange", visibility);
   reduced.addEventListener("change", cancelContacts);
 
   function clearScore() {
@@ -89,7 +97,7 @@ function listen(field: HTMLElement | null) {
     tick();
   }
   function silence() {
-    contacts.clear();
+    cancelContacts();
     clearScore();
     rack?.stop();
     rack = undefined;
@@ -114,6 +122,7 @@ function listen(field: HTMLElement | null) {
         if (c !== "music" && c !== "ambience") contacts.clear(c);
         rack.stop(c);
       }
+      if (!mix.spells) endVolley();
       if (!mix.music && recording) clearScore();
       if (mix.music && !musicEnabled && score) {
         const downbeat = score.transition(context.currentTime);
@@ -185,24 +194,21 @@ function listen(field: HTMLElement | null) {
         online = live;
         refresh();
       }
-      if (!board || !observation || !live) { prior = undefined; return; }
+      if (!board || !observation || !live) { endVolley(); prior = undefined; return; }
       const old = prior;
       prior = { ...input, board, observation, animated: input.animated && !reduced.matches,
         contacts: input.contacts && combatContactEnabled && combatHitCuesEnabled };
       if (!old || !rack || context?.state !== "running" || !pageActive) return;
-      const hit = input.hit;
-      if (hit && !reduced.matches && volleyAccent(hit.count, hit.end) && old.board.scope === board.scope
-        && lastPing !== hit.id + "/" + hit.count
-        && (old.board.view === board.view || consecutiveMotion(old.board, board))) {
-        lastPing = hit.id + "/" + hit.count;
-        const target = input.layout.seats.find(row => row.seat.id === hit.seat);
-        const pan = target ? Math.max(-.8, Math.min(.8, (target.avatar.x / Math.max(1,input.width) - .5) * 1.6)) : 0;
-        const at = context.currentTime + .01;
-        if (getMix().spells) {
-          const rate = 1.1 + (hit.count % 5) * .064;
-          if (!rack.recorded("spells", at, "lightning", .31, pan, rate)) rack.contact("spells", at, "spark", rate, .097, pan);
-          if (hit.end) rack.contact("spells", at, "hide", .84, .188, pan);
-        }
+      const plan = input.volley;
+      const connected = old.board.scope === board.scope &&
+        (old.board.view === board.view || consecutiveMotion(old.board, board));
+      if (!connected || plan !== activeVolley?.plan) endVolley();
+      if (connected && plan && !activeVolley && getMix().spells && !document.hidden && !reduced.matches) {
+        const cancel = startVolley(rack, plan, seat => {
+          const target = prior?.layout.seats.find(row => row.seat.id === seat);
+          return target && prior ? Math.max(-.8, Math.min(.8, (target.avatar.x / Math.max(1, prior.width) - .5) * 1.6)) : 0;
+        });
+        activeVolley = { plan, cancel };
       }
       if (old.animated && !prior.animated) contacts.clear();
       if (old.board.scope === board.scope && old.board.view === board.view && old.observation.emotes === observation.emotes) return;
@@ -245,6 +251,7 @@ function listen(field: HTMLElement | null) {
     },
     dispose() {
       contacts.dispose();
+      document.removeEventListener("visibilitychange", visibility);
       reduced.removeEventListener("change", cancelContacts);
       unsubscribe();
       stopPreview();

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { list, record } from "../../choices";
 import type { BoardPrint } from "../../MatchArtwork";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
-import { localCastOrigin, spellLanding, tableauSpells } from "./cardTravel";
+import { localCastOrigin, spellPrintDestination, tableauSpells } from "./cardTravel";
 import { directPermanentDrops } from "./planPermanentArrivals";
 import { planStackCues } from "./planStackMotion";
 
@@ -47,9 +47,9 @@ export function usePrintContinuity({edition, prints, pending, faces}: Selection,
         if (cue.kind === "enter") {
           const spell = tableauSpells(motion).find(item => item.ref === cue.ref);
           if (spell) retain(localCastOrigin(old.motion, motion, spell), spell.ref);
-        } else if (cue.kind === "resolve") {
+        } else {
           const spell = tableauSpells(old.motion).find(item => item.ref === cue.ref);
-          const arrival = spell && spellLanding(spell, motion, cue);
+          const arrival = spell && spellPrintDestination(spell, motion, cue);
           if (arrival) retain(cue.ref, arrival.ref);
         }
       }

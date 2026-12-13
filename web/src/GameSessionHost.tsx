@@ -821,14 +821,18 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       return true;
     }} />;
   const foldTools = tabletop && (previewCompact ?? compactBoards) && !isTerminal;
-  const playTools = <>
-        {!isTerminal && (!isSpectator || lifecycle?.seat) && <div className="routine-table-actions" aria-label="Match controls">
-          {!isSpectator && (tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
+  // The guide points to the mana switch. Keep this one control beside
+  // the phase bar while it is needed, even when the other tools collapse.
+  const teachingMana = foldTools && guidedTurn && lesson.stage === "tap";
+  const automationSwitches = !isSpectator && (tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
             onManaToggle={guidedTurn ? lesson.toggle : () => setTablePreference("autoMana", manualMana)}
             guided={guidedTurn} manaLocked={guidedTurn && lesson.stage !== "tap"} onPriorityToggle={() => setTablePreference("autoPass", !priorityAutomation.autoPass)} />
             : <AutomationControls autoPass={tablePreferences.autoPass} autoMana={tablePreferences.autoMana}
               onAutoPass={() => setTablePreference("autoPass", !tablePreferences.autoPass)}
-              onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />)}
+              onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />);
+  const playTools = <>
+        {!isTerminal && (!isSpectator || lifecycle?.seat) && <div className="routine-table-actions" aria-label="Match controls">
+          {!teachingMana && automationSwitches}
           {rewindSeat && <RewindControl gameId={gameId} seat={rewindSeat}
             revision={view.viewRevision} proposal={lifecycle?.rewind} opener={rewindToggleRef} recovering={recoveringRewind}
             onOpenChange={tabletop ? setRewindOpen : undefined} />}
@@ -849,6 +853,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       <div className="game-status-line">
         {enterMeridian && <button type="button" className="link-button" data-testid="switch-table-renderer"
           onClick={enterMeridian}>Switch to tabletop</button>}
+        {teachingMana && automationSwitches}
         {!foldTools && playTools}
         <SessionStatus lifecycle={lifecycle} statusLabel={statusLabel} isSpectator={isSpectator}
           connection={connection} waitingCodexSeats={waitingCodexSeats} meridian={tabletop} />
@@ -1102,6 +1107,10 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
           payment={publicSelection && (currentStep?.field === "cost_cards" || payers.length)
             ? { eligible: currentStep?.field === "cost_cards" ? publicSelection?.refs ?? [] : [], selected: payers }
             : undefined}
+          directMana={manualMana && !fieldSelection && !isSpectator && !loopPlayback ? ref => {
+            const offers = actionsForCard(ref);
+            return offers.length === 1 && (offers[0].mana_ability === true || offers[0].action === "undo_mana");
+          } : undefined}
           activate={(placement, individual, singleClick) => {
             if (loopPlayback) return;
             if (singleClick && !fieldSelection && !placement.zone && !individual && placement.card) {

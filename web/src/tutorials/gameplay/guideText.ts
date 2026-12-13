@@ -10,7 +10,7 @@ export const instructions = {
   drawPod: ["Draw step", "In a four-player game, even the first player draws a card. It comes from your library, the face-down deck.", "Choose Pass priority to reach your first main phase.", "pass"],
   land: ["Play a land", "The blue glow shows what you can play. Lands go straight onto the battlefield.", "Drag a Forest onto the table, or select it and select it again to play it.", "land"],
   auto: ["Make mana yourself", "Your Forest is a permanent. It stays on the battlefield. Auto-mana usually taps lands for you. Let’s try it ourselves.", "Choose Auto-mana on the top bar to switch to manual mana.", "auto"],
-  tap: ["Tap your Forest", "An upright Forest is ready to use. Tapping turns it sideways and gives you one green mana.", "Double-click your Forest in the Lands row. One click only inspects it.", "tap"],
+  tap: ["Tap your Forest", "An upright Forest is ready to use. Tapping turns it sideways and gives you one green mana.", "Double-click or tap the same Forest twice in the Lands row.", "tap"],
   elves: ["Spend your mana", "Your Forest turned sideways. The mana it made will pay for the Elves.", "Drag Llanowar Elves onto the table, or select the card twice to cast it.", "cast"],
   resolve: ["The stack", "Your spell waits on the stack. Players can respond. If everyone passes in a row, the top spell resolves.", "Choose Resolve to pass priority. Watch the Elves enter the battlefield.", "pass"],
   firstEnd: ["Your first creature", "The swirl means summoning sickness. The Elves can block, but they can’t attack or tap for mana yet.", "Choose End turn. The game will stop for your next decision.", "end"],

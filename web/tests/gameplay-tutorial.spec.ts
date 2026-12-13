@@ -261,3 +261,54 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     throw error;
   }
 });
+
+test.describe("touch lesson", () => {
+  test.use({ hasTouch: true, reducedMotion: "reduce", viewport: { width: 568, height: 320 } });
+  test("@browser-lifecycle keeps a short landscape hand playable through manual mana", async ({page}) => {
+    test.setTimeout(175_000);
+    const posted: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && request.url().endsWith("/commands")) posted.push(request.postDataJSON().action_id);
+    });
+    await page.goto("/tabletop#/tutorials");
+    await page.getByTestId("display-name").fill("Touch practice");
+    await page.getByTestId("create-guest").tap();
+    await page.getByRole("link", { name: "Learn to play", exact: true }).tap();
+    await page.getByRole("button", { name: "Start four-player lesson" }).tap();
+    const lesson = page.getByRole("complementary", { name: "Lesson" });
+    const stage = (value: string) => expect(lesson).toHaveAttribute("data-guide", value, { timeout: 60_000 });
+    const forest = page.locator('[data-fan-entry][aria-label^="Forest,"]').first();
+    await stage("forest");
+    const height = (await lesson.boundingBox())!.height;
+    await expect(forest).toBeInViewport();
+    await lesson.getByRole("button", { name: "Explain" }).tap();
+    await lesson.getByRole("button", { name: "Back to the table" }).tap();
+    await forest.tap();
+    await stage("elf");
+    await page.locator('[data-fan-entry][aria-label^="Llanowar Elves,"]').first().tap();
+    await stage("keep");
+    expect(posted).toEqual([]);
+    await page.getByTestId("action-keep").tap();
+    await stage("pass");
+    await page.getByTestId("action-pass").tap();
+    await expect(lesson).toHaveAttribute("data-lesson-cue", "drawPod");
+    await page.getByTestId("action-pass").tap();
+    await stage("land");
+    await forest.tap();
+    await forest.tap();
+    await stage("auto");
+    const mana = page.getByTestId("auto-mana-top-toggle");
+    await expect(mana).toBeInViewport({ ratio: .95 });
+    await mana.tap();
+    await stage("tap");
+    const land = page.locator('[data-local-seat] [data-playable][data-scene-key]:not([data-zone-well])').first();
+    const commands = posted.length;
+    await land.tap();
+    await expect(page.locator('[data-meridian-sheet="viewer"]')).toHaveCount(0);
+    expect(posted).toHaveLength(commands);
+    await land.tap();
+    await stage("cast");
+    expect(posted).toHaveLength(commands + 1);
+    expect((await lesson.boundingBox())!.height).toBe(height);
+  });
+});

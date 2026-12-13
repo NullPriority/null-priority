@@ -156,7 +156,7 @@ const epsilon = .00001;
 export class Instruments {
   readonly ctx: BaseAudioContext;
   private readonly strips = new Map<Channel, Strip>();
-  private readonly sources = new Map<Source, { channel: Channel; start: number; retiring?: boolean }>();
+  private readonly sources = new Map<Source, { channel: Channel; start: number; retiring?: boolean; group?: symbol }>();
   private readonly waves = new Map<string, PeriodicWave>();
   private readonly master: GainNode;
   private readonly noise: AudioBuffer;
@@ -295,7 +295,7 @@ export class Instruments {
   // No React state, animation clock or game RNG drives a sound. Every note
   // is scheduled on the audio clock, given a finite lifetime and then released.
   private play(source: Source, channel: Channel, start: number, duration: number, volume: number,
-    pan: number, attack: number, hold: number, filter?: BiquadFilterNode, swell?: number) {
+    pan: number, attack: number, hold: number, filter?: BiquadFilterNode, swell?: number, group?: symbol) {
     if (this.sources.size >= 176) return;
     const envelope = this.ctx.createGain(), position = this.ctx.createStereoPanner();
     const end = start + duration;
@@ -318,7 +318,7 @@ export class Instruments {
     if (filter) source.connect(filter);
     (filter ?? source).connect(envelope).connect(position);
     position.connect(strip.score ?? strip.input);
-    this.sources.set(source, { channel, start });
+    this.sources.set(source, { channel, start, group });
     source.onended = () => {
       this.sources.delete(source);
       position.disconnect();
@@ -372,7 +372,7 @@ export class Instruments {
     this.play(source, channel, at, seconds, level, pan, attack, hold, filter, color.swell);
   }
 
-  key(channel: "music" | "ambience", at: number, midi: number, seconds: number,
+  key(channel: "music" | "ambience" | "voices", at: number, midi: number, seconds: number,
     level: number, pan: number, key: Key, attack = .004) {
     const source = this.ctx.createBufferSource();
     const root = key === "frame" ? 38 : key === "hide" ? 48 : 60;
@@ -392,23 +392,23 @@ export class Instruments {
   }
 
   recorded(channel: "cards" | "combat" | "spells", at: number, key: Take, level: number,
-    pan: number, rate = 1, delay = leadIn(key)) {
+    pan: number, rate = 1, delay = leadIn(key), group?: symbol) {
     const clip = take(key);
     if (!clip) return false;
     const source = this.ctx.createBufferSource();
     source.buffer = clip;
     source.playbackRate.value = rate;
     const length = clip.duration / rate;
-    this.play(source, channel, at + delay, length, level, pan, .0008, length - .008);
+    this.play(source, channel, at + delay, length, level, pan, .0008, length - .008, undefined, undefined, group);
     return true;
   }
 
-  contact(channel: "cards" | "combat" | "spells", at: number, body: Surface, rate: number, level: number, pan: number) {
+  contact(channel: "cards" | "combat" | "spells" | "voices", at: number, body: Surface, rate: number, level: number, pan: number, group?: symbol) {
     const source = this.ctx.createBufferSource();
     source.buffer = foley(this.ctx, body);
     source.playbackRate.value = rate;
     const length = source.buffer.duration / rate;
-    this.play(source, channel, at, length, level, pan, .001, length * .81);
+    this.play(source, channel, at, length, level, pan, .001, length * .81, undefined, undefined, group);
   }
 
   // A brief dry contact texture. Fixed spectral centre, no looping or sweeps.
@@ -421,10 +421,15 @@ export class Instruments {
     this.play(source, channel, at, seconds, level, pan, .0015, 0, filter);
   }
 
-  voice(buffer: AudioBuffer, at: number, pan: number) {
-    const source = this.ctx.createBufferSource();
-    source.buffer = buffer;
-    this.play(source, "voices", at, buffer.duration, .197, pan, .003, buffer.duration - .028);
+  // Skip and motion changes withdraw only this volley’s future sources.
+  // Already audible contacts release naturally over the following impact.
+  cancelUpcoming(group: symbol) {
+    const now = this.ctx.currentTime;
+    for (const [source, item] of this.sources) {
+      if (item.group !== group || item.start <= now) continue;
+      source.stop(now);
+      this.sources.delete(source);
+    }
   }
 
   stop(channel?: Channel) {

@@ -4,7 +4,7 @@ import {useFrame,useThree} from "@react-three/fiber";
 import {GroveWind} from "./GroveWind";
 import {groundcraft} from "./groundcraft";
 import type {BankLight} from "./bankLight";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { compassTravel, compassPose, compassNeedle } from "./harborCompass";
 import { floorDepth } from "./threads";
 import { DoubleSide, MeshStandardMaterial, PlaneGeometry, type Texture, type Material, type BufferGeometry, type Mesh } from "three";
@@ -96,16 +96,27 @@ export function Terrain({width,depth,world,texture,cloth,center,ready,compile,si
   const shore=useMemo(()=>world&&world!=="voyage"?groundcraft(world,small,pitched,light):undefined,[world,small,pitched,light]);
   useFrame(()=>shore?.step?.());
   useEffect(()=>()=>{shore?.geom.dispose();shore?.material.dispose();},[shore]);
-  const material=useMemo(()=>{
-    const bed=world&&beds[world];
-    const mat=new MeshStandardMaterial({map:texture??cloth,color:texture?"#fdfeff":"#e1e4dc",
-      vertexColors:Boolean(world&&texture),roughness:Math.max(.59,bed?.rough??.82),metalness:bed?.reflect??0});
-    if(texture){
-      mat.onBeforeCompile=compile;
-      if(width>940){mat.bumpMap=texture;mat.bumpScale=bed?.grain==="water"?.31:.51;}
-    }
+  // The worker replaces a low-resolution pigment with the finished map.
+  // Both use the same shader. Keep that program alive even if the worker
+  // finishes while the GPU is still linking the opening scene.
+  const textured = Boolean(texture);
+  const bump = textured && width > 940;
+  const invalidate = useThree(state => state.invalidate);
+  const material = useMemo(() => {
+    const mat = new MeshStandardMaterial({ vertexColors: textured, color: textured ? "#fdfeff" : "#e1e4dc" });
+    if (textured) mat.onBeforeCompile = compile;
     return mat;
-  },[texture,cloth,world,compile,width]);
+  }, [compile, textured]);
+  useLayoutEffect(() => {
+    const bed = world && beds[world];
+    if (Boolean(material.bumpMap) !== bump) material.needsUpdate = true;
+    material.map = texture ?? cloth;
+    material.bumpMap = bump && texture ? texture : null;
+    material.bumpScale = bed?.grain === "water" ? .31 : .51;
+    material.roughness = Math.max(.59, bed?.rough ?? .82);
+    material.metalness = bed?.reflect ?? 0;
+    invalidate();
+  }, [bump, cloth, invalidate, material, texture, world]);
   useEffect(()=>()=>geo.dispose(),[geo]);
   useEffect(()=>()=>material.dispose(),[material]);
   const gold=useMemo(()=>world?filigree(world,width,depth):undefined,[world,width,depth]);

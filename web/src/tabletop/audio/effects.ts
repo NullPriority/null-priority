@@ -27,6 +27,23 @@ const skins: Record<Skin, Surface> = {
 const element: Record<Mana, Take> = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" };
 const strike: Partial<Record<Skin, Take>> = { flame: "red", ice: "ice", arc: "lightning", star: "cosmic", void: "cosmic" };
 
+// A struck surface supplies the body. A shorter, brighter texture locates
+// contact in space. Each layer owns its buffer source and release envelope.
+export function directImpact(r: Instruments, at: number, pan: number, skin: Skin, amount: number,
+  variation: number, level = 1, group?: symbol) {
+  const random = dice(variation * 3791 + 641);
+  const force = Math.min(1, Math.sqrt(Math.max(0, amount) / 6));
+  const rate = .96 - .13 * force + random() * .14;
+  const body = (.49 + force * .19) * level;
+  const edge = .34 * level;
+  if (!r.recorded("spells", at, "heavy", body, pan * .65, rate, 0, group)) {
+    r.contact("spells", at, "hide", rate, .49 * body, pan * .65, group);
+  }
+  if (!r.recorded("spells", at, strike[skin] ?? "lightning", edge, pan, .91 + random() * .18, .004, group)) {
+    r.contact("spells", at + .004, skins[skin], rate, .46 * edge, pan, group);
+  }
+}
+
 // The scene has already selected a contact time. Only the textures and
 // secondary target lock follow it. A rule change is never inferred from FX.
 function recorded(r: Instruments, cue: Exclude<Cue, { bus: "voices" }>, at: number, variation: number) {
@@ -51,8 +68,7 @@ function recorded(r: Instruments, cue: Exclude<Cue, { bus: "voices" }>, at: numb
   }
   const { family, skin } = cue;
   if (family === "damage") {
-    r.recorded("spells", at, (cue.weight ?? 1) >= 5 ? "heavy" : "hit", .57, pan, rate);
-    r.recorded("spells", at, strike[skin] ?? "lightning", .36, pan, rate);
+    directImpact(r, at, pan, skin, cue.weight ?? 1, variation);
   } else if (family !== "leave") {
     const key = family === "state" ? "flip" : family === "combat" ? "block" : family;
     r.recorded("spells", at, key, family === "restore" ? .49 : .64, pan, family === "restore" ? 1 : rate);

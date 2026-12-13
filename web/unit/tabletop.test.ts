@@ -11,7 +11,7 @@ import { changedBattlefieldTaps, sampleTapPose, tapDuration } from "../src/table
 import { planStackCues } from "../src/tabletop/motion/planStackMotion.ts";
 import { planZoneCues } from "../src/tabletop/motion/planZoneMotion.ts";
 import {landingFor, landingWeight} from "../src/tabletop/motion/landingWeight.ts";
-import { localCastOrigin, spellLanding, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
+import { localCastOrigin, spellLanding, spellPrintDestination, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
 import { flightFrames } from "../src/tabletop/motion/flightFrames.ts";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { styleFor, readEffects } from "../src/tabletop/motion/effectLibrary.ts";
@@ -1558,6 +1558,30 @@ test("a hand cast remains in the tableau until an exact public permanent arrival
   assert.equal(spellLanding(shown, after, { ...accepted, arrival: { ...arrival, zone: "gy" } }), undefined);
   for (const changes of [{ fd: 1 }, { n: "?" }, { cid: "other" }, { phased_out: true }, { face: 1 }]) {
     assert.equal(spellLanding(shown, frame(6, [], [], [{ ...card, ...changes }]), accepted), undefined);
+  }
+});
+
+test("a resolved or countered print follows only its matching visible public destination", () => {
+  const card = { id: "D56", cid: "4457ed35", n: "Lightning Bolt" };
+  const source = { id: "S4", cid: card.cid, n: card.n, kind: "spell", ctl: "D" };
+  const motion: BoardMotion = { scope: "match", view: {
+    principal: "pilot:D", state: { stack: [source] }, viewRevision: 1, viewHash: "1",
+    packetNumber: 1, decision: null, definitions: {}, events: [],
+  } };
+  const [held] = tableauSpells(motion);
+  for (const zone of ["gy", "ex"] as const) {
+    const arrival = { seat: "D", ref: card.id, zone };
+    const next = (face: JsonValue) => ({ ...motion, view: { ...motion.view,
+      state: { stack: [], players: { D: { [zone]: [face] } } }, viewRevision: 2, packetNumber: 2 } });
+    for (const kind of ["resolve", "counter", "did-not-resolve"] as const) {
+      const cue = { kind, ref: source.id, arrival };
+      assert.deepEqual(spellPrintDestination(held, next(card), cue), arrival);
+      assert.equal(spellLanding(held, next(card), cue), undefined);
+      for (const diff of [{fd: true}, {phased_out: true}, {cid:"wrong"}, {id:"D57"}, {n:"?"}, {face:1}]) {
+        assert.equal(spellPrintDestination(held, next({...card, ...diff}), cue), undefined);
+      }
+      assert.equal(spellPrintDestination(held, next(card), {...cue,ref:"S5"}), undefined);
+    }
   }
 });
 
